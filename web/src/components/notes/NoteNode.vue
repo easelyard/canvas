@@ -18,6 +18,7 @@ import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import CardPreview from '../canvas/CardPreview.vue'
 import SaveStatus from '../SaveStatus.vue'
+import EditorActions from './EditorActions.vue'
 import { noteColor } from '../../utils/status'
 import { copyText } from '../../utils/clipboard'
 import { clipboardText, noteClipboard, NOTE_CLIPBOARD_TYPE } from '../../utils/notes/note-clipboard'
@@ -42,6 +43,8 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const noteBody = ref<HTMLElement>()
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
+// A touch layout edits a note only when it is open; its editing row then carries the save state.
+const editingRow = computed(() => !!props.data.mobile && !!props.data.focus)
 const owner = computed(() => canvasNoteOwner(props.data.canvasId, props.id))
 const copyContent = computed(() => noteText(content.value, props.data.attachments))
 const { active: contentActive, pointerDown: contentPointerDown } = useCardContentFocus(
@@ -283,7 +286,7 @@ function dragNote(event: DragEvent) {
         @dblclick.stop="rename"
         >{{ title || t('panels.note.name') }}</span
       >
-      <SaveStatus :owner="owner.key" :size="data.mobile && data.focus ? 'lg' : 'xs'" />
+      <SaveStatus v-if="!editingRow" :owner="owner.key" size="xs" />
       <CardHeaderActions
         class="note-actions"
         :class="{ 'cutout-actions': data.mobile && data.focus }"
@@ -344,6 +347,9 @@ function dragNote(event: DragEvent) {
         @flush="flush"
       />
     </div>
+    <EditorActions v-if="editingRow" class="note-editor-actions" :editor="noteEditor" mobile>
+      <template #end><SaveStatus :owner="owner.key" size="lg" /></template>
+    </EditorActions>
     <CardPreview
       v-if="mobilePreview && !editing"
       :label="t('common.openCard', { name: title || t('panels.note.name') })"
@@ -360,6 +366,10 @@ function dragNote(event: DragEvent) {
 </template>
 
 <style scoped>
+.note-editor-actions {
+  flex: none;
+  border-top: 1px solid color-mix(in srgb, var(--note-color) 20%, var(--ui-border-accented));
+}
 .note-content {
   position: relative;
   padding: 0;

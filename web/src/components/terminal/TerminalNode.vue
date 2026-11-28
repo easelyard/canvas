@@ -73,6 +73,7 @@ import type { TerminalData } from '../../api/types'
 const loadComposer = () => import('./TerminalComposer.vue')
 const AssetTimeline = defineAsyncComponent(() => import('../files/AssetTimeline.vue'))
 const TerminalComposer = defineAsyncComponent(loadComposer)
+const TerminalDropDown = defineAsyncComponent(() => import('./TerminalDropDown.vue'))
 const { t } = useI18n()
 const props = defineProps<
   Pick<NodeProps<TerminalData>, 'id' | 'data'> &
@@ -405,6 +406,7 @@ function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
   event.stopPropagation()
   closeComposer()
+  assetsOpen.value = false
   if (event.button === 2) return
   if (!props.data.mobile) terminal?.focus()
   else if (event.pointerType !== 'touch') terminal?.focus()
@@ -1090,14 +1092,18 @@ async function resized(event: { params: { width: number; height: number; x: numb
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </div>
       <Transition name="terminal-composer"
-        ><AssetTimeline
+        ><TerminalDropDown
           v-if="assetsOpen && showAssets"
-          class="terminal-assets nodrag nopan nowheel"
-          compact
-          :window="{ sourceId: data.sourceId, windowId: data.windowId }"
-          @pointerdown.stop
-          @wheel.stop
-      /></Transition>
+          class="terminal-assets"
+          storage="canvas:assets-height"
+          :label="t('assets.title')"
+          :mobile="data.mobile"
+          @close="assetsOpen = false"
+          ><AssetTimeline
+            class="terminal-assets-list"
+            compact
+            :window="{ sourceId: data.sourceId, windowId: data.windowId }" /></TerminalDropDown
+      ></Transition>
       <Transition name="terminal-composer"
         ><TerminalComposer
           v-if="composerOpen && canCompose"
@@ -1340,16 +1346,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .terminal-assets-toggle {
   position: relative;
 }
-.terminal-assets {
-  position: absolute;
-  z-index: 7;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: min(60%, 420px);
-  background: var(--ui-bg-elevated);
-  border-bottom: 1px solid var(--ui-border-accented);
-  box-shadow: var(--float-shadow);
+.terminal-assets .terminal-assets-list {
+  flex: 1;
+  height: auto;
 }
 .terminal-composer-toggle.has-draft::after,
 .terminal-assets-toggle.has-draft::after {

@@ -76,6 +76,7 @@ export default {
     scale: '缩放比例',
   },
   note: {
+    pasteFailed: '无法读取剪贴板',
     tooLong: '便签内容过长',
     copy: '复制便签',
     paste: '粘贴便签',

@@ -76,6 +76,7 @@ export default {
     scale: 'Zoom level',
   },
   note: {
+    pasteFailed: 'Cannot read the clipboard',
     tooLong: 'Note content is too long',
     copy: 'Copy note',
     paste: 'Paste note',
