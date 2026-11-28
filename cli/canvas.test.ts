@@ -1,24 +1,13 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import {
-  chmod,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+import { cliEntry, cliHooks, cliLoader, type BridgeFault } from './test-cli.ts'
 
-const helperSource = fileURLToPath(new URL('./canvas', import.meta.url))
 const routingError = (nativeSocket: string, message: string, pane = 'w1:p2') =>
   `canvas: ${message}\n  HERDR_SOCKET_PATH=${JSON.stringify(nativeSocket)} HERDR_PANE_ID=${JSON.stringify(pane)}\n`
 interface Header {
@@ -35,77 +24,56 @@ interface Header {
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'cv-open-'))
-  const helper = join(root, 'canvas')
-  await copyFile(helperSource, helper)
   const registry = join(root, 'bridges')
   await mkdir(registry, { mode: 0o700 })
   const nativeSocket = join(root, 'herdr.sock')
   const env = {
     PATH: process.env.PATH,
     LANG: 'C.UTF-8',
-    CANVAS_HELPER_DIRECT: '1',
     CANVAS_BRIDGE_REGISTRY_DIR: registry,
     HERDR_SOCKET_PATH: nativeSocket,
     HERDR_PANE_ID: 'w1:p2',
   }
   t.after(() => rm(root, { recursive: true, force: true }))
-  const run = (
+  let runs = 0
+  const run = async (
     path: string,
     extra: NodeJS.ProcessEnv = {},
     timeouts?: { start: number; idle: number },
     tty = false,
-    fault?: { stage: 'registry' | 'record' | 'probe' | 'connect'; errno: number },
+    fault?: BridgeFault,
     runtime?: 'hc' | 'herdr',
-  ) =>
-    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      // Load the real executable and shorten only its inactivity intervals. This
-      // exercises the same main/transport code without adding a production env knob.
-      const setup = ['import runpy, sys', 'module = runpy.run_path(sys.argv.pop(1))']
-      if (timeouts)
-        setup.push(
-          `module["transfer_file"].__defaults__ = (None, ${timeouts.start}, ${timeouts.idle})`,
-        )
-      if (timeouts) setup.push(`module["open_directory"].__defaults__ = (${timeouts.start},)`)
-      if (tty) setup.push('sys.stderr.isatty = lambda: True')
-      if (fault) {
-        setup.push('import os, socket')
-        if (fault.stage === 'registry' || fault.stage === 'record')
-          setup.push(`original_open = os.open
-def injected_open(path, flags, *args, **kwargs):
-    if ${fault.stage === 'registry' ? 'path == os.environ["CANVAS_BRIDGE_REGISTRY_DIR"]' : '"dir_fd" in kwargs'}:
-        raise OSError(${fault.errno}, "private failure detail")
-    return original_open(path, flags, *args, **kwargs)
-os.open = injected_open`)
-        else
-          setup.push(`original_connect = socket.socket.connect
-connect_calls = 0
-def injected_connect(connection, address):
-    global connect_calls
-    connect_calls += 1
-    if connect_calls == ${fault.stage === 'probe' ? 1 : 2}:
-        raise OSError(${fault.errno}, "private failure detail")
-    return original_connect(connection, address)
-socket.socket.connect = injected_connect`)
-      }
-      setup.push('sys.exit(module["main"]())')
-      const runtimeArgs = runtime ? ['--runtime', runtime] : []
-      const args =
-        timeouts || tty || fault
-          ? ['-c', setup.join('\n'), helper, 'open', ...runtimeArgs, '--', path]
-          : [helper, 'open', ...runtimeArgs, '--', path]
-      const child = spawn('python3', args, { cwd: root, env: { ...env, ...extra } })
-      let stdout = '',
-        stderr = ''
-      child.stdout.on('data', (data) => (stdout += data))
-      child.stderr.on('data', (data) => (stderr += data))
-      child.on('error', reject)
-      child.on('close', (code) => resolve({ code, stdout, stderr }))
-      const timeout = setTimeout(() => {
-        child.kill()
-        reject(new Error('helper timed out'))
-      }, 10000)
-      child.once('close', () => clearTimeout(timeout))
-    })
+  ) => {
+    const hooks = join(root, `hooks-${++runs}.mjs`)
+    await writeFile(hooks, cliHooks({ registry, timeouts, tty, fault }))
+    const args = [
+      '--import',
+      cliLoader,
+      '--import',
+      hooks,
+      cliEntry,
+      'open',
+      ...(runtime ? ['--runtime', runtime] : []),
+      '--',
+      path,
+    ]
+    return await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        const child = spawn(process.execPath, args, { cwd: root, env: { ...env, ...extra } })
+        let stdout = '',
+          stderr = ''
+        child.stdout.on('data', (data) => (stdout += data))
+        child.stderr.on('data', (data) => (stderr += data))
+        child.on('error', reject)
+        child.on('close', (code) => resolve({ code, stdout, stderr }))
+        const timeout = setTimeout(() => {
+          child.kill()
+          reject(new Error('helper timed out'))
+        }, 10000)
+        child.once('close', () => clearTimeout(timeout))
+      },
+    )
+  }
   async function endpoint(
     name: string,
     options: {
@@ -280,10 +248,12 @@ socket.socket.connect = injected_connect`)
     await writeFile(
       record,
       JSON.stringify({
-        version: 1,
+        version: 2,
         nativeSocket: options.nativeSocket || nativeSocket,
         socket,
         secret,
+        node: process.execPath,
+        payload: cliEntry,
       }),
       { mode: 0o600 },
     )

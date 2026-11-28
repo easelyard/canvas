@@ -1,29 +1,7 @@
-import { execFile } from 'node:child_process'
-import { runSourceHelper, sourcePythonCommand } from './source-command.ts'
+import { runOperation, sourceOperation } from './source-cli.ts'
+import { runSourceHelper } from './source-command.ts'
 import { withoutFileLocation } from '../shared/content-candidates.ts'
 import type { Source } from './state.ts'
-
-const readFilePython = String.raw`import json,os,stat,sys
-path=sys.argv[1]
-if path.startswith('~/'): path=os.path.join(os.path.expanduser('~'),path[2:])
-if not os.path.isabs(path): raise SystemExit('An absolute file path is required')
-try:
- fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK)
- info=os.fstat(fd)
- if not stat.S_ISREG(info.st_mode):
-  os.close(fd);raise SystemExit('Choose a regular file')
- with os.fdopen(fd,'rb') as file:
-  sys.stdout.buffer.write((json.dumps({'filename':os.path.basename(path),'size':info.st_size},ensure_ascii=True)+'\n').encode('ascii'))
-  sys.stdout.buffer.flush()
-  remaining=info.st_size
-  while remaining:
-   chunk=file.read(min(65536,remaining))
-   if not chunk: raise SystemExit('The file changed while reading')
-   sys.stdout.buffer.write(chunk);sys.stdout.buffer.flush();remaining-=len(chunk)
-except FileNotFoundError: raise SystemExit('File not found')
-except PermissionError: raise SystemExit('Cannot read this file')
-except OSError: raise SystemExit('Could not read this file')
-`
 
 export interface SourceFile {
   filename: string
@@ -32,22 +10,8 @@ export interface SourceFile {
   close(): Promise<void>
 }
 
-const statFilesPython = String.raw`import json,os,stat,sys
-paths=json.load(sys.stdin)
-valid=[]
-for index,choices in enumerate(paths):
- for choice,path in enumerate(choices):
-  try:
-   resolved=os.path.join(os.path.expanduser('~'),path[2:]) if path.startswith('~/') else path
-   info=os.stat(resolved)
-   if os.path.isabs(resolved) and stat.S_ISREG(info.st_mode): valid.append([index,choice])
-   break
-  except FileNotFoundError: continue
-  except OSError: break
-print(json.dumps(valid))`
-
 /** A single bounded metadata check; no candidate file is opened or read. */
-export function regularSourceFiles(
+export async function regularSourceFiles(
   source: Source,
   paths: string[],
   signal: AbortSignal,
@@ -63,46 +27,40 @@ export function regularSourceFiles(
     )
   )
     throw new Error('Invalid file candidates')
-  const command = sourcePythonCommand(source, statFilesPython, [])
   const candidates = paths.map((path) => {
     const bare = withoutFileLocation(path)
     return path === bare ? [path] : [path, bare]
   })
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      command.file,
-      command.args,
-      { env: command.env, signal, timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 },
-      (error, stdout) => {
-        if (error) {
-          reject(new Error(signal.aborted ? 'Scan cancelled' : 'Could not check source files'))
-          return
-        }
-        try {
-          const indexes: unknown = JSON.parse(stdout)
-          if (
-            !Array.isArray(indexes) ||
-            indexes.some(
-              (value) =>
-                !Array.isArray(value) ||
-                value.length !== 2 ||
-                !Number.isInteger(value[0]) ||
-                !Number.isInteger(value[1]) ||
-                !candidates[value[0]]?.[value[1]],
-            )
-          )
-            throw new Error('Invalid file check response')
-          resolve(
-            new Map(indexes.map(([index, choice]) => [paths[index]!, candidates[index]![choice]!])),
-          )
-        } catch {
-          reject(new Error('Invalid file check response'))
-        }
-      },
+  let indexes: unknown
+  try {
+    indexes = JSON.parse(
+      await runOperation(source, 'check-files', [], {
+        input: JSON.stringify(candidates),
+        signal,
+        timeoutMs: 5000,
+      }),
     )
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(JSON.stringify(candidates))
-  })
+  } catch {
+    throw new Error(signal.aborted ? 'Scan cancelled' : 'Could not check source files')
+  }
+  if (
+    !Array.isArray(indexes) ||
+    indexes.some(
+      (value) =>
+        !Array.isArray(value) ||
+        value.length !== 2 ||
+        !Number.isInteger(value[0]) ||
+        !Number.isInteger(value[1]) ||
+        !candidates[value[0]]?.[value[1]],
+    )
+  )
+    throw new Error('Invalid file check response')
+  return new Map(
+    (indexes as Array<[number, number]>).map(([index, choice]) => [
+      paths[index]!,
+      candidates[index]![choice]!,
+    ]),
+  )
 }
 
 /** One user-selected file over the configured source transport; no shell expansion. */
@@ -120,7 +78,9 @@ export async function readSourceFile(
   signal.throwIfAborted()
   let stderr = '',
     failure: Error | undefined
-  const helper = runSourceHelper(source, readFilePython, [path], {
+  const command = await sourceOperation(source, 'read-file', [path])
+  signal.throwIfAborted()
+  const helper = runSourceHelper(command, {
     signal,
     failed(reason) {
       failure ||= new Error(

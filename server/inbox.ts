@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process'
 import { LineSplitter } from './lines.ts'
-import { runSourceHelper, sourcePythonCommand } from './source-command.ts'
+import { runOperation, sourceOperation } from './source-cli.ts'
+import { runSourceHelper } from './source-command.ts'
 import type { Source } from './state.ts'
 
 export interface InboxFile {
@@ -24,67 +24,6 @@ export function validateInboxFile(value: InboxFile): void {
     throw new Error('invalidFile')
 }
 
-// The same bounded streaming writer runs locally and over the source's SSH
-// connection. Only Canvas's private inbox is writable through this protocol.
-const inboxPython = String.raw`import json,os,pathlib,re,secrets,signal,stat,sys
-os.umask(0o077)
-base=pathlib.Path.home()/'.local/share/canvas/inbox'
-base.mkdir(parents=True,exist_ok=True,mode=0o700)
-info=base.lstat()
-if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077: raise SystemExit('Unsafe inbox')
-flags=os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW
-directory=os.open(base,flags)
-def emit(data):
- print(json.dumps(data,ensure_ascii=True),flush=True)
-if sys.argv[1]=='remove':
- for value in json.loads(sys.argv[2]):
-  p=pathlib.Path(value)
-  if p.parent!=base or not re.match(r'^[a-f0-9]{8}_[^/]+$',p.name): raise SystemExit('Invalid inbox path')
-  try:
-   info=os.stat(p.name,dir_fd=directory,follow_symlinks=False)
-   if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid(): raise SystemExit('Unsafe inbox file')
-   os.unlink(p.name,dir_fd=directory)
-  except FileNotFoundError: pass
- os.close(directory);raise SystemExit(0)
-name=sys.argv[2];size=int(sys.argv[3])
-if not name or len(name.encode())>246 or re.search(r'[/\\\x00-\x1f\x7f]',name) or name in ('.','..') or size<0: raise SystemExit('Invalid file')
-partial='.'+secrets.token_hex(16)+'.part'
-fd=os.open(partial,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
-finished=None
-def interrupted(*_): raise InterruptedError('Upload cancelled')
-signal.signal(signal.SIGTERM,interrupted)
-signal.signal(signal.SIGINT,interrupted)
-try:
- emit({'ready':True})
- written=0
- with os.fdopen(fd,'wb') as output:
-  while written<size:
-   chunk=sys.stdin.buffer.read(min(65536,size-written))
-   if not chunk: raise IOError('Incomplete upload')
-   output.write(chunk);output.flush();written+=len(chunk)
-   emit({'received':written})
-  if sys.stdin.buffer.read(1): raise IOError('Excess upload bytes')
-  output.flush();os.fsync(output.fileno())
- for attempt in range(32):
-  candidate=secrets.token_hex(4)+'_'+name
-  try:
-   os.link(partial,candidate,src_dir_fd=directory,dst_dir_fd=directory,follow_symlinks=False)
-   finished=candidate;break
-  except FileExistsError: pass
- if finished is None: raise IOError('Could not reserve filename')
- os.unlink(partial,dir_fd=directory);os.fsync(directory)
- emit({'path':str(base/finished)})
-except BaseException:
- if finished:
-  try: os.unlink(finished,dir_fd=directory)
-  except FileNotFoundError: pass
- raise
-finally:
- try: os.unlink(partial,dir_fd=directory)
- except FileNotFoundError: pass
- os.close(directory)
-`
-
 export async function writeInboxFile(
   source: Source,
   file: InboxFile,
@@ -107,7 +46,10 @@ export async function writeInboxFile(
     helper.stop()
     reject(error)
   }
-  const helper = runSourceHelper(source, inboxPython, ['write', file.name, String(file.size)], {
+  // The same bounded writer runs locally and over SSH; only Canvas's private inbox is writable.
+  const command = await sourceOperation(source, 'inbox-write', [file.name, String(file.size)])
+  signal.throwIfAborted()
+  const helper = runSourceHelper(command, {
     signal,
     failed: (reason) => fail(new Error(reason === 'stalled' ? 'timeout' : 'cancelled')),
   })
@@ -191,22 +133,7 @@ export async function writeInboxFile(
 
 export async function removeInboxFiles(source: Source, paths: string[]): Promise<void> {
   if (!paths.length) return
-  const command = sourcePythonCommand(source, inboxPython, ['remove', JSON.stringify(paths)])
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.file, command.args, { env: command.env, stdio: 'ignore' })
-    const timer = setTimeout(() => {
-      child.kill()
-      reject(new Error('cleanupFailed'))
-    }, 15_000)
-    timer.unref()
-    child.once('error', (error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
-    child.once('close', (code) => {
-      clearTimeout(timer)
-      if (code === 0) resolve()
-      else reject(new Error('cleanupFailed'))
-    })
+  await runOperation(source, 'inbox-remove', [JSON.stringify(paths)]).catch(() => {
+    throw new Error('cleanupFailed')
   })
 }

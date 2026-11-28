@@ -3,7 +3,7 @@ import type { CaptureLease } from './capture.ts'
 import { CaptureService } from './capture.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
 import { LineSplitter } from './lines.ts'
-import { sourcePythonCommand } from './source-command.ts'
+import { sourceOperation } from './source-cli.ts'
 import { sourceConnectionKey, type FileOrigin, type Source, type Store } from './state.ts'
 
 export class SourcePreviewError extends Error {
@@ -30,14 +30,11 @@ export class SourcePreviewService {
   private previews = new Map<string, Preview>()
   private closing = new Set<Promise<void>>()
   private closed = false
-  private readonly script: string
   constructor(
     private readonly store: Store,
     private readonly captures: CaptureService,
-    helper: string,
     private readonly idleTtlMs = 30 * 60_000,
   ) {
-    this.script = `import sys\nscope = {"__name__": "canvas_preview"}\nexec(${JSON.stringify(helper)}, scope)\nscope["serve_file_preview"](sys.argv[1])`
     store.on('sessions', this.prune)
     store.on('change', this.prune)
   }
@@ -71,6 +68,8 @@ export class SourcePreviewService {
     const source = this.source(origin, session),
       base = normalizeCapturePublicBase(publicBase)
     const key = JSON.stringify([session, origin.sourceKey, origin.path, base])
+    const command = await sourceOperation(source, 'serve-file-preview', [origin.path])
+    this.source(origin, session)
     const existing = this.previews.get(key)
     if (existing) {
       const result = await existing.ready
@@ -78,7 +77,6 @@ export class SourcePreviewService {
       return result
     }
     if (this.previews.size >= 32) throw new SourcePreviewError('source-preview-start-failed')
-    const command = sourcePythonCommand(source, this.script, [origin.path])
     const child = spawn(command.file, command.args, {
       env: command.env,
       stdio: ['pipe', 'pipe', 'pipe'],

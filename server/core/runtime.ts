@@ -2,15 +2,11 @@
 import { ensureSocketTunnel } from '../ssh-tunnels.ts'
 import type { Source } from '../state.ts'
 import { CoreRpc } from '../core/rpc.ts'
-import { discoverCorePython, localCoreSocket, parseCoreSocket } from '../core/endpoint.ts'
+import { localCoreSocket, parseCoreSocket } from '../core/endpoint.ts'
+import { runOperation } from '../source-cli.ts'
 import { CoreLayout } from '../core/layout.ts'
 import { createCoreClient } from '../core/client.ts'
-import {
-  commandEnvironment,
-  execute,
-  sourcePythonCommand,
-  validateSource,
-} from '../source-command.ts'
+import { validateSource } from '../source-command.ts'
 import { watchCore } from './watch.ts'
 import type { StartWatch } from '../source-follow.ts'
 import {
@@ -24,14 +20,10 @@ import type { Runtime, RuntimeListing } from '../runtimes.ts'
 
 async function discoverCoreSocket(source: Source, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()
-  if (source.transport === 'local') return localCoreSocket(source, signal)
   const location = { herdrSocket: source.herdrSocket, herdrSession: source.herdrSession }
+  if (source.transport === 'local') return localCoreSocket(location)
   return parseCoreSocket(
-    await execute(
-      sourcePythonCommand(source, discoverCorePython, [JSON.stringify(location)]),
-      commandEnvironment(),
-      signal,
-    ),
+    await runOperation(source, 'core-socket', [JSON.stringify(location)], { signal }),
   )
 }
 

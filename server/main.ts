@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
-import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
@@ -17,11 +16,8 @@ import { allowedOrigin, parseAllowedOrigins, bearerToken } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
-import {
-  prepareOpenBridge,
-  writeRemoteBridgeRegistry,
-  installCanvasHelper,
-} from './canvas-helper.ts'
+import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
+import { readySourceCli } from './source-cli.ts'
 import { followResources, listResources, withProgress } from './runtimes.ts'
 import { SourceWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
@@ -75,8 +71,7 @@ store.on('change', (normalGeometryChanged: boolean) => {
   watchers.sync()
 })
 const uploads = new UploadService(terminals)
-const helperBytes = readFileSync(new URL('../cli/canvas', import.meta.url))
-const sourcePreviews = new SourcePreviewService(store, captures, helperBytes.toString('utf8'))
+const sourcePreviews = new SourcePreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
 const socketSessions = new WeakMap<import('ws').WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
@@ -94,7 +89,7 @@ const downloads = new OpenDownloadService({
   readTemporary: (id, range) => assets.readTemporary(id, range),
   prepare: prepareOpenBridge,
   publishRemote: writeRemoteBridgeRegistry,
-  installHelper: (source) => installCanvasHelper(source, helperBytes),
+  deployCli: readySourceCli,
   resources: listResources,
   recipient: async (sourceId, windowId) => {
     const recipient = await terminals.downloadRecipient(sourceId, windowId)
@@ -156,7 +151,7 @@ app.use('*', async (c, next) => {
   return next()
 })
 const staticDir = resolve(
-  process.env.CANVAS_STATIC_DIR ?? fileURLToPath(new URL('../web/', import.meta.url)),
+  process.env.CANVAS_STATIC_DIR ?? fileURLToPath(new URL('./web/', import.meta.url)),
 )
 const documents = new Hono()
 documents.use('/api/document/:id/*', async (c, next) => {

@@ -15,6 +15,7 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
+import { testCli } from '../cli/test-cli.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -52,6 +53,7 @@ async function fixture(
     ],
   })
   const downloads = new OpenDownloadService({
+    deployCli: testCli,
     createUpload: (input) => assets.begin(input),
     readTemporary: (id) => assets.readTemporary(id),
     prepare: async () => {
@@ -616,7 +618,7 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
   assert.equal(f.reads(), 0)
   const aborted = new AbortController()
   aborted.abort()
-  assert.throws(() => regularSourceFiles(f.source, paths, aborted.signal))
+  await assert.rejects(regularSourceFiles(f.source, paths, aborted.signal))
 })
 
 test('OSC 8 file hostnames are metadata and paths are checked on the selected SSH source', async (t) => {

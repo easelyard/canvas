@@ -1,4 +1,5 @@
 // The connections Canvas holds to each source: SSH socket forwards and open terminals.
+import { runOperation } from './source-cli.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSocketTunnels, ensureSocketTunnel } from './ssh-tunnels.ts'
 import { isLoopbackHost } from './loopback.ts'
@@ -71,7 +72,25 @@ export function tunnelRequest(
     sshArgs: ssh,
     env: commandEnvironment(),
     discover: async () => endpoints,
-    ...(reverse ? { reverse } : {}),
+    ...(reverse
+      ? {
+          reverse,
+          inspectReverse: async (
+            operation: 'prepare' | 'ready' | 'clean',
+            identities: Record<string, string | null>,
+          ) =>
+            JSON.parse(
+              await runOperation(
+                source,
+                'reverse-sockets',
+                [operation, JSON.stringify(identities)],
+                {
+                  timeoutMs: 8000,
+                },
+              ),
+            ) as Record<string, string>,
+        }
+      : {}),
     ...(cleanupRemote ? { cleanupRemote } : {}),
   }
 }

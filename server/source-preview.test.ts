@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { getRequestListener } from '@hono/node-server'
@@ -13,6 +13,7 @@ import { OpenDownloadService } from './open-download.ts'
 import { SourcePreviewService } from './source-preview.ts'
 import { Store, sourceConnectionKey, type Canvas, type FileOrigin, type Source } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
+import { testCli } from '../cli/test-cli.ts'
 
 async function fixture(t: TestContext, idleTtlMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-source-preview-'))
@@ -28,13 +29,9 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   }
   store.put('source', source)
   const captures = new CaptureService(store)
-  const previews = new SourcePreviewService(
-    store,
-    captures,
-    await readFile(new URL('../cli/canvas', import.meta.url), 'utf8'),
-    idleTtlMs,
-  )
+  const previews = new SourcePreviewService(store, captures, idleTtlMs)
   const downloads = new OpenDownloadService({
+    deployCli: testCli,
     createUpload: (metadata) => assets.begin(metadata),
     readTemporary: (id, range) => assets.readTemporary(id, range),
     prepare: async () => {

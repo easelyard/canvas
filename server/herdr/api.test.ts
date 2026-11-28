@@ -5,8 +5,8 @@ import { createServer, type Socket } from 'node:net'
 import { mkdtemp, mkdir, rm, symlink, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cliArgs } from '../../cli/test-cli.ts'
 import {
-  discoverHerdrPython,
   herdrApiRequest,
   herdrSocketPaths,
   localHerdrSockets,
@@ -137,10 +137,14 @@ test('local and SSH discovery agree on a named session without running a CLI', a
     assert.deepEqual(await localHerdrSockets(location), paths)
     assert.deepEqual(
       parseHerdrSockets(
-        execFileSync('/usr/bin/python3', ['-c', discoverHerdrPython, JSON.stringify(location)], {
-          env: { HOME: root, XDG_CONFIG_HOME: config },
-          encoding: 'utf8',
-        }),
+        execFileSync(
+          process.execPath,
+          cliArgs(['internal', 'herdr-sockets', JSON.stringify(location)]),
+          {
+            env: { HOME: root, XDG_CONFIG_HOME: config },
+            encoding: 'utf8',
+          },
+        ),
       ),
       paths,
     )
@@ -253,8 +257,8 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   assert.deepEqual(
     parseHerdrSockets(
       execFileSync(
-        'python3',
-        ['-c', discoverHerdrPython, JSON.stringify({ herdrSocket: paths.api })],
+        process.execPath,
+        cliArgs(['internal', 'herdr-sockets', JSON.stringify({ herdrSocket: paths.api })]),
         { encoding: 'utf8' },
       ),
     ),

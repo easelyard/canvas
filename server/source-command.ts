@@ -90,41 +90,23 @@ export function sshOptions(source: Source): string[] {
   return [...options, '--', ssh.destination]
 }
 
-/** One scoped process for file transfer; no terminal or runtime state is changed. */
-export function sourcePythonCommand(source: Source, script: string, args: string[]) {
-  validateSource(source)
-  const command = ['python3', '-c', script, ...args]
-  return source.transport === 'local'
-    ? { file: command[0]!, args: command.slice(1), env: commandEnvironment() }
-    : {
-        file: 'ssh',
-        args: [...sshOptions(source), `exec ${command.map(shellQuote).join(' ')}`],
-        env: commandEnvironment(),
-      }
-}
-
-/** Private loopback transport for an explicitly opened web application. */
-
 /** How long a helper on a source may go without a sign of life. */
 const HELPER_IDLE_MS = 60_000
 /** How long a helper asked to stop has before it is killed. */
 const HELPER_KILL_MS = 2000
 
 /**
- * Runs a Python helper on the source for one transfer. It fails as stalled once `renew` has not
- * been called for a minute, or as cancelled when `signal` aborts; `stop` asks it to end, and
+ * Runs one Canvas CLI operation on the source for a transfer. It fails as stalled once `renew` has
+ * not been called for a minute, or as cancelled when `signal` aborts; `stop` asks it to end, and
  * kills it if it has not two seconds later. `exited` resolves with its exit code.
  */
 export function runSourceHelper(
-  source: Source,
-  script: string,
-  args: string[],
+  command: { file: string; args: string[]; env: NodeJS.ProcessEnv },
   options: {
     signal: AbortSignal
     failed(reason: 'stalled' | 'cancelled'): void
   },
 ) {
-  const command = sourcePythonCommand(source, script, args)
   const child = spawn(command.file, command.args, {
     env: command.env,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -201,53 +183,6 @@ export async function editorAuthority(
 export async function runRemoteShell(source: Source, command: string): Promise<string> {
   if (source.transport !== 'ssh') throw new Error('Remote shell is only available for SSH sources')
   return await execute({ file: 'ssh', args: [...sshOptions(source), command] })
-}
-
-export async function runRemoteShellWithInput(
-  source: Source,
-  command: string,
-  input: Buffer | string,
-): Promise<string> {
-  if (source.transport !== 'ssh') throw new Error('Remote shell is only available for SSH sources')
-  const child = spawn('ssh', [...sshOptions(source), command], {
-    env: commandEnvironment(),
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  let stdout = '',
-    stderr = '',
-    settled = false
-  let resolve!: (value: string) => void
-  let reject!: (reason: Error) => void
-  const result = new Promise<string>((ok, fail) => {
-    resolve = ok
-    reject = fail
-  })
-  const finish = (error?: Error) => {
-    if (settled) return
-    settled = true
-    clearTimeout(timer)
-    if (error) reject(error)
-    else resolve(stdout.trimEnd())
-  }
-  const timer = setTimeout(() => {
-    child.kill('SIGTERM')
-    finish(new Error('SSH registry command timed out'))
-  }, COMMAND_TIMEOUT)
-  timer.unref()
-  child.stdout?.on('data', (chunk: Buffer) => {
-    stdout = `${stdout}${chunk.toString('utf8')}`.slice(-64 * 1024)
-  })
-  child.stderr?.on('data', (chunk: Buffer) => {
-    stderr = `${stderr}${chunk.toString('utf8')}`.slice(-1200)
-  })
-  child.once('error', (error) => finish(error))
-  child.stdin?.once('error', (error) => finish(error))
-  child.once('close', (code) => {
-    if (code === 0) finish()
-    else finish(new Error(stderr.trim() || `SSH registry command exited with code ${code}`))
-  })
-  child.stdin?.end(input)
-  return await result
 }
 
 export function commandEnvironment(): NodeJS.ProcessEnv {

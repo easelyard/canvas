@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,32 +9,31 @@ const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
 async function runIsolated(t: TestContext, body: string, completedRace?: 'reported' | 'late') {
   const root = await mkdtemp(join(tmpdir(), 'canvas-inbox-test-'))
-  const bin = join(root, 'bin')
-  await mkdir(bin)
-  // Redirect only this Python process's Path.home(). The test runner's HOME,
-  // user configuration and concurrent test processes are never modified.
-  const wrapper = join(bin, 'python3')
+  const hooks = join(root, 'hooks.mjs')
+  // The CLI runs with this process's loader flags, so a preload reaches the inbox writer itself.
+  // It holds the final path line where a real writer could be stopped after its durable commit.
   await writeFile(
-    wrapper,
-    `#!/usr/bin/python3
-import pathlib,sys,json
-test_root=pathlib.Path(__file__).parent.parent/'inbox-home'
-pathlib.Path.home=classmethod(lambda cls:test_root)
-assert sys.argv[1]=='-c'
-script=sys.argv[2]
-sys.argv=['-c',*sys.argv[3:]]
-race=${JSON.stringify(completedRace ?? '')}
-if race:
- marker=json.dumps(str(test_root.parent/'completed-race-ready'))
- if race=='reported':
-  replacement=" signal.signal(signal.SIGTERM,lambda *_:os._exit(0))\\n emit({'path':str(base/finished)})\\n pathlib.Path("+marker+").write_text('ready')\\n __import__('time').sleep(5)\\n os._exit(0)"
- else:
-  replacement=" def stopped_after_commit(*_):\\n  emit({'path':str(base/finished)})\\n  os._exit(0)\\n signal.signal(signal.SIGTERM,stopped_after_commit)\\n pathlib.Path("+marker+").write_text('ready')\\n __import__('time').sleep(5)\\n emit({'path':str(base/finished)})"
- script=script.replace(" emit({'path':str(base/finished)})",replacement)
-exec(compile(script,'<canvas-inbox-fixture>','exec'),{'__name__':'__main__'})
+    hooks,
+    `import { writeFileSync } from 'node:fs'
+const race = ${JSON.stringify(completedRace ?? '')}
+if (race && process.argv.includes('inbox-write')) {
+  const marker = ${JSON.stringify(join(root, 'completed-race-ready'))}
+  const write = process.stdout.write.bind(process.stdout)
+  process.stdout.write = (chunk, ...rest) => {
+    if (!String(chunk).includes('"path"')) return write(chunk, ...rest)
+    if (race === 'reported') write(chunk)
+    const finish = () => {
+      if (race === 'late') write(chunk)
+      process.exit(0)
+    }
+    process.on('SIGTERM', finish)
+    writeFileSync(marker, 'ready')
+    setTimeout(finish, 5000)
+    return true
+  }
+}
 `,
   )
-  await chmod(wrapper, 0o700)
   t.after(() => rm(root, { recursive: true, force: true }))
   const script = `
 import assert from 'node:assert/strict';
@@ -53,11 +52,12 @@ ${body}
   await new Promise<void>((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ['--import', 'tsx', '--input-type=module', '--eval', script],
+      ['--import', 'tsx', '--import', hooks, '--input-type=module', '--eval', script],
       {
         cwd: sourceRoot,
         env: {
-          PATH: `${bin}:${process.env.PATH || '/usr/bin:/bin'}`,
+          PATH: process.env.PATH || '/usr/bin:/bin',
+          HOME: join(root, 'inbox-home'),
           LANG: 'C.UTF-8',
           CANVAS_INBOX_TEST_ROOT: root,
         },

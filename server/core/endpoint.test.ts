@@ -5,8 +5,8 @@ import { createServer } from 'node:net'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { cliArgs } from '../../cli/test-cli.ts'
 import {
-  discoverCorePython,
   localCoreSocket,
   parseCoreSocket,
   validateCoreLocation,
@@ -41,12 +41,12 @@ test('core discovery follows explicit, environment, TOML, runtime and session en
     ...['default', 'scratch', 'from-env'].map((name) => join(run, `${name}.sock`)),
   ])
     await listen(t, path)
-  // Runs the script the way the SSH transport does, with a synthetic environment.
+  // Runs the CLI operation the way the SSH transport does, with a synthetic environment.
   const discover = (location: CoreLocation, environment: Record<string, string>) =>
     new Promise<string>((resolve, reject) =>
       execFile(
-        'python3',
-        ['-c', discoverCorePython, JSON.stringify(location)],
+        process.execPath,
+        cliArgs(['internal', 'core-socket', JSON.stringify(location)]),
         { env: environment },
         (error, stdout, stderr) =>
           error ? reject(new Error(stderr)) : resolve(parseCoreSocket(stdout)),

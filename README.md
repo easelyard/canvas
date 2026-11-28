@@ -34,8 +34,9 @@ layouts and processes.
 ## Quick start
 
 Requirements: Node.js 24+ on a POSIX host (Linux is tested). Connected machines
-need an existing herdr session and Python 3.8+. SSH connections use key
-authentication, verified host keys and OpenSSH Unix-socket forwarding.
+need an existing herdr session and Node.js 24+, as nvm's default or on `PATH`.
+SSH connections use key authentication, verified host keys and OpenSSH
+Unix-socket forwarding. Connected machines need no network access of their own.
 
 ```sh
 npm install --global @thezzisu/canvas
@@ -56,10 +57,10 @@ Add local or SSH connections from the sidebar. SSH accepts an alias,
 `user@host` or `ssh://user@host:port`. Select the herdr session, or give an
 absolute socket path.
 
-| Runtime          | Supports                                                                     |
-| ---------------- | ---------------------------------------------------------------------------- |
-| Herdr TUI        | herdr 0.9.5                                                                  |
-| Herdr Core / App | herdr-core 0.1.22 and herdr-app 0.1.17 (config discovery needs Python 3.11+) |
+| Runtime          | Supports                               |
+| ---------------- | -------------------------------------- |
+| Herdr TUI        | herdr 0.9.5                            |
+| Herdr Core / App | herdr-core 0.1.22 and herdr-app 0.1.17 |
 
 No TUI or desktop app process needs to stay open. Configure a separate SSH
 connection for each remote core. While a browser has Canvas open, and for 20
@@ -68,9 +69,11 @@ follows its changes; window lists are pushed, not polled.
 
 ## Terminal commands
 
-Run these inside a connected herdr pane while its Canvas tab is open. Canvas
-installs a small Python helper at `~/.local/bin/canvas` on each connected
-machine; keep that directory in `PATH`.
+Run these inside a connected herdr pane while its Canvas tab is open. When it
+connects, Canvas copies its own program to each machine over that connection,
+under `~/.local/share/canvas/cli/`, and points `~/.local/bin/canvas` at it; keep
+that directory in `PATH`. Any `canvas` you run hands the command to the version
+of the Canvas server that serves your terminal.
 
 ```sh
 canvas open ./report.pdf                # preview or download a file
