@@ -1,4 +1,4 @@
-import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
+import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -160,7 +160,7 @@ export const canvasSchema = z
   .object({
     id: z.string().uuid().optional(),
     name: z.string().trim().min(1).max(100),
-    nodes: z.array(itemSchema).max(500).default([]),
+    nodes: z.array(itemSchema).max(MAX_CANVAS_ITEMS).default([]),
     snapToGrid: z.boolean().optional(),
   })
   .strict()
@@ -457,7 +457,7 @@ export class Store extends EventEmitter {
           current.windowId === node.windowId),
     )
     if (!existing) {
-      if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
+      if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
       canvas.nodes.splice(
         Math.min(item.index, canvas.nodes.length),
         0,
@@ -738,7 +738,7 @@ export class Store extends EventEmitter {
         (node.type === 'asset' && item.type === 'asset' && item.assetId === node.assetId),
     )
     if (!existing) {
-      if (target.nodes.length >= 500) throw new Error('Canvas contains too many items')
+      if (target.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
       target.nodes.push({ ...node, ...coordinates })
       this.db
         .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
@@ -796,7 +796,7 @@ export class Store extends EventEmitter {
       .parse({ x: position.x, y: position.y })
     if (isSystemCanvas(canvas.id)) throw new Error('Canvas not found')
     if (canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) return
-    if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
+    if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
     canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, width: 360, height: 280 })
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")

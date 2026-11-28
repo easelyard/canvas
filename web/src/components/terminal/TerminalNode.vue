@@ -743,7 +743,8 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('panels.scan.title'),
     icon: 'i-lucide-scan-text',
-    disabled: !keepTerminal.value || closed.value,
+    // A scan reads the painted terminal, which a shown capture app covers.
+    disabled: !keepTerminal.value || closed.value || showApp.value,
     onSelect: () => action('scan'),
   },
   ...(canCompose.value

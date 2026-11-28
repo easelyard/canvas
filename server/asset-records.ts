@@ -8,7 +8,7 @@ import type {
   AssetVersionView,
   AssetView,
 } from '../shared/assets.ts'
-import { isSystemCanvas } from '../shared/system-canvases.ts'
+import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { Canvas, FileOrigin, Store } from './state.ts'
 
 export const ASSET_SCHEMA = [
@@ -480,7 +480,13 @@ export class AssetRecords {
       const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       for (const { canvasId, index, node } of item.cards) {
         const canvas = this.store.get<Canvas>('canvas', canvasId)
-        if (!canvas || isSystemCanvas(canvasId) || canvas.nodes.some((item) => item.id === node.id))
+        // A canvas that went away, or filled up meanwhile, does not get its card back.
+        if (
+          !canvas ||
+          isSystemCanvas(canvasId) ||
+          canvas.nodes.length >= MAX_CANVAS_ITEMS ||
+          canvas.nodes.some((item) => item.id === node.id)
+        )
           continue
         canvas.nodes.splice(Math.min(index, canvas.nodes.length), 0, node)
         update.run(JSON.stringify(canvas), canvasId)

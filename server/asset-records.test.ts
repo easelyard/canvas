@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type Source } from './state.ts'
+import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict } from './asset-records.ts'
 import { assetTitle } from '../shared/assets.ts'
@@ -405,4 +406,31 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   })
   const [card] = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
   assert.deepEqual(card?.type === 'asset' && [card.assetId, card.x, card.y], [made.id, 5, 6])
+})
+
+test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t)
+  const hash = await f.blob('x')
+  const asset = f.records.create({
+    origin: 'upload',
+    files: [{ path: 'x', hash }],
+    card: { canvasId: f.canvas.id, x: 0, y: 0 },
+  })
+  const { token } = f.records.delete(asset.id)
+  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
+  canvas.nodes = Array.from({ length: MAX_CANVAS_ITEMS }, () => ({
+    id: randomUUID(),
+    type: 'note' as const,
+    title: '',
+    content: '',
+    color: 'yellow' as const,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+  }))
+  f.store.put<Canvas>('canvas', canvas)
+  assert(f.records.undoDelete(token), 'the Asset comes back')
+  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)
 })

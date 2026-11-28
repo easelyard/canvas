@@ -11,7 +11,7 @@ import {
   uuid,
   type ApiContext,
 } from '../../api/api'
-import { filePreferenceKeys } from '../files/file-view'
+import { assetCardKeys, filePreferenceKeys } from '../files/file-view'
 import { noteScrollKey } from '../notes/note-scroll'
 import { cardZoomKey } from '../../utils/canvas/card-zoom'
 import type { CanvasNode } from '../../api/types'
@@ -145,7 +145,10 @@ export function useCardRemovalUndo(options: {
             : [
                 cardZoomKey(context.id, node.id),
                 ...(node.type === 'asset'
-                  ? filePreferenceKeys(context.id, canvasId, node.id)
+                  ? [
+                      ...filePreferenceKeys(context.id, canvasId, node.id),
+                      ...assetCardKeys(context.id, canvasId, node.id),
+                    ]
                   : [noteScrollKey(context.id, canvasId, node.id)]),
               ],
       }

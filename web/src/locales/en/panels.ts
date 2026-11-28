@@ -61,7 +61,6 @@ export default {
     unreadableTransfer: 'Could not read the dropped file',
     uploadingTo: 'Uploading to {name}',
     addFailed: 'Could not add this file',
-    dropToAdd: 'Drop to add a file note',
     adding: 'Adding file',
     download: 'Download file',
     remove: 'Remove file',
