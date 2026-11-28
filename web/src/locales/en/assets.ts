@@ -13,7 +13,6 @@ export default {
   addToCanvas: 'Add to canvas',
   addToAssets: 'Add to Assets',
   addFiles: 'Add files',
-  download: 'Download',
   downloadAll: 'Download all',
   delete: 'Delete',
   deleted: 'Deleted {name}',
