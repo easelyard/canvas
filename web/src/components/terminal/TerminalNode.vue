@@ -406,7 +406,7 @@ function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
   event.stopPropagation()
   closeComposer()
-  assetsOpen.value = false
+  closeAssets()
   if (event.button === 2) return
   if (!props.data.mobile) terminal?.focus()
   else if (event.pointerType !== 'touch') terminal?.focus()
@@ -422,10 +422,22 @@ const assetsOpen = ref(false)
 const assetsUnseen = computed(
   () => !assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
 )
-function toggleAssets() {
-  assetsOpen.value = !assetsOpen.value
-  if (assetsOpen.value) closeComposer()
+// Like the composer, open Assets hold focus on desktop (so Escape and the wheel reach them) and
+// hand it back to the terminal when they close.
+const assetsDropDown = ref<{ focus(): void }>()
+function closeAssets(focusTerminal = false) {
+  if (!assetsOpen.value) return
+  assetsOpen.value = false
+  if (focusTerminal && !props.data.mobile) terminal?.focus()
 }
+function toggleAssets() {
+  if (assetsOpen.value) return closeAssets(true)
+  assetsOpen.value = true
+  closeComposer()
+}
+watch(assetsDropDown, (dropDown) => {
+  if (dropDown && !props.data.mobile) dropDown.focus()
+})
 // The open list shows everything, including what arrives or is uploaded while it is open.
 watch(
   () => assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
@@ -1094,11 +1106,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
       <Transition name="terminal-composer"
         ><TerminalDropDown
           v-if="assetsOpen && showAssets"
+          ref="assetsDropDown"
           class="terminal-assets"
           storage="canvas:assets-height"
           :label="t('assets.title')"
           :mobile="data.mobile"
-          @close="assetsOpen = false"
+          @close="closeAssets(true)"
           ><AssetTimeline
             class="terminal-assets-list"
             compact

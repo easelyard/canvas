@@ -62,7 +62,7 @@ function keydown(event: KeyboardEvent) {
   event.stopPropagation()
   emit('close')
 }
-defineExpose({ root })
+defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
 </script>
 
 <template>
@@ -73,6 +73,7 @@ defineExpose({ root })
     :class="{ full: fraction >= 1, mobile }"
     :style="{ height: `${fraction * 100}%` }"
     role="region"
+    tabindex="-1"
     :aria-label="label"
     @pointerdown.stop
     @mousedown.stop
@@ -117,6 +118,9 @@ defineExpose({ root })
   color: var(--ui-text);
   font-size: var(--text-base);
   line-height: 1.5;
+}
+.terminal-drop-down:focus {
+  outline: none;
 }
 .terminal-drop-down.full {
   border-bottom: 0;
