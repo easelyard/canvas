@@ -125,16 +125,18 @@ export function reusedNoteClipboard(
     note.parts.some(
       (part) =>
         typeof part !== 'string' &&
-        (part.reference.base !== base || !owned.has(part.reference.assetId)),
+        (part.reference.base !== base ||
+          !part.reference.assetId ||
+          !owned.has(part.reference.assetId)),
     )
   )
     return
   const ids = new Set(
-    note.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.reference.assetId])),
+    note.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.reference.assetId!])),
   )
   return {
     content: note.parts
-      .map((part) => (typeof part === 'string' ? part : attachmentToken(part.reference.assetId)))
+      .map((part) => (typeof part === 'string' ? part : attachmentToken(part.reference.assetId!)))
       .join(''),
     assets: [...ids].map((id) => owned.get(id)!),
   }

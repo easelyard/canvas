@@ -7,7 +7,7 @@ import { hideMobileKeyboard } from '../../terminal/mobile-keyboard'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata'
 import { prepareTerminalReadFocus, setTerminalReadFocus } from '../../terminal/terminal-read-focus'
 import type { WindowFocus } from '../../../utils/workspace/completion-focus'
-import type { FileCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types'
+import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types'
 import { windowKey } from '../../../stores/workspace'
 import type { CanvasScene } from './scene'
 
@@ -20,7 +20,7 @@ export function useCardFocus(scene: CanvasScene) {
   const cardId = ref('')
   const card = computed(() =>
     scene.canvas.value?.nodes.find(
-      (node): node is NoteCanvasNode | FileCanvasNode =>
+      (node): node is NoteCanvasNode | AssetCanvasNode =>
         node.id === cardId.value && node.type !== 'terminal',
     ),
   )

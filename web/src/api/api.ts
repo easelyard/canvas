@@ -9,6 +9,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The response's JSON, which may name what failed. */
+    readonly body?: unknown,
   ) {
     super(message)
   }
@@ -106,6 +108,7 @@ export async function api<T = unknown>(
     throw new ApiError(
       response.status,
       body?.error || t('common.requestFailed', { status: response.status }),
+      body,
     )
   }
   return body as T
@@ -144,6 +147,7 @@ export function apiUpload<T>(
           throw new ApiError(
             request.status,
             request.response?.error || t('common.requestFailed', { status: request.status }),
+            request.response,
           )
         resolve(request.response as T)
       } catch (error) {

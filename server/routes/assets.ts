@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
-import { zipStream } from '../zip.ts'
+import { zipSize, zipStream } from '../zip.ts'
 import { assetTitle } from '../../shared/assets.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
@@ -87,12 +87,8 @@ export function assetRoutes({ app, store, options }: RouteContext) {
         description: input.description,
         association: association(input.association),
         files: input.files,
+        ...(input.canvas ? { card: input.canvas } : {}),
       })
-      if (input.canvas)
-        store.addAssetCard(input.canvas.canvasId, asset.id, {
-          x: input.canvas.x,
-          y: input.canvas.y,
-        })
       return c.json(asset, 201)
     } catch (error) {
       const body = conflict(error)
@@ -171,18 +167,19 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     const asset = records.get(c.req.param('id'))
     if (!asset || !options.assets) return c.json({ error: 'Asset not found' }, 404)
     const files = options.assets
-    const stream = zipStream(
-      asset.files.map((file) => ({
-        path: file.path,
-        size: file.current.size,
-        modified: file.current.createdAt,
-        open: () => files.readBlob(file.current.hash, file.current.size),
-      })),
-    )
+    const entries = asset.files.map((file) => ({
+      path: file.path,
+      size: file.current.size,
+      modified: file.current.createdAt,
+      open: () => files.readBlob(file.current.hash, file.current.size),
+    }))
+    const stream = zipStream(entries)
     const name = (assetTitle(asset).replace(/\/$/u, '') || 'asset') + '.zip'
     const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
     return c.newResponse(Readable.toWeb(stream) as ReadableStream, 200, {
       'Content-Type': 'application/zip',
+      // A media ticket serves only content of a known length.
+      'Content-Length': String(zipSize(entries)),
       'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
@@ -214,14 +211,17 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     const id = options.stagedAssetId?.(c.req.param('ticket'), session)
     const staged = id ? options.assets?.temporaryAsset(id) : undefined
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
+    // Its origin counts only while its connection still has the address it was read at.
+    const source = staged.origin && store.get<Source>('source', staged.origin.sourceId)
     const file: NewFile = {
       path: assetPath(staged.asset.filename),
       hash: staged.asset.hash,
-      ...(staged.origin ? { originPath: staged.origin.path } : {}),
+      ...(source && sourceConnectionKey(source) === staged.origin!.sourceKey
+        ? { origin: staged.origin }
+        : {}),
     }
     try {
       if (to) return c.json(records.addFiles(to, [file], { replace }).asset)
-      const source = staged.origin && store.get<Source>('source', staged.origin.sourceId)
       return c.json(
         records.create({
           origin: 'terminal',
@@ -233,9 +233,6 @@ export function assetRoutes({ app, store, options }: RouteContext) {
                   ...(staged.association.windowId ? { windowId: staged.association.windowId } : {}),
                 },
               }
-            : {}),
-          ...(source && sourceConnectionKey(source) === staged.origin!.sourceKey
-            ? { originSource: { sourceId: source.id, sourceKey: staged.origin!.sourceKey } }
             : {}),
         }),
         201,

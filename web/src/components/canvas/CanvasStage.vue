@@ -6,7 +6,7 @@ import { useResizeObserver } from '@vueuse/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UEmpty from '@nuxt/ui/components/Empty.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import FileNode from '../files/FileNode.vue'
+import AssetNode from '../files/AssetNode.vue'
 import { noteColor, statusColor } from '../../utils/status'
 import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
@@ -22,6 +22,7 @@ import GroupNode from './GroupNode.vue'
 import OverviewCreateNode from './OverviewCreateNode.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import type { Node } from '@vue-flow/core'
+import type { GraphNodeType } from '../../composables/canvas/scene/graph'
 
 // The graph itself: cards on a pannable surface, with its minimap, toolbar and empty states.
 const { t } = useI18n()
@@ -127,7 +128,9 @@ const empty = computed(() => {
       }
 })
 const pageId = (node: Node) => `${node.data.sourceId}/${node.data.windowId}`
-function minimapClass(node: Node) {
+/** A node by its kind, so a check against a kind that no longer exists does not compile. */
+type GraphNode = Node & { type: GraphNodeType }
+function minimapClass(node: GraphNode) {
   if (node.type === 'terminal')
     return [
       'minimap-card minimap-window',
@@ -136,12 +139,12 @@ function minimapClass(node: Node) {
     ]
       .filter(Boolean)
       .join(' ')
-  return node.type === 'note' || node.type === 'file' ? 'minimap-card' : 'minimap-decoration'
+  return node.type === 'note' || node.type === 'asset' ? 'minimap-card' : 'minimap-decoration'
 }
-function minimapColor(node: Node) {
+function minimapColor(node: GraphNode) {
   if (node.type === 'terminal') return statusColor(node.data.status)
   if (node.type === 'note') return noteColor(node.data.color)
-  return node.type === 'file' ? '#8796b3' : 'transparent'
+  return node.type === 'asset' ? '#8796b3' : 'transparent'
 }
 </script>
 
@@ -177,9 +180,11 @@ function minimapColor(node: Node) {
     <CanvasFileDrop
       v-if="!layout.editing.value"
       ref="fileDrop"
-      :canvas-id="scene.canvas.value?.id"
-      :canvas-name="scene.canvas.value?.name"
+      :canvas-id="scene.custom.value ? scene.canvas.value?.id : scene.route.canvasId.value"
+      :canvas-name="scene.name.value"
+      :enabled="view.features.includes('assets')"
       :get-viewport="getViewport"
+      :open-asset="(id) => (shell.assetsPage = { focus: id })"
     />
     <img
       v-if="background && backgroundUrl"
@@ -248,7 +253,7 @@ function minimapColor(node: Node) {
       >
         <template #node-terminal="nodeProps"><TerminalNode v-bind="nodeProps" /></template>
         <template #node-note="nodeProps"><NoteNode v-bind="nodeProps" /></template>
-        <template #node-file="nodeProps"><FileNode v-bind="nodeProps" /></template>
+        <template #node-asset="nodeProps"><AssetNode v-bind="nodeProps" /></template>
         <template #node-group="nodeProps"><GroupNode v-bind="nodeProps" /></template>
         <template #node-create="nodeProps"><OverviewCreateNode v-bind="nodeProps" /></template>
         <CanvasMiniMap
@@ -258,8 +263,8 @@ function minimapColor(node: Node) {
           :width="shell.mobile ? 96 : 150"
           :height="shell.mobile ? 64 : 98"
           :position="shell.mobile ? 'top-right' : 'bottom-left'"
-          :node-class-name="minimapClass"
-          :node-color="minimapColor"
+          :node-class-name="(node) => minimapClass(node as GraphNode)"
+          :node-color="(node) => minimapColor(node as GraphNode)"
           :node-stroke-width="0"
           :pannable="!paging.active.value"
           :zoomable="!shell.mobile && !paging.active.value"

@@ -10,6 +10,7 @@ import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
 import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import { safeFilename } from './assets.ts'
 import type { AssetView } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
@@ -137,6 +138,11 @@ export type FileAssetContext = { origin?: FileOrigin } & (
   | { composer: ComposerTarget }
   | { staged: { sourceId?: string; windowId?: string } }
 )
+/** Stored content under a filename, as a pasted file names it. */
+export interface StoredFile {
+  hash: string
+  filename: string
+}
 export interface ComposerTarget {
   sourceId: string
   windowId: string
@@ -770,21 +776,31 @@ export class Store extends EventEmitter {
 
   /** Shows an Asset on a custom canvas, once; a second request keeps the existing card. */
   addAssetCard(canvasId: string, assetId: string, position: { x: number; y: number }): Canvas {
-    const { x, y } = nodeLayoutSchema.pick({ x: true, y: true }).parse(position)
     using transaction = this.begin()
     const canvas = this.get<Canvas>('canvas', canvasId)
-    if (!canvas || isSystemCanvas(canvasId)) throw new Error('Canvas not found')
+    if (!canvas) throw new Error('Canvas not found')
     if (!this.assets.get(assetId)) throw new Error('Asset not found')
-    if (!canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) {
-      if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
-      canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, width: 360, height: 280 })
-      this.db
-        .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-        .run(JSON.stringify(canvas), canvasId)
-    }
+    this.placeAssetCard(canvas, assetId, position)
     transaction.commit()
     this.changed()
     return canvas
+  }
+
+  /**
+   * Puts a card for an Asset on a custom canvas, unless it shows one already, inside the caller's
+   * transaction.
+   */
+  placeAssetCard(canvas: Canvas, assetId: string, position: { x: number; y: number }) {
+    const { x, y } = nodeLayoutSchema
+      .pick({ x: true, y: true })
+      .parse({ x: position.x, y: position.y })
+    if (isSystemCanvas(canvas.id)) throw new Error('Canvas not found')
+    if (canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) return
+    if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
+    canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, width: 360, height: 280 })
+    this.db
+      .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
+      .run(JSON.stringify(canvas), canvas.id)
   }
 
   hasNote(canvasId: string, noteId: string): boolean {
@@ -793,27 +809,32 @@ export class Store extends EventEmitter {
     )
   }
 
+  /** New attachments of stored content, without copying bytes; undefined if some content is gone. */
+  private referenceFiles(owner: string, files: readonly StoredFile[]): FileAsset[] | undefined {
+    if (files.some((file) => !this.hasBlob(file.hash))) return
+    const insert = this.db.prepare(
+      'INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)',
+    )
+    const link = this.db.prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
+    return files.map((file) => {
+      const id = randomUUID()
+      insert.run(id, safeFilename(file.filename), file.hash, Date.now())
+      link.run(owner, id)
+      return this.fileAsset(id)!
+    })
+  }
+
   referenceNoteFiles(
     canvasId: string,
     noteId: string,
-    assetIds: readonly string[],
+    files: readonly StoredFile[],
   ): FileAsset[] | undefined {
     using transaction = this.begin()
-    let changed = false
-    if (!this.hasNote(canvasId, noteId)) {
-      return
-    }
-    const existing = [...new Set(assetIds)].map((id) => this.fileAsset(id))
-    if (existing.some((asset) => !asset)) {
-      return
-    }
-    const assets: FileAsset[] = existing as FileAsset[]
-    const link = this.db.prepare(
-      'INSERT OR IGNORE INTO note_attachments(note_id,attachment_id) VALUES(?,?)',
-    )
-    for (const asset of assets) changed = link.run(noteId, asset.id).changes > 0 || changed
+    if (!this.hasNote(canvasId, noteId)) return
+    const assets = this.referenceFiles(noteId, files)
+    if (!assets) return
     transaction.commit()
-    if (changed) this.changed()
+    this.changed()
     return assets
   }
 
@@ -912,22 +933,14 @@ export class Store extends EventEmitter {
   }
   referenceComposerFiles(
     target: ComposerTarget,
-    assetIds: readonly string[],
+    files: readonly StoredFile[],
   ): FileAsset[] | undefined {
     using transaction = this.begin()
-    let changed = false
-    const existing = [...new Set(assetIds)].map((id) => this.fileAsset(id))
-    if (!this.acceptsWindow(target) || existing.some((asset) => !asset)) {
-      return
-    }
-    const assets: FileAsset[] = existing as FileAsset[]
-    const composer = this.ensureComposer(target)
-    const link = this.db.prepare(
-      'INSERT OR IGNORE INTO note_attachments(note_id,attachment_id) VALUES(?,?)',
-    )
-    for (const asset of assets) changed = link.run(composer.id, asset.id).changes > 0 || changed
+    if (!this.acceptsWindow(target)) return
+    const assets = this.referenceFiles(this.ensureComposer(target).id, files)
+    if (!assets) return
     transaction.commit()
-    if (changed) this.changed()
+    this.changed()
     return assets
   }
   /** Sending clears exactly the delivered version and releases the files it delivered. */

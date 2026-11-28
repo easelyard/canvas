@@ -7,14 +7,15 @@ import { requestTrustedPreview } from './trusted-preview'
 /** Open synchronously so an authenticated request cannot consume the browser's user gesture. */
 export function useSourcePreview() {
   const busy = ref(false)
-  function open(path: string, filename: string) {
+  /** `body` names which of a resource's files to preview, beside the API base. */
+  function open(path: string, filename: string, body: Record<string, unknown> = {}) {
     if (/\.html?$/iu.test(filename))
       requestTrustedPreview(filename, () => {
-        void launch(path, filename)
+        void launch(path, filename, body)
       })
-    else void launch(path, filename)
+    else void launch(path, filename, body)
   }
-  async function launch(path: string, filename: string) {
+  async function launch(path: string, filename: string, body: Record<string, unknown>) {
     if (busy.value) return
     const tab = window.open('about:blank', '_blank')
     if (!tab) {
@@ -32,7 +33,7 @@ export function useSourcePreview() {
         `${path}/preview`,
         {
           method: 'POST',
-          body: JSON.stringify({ apiBase: context.base }),
+          body: JSON.stringify({ ...body, apiBase: context.base }),
         },
         context,
       )

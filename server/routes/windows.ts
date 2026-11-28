@@ -15,6 +15,7 @@ import {
   paneActionSchema,
   composerSchema,
   sourcePathSchema,
+  storedFilesSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
 import { AssetConflict } from '../asset-records.ts'
@@ -62,10 +63,10 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
   })
   app.post('/api/sources/:id/windows/:window/composer/file-references', async (c) => {
     const input = z
-      .object({ assetIds: z.array(z.string().uuid()).min(1).max(64) })
+      .object({ files: storedFilesSchema })
       .strict()
       .parse(await c.req.json())
-    const assets = store.referenceComposerFiles(composerTarget(c), input.assetIds)
+    const assets = store.referenceComposerFiles(composerTarget(c), input.files)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
   app.get('/api/sources/:id/spaces/:space/windows/:window/pane-map', async (c) => {

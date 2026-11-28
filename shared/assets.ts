@@ -9,6 +9,8 @@ export interface AssetVersionView {
   hash: string
   size: number
   createdAt: number
+  /** Read from a connection, so HTML can be previewed from its original directory. */
+  sourcePreview?: true
 }
 
 export interface AssetFileView {
@@ -25,13 +27,13 @@ export interface AssetView {
   createdAt: number
   /** Changed files, description or association move this. */
   updatedAt: number
+  /** When a terminal last sent files into it; browsers announce each such change. */
+  pushedAt?: number
   /** Uploaded by the user, or pushed from a terminal. */
   origin: 'upload' | 'terminal'
   description: string
   sourceId?: string
   windowId?: string
-  /** Its files came from a connection, so HTML can be previewed from their original directory. */
-  sourcePreview: boolean
   files: AssetFileView[]
 }
 

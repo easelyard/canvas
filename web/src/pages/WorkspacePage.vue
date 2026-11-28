@@ -9,7 +9,9 @@ import CanvasHeader from '../components/canvas/CanvasHeader.vue'
 import CanvasStage from '../components/canvas/CanvasStage.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
-import FileNode from '../components/files/FileNode.vue'
+import AssetNode from '../components/files/AssetNode.vue'
+import AssetTimeline from '../components/files/AssetTimeline.vue'
+import { useAssetNotices } from '../composables/files/assets'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
@@ -38,7 +40,9 @@ import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 // One signed-in workspace: the sidebar, and the canvas the address names.
 const { t } = useI18n()
 const scene = createCanvasScene()
-const { workspace, session, shell, focus, layout, morph, graph } = scene
+const { workspace, session, shell, focus, layout, morph, graph, view } = scene
+// A new Asset from a terminal opens the Assets page on it.
+useAssetNotices((asset) => (shell.assetsPage = { focus: asset.id }))
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
 watch(
@@ -91,6 +95,11 @@ watch(
       :aria-hidden="(contentFontReady && shell.cardMaximized) || undefined"
     >
       <CanvasStage ref="stage" />
+      <AssetTimeline
+        v-if="shell.assetsPage && view.features.includes('assets')"
+        class="assets-page"
+        :focus="shell.assetsPage.focus"
+      />
     </main>
     <ConnectionsPanel />
     <div
@@ -119,12 +128,12 @@ watch(
         :selected="false"
         :data="graph.noteData(focus.card.value, true)"
       />
-      <FileNode
-        v-else-if="focus.card.value?.type === 'file'"
+      <AssetNode
+        v-else-if="focus.card.value?.type === 'asset'"
         :id="focus.card.value.id"
-        :key="`file:${focus.card.value.id}`"
+        :key="`asset:${focus.card.value.id}`"
         :selected="false"
-        :data="graph.fileData(focus.card.value, true)"
+        :data="graph.assetData(focus.card.value, true)"
       />
     </div>
     <BackgroundDialog
@@ -137,11 +146,7 @@ watch(
     <DirectoryDialog />
     <UrlDialog />
     <DownloadPreviewDialog />
-    <WindowContentDialog
-      :target="shell.scanTarget"
-      :canvases="workspace.canvases"
-      @close="shell.scanTarget = null"
-    />
+    <WindowContentDialog :target="shell.scanTarget" @close="shell.scanTarget = null" />
     <SettingsDialog
       v-if="workspace.settings"
       :ref="

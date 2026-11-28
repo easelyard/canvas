@@ -27,8 +27,8 @@ import { windowKey } from '../../../stores/workspace'
 import {
   isTerminalNode,
   type CanvasNode,
-  type FileCanvasNode,
-  type FileData,
+  type AssetCanvasNode,
+  type AssetData,
   type NoteCanvasNode,
   type NoteData,
   type SourceResource,
@@ -38,8 +38,11 @@ import {
 import type { CanvasScene } from './scene'
 
 const NOTE_LIMIT = 200_000
-const cardTypes = ['terminal', 'note', 'file']
-export const isCard = (node: Pick<Node, 'type'>) => cardTypes.includes(node.type || '')
+const cardTypes = ['terminal', 'note', 'asset'] as const
+/** The kinds of node a canvas draws: its cards, Overview's groups and its create tile. */
+export type GraphNodeType = (typeof cardTypes)[number] | 'group' | 'create'
+export const isCard = (node: Pick<Node, 'type'>) =>
+  (cardTypes as readonly string[]).includes(node.type || '')
 /** A window's card in the node list, whichever canvas reference or system layout drew it. */
 export const windowNode = (nodes: readonly Node[], target: OverviewInteraction) =>
   nodes.find(
@@ -149,7 +152,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     }
   }
   /** Whether a card's reading position may still be stored: same account, card still there. */
-  function persists(id: string, type: 'note' | 'file') {
+  function persists(id: string, type: 'note' | 'asset') {
     const { id: instance, base } = activeInstance.value,
       canvasId = scene.route.canvasId.value
     return () =>
@@ -189,7 +192,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       onAction: scene.cards.cardAction,
     }
   }
-  function fileData(node: FileCanvasNode, focus = false): FileData {
+  function assetData(node: AssetCanvasNode, focus = false): AssetData {
     const instanceId = activeInstance.value.id
     return {
       ...node,
@@ -202,7 +205,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       onResizeStart: scene.layout.resizeStart,
       onRemove: (id) => void scene.cards.remove(id),
       onAction: scene.cards.cardAction,
-      canPersistView: persists(node.id, 'file'),
+      canPersistView: persists(node.id, 'asset'),
     }
   }
 
@@ -226,7 +229,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   function canvasNode(node: CanvasNode): Node {
     if (isTerminalNode(node)) return terminalNode(node)
     node = { ...node, ...scene.layout.geometry(node.id) }
-    return cardNode(node, node.type === 'file' ? fileData(node) : noteData(node))
+    return cardNode(node, node.type === 'asset' ? assetData(node) : noteData(node))
   }
 
   function createNode(
@@ -462,7 +465,12 @@ export function useCanvasGraph(scene: CanvasScene) {
     })
     if (changed) setNodes(refreshed)
   }
-  const customNodes = () => (scene.canvas.value?.nodes || []).map(canvasNode)
+  /** Asset cards show only while this browser has Assets switched on. */
+  const assetsShown = () => view.features.includes('assets')
+  const customNodes = () =>
+    (scene.canvas.value?.nodes || [])
+      .filter((node) => node.type !== 'asset' || assetsShown())
+      .map(canvasNode)
 
   // Overview reorders wait for a quiet moment and then animate; nothing else does.
   const { pressed: pointerDown } = useMousePressed({ target: scene.surface, capture: true })
@@ -551,6 +559,9 @@ export function useCanvasGraph(scene: CanvasScene) {
     stateSignature = signature
     rebuild()
   })
+  watch(assetsShown, () => {
+    if (scene.kind.value === 'custom') rebuild()
+  })
   // The working set's members and order follow reads, not discovery.
   watch(
     () => workspace.workingSetEntries.map(windowKey).join(),
@@ -622,7 +633,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     visibleOverviewCount,
     terminalData,
     noteData,
-    fileData,
+    assetData,
     rebuild,
     refresh,
     announceMove,

@@ -302,7 +302,7 @@ function receive(
     session.uploadUnverified = false
     refreshUploads(session)
   } else if (
-    receiveDownload(connection, message, session.resource) ||
+    receiveDownload(connection, message) ||
     receiveCapture(sourceId, windowId, message) ||
     receiveDirectory(connection, message) ||
     receiveUrl(connection, message) ||

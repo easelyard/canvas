@@ -4,8 +4,8 @@ import { resolveApiUrl } from '../instances/instance-url'
 export interface CanvasFileReference {
   instance: string
   base: string
-  /** The attachment on its instance, which a note there can link without copying. */
-  assetId: string
+  /** The note attachment it was copied from, which that same note can reuse as it is. */
+  assetId?: string
   /** The content, which any instance's browser reads by hash. */
   hash: string
   filename: string
@@ -26,8 +26,8 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
       uuid.test(data.instance) &&
       typeof data.base === 'string' &&
       data.base.length <= 2048 &&
-      typeof data.assetId === 'string' &&
-      uuid.test(data.assetId) &&
+      (data.assetId === undefined ||
+        (typeof data.assetId === 'string' && uuid.test(data.assetId))) &&
       typeof data.hash === 'string' &&
       /^[0-9a-f]{64}$/u.test(data.hash) &&
       typeof data.filename === 'string' &&
@@ -37,7 +37,7 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
       return {
         instance: data.instance,
         base: data.base,
-        assetId: data.assetId,
+        ...(data.assetId ? { assetId: data.assetId } : {}),
         hash: data.hash,
         filename: data.filename,
       }

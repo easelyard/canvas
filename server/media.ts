@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
+import { mediaPath } from '../shared/blob-url.ts'
 
 export interface DownloadResponse {
   body: Readable
@@ -19,8 +20,6 @@ export type ReadMedia = (
   download: boolean,
 ) => Promise<DownloadResponse | undefined>
 const lifetime = 10 * 60_000
-export const mediaPath =
-  /^\/api\/(?:(?:downloads|backgrounds)\/[A-Za-z0-9_-]{1,150}|blobs\/[0-9a-f]{64}\/[^/?#\x00-\x20]{1,800})$/u
 
 export class MediaTickets {
   private tickets = new Map<string, MediaTicket>()

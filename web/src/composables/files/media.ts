@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { mediaPath } from '../../../../shared/blob-url'
 import { api, apiContext, apiRevision, apiUrl, isCurrentApi } from '../../api/api'
 
 export async function mediaTicket(
@@ -9,14 +10,8 @@ export async function mediaTicket(
 ) {
   const resource = apiUrl(path, context)
   const root = new URL(context.base)
-  if (
-    resource.search ||
-    !/^api\/(?:files|backgrounds|downloads)\/[^/]+$/.test(
-      resource.pathname.slice(root.pathname.length),
-    )
-  )
-    throw new Error('Invalid Canvas media path')
   const original = `/${resource.pathname.slice(root.pathname.length)}`
+  if (resource.search || !mediaPath.test(original)) throw new Error('Invalid Canvas media path')
   const ticket = await api<{ url: string; expiresAt: number }>(
     '/api/media-tickets',
     {

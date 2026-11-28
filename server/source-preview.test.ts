@@ -92,14 +92,21 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     const { hash } = await assets.receive(Readable.from([Buffer.from('copy')]), 4)
     const kept = store.assets.create({
       origin: 'terminal',
-      files: [{ path: name, hash, ...(includeOrigin ? { originPath: file } : {}) }],
-      ...(includeOrigin
-        ? { originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) } }
-        : {}),
+      files: [
+        {
+          path: name,
+          hash,
+          ...(includeOrigin
+            ? {
+                origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path: file },
+              }
+            : {}),
+        },
+      ],
     })
     return {
       id: kept.id,
-      sourcePreview: kept.sourcePreview,
+      sourcePreview: !!kept.files[0]!.current.sourcePreview,
       endpoint: `/api/assets/${kept.id}/preview`,
     }
   }

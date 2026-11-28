@@ -162,17 +162,25 @@ export function pasteNoteAttachments(
     return
   }
   const owned = new Map(ownedAssets.map((asset) => [asset.id, asset]))
-  const localIds = [
-    ...new Set(
+  const key = (file: { hash: string; filename: string }) => `${file.hash}/${file.filename}`
+  // This instance stores the content already: attach it by hash, without copying bytes.
+  const local = [
+    ...new Map(
       note.parts.flatMap((part) =>
         typeof part !== 'string' &&
         part.reference.base === context.base &&
-        !owned.has(part.reference.assetId)
-          ? [part.reference.assetId]
+        !(part.reference.assetId && owned.has(part.reference.assetId))
+          ? [
+              [
+                key(part.reference),
+                { hash: part.reference.hash, filename: part.reference.filename },
+              ],
+            ]
           : [],
       ),
-    ),
+    ).values(),
   ]
+  const linked = new Map<string, FileAsset>()
   const uploading = note.parts.some(
     (part) => typeof part !== 'string' && part.reference.base !== context.base,
   )
@@ -184,17 +192,18 @@ export function pasteNoteAttachments(
     replaced,
     filenames,
     async (signal) => {
-      if (localIds.length) {
-        const linked = await api<FileAsset[]>(
+      if (local.length) {
+        const assets = await api<FileAsset[]>(
           `${owner.path}/file-references`,
-          { method: 'POST', body: JSON.stringify({ assetIds: localIds }), signal },
+          { method: 'POST', body: JSON.stringify({ files: local }), signal },
           context,
         )
-        for (const asset of linked) owned.set(asset.id, asset)
+        local.forEach((file, index) => assets[index] && linked.set(key(file), assets[index]))
       }
       return loadNoteClipboard<File | FileAsset>(note, (reference) => {
         if (reference.base !== context.base) return loadCanvasFile(reference, signal)
-        const asset = owned.get(reference.assetId)
+        const asset =
+          (reference.assetId && owned.get(reference.assetId)) || linked.get(key(reference))
         if (!asset) throw new Error('fileTransfer.fileMissing')
         return Promise.resolve(asset)
       })

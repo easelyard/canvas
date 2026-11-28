@@ -1,18 +1,10 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
 import { computed, shallowRef } from 'vue'
-import { apiFetch, apiUrl } from '../../api/api'
+import { apiUrl } from '../../api/api'
 import { notify } from '../notify'
 import { downloadMedia } from './media'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 
-export interface DownloadContext {
-  canvasId?: string
-  anchorId?: string
-}
-export interface DownloadResource {
-  sourceId: string
-  windowId: string
-}
 export interface DownloadPreview {
   id: string
   filename: string
@@ -41,16 +33,7 @@ export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, do
   await downloadMedia(file.url, file.filename)
 }
 
-const requests = new Map<AbortController, TerminalConnection>()
 let received = new WeakMap<TerminalConnection, Set<string>>()
-let getDownloadContext: (resource: DownloadResource) => DownloadContext | undefined = () =>
-  undefined
-
-export function setDownloadContext(
-  getter?: (resource: DownloadResource) => DownloadContext | undefined,
-) {
-  getDownloadContext = getter || (() => undefined)
-}
 
 function firstMessage(connection: TerminalConnection, type: string, id: string) {
   const messages = received.get(connection) || new Set<string>()
@@ -62,44 +45,17 @@ function firstMessage(connection: TerminalConnection, type: string, id: string) 
   return true
 }
 
-async function prepare(connection: TerminalConnection, path: string, context: DownloadContext) {
-  const controller = new AbortController()
-  requests.set(controller, connection)
-  const timeout = setTimeout(() => controller.abort(), 10_000)
-  try {
-    await apiFetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(context),
-      signal: controller.signal,
-    })
-  } catch {
-    // The server expires an unprepared transfer and reports the failure to its
-    // helper. No browser download is attempted before staging has completed.
-  } finally {
-    clearTimeout(timeout)
-    requests.delete(controller)
-  }
-}
-
-/** Bind staging to the receiving tab's canvas without a browser decision. */
+/** A file `canvas open` staged for the browser showing its terminal. */
 export function receiveDownload(
   connection: TerminalConnection,
   message: Record<string, unknown>,
-  resource: DownloadResource,
 ): boolean {
-  if (message.type !== 'file-context' && message.type !== 'download') return false
+  if (message.type !== 'download') return false
   if (typeof message.id !== 'string' || !message.id || message.id.length > 256) return true
   let path: string
   try {
     path = `/api/downloads/${encodeURIComponent(message.id)}`
   } catch {
-    return true
-  }
-  if (message.type === 'file-context') {
-    if (!firstMessage(connection, message.type, message.id)) return true
-    const context = { ...getDownloadContext(resource) }
-    void prepare(connection, path, context)
     return true
   }
   if (
@@ -130,18 +86,10 @@ export function receiveDownload(
 }
 
 export function disconnectDownloads(connection: TerminalConnection) {
-  for (const [controller, owner] of requests) {
-    if (owner === connection) {
-      controller.abort()
-      requests.delete(controller)
-    }
-  }
   received.delete(connection)
 }
 
 export function clearDownloads() {
-  for (const controller of requests.keys()) controller.abort()
-  requests.clear()
   received = new WeakMap()
   previews.value = []
 }

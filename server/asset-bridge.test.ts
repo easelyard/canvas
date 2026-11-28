@@ -173,8 +173,20 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     'a refused pull writes nothing',
   )
   assert.match((await f.canvas(['pull', id, 'missing'])).stderr, /not in this Asset/u)
+  // A name that starts with dots is a name, not a way out of the destination.
+  await writeFile(join(f.work, '..env'), 'DOTS=1')
+  assert.equal((await f.canvas(['push', '--to', id, '..env'])).code, 0)
+  const dotted = await f.canvas(['pull', id, '..env', '-o', 'dots'])
+  assert.equal(dotted.code, 0, dotted.stderr)
+  assert.equal(await readFile(join(f.work, 'dots/..env'), 'utf8'), 'DOTS=1')
+  assert.equal(f.store.assets.get(id)!.pushedAt! >= asset.pushedAt!, true, 'a push dates the Asset')
 
-  assert.equal((await f.canvas(['rm', '--from', id, 'site'])).code, 0)
+  assert.equal(
+    (await f.canvas(['rm', '--from', id, 'site/'])).code,
+    0,
+    'a folder may end in a slash',
+  )
+  assert.equal((await f.canvas(['rm', '--from', id, '..env'])).code, 0)
   assert.deepEqual(
     f.store.assets.get(id)!.files.map((file) => file.path),
     ['notes.md'],

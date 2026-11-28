@@ -144,11 +144,13 @@ test('references share existing bytes across notes and preserve them until the l
     asset = await (await f.upload()).json()
   const peer: NoteNode = { ...f.note, id: randomUUID(), content: 'Second note' }
   const canvas = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [peer] })
-  const refs = (ids: string[]) =>
+  const refs = (count: number) =>
     f.app.request(`http://canvas.test/api/canvases/${canvas.id}/notes/${peer.id}/file-references`, {
       method: 'POST',
       headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assetIds: ids }),
+      body: JSON.stringify({
+        files: Array(count).fill({ hash: asset.hash, filename: 'linked.png' }),
+      }),
     })
   let changes = 0
   const changed = () => {
@@ -156,20 +158,25 @@ test('references share existing bytes across notes and preserve them until the l
   }
   f.store.on('change', changed)
   t.after(() => f.store.off('change', changed))
-  const linked = await refs([asset.id, asset.id])
+  const linked = await refs(2)
   assert.equal(linked.status, 200)
-  assert.deepEqual(await linked.json(), [f.store.fileAsset(asset.id)])
-  assert.equal(changes, 1)
-  assert.equal((await refs([asset.id])).status, 200)
-  assert.equal(changes, 1, 'linking existing ownership is a no-op')
-  assert.equal(f.store.fileAssetIds().length, 1)
-  assert.deepEqual(await storedBlobs(f.root), [asset.hash])
+  const [first, second] = (await linked.json()) as Array<{
+    id: string
+    hash: string
+    filename: string
+  }>
+  assert.deepEqual([first!.hash, first!.filename], [asset.hash, 'linked.png'])
+  assert.notEqual(first!.id, second!.id, 'each pasted capsule is its own attachment')
+  assert.equal(changes, 1, 'one paste is one change')
+  assert.equal(f.store.fileAssetIds().length, 3)
+  assert.deepEqual(await storedBlobs(f.root), [asset.hash], 'all of them share one stored copy')
   assert.equal(
     (f.store.get<Canvas>('canvas', canvas.id)!.nodes[0] as NoteNode).content,
     'Second note',
   )
   f.store.remove('canvas', f.canvas.id)
-  assert(f.store.fileAssetReferenced(asset.id), 'the receiving note owns the original bytes')
+  assert(!f.store.fileAssetReferenced(asset.id))
+  assert(f.store.fileAssetReferenced(first!.id), 'the receiving note owns the same bytes')
   assert.equal(
     (
       await f.app.request(`http://canvas.test${blobUrl(asset)}`, {
@@ -179,14 +186,14 @@ test('references share existing bytes across notes and preserve them until the l
     200,
   )
   f.store.updateNote(canvas.id, peer.id, { content: '' })
-  assert(f.store.fileAssetReferenced(asset.id), 'deleting a capsule keeps editor undo available')
+  assert(f.store.fileAssetReferenced(first!.id), 'deleting a capsule keeps editor undo available')
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const removed = f.store.removeCard(canvas.id, peer.id, 'fixture')!
-  assert(f.store.fileAssetReferenced(asset.id))
+  assert(f.store.fileAssetReferenced(first!.id))
   assert(f.store.restoreCard(canvas.id, removed.undo!.token, 'fixture'))
   f.store.removeCard(canvas.id, peer.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
-  assert.equal(f.store.fileAssetReferenced(asset.id), false)
+  assert.equal(f.store.fileAssetReferenced(first!.id), false)
 })
 
 test('note references require authentication and validate the whole destination batch before linking', async (t) => {
@@ -200,14 +207,20 @@ test('note references require authentication and validate the whole destination 
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
-  assert.equal((await request({ assetIds: [asset.id] }, 'expired')).status, 401)
-  assert.equal((await request({ assetIds: [asset.id] }, 'fixture', randomUUID())).status, 404)
-  assert.equal((await request({ assetIds: [asset.id, randomUUID()] })).status, 404)
+  const file = { hash: asset.hash, filename: 'linked.png' }
+  assert.equal((await request({ files: [file] }, 'expired')).status, 401)
+  assert.equal((await request({ files: [file] }, 'fixture', randomUUID())).status, 404)
+  assert.equal(
+    (await request({ files: [file, { hash: 'ab'.repeat(32), filename: 'gone.png' }] })).status,
+    404,
+    'content this server does not store links nothing',
+  )
   for (const body of [
-    { assetIds: [] },
-    { assetIds: Array(65).fill(asset.id) },
-    { assetIds: ['../file'] },
-    { assetIds: [asset.id], path: '/unrelated' },
+    { files: [] },
+    { files: Array(65).fill(file) },
+    { files: [{ hash: '../file', filename: 'x' }] },
+    { files: [{ ...file, filename: '../x' }] },
+    { files: [file], path: '/unrelated' },
   ])
     assert.equal((await request(body)).status, 400)
   assert.deepEqual(

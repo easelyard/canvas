@@ -39,11 +39,14 @@ import {
 import { statusColor } from '../../utils/status'
 import { claimNoteDrop, readNoteTransfer } from '../../utils/notes/note-transfer'
 import { isFileReference, readFileReference } from '../../utils/files/file-reference'
+import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer'
+import { notify } from '../../composables/notify'
 import {
   useComposer,
   composerHasContent,
   discardComposerDraft,
 } from '../../composables/terminal/composers'
+import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
@@ -68,6 +71,7 @@ import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
 // The editor stays out of the terminal bundle until a composer opens or a mobile terminal is focused.
 const loadComposer = () => import('./TerminalComposer.vue')
+const AssetTimeline = defineAsyncComponent(() => import('../files/AssetTimeline.vue'))
 const TerminalComposer = defineAsyncComponent(loadComposer)
 const { t } = useI18n()
 const props = defineProps<
@@ -147,6 +151,7 @@ const shortcuts = computed(() => [
   ...(mobileFocus.value && !showApp.value ? ['keyboard'] : []),
   ...(props.data.focus && !showApp.value ? ['zoom'] : []),
   ...(canCompose.value ? ['composer'] : []),
+  ...(showAssets.value ? ['assets'] : []),
 ])
 const {
   effective: settings,
@@ -408,6 +413,28 @@ function contentPointerDown(event: PointerEvent) {
 const composerTarget = () => ({ sourceId: props.data.sourceId, windowId: props.data.windowId })
 const composer = useComposer(composerTarget)
 const composerOpen = ref(false)
+// The window's Assets drop down over the terminal like the composer; only one of them is open.
+const assets = useAssets()
+const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
+const assetsOpen = ref(false)
+const assetsUnseen = computed(
+  () => !assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
+)
+function toggleAssets() {
+  assetsOpen.value = !assetsOpen.value
+  if (assetsOpen.value) closeComposer()
+}
+// The open list shows everything, including what arrives or is uploaded while it is open.
+watch(
+  () => assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
+  (unseen) => {
+    if (unseen) assets.markSeen(props.data.sourceId, props.data.windowId)
+  },
+  { immediate: true },
+)
+watch(composerOpen, (open) => {
+  if (open) assetsOpen.value = false
+})
 const canCompose = computed(
   () =>
     !showApp.value &&
@@ -532,8 +559,15 @@ function mobilePointer(action: TouchpadControl) {
 function prepareFiles() {
   return terminal?.prepareFiles()
 }
+const droppedAsset = (data: DataTransfer | null) => !!data?.types.includes(CANVAS_ASSET_TYPE)
 function noteDragOver(event: DragEvent) {
-  if (isFileReference(event.dataTransfer)) {
+  if (droppedAsset(event.dataTransfer)) {
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer!.dropEffect = noteDropAvailable.value ? 'copy' : 'none'
+    noteDrag.value = true
+    fileDrag.value = false
+  } else if (isFileReference(event.dataTransfer)) {
     event.preventDefault()
     event.stopPropagation()
     event.dataTransfer.dropEffect =
@@ -558,6 +592,19 @@ function noteDragLeave(event: DragEvent) {
   clearNoteDrag()
 }
 function dropNote(event: DragEvent) {
+  // A whole Asset types the command that pulls it.
+  if (droppedAsset(event.dataTransfer)) {
+    event.preventDefault()
+    event.stopPropagation()
+    clearNoteDrag()
+    const pull = readAssetPull(event.dataTransfer!.getData(CANVAS_ASSET_TYPE))
+    if (typeof pull === 'object') notify.warning(t(pull.error))
+    else if (pull && noteDropAvailable.value && terminal?.canPasteText()) {
+      terminal.focus()
+      terminal.pasteText(pull)
+    }
+    return
+  }
   if (isFileReference(event.dataTransfer)) {
     event.preventDefault()
     event.stopPropagation()
@@ -709,6 +756,16 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
+  ...(showAssets.value
+    ? [
+        {
+          slot: 'assets',
+          label: t('assets.title'),
+          icon: 'i-lucide-package',
+          onSelect: toggleAssets,
+        },
+      ]
+    : []),
   {
     label: t('app.renameWindow'),
     icon: 'i-lucide-pencil',
@@ -845,7 +902,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :removable="!data.overview"
         :mobile="mobileFocus"
         :shortcuts="shortcuts"
-        :priority="['previous', 'next', 'keyboard', 'composer', 'zoom']"
+        :priority="['previous', 'next', 'keyboard', 'composer', 'assets', 'zoom']"
         :trailing="['composer']"
         :disabled="closed && !data.focus"
         :add-label="t('terminal.action.addToCanvas')"
@@ -898,6 +955,18 @@ async function resized(event: { params: { width: number; height: number; x: numb
             :aria-pressed="composerOpen"
             @pointerdown.prevent
             @click="toggleComposer"
+        /></template>
+        <template #assets
+          ><UButton
+            class="terminal-assets-toggle"
+            icon="i-lucide-package"
+            :class="{ 'has-draft': assetsUnseen }"
+            :title="t('assets.title')"
+            :aria-label="t('assets.title')"
+            :active="assetsOpen"
+            :aria-pressed="assetsOpen"
+            @pointerdown.prevent
+            @click="toggleAssets"
         /></template>
         <template #zoom
           ><ContentZoom
@@ -1019,6 +1088,15 @@ async function resized(event: { params: { width: number; height: number; x: numb
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </div>
+      <Transition name="terminal-composer"
+        ><AssetTimeline
+          v-if="assetsOpen && showAssets"
+          class="terminal-assets nodrag nopan nowheel"
+          compact
+          :window="{ sourceId: data.sourceId, windowId: data.windowId }"
+          @pointerdown.stop
+          @wheel.stop
+      /></Transition>
       <Transition name="terminal-composer"
         ><TerminalComposer
           v-if="composerOpen && canCompose"
@@ -1256,10 +1334,24 @@ async function resized(event: { params: { width: number; height: number; x: numb
     transition: none;
   }
 }
-.terminal-composer-toggle {
+/* The composer and Assets toggles mark unseen content with the same dot. */
+.terminal-composer-toggle,
+.terminal-assets-toggle {
   position: relative;
 }
-.terminal-composer-toggle.has-draft::after {
+.terminal-assets {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: min(60%, 420px);
+  background: var(--ui-bg-elevated);
+  border-bottom: 1px solid var(--ui-border-accented);
+  box-shadow: var(--float-shadow);
+}
+.terminal-composer-toggle.has-draft::after,
+.terminal-assets-toggle.has-draft::after {
   content: '';
   position: absolute;
   top: 3px;

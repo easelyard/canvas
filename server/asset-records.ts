@@ -9,14 +9,17 @@ import type {
   AssetView,
 } from '../shared/assets.ts'
 import { isSystemCanvas } from '../shared/system-canvases.ts'
-import type { Canvas, Store } from './state.ts'
+import type { Canvas, FileOrigin, Store } from './state.ts'
 
 export const ASSET_SCHEMA = [
-  "CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, origin TEXT NOT NULL CHECK(origin IN ('upload','terminal')), description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, origin_source_id TEXT, origin_source_key TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))",
+  "CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, pushed_at INTEGER, origin TEXT NOT NULL CHECK(origin IN ('upload','terminal')), description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))",
   'CREATE INDEX IF NOT EXISTS assets_window ON assets(source_id, window_id)',
   'CREATE TABLE IF NOT EXISTS asset_entries (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(asset_id,path))',
-  'CREATE TABLE IF NOT EXISTS asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, origin_path TEXT, PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)',
+  // A version read from a connection keeps where: that connection, its address and the path.
+  'CREATE TABLE IF NOT EXISTS asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, origin_source_id TEXT, origin_source_key TEXT, origin_path TEXT, CHECK((origin_path IS NULL) = (origin_source_id IS NULL) AND (origin_path IS NULL) = (origin_source_key IS NULL)), PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)',
   'CREATE INDEX IF NOT EXISTS asset_versions_blob ON asset_versions(blob_hash)',
+  // The last number each path was given, kept when the path is removed: numbers are never reused.
+  'CREATE TABLE IF NOT EXISTS asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
   'CREATE TABLE IF NOT EXISTS asset_seen (source_id TEXT NOT NULL, window_id TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
@@ -55,7 +58,8 @@ export const selected = (paths: Iterable<string>, selector: string) =>
 export interface NewFile {
   path: string
   hash: string
-  originPath?: string
+  /** Where on a connection this content was read, so HTML can be previewed from its directory. */
+  origin?: FileOrigin
 }
 
 const UNDO_MS = 10_000
@@ -86,24 +90,37 @@ export class AssetRecords {
 
   /** Each live Asset, newest first, with its files and their retained versions. */
   views(): AssetView[] {
+    return this.load()
+  }
+
+  get(id: string): AssetView | undefined {
+    return this.load(id)[0]
+  }
+
+  private load(id?: string): AssetView[] {
+    const only = id === undefined ? '' : ' AND a.id=?',
+      args = id === undefined ? [] : [id]
     const rows = this.db
-      .prepare('SELECT * FROM assets WHERE deleted_at IS NULL ORDER BY created_at DESC, rowid DESC')
-      .all()
+      .prepare(
+        `SELECT * FROM assets a WHERE deleted_at IS NULL${only} ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(...args)
     const files = new Map<string, AssetFileView[]>()
     for (const row of this.db
       .prepare(
-        'SELECT e.asset_id, e.path, e.position, v.version, v.blob_hash, v.created_at, b.size FROM asset_entries e JOIN asset_versions v ON v.asset_id=e.asset_id AND v.path=e.path JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=e.asset_id WHERE a.deleted_at IS NULL ORDER BY e.asset_id, e.position, e.path, v.version DESC',
+        `SELECT e.asset_id, e.path, e.position, v.version, v.blob_hash, v.created_at, v.origin_path, b.size FROM asset_entries e JOIN asset_versions v ON v.asset_id=e.asset_id AND v.path=e.path JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=e.asset_id WHERE a.deleted_at IS NULL${only} ORDER BY e.asset_id, e.position, e.path, v.version DESC`,
       )
-      .all()) {
-      const id = String(row.asset_id),
+      .all(...args)) {
+      const asset = String(row.asset_id),
         path = String(row.path)
-      const list = files.get(id) ?? []
-      files.set(id, list)
+      const list = files.get(asset) ?? []
+      files.set(asset, list)
       const version: AssetVersionView = {
         version: Number(row.version),
         hash: String(row.blob_hash),
         size: Number(row.size),
         createdAt: Number(row.created_at),
+        ...(row.origin_path ? { sourcePreview: true as const } : {}),
       }
       const file = list.at(-1)?.path === path ? list.at(-1)! : undefined
       if (file) file.versions.push(version)
@@ -123,17 +140,13 @@ export class AssetRecords {
       id: String(row.id),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
+      ...(row.pushed_at ? { pushedAt: Number(row.pushed_at) } : {}),
       origin: row.origin as AssetView['origin'],
       description: String(row.description),
       ...(row.source_id ? { sourceId: String(row.source_id) } : {}),
       ...(row.window_id ? { windowId: String(row.window_id) } : {}),
-      sourcePreview: !!row.origin_source_id,
       files,
     }
-  }
-
-  get(id: string): AssetView | undefined {
-    return this.views().find((asset) => asset.id === id)
   }
 
   /** When each terminal's Assets were last opened, shared by every device. */
@@ -187,7 +200,10 @@ export class AssetRecords {
     origin: AssetView['origin']
     description?: string
     association?: AssetAssociation
-    originSource?: { sourceId: string; sourceKey: string }
+    /** A terminal sent it: browsers announce it. */
+    pushed?: boolean
+    /** A card for it on this canvas, made with it or not at all. */
+    card?: { canvasId: string; x: number; y: number }
     files: NewFile[]
   }): AssetView {
     this.checkFiles(input.files)
@@ -198,20 +214,24 @@ export class AssetRecords {
       this.requireBlobs(input.files)
       this.db
         .prepare(
-          'INSERT INTO assets(id,created_at,updated_at,origin,description,source_id,window_id,origin_source_id,origin_source_key) VALUES(?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO assets(id,created_at,updated_at,pushed_at,origin,description,source_id,window_id) VALUES(?,?,?,?,?,?,?,?)',
         )
         .run(
           id,
           now,
           now,
+          input.pushed ? now : null,
           input.origin,
           (input.description ?? '').slice(0, 2000),
           input.association?.sourceId ?? null,
           input.association?.windowId ?? null,
-          input.originSource?.sourceId ?? null,
-          input.originSource?.sourceKey ?? null,
         )
       input.files.forEach((file, position) => this.insertEntry(id, file, position, now))
+      if (input.card) {
+        const canvas = this.store.get<Canvas>('canvas', input.card.canvasId)
+        if (!canvas) throw new Error('Canvas not found')
+        this.store.placeAssetCard(canvas, id, input.card)
+      }
     })
     this.store.publish()
     return this.get(id)!
@@ -221,11 +241,7 @@ export class AssetRecords {
     this.db
       .prepare('INSERT INTO asset_entries(asset_id,path,position) VALUES(?,?,?)')
       .run(id, file.path, position)
-    this.db
-      .prepare(
-        'INSERT INTO asset_versions(asset_id,path,version,blob_hash,created_at,origin_path) VALUES(?,?,1,?,?,?)',
-      )
-      .run(id, file.path, file.hash, now, file.originPath ?? null)
+    this.appendVersion(id, file.path, file.hash, now, file.origin)
   }
 
   private live(id: string) {
@@ -250,7 +266,7 @@ export class AssetRecords {
   addFiles(
     id: string,
     files: NewFile[],
-    options: { replace?: boolean; description?: string } = {},
+    options: { replace?: boolean; description?: string; pushed?: boolean } = {},
   ): { asset: AssetView; changed: string[]; unchanged: string[] } {
     this.checkFiles(files)
     const now = Date.now(),
@@ -288,7 +304,7 @@ export class AssetRecords {
           changed.push(file.path)
         } else if (current.hash === file.hash) unchanged.push(file.path)
         else {
-          this.appendVersion(id, file.path, file.hash, now, file.originPath)
+          this.appendVersion(id, file.path, file.hash, now, file.origin)
           changed.push(file.path)
         }
       }
@@ -299,19 +315,39 @@ export class AssetRecords {
           .run(options.description!.slice(0, 2000), id)
       if (changed.length || describe)
         this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
+      if (changed.length && options.pushed)
+        this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
       this.prune(this.store.settings().assetVersionLimit, id)
     })
     this.store.publish()
     return { asset: this.get(id)!, changed, unchanged }
   }
 
-  private appendVersion(id: string, path: string, hash: string, now: number, originPath?: string) {
-    const next = (this.current(id, path)?.version ?? 0) + 1
+  /** The next version of a path: one past the last number it was ever given. */
+  private appendVersion(id: string, path: string, hash: string, now: number, origin?: FileOrigin) {
+    const last = this.db
+      .prepare('SELECT last FROM asset_version_numbers WHERE asset_id=? AND path=?')
+      .get(id, path)
+    const next = Number(last?.last ?? 0) + 1
     this.db
       .prepare(
-        'INSERT INTO asset_versions(asset_id,path,version,blob_hash,created_at,origin_path) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO asset_version_numbers(asset_id,path,last) VALUES(?,?,?) ON CONFLICT(asset_id,path) DO UPDATE SET last=excluded.last',
       )
-      .run(id, path, next, hash, now, originPath ?? null)
+      .run(id, path, next)
+    this.db
+      .prepare(
+        'INSERT INTO asset_versions(asset_id,path,version,blob_hash,created_at,origin_source_id,origin_source_key,origin_path) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run(
+        id,
+        path,
+        next,
+        hash,
+        now,
+        origin?.sourceId ?? null,
+        origin?.sourceKey ?? null,
+        origin?.path ?? null,
+      )
   }
 
   /** Makes an older version current again, as a new version naming the same content. */
@@ -321,11 +357,13 @@ export class AssetRecords {
     this.transaction(() => {
       this.live(id)
       const row = this.db
-        .prepare('SELECT blob_hash FROM asset_versions WHERE asset_id=? AND path=? AND version=?')
+        .prepare(
+          'SELECT blob_hash, origin_source_id, origin_source_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
+        )
         .get(id, path, version)
       if (!row) throw new Error('Version not found')
       if (this.current(id, path)?.hash === String(row.blob_hash)) return
-      this.appendVersion(id, path, String(row.blob_hash), now)
+      this.appendVersion(id, path, String(row.blob_hash), now, versionOrigin(row))
       this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
       this.prune(this.store.settings().assetVersionLimit, id)
       changed = true
@@ -377,9 +415,10 @@ export class AssetRecords {
         .map((row) => String(row.path))
       if (!paths) removed = existing
       else {
-        const missing = paths.filter((path) => !selected(existing, assetPath(path)).length)
+        const wanted = paths.map((path) => assetPath(path.replace(/\/+$/u, '')))
+        const missing = wanted.filter((path) => !selected(existing, path).length)
         if (missing.length) throw new Error(`Not in this Asset: ${missing.join(', ')}`)
-        removed = [...new Set(paths.flatMap((path) => selected(existing, path)))]
+        removed = [...new Set(wanted.flatMap((path) => selected(existing, path)))]
       }
       empty = removed.length === existing.length
       if (!empty) {
@@ -476,7 +515,7 @@ export class AssetRecords {
   file(id: string, path: string, version?: number) {
     const row = this.db
       .prepare(
-        `SELECT v.version, v.blob_hash, b.size, v.origin_path, a.origin_source_id, a.origin_source_key FROM asset_versions v JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=v.asset_id WHERE a.deleted_at IS NULL AND v.asset_id=? AND v.path=? ${version ? 'AND v.version=?' : ''} ORDER BY v.version DESC LIMIT 1`,
+        `SELECT v.version, v.blob_hash, b.size, v.origin_source_id, v.origin_source_key, v.origin_path FROM asset_versions v JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=v.asset_id WHERE a.deleted_at IS NULL AND v.asset_id=? AND v.path=? ${version ? 'AND v.version=?' : ''} ORDER BY v.version DESC LIMIT 1`,
       )
       .get(...(version ? [id, path, version] : [id, path]))
     return row
@@ -484,15 +523,18 @@ export class AssetRecords {
           version: Number(row.version),
           hash: String(row.blob_hash),
           size: Number(row.size),
-          origin:
-            row.origin_source_id && row.origin_path
-              ? {
-                  sourceId: String(row.origin_source_id),
-                  sourceKey: String(row.origin_source_key),
-                  path: String(row.origin_path),
-                }
-              : undefined,
+          origin: versionOrigin(row),
         }
       : undefined
   }
 }
+
+/** The connection a version was read from, if it was. */
+const versionOrigin = (row: Record<string, unknown>): FileOrigin | undefined =>
+  row.origin_path
+    ? {
+        sourceId: String(row.origin_source_id),
+        sourceKey: String(row.origin_source_key),
+        path: String(row.origin_path),
+      }
+    : undefined

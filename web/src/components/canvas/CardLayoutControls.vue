@@ -9,7 +9,7 @@ import { useMicaCover } from '../../composables/canvas/mica'
 
 const props = defineProps<{
   id: string
-  kind: 'terminal' | 'note' | 'file' | 'app'
+  kind: 'terminal' | 'note' | 'asset' | 'app'
   label: string
   width: number
   height: number
@@ -30,7 +30,7 @@ const handles = computed(() =>
 const icons = {
   terminal: 'i-lucide-square-terminal',
   note: 'i-lucide-sticky-note',
-  file: 'i-lucide-file',
+  asset: 'i-lucide-package',
   app: 'i-lucide-globe',
 }
 </script>

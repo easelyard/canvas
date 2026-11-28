@@ -6,9 +6,14 @@ import UAlert from '@nuxt/ui/components/Alert.vue'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import type { Canvas } from '../../api/types'
 import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content'
-import { apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
+import { api, ApiError, apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
+import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import type { AssetView } from '../../../../shared/assets'
+import { assetTitle } from '../../../../shared/assets'
+import { useAssets } from '../../composables/files/assets'
+import { confirmAssetReplace } from '../../composables/workspace/dialogs'
+import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
 import { shownScreen } from '../../composables/terminal/terminal-session'
 import { publicWebUrl } from '../../utils/terminal/terminal-links'
@@ -21,16 +26,22 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 
 type Target = { sourceId: string; spaceId: string; windowId: string; name: string }
 type FileItem = Extract<WindowContentItem, { kind: 'file' }>
-type FileAction = 'download' | 'preview' | Canvas
-const props = defineProps<{ target: Target | null; canvases: Canvas[] }>()
+type FileAction = 'download' | 'preview'
+const props = defineProps<{ target: Target | null }>()
 const emit = defineEmits<{ close: [] }>()
-const { t } = useI18n()
+const { t, n } = useI18n()
 const touch = useMobileLayout()
 const result = shallowRef<{ scan: WindowContentScan; target: Target }>()
 const loading = ref(false)
 const opening = ref('')
 const error = shallowRef<string | Error>('')
-const added = ref<string>()
+const assets = useAssets()
+/** Files chosen to keep as one Asset; Assets of this window can take them too. */
+const chosen = ref<string[]>([])
+const saving = ref(false)
+const windowAssets = computed(() =>
+  props.target ? assets.ofWindow(props.target.sourceId, props.target.windowId) : [],
+)
 const errorMessage = computed(() =>
   error.value instanceof Error ? error.value.message : error.value ? t(error.value) : '',
 )
@@ -103,39 +114,15 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
   const snapshot = result.value
   if (!snapshot || !item.path || opening.value || loading.value || props.target !== snapshot.target)
     return
-  const canvas = typeof action === 'string' ? undefined : action
   const context = apiContext()
   const current = (fileRequest = new AbortController())
   opening.value = item.id
   error.value = ''
   retryItem = undefined
-  const anchor = canvas?.nodes.find(
-    (node) =>
-      node.type === 'terminal' &&
-      node.sourceId === snapshot.target.sourceId &&
-      node.windowId === snapshot.target.windowId,
-  )
-  const destination = !canvas
-    ? {}
-    : anchor
-      ? { canvasId: canvas.id, anchorId: anchor.id }
-      : {
-          canvasId: canvas.id,
-          position: {
-            x: Math.min(
-              1e7,
-              canvas.nodes.length
-                ? Math.max(...canvas.nodes.map((node) => node.x + node.width)) + 24
-                : 80,
-            ),
-            y: 80,
-          },
-        }
   try {
     const file = await openWindowFile(
       windowPath(snapshot.target),
       item.path,
-      destination,
       context,
       current.signal,
     )
@@ -146,8 +133,7 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
       props.target !== snapshot.target
     )
       return
-    if (canvas) added.value = item.id
-    else await presentDownload(file, action === 'download')
+    await presentDownload(file, action === 'download')
   } catch (reason) {
     if (!current.signal.aborted && result.value === snapshot && props.target === snapshot.target) {
       error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
@@ -164,14 +150,40 @@ function retry() {
   if (retryItem) void openFile(retryItem.item, retryItem.action)
   else void scan()
 }
-function destinations(item: FileItem): DropdownMenuItem[] {
-  return props.canvases.map((canvas) => ({
-    label: canvas.name,
-    onSelect: () => {
-      void openFile(item, canvas)
-    },
-  }))
+/** Keeps the chosen files as one new Asset of this window, or adds them to `to`. */
+async function save(to?: AssetView, replace = false): Promise<void> {
+  const snapshot = result.value
+  if (!snapshot || saving.value || !chosen.value.length) return
+  saving.value = true
+  error.value = ''
+  try {
+    const kept = await api<AssetView>(`${windowPath(snapshot.target)}/files/save`, {
+      method: 'POST',
+      body: JSON.stringify({
+        paths: chosen.value,
+        ...(to ? { to: to.id } : {}),
+        ...(replace ? { replace: true } : {}),
+      }),
+    })
+    chosen.value = []
+    notify.success(t('assets.saved'), { description: assetTitle(kept) })
+  } catch (reason) {
+    const paths =
+      reason instanceof ApiError ? (reason.body as { paths?: string[] })?.paths : undefined
+    if (to && paths) {
+      saving.value = false
+      if (await confirmAssetReplace(paths)) await save(to, true)
+    } else error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
+  } finally {
+    saving.value = false
+  }
 }
+const addItems = computed<DropdownMenuItem[]>(() =>
+  windowAssets.value.map((asset) => ({
+    label: assetTitle(asset),
+    onSelect: () => void save(asset),
+  })),
+)
 async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
   const snapshot = result.value,
     context = apiContext()
@@ -217,7 +229,7 @@ watch(
     cancelRequests()
     result.value = undefined
     error.value = ''
-    added.value = undefined
+    chosen.value = []
     retryItem = undefined
     if (target) void scan()
   },
@@ -311,6 +323,17 @@ onBeforeUnmount(() => {
             class="flex min-w-0 items-center gap-2 px-2 py-1.5"
             :title="item.path || item.label"
           >
+            <UCheckbox
+              v-if="item.path && assets.enabled.value"
+              :model-value="chosen.includes(item.path)"
+              :aria-label="item.displayLabel"
+              @update:model-value="
+                (value) =>
+                  (chosen = value
+                    ? [...chosen, item.path!]
+                    : chosen.filter((path) => path !== item.path))
+              "
+            />
             <UIcon
               v-if="opening === item.id"
               name="i-lucide-loader-circle"
@@ -386,21 +409,6 @@ onBeforeUnmount(() => {
               :disabled="!!opening"
               @click="openFile(item)"
             />
-            <UDropdownMenu
-              :items="destinations(item)"
-              :content="{ side: 'bottom', align: 'start' }"
-              :ui="{ content: 'max-w-[280px]' }"
-            >
-              <UButton
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :icon="added === item.id ? 'i-lucide-check' : 'i-lucide-plus'"
-                trailing-icon="i-lucide-chevron-down"
-                :label="t(added === item.id ? 'panels.scan.added' : 'panels.scan.addNote')"
-                :disabled="!!opening || !canvases.length"
-              />
-            </UDropdownMenu>
           </div>
         </div>
       </section>
@@ -417,6 +425,22 @@ onBeforeUnmount(() => {
         {{ t('panels.scan.incomplete') }}
       </p>
       <span class="sr-only" role="status">{{ opening ? t('panels.scan.staging') : '' }}</span>
+    </template>
+    <template v-if="assets.enabled.value && chosen.length" #footer>
+      <UDropdownMenu v-if="addItems.length" :items="addItems" :content="{ side: 'top' }"
+        ><UButton
+          color="neutral"
+          variant="outline"
+          trailing-icon="i-lucide-chevron-up"
+          :label="t('assets.addToAsset')"
+          :disabled="saving"
+      /></UDropdownMenu>
+      <UButton
+        icon="i-lucide-package-plus"
+        :label="`${t('assets.saveAsAsset')} (${n(chosen.length)})`"
+        :loading="saving"
+        @click="save()"
+      />
     </template>
   </UModal>
 </template>

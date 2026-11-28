@@ -11,12 +11,6 @@ import { api, apiUrl, requireCurrentApi, type ApiContext } from '../../api/api'
 import { presentDownload } from '../../composables/files/downloads'
 import { t } from '../../plugins/i18n'
 
-export type ScanFileDestination = {
-  canvasId?: string
-  anchorId?: string
-  position?: { x: number; y: number }
-}
-
 /** The screen a window shows in this browser, and the layout token of its painted panes. */
 export interface ShownScreen {
   mirror: CellMirror
@@ -74,24 +68,21 @@ export async function scanWindow(
   )
 }
 
-/** Copy one source file through the server; only API file and download URLs are accepted. */
+/** Stage one source file as a temporary preview; only its download URL is accepted. */
 export async function openWindowFile(
   windowPath: string,
   path: string,
-  destination: ScanFileDestination,
   context: ApiContext,
   signal?: AbortSignal,
 ) {
   const file = await api<WindowContentOpen>(
     `${windowPath}/files/open`,
-    { method: 'POST', body: JSON.stringify({ path, ...destination }), signal },
+    { method: 'POST', body: JSON.stringify({ path }), signal },
     context,
   )
   const url = apiUrl(file.url, context)
   if (
-    !/^api\/(?:downloads\/[^/]+|blobs\/[0-9a-f]{64}\/[^/]+)$/.test(
-      url.pathname.slice(new URL(context.base).pathname.length),
-    ) ||
+    !/^api\/downloads\/[^/]+$/.test(url.pathname.slice(new URL(context.base).pathname.length)) ||
     url.search
   )
     throw new Error(t('panels.scan.openFailed'))
@@ -101,5 +92,5 @@ export async function openWindowFile(
 
 /** A terminal file link names its path on the window's own source; preview it from there. */
 export async function previewWindowFile(windowPath: string, path: string, context: ApiContext) {
-  await presentDownload(await openWindowFile(windowPath, path, {}, context))
+  await presentDownload(await openWindowFile(windowPath, path, context))
 }

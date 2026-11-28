@@ -200,7 +200,7 @@ test('pruning one reference preserves object modes and other references; Undo re
   const second = scope.run(() => useFileView('a', 'second', 'node', true, () => true, options))!
   second.remember({ x: 0, y: 330 })
   scope.stop()
-  const remaining = [{ id: 'second', nodes: [{ id: 'node', type: 'file' }] }]
+  const remaining = [{ id: 'second', nodes: [{ id: 'node', type: 'asset' }] }]
   pruneFileViews('a', remaining, store, new Set(filePreferenceKeys('a', 'first', 'node')))
   assert.equal(store.length, 3)
   pruneFileViews('a', remaining, store)
@@ -232,7 +232,7 @@ test('pruning respects instance and object identity without touching camera or o
       {
         id: 'canvas',
         nodes: [
-          { id: 'keep', type: 'file' },
+          { id: 'keep', type: 'asset' },
           { id: 'deleted', type: 'note' },
         ],
       },

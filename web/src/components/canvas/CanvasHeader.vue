@@ -21,6 +21,10 @@ const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, edits, shell, view, menus } = scene
 const size = computed(() => (shell.mobile ? 'xl' : 'sm'))
+/** The Assets page covers the canvas; the bar names it and keeps only what still applies. */
+const assetsOn = computed(() => view.features.includes('assets'))
+const assetsPage = computed(() => !!shell.assetsPage && assetsOn.value)
+const title = computed(() => (assetsPage.value ? t('assets.title') : scene.name.value))
 const refreshed = computed(() =>
   workspace.refreshedAt
     ? t('app.refreshUpdated', {
@@ -32,6 +36,7 @@ const refreshed = computed(() =>
     : t('app.refresh'),
 )
 const counts = computed(() => {
+  if (assetsPage.value) return t('app.assetCount', workspace.state?.assets.length ?? 0)
   if (workspace.pending || workspace.undiscoveredSources.length) return ''
   const windows = workspace.allWindows.length
   if (scene.kind.value === 'overview')
@@ -52,7 +57,7 @@ const counts = computed(() => {
     [
       nodes.some(isTerminalNode) && t('app.windowCount', count('terminal')),
       count('note') && t('app.noteCount', count('note')),
-      count('file') && t('app.fileCount', count('file')),
+      assetsOn.value && count('asset') && t('app.assetCount', count('asset')),
     ]
       .filter(Boolean)
       .join(' · ') || t('app.emptyCanvas')
@@ -65,12 +70,16 @@ const createItems = computed<DropdownMenuItem[]>(() => [
     icon: 'i-lucide-sticky-note',
     onSelect: () => void scene.windows.addNote(),
   },
-  {
-    label: t('app.uploadFile'),
-    icon: 'i-lucide-upload',
-    disabled: props.fileDrop?.uploading,
-    onSelect: () => props.fileDrop?.chooseFiles(),
-  },
+  ...(assetsOn.value
+    ? [
+        {
+          label: t('app.uploadFile'),
+          icon: 'i-lucide-upload',
+          disabled: props.fileDrop?.uploading,
+          onSelect: () => props.fileDrop?.chooseFiles(),
+        },
+      ]
+    : []),
 ])
 const menuTrigger = useTemplateRef<{ $el: HTMLElement }>('menuTrigger')
 const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el)
@@ -117,7 +126,15 @@ async function deleteCanvas() {
     },
   })
 }
+const connectionsItem = () => ({
+  label: t('app.connections'),
+  icon: 'i-lucide-server',
+  onSelect: () => {
+    shell.connectionsOpen = true
+  },
+})
 const menuItems = computed<DropdownMenuItem[][]>(() => {
+  if (assetsPage.value) return [[connectionsItem()]]
   const custom = scene.custom.value
   return [
     [
@@ -128,13 +145,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
               icon: 'i-lucide-refresh-cw',
               onSelect: () => void workspace.refresh(),
             },
-            {
-              label: t('app.connections'),
-              icon: 'i-lucide-server',
-              onSelect: () => {
-                shell.connectionsOpen = true
-              },
-            },
+            connectionsItem(),
             ...(custom
               ? [
                   {
@@ -212,14 +223,14 @@ const menuUi = ref({
         :aria-expanded="shell.sidebarOpen"
         @click="shell.sidebarOpen = !shell.sidebarOpen"
       />
-      <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="scene.name.value">
-        {{ scene.name.value }}
+      <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="title">
+        {{ title }}
       </h1>
       <span v-if="counts && !shell.mobile" class="header-counts truncate text-xs text-dimmed">
         {{ counts }}
       </span>
       <UButton
-        v-if="!shell.mobile"
+        v-if="!shell.mobile && !assetsPage"
         class="refresh-button @max-[260px]/header:hidden"
         icon="i-lucide-refresh-cw"
         color="neutral"
@@ -233,7 +244,7 @@ const menuUi = ref({
       />
       <!-- The canvas's own save state follows its name; its fixed slot never reflows the row. -->
       <SaveStatus
-        v-if="scene.custom.value && !shell.mobile"
+        v-if="scene.custom.value && !shell.mobile && !assetsPage"
         :owner="layoutOwner(scene.route.canvasId.value)"
         size="xs"
       />
@@ -242,8 +253,8 @@ const menuUi = ref({
       class="header-actions flex shrink-0 items-center gap-1"
       :inert="workspace.pending || scene.layout.editing.value || undefined"
     >
-      <OverviewDisplayMenu v-if="scene.kind.value === 'overview'" :size="size" />
-      <template v-if="scene.custom.value">
+      <OverviewDisplayMenu v-if="scene.kind.value === 'overview' && !assetsPage" :size="size" />
+      <template v-if="scene.custom.value && !assetsPage">
         <UDropdownMenu
           v-model:open="menus.create.value"
           :items="createItems"
@@ -261,6 +272,7 @@ const menuUi = ref({
         </UDropdownMenu>
       </template>
       <UDropdownMenu
+        v-if="!assetsPage || shell.mobile"
         v-model:open="menus.canvas.value"
         :modal="false"
         :items="menuItems"
@@ -291,7 +303,7 @@ const menuUi = ref({
           @click="shell.connectionsOpen = true"
         />
         <UButton
-          v-if="scene.kind.value === 'overview'"
+          v-if="scene.kind.value === 'overview' && !assetsPage"
           icon="i-lucide-plus"
           size="sm"
           :label="t('app.addConnection')"
@@ -300,7 +312,7 @@ const menuUi = ref({
           @click="editSource()"
         />
         <UButton
-          v-else-if="scene.custom.value"
+          v-else-if="scene.custom.value && !assetsPage"
           icon="i-lucide-layers"
           size="sm"
           :label="t('app.addWindows')"

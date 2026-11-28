@@ -144,7 +144,7 @@ export function useCardRemovalUndo(options: {
             ? []
             : [
                 cardZoomKey(context.id, node.id),
-                ...(node.type === 'file'
+                ...(node.type === 'asset'
                   ? filePreferenceKeys(context.id, canvasId, node.id)
                   : [noteScrollKey(context.id, canvasId, node.id)]),
               ],
