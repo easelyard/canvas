@@ -5,358 +5,26 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { contentCandidates } from './content-candidates.ts'
+import { contentCandidates, scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
-import { windowContent, readWindowContent, type NativeContentPane } from './herdr/content.ts'
-import type { ClientShellSnapshot, FrameData, PaneSurfaceFrame } from './herdr/wire.ts'
 import { readSourceFile, regularSourceFiles } from './source-file.ts'
-import { WindowContentService, type WindowContentOptions } from './window-content.ts'
+import { WindowFileService, type WindowFileOptions } from './window-files.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { Store, type Canvas, type Source } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
-import type { WindowContentScan, WindowContentOpen } from '../shared/window-content.ts'
+import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
 
-function pane(lines: string[], cwd?: string, id = 'pane'): NativeContentPane {
+function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
 }
 
-test('candidate scan preserves pane cwd, quoted spaces, Unicode, OSC 8 and literal shell characters', () => {
-  const first = pane(
-    [
-      'saved ./out.png and "some dir/图像.png" and `report one.txt`',
-      'escaped\\ file.txt ../parent.pdf /tmp/absolute.png,',
-      '"/tmp/literal $(command).txt" "file name;still.txt"',
-      'https://example.test/docs?q=1#part and (https://example.test/a(b)).',
-      './out.png',
-    ],
-    '/work/one',
-    'a',
-  )
-  first.links = [
-    { label: 'Documentation', url: 'https://example.test/docs?q=1#part' },
-    { label: 'hidden', url: 'javascript:alert(1)' },
-    { label: 'data', url: 'data:text/plain,no' },
-  ]
-  const scan = contentCandidates([
-    first,
-    pane(['./out.png', '~/picture.png'], '/work/two', 'b'),
-    pane(['relative.txt', '/tmp/ok.txt']),
-  ])
-  assert.equal(scan.truncated, false)
-  const paths = scan.panes.map((group) =>
-    group.items.filter((item) => item.kind === 'file').map((item) => item.path),
-  )
-  assert.deepEqual(paths, [
-    [
-      '/work/one/some dir/图像.png',
-      '/work/one/report one.txt',
-      '/work/one/out.png',
-      '/work/one/escaped file.txt',
-      '/work/parent.pdf',
-      '/tmp/absolute.png',
-      '/tmp/literal $(command).txt',
-      '/work/one/file name;still.txt',
-    ],
-    ['/work/two/out.png', '~/picture.png'],
-    [null, '/tmp/ok.txt'],
-  ])
-  const links = scan.panes.flatMap((group) => group.items).filter((item) => item.kind === 'link')
-  assert.equal(links.length, 2)
-  assert.equal(links[0]!.label, 'Documentation')
-  assert.equal(links[1]!.url, 'https://example.test/a(b)')
-  assert.equal(
-    new Set(scan.panes.flatMap((group) => group.items.map((item) => item.id))).size,
-    scan.panes.flatMap((group) => group.items).length,
-  )
-})
-
-test('candidate scan bounds results and never guesses joins between supplied lines or panes', () => {
-  const scan = contentCandidates([
-    pane(['/tmp/long', 'file.png'], '/a'),
-    pane(['./part', 'two.txt'], '/b'),
-  ])
-  assert(
-    !scan.panes
-      .flatMap((group) => group.items)
-      .some((item) => item.kind === 'file' && item.path?.includes('longfile')),
-  )
-  assert.deepEqual(
-    scan.panes[1]!.items.filter((item) => item.kind === 'file').map((item) => item.path),
-    ['/b/part', '/b/two.txt'],
-  )
-  const limited = contentCandidates([pane(Array.from({ length: 205 }, (_, i) => `/tmp/${i}.txt`))])
-  assert.equal(limited.truncated, true)
-  assert.equal(limited.panes[0]!.items.length, 200)
-})
-
-test('candidate scan ignores prose ratios and retains explicit file references beside OSC 8 targets', () => {
-  const content = pane(
-    [
-      'commit/push status/diff/log 4/5 0/100 @path/to/file @report.txt',
-      './report.txt subdir/photo.png',
-    ],
-    '/work',
-  )
-  content.links = [
-    { label: 'Manual', url: 'https://example.test/manual' },
-    { label: 'Image', url: 'file:///tmp/a%20b.png' },
-    { label: 'Local', url: 'file://localhost/tmp/local.txt' },
-    { label: 'This source', url: 'file://source.test/tmp/source.txt' },
-    { label: 'Host is link metadata', url: 'file://other.test/tmp/other.txt' },
-    { label: 'Credentials', url: 'file://user:DUMMY_PASSWORD@host/tmp/private.txt' },
-    { label: 'UNC', url: 'file:////host/share.txt' },
-    { label: 'Invalid path', url: 'file:///tmp/a%00b.txt' },
-  ]
-  const items = contentCandidates([content]).panes[0]!.items
-  assert.deepEqual(
-    items.filter((item) => item.kind === 'file').map((item) => item.path),
-    [
-      '/tmp/a b.png',
-      '/tmp/local.txt',
-      '/tmp/source.txt',
-      '/tmp/other.txt',
-      '/work/@path/to/file',
-      '/work/@report.txt',
-      '/work/report.txt',
-      '/work/subdir/photo.png',
-    ],
-  )
-  assert.deepEqual(
-    items.filter((item) => item.kind === 'link'),
-    [{ id: '1', kind: 'link', label: 'Manual', url: 'https://example.test/manual' }],
-  )
-})
-
-function nativeFrame(): { surface: PaneSurfaceFrame; snapshot: ClientShellSnapshot } {
-  const frame: FrameData = {
-    width: 64,
-    height: 3,
-    cells: Array.from({ length: 192 }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-    cursor: null,
-    hyperlinks: ['https://example.test/original'],
-    graphics: Buffer.alloc(0),
-  }
-  const text = (x: number, y: number, value: string, hyperlink: number | null = null) => {
-    for (const [i, symbol] of [...value].entries())
-      frame.cells[y * 64 + x + i] = { ...frame.cells[y * 64 + x + i]!, symbol, hyperlink }
-  }
-  text(0, 0, '/outside.txt')
-  text(1, 1, './left.txt')
-  text(34, 1, './right.txt')
-  text(1, 2, 'Open', 0)
-  const panes = ['a', 'b'].map((id, i) => ({
-    pane_id: id,
-    content_revision: 1,
-    rect: { x: i * 33, y: 0, width: 31, height: 3 },
-    inner_rect: { x: 1 + i * 33, y: 1, width: 29, height: 2 },
-    scrollbar_rect: null,
-    scroll: null,
-    focused: !i,
-    mouse_reporting: false,
-    sgr_pixel_mouse: false,
-    alternate_screen_active: false,
-    pixel_width: 0,
-    pixel_height: 0,
-  }))
-  const surface: PaneSurfaceFrame = {
-    boot_id: 'boot',
-    projection_revision: 1,
-    surface_revision: 1,
-    frame,
-    panes,
-    splits: [],
-    popup: null,
-  }
-  const snapshot: ClientShellSnapshot = {
-    boot_id: 'boot',
-    revision: 1,
-    focused_workspace_id: 'space',
-    focused_tab_id: 'window',
-    focused_pane_id: 'a',
-    tabs: [{ tab_id: 'window', workspace_id: 'space', focused: true }],
-    panes: [
-      {
-        pane_id: 'a',
-        tab_id: 'window',
-        workspace_id: 'space',
-        focused: true,
-        right_click_passthrough: false,
-        cwd: '/one',
-        label: 'Left',
-      },
-      {
-        pane_id: 'b',
-        tab_id: 'window',
-        workspace_id: 'space',
-        focused: false,
-        right_click_passthrough: false,
-        cwd: 'not/absolute',
-        label: 'Right',
-      },
-      {
-        pane_id: 'hidden',
-        tab_id: 'other-window',
-        workspace_id: 'space',
-        focused: false,
-        right_click_passthrough: false,
-        cwd: '/hidden',
-      },
-    ],
-    agents: [],
-  }
-  return { surface, snapshot }
-}
-
-test('native snapshot scan reads pane inner rectangles and their OSC 8 targets only', () => {
-  const { surface, snapshot } = nativeFrame()
-  const panes = windowContent(surface, snapshot, 'window')
-  assert.equal(panes.length, 2)
-  assert.deepEqual(panes[0], {
-    id: 'a',
-    name: 'Left',
-    cwd: '/one',
-    columns: 29,
-    lines: ['./left.txt', 'Open'],
-    links: [{ label: 'Open', url: 'https://example.test/original' }],
-  })
-  assert.equal(panes[1]!.cwd, undefined)
-  assert(!JSON.stringify(panes).includes('/outside.txt'))
-  assert(!JSON.stringify(panes).includes('/hidden'))
-  for (let y = 1; y <= 2; y++)
-    for (let x = 1; x <= 29; x++) surface.frame.cells[y * 64 + x]!.modifier = 128
-  const concealed = windowContent(surface, snapshot, 'window')[0]!
-  assert.deepEqual(concealed.lines, ['', ''])
-  assert.deepEqual(concealed.links, [])
-})
-
-test('native popup scan does not reveal underlying pane content or inherit its cwd', async () => {
-  const { surface, snapshot } = nativeFrame()
-  surface.frame.height = 10
-  surface.frame.cells.push(
-    ...Array.from({ length: 64 * 7 }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-  )
-  surface.popup = {
-    terminal_id: 'popup',
-    title: 'Choose file',
-    width: { Cells: 20 },
-    height: { Cells: 1 },
-    frame: {
-      width: 20,
-      height: 1,
-      cells: Array.from({ length: 20 }, (_, i) => ({
-        symbol: '/tmp/popup.txt'[i] || ' ',
-        fg: 0,
-        bg: 0,
-        modifier: 0,
-        skip: false,
-        hyperlink: null,
-      })),
-      cursor: null,
-      hyperlinks: [],
-      graphics: Buffer.alloc(0),
-    },
-    mouse_reporting: false,
-    sgr_pixel_mouse: false,
-    pixel_width: 0,
-    pixel_height: 0,
-  }
-  const panes = windowContent(surface, snapshot, 'window')
-  assert.equal(panes.length, 1)
-  assert.equal(panes[0]!.id, 'popup')
-  assert.equal(panes[0]!.cwd, undefined)
-  assert(!JSON.stringify(panes).includes('left.txt'))
-  const result = await readWindowContent(surface, snapshot, 'window', async () => {
-    assert.fail('popup scan must not read underlying panes')
-  })
-  assert.deepEqual(result, panes)
-})
-
-test('native scan reads current visible rows without revision checks and preserves OSC 8', async () => {
-  const { surface, snapshot } = nativeFrame()
-  surface.panes[0]!.scroll = {
-    max_offset_from_bottom: 90,
-    offset_from_bottom: 25,
-    viewport_rows: 2,
-  }
-  const calls: Record<string, unknown>[] = []
-  const result = await readWindowContent(surface, snapshot, 'window', async (params) => {
-    calls.push(params)
-    return {
-      pane_id: params.pane_id,
-      text:
-        params.pane_id === 'a'
-          ? '/tmp/long-native-soft-wrapped-path.png\nHARD_ONE\nHARD_TWO'
-          : './right.txt',
-    }
-  })
-  assert.deepEqual(calls, [
-    { pane_id: 'a', source: 'visible', format: 'text', strip_ansi: true },
-    { pane_id: 'b', source: 'visible', format: 'text', strip_ansi: true },
-  ])
-  assert.deepEqual(result[0]!.lines, [
-    '/tmp/long-native-soft-wrapped-path.png',
-    'HARD_ONE',
-    'HARD_TWO',
-  ])
-  assert.deepEqual(result[0]!.links, [{ label: 'Open', url: 'https://example.test/original' }])
-  assert.deepEqual(result[1]!.lines, ['./right.txt'])
-})
-
-test('current scan never reads concealed panes and isolates failed or mismatched pane responses', async () => {
-  const { surface, snapshot } = nativeFrame()
-  surface.frame.cells[65]!.modifier = 128
-  const calls: string[] = []
-  const result = await readWindowContent(surface, snapshot, 'window', async (params) => {
-    calls.push(String(params.pane_id))
-    return { pane_id: 'b', text: 'right.txt' }
-  })
-  assert.deepEqual(calls, ['b'])
-  assert.equal(result[0]!.lines[0], ' /left.txt')
-  for (const read of [
-    async () => {
-      throw new Error('unavailable')
-    },
-    async () => ({ pane_id: 'other', text: 'foreign' }),
-  ]) {
-    const partial = await readWindowContent(surface, snapshot, 'window', read)
-    assert.equal(partial[1]!.incomplete, true)
-    assert.deepEqual(partial[1]!.lines, [])
-    assert.equal(partial[0]!.lines[0], ' /left.txt')
-  }
-})
-
-test('native content paths prefer the foreground process directory and validate shell fallback', () => {
-  const { surface, snapshot } = nativeFrame(),
-    metadata = snapshot.panes[0]!
-  metadata.foreground_cwd = '/agent/work'
-  assert.equal(windowContent(surface, snapshot, 'window')[0]!.cwd, '/agent/work')
-  metadata.foreground_cwd = 'relative'
-  assert.equal(windowContent(surface, snapshot, 'window')[0]!.cwd, '/one')
-  metadata.foreground_cwd = '/bad\npath'
-  metadata.cwd = null
-  assert.equal(windowContent(surface, snapshot, 'window')[0]!.cwd, undefined)
-})
-
 async function fixture(
   t: TestContext,
-  readFileOverride?: WindowContentOptions['readFile'],
-  regularFiles?: WindowContentOptions['regularFiles'],
+  readFileOverride?: WindowFileOptions['readFile'],
+  regularFiles?: WindowFileOptions['regularFiles'],
+  paneMap?: () => Promise<PaneMap | undefined>,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-content-'))
   await writeFile(join(root, 'report.txt'), 'fixture file\n')
@@ -394,20 +62,12 @@ async function fixture(
     },
     recipient: async () => undefined,
   })
-  let content: NativeContentPane[] | undefined = [
-    pane(['./report.txt', 'https://example.test/download'], root),
-  ]
+  let content: ContentPane[] = [pane(['./report.txt', 'https://example.test/download'], root)]
   let reads = 0
-  const service = new WindowContentService({
+  const service = new WindowFileService({
     store,
     assets,
     regularFiles,
-    content: async (selectedSource, space, window) => {
-      assert.equal(selectedSource.id, source.id)
-      assert.equal(space, 'space')
-      assert.equal(window, 'window')
-      return content
-    },
     registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
     readFile: (source, path, signal) => {
       reads++
@@ -417,9 +77,9 @@ async function fixture(
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
-    {} as TerminalManager,
+    { paneMap: async () => paneMap?.() } as unknown as TerminalManager,
     {
-      windowContent: service,
+      windowFiles: service,
       assets,
       openDownload: (ticket, session) => downloads.open(ticket, session),
     },
@@ -441,11 +101,18 @@ async function fixture(
       body: JSON.stringify(body),
       signal,
     })
-  const scan = async () => {
-    const response = await call(`/api/sources/${source.id}/spaces/space/windows/window/scan`)
-    assert.equal(response.status, 200)
-    return (await response.json()) as WindowContentScan
-  }
+  const windowPath = `/api/sources/${source.id}/spaces/space/windows/window`
+  /** A browser's scan of `content`: candidates found locally, files checked on the source. */
+  const scan = () =>
+    scanContent(content, cellWidth, async (paths) => {
+      const response = await call(`${windowPath}/files/check`, { paths })
+      if (response.status !== 200) throw new Error('Could not check source files')
+      return new Map(
+        Object.entries(((await response.json()) as { files: Record<string, string> }).files),
+      )
+    })
+  const open = (path: string, body: object = {}, session = 'first-session') =>
+    call(`${windowPath}/files/open`, { path, ...body }, session)
   t.after(async () => {
     service.close()
     await downloads.closeAll()
@@ -464,8 +131,10 @@ async function fixture(
     app,
     call,
     scan,
+    open,
+    windowPath,
     reads: () => reads,
-    setContent: (value: NativeContentPane[] | undefined) => {
+    setContent: (value: ContentPane[]) => {
       content = value
     },
   }
@@ -546,95 +215,6 @@ test('unquoted wrapped paths preserve bracketed names and do not infer a new wor
   )
 })
 
-test('unquoted continuation stops at prose, separators, bullets and independent paths', () => {
-  const paths = (lines: string[], other?: string[]) =>
-    contentCandidates([
-      pane(lines, '/work'),
-      ...(other ? [pane(other, '/work', 'other')] : []),
-    ]).panes.flatMap((pane) =>
-      pane.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
-  for (const next of [
-    '',
-    '─────',
-    '---',
-    '- app.png',
-    '+ app.png',
-    '• app.png',
-    '1. app.png',
-    'another image.png',
-    '/elsewhere/app.png',
-    './app.png',
-    '../app.png',
-    '~/app.png',
-    '@app.png',
-    '--flag',
-    'https://example.test/app.png',
-  ]) {
-    assert(
-      !paths(['Viewed image /tmp/example/', next, 'app.png']).some(
-        (path) => path?.startsWith('/tmp/example/') && path !== '/tmp/example/',
-      ),
-      next,
-    )
-  }
-  assert(
-    !paths(['Viewed image /tmp/example/official-'], ['app.png']).includes(
-      '/tmp/example/official-app.png',
-    ),
-    'pane boundaries stop wrapping',
-  )
-  assert(
-    !paths(['Output /tmp/example/file', 'app.png']).includes('/tmp/example/fileapp.png'),
-    'ordinary hard lines lack a wrapping cue',
-  )
-  assert(
-    !paths(['the next option -', 'app.png']).includes('/work/-app.png'),
-    'prose hyphens never become path prefixes',
-  )
-  assert(
-    !paths(['Viewed image /tmp/example/official-', '─────', 'app.png']).includes(
-      '/tmp/example/official-app.png',
-    ),
-    'a drawn separator is not silently removed',
-  )
-})
-
-test('unquoted wrap reconstruction shares the existing path size and candidate budgets', () => {
-  const groups = [pane(['Viewed image /tmp/' + 'x'.repeat(8190) + '-', 'app.png'], '/work')]
-  assert(
-    !contentCandidates(groups)
-      .panes.flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path && item.path.length > 8192),
-  )
-  const rows = Array.from({ length: 250 }, (_, index) => [
-    `Viewed image /tmp/item-${index}/`,
-    'official-',
-    'app.png',
-  ]).flat()
-  const result = contentCandidates([pane(rows)])
-  assert.equal(result.truncated, true)
-  assert(result.panes.flatMap((pane) => pane.items).length <= 200)
-})
-
-test('an oversized initial path does not consume the budget of a later valid wrapped path', () => {
-  const result = contentCandidates([
-    pane([
-      `Viewed image /tmp/${'x'.repeat(70_000)}-`,
-      'app.png',
-      'Viewed image /tmp/valid/',
-      'official-',
-      'app.png',
-    ]),
-  ])
-  assert(
-    result.panes
-      .flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === '/tmp/valid/official-app.png'),
-  )
-  assert.equal(result.truncated, false)
-})
-
 test('inline parenthesized video paths survive TUI hard wraps and retain their exact filename', async (t) => {
   const f = await fixture(t)
   const directory = 'dist/2026/11/02/layout-preview/tutorial'
@@ -702,147 +282,6 @@ test('balanced half-width and full-width wrappers retain parentheses inside real
   assert(names.every((name) => files.includes(join(f.root, 'docs', name))))
 })
 
-test('color runs retain filename punctuation, join at pane edges and reject stale or concealed hints', async () => {
-  const { surface, snapshot } = nativeFrame()
-  const first = 'docs/视频（最终）(一).mp',
-    last = '4'
-  const width = cellWidth(first),
-    height = 3
-  surface.frame = {
-    width,
-    height,
-    cursor: null,
-    hyperlinks: [],
-    graphics: Buffer.alloc(0),
-    cells: Array.from({ length: width * height }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-  }
-  surface.panes = [
-    {
-      ...surface.panes[0]!,
-      rect: { x: 0, y: 0, width, height },
-      inner_rect: { x: 0, y: 0, width, height },
-    },
-  ]
-  snapshot.panes = [snapshot.panes[0]!]
-  const put = (row: number, offset: number, text: string, fg: number) => {
-    for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(
-      text,
-    )) {
-      const cell = surface.frame.cells[row * width + offset]!
-      Object.assign(cell, { symbol: segment, fg })
-      const size = cellWidth(segment)
-      // Native herdr can leave continuation cells as unmarked padding.
-      for (let i = 1; i < size; i++) surface.frame.cells[row * width + offset + i]!.symbol = ' '
-      offset += size
-    }
-  }
-  put(0, 0, first, 0x0200aa55)
-  put(1, 2, last, 0x0200aa55)
-  put(1, 3, ')', 0)
-  put(2, 0, 'docs/real name(1).mp4', 0x0200aa55)
-  const [pane] = windowContent(surface, snapshot, 'window')
-  assert(pane!.coloredText?.includes(first + last))
-  assert(
-    pane!.coloredText?.includes(first),
-    'a joined hint does not replace its original exact run',
-  )
-  const paths = contentCandidates([pane!]).panes[0]!.items.flatMap((item) =>
-    item.kind === 'file' ? [item.path] : [],
-  )
-  assert(paths.includes('/one/' + first + last))
-  assert(paths.includes('/one/docs/real name(1).mp4'))
-  const current = await readWindowContent(surface, snapshot, 'window', async () => ({
-    pane_id: 'a',
-    text: `${first}\n  ${last})\ndocs/real name(1).mp4`,
-  }))
-  assert(current[0]!.coloredText?.includes(first + last))
-  const changed = await readWindowContent(surface, snapshot, 'window', async () => ({
-    pane_id: 'a',
-    text: 'Current output has changed',
-  }))
-  assert.deepEqual(changed[0]!.coloredText, [])
-  surface.frame.cells[0]!.modifier = 128
-  assert(!windowContent(surface, snapshot, 'window')[0]!.coloredText?.includes(first + last))
-})
-
-test('same-color edge paths can span many physical rows without losing exact fragments', () => {
-  const { surface, snapshot } = nativeFrame()
-  const width = 16,
-    text = `docs/${'part'.repeat(29)}.mp4`,
-    rows = text.match(/.{1,16}/gu)!
-  assert(rows.length > 5)
-  surface.frame = {
-    width,
-    height: rows.length,
-    cursor: null,
-    hyperlinks: [],
-    graphics: Buffer.alloc(0),
-    cells: rows.flatMap((row) =>
-      Array.from({ length: width }, (_, x) => ({
-        symbol: row[x] || ' ',
-        fg: row[x] ? 0x0200aa55 : 0,
-        bg: 0,
-        modifier: 0,
-        skip: false,
-        hyperlink: null,
-      })),
-    ),
-  }
-  surface.panes = [
-    {
-      ...surface.panes[0]!,
-      rect: { x: 0, y: 0, width, height: rows.length },
-      inner_rect: { x: 0, y: 0, width, height: rows.length },
-    },
-  ]
-  snapshot.panes = [snapshot.panes[0]!]
-  const [pane] = windowContent(surface, snapshot, 'window')
-  assert(pane!.coloredText?.includes(text))
-  assert(pane!.coloredText?.includes(rows[0]!))
-  assert(
-    contentCandidates([pane!]).panes[0]!.items.some(
-      (item) => item.kind === 'file' && item.path === '/one/' + text,
-    ),
-  )
-})
-
-test('parenthesized wrap reconstruction stops at pane, paragraph, new-item and size boundaries', () => {
-  const paths = (lines: string[], nextPane?: string[]) =>
-    contentCandidates([
-      pane(lines, '/work'),
-      ...(nextPane ? [pane(nextPane, '/work', 'other')] : []),
-    ]).panes.flatMap((group) =>
-      group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
-  for (const lines of [
-    ['Video (docs/long', '', 'name.mp4)'],
-    ['Video (docs/long', '- name.mp4)'],
-    ['Video (docs/long', '> ', 'name.mp4)'],
-    ['Video (docs/long', 'name.mp4'],
-  ])
-    assert(!paths(lines).some((path) => path?.startsWith('/work/docs/long')))
-  assert(
-    !paths(['Video (docs/long'], ['name.mp4)']).some((path) => path?.startsWith('/work/docs/long')),
-  )
-  assert(
-    !paths([`Video (docs/${'a'.repeat(8190)}`, 'x.mp4)']).some(
-      (path) => path && path.length > 8192,
-    ),
-  )
-  assert(
-    !paths(['An explanation (ordinary text', 'with a filename.mp4)']).includes(
-      '/work/ordinary textwith a filename.mp4',
-    ),
-  )
-})
-
 test('long explicitly wrapped paths are bounded by path size rather than a four-line cutoff', async (t) => {
   const f = await fixture(t)
   await mkdir(join(f.root, 'docs'))
@@ -876,12 +315,15 @@ test('long explicitly wrapped paths are bounded by path size rather than a four-
       (item) => item.kind === 'file' && item.path === join(f.root, directory, 'report.mp4'),
     ),
   )
-  const bounded = contentCandidates([
-    pane(
-      Array.from({ length: 250 }, () => 'Video (docs/' + 'a'.repeat(8000)),
-      f.root,
-    ),
-  ])
+  const bounded = contentCandidates(
+    [
+      pane(
+        Array.from({ length: 250 }, () => 'Video (docs/' + 'a'.repeat(8000)),
+        f.root,
+      ),
+    ],
+    cellWidth,
+  )
   assert(bounded.truncated)
   assert(bounded.panes.flatMap((pane) => pane.items).length <= 200)
 })
@@ -955,76 +397,23 @@ test('path reconstruction preserves real spaces and OSC 8 targets instead of com
   )
 })
 
-test('width-based continuation remains bounded by pane, distinct filenames and scan capacity', () => {
-  const first = 'docs/report.m'
-  const paths = (groups: NativeContentPane[]) =>
-    contentCandidates(groups).panes.flatMap((group) =>
-      group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
-  assert(
-    !paths([{ ...pane([first, 'd'], '/work'), columns: 80 }]).includes('/work/docs/report.md'),
-    'short hard lines never join',
-  )
-  assert(
-    !paths([{ ...pane([first.padEnd(80, ' '), 'd'], '/work'), columns: 80 }]).includes(
-      '/work/docs/report.md',
-    ),
-    'cell padding is not content reaching the edge',
-  )
-  assert(
-    !paths([
-      { ...pane([first], '/work', 'left'), columns: cellWidth(first) },
-      pane(['d'], '/work', 'right'),
-    ]).includes('/work/docs/report.md'),
-    'panes never join',
-  )
-  assert(
-    !paths([{ ...pane([first, 'other.md'], '/work'), columns: cellWidth(first) }]).includes(
-      '/work/docs/report.mother.md',
-    ),
-    'another complete filename is not a continuation',
-  )
-  const overlong = 'd'.repeat(33)
-  assert(
-    !paths([{ ...pane([first, overlong], '/work'), columns: cellWidth(first) }]).includes(
-      `/work/${first}${overlong}`,
-    ),
-    'continuation length is bounded',
-  )
-  const capped = contentCandidates([
-    {
-      ...pane([...Array.from({ length: 200 }, (_, i) => `/tmp/${i}.md`), first, 'd'], '/work'),
-      columns: cellWidth(first),
-    },
-  ])
-  assert.equal(capped.panes.flatMap((group) => group.items).length, 200)
-  assert.equal(capped.truncated, true)
-})
-
-test('HTTP scans authenticate, verify regular file metadata and do not read bytes or fetch links', async (t) => {
+test('file checks and opens authenticate, check only metadata and stage downloads per session', async (t) => {
   const f = await fixture(t)
-  const endpoint = `/api/sources/${f.source.id}/spaces/space/windows/window/scan`
-  assert.equal((await f.call(endpoint, {}, 'missing')).status, 401)
+  const check = `${f.windowPath}/files/check`
+  assert.equal((await f.call(check, { paths: ['/tmp/x.txt'] }, 'missing')).status, 401)
+  assert.equal((await f.call(check, { paths: ['relative.txt'] })).status, 400)
+  assert.equal((await f.call(check, { paths: [] })).status, 400)
   const scan = await f.scan()
   assert.equal(f.reads(), 0)
-  const link = scan.panes[0]!.items.find((item) => item.kind === 'link')!
-  assert.equal((await f.call(`/api/content-scans/${scan.id}/items/${link.id}/open`)).status, 404)
-  assert.equal(f.reads(), 0)
+  assert(scan.panes[0]!.items.some((item) => item.kind === 'link'))
   const file = scan.panes[0]!.items.find((item) => item.kind === 'file')!
+  assert(file.kind === 'file' && file.path)
   await writeFile(join(f.root, 'report.txt'), 'original\n')
-  f.setContent([pane(['/changed/file.txt'], '/elsewhere')])
-  assert.equal(
-    (await f.call(`/api/content-scans/${scan.id}/items/${file.id}/open`, {}, 'other-session'))
-      .status,
-    404,
-  )
-  assert.equal(
-    (await f.call(`/api/content-scans/${scan.id}/items/${file.id}/open`, { path: '/arbitrary' }))
-      .status,
-    400,
-  )
+  assert.equal((await f.open(file.path, {}, 'missing')).status, 401)
+  assert.equal((await f.open('relative.txt')).status, 400)
+  assert.equal((await f.open(file.path, { extra: true })).status, 400)
   assert.equal(f.reads(), 0)
-  const response = await f.call(`/api/content-scans/${scan.id}/items/${file.id}/open`)
+  const response = await f.open(file.path)
   assert.equal(response.status, 200)
   const opened = (await response.json()) as WindowContentOpen
   assert.equal(opened.temporary, true)
@@ -1048,58 +437,65 @@ test('HTTP scans authenticate, verify regular file metadata and do not read byte
   )
 })
 
-test('HTTP window text authenticates and returns only pane text without file probing or stale partial output', async (t) => {
-  let probes = 0
-  const f = await fixture(t, undefined, async () => {
-    probes++
-    return new Map()
-  })
-  const endpoint = `/api/sources/${f.source.id}/spaces/space/windows/window/text`
-  const read = (session = 'first-session') =>
-    f.app.request(`http://canvas.test${endpoint}`, {
-      headers: { Authorization: `Bearer ${session}` },
-    })
+test('the pane map route authenticates, names an unpainted window and reads no files', async (t) => {
+  let probes = 0,
+    map: PaneMap | undefined = {
+      layout: randomUUID(),
+      cols: 80,
+      rows: 24,
+      panes: [{ id: 'a', name: 'A', rect: { x: 0, y: 0, width: 80, height: 24 } }],
+    }
+  const f = await fixture(
+    t,
+    undefined,
+    async () => {
+      probes++
+      return new Map()
+    },
+    async () => map,
+  )
+  const read = (session = 'first-session', path = `${f.windowPath}/pane-map`) =>
+    f.app.request(`http://canvas.test${path}`, { headers: { Authorization: `Bearer ${session}` } })
   assert.equal((await read('missing')).status, 401)
-  f.setContent([
-    pane(['  program │─ text', '', ''], '/work', 'a'),
-    pane(['second pane'], '/other', 'b'),
-  ])
   const response = await read()
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(await response.json(), { text: '  program │─ text\n\nsecond pane' })
+  assert.deepEqual(await response.json(), map)
   assert.equal(probes, 0)
   assert.equal(f.reads(), 0)
-  f.setContent([{ ...pane(['partial']), incomplete: true }])
-  assert.equal((await read()).status, 503)
-  f.setContent(undefined)
-  assert.equal((await read()).status, 400)
+  map = undefined
+  assert.equal((await read()).status, 409)
   assert.equal(
-    (
-      await f.app.request(`http://canvas.test${endpoint.replace(f.source.id, randomUUID())}`, {
-        headers: { Authorization: 'Bearer first-session' },
-      })
-    ).status,
-    404,
+    (await read('first-session', f.windowPath.replace(f.source.id, randomUUID()) + '/pane-map'))
+      .status,
+    400,
   )
 })
 
-test('window text rejects logout and changed source identity while its native read is pending', async (t) => {
-  const f = await fixture(t)
-  const loggedOut = f.service.read(f.source, 'space', 'window', 'first-session')
-  f.store.removeSession('first-session')
-  await assert.rejects(loggedOut, /Please sign in/u)
-  const changed = f.service.read(f.source, 'space', 'window', 'other-session')
-  f.store.put('source', { ...f.source, herdrSession: 'different' })
-  await assert.rejects(changed, /Connection changed/u)
+test('a pending pane map is refused after logout or a changed connection', async (t) => {
+  for (const cause of ['logout', 'source'] as const)
+    await t.test(cause, async (t) => {
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => (release = resolve))
+      const f = await fixture(t, undefined, undefined, async () => {
+        await pending
+        return { layout: randomUUID(), cols: 1, rows: 1, panes: [] }
+      })
+      const response = f.app.request(`http://canvas.test${f.windowPath}/pane-map`, {
+        headers: { Authorization: 'Bearer first-session' },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      if (cause === 'logout') f.store.removeSession('first-session')
+      else f.store.put('source', { ...f.source, herdrSession: 'different' })
+      release()
+      assert.equal((await response).status, cause === 'logout' ? 401 : 409)
+    })
 })
 
 test('custom-canvas opens add a persistent file beside the captured native window', async (t) => {
   const f = await fixture(t)
   await writeFile(join(f.root, 'report.txt'), 'card content')
-  const scan = await f.scan(),
-    file = scan.panes[0]!.items.find((item) => item.kind === 'file')!
-  const response = await f.call(`/api/content-scans/${scan.id}/items/${file.id}/open`, {
+  const response = await f.open(join(f.root, 'report.txt'), {
     canvasId: f.canvas.id,
     anchorId: 'anchor',
   })
@@ -1123,43 +519,33 @@ test('scan download stays temporary while an explicit destination adds a file no
     name: 'Empty canvas',
     nodes: [],
   })
-  const scan = await f.scan(),
-    file = scan.panes[0]!.items.find((item) => item.kind === 'file')!
-  const route = `/api/content-scans/${scan.id}/items/${file.id}/open`
-  const download = (await (await f.call(route, {})).json()) as WindowContentOpen
+  const route = (body: object) => f.open(join(f.root, 'report.txt'), body)
+  const download = (await (await route({})).json()) as WindowContentOpen
   assert(download.temporary)
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
   assert.equal(f.store.get<Canvas>('canvas', target.id)!.nodes.length, 0)
-  const added = await f.call(route, { canvasId: target.id, position: { x: -60.25, y: 120 } })
+  const added = await route({ canvasId: target.id, position: { x: -60.25, y: 120 } })
   assert.equal(added.status, 200)
   assert.equal(((await added.json()) as WindowContentOpen).temporary, false)
   const card = f.store.get<Canvas>('canvas', target.id)!.nodes[0]!
   assert.equal(card.type, 'file')
   assert.equal(card.x, -60.25)
   assert.equal(card.y, 120)
-  assert.equal((await f.call(route, { position: { x: 1, y: 2 } })).status, 400)
-  assert.equal(
-    (await f.call(route, { canvasId: 'overview', position: { x: 1, y: 2 } })).status,
-    400,
-  )
+  assert.equal((await route({ position: { x: 1, y: 2 } })).status, 400)
+  assert.equal((await route({ canvasId: 'overview', position: { x: 1, y: 2 } })).status, 400)
 })
 
-test('changed source identity and logout invalidate captured file actions', async (t) => {
+test('file opens refuse a removed connection and a signed-out session', async (t) => {
   const f = await fixture(t)
-  const scan = await f.scan(),
-    file = scan.panes[0]!.items.find((item) => item.kind === 'file')!
-  f.store.put('source', { ...f.source, name: 'Renamed' })
-  f.store.put('source', { ...f.source, herdrSession: 'different' })
-  assert.equal((await f.call(`/api/content-scans/${scan.id}/items/${file.id}/open`)).status, 404)
-  assert.equal(f.reads(), 0)
-  const next = await f.scan()
-  f.store.removeSession('first-session')
-  f.store.addSession('first-session')
+  const path = join(f.root, 'report.txt')
   assert.equal(
-    (await f.call(`/api/content-scans/${next.id}/items/${next.panes[0]!.items[0]!.id}/open`))
+    (await f.call(`${f.windowPath.replace(f.source.id, randomUUID())}/files/open`, { path }))
       .status,
-    404,
+    400,
   )
+  f.store.removeSession('first-session')
+  assert.equal((await f.open(path)).status, 401)
+  assert.equal(f.reads(), 0)
 })
 
 test('source file reader streams exact binary bytes and treats names literally', async (t) => {
@@ -1286,7 +672,8 @@ test('file locations fall back only when the exact path is absent and deduplicat
   const item = scan.panes[0]!.items.find(
     (item) => item.kind === 'file' && item.path === join(f.root, 'column.ts'),
   )!
-  const opened = await f.call(`/api/content-scans/${scan.id}/items/${item.id}/open`)
+  assert(item.kind === 'file' && item.path)
+  const opened = await f.open(item.path)
   assert.equal(opened.status, 200)
   const metadata = (await opened.json()) as WindowContentOpen
   assert.equal(metadata.filename, 'column.ts')
@@ -1320,10 +707,9 @@ test('source replacement, logout and request cancellation abort an ongoing metad
         return new Map()
       })
       const controller = new AbortController()
-      const pending = f.service.scan(
+      const pending = f.service.check(
         f.source,
-        'space',
-        'window',
+        [join(f.root, 'report.txt')],
         'first-session',
         controller.signal,
       )
@@ -1354,11 +740,11 @@ test('cancelling a selected-file transfer removes staged partials and never adds
     })(),
     close: async () => {},
   }))
-  const scan = await f.scan(),
-    controller = new AbortController()
+  const controller = new AbortController()
   const pending = f.service.open(
-    scan.id,
-    scan.panes[0]!.items[0]!.id,
+    f.source,
+    'window',
+    join(f.root, 'report.txt'),
     'first-session',
     { canvasId: f.canvas.id, anchorId: 'anchor' },
     controller.signal,
@@ -1405,10 +791,10 @@ test('logout or source replacement cancels an active pull and cleans partials', 
         })(),
         close: async () => {},
       }))
-      const scan = await f.scan()
       const pending = f.service.open(
-        scan.id,
-        scan.panes[0]!.items[0]!.id,
+        f.source,
+        'window',
+        join(f.root, 'report.txt'),
         'first-session',
         {},
         new AbortController().signal,
@@ -1477,7 +863,10 @@ test('hard-wrap whitespace has at most two interpretations and ambiguous existin
     [],
     'two existing interpretations do not select an arbitrary file',
   )
-  const candidate = contentCandidates([pane(['Image (docs/long', ' part', ' name.png)'], f.root)])
+  const candidate = contentCandidates(
+    [pane(['Image (docs/long', ' part', ' name.png)'], f.root)],
+    cellWidth,
+  )
   assert(
     [...candidate.fileChoices.values()].every(
       (choice) => choice.paths.length <= 2 && choice.references.length <= 2,
@@ -1491,19 +880,6 @@ test('hard-wrap whitespace has at most two interpretations and ambiguous existin
       pane.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
     ),
     [join(f.root, 'docs/real name.png')],
-  )
-})
-
-test('colored inline paths share token extraction instead of requiring a path-only color run', () => {
-  const path = '~/workspace/project/dist/2026/11/05/canvas-note-ime-video/sheet-4.png'
-  const content = {
-    ...pane(['Reading ' + path.slice(0, -20), path.slice(-20)]),
-    coloredText: ['Reading ' + path],
-  }
-  assert(
-    contentCandidates([content])
-      .panes.flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === path),
   )
 })
 
@@ -1591,8 +967,8 @@ test('layout continuation does not merge independent files, records, panes or ch
     'shortname.apk',
   ])
     await writeFile(join(f.root, name), 'synthetic file')
-  const paths = (groups: NativeContentPane[]) =>
-    contentCandidates(groups).panes.flatMap((group) =>
+  const paths = (groups: ContentPane[]) =>
+    contentCandidates(groups, cellWidth).panes.flatMap((group) =>
       group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
     )
   for (const first of ['report.md', 'report.md,', 'report.md:3']) {
@@ -1689,7 +1065,7 @@ test('layout wraps preserve two whitespace interpretations and share the bounded
     `│ file │ version${index.toString().padStart(3, '0')}.1 │`,
     '│      │ -lite.apk    │',
   ]).flat()
-  const candidates = contentCandidates([{ ...pane(rows, f.root), columns: 120 }])
+  const candidates = contentCandidates([{ ...pane(rows, f.root), columns: 120 }], cellWidth)
   assert(candidates.truncated)
   assert(candidates.panes.flatMap((group) => group.items).length <= 200)
   assert(
@@ -1697,25 +1073,14 @@ test('layout wraps preserve two whitespace interpretations and share the bounded
       (choice) => choice.paths.length <= 2 && choice.references.length <= 2,
     ),
   )
-  const oversized = contentCandidates([
-    pane([`│ file │ /tmp/${'x'.repeat(9000)} │`, '│      │ -lite.apk │'], f.root),
-  ])
+  const oversized = contentCandidates(
+    [pane([`│ file │ /tmp/${'x'.repeat(9000)} │`, '│      │ -lite.apk │'], f.root)],
+    cellWidth,
+  )
   assert(
     !oversized.panes
       .flatMap((group) => group.items)
       .some((item) => item.kind === 'file' && (item.path?.length || 0) > 8192),
-  )
-})
-
-test('path seed discovery shares the reconstruction budget on delimiter-heavy text', () => {
-  const result = contentCandidates([
-    pane(['('.repeat(8000) + 'word', 'Later (/tmp/unreached/', 'file.png)']),
-  ])
-  assert.equal(result.truncated, true)
-  assert(
-    !result.panes
-      .flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === '/tmp/unreached/file.png'),
   )
 })
 

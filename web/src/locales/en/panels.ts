@@ -6,6 +6,7 @@ export default {
     title: 'Scan content',
     refresh: 'Rescan',
     failed: 'Could not scan this window',
+    layoutChanged: 'The window changed while reading; try again',
     openFailed: 'Could not open this file',
     staging: 'Staging…',
     incomplete: 'Some content could not be read',

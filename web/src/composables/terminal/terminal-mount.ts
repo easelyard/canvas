@@ -7,6 +7,7 @@ import { encodeMouse } from '../../utils/terminal/terminal-encoder'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
+import { readWindowText } from '../../utils/terminal/content-scan'
 import { bindFileInput } from '../../utils/terminal/uploads'
 import type { TouchpadControl } from '../../utils/touchpad-gesture'
 import { createSession } from './terminal-create'
@@ -39,6 +40,7 @@ import {
   sessionKey,
   sessions,
   setModifiers,
+  shownScreen,
   setState,
   type Session,
   type TerminalStatus,
@@ -322,8 +324,8 @@ export function mountTerminal(
       setState(session, { ...session.state, presentationCancelling: true })
       session.connection!.send({ type: 'presentation-cancel', lease: presentation.lease })
     },
-    async readText(signal: AbortSignal) {
-      return (await api<{ text: string }>(`${windowPath(resource)}/text`, { signal }, context)).text
+    readText(signal: AbortSignal) {
+      return readWindowText(windowPath(resource), () => shownScreen(resource), context, signal)
     },
     copySelection(text = session.selection.text) {
       return session.clipboard.copyText(text)

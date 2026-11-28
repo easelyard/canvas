@@ -8,8 +8,9 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { Canvas } from '../../api/types'
 import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content'
-import { api, apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
-import { openScanFile } from '../../utils/terminal/content-scan'
+import { apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
+import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
+import { shownScreen } from '../../composables/terminal/terminal-session'
 import { publicWebUrl } from '../../utils/terminal/terminal-links'
 import { copyText } from '../../utils/clipboard'
 import { presentDownload } from '../../composables/files/downloads'
@@ -51,6 +52,8 @@ const panes = computed(
         })),
       })) || [],
 )
+const windowPath = (target: Target) =>
+  `/api/sources/${segment(target.sourceId)}/spaces/${segment(target.spaceId)}/windows/${segment(target.windowId)}`
 let scanRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
 let retryItem: { item: FileItem; action: FileAction } | undefined
@@ -73,9 +76,11 @@ async function scan() {
   const current = (scanRequest = new AbortController())
   loading.value = true
   try {
-    const snapshot = await api<WindowContentScan>(
-      `/api/sources/${segment(target.sourceId)}/spaces/${segment(target.spaceId)}/windows/${segment(target.windowId)}/scan`,
-      { method: 'POST', body: '{}', signal: current.signal },
+    const snapshot = await scanWindow(
+      windowPath(target),
+      () => shownScreen(target),
+      apiContext(),
+      current.signal,
     )
     if (scanRequest !== current || current.signal.aborted || props.target !== target) return
     result.value = { scan: snapshot, target }
@@ -127,7 +132,13 @@ async function openFile(item: FileItem, action: FileAction = 'download') {
           },
         }
   try {
-    const file = await openScanFile(snapshot.scan.id, item.id, destination, context, current.signal)
+    const file = await openWindowFile(
+      windowPath(snapshot.target),
+      item.path,
+      destination,
+      context,
+      current.signal,
+    )
     if (
       fileRequest !== current ||
       current.signal.aborted ||

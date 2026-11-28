@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { WindowContentScan } from '../../../../shared/window-content.ts'
-import {
-  activateTerminalLink,
-  publicWebUrl,
-  scannedFile,
-  terminalLinkTarget,
-} from './terminal-links.ts'
+import { activateTerminalLink, publicWebUrl, terminalLinkTarget } from './terminal-links.ts'
 
 test('terminal hyperlinks resolve web and source file targets', () => {
   assert.deepEqual(terminalLinkTarget('https://example.com/a?b#c'), {
@@ -101,36 +95,6 @@ test('activation dispatches each target to one action', () => {
     'forward http://localhost:3000/',
     'file /tmp/a b.txt',
   ])
-})
-
-test('a file link matches only its exact verified scan item', () => {
-  const scan: WindowContentScan = {
-    id: 's',
-    truncated: false,
-    panes: [
-      {
-        id: 'p1',
-        name: '',
-        items: [
-          { id: '1', kind: 'link', label: 'x', url: 'https://example.com/' },
-          { id: '2', kind: 'file', label: 'u', path: null },
-        ],
-      },
-      {
-        id: 'p2',
-        name: '',
-        items: [
-          { id: '3', kind: 'file', label: 'a', path: '/src/a.ts' },
-          { id: '4', kind: 'file', label: 'b', path: '/src/b.ts:4' },
-        ],
-      },
-    ],
-  }
-  assert.equal(scannedFile(scan, '/src/a.ts')?.id, '3')
-  assert.equal(scannedFile(scan, '/src/a.ts:12:3'), undefined)
-  assert.equal(scannedFile(scan, '/src/b.ts:4')?.id, '4')
-  assert.equal(scannedFile(scan, '/src/a.tsx'), undefined)
-  assert.equal(scannedFile(scan, '/other'), undefined)
 })
 
 test('loopback detection covers trailing-dot and IPv4-mapped loopback hosts', async () => {

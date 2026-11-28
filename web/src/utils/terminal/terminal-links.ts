@@ -1,5 +1,3 @@
-import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content'
-
 export type TerminalLinkTarget =
   { kind: 'web'; url: string; loopback: boolean } | { kind: 'file'; path: string }
 
@@ -61,19 +59,6 @@ export function terminalLinkTarget(uri: string): TerminalLinkTarget | undefined 
   if (!path.startsWith('/') || path.startsWith('//') || path.length > 8192 || controls.test(path))
     return
   return { kind: 'file', path: absolutePath(path) }
-}
-
-/** The scan parses the same on-screen OSC 8 URI, so a visible link verifies as an exact file item. */
-export function scannedFile(
-  scan: WindowContentScan,
-  path: string,
-): Extract<WindowContentItem, { kind: 'file' }> | undefined {
-  return scan.panes
-    .flatMap((pane) => pane.items)
-    .find(
-      (item): item is Extract<WindowContentItem, { kind: 'file' }> =>
-        item.kind === 'file' && item.path === path,
-    )
 }
 
 export interface TerminalLinkActions {

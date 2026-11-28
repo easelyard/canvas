@@ -1717,7 +1717,7 @@ function fakeWindow(cols = 8, rows = 2) {
     ...channels,
     completionSnapshot: () => undefined,
     completionFence: async () => undefined,
-    content: async () => undefined,
+    paneMap: async () => undefined,
     paneContext: () => undefined,
     paneAction: async () => undefined,
     write() {},

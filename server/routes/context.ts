@@ -8,7 +8,7 @@ import type { SourceWatchers } from '../source-watchers.ts'
 import type { Source, Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
 import type { UploadService } from '../uploads.ts'
-import type { WindowContentService } from '../window-content.ts'
+import type { WindowFileService } from '../window-files.ts'
 import type { WriteOrder } from '../write-order.ts'
 
 /** What the server gives the API beyond its store and terminals; each part is optional. */
@@ -28,7 +28,7 @@ export interface AppOptions {
   closeOpenBridge?: (sourceId: string) => Promise<void>
   assets?: AssetStore
   uploads?: UploadService
-  windowContent?: WindowContentService
+  windowFiles?: WindowFileService
   openUrl?: (source: Source, url: string, sessionId: string) => { url: string; forwarded: boolean }
 }
 

@@ -11,6 +11,7 @@ import { gridText, watch } from '../test-grid.ts'
 import { Writer } from './wire.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
+import { shownContent } from '../test-grid.ts'
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check: () => boolean | Promise<boolean>) {
@@ -58,7 +59,6 @@ async function fixture(
     closeEarly?: boolean
     missingTarget?: boolean
     readSelection?: (params: Record<string, unknown>) => Promise<unknown>
-    readContent?: (params: Record<string, unknown>) => Promise<unknown>
     titles?: PaneTitles
   } = {},
 ) {
@@ -231,7 +231,6 @@ async function fixture(
         rows: 1,
         handshakeTimeoutMs,
         readSelection: options.readSelection,
-        readContent: options.readContent,
         titles: options.titles,
       }),
   }
@@ -349,60 +348,25 @@ test('snapshot and full-surface revisions must pair before presenting, while old
   assert.equal(exit, 1)
 })
 
-test('content scan reads current visible text once even while rendered revisions change', async (t) => {
-  let currentText = 'READY'
-  const reads: Record<string, unknown>[] = []
-  const f = await fixture(t, {
-      readContent: async (params) => {
-        reads.push(params)
-        return { pane_id: 'pane', text: currentText }
-      },
-    }),
+test('the pane map follows the painted screen without native reads and ends with the client', async (t) => {
+  const f = await fixture(t),
     client = await f.connect()
   t.after(() => client.kill())
   await delay(10)
   const before = [...f.tags]
+  const first = await client.paneMap()
   assert.deepEqual(
-    (await client.content())?.map((pane) => pane.lines),
-    [['READY']],
+    first?.panes.map((pane) => pane.id),
+    ['pane'],
   )
-  assert.deepEqual(reads[0], {
-    pane_id: 'pane',
-    source: 'visible',
-    format: 'text',
-    strip_ansi: true,
-  })
-  currentText = 'NEW'
   f.snapshot(2)
+  f.surface(2, 2, 'NEXT')
   await delay(10)
-  assert.deepEqual(
-    (await client.content())?.map((pane) => pane.lines),
-    [['NEW']],
-  )
-  currentText = 'NEXT'
-  f.surface(3, 3, 'NEXT')
-  await delay(10)
-  assert.deepEqual(
-    (await client.content())?.map((pane) => pane.lines),
-    [['NEXT']],
-  )
-  assert.equal(reads.length, 3)
-  assert.deepEqual(f.tags, before)
+  assert.equal((await shownContent(client))?.[0]?.lines[0]?.trim(), 'NEXT')
+  assert.equal((await client.paneMap())?.layout, first?.layout, 'repainting keeps the layout')
+  assert.deepEqual(f.tags, before, 'reading the map sends nothing to herdr')
   client.kill()
-  assert.equal(await client.content(), undefined)
-})
-
-test('failed native content reads return a partial scan without stale screen text', async (t) => {
-  const f = await fixture(t, {
-      readContent: async () => {
-        throw new Error('connection failed')
-      },
-    }),
-    client = await f.connect()
-  t.after(() => client.kill())
-  const panes = await client.content()
-  assert.equal(panes?.[0]?.incomplete, true)
-  assert.deepEqual(panes?.[0]?.lines, [])
+  assert.equal(await client.paneMap(), undefined)
 })
 
 test('a late screen listener is given only the latest screen and cleanup reports one exit', async (t) => {

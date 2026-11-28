@@ -250,3 +250,20 @@ export function afterPaint(session: Session, run: () => void) {
   if (session.shown === session.mirror.revision) run()
   else session.awaitingPaint.push({ revision: session.mirror.revision, run })
 }
+
+/**
+ * The screen this browser shows of a window, while what it shows is the screen it last
+ * received: a read of it then describes exactly what the user sees.
+ */
+export function shownScreen(resource: Session['resource']) {
+  const session = sessions.get(sessionKey(resource))
+  if (
+    !session ||
+    session.mirror.revision < 0 ||
+    session.shown !== session.mirror.revision ||
+    session.appShowing ||
+    session.resuming
+  )
+    return
+  return { mirror: session.mirror, layout: session.completion?.layout }
+}

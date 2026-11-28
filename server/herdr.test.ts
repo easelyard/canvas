@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { WindowTransport } from './transport.ts'
 import { herdrApiRequest } from './herdr/api.ts'
-import { contentCandidates } from './content-candidates.ts'
+import { contentCandidates } from '../shared/content-candidates.ts'
+import { cellWidth } from './ghostty/module.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { gridColumns, gridText } from './test-grid.ts'
 import type { FrameData } from './herdr/wire.ts'
@@ -21,6 +22,7 @@ import {
   openTerminal,
 } from './runtimes.ts'
 import { type Source } from './state.ts'
+import { shownContent } from './test-grid.ts'
 
 test('native herdr transport works with an unmodified server: split rendering, keyboard, mouse and viewport resize', async (t) => {
   const serverBinary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
@@ -263,7 +265,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
     const beforeScan = snapshot()
     await waitFor(async () => {
       try {
-        const scanned = await terminal!.content()
+        const scanned = await shownContent(terminal!)
         const right = scanned?.find((item) => item.id === nativePanes[1].pane_id)
         return (
           !!right?.lines.join('').includes(wrappedPath) &&
@@ -271,15 +273,15 @@ test('native herdr transport works with an unmodified server: split rendering, k
           right.lines.includes('HARD_ONE') &&
           right.lines.includes('HARD_TWO') &&
           !!right.coloredText?.includes(coloredPath) &&
-          contentCandidates([right]).panes.some((pane) =>
+          contentCandidates([right], cellWidth).panes.some((pane) =>
             pane.items.some((item) => item.kind === 'file' && item.path === inlinePath),
           ) &&
-          contentCandidates([right]).panes.some((pane) =>
+          contentCandidates([right], cellWidth).panes.some((pane) =>
             pane.items.some(
               (item) => item.kind === 'file' && item.path?.endsWith(coloredPath.slice(1)),
             ),
           ) &&
-          contentCandidates([right]).panes.some((pane) =>
+          contentCandidates([right], cellWidth).panes.some((pane) =>
             pane.items.some(
               (item) => item.kind === 'file' && item.path?.endsWith(hardWrapped.slice(1)),
             ),
@@ -290,7 +292,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
       }
     }, 'native current visible read omitted fixture text or hard line breaks')
     await waitFor(() => /[▐▕]/u.test(screenText()), 'native scrollbar fixture was not visible')
-    const cleanPanes = await terminal.content()
+    const cleanPanes = await shownContent(terminal)
     assert(
       cleanPanes
         ?.find((item) => item.id === nativePanes[1].pane_id)

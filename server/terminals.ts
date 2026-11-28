@@ -967,15 +967,8 @@ export class TerminalManager {
       terminal.publishCapture()
     }
   }
-  async content(source: Source, spaceId: string, windowId: string) {
-    const terminal = await this.entry(source.id, windowId)
-    return terminal &&
-      !terminal.closed &&
-      terminal.clients.size &&
-      terminal.spaceId === spaceId &&
-      terminal.connectionKey === sourceConnectionKey(source)
-      ? terminal.proc.content()
-      : undefined
+  async paneMap(source: Source, spaceId: string, windowId: string) {
+    return (await this.paneClient(source, spaceId, windowId)).paneMap()
   }
   private async paneClient(source: Source, spaceId: string, windowId: string) {
     const terminal = await this.entry(source.id, windowId)

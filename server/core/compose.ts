@@ -2,8 +2,8 @@
 // and what can be read back from that grid.
 import type { GhosttyTerminal } from '../ghostty/terminal.ts'
 import { cellWidth } from '../ghostty/module.ts'
-import type { NativeContentPane } from '../herdr/content.ts'
-import { windowContent } from '../herdr/content.ts'
+import { paneDetails } from '../pane-map.ts'
+import type { PaneMap } from '../../shared/window-content.ts'
 import { thumb } from '../herdr/input.ts'
 import { SELECTED, type ScreenSelection } from '../herdr/screen.ts'
 import type {
@@ -356,45 +356,50 @@ export function selectionText(
   return lines.map((line) => line.replace(/ +$/u, '')).join('\n')
 }
 
-/** What each visible pane shows, as text with its links, top pane first. */
-export function composedContent(
+/** Where each visible pane's text lies in the composed grid, as browsers read it back. */
+export function compositionPaneMap(
   composition: Composition,
   surface: PaneSurfaceFrame,
   shell: ClientShellSnapshot,
   tabId: string,
+  layout: string,
   engineOf: (paneId: string) => GhosttyTerminal | undefined,
-): NativeContentPane[] {
-  const { owners, layers } = composition
-  return surface.panes.toReversed().flatMap((pane) => {
-    const owner = layers.indexOf(pane.pane_id) + 1,
-      rect = pane.inner_rect
-    const engine = engineOf(pane.pane_id)
-    if (!engine || !owners.includes(owner)) return []
-    const cells = Array.from({ length: rect.width * rect.height }, (_, index) => {
-      const at =
-        (rect.y + Math.floor(index / rect.width)) * surface.frame.width +
-        rect.x +
-        (index % rect.width)
-      return owners[at] === owner ? surface.frame.cells[at]! : BLANK
-    })
-    const local = { x: 0, y: 0, width: rect.width, height: rect.height }
-    const rows = engine.read()
-    const visible = Array.from({ length: rect.height }, (_, row) => {
-      for (let col = 0; col < rect.width; col++)
-        if (owners[(rect.y + row) * surface.frame.width + rect.x + col] !== owner) return false
-      return true
-    })
-    return windowContent(
-      {
-        ...surface,
-        frame: { ...surface.frame, width: rect.width, height: rect.height, cells, cursor: null },
-        panes: [{ ...pane, rect: local, inner_rect: local }],
-        splits: [],
-      },
-      shell,
-      tabId,
-      (_id, row) =>
-        engine.cols === rect.width && visible[row - 1] && visible[row] && !!rows[row]?.wrapped,
-    )
-  })
+): PaneMap {
+  const { owners, layers } = composition,
+    { width: cols, height: rows } = surface.frame
+  return {
+    layout,
+    cols,
+    rows,
+    panes: surface.panes.toReversed().flatMap((pane) => {
+      const owner = layers.indexOf(pane.pane_id) + 1,
+        rect = pane.inner_rect
+      const engine = engineOf(pane.pane_id),
+        details = paneDetails(shell, tabId, pane.pane_id)
+      if (!engine || !details || !owners.includes(owner)) return []
+      const covered: Array<[number, number, number]> = [],
+        visible: boolean[] = []
+      for (let row = 0; row < rect.height; row++) {
+        let from = -1
+        for (let col = 0; col <= rect.width; col++) {
+          const hidden = col < rect.width && owners[(rect.y + row) * cols + rect.x + col] !== owner
+          if (hidden && from < 0) from = col
+          else if (!hidden && from >= 0) {
+            covered.push([row, from, col])
+            from = -1
+          }
+        }
+        visible.push(covered.at(-1)?.[0] !== row)
+      }
+      // A soft wrap joins two rows only where both are wholly this pane's own text.
+      const lines = engine.read(),
+        wrapped: number[] = []
+      if (engine.cols === rect.width)
+        for (let row = 1; row < rect.height; row++)
+          if (visible[row - 1] && visible[row] && lines[row]?.wrapped) wrapped.push(row)
+      return [
+        { id: pane.pane_id, ...details, rect, wrapped, ...(covered.length ? { covered } : {}) },
+      ]
+    }),
+  }
 }
