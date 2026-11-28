@@ -14,6 +14,7 @@ import { VueNodeViewRenderer, VueRenderer } from '@tiptap/vue-3'
 import { apiContext } from '../../api/api'
 import { hasFileTransfer, readFileTransfer } from '../../utils/browser-file-input'
 import { readClipboard } from '../../utils/clipboard-read'
+import { clipboardHtml } from '../../utils/clipboard-formats'
 import { presentDownload, reportDownloadError } from '../../composables/files/downloads'
 import {
   attachmentToken,
@@ -303,7 +304,10 @@ function copy(event: ClipboardEvent, cut = false) {
     const note = noteClipboard(content, assets.value, apiContext())
     data.setData('text/plain', clipboardText(note))
     if (note.parts.some((part) => typeof part !== 'string'))
-      data.setData(NOTE_CLIPBOARD_TYPE, JSON.stringify(note))
+      data.setData(
+        'text/html',
+        clipboardHtml(clipboardText(note), { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) }),
+      )
     event.preventDefault()
     const removed = cut && current.commands.deleteSelection()
     beginCopyFeedback()(removed ? 'cut' : 'copied')
@@ -315,10 +319,10 @@ function copy(event: ClipboardEvent, cut = false) {
 }
 function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) {
   const data = event.clipboardData
-  if (data?.types.includes(NOTE_CLIPBOARD_TYPE)) {
+  const note = readNoteClipboard(data)
+  if (note !== undefined) {
     event.preventDefault()
-    const note = readNoteClipboard(data),
-      current = editor()
+    const current = editor()
     if (!note || !current) {
       fail('fileTransfer.failed')
       return true
