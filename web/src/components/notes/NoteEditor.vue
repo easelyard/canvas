@@ -13,6 +13,7 @@ import { Slice } from '@tiptap/pm/model'
 import { VueNodeViewRenderer, VueRenderer } from '@tiptap/vue-3'
 import { apiContext } from '../../api/api'
 import { hasFileTransfer, readFileTransfer } from '../../utils/browser-file-input'
+import { readClipboard } from '../../utils/clipboard-read'
 import { presentDownload, reportDownloadError } from '../../composables/files/downloads'
 import {
   attachmentToken,
@@ -312,7 +313,7 @@ function copy(event: ClipboardEvent, cut = false) {
   }
   return true
 }
-function paste(event: ClipboardEvent) {
+function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) {
   const data = event.clipboardData
   if (data?.types.includes(NOTE_CLIPBOARD_TYPE)) {
     event.preventDefault()
@@ -448,11 +449,30 @@ watch(
 onBeforeUnmount(() => {
   if (task.value?.insert === insert) task.value.insert = undefined
 })
+// Touch layouts have no Ctrl+V/Z/Y: these back the editing row's buttons. The editor is not
+// reactive; each transaction bumps `revision` so the buttons follow its history.
+const revision = ref(0)
+const canUndo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().undo())
+const canRedo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().redo())
+async function pasteClipboard() {
+  if (props.readOnly) return
+  try {
+    const data = await readClipboard()
+    paste({ clipboardData: data, preventDefault: () => {} })
+  } catch {
+    fail('panels.note.pasteFailed')
+  }
+}
 defineExpose({
   chooseFiles,
   pending,
   focus: () => editor()?.commands.focus('end'),
   element: () => editor()?.view.dom,
+  canUndo,
+  canRedo,
+  undo: () => editor()?.chain().focus().undo().run(),
+  redo: () => editor()?.chain().focus().redo().run(),
+  paste: pasteClipboard,
 })
 </script>
 
@@ -504,6 +524,7 @@ defineExpose({
         handlePaste: (_view, event) => paste(event),
       }"
       :on-blur="() => emit('flush')"
+      :on-transaction="() => revision++"
       @update:model-value="changed"
     />
   </div>
