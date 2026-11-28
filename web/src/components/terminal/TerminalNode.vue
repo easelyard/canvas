@@ -904,7 +904,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :mobile="mobileFocus"
         :shortcuts="shortcuts"
         :priority="['previous', 'next', 'keyboard', 'composer', 'assets', 'zoom']"
-        :trailing="['composer']"
+        :trailing="['composer', 'assets']"
         :disabled="closed && !data.focus"
         :add-label="t('terminal.action.addToCanvas')"
         :remove-label="t('terminal.action.removeFromCanvas')"
