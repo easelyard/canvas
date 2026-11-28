@@ -50,7 +50,6 @@ export interface CapturePreparation {
   /** Exact browser API base bound to the authenticated terminal connection. */
   publicBase: string
   windowId?: string
-  paneId?: string
   session: string
   port: number
   title?: string
@@ -120,13 +119,7 @@ export class CaptureService {
       throw new CaptureError('capture-connection-changed', 'Connection changed')
     if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
       throw new CaptureError('capture-invalid-request', 'Capture port must be between 1 and 65535')
-    if (
-      (options.windowId !== undefined || options.paneId !== undefined) &&
-      (!options.windowId ||
-        !options.paneId ||
-        options.windowId.length > 4096 ||
-        options.paneId.length > 4096)
-    )
+    if (options.windowId !== undefined && (!options.windowId || options.windowId.length > 4096))
       throw new CaptureError('capture-invalid-request', 'Capture terminal identity is invalid')
     this.prune()
     if (
@@ -199,7 +192,6 @@ export class CaptureService {
           path: capture.path!,
           title: capture.title!,
           windowId,
-          paneId: capture.paneId!,
           ...(capture.preview ? { preview: capture.preview } : {}),
         }
       : null
@@ -622,7 +614,6 @@ export class CaptureService {
 export interface CaptureRequestContext {
   source: Source
   windowId: string
-  paneId: string
   session: string
   /** The browser API base of the channel that serves the window; none behind no known base. */
   publicBase?: string
@@ -658,7 +649,6 @@ export function serveCaptureRequest(
   try {
     lease = captures.prepareCapture(context.source, {
       windowId: context.windowId,
-      paneId: context.paneId,
       session: context.session,
       publicBase,
       port,

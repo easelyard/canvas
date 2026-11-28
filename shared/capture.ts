@@ -5,7 +5,6 @@ export interface CaptureDescriptor {
   path: string
   title: string
   windowId: string
-  paneId: string
   preview?: 'static'
 }
 export interface CaptureState {

@@ -137,7 +137,6 @@ test('capture authenticates without browser cookies, preserves app frame policy 
   const lease = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
     title: 'Fixture',
@@ -192,7 +191,6 @@ test('capture authenticates without browser cookies, preserves app frame policy 
   const other = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'other',
-    paneId: 'other',
     port: f.target.port,
     session: 'first',
   })
@@ -253,7 +251,6 @@ test('capture WebSocket input uses app cookies and closes on account or source r
   const lease = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
     onEnded: () => ended.push(lease.id),
@@ -279,7 +276,6 @@ test('capture WebSocket input uses app cookies and closes on account or source r
   const next = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'next',
-    paneId: 'next',
     port: f.target.port,
     session: 'other',
   })
@@ -300,7 +296,6 @@ test('authenticated sessions share capture stop while creator revocation still c
       f.service.prepareCapture(f.source, {
         publicBase: f.base,
         windowId: 'window',
-        paneId: 'pane',
         port: f.target.port,
         session: 'missing',
       }),
@@ -311,7 +306,6 @@ test('authenticated sessions share capture stop while creator revocation still c
   const lease = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
     onStop: () => {
@@ -335,7 +329,7 @@ test('authenticated sessions share capture stop while creator revocation still c
 
 test('capture fixes its source port before startup and exposes it only after readiness', async (t) => {
   const f = await fixture(t)
-  const options = { publicBase: f.base, windowId: 'window', paneId: 'pane', session: 'first' }
+  const options = { publicBase: f.base, windowId: 'window', session: 'first' }
   for (const port of [0, -1, 65536, 1.5])
     assert.throws(() => f.service.prepareCapture(f.source, { ...options, port }), /port must be/u)
   const lease = f.service.prepareCapture(f.source, { ...options, port: f.target.port })
@@ -357,7 +351,6 @@ test('one pending or ready capture owns a native window until cleanup permits a 
   const options = {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
     title: 'Shared app',
@@ -378,7 +371,6 @@ test('one pending or ready capture owns a native window until cleanup permits a 
     path: '/launch?q=one#anchor',
     title: 'Shared app',
     windowId: 'window',
-    paneId: 'pane',
   })
   assert.equal(f.service.current(f.source.id, 'another'), null)
   first.close()
@@ -409,7 +401,6 @@ test('a shared capture follows each viewer API authority and mount for HTTP, coo
   const lease = f.service.prepareCapture(f.source, {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
   })
@@ -477,7 +468,7 @@ test('a shared capture follows each viewer API authority and mount for HTTP, coo
 
 test('each capture keeps its authenticated API mount through cookies, redirects and WebSocket routing', async (t) => {
   const f = await fixture(t)
-  const options = { windowId: 'window', paneId: 'pane', port: f.target.port, session: 'first' }
+  const options = { windowId: 'window', port: f.target.port, session: 'first' }
   const root = f.service.prepareCapture(f.source, { ...options, publicBase: f.base })
   const mounted = f.service.prepareCapture(f.source, {
     ...options,
@@ -570,7 +561,6 @@ test('application cookie paths, expiry and deletion apply to the logical public 
   const lease = f.service.prepareCapture(f.source, {
     publicBase: f.base + '/operator/canvas/',
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
   })
@@ -690,7 +680,6 @@ test('capture failures preserve their specific public category', async (t) => {
   const options = {
     publicBase: f.base,
     windowId: 'window',
-    paneId: 'pane',
     port: f.target.port,
     session: 'first',
   }
@@ -775,7 +764,6 @@ test('a capture request is prepared, started by one ready line, and refused othe
   const context = {
     source: { id: 's', name: 'S', runtime: 'herdr', transport: 'local' } as Source,
     windowId: 'w',
-    paneId: 'p',
     session: 'session',
     publicBase: 'https://canvas.example/api/',
   }

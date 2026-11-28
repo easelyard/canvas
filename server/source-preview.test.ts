@@ -226,7 +226,6 @@ test('only browser previews expire after idle time, and successful access extend
     session: 'owner',
     port: 12345,
     windowId: 'window',
-    paneId: 'pane',
   })
   await ordinary.ready()
   t.mock.timers.setTime(now + 800)

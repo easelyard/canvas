@@ -676,7 +676,6 @@ test(
 
 test('capture explains known preparation limits without starting the command or echoing bridge text', async (t) => {
   const reasons: Array<[unknown, RegExp]> = [
-    ['capture-requires-single-pane', /split-pane tabs; move this pane to a single-pane tab/u],
     ['capture-unavailable', /not enabled/u],
     ['capture-address-unavailable', /API address; reload Canvas/u],
     ['capture-invalid-request', /CLI and server together/u],

@@ -1319,7 +1319,6 @@ test('capture snapshots survive native-client disposal and clear missed end even
   const lease = f.captures!.prepareCapture(f.source, {
     publicBase: 'https://canvas.test/',
     windowId: f.target.windowId,
-    paneId: 'pane',
     port: 12345,
     session: 'creator',
     title: 'App',
