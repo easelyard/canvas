@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { instanceConfiguration, type CanvasInstance } from './instance-config.ts'
+import { instanceConfiguration, repointedInstance, type CanvasInstance } from './instance-config.ts'
 
 const builtin: CanvasInstance = {
   id: 'builtin',
@@ -46,4 +46,20 @@ test('standalone builds keep explicitly added same-origin servers as editable cu
   assert.equal(configured.active, manual)
   assert.equal(configured.active.builtin, undefined)
   assert.deepEqual(instanceConfiguration([], manual.id).active, { id: '', name: '', base: '' })
+})
+
+test('editing the shown address repoints the selected instance, never a default or another one', () => {
+  const one = { id: 'a', name: 'one', base: 'https://old.example/' },
+    peer = { id: 'b', name: 'peer', base: 'https://peer.example/' },
+    here = { id: 'c', name: 'here', base: 'https://here.example/', builtin: true as const }
+  const all = [here, one, peer]
+  assert.equal(repointedInstance(all, one, 'https://new.example/'), one)
+  assert.equal(repointedInstance(all, one, one.base), undefined, 'the same address only connects')
+  assert.equal(
+    repointedInstance(all, one, peer.base),
+    undefined,
+    "another instance's address selects it",
+  )
+  assert.equal(repointedInstance(all, here, 'https://new.example/'), undefined)
+  assert.equal(repointedInstance([], one, 'https://new.example/'), undefined)
 })

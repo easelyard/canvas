@@ -5,8 +5,14 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import InstanceQrScanner from './InstanceQrScanner.vue'
-import { activeInstance, importInstance, instances } from '../../composables/instances/instances'
+import {
+  activeInstance,
+  importInstance,
+  instances,
+  saveInstance,
+} from '../../composables/instances/instances'
 import { parseInstanceLink, type InstanceLink } from '../../utils/instances/instance-url'
+import { repointedInstance } from '../../utils/instances/instance-config'
 import { useInstanceProbe } from '../../composables/instances/instance-probe'
 import { observeInstanceBuild } from '../../composables/instances/instance-builds'
 import { buildLabel } from '../../../../shared/build-info'
@@ -55,11 +61,17 @@ function connect() {
   try {
     const result = probe.result.value
     const details = scanned.value?.base === result.base ? scanned.value : undefined
-    const instance = importInstance({
-      base: result.base,
-      name: details?.name,
-      username: details?.username,
-    })
+    // Editing the shown address repoints the selected instance; a scanned link adds or selects one.
+    const current = details
+      ? undefined
+      : repointedInstance(instances.value, activeInstance.value, result.base)
+    const instance = current
+      ? saveInstance({ id: current.id, name: current.name, base: result.base })
+      : importInstance({
+          base: result.base,
+          name: details?.name,
+          username: details?.username,
+        })
     scanned.value = undefined
     observeInstanceBuild(instance, result.build)
     invalid.value = false
