@@ -311,3 +311,17 @@ test('an Asset card keeps a view per shown file, and Undo retains every one of t
   pruneFileViews('a', [], store)
   assert.equal(store.length, 0, 'a card that is gone releases them')
 })
+
+test('a card that learns its file renders only after mounting keeps the saved Rendered mode', () => {
+  const store = storage(),
+    options = browser(store)
+  store.setItem(fileModeKey('a', 'card'), JSON.stringify({ mode: 'rendered', wrap: true }))
+  const renderable = ref(false)
+  const scope = effectScope()
+  const view = scope.run(() => useFileView('a', 'canvas', 'card', renderable, () => true, options))!
+  assert.equal(view.rendered.value, false, 'nothing renders before the file is known')
+  renderable.value = true
+  assert.equal(view.rendered.value, true, 'the saved mode applies once it can')
+  assert.equal(view.wrap.value, true)
+  scope.stop()
+})

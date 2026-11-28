@@ -85,16 +85,18 @@ export function useFileView(
       writeDefaults: false,
       flush: 'sync',
       shallow: true,
+      // The saved mode is kept as saved; whether this file renders applies only when it shows. A card
+      // learns that just after it mounts, and reading it then must not turn Rendered into Source.
       serializer: {
         read(raw) {
           try {
-            return fileMode(JSON.parse(raw), toValue(renderable))
+            return fileMode(JSON.parse(raw), true)
           } catch {
             return null
           }
         },
         write(value) {
-          return JSON.stringify(fileMode(value, toValue(renderable)))
+          return JSON.stringify(fileMode(value, true))
         },
       },
       onError() {
