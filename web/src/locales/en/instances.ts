@@ -1,8 +1,10 @@
 export default {
   instance: 'Instance',
   add: 'Add instance',
-  edit: 'Edit instance',
-  remove: 'Remove instance',
+  edit: 'Edit current instance',
+  remove: 'Remove current instance',
+  removeTitle: 'Remove current instance?',
+  removeButton: 'Remove',
   name: 'Name',
   address: 'Server URL',
   nameRequired: 'Enter a name.',

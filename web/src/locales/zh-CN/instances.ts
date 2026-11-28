@@ -1,8 +1,10 @@
 export default {
   instance: '实例',
   add: '添加实例',
-  edit: '编辑实例',
-  remove: '移除实例',
+  edit: '编辑当前实例',
+  remove: '移除当前实例',
+  removeTitle: '移除当前实例？',
+  removeButton: '移除',
   name: '名称',
   address: '服务器地址',
   nameRequired: '请输入名称。',

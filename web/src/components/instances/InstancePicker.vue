@@ -25,6 +25,8 @@ import {
   type InstanceLink,
 } from '../../utils/instances/instance-url'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import { useOverlay } from '@nuxt/ui/composables/useOverlay'
+import ActionDialog from '../ActionDialog.vue'
 
 const props = defineProps<{
   beforeChange?: () => Promise<boolean>
@@ -105,6 +107,18 @@ async function change(action: () => void) {
     working.value = false
   }
 }
+// Removing forgets this browser's sign-in and preferences for the instance; it asks first.
+const overlay = useOverlay()
+async function confirmRemove() {
+  const { id, name } = activeInstance.value
+  await overlay.create(ActionDialog, { destroyOnClose: true }).open({
+    title: t('instances.removeTitle'),
+    description: name,
+    button: t('instances.removeButton'),
+    danger: true,
+    submit: () => change(() => removeInstance(id)),
+  })
+}
 function edit(add = false) {
   const { id, name, base } = activeInstance.value
   Object.assign(draft, add ? { id: '', name: '', base: '' } : { id, name, base })
@@ -180,7 +194,7 @@ const instanceItems = computed<DropdownMenuItem[][]>(() => [
       label: t('instances.remove'),
       disabled: !!activeInstance.value.builtin,
       onSelect: (): void => {
-        void change(() => removeInstance(activeInstance.value.id))
+        void confirmRemove()
       },
     },
   ],
