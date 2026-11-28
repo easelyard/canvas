@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import UModal from '../CanvasModal.vue'
+import { settingsField } from '../../utils/settings/settings-field'
 import { allFeatures, useViewStore, type Feature } from '../../stores/view'
 
 // Which optional features this browser's sidebar offers.
@@ -28,18 +29,21 @@ function toggle(feature: Feature, enabled: boolean) {
     @update:open="(value) => value || $emit('close')"
   >
     <template #body>
-      <UFormField
-        v-for="feature in allFeatures"
-        :key="feature"
-        :label="t(labels[feature])"
-        orientation="horizontal"
-      >
-        <USwitch
-          :model-value="view.features.includes(feature)"
-          :aria-label="t(labels[feature])"
-          @update:model-value="(enabled) => toggle(feature, enabled)"
-        />
-      </UFormField>
+      <div class="grid gap-4">
+        <UFormField
+          v-for="feature in allFeatures"
+          :key="feature"
+          :label="t(labels[feature])"
+          orientation="horizontal"
+          :ui="settingsField"
+        >
+          <USwitch
+            :model-value="view.features.includes(feature)"
+            :aria-label="t(labels[feature])"
+            @update:model-value="(enabled) => toggle(feature, enabled)"
+          />
+        </UFormField>
+      </div>
     </template>
   </UModal>
 </template>
