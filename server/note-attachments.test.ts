@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +10,7 @@ import { createApp } from './app.ts'
 import { receiveCanvasFile } from './canvas-files.ts'
 import { CARD_REMOVAL_UNDO_MS } from '../shared/card-removal.ts'
 import type { TerminalManager } from './terminals.ts'
+import { blobUrl, storedBlobs } from './test-blobs.ts'
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-note-assets-')),
@@ -69,7 +70,7 @@ test('upload associates an asset with a shared note without replacing its curren
   }
   assert.equal(
     (
-      await f.app.request(`http://canvas.test/api/files/${asset.id}`, {
+      await f.app.request(`http://canvas.test${blobUrl(asset)}`, {
         headers: { Authorization: 'Bearer fixture' },
       })
     ).status,
@@ -133,7 +134,7 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
       else f.store.removeSession('fixture')
       await assert.rejects(pending)
       assert.deepEqual(f.store.fileAssetIds(), [])
-      assert.deepEqual(await readdir(join(f.root, 'files')), [])
+      assert.deepEqual(await storedBlobs(f.root), [])
     })
 })
 
@@ -161,7 +162,7 @@ test('references share existing bytes across notes and preserve them until the l
   assert.equal((await refs([asset.id])).status, 200)
   assert.equal(changes, 1, 'linking existing ownership is a no-op')
   assert.equal(f.store.fileAssetIds().length, 1)
-  assert.deepEqual(await readdir(join(f.root, 'files')), [asset.id])
+  assert.deepEqual(await storedBlobs(f.root), [asset.hash])
   assert.equal(
     (f.store.get<Canvas>('canvas', canvas.id)!.nodes[0] as NoteNode).content,
     'Second note',
@@ -170,7 +171,7 @@ test('references share existing bytes across notes and preserve them until the l
   assert(f.store.fileAssetReferenced(asset.id), 'the receiving note owns the original bytes')
   assert.equal(
     (
-      await f.app.request(`http://canvas.test/api/files/${asset.id}`, {
+      await f.app.request(`http://canvas.test${blobUrl(asset)}`, {
         headers: { Authorization: 'Bearer fixture' },
       })
     ).status,

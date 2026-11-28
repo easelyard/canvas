@@ -23,7 +23,13 @@ export function noteClipboard(
     const asset = byId.get(match[1]!)
     if (!asset) throw new Error('fileTransfer.fileMissing')
     parts.push({
-      reference: { instance: instance.id, base: instance.base, assetId: asset.id },
+      reference: {
+        instance: instance.id,
+        base: instance.base,
+        assetId: asset.id,
+        hash: asset.hash,
+        filename: asset.filename,
+      },
       filename: asset.filename,
     })
     offset = match.index + match[0].length

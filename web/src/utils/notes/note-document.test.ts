@@ -10,7 +10,16 @@ test('notes preserve paragraphs, spaces, trailing lines and inline attachment or
   assert.equal(doc.content?.[2]?.content?.[1]?.type, 'noteAttachment')
   assert.deepEqual(doc.content?.[2]?.content?.[1]?.attrs, { id })
   assert.equal(
-    noteText(content, [{ id, filename: 'diagram.png', mime: 'image/png', size: 1, createdAt: 0 }]),
+    noteText(content, [
+      {
+        id,
+        filename: 'diagram.png',
+        mime: 'image/png',
+        size: 1,
+        hash: 'ef'.repeat(32),
+        createdAt: 0,
+      },
+    ]),
     '  Prompt\n\nLook at diagram.png then continue.\n',
   )
 })

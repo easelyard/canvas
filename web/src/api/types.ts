@@ -75,6 +75,8 @@ export interface FileAsset {
   id: string
   filename: string
   size: number
+  /** The SHA-256 of its content, which names the stored blob. */
+  hash: string
   mime: string
   createdAt: number
   sourcePreview?: boolean

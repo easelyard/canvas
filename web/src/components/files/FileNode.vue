@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { blobUrl } from '../../../../shared/blob-url'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
@@ -68,7 +69,11 @@ const { rendered, wrap, formatted, highlighted, reading, remember } = useFileVie
 const sitePreview = useSourcePreview()
 const previewBusy = sitePreview.busy
 function previewSite() {
-  if (props.data.asset.sourcePreview) void sitePreview.open(path.value, props.data.asset.filename)
+  if (props.data.asset.sourcePreview)
+    void sitePreview.open(
+      `/api/files/${encodeURIComponent(props.data.assetId)}`,
+      props.data.asset.filename,
+    )
 }
 const textActions = useTextPreviewActions(
   () => props.data.asset.filename,
@@ -99,7 +104,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const pdfPreview = navigator.pdfViewerEnabled
-const path = computed(() => `/api/files/${encodeURIComponent(props.data.assetId)}`)
+const path = computed(() => blobUrl(props.data.asset))
 const {
   url,
   error: ticketError,
@@ -147,7 +152,7 @@ function copyFile() {
   copyCanvasFile(props.data.asset, sourceInstance)
 }
 function dragFile(event: DragEvent) {
-  if (!writeFileReference(event.dataTransfer, fileReference(props.data.assetId, sourceInstance)))
+  if (!writeFileReference(event.dataTransfer, fileReference(props.data.asset, sourceInstance)))
     event.preventDefault()
   event.stopPropagation()
 }

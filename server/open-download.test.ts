@@ -18,6 +18,7 @@ import type { TerminalManager } from './terminals.ts'
 import { OpenDownloadService, type OpenDownloadOptions } from './open-download.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
+import { blobUrl, partials } from './test-blobs.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
@@ -658,9 +659,12 @@ test('custom canvas copy adds one persistent card without starting a browser dow
   const canvas = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
   const card = canvas.nodes.find((node) => node.type === 'file')
   assert(card && card.type === 'file')
-  const response = await f.app.request(`http://canvas.test/api/files/${card.assetId}?download=1`, {
-    headers: { Authorization: 'Bearer authenticated-session' },
-  })
+  const response = await f.app.request(
+    `http://canvas.test${blobUrl(f.store.fileAsset(card.assetId)!)}?download=1`,
+    {
+      headers: { Authorization: 'Bearer authenticated-session' },
+    },
+  )
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
 })
 
@@ -832,8 +836,8 @@ test('copy inactivity times out and removes partial staging', async (t) => {
   )
   assert.equal(transfer.responses().at(-1).reason, 'timed-out')
   await waitFor(() => f.observations.aborted === 1, 'staging upload was not aborted')
-  assert.deepEqual(await readdir(join(f.root, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+  assert.deepEqual(await partials(f.root), [])
+  assert.deepEqual(await partials(f.root), [])
 })
 
 test('browser disconnect before context fails, but an already bound copy finishes on the server', async (t) => {
@@ -974,8 +978,8 @@ test('staging creation, write and commit failures fail the helper and clean part
       )
       if (uploadFailure !== 'create') {
         await waitFor(() => f.observations.aborted === 1, 'failed staging upload was not aborted')
-        assert.deepEqual(await readdir(join(f.root, 'tmp')), ['staged'])
-        assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+        assert.deepEqual(await partials(f.root), [])
+        assert.deepEqual(await partials(f.root), [])
       }
       assert.deepEqual(f.store.fileAssetIds(), [])
     })
@@ -997,7 +1001,7 @@ test('truncated and disconnected helpers cannot publish a file', async (t) => {
       f.receiver.messages.some((message) => message.type === 'download'),
       false,
     )
-    assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+    assert.deepEqual(await partials(f.root), [])
   }
 })
 

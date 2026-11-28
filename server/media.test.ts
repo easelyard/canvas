@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
+import { blobUrl } from './test-blobs.ts'
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'canvas-media-')),
@@ -111,8 +112,9 @@ test('media tickets authorize exact objects and stream reusable PDF range, previ
   for (const path of [
     '/api/state',
     '/api/downloads/file?preview=1',
-    'https://other.test/api/files/file',
-    '/api/files/../state',
+    'https://other.test/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/file',
+    '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/../state',
+    '/api/blobs/not-a-hash/file',
   ])
     assert.equal((await f.call('/api/media-tickets', 'POST', { path })).status, 400)
   const result = await f.call('/api/media-tickets', 'POST', { path: '/api/downloads/file' })
@@ -172,7 +174,10 @@ test('media tickets expire and active formats stay sandboxed', async () => {
     new Set(['https://c.zzs1.cn']),
     () => now,
   )
-  const ticket = (await tickets.create('/api/files/image', 'owner'))!,
+  const ticket = (await tickets.create(
+      '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/image.png',
+      'owner',
+    ))!,
     id = ticket.url.split('/').at(-1)!
   const response = (await tickets.open(id, 'GET'))!
   assert.match(response.headers.get('content-security-policy')!, /sandbox;/u)
@@ -181,7 +186,13 @@ test('media tickets expire and active formats stay sandboxed', async () => {
   now = ticket.expiresAt
   assert.equal(await tickets.open(id, 'GET'), undefined)
   active = false
-  assert.equal(await tickets.create('/api/files/image', 'owner'), undefined)
+  assert.equal(
+    await tickets.create(
+      '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/image.png',
+      'owner',
+    ),
+    undefined,
+  )
 })
 
 test('file ticket ranges seek directly while HEAD and invalid ranges read no file bytes', async (t) => {
@@ -223,10 +234,10 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     windowId,
   })
   const reads: Array<{ range?: { start: number; end: number }; stream: ReadStream }> = []
-  const read = assets.read.bind(assets)
-  assets.read = async (id, range) => {
-    const result = await read(id, range)
-    if (result) reads.push({ range, stream: result.body as ReadStream })
+  const read = assets.readBlob.bind(assets)
+  assets.readBlob = async (hash, size, range) => {
+    const result = await read(hash, size, range)
+    if (result) reads.push({ range, stream: result as ReadStream })
     return result
   }
   const app = createApp(
@@ -238,7 +249,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
   const issued = await app.request('http://fixture/api/media-tickets', {
     method: 'POST',
     headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: `/api/files/${asset.id}` }),
+    body: JSON.stringify({ path: blobUrl(asset) }),
   })
   assert.equal(issued.status, 200)
   const { url } = await issued.json()
@@ -312,7 +323,10 @@ test('range open drops its late stream when session or ticket expires while seek
       new Set(),
       () => now,
     )
-    const ticket = (await tickets.create('/api/files/fixture', 'owner'))!,
+    const ticket = (await tickets.create(
+        '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/fixture',
+        'owner',
+      ))!,
       id = ticket.url.split('/').at(-1)!
     const pending = tickets.open(id, 'GET', 'bytes=-2')
     await Promise.resolve()

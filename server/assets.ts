@@ -1,5 +1,5 @@
 import { isSystemCanvas } from '../shared/system-canvases.ts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID, type Hash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -29,6 +29,30 @@ async function writeAll(file: FileHandle, chunk: Buffer, position: number) {
   }
 }
 
+async function syncDirectory(path: string) {
+  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
+  try {
+    await directory.sync()
+  } finally {
+    await directory.close()
+  }
+}
+
+export const isBlobHash = (value: string) => /^[0-9a-f]{64}$/u.test(value)
+
+/** A blob being written: its bytes go to a private partial file while they are hashed. */
+export interface BlobWrite {
+  write(chunk: Uint8Array): Promise<void>
+  /** The finished content's hash and size; the partial file stays until `commit` or `abort`. */
+  finish(): Promise<{ hash: string; size: number }>
+  /**
+   * Makes the content a stored blob and runs `reference` while no collection can remove it; the
+   * reference records its owner in the same lock, so a blob is never collected between the two.
+   */
+  commit<T>(reference: (hash: string, size: number) => T | Promise<T>): Promise<T>
+  abort(): Promise<void>
+}
+
 export interface AssetUpload {
   write(chunk: Uint8Array): Promise<void>
   complete(
@@ -38,13 +62,20 @@ export interface AssetUpload {
   abort(): Promise<void>
 }
 
+/**
+ * Every byte Canvas stores, addressed by its SHA-256: `blobs/<first two hex>/<hash>`. Owners
+ * (attachments, asset versions, backgrounds, staged previews) reference a hash; one collector
+ * removes a blob once nothing references it. A per-hash lock orders a new reference against the
+ * removal of the same content, since a hash can be written again while it is being collected.
+ */
 export class AssetStore {
-  private readonly directory: string
+  private readonly blobs: string
   private readonly temporary: string
-  private readonly staged: string
-  private cleanupQueued = false
+  private collectQueued = false
   private closed = false
   private initialized?: Promise<void>
+  private locks = new Map<string, Promise<unknown>>()
+  /** Staged downloads: in-memory references to blobs, each with its own expiry. */
   private stagedFiles = new Map<
     string,
     {
@@ -60,106 +91,193 @@ export class AssetStore {
     private readonly store: Store,
     private readonly options: { temporaryTtlMs?: number } = {},
   ) {
-    this.directory = join(dataDirectory, 'files')
+    this.blobs = join(dataDirectory, 'blobs')
     this.temporary = join(dataDirectory, 'tmp')
-    this.staged = join(this.temporary, 'staged')
-    store.on('change', this.scheduleCleanup)
+    store.on('change', this.scheduleCollect)
   }
 
-  private scheduleCleanup = () => {
-    if (this.cleanupQueued || this.closed) return
-    this.cleanupQueued = true
-    queueMicrotask(() => {
-      this.cleanupQueued = false
-      if (!this.closed) void this.cleanupOrphans().catch(() => {})
-    })
+  /** Runs `task` with this hash locked; tasks on one hash run one at a time, in order. */
+  private async locked<T>(hash: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(hash) ?? Promise.resolve()
+    const run = previous.then(task, task)
+    const settled = run.catch(() => {})
+    this.locks.set(hash, settled)
+    try {
+      return await run
+    } finally {
+      if (this.locks.get(hash) === settled) this.locks.delete(hash)
+    }
   }
 
-  async begin(input: { filename: string; size: number }): Promise<AssetUpload> {
+  blobPath(hash: string) {
+    if (!isBlobHash(hash)) throw new Error('Invalid blob')
+    return join(this.blobs, hash.slice(0, 2), hash)
+  }
+
+  /** Starts writing new content; nothing is visible until it is committed. */
+  async beginBlob(): Promise<BlobWrite> {
     if (this.closed) throw new Error('File storage is closed')
-    const filename = safeFilename(input.filename)
-    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new Error('Invalid file size')
     await this.initialize()
-    const partialPath = join(this.temporary, `${randomUUID()}.part`)
+    const partial = join(this.temporary, `${randomUUID()}.part`)
     const file = await open(
-      partialPath,
+      partial,
       constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
       0o600,
     )
-    let written = 0
-    let active = true
+    const digest: Hash = createHash('sha256')
+    let written = 0,
+      open_ = true,
+      finished: { hash: string; size: number } | undefined
     const abort = async () => {
-      if (!active) return
-      active = false
+      if (!open_) return
+      open_ = false
       await file.close().catch(() => {})
-      await rm(partialPath, { force: true })
+      await rm(partial, { force: true })
     }
     return {
-      write: async (inputChunk) => {
-        if (!active) throw new Error('Upload is closed')
-        const chunk = Buffer.from(inputChunk)
-        if (written + chunk.length > input.size)
-          throw new Error('File transfer exceeded declared length')
+      write: async (input) => {
+        if (!open_ || finished) throw new Error('Upload is closed')
+        const chunk = Buffer.from(input)
         await writeAll(file, chunk, written)
+        digest.update(chunk)
         written += chunk.length
       },
-      complete: async (context, signal) => {
-        if (!active) throw new Error('Upload is closed')
-        if (written !== input.size) throw new Error('File transfer ended before declared length')
-        const id = randomUUID()
-        const temporary =
-          !('composer' in context) && (!context.canvasId || isSystemCanvas(context.canvasId))
-        const directoryPath = temporary ? this.staged : this.directory
-        const path = join(directoryPath, id)
-        try {
-          signal?.throwIfAborted()
+      finish: async () => {
+        if (!open_) throw new Error('Upload is closed')
+        if (!finished) {
           await file.sync()
           await file.close()
-          signal?.throwIfAborted()
-          if (!active) throw new Error('Upload is closed')
-          const asset: FileAsset = {
-            id,
-            filename,
-            size: written,
-            mime: getMimeType(filename) || 'application/octet-stream',
-            createdAt: Date.now(),
-            ...(context.origin ? { sourcePreview: true } : {}),
-          }
-          await rename(partialPath, path)
-          const directory = await open(directoryPath, constants.O_RDONLY | constants.O_DIRECTORY)
-          try {
-            await directory.sync()
-          } finally {
-            await directory.close()
-          }
-          signal?.throwIfAborted()
-          if (!active || this.closed) throw new Error('Upload is closed')
-          if (temporary) {
-            const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
-            const timer = setTimeout(() => {
-              void this.discardTemporary(id).catch(() => {})
-            }, ttl)
-            timer.unref()
-            this.stagedFiles.set(id, {
-              asset,
-              origin: context.origin,
-              expiresAt: Date.now() + ttl,
-              timer,
-            })
-          } else if (!this.store.commitFileAsset(asset, context)) {
-            throw new Error('File destination no longer exists')
-          }
-          active = false
-          return { ...asset, temporary }
-        } catch (error) {
-          active = false
-          await file.close().catch(() => {})
-          await rm(path, { force: true })
-          await rm(partialPath, { force: true })
-          throw error
+          finished = { hash: digest.digest('hex'), size: written }
+        }
+        return finished
+      },
+      commit: async (reference) => {
+        if (!open_) throw new Error('Upload is closed')
+        if (!finished) throw new Error('Upload is not finished')
+        const { hash, size } = finished
+        try {
+          return await this.locked(hash, async () => {
+            if (this.closed) throw new Error('File storage is closed')
+            const path = this.blobPath(hash)
+            const existing = await lstat(path).catch(() => undefined)
+            if (existing?.isFile() && existing.size === size) await rm(partial, { force: true })
+            else {
+              await mkdir(join(this.blobs, hash.slice(0, 2)), { recursive: true, mode: 0o700 })
+              await rename(partial, path)
+              await syncDirectory(join(this.blobs, hash.slice(0, 2)))
+            }
+            this.store.recordBlob(hash, size)
+            try {
+              return await reference(hash, size)
+            } catch (error) {
+              // An owner that could not be recorded leaves no content behind.
+              await this.releaseIfUnowned(hash)
+              throw error
+            }
+          })
+        } finally {
+          open_ = false
+          await rm(partial, { force: true })
         }
       },
       abort,
+    }
+  }
+
+  /** Stores bytes already in memory, such as a wallpaper, and records their owner. */
+  async storeBytes<T>(bytes: Uint8Array, reference: (hash: string) => T): Promise<T> {
+    const blob = await this.beginBlob()
+    try {
+      await blob.write(bytes)
+      await blob.finish()
+      return await blob.commit((hash) => reference(hash))
+    } catch (error) {
+      await blob.abort()
+      throw error
+    }
+  }
+
+  /** An attachment upload: one blob with a filename, owned by a note, a composer or a download. */
+  async begin(input: { filename: string; size: number }): Promise<AssetUpload> {
+    const filename = safeFilename(input.filename)
+    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new Error('Invalid file size')
+    const blob = await this.beginBlob()
+    let written = 0
+    return {
+      write: async (chunk) => {
+        if (written + chunk.byteLength > input.size)
+          throw new Error('File transfer exceeded declared length')
+        await blob.write(chunk)
+        written += chunk.byteLength
+      },
+      complete: async (context, signal) => {
+        if (written !== input.size) throw new Error('File transfer ended before declared length')
+        try {
+          signal?.throwIfAborted()
+          await blob.finish()
+          signal?.throwIfAborted()
+          const temporary =
+            !('composer' in context) && (!context.canvasId || isSystemCanvas(context.canvasId))
+          return await blob.commit((hash, size) => {
+            signal?.throwIfAborted()
+            if (this.closed) throw new Error('Upload is closed')
+            const asset: FileAsset = {
+              id: randomUUID(),
+              filename,
+              size,
+              hash,
+              mime: getMimeType(filename) || 'application/octet-stream',
+              createdAt: Date.now(),
+              ...(context.origin ? { sourcePreview: true } : {}),
+            }
+            if (temporary) this.stage(asset, context.origin)
+            else if (!this.store.commitFileAsset(asset, context))
+              throw new Error('File destination no longer exists')
+            return { ...asset, temporary }
+          })
+        } catch (error) {
+          await blob.abort()
+          throw error
+        }
+      },
+      abort: () => blob.abort(),
+    }
+  }
+
+  private stage(asset: FileAsset, origin?: FileOrigin) {
+    const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
+    const timer = setTimeout(() => this.discardTemporary(asset.id), ttl)
+    timer.unref()
+    this.stagedFiles.set(asset.id, { asset, origin, expiresAt: Date.now() + ttl, timer })
+  }
+
+  /** A blob's bytes, whole or one inclusive byte range; undefined once it is gone. */
+  async readBlob(
+    hash: string,
+    size: number,
+    range?: { start: number; end: number },
+  ): Promise<Readable | undefined> {
+    if (
+      range &&
+      (!Number.isSafeInteger(range.start) ||
+        !Number.isSafeInteger(range.end) ||
+        range.start < 0 ||
+        range.end < range.start ||
+        range.end >= size)
+    )
+      return undefined
+    let handle: FileHandle | undefined
+    try {
+      handle = await open(this.blobPath(hash), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      const info = await handle.stat()
+      if (!info.isFile() || info.size !== size) {
+        await handle.close()
+        return undefined
+      }
+      return handle.createReadStream(range)
+    } catch {
+      await handle?.close().catch(() => {})
+      return undefined
     }
   }
 
@@ -170,8 +288,8 @@ export class AssetStore {
     if (this.closed) return undefined
     await this.initialize()
     const asset = this.store.fileAsset(id)
-    if (!asset) return undefined
-    return await this.openAsset(join(this.directory, id), asset, range)
+    const body = asset && (await this.readBlob(asset.hash, asset.size, range))
+    return body ? { body, asset } : undefined
   }
 
   async readTemporary(
@@ -183,92 +301,90 @@ export class AssetStore {
     const staged = this.stagedFiles.get(id)
     if (!staged) return undefined
     if (staged.expiresAt <= Date.now()) {
-      await this.discardTemporary(id)
+      this.discardTemporary(id)
       return undefined
     }
-    return await this.openAsset(join(this.staged, id), staged.asset, range)
+    const body = await this.readBlob(staged.asset.hash, staged.asset.size, range)
+    return body ? { body, asset: staged.asset } : undefined
   }
 
-  async discardTemporary(id: string): Promise<void> {
+  /** A staged download's file, for turning a temporary preview into a stored one. */
+  temporaryAsset(id: string): { asset: FileAsset; origin?: FileOrigin } | undefined {
+    const staged = this.stagedFiles.get(id)
+    return staged && staged.expiresAt > Date.now()
+      ? { asset: staged.asset, origin: staged.origin }
+      : undefined
+  }
+
+  discardTemporary(id: string): void {
     const staged = this.stagedFiles.get(id)
     if (!staged) return
     clearTimeout(staged.timer)
     this.stagedFiles.delete(id)
-    await rm(join(this.staged, id), { force: true })
+    this.scheduleCollect()
   }
 
   origin(id: string, temporary = false): FileOrigin | undefined {
     if (this.closed) return
     if (!temporary)
       return this.store.fileAsset(id) ? this.store.get<FileOrigin>('file-origin', id) : undefined
-    const staged = this.stagedFiles.get(id)
-    return staged && staged.expiresAt > Date.now() ? staged.origin : undefined
+    return this.temporaryAsset(id)?.origin
   }
 
-  private async openAsset(
-    path: string,
-    asset: FileAsset,
-    range?: { start: number; end: number },
-  ): Promise<{ body: Readable; asset: FileAsset } | undefined> {
-    if (
-      range &&
-      (!Number.isSafeInteger(range.start) ||
-        !Number.isSafeInteger(range.end) ||
-        range.start < 0 ||
-        range.end < range.start ||
-        range.end >= asset.size)
-    )
-      return undefined
-    let handle: FileHandle | undefined
-    try {
-      handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      const info = await handle.stat()
-      if (!info.isFile() || info.size !== asset.size) {
-        await handle.close()
-        return undefined
-      }
-      return { body: handle.createReadStream(range), asset }
-    } catch {
-      await handle?.close().catch(() => {})
-      return undefined
+  private scheduleCollect = () => {
+    if (this.collectQueued || this.closed) return
+    this.collectQueued = true
+    queueMicrotask(() => {
+      this.collectQueued = false
+      if (!this.closed) void this.collect().catch(() => {})
+    })
+  }
+
+  /** Removes attachments nothing owns, then blobs nothing references, each under its lock. */
+  async collect() {
+    for (const id of this.store.fileAssetIds()) {
+      if (this.closed) return
+      this.store.removeFileAssetIfUnreferenced(id)
     }
+    for (const hash of this.store.unreferencedBlobs()) {
+      if (this.closed) return
+      // A reference written since the query keeps the blob.
+      await this.locked(hash, () => this.releaseIfUnowned(hash))
+    }
+  }
+
+  /** Removes content no record and no staged download owns; callers hold its lock. */
+  private async releaseIfUnowned(hash: string) {
+    if ([...this.stagedFiles.values()].some((staged) => staged.asset.hash === hash)) return
+    if (this.store.removeBlobIfUnreferenced(hash)) await rm(this.blobPath(hash), { force: true })
   }
 
   private initialize(): Promise<void> {
     this.initialized ??= (async () => {
       await privateDirectory(this.temporary)
-      await privateDirectory(this.directory)
-      await privateDirectory(this.staged)
+      await privateDirectory(this.blobs)
       // Only names created by this store are eligible for crash recovery.
-      // A committed metadata row always wins over a leftover directory entry.
-      const generated = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu
+      const generated = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.part$/iu
       for (const entry of await readdir(this.temporary))
-        if (entry.endsWith('.part') && generated.test(entry.slice(0, -5)))
-          await rm(join(this.temporary, entry), { force: true })
-      for (const entry of await readdir(this.directory))
-        if (generated.test(entry) && !this.store.fileAsset(entry))
-          await rm(join(this.directory, entry), { force: true })
-      for (const entry of await readdir(this.staged))
-        if (generated.test(entry)) await rm(join(this.staged, entry), { force: true })
-      await this.cleanupOrphans()
+        if (generated.test(entry)) await rm(join(this.temporary, entry), { force: true })
+      // A blob file without its row is a write that crashed before its owner was recorded.
+      for (const prefix of await readdir(this.blobs))
+        if (/^[0-9a-f]{2}$/u.test(prefix))
+          for (const hash of await readdir(join(this.blobs, prefix)))
+            if (isBlobHash(hash) && hash.startsWith(prefix) && !this.store.hasBlob(hash))
+              await this.locked(hash, () => rm(join(this.blobs, prefix, hash), { force: true }))
+      await this.collect()
     })()
     return this.initialized
   }
 
-  private async cleanupOrphans() {
-    const assets = this.store.fileAssetIds()
-    for (const id of assets) {
-      if (this.closed) return
-      if (this.store.removeFileAssetIfUnreferenced(id))
-        await rm(join(this.directory, id), { force: true }).catch(() => {})
-    }
-  }
-
   async close(): Promise<void> {
     this.closed = true
-    this.store.off('change', this.scheduleCleanup)
+    this.store.off('change', this.scheduleCollect)
     await this.initialized?.catch(() => {})
-    await Promise.all([...this.stagedFiles.keys()].map((id) => this.discardTemporary(id)))
+    for (const staged of this.stagedFiles.values()) clearTimeout(staged.timer)
+    this.stagedFiles.clear()
+    await Promise.all(this.locks.values())
   }
 }
 
@@ -283,3 +399,5 @@ async function privateDirectory(path: string) {
   )
     throw new Error('File storage directory is not private')
 }
+
+export { safeFilename }

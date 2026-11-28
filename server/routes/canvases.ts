@@ -27,7 +27,7 @@ import {
   canvasPatchSchema,
 } from './schemas.ts'
 
-export function canvasRoutes({ app, store, order }: RouteContext) {
+export function canvasRoutes({ app, store, order, options }: RouteContext) {
   app.post('/api/canvases', async (c) => {
     const value = canvasSchema.parse(await c.req.json())
     if (value.id) return c.json({ error: 'ID is assigned by the server' }, 400)
@@ -200,13 +200,19 @@ export function canvasRoutes({ app, store, order }: RouteContext) {
     const image = await readBackground(c.req.raw)
     validateBackground(image, backgroundContentType(c.req.header('content-type')))
     // A canvas can be deleted while the upload is being read.
-    const canvas = store.get<Canvas>('canvas', id)
+    if (!store.get<Canvas>('canvas', id) || !options.assets)
+      return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = await options.assets.storeBytes(image, (hash) => {
+      const current = store.get<Canvas>('canvas', id)
+      if (!current) return
+      store.setCanvasBackground(
+        id,
+        hash,
+        opacity ?? store.canvasView(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
+      )
+      return current
+    })
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-    store.setCanvasBackground(
-      id,
-      image,
-      opacity ?? store.canvasView(canvas).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
-    )
     return c.json(store.canvasView(canvas))
   })
   app.patch('/api/canvases/:id/background', async (c) => {
@@ -225,12 +231,14 @@ export function canvasRoutes({ app, store, order }: RouteContext) {
     store.removeCanvasBackground(id)
     return c.json(store.canvasView(canvas))
   })
-  app.get('/api/backgrounds/:id', (c) => {
+  app.get('/api/backgrounds/:id', async (c) => {
     const image = store.getBackground(c.req.param('id'))
-    if (!image) return c.json({ error: 'Background not found' }, 404)
-    c.header('Content-Type', storedBackgroundContentType(image))
-    c.header('Content-Length', String(image.byteLength))
+    const body = image && (await options.assets?.readBlob(image.hash, image.size))
+    if (!image || !body) return c.json({ error: 'Background not found' }, 404)
+    const bytes = Buffer.concat(await body.toArray())
+    c.header('Content-Type', storedBackgroundContentType(bytes))
+    c.header('Content-Length', String(bytes.byteLength))
     c.header('Cross-Origin-Resource-Policy', 'same-origin')
-    return c.body(image as Uint8Array<ArrayBuffer>)
+    return c.body(bytes)
   })
 }

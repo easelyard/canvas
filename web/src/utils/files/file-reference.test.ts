@@ -14,6 +14,8 @@ const reference = {
   instance: '11111111-1111-4111-8111-111111111111',
   base: source.base,
   assetId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  hash: 'abababababababababababababababababababababababababababababababab',
+  filename: 'report 1.txt',
 }
 function response(body: BlobPart = new Uint8Array([0, 255, 10, 13])) {
   return new Response(body as BodyInit, {
@@ -58,7 +60,7 @@ test('explicit cross-instance reads use only source credentials and preserve byt
     },
   )
   assert.equal(requested.length, 1)
-  assert.equal(requested[0]!.url, `${source.base}api/files/${reference.assetId}`)
+  assert.equal(requested[0]!.url, `${source.base}api/blobs/${reference.hash}/report%201.txt`)
   assert.deepEqual(requested[0]!.init.headers, { Authorization: `Bearer ${source.token}` })
   assert.equal(requested[0]!.init.credentials, 'omit')
   assert.equal(requested[0]!.init.redirect, 'error')

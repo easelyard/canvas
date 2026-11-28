@@ -12,16 +12,22 @@ function sourceAccess(id: string) {
   return instance ? { base: instance.base, token: sessionToken(instance) } : undefined
 }
 export const fileReference = (
-  assetId: string,
+  asset: { id: string; hash: string; filename: string },
   instance: { id: string; base: string },
-): CanvasFileReference => ({ instance: instance.id, base: instance.base, assetId })
+): CanvasFileReference => ({
+  instance: instance.id,
+  base: instance.base,
+  assetId: asset.id,
+  hash: asset.hash,
+  filename: asset.filename,
+})
 export function loadCanvasFile(reference: CanvasFileReference, signal: AbortSignal) {
   return readReferencedFile(reference, sourceAccess, signal)
 }
 
 /** A file card copies like a note holding only that file; PNG also offers its image to other apps. */
 export function copyCanvasFile(asset: FileAsset, instance: { id: string; base: string }): void {
-  const reference = fileReference(asset.id, instance),
+  const reference = fileReference(asset, instance),
     source = sourceAccess(reference.instance)
   if (!source || source.base !== reference.base || !source.token) {
     beginCopyFeedback()('failed')

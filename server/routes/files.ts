@@ -7,43 +7,62 @@ import { MediaTickets, mediaPath, type DownloadResponse } from '../media.ts'
 import { receiveCanvasFile } from '../canvas-files.ts'
 import { captureAddress } from '../capture-address.ts'
 import { SourcePreviewError } from '../source-preview.ts'
+import { isBlobHash } from '../assets.ts'
+import { getMimeType } from 'hono/utils/mime'
 import type { RouteContext } from './context.ts'
 
 export function fileRoutes({ app, store, options, origins }: RouteContext) {
-  async function loadFile(id: string, download: boolean): Promise<DownloadResponse | undefined> {
-    const file = await options.assets?.read(id)
-    if (!file) return
-    const { asset, body } = file
+  /** Stored content by hash; any signed-in session of the one account may read it. */
+  async function loadBlob(
+    hash: string,
+    filename: string,
+    download: boolean,
+  ): Promise<DownloadResponse | undefined> {
+    if (!isBlobHash(hash) || !options.assets) return
+    const size = store.blobSize(hash)
+    const body = size === undefined ? undefined : await options.assets.readBlob(hash, size)
+    if (!body || size === undefined) return
+    const mime = getMimeType(filename) || 'application/octet-stream'
     const mode = download ? 'attachment' : 'inline'
-    const fallback = asset.filename.replace(/[^\x20-\x7e]|["\\]/gu, '_')
-    const encoded = encodeURIComponent(asset.filename).replace(
+    const fallback = filename.replace(/[^\x20-\x7e]|["\\]/gu, '_')
+    const encoded = encodeURIComponent(filename).replace(
       /[!'()*]/gu,
       (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
     )
     return {
       body,
       headers: {
-        'Content-Type': asset.mime,
-        'Content-Length': String(asset.size),
+        'Content-Type': mime,
+        'Content-Length': String(size),
         'Content-Disposition': `${mode}; filename="${fallback}"; filename*=UTF-8''${encoded}`,
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
         // Chromium's isolated PDF viewer requires a response without sandbox.
         'Content-Security-Policy':
-          asset.mime === 'application/pdf'
+          mime === 'application/pdf'
             ? "default-src 'none'; frame-ancestors 'self'"
             : "default-src 'none'; sandbox; frame-ancestors 'self'",
         'Referrer-Policy': 'no-referrer',
-        'Cache-Control': 'private, no-store',
+        // A hash names its bytes forever; only this account's browsers may keep them.
+        'Cache-Control': 'private, max-age=31536000, immutable',
       },
-      readRange: async (start, end) => (await options.assets?.read(id, { start, end }))?.body,
+      readRange: (start, end) => options.assets!.readBlob(hash, size, { start, end }),
+    }
+  }
+  const blobRequest = (path: string) => {
+    const [, hash, name] = /^\/api\/blobs\/([0-9a-f]{64})\/([^/]+)$/u.exec(path) || []
+    if (!hash || !name) return
+    try {
+      return { hash, filename: decodeURIComponent(name) }
+    } catch {
+      return
     }
   }
   const media = new MediaTickets(
     (token) => store.hasSession(token),
     async (path, session, download) => {
-      if (path.startsWith('/api/files/'))
-        return loadFile(path.slice('/api/files/'.length), download)
+      const blob = blobRequest(path)
+      if (blob) return loadBlob(blob.hash, blob.filename, download)
       if (path.startsWith('/api/downloads/')) {
         const file = await options.openDownload?.(path.slice('/api/downloads/'.length), session)
         return (
@@ -222,8 +241,9 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
       )
     }
   })
-  app.on(['GET', 'HEAD'], '/api/files/:id', async (c) => {
-    const file = await loadFile(c.req.param('id'), c.req.query('download') === '1')
+  app.on(['GET', 'HEAD'], '/api/blobs/:hash/:filename', async (c) => {
+    const blob = blobRequest(c.req.path)
+    const file = blob && (await loadBlob(blob.hash, blob.filename, c.req.query('download') === '1'))
     if (!file) return c.json({ error: 'File not found' }, 404)
     const { body, headers } = file
     if (c.req.method === 'HEAD') {
