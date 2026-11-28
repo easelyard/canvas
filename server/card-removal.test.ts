@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store, type Canvas, type CanvasNode, type NoteNode, type Source } from './state.ts'
@@ -9,7 +9,6 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
-import { blobFile } from './test-blobs.ts'
 
 const note = (id = 'note'): NoteNode => ({
   id,
@@ -76,14 +75,6 @@ async function fixture(t: TestContext) {
     await rm(root, { recursive: true, force: true })
   })
   return { root, store, assets, source, canvas, terminal, request, remove, undo, current }
-}
-const settle = () => new Promise((resolve) => setImmediate(resolve))
-async function removed(path: string) {
-  for (let i = 0; i < 100; i++) {
-    if (!(await stat(path).catch(() => undefined))) return
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-  assert.fail('expired final file reference was not collected')
 }
 
 test('remove is immediate and undo restores only its reference, geometry and current shared state', async (t) => {
@@ -152,42 +143,6 @@ test('multiple note removals keep the newest shared content even after the final
   assert.equal((f.store.get<Canvas>('canvas', peer.id)!.nodes[0] as NoteNode).content, 'Peer edit')
 })
 
-test('final file bytes stay pinned during undo and are collected after the independent deadlines', async (t) => {
-  const f = await fixture(t),
-    upload = await f.assets.begin({ filename: 'picture.bin', size: 4 })
-  await upload.write(Buffer.from([0, 1, 2, 255]))
-  const asset = await upload.complete({ canvasId: f.canvas.id, position: { x: 23.5, y: 90.25 } })
-  const file = f.current().nodes.find((node) => node.type === 'file')!,
-    path = blobFile(f.root, asset.hash)
-  const peer = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Peer', nodes: [] })
-  f.store.addNodeReference(f.canvas.id, file.id, peer.id, { x: 500, y: 600 })
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
-  const a = await f.remove(file.id)
-  assert.equal(a.lastReference, false)
-  t.mock.timers.tick(1000)
-  const b = await f.remove(file.id, peer.id)
-  assert.equal(b.lastReference, true)
-  await settle()
-  assert.deepEqual(await readFile(path), Buffer.from([0, 1, 2, 255]))
-  t.mock.timers.tick(4000)
-  await settle()
-  assert.equal((await f.undo(a.undo!.token)).status, 404)
-  assert(f.store.fileAsset(asset.id), 'another removal still owns a live grace period')
-  assert.equal((await f.undo(b.undo!.token, peer.id)).status, 200)
-  const restored = f.store
-    .get<Canvas>('canvas', peer.id)!
-    .nodes.find((node) => node.id === file.id)!
-  assert.equal(restored.x, 500)
-  assert.equal(restored.y, 600)
-  const c = await f.remove(file.id, peer.id)
-  assert.equal(c.lastReference, true)
-  t.mock.timers.tick(CARD_REMOVAL_UNDO_MS)
-  assert.equal((await f.undo(c.undo!.token, peer.id)).status, 404)
-  t.mock.timers.reset()
-  await removed(path)
-  assert.equal(f.store.fileAsset(asset.id), undefined)
-})
-
 test('deleted canvas, source, replaced endpoint, native close and revoked session cannot resurrect references', async (t) => {
   for (const mutation of [
     'canvas',
@@ -242,48 +197,4 @@ test('failed removal/restore writes remain retryable without partial reference c
   assert(!f.current().nodes.some((node) => node.id === 'note'))
   f.store.db.exec('DROP TRIGGER refuse_restore')
   assert.equal((await f.undo(result.undo!.token)).status, 200)
-})
-
-test('restart finalizes a pending last-file removal without persisting an undo journal', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-remove-restart-')),
-    path = join(root, 'canvas.db')
-  let store = new Store(path),
-    assets = new AssetStore(root, store)
-  t.after(async () => {
-    await assets.close()
-    store.close()
-    await rm(root, { recursive: true, force: true })
-  })
-  store.addSession('fixture')
-  const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'Files', nodes: [] })
-  const upload = await assets.begin({ filename: 'file.txt', size: 3 })
-  await upload.write(Buffer.from('abc'))
-  const file = await upload.complete({ canvasId: canvas.id, position: { x: 10, y: 20 } })
-  const node = store.get<Canvas>('canvas', canvas.id)!.nodes[0]!
-  const removal = store.removeCard(canvas.id, node.id, 'fixture')!
-  assert(store.fileAssetReferenced(file.id))
-  await assets.close()
-  store.close()
-  store = new Store(path)
-  assets = new AssetStore(root, store)
-  assert.equal(store.restoreCard(canvas.id, removal.undo!.token, 'fixture'), undefined)
-  const next = await assets.begin({ filename: 'next.txt', size: 0 })
-  await next.abort()
-  assert.equal(store.fileAsset(file.id), undefined)
-  await assert.rejects(readFile(blobFile(root, file.hash)))
-  assert.deepEqual(store.get<Canvas>('canvas', canvas.id)!.nodes, [])
-})
-
-test('restoring a removed file cannot replace a different card that reused its node ID', async (t) => {
-  const f = await fixture(t),
-    upload = await f.assets.begin({ filename: 'file.txt', size: 3 })
-  await upload.write(Buffer.from('abc'))
-  const asset = await upload.complete({ canvasId: f.canvas.id, position: { x: 0, y: 0 } })
-  const file = f.current().nodes.find((node) => node.type === 'file')!
-  const removal = await f.remove(file.id)
-  f.store.put('canvas', { ...f.current(), nodes: [...f.current().nodes, note(file.id)] })
-  assert.equal((await f.undo(removal.undo!.token)).status, 404)
-  assert.equal(f.current().nodes.find((node) => node.id === file.id)!.type, 'note')
-  f.store.removeSession('first')
-  await removed(blobFile(f.root, asset.hash))
 })

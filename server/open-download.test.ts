@@ -18,7 +18,7 @@ import type { TerminalManager } from './terminals.ts'
 import { OpenDownloadService, type OpenDownloadOptions } from './open-download.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
-import { blobUrl, partials } from './test-blobs.ts'
+import { partials } from './test-blobs.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
@@ -69,8 +69,6 @@ type FixtureOptions = Partial<
 > & {
   recipientAvailable?: boolean
   recipientWindow?: string
-  autoContext?: boolean
-  customCanvas?: boolean
   uploadFailure?: 'create' | 'write' | 'complete'
   directoryAck?: boolean
   directoryAuthority?: OpenDownloadOptions['directoryAuthority']
@@ -186,15 +184,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       queueMicrotask(() =>
         service.directoryReceived(String(message.id), receiver as never, 'authenticated-session'),
       )
-    if (message.type === 'file-context' && options.autoContext !== false)
-      queueMicrotask(() => {
-        if (receiver.readyState === 1)
-          service.prepare(
-            String(message.id),
-            'authenticated-session',
-            options.customCanvas ? { canvasId: canvas.id, anchorId: 'anchor' } : undefined,
-          )
-      })
   }
   await service.ensureSource(source)
   const app = createApp(
@@ -208,7 +197,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     } as unknown as TerminalManager,
     {
       openDownload: (ticket, session) => service.open(ticket, session),
-      prepareDownload: (ticket, session, context) => service.prepare(ticket, session, context),
       closeOpenBridge: (id) => service.closeSource(id),
       assets,
     },
@@ -302,7 +290,7 @@ test('CLI URL receipt binds to the original browser, session and message kind', 
 
 test('CLI URL open fails without an attached browser or with URL credentials', async (t) => {
   const f = await fixture(t, { recipientAvailable: false })
-  notRouted(await f.run('http://localhost:5173/'), /no browser ready/u)
+  notRouted(await f.run('http://localhost:5173/'), /no Canvas browser is showing this terminal/u)
   assert.deepEqual(await f.run('https://user:DUMMY_PASSWORD@example.test/'), {
     code: 1,
     stderr: 'canvas: invalid web address\n',
@@ -345,16 +333,14 @@ async function sender(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, si
       size,
     }) + '\n',
   )
-  await waitFor(
-    () => f.receiver.messages.slice(messageMark).some((message) => message.type === 'file-context'),
-    'browser received no context request',
-  )
-  const context = f.receiver.messages
-    .slice(messageMark)
-    .find((message) => message.type === 'file-context')!
+  await waitFor(() => replies.includes('"transferring"'), 'copy did not start')
   return {
     socket,
-    id: String(context.id),
+    /** The download a completed copy staged for the browser. */
+    id: () =>
+      String(
+        f.receiver.messages.slice(messageMark).find((message) => message.type === 'download')?.id,
+      ),
     responses: () =>
       replies
         .trim()
@@ -395,12 +381,13 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
   assert.equal(notice.sourcePreview, true)
   const stagedId = f.service.stagedAssetId(String(notice.id), 'authenticated-session')
   assert(stagedId)
-  assert.equal(f.assets.origin(stagedId, true)?.path, join(f.root, '风景 文件.bin'))
+  assert.equal(f.assets.temporaryAsset(stagedId)?.origin?.path, join(f.root, '风景 文件.bin'))
   assert.equal(f.service.stagedAssetId(String(notice.id), 'other-session'), undefined)
   assert.equal('path' in notice, false, 'browser messages never expose source provenance')
   assert.deepEqual(
     f.receiver.messages.map((message) => message.type),
-    ['file-context', 'download'],
+    ['download'],
+    'a copy starts at once, with no browser decision',
   )
   const url = `http://canvas.test${notice.url}`
   assert.equal(
@@ -417,12 +404,6 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
     assert.match(response.headers.get('content-disposition')!, /filename\*=UTF-8''/u)
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
   }
-  assert.equal(
-    f.service.prepare(String(notice.id), 'authenticated-session'),
-    false,
-    'completed transfers do not retain a separate HTTP status ticket',
-  )
-  assert.equal(f.service.prepare(String(notice.id), 'other-session'), false)
 })
 
 test('staged download tickets seek to suffix bytes without scanning the temporary file', async (t) => {
@@ -621,7 +602,7 @@ test('unacknowledged directories time out and a missing browser fails immediatel
   assert.equal(result.code, 1)
   assert.equal(result.stderr, 'canvas: browser did not receive this directory\n')
   const missing = await fixture(t, { recipientAvailable: false })
-  notRouted(await missing.run(missing.root), /no browser ready/u)
+  notRouted(await missing.run(missing.root), /no Canvas browser is showing this terminal/u)
   assert.deepEqual(missing.receiver.messages, [])
 })
 
@@ -644,59 +625,6 @@ test('directory resolution cannot deliver after timeout or a browser disconnect'
   assert.deepEqual(f.receiver.messages, [])
 })
 
-test('custom canvas copy adds one persistent card without starting a browser download', async (t) => {
-  const f = await fixture(t, { customCanvas: true }),
-    content = Buffer.from('saved to canvas\n')
-  await copyFile(f, 'report.txt', content)
-  assert.equal(
-    f.receiver.messages.some((message) => message.type === 'download'),
-    false,
-  )
-  assert.deepEqual(
-    f.receiver.messages.map((message) => message.type),
-    ['file-context'],
-  )
-  const canvas = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
-  const card = canvas.nodes.find((node) => node.type === 'file')
-  assert(card && card.type === 'file')
-  const response = await f.app.request(
-    `http://canvas.test${blobUrl(f.store.fileAsset(card.assetId)!)}?download=1`,
-    {
-      headers: { Authorization: 'Bearer authenticated-session' },
-    },
-  )
-  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
-})
-
-test('browser context is bound once and copying never starts through a GET request', async (t) => {
-  const f = await fixture(t, { autoContext: false }),
-    transfer = await sender(t, f, 4)
-  assert.equal(await f.service.open(transfer.id, 'authenticated-session'), undefined)
-  assert.equal(f.service.prepare(transfer.id, 'other-session'), false)
-  assert.equal(f.observations.uploadedBytes, 0)
-  const response = await f.app.request(`http://canvas.test/api/downloads/${transfer.id}`, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer authenticated-session', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ canvasId: f.canvas.id, anchorId: 'anchor' }),
-  })
-  assert.equal(response.status, 204)
-  assert.equal(f.service.prepare(transfer.id, 'authenticated-session'), true)
-  await waitFor(
-    () => transfer.responses().some((reply) => reply.ok === true),
-    'copy did not start after context binding',
-  )
-  transfer.socket.end('done')
-  await waitFor(
-    () => transfer.responses().some((reply) => reply.state === 'completed'),
-    'copy did not finish',
-  )
-  assert.equal(
-    f.receiver.messages.some((message) => message.type === 'download'),
-    false,
-  )
-  assert(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.some((node) => node.type === 'file'))
-})
-
 test('staging waits for validated helper EOF after all declared bytes arrive', async (t) => {
   for (const content of [Buffer.alloc(0), Buffer.from('complete bytes awaiting EOF')]) {
     const f = await fixture(t),
@@ -708,7 +636,7 @@ test('staging waits for validated helper EOF after all declared bytes arrive', a
     transfer.socket.write(content)
     await new Promise((resolve) => setTimeout(resolve, 60))
     assert.equal(f.observations.finalized, 0)
-    assert.equal(await f.service.open(transfer.id, 'authenticated-session'), undefined)
+    assert.equal(await f.service.open(transfer.id(), 'authenticated-session'), undefined)
     assert.equal(
       f.receiver.messages.some((message) => message.type === 'download'),
       false,
@@ -752,11 +680,14 @@ test('cancelling a native HTTP download does not affect the completed CLI copy',
   assert.deepEqual(Buffer.concat(chunks), content)
 })
 
-test('a missing browser context fails with not-attached without sending file data', async (t) => {
-  const f = await fixture(t, { autoContext: false, contextTimeoutMs: 60 })
+test('a terminal no browser shows fails with not-attached without sending file data', async (t) => {
+  const f = await fixture(t, { recipientAvailable: false })
   await writeFile(join(f.root, 'copy.txt'), 'private data')
   const began = Date.now()
-  notRouted(await f.run('copy.txt'), /no browser ready/u)
+  notRouted(
+    await f.run('copy.txt'),
+    /no Canvas browser is showing this terminal; run canvas assets push/u,
+  )
   assert(Date.now() - began < 2000)
   assert.equal(f.observations.uploadedBytes, 0)
 })
@@ -790,7 +721,10 @@ test('daemon callers route only by their explicit socket and pane, never another
 
   const paths = ['report.txt', '.', 'https://example.test/scoped']
   for (const path of paths) {
-    notRouted(await f.run(path, { HERDR_PANE_ID: 'old-pane' }), /no browser ready/u)
+    notRouted(
+      await f.run(path, { HERDR_PANE_ID: 'old-pane' }),
+      /no Canvas browser is showing this terminal/u,
+    )
     notRouted(await f.run(path, { HERDR_PANE_ID: 'removed-pane' }), /herdr pane is unavailable/u)
     notRouted(
       await f.run(path, {
@@ -840,37 +774,21 @@ test('copy inactivity times out and removes partial staging', async (t) => {
   assert.deepEqual(await partials(f.root), [])
 })
 
-test('browser disconnect before context fails, but an already bound copy finishes on the server', async (t) => {
-  const unbound = await fixture(t, { autoContext: false }),
-    first = await sender(t, unbound, 4)
-  unbound.receiver.readyState = 3
-  unbound.receiver.emit('close')
-  await waitFor(
-    () => first.responses().some((reply) => reply.ok === false),
-    'unbound copy did not fail',
-  )
-  assert.equal(first.responses().at(-1).reason, 'not-attached')
+test('a started copy finishes on the server after the browser disconnects', async (t) => {
   const bound = await fixture(t),
     second = await sender(t, bound, 4)
-  await waitFor(
-    () => second.responses().some((reply) => reply.ok === true),
-    'bound copy never started',
-  )
   bound.receiver.readyState = 3
   bound.receiver.emit('close')
   second.socket.end('done')
   await waitFor(
     () => second.responses().some((reply) => reply.state === 'completed'),
-    'bound copy did not survive browser disconnect',
+    'copy did not survive browser disconnect',
   )
   assert.equal(bound.observations.finalized, 1)
   assert.equal(
     bound.receiver.messages.some((message) => message.type === 'download'),
     false,
   )
-  const staged = await bound.service.open(second.id, 'authenticated-session')
-  assert(staged)
-  staged.body.destroy()
 })
 
 test('copy retains its source until server staging finishes even after the last viewer leaves', async (t) => {
@@ -940,7 +858,7 @@ test('renaming a source and attaching again preserve an active copy; endpoint ed
     () => transfer.responses().some((reply) => reply.state === 'completed'),
     'rename interrupted the copy',
   )
-  const download = await f.service.open(transfer.id, 'authenticated-session')
+  const download = await f.service.open(transfer.id(), 'authenticated-session')
   assert.ok(download)
   const parts: Buffer[] = []
   for await (const chunk of download.body) parts.push(Buffer.from(chunk))
@@ -961,7 +879,7 @@ test('renaming a source and attaching again preserve an active copy; endpoint ed
   assert.equal(f.observations.sourceCloses, 1)
   assert.equal(f.observations.bridgeStops, 1)
   assert.deepEqual(await readdir(f.registry), [])
-  assert.equal(await f.service.open(interrupted.id, 'authenticated-session'), undefined)
+  assert.equal(await f.service.open(interrupted.id(), 'authenticated-session'), undefined)
 })
 
 test('staging creation, write and commit failures fail the helper and clean partial data', async (t) => {

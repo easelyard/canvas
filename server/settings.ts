@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ContentFontSettings } from '../shared/settings.ts'
+import type { ContentFontSettings, GlobalSettings } from '../shared/settings.ts'
 
 // Each entry is a family name, not an arbitrary CSS declaration or a URL.
 const familyName = z
@@ -26,7 +26,7 @@ export const contentFontSchema = z
       }),
   })
   .strict() satisfies z.ZodType<ContentFontSettings>
-export const settingsPatchSchema = z
+export const settingsSchema = z
   .object({
     contentFont: contentFontSchema,
     terminalCell: z
@@ -35,5 +35,9 @@ export const settingsPatchSchema = z
         height: z.number().finite().positive().max(128),
       })
       .strict(),
+    assetVersionLimit: z.number().int().min(0).max(1000),
   })
-  .strict()
+  .strict() satisfies z.ZodType<GlobalSettings>
+/** A settings change names only what it changes, so devices editing different settings never collide. */
+export const settingsPatchSchema = settingsSchema.partial()
+export type SettingsPatch = z.infer<typeof settingsPatchSchema>

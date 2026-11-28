@@ -1,4 +1,3 @@
-import { isSystemCanvas } from '../shared/system-canvases.ts'
 import { createHash, randomUUID, type Hash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:fs/promises'
@@ -38,6 +37,8 @@ async function syncDirectory(path: string) {
   }
 }
 
+type StagedAssociation = { sourceId?: string; windowId?: string }
+
 export const isBlobHash = (value: string) => /^[0-9a-f]{64}$/u.test(value)
 
 /** A blob being written: its bytes go to a private partial file while they are hashed. */
@@ -75,12 +76,16 @@ export class AssetStore {
   private closed = false
   private initialized?: Promise<void>
   private locks = new Map<string, Promise<unknown>>()
+  /** Uploads waiting for their Asset: in-memory references that expire if never used. */
+  private holds = new Map<string, ReturnType<typeof setTimeout>>()
   /** Staged downloads: in-memory references to blobs, each with its own expiry. */
   private stagedFiles = new Map<
     string,
     {
       asset: FileAsset
       origin?: FileOrigin
+      /** The terminal it came from, which an Asset made from it belongs to. */
+      association?: StagedAssociation
       expiresAt: number
       timer: ReturnType<typeof setTimeout>
     }
@@ -184,6 +189,47 @@ export class AssetStore {
     }
   }
 
+  /**
+   * Stores uploaded content that an Asset will reference by hash. The upload keeps it for an hour,
+   * long enough for a browser or the CLI to send the Asset that names it.
+   */
+  async receive(
+    chunks: AsyncIterable<Uint8Array>,
+    size: number,
+    signal?: AbortSignal,
+  ): Promise<{ hash: string; size: number }> {
+    if (!Number.isSafeInteger(size) || size < 0) throw new Error('Invalid file size')
+    const blob = await this.beginBlob()
+    try {
+      let written = 0
+      for await (const chunk of chunks) {
+        signal?.throwIfAborted()
+        written += chunk.byteLength
+        if (written > size) throw new Error('File transfer exceeded declared length')
+        await blob.write(chunk)
+      }
+      if (written !== size) throw new Error('File transfer ended before declared length')
+      await blob.finish()
+      signal?.throwIfAborted()
+      return await blob.commit((hash, size) => {
+        clearTimeout(this.holds.get(hash))
+        const timer = setTimeout(
+          () => {
+            this.holds.delete(hash)
+            this.scheduleCollect()
+          },
+          this.options.temporaryTtlMs ?? 60 * 60_000,
+        )
+        timer.unref()
+        this.holds.set(hash, timer)
+        return { hash, size }
+      })
+    } catch (error) {
+      await blob.abort()
+      throw error
+    }
+  }
+
   /** Stores bytes already in memory, such as a wallpaper, and records their owner. */
   async storeBytes<T>(bytes: Uint8Array, reference: (hash: string) => T): Promise<T> {
     const blob = await this.beginBlob()
@@ -216,8 +262,7 @@ export class AssetStore {
           signal?.throwIfAborted()
           await blob.finish()
           signal?.throwIfAborted()
-          const temporary =
-            !('composer' in context) && (!context.canvasId || isSystemCanvas(context.canvasId))
+          const temporary = 'staged' in context
           return await blob.commit((hash, size) => {
             signal?.throwIfAborted()
             if (this.closed) throw new Error('Upload is closed')
@@ -230,7 +275,7 @@ export class AssetStore {
               createdAt: Date.now(),
               ...(context.origin ? { sourcePreview: true } : {}),
             }
-            if (temporary) this.stage(asset, context.origin)
+            if (temporary) this.stage(asset, context.origin, context.staged)
             else if (!this.store.commitFileAsset(asset, context))
               throw new Error('File destination no longer exists')
             return { ...asset, temporary }
@@ -244,11 +289,17 @@ export class AssetStore {
     }
   }
 
-  private stage(asset: FileAsset, origin?: FileOrigin) {
+  private stage(asset: FileAsset, origin?: FileOrigin, association?: StagedAssociation) {
     const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
     const timer = setTimeout(() => this.discardTemporary(asset.id), ttl)
     timer.unref()
-    this.stagedFiles.set(asset.id, { asset, origin, expiresAt: Date.now() + ttl, timer })
+    this.stagedFiles.set(asset.id, {
+      asset,
+      origin,
+      association,
+      expiresAt: Date.now() + ttl,
+      timer,
+    })
   }
 
   /** A blob's bytes, whole or one inclusive byte range; undefined once it is gone. */
@@ -309,10 +360,10 @@ export class AssetStore {
   }
 
   /** A staged download's file, for turning a temporary preview into a stored one. */
-  temporaryAsset(id: string): { asset: FileAsset; origin?: FileOrigin } | undefined {
+  temporaryAsset(id: string) {
     const staged = this.stagedFiles.get(id)
     return staged && staged.expiresAt > Date.now()
-      ? { asset: staged.asset, origin: staged.origin }
+      ? { asset: staged.asset, origin: staged.origin, association: staged.association }
       : undefined
   }
 
@@ -322,13 +373,6 @@ export class AssetStore {
     clearTimeout(staged.timer)
     this.stagedFiles.delete(id)
     this.scheduleCollect()
-  }
-
-  origin(id: string, temporary = false): FileOrigin | undefined {
-    if (this.closed) return
-    if (!temporary)
-      return this.store.fileAsset(id) ? this.store.get<FileOrigin>('file-origin', id) : undefined
-    return this.temporaryAsset(id)?.origin
   }
 
   private scheduleCollect = () => {
@@ -355,6 +399,7 @@ export class AssetStore {
 
   /** Removes content no record and no staged download owns; callers hold its lock. */
   private async releaseIfUnowned(hash: string) {
+    if (this.holds.has(hash)) return
     if ([...this.stagedFiles.values()].some((staged) => staged.asset.hash === hash)) return
     if (this.store.removeBlobIfUnreferenced(hash)) await rm(this.blobPath(hash), { force: true })
   }
@@ -384,6 +429,8 @@ export class AssetStore {
     await this.initialized?.catch(() => {})
     for (const staged of this.stagedFiles.values()) clearTimeout(staged.timer)
     this.stagedFiles.clear()
+    for (const timer of this.holds.values()) clearTimeout(timer)
+    this.holds.clear()
     await Promise.all(this.locks.values())
   }
 }

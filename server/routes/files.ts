@@ -1,10 +1,9 @@
 // Files, media links, uploads and downloads.
-import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { Readable } from 'node:stream'
 import { z } from 'zod'
 import { bearerToken } from '../auth.ts'
 import { MediaTickets, mediaPath, type DownloadResponse } from '../media.ts'
-import { receiveCanvasFile } from '../canvas-files.ts'
+import { receiveFile } from '../canvas-files.ts'
 import { captureAddress } from '../capture-address.ts'
 import { SourcePreviewError } from '../source-preview.ts'
 import { isBlobHash } from '../assets.ts'
@@ -116,32 +115,6 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
       ? c.body(null, 204)
       : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
   })
-  app.post('/api/canvases/:id/files', async (c) => {
-    const id = c.req.param('id')
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
-    if (!store.get('canvas', id) || !options.assets)
-      return c.json({ error: 'Canvas not found' }, 404)
-    const input = z
-      .object({
-        filename: z.string().min(1).max(255),
-        size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-        x: z.coerce.number().finite().min(-1e7).max(1e7),
-        y: z.coerce.number().finite().min(-1e7).max(1e7),
-      })
-      .strict()
-      .parse(c.req.query())
-    return c.json(
-      await receiveCanvasFile(
-        store,
-        options.assets,
-        id,
-        input,
-        c.req.raw,
-        bearerToken(c.req.header('authorization')),
-      ),
-      201,
-    )
-  })
   app.post('/api/canvases/:id/notes/:note/files', async (c) => {
     const id = c.req.param('id'),
       noteId = c.req.param('note')
@@ -155,11 +128,12 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
       .strict()
       .parse(c.req.query())
     return c.json(
-      await receiveCanvasFile(
+      await receiveFile(
         store,
         options.assets,
-        id,
-        { ...input, noteId },
+        input,
+        { canvasId: id, noteId },
+        () => store.hasNote(id, noteId),
         c.req.raw,
         bearerToken(c.req.header('authorization')),
       ),
@@ -187,22 +161,7 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
         : download.headers
     return c.newResponse(Readable.toWeb(download.body) as ReadableStream, 200, headers)
   })
-  app.post('/api/downloads/:ticket', async (c) => {
-    const context = z
-      .object({
-        canvasId: z.union([z.string().uuid(), z.literal('overview')]).optional(),
-        anchorId: z.string().max(150).optional(),
-      })
-      .strict()
-      .parse(await c.req.json())
-    const prepared = options.prepareDownload?.(
-      c.req.param('ticket'),
-      bearerToken(c.req.header('authorization')),
-      context,
-    )
-    return prepared ? c.body(null, 204) : c.json({ error: 'Download expired' }, 404)
-  })
-  app.on('POST', ['/api/files/:id/preview', '/api/downloads/:id/preview'], async (c) => {
+  app.post('/api/downloads/:id/preview', async (c) => {
     if (!options.previewFile)
       return c.json(
         { error: 'Original HTML preview unavailable', code: 'source-preview-unavailable' },
@@ -223,8 +182,7 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
     try {
       return c.json(
         await options.previewFile(
-          c.req.param('id')!,
-          c.req.path.startsWith('/api/downloads/'),
+          c.req.param('id'),
           bearerToken(c.req.header('authorization')),
           publicBase,
         ),

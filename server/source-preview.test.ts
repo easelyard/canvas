@@ -14,6 +14,7 @@ import { SourcePreviewService } from './source-preview.ts'
 import { Store, sourceConnectionKey, type Canvas, type FileOrigin, type Source } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { testCli } from '../cli/test-cli.ts'
+import { Readable } from 'node:stream'
 
 async function fixture(t: TestContext, idleTtlMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-source-preview-'))
@@ -50,10 +51,11 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     } as unknown as TerminalManager,
     {
       assets,
-      previewFile: (id, temporary, session, base) => {
-        const assetId = temporary ? downloads.stagedAssetId(id, session) : id
-        return previews.open(assetId ? assets.origin(assetId, temporary) : undefined, session, base)
+      previewFile: (ticket, session, base) => {
+        const id = downloads.stagedAssetId(ticket, session)
+        return previews.open(id ? assets.temporaryAsset(id)?.origin : undefined, session, base)
       },
+      previewOrigin: (origin, session, base) => previews.open(origin, session, base),
     },
   )
   const listener = getRequestListener(app.fetch)
@@ -77,20 +79,35 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     sourceKey: sourceConnectionKey(source),
     path: file,
   }
+  const name = '演示 (one).html'
+  /** A staged download, or an Asset, of a copy whose original is `file` (when it has an origin). */
   async function asset(temporary = false, includeOrigin = true) {
-    const upload = await assets.begin({ filename: '演示 (one).html', size: 4 })
-    await upload.write(Buffer.from('copy'))
-    const asset = await upload.complete({
-      canvasId: temporary ? 'overview' : canvas.id,
-      position: { x: 0, y: 0 },
-      ...(includeOrigin ? { origin } : {}),
+    if (temporary) {
+      const upload = await assets.begin({ filename: name, size: 4 })
+      await upload.write(Buffer.from('copy'))
+      const staged = await upload.complete({ staged: {}, ...(includeOrigin ? { origin } : {}) })
+      const id = downloads.registerStaged(staged.id, 'owner')
+      return { id, sourcePreview: !!staged.sourcePreview, endpoint: `/api/downloads/${id}/preview` }
+    }
+    const { hash } = await assets.receive(Readable.from([Buffer.from('copy')]), 4)
+    const kept = store.assets.create({
+      origin: 'terminal',
+      files: [{ path: name, hash, ...(includeOrigin ? { originPath: file } : {}) }],
+      ...(includeOrigin
+        ? { originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) } }
+        : {}),
     })
-    const id = temporary ? downloads.registerStaged(asset.id, 'owner') : asset.id
-    return { asset, id, endpoint: `/api/${temporary ? 'downloads' : 'files'}/${id}/preview` }
+    return {
+      id: kept.id,
+      sourcePreview: kept.sourcePreview,
+      endpoint: `/api/assets/${kept.id}/preview`,
+    }
   }
   const request = (
     endpoint: string,
-    body: unknown = { apiBase: base },
+    body: unknown = endpoint.startsWith('/api/assets/')
+      ? { apiBase: base, path: name }
+      : { apiBase: base },
     session = 'owner',
     extraHeaders = {},
   ) =>
@@ -117,6 +134,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     root,
     site,
     file,
+    name,
     store,
     source,
     captures,
@@ -133,11 +151,11 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
 test('HTML source preview serves the original directory through capture and reuses one owned process', async (t) => {
   const f = await fixture(t),
     opened = await f.asset()
-  assert.equal(opened.asset.sourcePreview, true)
-  assert.deepEqual(f.assets.origin(opened.id), f.origin)
+  assert.equal(opened.sourcePreview, true)
+  assert.deepEqual(f.store.assets.file(opened.id, f.name)?.origin, f.origin)
   assert(
-    !JSON.stringify(f.store.canvasView(f.canvas)).includes(f.file),
-    'source paths never enter public canvas metadata',
+    !JSON.stringify(f.store.snapshot()).includes(f.file),
+    'source paths never enter shared state',
   )
   const [first, second] = await Promise.all([
     f.request(opened.endpoint),
@@ -208,9 +226,8 @@ test('preview detects removed originals, expires on sign-out, and removes durabl
   f.store.addSession('owner')
   await rm(f.file)
   assert.equal((await f.request(opened.endpoint)).status, 502)
-  f.store.put('canvas', { ...f.canvas, nodes: [] })
-  f.store.removeFileAssetIfUnreferenced(opened.id)
-  assert.equal(f.store.get('file-origin', opened.id), undefined)
+  f.store.assets.removeFiles(opened.id)
+  assert.equal(f.store.assets.file(opened.id, f.name), undefined, 'the origin goes with its Asset')
 })
 
 test('only browser previews expire after idle time, and successful access extends their lifetime', async (t) => {

@@ -1,4 +1,3 @@
-import { isSystemCanvas } from '../shared/system-canvases.ts'
 import type { AssetStore, AssetUpload } from './assets.ts'
 import type { FileAssetContext, Store } from './state.ts'
 
@@ -54,30 +53,4 @@ export async function receiveFile(
     await reader?.cancel().catch(() => {})
     reader?.releaseLock()
   }
-}
-
-export function receiveCanvasFile(
-  store: Store,
-  assets: AssetStore,
-  canvasId: string,
-  input: { filename: string; size: number } & ({ x: number; y: number } | { noteId: string }),
-  request: Request,
-  session: string,
-) {
-  const { filename, size } = input
-  return receiveFile(
-    store,
-    assets,
-    { filename, size },
-    {
-      canvasId,
-      ...('noteId' in input ? { noteId: input.noteId } : { position: { x: input.x, y: input.y } }),
-    },
-    () =>
-      !!store.get('canvas', canvasId) &&
-      !isSystemCanvas(canvasId) &&
-      (!('noteId' in input) || store.hasNote(canvasId, input.noteId)),
-    request,
-    session,
-  )
 }

@@ -1,14 +1,13 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store, type Canvas, type NoteNode } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
-import { blobFile, blobUrl } from './test-blobs.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -119,67 +118,6 @@ test('note references share content in one published transaction while layout an
     'Edited from B',
     'deleting the originating canvas retains its other reference',
   )
-})
-
-test('file references retain the original bytes until the last canvas reference is removed', async (t) => {
-  const f = await fixture(t),
-    bytes = Buffer.from('# Shared file\n\nOne stored file, two cards.')
-  const upload = await f.assets.begin({ filename: 'shared.md', size: bytes.length })
-  await upload.write(bytes)
-  const asset = await upload.complete({ canvasId: f.a.id, position: { x: 20, y: 40 } })
-  const file = f.store.get<Canvas>('canvas', f.a.id)!.nodes.find((node) => node.type === 'file')!
-  assert.equal(
-    (
-      await f.request(`/api/canvases/${f.b.id}/references`, 'POST', {
-        sourceCanvasId: f.a.id,
-        nodeId: file.id,
-      })
-    ).status,
-    201,
-  )
-  assert.equal(f.store.fileAssetForCanvas(asset.id, f.b.id)?.id, asset.id)
-  assert.equal(f.store.fileAssetForCanvas(asset.id, randomUUID()), undefined)
-  assert.equal(f.store.fileAssetIds().length, 1)
-  await f.request(`/api/canvases/${f.b.id}/layout`, 'PATCH', {
-    nodes: [{ id: file.id, width: 880, height: 620 }],
-  })
-  assert.equal(f.store.get<Canvas>('canvas', f.a.id)!.nodes[0]!.width, file.width)
-  assert.equal(f.store.get<Canvas>('canvas', f.b.id)!.nodes[0]!.width, 880)
-  const unrelated = f.store.put<Canvas>('canvas', {
-    id: randomUUID(),
-    name: 'Unrelated',
-    nodes: [],
-  })
-  assert.throws(
-    () => f.store.put('canvas', { ...unrelated, nodes: [file] }),
-    /File asset not found/,
-  )
-  await f.request(`/api/canvases/${f.a.id}`, 'DELETE')
-  assert.deepEqual(await readFile(blobFile(f.directory, asset.hash)), bytes)
-  assert.equal(
-    f.store
-      .canvasView(f.store.get<Canvas>('canvas', f.b.id)!)
-      .nodes.find((node) => node.type === 'file')!.asset.id,
-    asset.id,
-  )
-  const served = await f.request(`${blobUrl(asset)}`)
-  assert.equal(served.status, 200)
-  assert.deepEqual(Buffer.from(await served.arrayBuffer()), bytes)
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
-  await f.request(`/api/canvases/${f.b.id}/nodes/${file.id}`, 'DELETE')
-  assert.deepEqual(
-    await readFile(blobFile(f.directory, asset.hash)),
-    bytes,
-    'last reference remains available for its undo grace period',
-  )
-  t.mock.timers.tick(5000)
-  t.mock.timers.reset()
-  const deadline = Date.now() + 2000
-  while (await stat(blobFile(f.directory, asset.hash)).catch(() => undefined)) {
-    assert(Date.now() < deadline, 'last-reference cleanup removes file bytes')
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-  assert.equal(f.store.fileAsset(asset.id), undefined)
 })
 
 test('reference creation validates its source, destination and type before making any change', async (t) => {

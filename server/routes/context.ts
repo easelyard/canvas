@@ -3,9 +3,8 @@ import type { Account } from '../account.ts'
 import type { AssetStore } from '../assets.ts'
 import type { CompletionReads } from '../completion-reads.ts'
 import type { DownloadResponse } from '../media.ts'
-import type { DownloadContext } from '../open-download.ts'
 import type { SourceWatchers } from '../source-watchers.ts'
-import type { Source, Store } from '../state.ts'
+import type { FileOrigin, Source, Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
 import type { UploadService } from '../uploads.ts'
 import type { WindowFileService } from '../window-files.ts'
@@ -18,15 +17,22 @@ export interface AppOptions {
   updateAccount?: (username: string, password?: string) => void
   allowedOrigins?: ReadonlySet<string>
   openDownload?: (ticket: string, sessionId: string) => Promise<DownloadResponse | undefined>
-  prepareDownload?: (ticket: string, sessionId: string, context?: DownloadContext) => boolean
+  /** Previews a staged download from its original directory on its connection. */
   previewFile?: (
-    id: string,
-    temporary: boolean,
+    ticket: string,
     sessionId: string,
     publicBase: string,
   ) => Promise<{ id: string; url: string }>
   closeOpenBridge?: (sourceId: string) => Promise<void>
   assets?: AssetStore
+  /** The staged file a download ticket of this session names. */
+  stagedAssetId?: (ticket: string, sessionId: string) => string | undefined
+  /** Previews an HTML or Markdown file from its original directory on its connection. */
+  previewOrigin?: (
+    origin: FileOrigin | undefined,
+    sessionId: string,
+    publicBase: string,
+  ) => Promise<{ id: string; url: string }>
   uploads?: UploadService
   windowFiles?: WindowFileService
   openUrl?: (source: Source, url: string, sessionId: string) => { url: string; forwarded: boolean }

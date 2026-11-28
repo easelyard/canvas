@@ -8,7 +8,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
-import { settingsPatchSchema } from './settings.ts'
+import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
+import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import type { AssetView } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
@@ -95,20 +97,21 @@ export const noteNodeSchema = nodeLayoutSchema
     color: noteColorSchema.default('yellow'),
   })
   .strict()
-export const fileNodeSchema = nodeLayoutSchema
+/** A card showing one Asset; every canvas may show any Asset. */
+export const assetNodeSchema = nodeLayoutSchema
   .extend({
-    type: z.literal('file'),
+    type: z.literal('asset'),
     assetId: z.string().uuid(),
   })
   .strict()
 export const itemSchema = z.discriminatedUnion('type', [
   terminalNodeSchema,
   noteNodeSchema,
-  fileNodeSchema,
+  assetNodeSchema,
 ])
 export type TerminalNode = z.infer<typeof terminalNodeSchema>
 export type NoteNode = z.infer<typeof noteNodeSchema>
-export type FileNode = z.infer<typeof fileNodeSchema>
+export type AssetNode = z.infer<typeof assetNodeSchema>
 export type CanvasNode = z.infer<typeof itemSchema>
 export type FileAsset = {
   id: string
@@ -126,13 +129,13 @@ export interface FileOrigin {
   sourceKey: string
   path: string
 }
-export type FileNodeView = FileNode & { asset: FileAsset }
+export type AssetNodeView = AssetNode & { asset: AssetView }
 export type NoteNodeView = NoteNode & { attachments: FileAsset[] }
-export type FileAssetContext = { canvasId?: string; origin?: FileOrigin } & (
-  | { anchorId?: string; sourceId: string; windowId: string }
-  | { position: { x: number; y: number } }
-  | { noteId: string }
+/** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
+export type FileAssetContext = { origin?: FileOrigin } & (
+  | { canvasId: string; noteId: string }
   | { composer: ComposerTarget }
+  | { staged: { sourceId?: string; windowId?: string } }
 )
 export interface ComposerTarget {
   sourceId: string
@@ -158,7 +161,7 @@ export const canvasSchema = z
 export type Canvas = z.infer<typeof canvasSchema> & { id: string }
 export type CanvasBackground = { url: string; opacity: number }
 export type CanvasView = Omit<Canvas, 'nodes'> & {
-  nodes: Array<Exclude<CanvasNode, FileNode | NoteNode> | FileNodeView | NoteNodeView>
+  nodes: Array<Exclude<CanvasNode, AssetNode | NoteNode> | AssetNodeView | NoteNodeView>
   background: CanvasBackground | null
 }
 export type WindowSize = { width: number; height: number }
@@ -184,6 +187,9 @@ export type SharedState = {
   windowSizes: Record<string, WindowSize>
   composers: Record<string, ComposerView>
   windowReads: Record<string, number>
+  assets: AssetView[]
+  /** When each terminal's Assets were last opened, by `sourceId/windowId`. */
+  assetSeen: Record<string, number>
 }
 export class LayoutConflict extends Error {}
 
@@ -192,6 +198,7 @@ export class Store extends EventEmitter {
   readonly instanceId = randomUUID()
   revision = 0
   private removals = new Map<string, RemovedCard>()
+  readonly assets: AssetRecords
   /** Windows recently closed through Canvas; late draft or read writes must not recreate their records. */
   private closedWindows = new Map<string, number>()
   private lastRead = 0
@@ -212,6 +219,7 @@ export class Store extends EventEmitter {
         'CREATE INDEX IF NOT EXISTS attachments_blob ON attachments(blob_hash)',
         'CREATE TABLE IF NOT EXISTS note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
         'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
+        ...ASSET_SCHEMA,
       ].join('; '),
     )
     // A system canvas only owns its background. Its name and generated window
@@ -220,6 +228,7 @@ export class Store extends EventEmitter {
       "INSERT OR IGNORE INTO documents(kind,id,body) VALUES('canvas',?,?)",
     )
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
+    this.assets = new AssetRecords(this)
     this.lastRead =
       Number(
         this.db
@@ -266,7 +275,7 @@ export class Store extends EventEmitter {
     let result = { ...obj, id: obj.id ?? randomUUID() }
     if (kind === 'canvas') {
       const canvas = result as unknown as Canvas
-      this.validateFileNodes(canvas)
+      this.validateAssetNodes(canvas)
       result = { ...result, nodes: this.normalizeNodes(canvas.nodes) }
     }
     this.upsert(kind, result.id, result)
@@ -345,7 +354,7 @@ export class Store extends EventEmitter {
       if (matches(item)) {
         clearTimeout(item.timer)
         this.removals.delete(token)
-        releasedFile ||= !item.restored && item.node.type !== 'terminal'
+        releasedFile ||= !item.restored && item.node.type === 'note'
       }
     return releasedFile
   }
@@ -367,7 +376,7 @@ export class Store extends EventEmitter {
       const item = this.removals.get(token)
       if (!item) return
       this.removals.delete(token)
-      if (!item.restored && item.node.type !== 'terminal') this.changed()
+      if (!item.restored && item.node.type === 'note') this.changed()
     }, CARD_REMOVAL_UNDO_MS)
     timer.unref()
     this.removals.set(token, {
@@ -390,14 +399,11 @@ export class Store extends EventEmitter {
     }
     // Undo keeps a recoverable copy, but only live canvas references count here.
     // A terminal remains owned by its runtime even after its last canvas removal.
+    // An Asset outlives its cards; only a note ends with its last one.
     const lastReference =
-      node.type !== 'terminal' &&
+      node.type === 'note' &&
       !this.list<Canvas>('canvas').some((canvas) =>
-        canvas.nodes.some((current) =>
-          node.type === 'note'
-            ? current.type === 'note' && current.id === node.id
-            : current.type === 'file' && current.assetId === node.assetId,
-        ),
+        canvas.nodes.some((current) => current.type === 'note' && current.id === node.id),
       )
     return {
       canvas,
@@ -422,12 +428,14 @@ export class Store extends EventEmitter {
     if (node.type === 'terminal') {
       const source = this.get<Source>('source', node.sourceId)
       if (!source || sourceConnectionKey(source) !== item.sourceKey) return
-    } else if (node.type === 'file' && !this.fileAsset(node.assetId)) return
+    } else if (node.type === 'asset' && !this.assets.get(node.assetId)) return
     const collision = canvas.nodes.find((current) => current.id === node.id)
     if (
       collision &&
       (collision.type !== node.type ||
-        (node.type === 'file' && collision.type === 'file' && collision.assetId !== node.assetId) ||
+        (node.type === 'asset' &&
+          collision.type === 'asset' &&
+          collision.assetId !== node.assetId) ||
         (node.type === 'terminal' &&
           collision.type === 'terminal' &&
           (collision.sourceId !== node.sourceId || collision.windowId !== node.windowId)))
@@ -436,7 +444,7 @@ export class Store extends EventEmitter {
     const existing = canvas.nodes.some(
       (current) =>
         current.id === node.id ||
-        (node.type === 'file' && current.type === 'file' && current.assetId === node.assetId) ||
+        (node.type === 'asset' && current.type === 'asset' && current.assetId === node.assetId) ||
         (node.type === 'terminal' &&
           current.type === 'terminal' &&
           current.sourceId === node.sourceId &&
@@ -461,14 +469,22 @@ export class Store extends EventEmitter {
     this.revision++
     this.emit('change', normalGeometryChanged)
   }
+  /** Tells every viewer that shared state changed. */
+  publish() {
+    this.changed()
+  }
+  private assetsById() {
+    return new Map(this.assets.views().map((asset) => [asset.id, asset]))
+  }
   snapshot(): SharedState {
+    const assets = this.assetsById()
     return {
       navigationOrder: this.navigationOrder(),
       settings: this.settings(),
       instanceId: this.instanceId,
       revision: this.revision,
       sources: this.list<Source>('source'),
-      canvases: this.list<Canvas>('canvas').map((canvas) => this.canvasView(canvas)),
+      canvases: this.list<Canvas>('canvas').map((canvas) => this.canvasView(canvas, assets)),
       overviewBackground: this.canvasView(this.get<Canvas>('canvas', 'overview')!).background,
       workingSetBackground: this.canvasView(this.get<Canvas>('canvas', 'working-set')!).background,
       windowSizes: Object.fromEntries(
@@ -486,11 +502,13 @@ export class Store extends EventEmitter {
       windowReads: Object.fromEntries(
         this.list<{ id: string; at: number }>('window-read').map(({ id, at }) => [id, at]),
       ),
+      assets: [...assets.values()],
+      assetSeen: this.assets.seen(),
     }
   }
   settings(): GlobalSettings {
     const stored = this.get<unknown>('settings', 'global')
-    return stored === undefined ? defaultSettings() : settingsPatchSchema.parse(stored)
+    return stored === undefined ? defaultSettings() : settingsSchema.parse(stored)
   }
   navigationOrder(): NavigationOrder {
     const saved = this.get<NavigationOrder>('navigation', 'order')
@@ -514,26 +532,33 @@ export class Store extends EventEmitter {
     this.changed()
     return next
   }
-  updateSettings(value: GlobalSettings): GlobalSettings {
-    const settings = settingsPatchSchema.parse(value)
+  /** Applies only the given settings; lowering the version cap removes the excess at once. */
+  updateSettings(patch: SettingsPatch): GlobalSettings {
     const previous = this.settings()
+    const settings = settingsSchema.parse({ ...previous, ...settingsPatchSchema.parse(patch) })
     if (isDeepStrictEqual(settings, previous)) return settings
+    using transaction = this.begin()
     this.upsert('settings', 'global', settings)
+    if (settings.assetVersionLimit !== previous.assetVersionLimit)
+      this.assets.prune(settings.assetVersionLimit)
+    transaction.commit()
     this.changed(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
     return settings
   }
-  canvasView(canvas: Canvas): CanvasView {
+  canvasView(canvas: Canvas, assets = this.assetsById()): CanvasView {
     const background = this.db
       .prepare('SELECT image_id, opacity FROM canvas_backgrounds WHERE canvas_id=?')
       .get(canvas.id)
     return {
       ...canvas,
-      nodes: canvas.nodes.map((node) =>
-        node.type === 'file'
-          ? { ...node, asset: this.fileAsset(node.assetId)! }
+      nodes: canvas.nodes.flatMap((node): CanvasView['nodes'] =>
+        node.type === 'asset'
+          ? assets.has(node.assetId)
+            ? [{ ...node, asset: assets.get(node.assetId)! }]
+            : []
           : node.type === 'note'
-            ? { ...node, attachments: this.noteAttachments(node.id) }
-            : { ...node, ...this.windowSize(node.sourceId, node.windowId) },
+            ? [{ ...node, attachments: this.noteAttachments(node.id) }]
+            : [{ ...node, ...this.windowSize(node.sourceId, node.windowId) }],
       ),
       background: background
         ? {
@@ -646,20 +671,15 @@ export class Store extends EventEmitter {
           ? { ...node, title: current.title, content: current.content, color: current.color }
           : node
       }
-      if (node.type === 'file') return node
+      if (node.type === 'asset') return node
       return { ...node, ...this.windowSize(node.sourceId, node.windowId) }
     })
   }
 
-  private validateFileNodes(canvas: Canvas) {
-    const references = new Set(
-      this.get<Canvas>('canvas', canvas.id)?.nodes.flatMap((node) =>
-        node.type === 'file' ? [node.assetId] : [],
-      ),
-    )
+  private validateAssetNodes(canvas: Canvas) {
     for (const node of canvas.nodes)
-      if (node.type === 'file' && (!references.has(node.assetId) || !this.fileAsset(node.assetId)))
-        throw new Error('File asset not found in this canvas')
+      if (node.type === 'asset' && !this.assets.get(node.assetId))
+        throw new Error('Asset not found')
   }
 
   updateNote(
@@ -704,13 +724,12 @@ export class Store extends EventEmitter {
     if (!source || !target) throw new Error('Canvas not found')
     const node = source.nodes.find((item) => item.id === nodeId)
     if (!node || node.type === 'terminal') throw new Error('Shareable card not found')
-    if (node.type === 'file' && !this.fileAssetForCanvas(node.assetId, sourceCanvasId))
-      throw new Error('File asset not found')
+    if (node.type === 'asset' && !this.assets.get(node.assetId)) throw new Error('Asset not found')
     const canvas = target
     const existing = target.nodes.some(
       (item) =>
         item.id === node.id ||
-        (node.type === 'file' && item.type === 'file' && item.assetId === node.assetId),
+        (node.type === 'asset' && item.type === 'asset' && item.assetId === node.assetId),
     )
     if (!existing) {
       if (target.nodes.length >= 500) throw new Error('Canvas contains too many items')
@@ -725,89 +744,47 @@ export class Store extends EventEmitter {
     return { canvas, added }
   }
 
+  /** Records an attachment with its owning note or composer; false once that owner is gone. */
   commitFileAsset(asset: FileAsset, context: FileAssetContext): boolean {
-    if ('composer' in context) {
-      using transaction = this.begin()
-      if (!this.acceptsWindow(context.composer)) {
-        return false
-      }
-      const composer = this.ensureComposer(context.composer)
-      this.db
-        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
-      this.db
-        .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
-        .run(composer.id, asset.id)
-      transaction.commit()
-      this.changed()
-      return true
-    }
-    const canvasId = context.canvasId
-    if (!canvasId || isSystemCanvas(canvasId)) return false
+    if ('staged' in context) return false
     using transaction = this.begin()
-    const row = this.db
-      .prepare("SELECT body FROM documents WHERE kind='canvas' AND id=?")
-      .get(canvasId)
-    if (!row) {
-      return false
-    }
-    const canvas = JSON.parse(String(row.body)) as Canvas
-    if ('noteId' in context) {
-      if (!canvas.nodes.some((node) => node.type === 'note' && node.id === context.noteId)) {
-        return false
-      }
-      this.db
-        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
-      this.db
-        .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
-        .run(context.noteId, asset.id)
+    let owner: string
+    if ('composer' in context) {
+      if (!this.acceptsWindow(context.composer)) return false
+      owner = this.ensureComposer(context.composer).id
     } else {
-      let x: number, y: number
-      if ('position' in context) {
-        ;({ x, y } = nodeLayoutSchema.pick({ x: true, y: true }).parse(context.position))
-      } else {
-        const anchor = canvas.nodes.find(
-          (node) =>
-            isTerminalNode(node) &&
-            node.id === context.anchorId &&
-            node.sourceId === context.sourceId &&
-            node.windowId === context.windowId,
-        )
-        if (!anchor) {
-          return false
-        }
-        x = Math.min(1e7, anchor.x + this.windowSize(context.sourceId, context.windowId).width + 24)
-        const occupied = canvas.nodes
-          .filter((node) => node.type === 'file' && Math.abs(node.x - x) < 1)
-          .reduce((bottom, node) => Math.max(bottom, node.y + node.height), anchor.y)
-        y = Math.min(1e7, occupied === anchor.y ? anchor.y : occupied + 16)
-      }
+      if (isSystemCanvas(context.canvasId) || !this.hasNote(context.canvasId, context.noteId))
+        return false
+      owner = context.noteId
+    }
+    this.db
+      .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
+      .run(asset.id, asset.filename, asset.hash, asset.createdAt)
+    this.db
+      .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
+      .run(owner, asset.id)
+    transaction.commit()
+    this.changed()
+    return true
+  }
+
+  /** Shows an Asset on a custom canvas, once; a second request keeps the existing card. */
+  addAssetCard(canvasId: string, assetId: string, position: { x: number; y: number }): Canvas {
+    const { x, y } = nodeLayoutSchema.pick({ x: true, y: true }).parse(position)
+    using transaction = this.begin()
+    const canvas = this.get<Canvas>('canvas', canvasId)
+    if (!canvas || isSystemCanvas(canvasId)) throw new Error('Canvas not found')
+    if (!this.assets.get(assetId)) throw new Error('Asset not found')
+    if (!canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) {
       if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
-      this.db
-        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
-      const node: FileNode = {
-        id: randomUUID(),
-        type: 'file',
-        assetId: asset.id,
-        x,
-        y,
-        width: 360,
-        height: 280,
-      }
-      canvas.nodes.push(node)
+      canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, width: 360, height: 280 })
       this.db
         .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
         .run(JSON.stringify(canvas), canvasId)
     }
-    if (context.origin)
-      this.db
-        .prepare("INSERT INTO documents(kind,id,body) VALUES('file-origin',?,?)")
-        .run(asset.id, JSON.stringify(context.origin))
     transaction.commit()
     this.changed()
-    return true
+    return canvas
   }
 
   hasNote(canvasId: string, noteId: string): boolean {
@@ -979,7 +956,7 @@ export class Store extends EventEmitter {
   noteAttachments(noteId: string): FileAsset[] {
     return this.db
       .prepare(
-        "SELECT f.*, b.size, o.id IS NOT NULL AS source_preview FROM attachments f JOIN blobs b ON b.hash=f.blob_hash JOIN note_attachments n ON n.attachment_id=f.id LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE n.note_id=? ORDER BY f.rowid",
+        'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash JOIN note_attachments n ON n.attachment_id=f.id WHERE n.note_id=? ORDER BY f.rowid',
       )
       .all(noteId)
       .map((row) => this.fileAssetFromRow(row))
@@ -993,16 +970,14 @@ export class Store extends EventEmitter {
         .map((row) => String(row.note_id)),
     )
   }
-  private nodeReferencesAsset(node: CanvasNode, assetId: string, noteIds: Set<string>): boolean {
-    return node.type === 'file'
-      ? node.assetId === assetId
-      : node.type === 'note' && noteIds.has(node.id)
+  private nodeReferencesAsset(node: CanvasNode, _assetId: string, noteIds: Set<string>): boolean {
+    return node.type === 'note' && noteIds.has(node.id)
   }
 
   fileAsset(id: string): FileAsset | undefined {
     const row = this.db
       .prepare(
-        "SELECT f.*, b.size, o.id IS NOT NULL AS source_preview FROM attachments f JOIN blobs b ON b.hash=f.blob_hash LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE f.id=?",
+        'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash WHERE f.id=?',
       )
       .get(id)
     return row ? this.fileAssetFromRow(row) : undefined
@@ -1024,7 +999,6 @@ export class Store extends EventEmitter {
       hash: String(row.blob_hash),
       mime: getMimeType(String(row.filename)) || 'application/octet-stream',
       createdAt: Number(row.created_at),
-      ...(row.source_preview ? { sourcePreview: true } : {}),
     }
   }
 
@@ -1065,9 +1039,7 @@ export class Store extends EventEmitter {
 
   removeFileAssetIfUnreferenced(id: string): boolean {
     if (this.fileAssetReferenced(id)) return false
-    const removed = this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
-    this.db.prepare("DELETE FROM documents WHERE kind='file-origin' AND id=?").run(id)
-    return removed
+    return this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
   }
 
   setCanvasBackground(canvasId: string, hash: string, opacity: number) {
@@ -1112,6 +1084,7 @@ export class Store extends EventEmitter {
   private static readonly blobOwners = [
     'SELECT 1 FROM attachments WHERE blob_hash=b.hash',
     'SELECT 1 FROM canvas_backgrounds WHERE blob_hash=b.hash',
+    ASSET_BLOB_OWNER,
   ]
   /** Stored content no owner references; staged downloads are the store's own references. */
   unreferencedBlobs(): string[] {

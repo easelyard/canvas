@@ -22,6 +22,7 @@ import { followResources, listResources, withProgress } from './runtimes.ts'
 import { SourceWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
 import { OpenDownloadService } from './open-download.ts'
+import { serveAssetRequest } from './asset-bridge.ts'
 import { AssetStore } from './assets.ts'
 import { UploadService } from './uploads.ts'
 import { WindowFileService } from './window-files.ts'
@@ -84,6 +85,8 @@ const downloads = new OpenDownloadService({
       publicBase: channels.get(recipient.socket)?.captureBase,
     }),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
+  assets: (source, windowId, header, socket) =>
+    serveAssetRequest({ store, files: assets, source, windowId }, header, socket),
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
@@ -116,11 +119,10 @@ const app = createApp(store, account, terminals, {
   updateAccount: (username, password) => accounts.update(username, password),
   allowedOrigins,
   openDownload: (ticket, session) => downloads.open(ticket, session),
-  prepareDownload: (ticket, session, context) => downloads.prepare(ticket, session, context),
-  previewFile: (id, temporary, session, publicBase) => {
-    const assetId = temporary ? downloads.stagedAssetId(id, session) : id
+  previewFile: (ticket, session, publicBase) => {
+    const id = downloads.stagedAssetId(ticket, session)
     return sourcePreviews.open(
-      assetId ? assets.origin(assetId, temporary) : undefined,
+      id ? assets.temporaryAsset(id)?.origin : undefined,
       session,
       publicBase,
     )
@@ -135,6 +137,8 @@ const app = createApp(store, account, terminals, {
   assets,
   uploads,
   windowFiles,
+  stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
+  previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
 })
 app.post('/api/captured-apps/:id/stop', (c) => {

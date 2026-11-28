@@ -23,7 +23,7 @@ export function rejectedResponse(
 ): CanvasError {
   const reason = typeof result.reason === 'string' ? result.reason : undefined
   if (reason === 'not-attached')
-    return routingError(identity, 'no browser ready to receive from this pane')
+    return routingError(identity, 'no Canvas browser is showing this terminal')
   if (reason === 'pane-unavailable') return routingError(identity, 'herdr pane is unavailable')
   const messages: Record<string, string> = {
     cancelled: 'copy cancelled',
@@ -333,7 +333,18 @@ export async function openPath(value: string, runtime?: Runtime) {
         filename: basename(path),
         size: info.size,
       })
-      await transferFile(identity, socket, file, info.size)
+      await transferFile(identity, socket, file, info.size).catch((error) => {
+        // A preview needs a browser showing this terminal; a kept copy does not.
+        if (
+          error instanceof CanvasError &&
+          error.message.startsWith('no Canvas browser is showing this terminal\n')
+        )
+          throw routingError(
+            identity,
+            'no Canvas browser is showing this terminal; run canvas assets push to keep the file instead',
+          )
+        throw error
+      })
     } finally {
       socket.destroy()
     }

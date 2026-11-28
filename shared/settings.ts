@@ -14,6 +14,8 @@ export const defaultTerminalCell = (): TerminalCell => ({ width: 7.2, height: 16
 export interface GlobalSettings {
   contentFont: ContentFontSettings
   terminalCell: TerminalCell
+  /** Versions each Asset file keeps, its current one included; 0 keeps every version. */
+  assetVersionLimit: number
 }
 export const defaultContentFont = (): ContentFontSettings => ({
   stack: [{ family: 'Maple Mono NF CN' }, { family: 'Cascadia Code PL' }, { family: 'monospace' }],
@@ -22,4 +24,5 @@ export const defaultContentFont = (): ContentFontSettings => ({
 export const defaultSettings = (): GlobalSettings => ({
   contentFont: defaultContentFont(),
   terminalCell: defaultTerminalCell(),
+  assetVersionLimit: 0,
 })

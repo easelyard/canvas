@@ -17,6 +17,7 @@ import type { TerminalManager } from './terminals.ts'
 import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
 import { testCli } from '../cli/test-cli.ts'
 import { blobFile, partials } from './test-blobs.ts'
+import type { AssetView } from '../shared/assets.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -85,6 +86,7 @@ async function fixture(
       windowFiles: service,
       assets,
       openDownload: (ticket, session) => downloads.open(ticket, session),
+      stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
     },
   )
   const call = (
@@ -419,13 +421,13 @@ test('file checks and opens authenticate, check only metadata and stage download
   const response = await f.open(file.path)
   assert.equal(response.status, 200)
   const opened = (await response.json()) as WindowContentOpen
-  assert.equal(opened.temporary, true)
+  assert.match(opened.url, /^\/api\/downloads\//u, 'an open is always a staged preview')
   assert.equal('preview' in opened, false)
   assert.equal(f.reads(), 1)
   assert.equal(opened.sourcePreview, true)
   const stagedId = f.downloads.stagedAssetId(opened.id, 'first-session')
   assert(stagedId)
-  assert.equal(f.assets.origin(stagedId, true)?.path, join(f.root, 'report.txt'))
+  assert.equal(f.assets.temporaryAsset(stagedId)?.origin?.path, join(f.root, 'report.txt'))
   const download = await f.app.request(`http://canvas.test${opened.url}`, {
     headers: { Authorization: 'Bearer first-session' },
   })
@@ -495,50 +497,64 @@ test('a pending pane map is refused after logout or a changed connection', async
     })
 })
 
-test('custom-canvas opens add a persistent file beside the captured native window', async (t) => {
+test('scanned files saved as one Asset belong to their window and keep their origin', async (t) => {
   const f = await fixture(t)
-  await writeFile(join(f.root, 'report.txt'), 'card content')
-  const response = await f.open(join(f.root, 'report.txt'), {
-    canvasId: f.canvas.id,
-    anchorId: 'anchor',
-  })
-  assert.equal(response.status, 200)
-  const opened = (await response.json()) as WindowContentOpen
-  assert.equal(opened.temporary, false)
-  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!,
-    added = canvas.nodes.find((node) => node.type === 'file')!
-  assert(added && added.x > canvas.nodes[0]!.x)
-  const responseFile = await f.app.request(`http://canvas.test${opened.url}`, {
-    headers: { Authorization: 'Bearer other-session' },
-  })
-  assert.equal(await responseFile.text(), 'card content')
-  assert.equal(
-    await readFile(blobFile(f.root, f.store.fileAsset(opened.id)!.hash), 'utf8'),
-    'card content',
+  await writeFile(join(f.root, 'report.txt'), 'first report')
+  await writeFile(join(f.root, 'chart.svg'), '<svg/>')
+  const save = (body: object) => f.call(`${f.windowPath}/files/save`, body) as Promise<Response>
+  assert.equal((await save({ paths: ['relative.txt'] })).status, 400)
+  const saved = await save({ paths: [join(f.root, 'report.txt'), join(f.root, 'chart.svg')] })
+  assert.equal(saved.status, 200)
+  const asset = (await saved.json()) as AssetView
+  assert.deepEqual(
+    asset.files.map((file) => file.path),
+    ['report.txt', 'chart.svg'],
   )
+  assert.deepEqual(
+    [asset.origin, asset.sourceId, asset.windowId],
+    ['terminal', f.source.id, 'window'],
+  )
+  assert.equal(asset.sourcePreview, true)
+  assert.equal(
+    f.store.assets.file(asset.id, 'report.txt')?.origin?.path,
+    join(f.root, 'report.txt'),
+  )
+  await writeFile(join(f.root, 'report.txt'), 'second report')
+  const conflict = await save({ paths: [join(f.root, 'report.txt')], to: asset.id })
+  assert.equal(conflict.status, 409)
+  assert.deepEqual((await conflict.json()).paths, ['report.txt'])
+  const replaced = await save({ paths: [join(f.root, 'report.txt')], to: asset.id, replace: true })
+  const report = ((await replaced.json()) as AssetView).files.find(
+    (file) => file.path === 'report.txt',
+  )!
+  assert.deepEqual(
+    report.versions.map((version) => version.version),
+    [2, 1],
+  )
+  assert.equal(await readFile(blobFile(f.root, report.current.hash), 'utf8'), 'second report')
 })
 
-test('scan download stays temporary while an explicit destination adds a file note without a terminal anchor', async (t) => {
+test('a staged preview becomes an Asset of its terminal, or joins an existing one', async (t) => {
   const f = await fixture(t)
-  const target = f.store.put<Canvas>('canvas', {
-    id: randomUUID(),
-    name: 'Empty canvas',
-    nodes: [],
-  })
-  const route = (body: object) => f.open(join(f.root, 'report.txt'), body)
-  const download = (await (await route({})).json()) as WindowContentOpen
-  assert(download.temporary)
-  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
-  assert.equal(f.store.get<Canvas>('canvas', target.id)!.nodes.length, 0)
-  const added = await route({ canvasId: target.id, position: { x: -60.25, y: 120 } })
-  assert.equal(added.status, 200)
-  assert.equal(((await added.json()) as WindowContentOpen).temporary, false)
-  const card = f.store.get<Canvas>('canvas', target.id)!.nodes[0]!
-  assert.equal(card.type, 'file')
-  assert.equal(card.x, -60.25)
-  assert.equal(card.y, 120)
-  assert.equal((await route({ position: { x: 1, y: 2 } })).status, 400)
-  assert.equal((await route({ canvasId: 'overview', position: { x: 1, y: 2 } })).status, 400)
+  await writeFile(join(f.root, 'report.txt'), 'preview content')
+  const opened = (await (await f.open(join(f.root, 'report.txt'))).json()) as WindowContentOpen
+  const keep = (body: object = {}, session?: string) =>
+    f.call(`/api/downloads/${opened.id}/asset`, body, session) as Promise<Response>
+  assert.equal((await keep({}, 'other-session')).status, 404, 'a preview belongs to its session')
+  const kept = await keep()
+  assert.equal(kept.status, 201)
+  const asset = (await kept.json()) as AssetView
+  assert.deepEqual(
+    [asset.sourceId, asset.windowId, asset.files[0]!.path],
+    [f.source.id, 'window', 'report.txt'],
+  )
+  assert.equal((await keep({ to: asset.id })).status, 409)
+  assert.equal(
+    (await keep({ to: asset.id, replace: true })).status,
+    200,
+    'identical content changes nothing',
+  )
+  assert.equal(f.store.assets.get(asset.id)!.files[0]!.versions.length, 1)
 })
 
 test('file opens refuse a removed connection and a signed-out session', async (t) => {
@@ -752,13 +768,11 @@ test('cancelling a selected-file transfer removes staged partials and never adds
     'window',
     join(f.root, 'report.txt'),
     'first-session',
-    { canvasId: f.canvas.id, anchorId: 'anchor' },
     controller.signal,
   )
   await ready
   controller.abort()
   await assert.rejects(pending)
-  assert.deepEqual(await partials(f.root), [])
   assert.deepEqual(await partials(f.root), [])
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
 })
@@ -770,9 +784,8 @@ test('cancellation before asset commit also removes the partial file', async (t)
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(
-    upload.complete({ sourceId: f.source.id, windowId: 'window' }, controller.signal),
+    upload.complete({ staged: { sourceId: f.source.id, windowId: 'window' } }, controller.signal),
   )
-  assert.deepEqual(await partials(f.root), [])
   assert.deepEqual(await partials(f.root), [])
 })
 
@@ -802,14 +815,12 @@ test('logout or source replacement cancels an active pull and cleans partials', 
         'window',
         join(f.root, 'report.txt'),
         'first-session',
-        {},
         new AbortController().signal,
       )
       await ready
       if (cause === 'logout') f.store.removeSession('first-session')
       else f.store.put('source', { ...f.source, herdrSession: 'replacement' })
       await assert.rejects(pending)
-      assert.deepEqual(await partials(f.root), [])
       assert.deepEqual(await partials(f.root), [])
     })
 })

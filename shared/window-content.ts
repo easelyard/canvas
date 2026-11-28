@@ -61,7 +61,6 @@ export interface WindowContentOpen {
   size: number
   mime: string
   url: string
-  temporary: boolean
   sourcePreview?: boolean
 }
 

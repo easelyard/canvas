@@ -1,0 +1,286 @@
+// `canvas assets` over a terminal's bridge: push, list, show, pull and rm, without any browser.
+import type { Socket } from 'node:net'
+import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
+import type { AssetStore } from './assets.ts'
+import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import { assetSize, assetTitle, type AssetView } from '../shared/assets.ts'
+
+const line = (value: unknown) => JSON.stringify(value) + '\n'
+
+/** Reads exact byte counts from a socket, in order. */
+class ByteReader {
+  private chunks: Buffer[] = []
+  private waiting?: () => void
+  private ended = false
+  constructor(private readonly socket: Socket) {
+    socket.on('data', (chunk: Buffer) => {
+      this.chunks.push(chunk)
+      socket.pause()
+      this.waiting?.()
+    })
+    socket.once('end', () => {
+      this.ended = true
+      this.waiting?.()
+    })
+    socket.once('close', () => {
+      this.ended = true
+      this.waiting?.()
+    })
+  }
+  async *take(size: number): AsyncGenerator<Uint8Array> {
+    let remaining = size
+    while (remaining > 0) {
+      if (!this.chunks.length) {
+        if (this.ended) throw new Error('Push ended before its files')
+        await new Promise<void>((resolve) => {
+          this.waiting = () => {
+            this.waiting = undefined
+            resolve()
+          }
+          this.socket.resume()
+        })
+        continue
+      }
+      const chunk = this.chunks[0]!
+      if (chunk.length <= remaining) {
+        this.chunks.shift()
+        remaining -= chunk.length
+        yield chunk
+      } else {
+        this.chunks[0] = chunk.subarray(remaining)
+        yield chunk.subarray(0, remaining)
+        remaining = 0
+      }
+    }
+  }
+}
+
+export interface AssetBridgeContext {
+  store: Store
+  files: AssetStore
+  source: Source
+  /** The window of the pane that asked; none when its pane is not one Canvas can name. */
+  windowId?: string
+}
+
+function summary(asset: AssetView) {
+  return {
+    id: asset.id,
+    title: assetTitle(asset),
+    description: asset.description,
+    files: asset.files.length,
+    size: assetSize(asset),
+    createdAt: asset.createdAt,
+    updatedAt: asset.updatedAt,
+    ...(asset.windowId ? { windowId: asset.windowId } : {}),
+  }
+}
+
+const validSize = (value: unknown) =>
+  Number.isSafeInteger(value) &&
+  (value as number) >= 0 &&
+  (value as number) <= Number.MAX_SAFE_INTEGER
+
+/** Serves one request; every reply is one JSON line, then file bytes for a pull. */
+export async function serveAssetRequest(
+  context: AssetBridgeContext,
+  header: Record<string, unknown>,
+  socket: Socket,
+): Promise<void> {
+  const { store, source } = context,
+    records = store.assets
+  const reply = (value: unknown) => {
+    if (!socket.destroyed) socket.write(line(value))
+  }
+  const fail = (reason: string, extra: object = {}) =>
+    void socket.end(line({ ok: false, reason, ...extra }))
+  const asset = (id: unknown) => (typeof id === 'string' ? records.get(id) : undefined)
+  socket.setTimeout(0)
+  try {
+    switch (header.action) {
+      case 'list': {
+        const all = header.all === true
+        const assets = records
+          .views()
+          .filter(
+            (item) =>
+              all ||
+              (item.sourceId === source.id &&
+                (context.windowId ? item.windowId === context.windowId : !item.windowId)),
+          )
+        return void socket.end(line({ ok: true, assets: assets.map(summary) }))
+      }
+      case 'describe': {
+        if (!asset(header.id)) return fail('asset-not-found')
+        if (typeof header.description !== 'string') return fail('asset-invalid')
+        records.update(header.id as string, { description: header.description })
+        return void socket.end(line({ ok: true }))
+      }
+      case 'show': {
+        const found = asset(header.id)
+        if (!found) return fail('asset-not-found')
+        return void socket.end(line({ ok: true, asset: found }))
+      }
+      case 'rm': {
+        if (!asset(header.id)) return fail('asset-not-found')
+        const paths = header.paths
+        if (
+          paths !== undefined &&
+          (!Array.isArray(paths) || !paths.every((path) => typeof path === 'string'))
+        )
+          return fail('asset-invalid')
+        const result = records.removeFiles(header.id as string, paths as string[] | undefined)
+        return void socket.end(line({ ok: true, deleted: result.deleted, removed: result.removed }))
+      }
+      case 'pull': {
+        const found = asset(header.id)
+        if (!found) return fail('asset-not-found')
+        // `version` is the bridge protocol's; the file's is its own field.
+        const version = header.fileVersion
+        const wanted = header.paths
+        if (
+          wanted !== undefined &&
+          (!Array.isArray(wanted) || !wanted.every((path) => typeof path === 'string'))
+        )
+          return fail('asset-invalid')
+        if (
+          version !== undefined &&
+          (!Number.isInteger(version) || (wanted as string[] | undefined)?.length !== 1)
+        )
+          return fail('asset-invalid')
+        const selectors = (wanted as string[] | undefined) ?? []
+        const chosen = selectors.length
+          ? found.files.filter((file) =>
+              selectors.some(
+                (selector) =>
+                  file.path === selector ||
+                  file.path.startsWith(selector.replace(/\/*$/u, '') + '/'),
+              ),
+            )
+          : found.files
+        if (
+          !chosen.length ||
+          selectors.some(
+            (selector) =>
+              !chosen.some(
+                (file) =>
+                  file.path === selector ||
+                  file.path.startsWith(selector.replace(/\/*$/u, '') + '/'),
+              ),
+          )
+        )
+          return fail('asset-path-not-found')
+        const files = chosen.map((file) => {
+          const picked =
+            version === undefined
+              ? file.current
+              : file.versions.find((item) => item.version === version)
+          return (
+            picked && {
+              path: file.path,
+              size: picked.size,
+              hash: picked.hash,
+              version: picked.version,
+            }
+          )
+        })
+        if (files.some((file) => !file)) return fail('asset-version-not-found')
+        reply({
+          ok: true,
+          files: files.map((file) => ({
+            path: file!.path,
+            size: file!.size,
+            version: file!.version,
+          })),
+        })
+        for (const file of files) {
+          const body = await context.files.readBlob(file!.hash, file!.size)
+          if (!body) return void socket.destroy()
+          for await (const chunk of body as AsyncIterable<Buffer>) {
+            if (socket.destroyed) return void body.destroy()
+            if (!socket.write(chunk)) await new Promise((resolve) => socket.once('drain', resolve))
+          }
+        }
+        return void socket.end()
+      }
+      case 'push': {
+        const list = header.files
+        if (
+          !Array.isArray(list) ||
+          !list.length ||
+          list.length > 4096 ||
+          !list.every((file) => file && typeof file.path === 'string' && validSize(file.size)) ||
+          (header.description !== undefined && typeof header.description !== 'string') ||
+          (header.to !== undefined && typeof header.to !== 'string')
+        )
+          return fail('asset-invalid')
+        const paths = (list as Array<{ path: string; size: number }>).map((file) => {
+          try {
+            return assetPath(file.path)
+          } catch {
+            return undefined
+          }
+        })
+        if (paths.some((path) => !path)) return fail('asset-invalid')
+        if (header.to !== undefined && !asset(header.to)) return fail('asset-not-found')
+        const reader = new ByteReader(socket)
+        reply({ ok: true, state: 'ready' })
+        const files: NewFile[] = []
+        for (const [index, file] of (
+          list as Array<{ path: string; size: number; originPath?: unknown }>
+        ).entries()) {
+          const { hash } = await context.files.receive(reader.take(file.size), file.size)
+          files.push({
+            path: paths[index]!,
+            hash,
+            ...(typeof file.originPath === 'string' && file.originPath.startsWith('/')
+              ? { originPath: file.originPath.slice(0, 8192) }
+              : {}),
+          })
+        }
+        const current = store.get<Source>('source', source.id)
+        if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
+          return fail('connection-changed')
+        try {
+          const result =
+            header.to !== undefined
+              ? records.addFiles(header.to as string, files, {
+                  replace: header.replace === true,
+                  ...(header.description !== undefined
+                    ? { description: header.description as string }
+                    : {}),
+                })
+              : {
+                  asset: records.create({
+                    origin: 'terminal',
+                    description: (header.description as string | undefined) ?? '',
+                    association: {
+                      sourceId: source.id,
+                      ...(context.windowId ? { windowId: context.windowId } : {}),
+                    },
+                    originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) },
+                    files,
+                  }),
+                  changed: files.map((file) => file.path),
+                  unchanged: [] as string[],
+                }
+          return void socket.end(
+            line({
+              ok: true,
+              id: result.asset.id,
+              changed: result.changed,
+              unchanged: result.unchanged,
+            }),
+          )
+        } catch (error) {
+          if (error instanceof AssetConflict) return fail('asset-conflict', { paths: error.paths })
+          throw error
+        }
+      }
+      default:
+        return fail('asset-invalid')
+    }
+  } catch {
+    if (!socket.destroyed) fail('asset-failed')
+  }
+}

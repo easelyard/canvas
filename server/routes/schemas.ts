@@ -73,7 +73,8 @@ export const isInboxUpload = (method: string, path: string) =>
   method === 'PUT' && /^\/api\/uploads\/[A-Za-z0-9_-]+$/.test(path)
 export const isCanvasFileUpload = (method: string, path: string) =>
   method === 'POST' &&
-  (/^\/api\/canvases\/[^/]+\/(?:notes\/[^/]+\/)?files$/.test(path) ||
+  (path === '/api/blobs' ||
+    /^\/api\/canvases\/[^/]+\/notes\/[^/]+\/files$/.test(path) ||
     /^\/api\/sources\/[^/]+\/windows\/[^/]+\/composer\/files$/.test(path))
 export const writtenFields = (node: LayoutUpdate) =>
   layoutFields.filter((field) => node[field] !== undefined)

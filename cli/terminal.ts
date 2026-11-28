@@ -295,6 +295,25 @@ export class Lines {
       this.waiting?.()
     })
   }
+  /** The next `size` raw bytes after the lines read so far, as they arrive. */
+  async *bytes(size: number): AsyncGenerator<Buffer> {
+    for (let remaining = size; remaining > 0;) {
+      if (this.buffered.length) {
+        const part = this.buffered.subarray(0, remaining)
+        this.buffered = this.buffered.subarray(part.length)
+        remaining -= part.length
+        yield part
+        continue
+      }
+      if (this.failure || this.ended) throw new CanvasError('Canvas connection closed')
+      await new Promise<void>((resolve) => {
+        this.waiting = () => {
+          this.waiting = undefined
+          resolve()
+        }
+      })
+    }
+  }
   /** Whether a complete line is ready now. */
   get ready() {
     return this.buffered.includes(10)

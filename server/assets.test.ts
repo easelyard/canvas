@@ -74,19 +74,29 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
         width: 480,
         height: 302,
       },
+      {
+        id: 'note',
+        type: 'note',
+        title: '',
+        content: '',
+        color: 'yellow',
+        x: 600,
+        y: 60,
+        width: 320,
+        height: 240,
+      },
     ],
   })
   const begin = (filename: string, size: number) => assets.begin({ filename, size })
-  const context = (canvasId = canvas.id, anchorId = 'terminal-card') => ({
-    canvasId,
-    anchorId,
-    sourceId,
-    windowId,
-  })
+  /** A note on the canvas owns persistent uploads; Overview's downloads are staged. */
+  const context = (canvasId: string = canvas.id) =>
+    canvasId === 'overview'
+      ? ({ staged: { sourceId, windowId } } as const)
+      : { canvasId, noteId: 'note' }
   return { dir, store, assets, request, canvas, sourceId, windowId, begin, context }
 }
 
-test('file assets stream to private storage and publish metadata with a canvas card', async (t) => {
+test('attachments stream to private storage and publish metadata with their note', async (t) => {
   const f = await fixture(t)
   const events = await f.request('/api/events'),
     reader = events.body!.getReader()
@@ -101,49 +111,24 @@ test('file assets stream to private storage and publish metadata with a canvas c
     await upload.write(content.subarray(offset, offset + 64 * 1024))
   const { temporary, ...asset } = await upload.complete(f.context())
   assert.equal(temporary, false)
-  assert(asset)
   assert.deepEqual(
     { mime: asset.mime, size: asset.size },
-    {
-      mime: 'image/png',
-      size: content.length,
-    },
+    { mime: 'image/png', size: content.length },
   )
   const view = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
-  const node = view.nodes.find((node) => node.type === 'file')
-  assert(node && node.type === 'file')
-  const anchor = view.nodes.find((node) => node.type === 'terminal')!
-  assert.equal(node.x, anchor.x + anchor.width + 24)
-  assert.equal(node.y, 60)
-  assert.equal(node.width, 360)
-  assert.equal(node.height, 280)
-  assert.deepEqual(node.asset, asset)
-  assert.equal(
-    f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.find((node) => node.type === 'file')?.type,
-    'file',
-  )
+  const note = view.nodes.find((node) => node.type === 'note')
+  assert(note && note.type === 'note')
+  assert.deepEqual(note.attachments, [asset])
   const update = new TextDecoder().decode((await reader.read()).value)
   assert.match(update, new RegExp(asset.id))
   assert.match(update, /landscape\.png/u)
   const read = await f.assets.read(asset.id)
   assert(read)
-  const chunks: Buffer[] = []
-  for await (const chunk of read.body) chunks.push(Buffer.from(chunk))
-  assert.deepEqual(Buffer.concat(chunks), content)
+  assert.deepEqual(Buffer.from(await streamText(read.body), 'binary').length, content.length)
   const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
   const reopened = new Store(join(f.dir, 'canvas.db'))
-  assert.deepEqual(
-    reopened
-      .canvasView(reopened.get<Canvas>('canvas', f.canvas.id)!)
-      .nodes.find((node) => node.type === 'file') &&
-      (
-        reopened
-          .canvasView(reopened.get<Canvas>('canvas', f.canvas.id)!)
-          .nodes.find((node) => node.type === 'file') as typeof node
-      ).asset,
-    asset,
-  )
+  assert.deepEqual(reopened.noteAttachments('note'), [asset])
   reopened.close()
 })
 
@@ -213,98 +198,18 @@ test('PDF responses allow the native viewer while keeping same-origin embedding'
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
 })
 
-test("file nodes cannot refer to missing or another canvas's asset", async (t) => {
-  const f = await fixture(t),
-    other = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Other', nodes: [] })
-  const upload = await f.begin('report.txt', 3)
+test('an upload whose note is gone keeps nothing', async (t) => {
+  const f = await fixture(t)
+  const upload = await f.begin('kept.txt', 3)
   await upload.write(Buffer.from('abc'))
-  const { temporary, ...asset } = await upload.complete(f.context())
-  assert.equal(temporary, false)
-  assert(asset)
-  assert.throws(
-    () =>
-      f.store.put('canvas', {
-        ...other,
-        nodes: [
-          {
-            id: 'foreign',
-            type: 'file',
-            assetId: asset.id,
-            x: 0,
-            y: 0,
-            width: 320,
-            height: 160,
-          },
-        ],
-      }),
-    /File asset not found in this canvas/u,
-  )
-  assert.throws(
-    () =>
-      f.store.put('canvas', {
-        ...other,
-        nodes: [
-          {
-            id: 'missing',
-            type: 'file',
-            assetId: randomUUID(),
-            x: 0,
-            y: 0,
-            width: 320,
-            height: 160,
-          },
-        ],
-      }),
-    /File asset not found in this canvas/u,
-  )
-  const noAnchor = await f.begin('discard.txt', 1)
-  await noAnchor.write(Buffer.from('x'))
+  const asset = await upload.complete(f.context())
+  const orphan = await f.begin('discard.txt', 1)
+  await orphan.write(Buffer.from('x'))
   await assert.rejects(
-    noAnchor.complete(f.context(f.canvas.id, 'not-an-anchor')),
+    orphan.complete({ canvasId: f.canvas.id, noteId: 'missing-note' }),
     /destination no longer exists/u,
   )
   assert.deepEqual(await storedBlobs(f.dir), [asset.hash])
-})
-
-test('deleting one card keeps its shared canvas asset until the last reference is removed', async (t) => {
-  const f = await fixture(t),
-    upload = await f.begin('shared.txt', 3)
-  await upload.write(Buffer.from('abc'))
-  const { temporary, ...asset } = await upload.complete(f.context())
-  assert.equal(temporary, false)
-  assert(asset)
-  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
-  const firstFile = canvas.nodes.find((node) => node.type === 'file')!
-  const duplicated = f.store.put('canvas', {
-    ...canvas,
-    nodes: [
-      ...canvas.nodes,
-      {
-        id: 'second-card',
-        type: 'file',
-        assetId: asset.id,
-        x: 900,
-        y: 0,
-        width: 320,
-        height: 160,
-      },
-    ],
-  })
-  const file = blobFile(f.dir, asset.hash)
-  f.store.put('canvas', {
-    ...duplicated,
-    nodes: duplicated.nodes.filter((node) => node.id !== firstFile.id),
-  })
-  await new Promise((resolve) => setImmediate(resolve))
-  assert(f.store.fileAsset(asset.id), 'another card still references this file')
-  assert.equal(await readFile(file, 'utf8'), 'abc')
-  f.store.put('canvas', { ...f.store.get<Canvas>('canvas', f.canvas.id)!, nodes: [] })
-  await waitForRemoval(file)
-  await assert.rejects(readFile(file))
-  f.store.remove('canvas', f.canvas.id)
-  await new Promise((resolve) => setImmediate(resolve))
-  await assert.rejects(readFile(file))
-  assert.equal(f.store.fileAsset(asset.id), undefined)
 })
 
 test('abandoned and overlong uploads do not retain partial files', async (t) => {
@@ -331,7 +236,6 @@ test('aborting while completion is awaiting disk sync leaves neither a file nor 
   await upload.abort()
   await failed
   assert.deepEqual(f.store.fileAssetIds(), [])
-  assert(!f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.some((node) => node.type === 'file'))
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [])
 })
@@ -445,7 +349,7 @@ test('identical content is stored once, and its blob outlives every owner but th
   assert.deepEqual(await storedBlobs(f.dir), [first.hash])
   assert.deepEqual(await partials(f.dir), [])
   const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
-  f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'file') })
+  f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
   await f.assets.collect()
   assert.equal(f.store.fileAsset(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')

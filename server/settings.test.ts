@@ -33,6 +33,7 @@ test('global font defaults do not write data; generic chains persist and publish
       ligatures: true,
     },
     terminalCell: { width: 8, height: 18 },
+    assetVersionLimit: 0,
   }
   store.updateSettings(settings)
   assert.equal(changes, 1)
@@ -83,6 +84,7 @@ test('settings routes enforce account/origin boundaries and validate family name
       ligatures: true,
     },
     terminalCell: { width: 8, height: 18 },
+    assetVersionLimit: 0,
   }
   assert.equal((await call(good)).status, 200)
   assert.deepEqual((await (await call()).json()).contentFont.stack, [
@@ -101,8 +103,15 @@ test('settings routes enforce account/origin boundaries and validate family name
     { ...defaultSettings().contentFont, unknown: true },
   ])
     assert.equal((await call({ contentFont, terminalCell: good.terminalCell })).status, 400)
+  // A patch names only what it changes: leaving terminalCell out keeps it.
+  assert.equal((await call({ contentFont: good.contentFont })).status, 200)
+  assert.deepEqual(store.settings().terminalCell, good.terminalCell)
+  for (const assetVersionLimit of [-1, 1.5, 1001, '3', null])
+    assert.equal((await call({ assetVersionLimit })).status, 400)
+  const before = store.settings()
+  assert.equal((await call({ assetVersionLimit: 3 })).status, 200)
+  assert.deepEqual(store.settings(), { ...before, assetVersionLimit: 3 }, 'other settings are kept')
   for (const terminalCell of [
-    undefined,
     {},
     { width: 0, height: 16 },
     { width: -1, height: 16 },
