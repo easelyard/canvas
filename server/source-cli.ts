@@ -70,18 +70,17 @@ export interface SourceCli {
 }
 
 /**
- * The one POSIX shell step that cannot be the CLI itself: find Node.js 24 (nvm's default, then
- * PATH), report whether this payload is present, and receive it on stdin when asked to install.
+ * The one POSIX shell step that cannot be the CLI itself: find Node.js 24 as the user's terminal
+ * does, report whether this payload is present, and receive it on stdin when asked to install.
+ * The user's shell starts interactive and login, so its startup files apply (nvm, fnm, a PATH
+ * line); they may print, so Node.js reports its own path after a marker. Failing that, PATH.
  */
-const BOOTSTRAP = String.raw`set -u
+export const BOOTSTRAP = String.raw`set -u
 hash=$1
-node=
-if [ -s "${'$'}{NVM_DIR:=$HOME/.nvm}/nvm.sh" ]; then
-  node=$( . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1 && nvm which default 2>/dev/null ) || node=
-fi
+node=$(CANVAS_RESOLVING_ENVIRONMENT=1 "${'$'}{SHELL:-/bin/sh}" -i -l -c "node -p \"'canvas-node:'+process.execPath\"" </dev/null 2>/dev/null | sed -n 's/^canvas-node://p' | tail -n 1)
 case $node in /*) ;; *) node=$(command -v node 2>/dev/null) || node= ;; esac
 if [ -z "$node" ] || ! "$node" -e 'process.exit(+process.versions.node.split(".")[0] >= 24 ? 0 : 1)' 2>/dev/null; then
-  echo 'Canvas needs Node.js 24 or newer on this machine, as the nvm default or on PATH' >&2
+  echo 'Canvas needs Node.js 24 or newer as node in your shell' >&2
   exit 3
 fi
 root=$HOME/.local/share/canvas/cli

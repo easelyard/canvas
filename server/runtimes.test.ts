@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
-import { readySourceCli, remoteCommand, sourceCli } from './source-cli.ts'
+import { BOOTSTRAP, readySourceCli, remoteCommand, sourceCli } from './source-cli.ts'
 
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url))
 import { herdrApiRequest } from './herdr/api.ts'
@@ -478,6 +478,35 @@ test('a payload installs only under its own content hash, once', (t) => {
     [],
     'a payload already in place wins and the duplicate upload is removed',
   )
+})
+
+test("the bootstrap uses the node of the user's interactive login shell, then PATH", (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'canvas-bootstrap-node-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const node = join(root, 'tools/node')
+  mkdirSync(dirname(node))
+  symlinkSync(process.execPath, node)
+  // A shell as a user has it: only its interactive login startup puts node on PATH, and it prints.
+  const shell = join(root, 'shell')
+  writeFileSync(
+    shell,
+    `#!/bin/sh\n[ "$1 $2 $3" = "-i -l -c" ] || exit 9\necho 'Welcome back'\nPATH=${shellQuote(dirname(node))}:$PATH exec /bin/sh -c "$4"\n`,
+    { mode: 0o700 },
+  )
+  const bootstrap = (env: Record<string, string>) =>
+    spawnSync('/bin/sh', ['-c', BOOTSTRAP, 'canvas-bootstrap', '0'.repeat(64)], {
+      env: { HOME: root, PATH: '/usr/bin:/bin', ...env },
+      encoding: 'utf8',
+    })
+  const found = bootstrap({ SHELL: shell })
+  assert.equal(found.status, 0, found.stderr)
+  assert.deepEqual(found.stdout.trim().split('\n'), ['missing', process.execPath])
+  // Without node in the shell, PATH; without either, the bootstrap refuses.
+  const onPath = bootstrap({ SHELL: '/bin/sh', PATH: `${dirname(node)}:/usr/bin:/bin` })
+  assert.deepEqual(onPath.stdout.trim().split('\n'), ['missing', process.execPath])
+  const refused = bootstrap({ SHELL: '/bin/sh' })
+  assert.equal(refused.status, 3)
+  assert.match(refused.stderr, /needs Node\.js 24/u)
 })
 
 test('SSH herdr discovers native sockets and shares direct API forwarding without a herdr executable', async () => {
