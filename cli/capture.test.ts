@@ -3,22 +3,12 @@ import test, { type TestContext } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer, type Socket } from 'node:net'
 import { createServer as createHttpServer } from 'node:http'
-import {
-  access,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { cliArgs, cliEntry } from './test-cli.ts'
 import { randomBytes } from 'node:crypto'
 
-const helper = fileURLToPath(new URL('./canvas', import.meta.url))
 const delay = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check: () => boolean | Promise<boolean>, label: string) {
   const end = Date.now() + 6000
@@ -44,8 +34,6 @@ async function fixture(
   const root = await mkdtemp(join(tmpdir(), 'cv-capture-cli-')),
     registry = join(root, 'bridges'),
     nativeSocket = join(root, 'native.sock')
-  const capture = join(root, 'canvas')
-  await copyFile(helper, capture)
   await mkdir(registry, { mode: 0o700 })
   const endpoint = join(root, 'bridge.sock'),
     secret = randomBytes(24).toString('base64url')
@@ -108,7 +96,14 @@ async function fixture(
   await new Promise<void>((resolve) => server.listen(endpoint, resolve))
   await writeFile(
     join(registry, 'bridge.json'),
-    JSON.stringify({ version: 1, nativeSocket, socket: endpoint, secret }),
+    JSON.stringify({
+      version: 2,
+      nativeSocket,
+      socket: endpoint,
+      secret,
+      node: process.execPath,
+      payload: cliEntry,
+    }),
     { mode: 0o600 },
   )
   t.after(async () => {
@@ -124,7 +119,7 @@ async function fixture(
     await rm(root, { recursive: true, force: true })
   })
   const run = (args: string[], extra: NodeJS.ProcessEnv = {}, command = 'capture') => {
-    const child = spawn('python3', [capture, command, ...args], {
+    const child = spawn(process.execPath, cliArgs([command, ...args]), {
       cwd: root,
       env: {
         PATH: '/usr/bin:/bin',
@@ -213,7 +208,7 @@ test(
 )
 
 test(
-  'a standalone helper without Node or sibling modules captures Python HTTP on PORT',
+  'capture finds its command on PATH alone and serves a Python HTTP app on PORT',
   { timeout: 15000 },
   async (t) => {
     if (process.platform === 'win32') {
@@ -224,13 +219,6 @@ test(
     const tools = join(f.root, 'python-only')
     await mkdir(tools)
     await symlink('/usr/bin/python3', join(tools, 'python3'))
-    assert.equal(
-      await access(join(f.root, 'capture.py')).then(
-        () => true,
-        () => false,
-      ),
-      false,
-    )
     await writeFile(join(f.root, 'synthetic.txt'), 'owned Python web content')
     const run = f.run(
       ['--timeout', '5', '-c', 'exec python3 -m http.server "$PORT" --bind 127.0.0.1'],

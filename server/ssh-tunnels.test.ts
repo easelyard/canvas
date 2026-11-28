@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path'
 import { closeSocketTunnels, ensureSocketTunnel } from './ssh-tunnels.ts'
 import { prepareLoopback } from './source-connections.ts'
 import { type Source } from './state.ts'
+import { execFileSync } from 'node:child_process'
+import { cliArgs } from '../cli/test-cli.ts'
 
 async function waitFor<T>(action: () => Promise<T>, predicate: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 5000
@@ -108,6 +110,15 @@ process.on('SIGTERM', () => {
       'herdr.sock': remotePath,
       'herdr-client.sock': remotePath,
     }),
+    // The CLI operation an SSH source runs, here on this machine.
+    inspectReverse: async (operation: string, identities: Record<string, string | null>) =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          cliArgs(['internal', 'reverse-sockets', operation, JSON.stringify(identities)]),
+          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        ),
+      ),
   }
   return {
     root,

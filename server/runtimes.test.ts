@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createConnection, createServer } from 'node:net'
 import {
   existsSync,
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,7 +17,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { cliArgs, cliEntry } from '../cli/test-cli.ts'
+import { readySourceCli, remoteCommand } from './source-cli.ts'
+
+const sourceRoot = fileURLToPath(new URL('../', import.meta.url))
 import { herdrApiRequest } from './herdr/api.ts'
 import {
   createSpace,
@@ -28,13 +34,9 @@ import {
   withProgress,
   type SourceResource,
 } from './runtimes.ts'
-import {
-  installCanvasHelper,
-  prepareOpenBridge,
-  writeRemoteBridgeRegistry,
-} from './canvas-helper.ts'
+import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
-import { parseSshTarget, shellQuote, sourcePythonCommand } from './source-command.ts'
+import { parseSshTarget, shellQuote } from './source-command.ts'
 import { type Source } from './state.ts'
 
 test('SSH arguments reject credentials, options and shell metacharacters', () => {
@@ -67,18 +69,23 @@ test('SSH arguments reject credentials, options and shell metacharacters', () =>
   )
 })
 
-test('SSH file commands preserve exact arguments without allocating a terminal', () => {
+test('SSH operations preserve exact arguments without allocating a terminal', () => {
   const source: Source = {
-    id: 'python-command',
+    id: 'cli-command',
     name: 'Files',
     runtime: 'herdr',
     transport: 'ssh',
     target: 'ssh://alice@example.test:2222',
   }
   const values = ["quoted ' folder", 'literal $HOME and `text`', 'line\nnext', '中文', '']
-  const command = sourcePythonCommand(
+  const command = remoteCommand(
     source,
-    'import json,sys; print(json.dumps(sys.argv[1:]))',
+    {
+      node: process.execPath,
+      payload: cliEntry,
+      entry: ['-e', 'console.log(JSON.stringify(process.argv.slice(1)))'],
+    },
+    'echo',
     values,
   )
   assert.equal(command.file, 'ssh')
@@ -92,7 +99,7 @@ test('SSH file commands preserve exact arguments without allocating a terminal',
         env: { PATH: process.env.PATH },
       }),
     ),
-    values,
+    ['internal', 'echo', ...values],
   )
 })
 
@@ -335,132 +342,74 @@ test('official herdr preserves inactive single and split tab titles without atta
   assert.equal(cleared.panes.find((pane) => pane.active)?.terminalTitle, '')
 })
 
-async function helperFixture(t: import('node:test').TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'canvas-helper-')),
-    previousHome = process.env.HOME,
-    previousPath = process.env.PATH
-  process.env.HOME = root
-  process.env.PATH = '/usr/bin:/bin'
-  t.after(() => {
-    if (previousHome === undefined) delete process.env.HOME
-    else process.env.HOME = previousHome
-    if (previousPath === undefined) delete process.env.PATH
-    else process.env.PATH = previousPath
-    rmSync(root, { recursive: true, force: true })
-  })
+function launcherFixture(t: import('node:test').TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'canvas-launcher-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
   return {
     root,
     target: join(root, '.local/bin/canvas'),
-    source: { id: 'helper', name: 'Fixture', runtime: 'herdr', transport: 'local' } as Source,
+    /** Runs the CLI's `ready` step with this fixture's home, as a connection does. */
+    ready: (node = process.execPath, home = root) =>
+      spawnSync(process.execPath, cliArgs(['internal', 'ready', node]), {
+        env: { HOME: home, PATH: '/usr/bin:/bin' },
+        encoding: 'utf8',
+      }),
   }
 }
 
-const managedHelper = (body: string) =>
-  Buffer.from('#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\n' + body + '\n')
-
-test('Canvas silently publishes or refreshes its own helper and leaves matching bytes untouched', async (t) => {
-  const { root, target, source } = await helperFixture(t)
-  const bytes = managedHelper('print("first")')
-  await Promise.all(Array.from({ length: 12 }, () => installCanvasHelper(source, bytes)))
-  assert.deepEqual(readFileSync(target), bytes)
+test('Canvas writes or refreshes only its own launcher and leaves an identical one untouched', async (t) => {
+  const { root, target, ready } = launcherFixture(t)
+  const results = await Promise.all(
+    Array.from(
+      { length: 12 },
+      () =>
+        new Promise<number | null>((resolve) =>
+          spawn(process.execPath, cliArgs(['internal', 'ready', process.execPath]), {
+            env: { HOME: root, PATH: '/usr/bin:/bin' },
+            stdio: 'ignore',
+          }).once('close', resolve),
+        ),
+    ),
+  )
+  assert.deepEqual(new Set(results), new Set([0]))
+  const launcher = readFileSync(target, 'utf8')
+  assert(launcher.startsWith('#!/bin/sh\n# @thezzisu/canvas managed launcher\n'))
+  assert(launcher.includes(shellQuote(process.execPath)) && launcher.includes(shellQuote(cliEntry)))
   assert.equal(statSync(target).mode & 0o777, 0o755)
-  assert.deepEqual(readdirSync(join(root, '.local/bin')), ['canvas'])
-  assert(!existsSync(join(root, '.local/state/canvas')))
+  assert.deepEqual(readdirSync(dirname(target)), ['canvas'], 'no temporary files remain')
   const original = statSync(target)
-  await installCanvasHelper(source, bytes)
-  assert.equal(statSync(target).ino, original.ino, 'matching helper is not rewritten')
-  const updated = managedHelper('print("updated")')
-  process.env.PATH = `${dirname(target)}:/usr/bin:/bin`
-  await Promise.all(Array.from({ length: 12 }, () => installCanvasHelper(source, updated)))
-  assert.deepEqual(
-    readFileSync(target),
-    updated,
-    'mismatched managed helper is atomically refreshed',
-  )
-  assert.equal(statSync(target).mode & 0o777, 0o755)
-  assert.deepEqual(
-    readdirSync(dirname(target)),
-    ['canvas'],
-    'no version journals or leftover temporary files',
-  )
-  await assert.rejects(
-    installCanvasHelper(source, Buffer.alloc(8 * 1024 * 1024 + 1)),
-    /size is invalid/u,
-  )
-})
-
-test('an unrelated executable canvas on PATH prevents injection without running it', async (t) => {
-  const { root, target, source } = await helperFixture(t),
-    tools = join(root, 'tools')
-  mkdirSync(tools)
-  writeFileSync(join(tools, 'canvas'), '#!/bin/sh\nexit 99\n', { mode: 0o755 })
-  process.env.PATH = `${tools}:/usr/bin:/bin`
-  await installCanvasHelper(source, Buffer.from('#!/bin/sh\nexit 0\n'))
-  assert(!existsSync(target))
+  assert.equal(ready().status, 0)
+  assert.equal(statSync(target).ino, original.ino, 'an identical launcher is not rewritten')
+  assert.equal(ready('/opt/other/bin/node').status, 0)
   assert(
-    !existsSync(join(root, '.local')),
-    'skipping an existing command creates no helper directories',
+    readFileSync(target, 'utf8').includes("'/opt/other/bin/node'"),
+    'a new Node.js path refreshes it',
   )
+  const run = spawnSync(target, ['version'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } })
+  assert.notEqual(run.status, 0, 'the launcher runs exactly the Node.js it names')
+  assert.equal(ready('relative/node').status, 1)
 })
 
-test('matching npm helper skips injection; mismatched npm stays untouched while a standalone helper is supplied', async (t) => {
-  const { root, target, source } = await helperFixture(t),
-    tools = join(root, 'tools'),
-    packageRoot = join(root, 'package')
-  mkdirSync(tools)
-  mkdirSync(join(packageRoot, 'dist/cli'), { recursive: true })
-  writeFileSync(
-    join(packageRoot, 'package.json'),
-    JSON.stringify({ name: '@thezzisu/canvas', bin: { canvas: 'dist/cli/main.js' } }),
-  )
-  const entry = join(packageRoot, 'dist/cli/main.js'),
-    bundled = join(packageRoot, 'dist/cli/canvas')
-  const entryBytes =
-    '#!/bin/sh\nprintf should-not-run > ' + shellQuote(join(root, 'executed')) + '\n'
-  writeFileSync(entry, entryBytes, { mode: 0o755 })
-  symlinkSync(entry, join(tools, 'canvas'))
-  process.env.PATH = `${tools}:/usr/bin:/bin`
-  const bytes = managedHelper('print("current")')
-  writeFileSync(bundled, bytes)
-  await installCanvasHelper(source, bytes)
-  assert(!existsSync(target))
-  writeFileSync(bundled, managedHelper('print("old")'))
-  await installCanvasHelper(source, bytes)
-  assert.deepEqual(readFileSync(target), bytes)
-  assert.equal(readFileSync(entry, 'utf8'), entryBytes)
-  assert.deepEqual(readFileSync(bundled), managedHelper('print("old")'))
-  assert(!existsSync(join(root, 'executed')), 'identification never executes the installed CLI')
-})
-
-test('existing helper, npm symlink, unrelated command and broken link stay untouched', async (t) => {
-  const { root, target, source } = await helperFixture(t)
+test('an existing canvas command Canvas did not write stays untouched', (t) => {
+  const { root, target, ready } = launcherFixture(t)
   mkdirSync(dirname(target), { recursive: true })
-  const original = Buffer.from('owned or unrelated existing command')
-  for (const kind of ['file', 'managed', 'symlink', 'broken']) {
+  const original = Buffer.from('#!/bin/sh\n# owned or unrelated existing command\n')
+  for (const kind of ['file', 'symlink', 'broken']) {
     rmSync(target, { force: true })
-    if (kind === 'symlink' || kind === 'broken')
-      symlinkSync(join(root, kind === 'symlink' ? 'npm-entry' : 'missing'), target)
-    else writeFileSync(target, original, { mode: 0o755 })
+    if (kind === 'file') writeFileSync(target, original, { mode: 0o755 })
+    else symlinkSync(join(root, kind === 'symlink' ? 'npm-entry' : 'missing'), target)
     if (kind === 'symlink') writeFileSync(join(root, 'npm-entry'), original, { mode: 0o755 })
-    if (kind === 'managed')
-      writeFileSync(join(dirname(target), '.canvas-managed-sha256'), 'existing marker')
-    await installCanvasHelper(source, Buffer.from('#!/bin/sh\nexit 0\n'))
-    if (kind !== 'broken') assert.deepEqual(readFileSync(target), original)
-    else assert.equal(existsSync(target), false)
+    assert.equal(ready().status, 0)
+    if (kind === 'broken') assert.equal(lstatSync(target).isSymbolicLink(), true)
+    else assert.deepEqual(readFileSync(target), original)
   }
-  assert.equal(
-    readFileSync(join(dirname(target), '.canvas-managed-sha256'), 'utf8'),
-    'existing marker',
-  )
 })
 
-test('missing helper installation rejects symlinked or world-writable parents', async (t) => {
-  const { root, source } = await helperFixture(t)
+test('the launcher is refused under symlinked or world-writable parents', (t) => {
+  const { root, ready } = launcherFixture(t)
   for (const kind of ['symlink', 'writable']) {
     const home = join(root, kind)
-    mkdirSync(home)
-    process.env.HOME = home
-    mkdirSync(join(home, '.local'))
+    mkdirSync(join(home, '.local'), { recursive: true })
     if (kind === 'symlink') {
       mkdirSync(join(home, 'elsewhere'))
       symlinkSync(join(home, 'elsewhere'), join(home, '.local/bin'))
@@ -468,44 +417,67 @@ test('missing helper installation rejects symlinked or world-writable parents', 
       mkdirSync(join(home, '.local/bin'))
       chmodSync(join(home, '.local/bin'), 0o777)
     }
-    await assert.rejects(installCanvasHelper(source, Buffer.from('#!/bin/sh\nexit 0\n')))
+    const result = ready(process.execPath, home)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /unsafe/u)
     assert(!existsSync(join(home, '.local/bin/canvas')))
+    assert(!existsSync(join(home, 'elsewhere/canvas')))
   }
 })
 
-test('owner-managed group-writable parents retain their permissions', async (t) => {
-  const { root, target, source } = await helperFixture(t)
+test('owner-managed group-writable parents retain their permissions', (t) => {
+  const { root, target, ready } = launcherFixture(t)
   for (const directory of [join(root, '.local'), dirname(target)]) {
     mkdirSync(directory, { recursive: true })
     chmodSync(directory, 0o775)
   }
-  await installCanvasHelper(source, Buffer.from('#!/bin/sh\nexit 0\n'))
+  assert.equal(ready().status, 0)
   assert.equal(statSync(dirname(target)).mode & 0o777, 0o775)
   assert.equal(statSync(target).mode & 0o777, 0o755)
 })
 
-test('SSH helper installation refreshes only marked helpers in an isolated home', async (t) => {
-  const { root, target } = await helperFixture(t),
-    tools = join(root, 'tools')
-  mkdirSync(tools)
-  writeFileSync(
-    join(tools, 'ssh'),
-    '#!/bin/sh\nfor argument do command=$argument; done\nexec /bin/sh -c "$command"\n',
-    { mode: 0o755 },
-  )
-  process.env.PATH = `${tools}:/usr/bin:/bin`
-  const source: Source = {
-    id: 'helper-ssh',
-    name: 'Fixture',
-    runtime: 'herdr',
-    transport: 'ssh',
-    target: 'fixture.invalid',
+test('a payload installs only under its own content hash, once', (t) => {
+  const { root } = launcherFixture(t)
+  const cli = join(root, '.local/share/canvas/cli')
+  const incoming = (bytes: string) => {
+    mkdirSync(cli, { recursive: true, mode: 0o700 })
+    const directory = mkdtempSync(join(cli, '.incoming.'))
+    writeFileSync(join(directory, 'canvas.mjs'), bytes)
+    return join(directory, 'canvas.mjs')
   }
-  const bytes = managedHelper('print("first")')
-  await installCanvasHelper(source, bytes)
-  const updated = managedHelper('print("updated")')
-  await installCanvasHelper(source, updated)
-  assert.deepEqual(readFileSync(target), updated)
+  const install = (payload: string, hash: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '--eval',
+        `
+      process.argv[1] = ${JSON.stringify(payload)}
+      const { install } = await import(${JSON.stringify(join(sourceRoot, 'cli/internal/install.ts'))})
+      console.log(JSON.stringify(await install(${JSON.stringify(hash)}, ${JSON.stringify(process.execPath)}, ${JSON.stringify(payload)})))
+    `,
+      ],
+      { cwd: sourceRoot, env: { HOME: root, PATH: '/usr/bin:/bin' }, encoding: 'utf8' },
+    )
+  const body = 'export {}\n',
+    hash = createHash('sha256').update(body).digest('hex')
+  const wrong = install(incoming(body), '0'.repeat(64))
+  assert.notEqual(wrong.status, 0)
+  assert.match(wrong.stderr, /checksum mismatch/u)
+  assert(!existsSync(join(cli, '0'.repeat(64))))
+  const first = install(incoming(body), hash)
+  assert.equal(first.status, 0, first.stderr)
+  assert.equal(JSON.parse(first.stdout).payload, join(cli, hash, 'canvas.mjs'))
+  assert.equal(readFileSync(join(cli, hash, 'canvas.mjs'), 'utf8'), body)
+  const again = install(incoming(body), hash)
+  assert.equal(again.status, 0, again.stderr)
+  assert.deepEqual(
+    readdirSync(cli).filter((name) => name.startsWith('.incoming.')),
+    [],
+    'a payload already in place wins and the duplicate upload is removed',
+  )
 })
 
 test('SSH herdr discovers native sockets and shares direct API forwarding without a herdr executable', async () => {
@@ -580,7 +552,7 @@ const cp = require('node:child_process');
 const args = process.argv.slice(2);
 if (args.includes('-O')) process.exit(0);
 if (!args.includes('-N')) {
-  const remoteCommand=args.at(-1), input=remoteCommand.startsWith('python3 -c ')?fs.readFileSync(0):undefined;
+  const remoteCommand=args.at(-1), input=/'install'|'bridge-registry'|'check-files'/.test(remoteCommand)?fs.readFileSync(0):undefined;
   const result = cp.spawnSync('/bin/sh', ['-c', remoteCommand], {
     encoding:'utf8', input, env:{PATH:${JSON.stringify(root)},HOME:${JSON.stringify(root)}}
   });
@@ -624,7 +596,10 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
       ['mkdir', '/bin/mkdir'],
       ['rmdir', '/bin/rmdir'],
       ['sleep', '/bin/sleep'],
-      ['python3', '/usr/bin/python3'],
+      ['node', process.execPath],
+      ['mktemp', '/usr/bin/mktemp'],
+      ['cat', '/bin/cat'],
+      ['rm', '/bin/rm'],
     ])
       symlinkSync(binary, join(root, name))
     writeFileSync(
@@ -737,11 +712,17 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
       connection.once('error', reject)
     })
     assert.equal(fetched, 'download:ticket')
+    const cli = await readySourceCli(source)
+    assert.equal(cli.node, join(root, 'node'), 'the bootstrap names the Node.js it found')
+    assert.match(cli.payload, /\/\.local\/share\/canvas\/cli\/[0-9a-f]{64}\/canvas\.mjs$/u)
+    assert(readFileSync(join(root, '.local/bin/canvas'), 'utf8').includes(cli.payload))
     const record = {
-      version: 1 as const,
+      version: 2 as const,
       nativeSocket,
       socket: bridge.remoteSocket!,
       secret: randomUUID().replaceAll('-', '').repeat(2),
+      node: cli.node,
+      payload: cli.payload,
     }
     const removeRecord = await writeRemoteBridgeRegistry(source, record)
     const registryDirectory = join(root, '.local/state/canvas/bridges'),

@@ -18,12 +18,9 @@ import {
   renameSpace,
   renameWindow,
 } from './runtimes.ts'
-import {
-  installCanvasHelper,
-  prepareOpenBridge,
-  writeRemoteBridgeRegistry,
-} from './canvas-helper.ts'
-import { shellQuote, sourcePythonCommand } from './source-command.ts'
+import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
+import { readySourceCli } from './source-cli.ts'
+import { shellQuote, sshOptions } from './source-command.ts'
 import { type Source } from './state.ts'
 import { readSourceFile, regularSourceFiles } from './source-file.ts'
 import { removeInboxFiles, writeInboxFile } from './inbox.ts'
@@ -197,7 +194,7 @@ test(
     const forced = join(sshRoot, 'command')
     await writeFile(
       forced,
-      `#!/bin/sh\nexport HOME=${shellQuote(remoteHome)}\nexport PATH=${shellQuote(join(remoteHome, '.local/bin') + ':/usr/bin:/bin')}\nexport XDG_CONFIG_HOME=${shellQuote(join(root, 'config'))}\nexport XDG_STATE_HOME=${shellQuote(join(root, 'state'))}\nexport XDG_RUNTIME_DIR=${shellQuote(join(root, 'run'))}\nexport HC_SOCKET=${shellQuote(socket)}\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`,
+      `#!/bin/sh\nexport HOME=${shellQuote(remoteHome)}\nexport PATH=${shellQuote(join(remoteHome, '.local/bin') + ':' + dirname(process.execPath) + ':/usr/bin:/bin')}\nexport XDG_CONFIG_HOME=${shellQuote(join(root, 'config'))}\nexport XDG_STATE_HOME=${shellQuote(join(root, 'state'))}\nexport XDG_RUNTIME_DIR=${shellQuote(join(root, 'run'))}\nexport HC_SOCKET=${shellQuote(socket)}\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`,
       { mode: 0o700 },
     )
     await writeFile(
@@ -303,30 +300,33 @@ test(
     assert.deepEqual(await readFile(uploaded), bytes)
     await removeInboxFiles(source, [uploaded])
     assert.equal(await exists(uploaded), false)
-    await installCanvasHelper(source, await readFile(new URL('../cli/canvas', import.meta.url)))
-    assert.deepEqual(
-      await readFile(join(remoteHome, '.local/bin/canvas')),
-      await readFile(new URL('../cli/canvas', import.meta.url)),
-    )
+    const cli = await readySourceCli(source)
+    assert(cli.payload.startsWith(join(remoteHome, '.local/share/canvas/cli/')))
+    assert((await readFile(join(remoteHome, '.local/bin/canvas'), 'utf8')).includes(cli.payload))
     const bridgeSocket = join(root, 'open.sock')
     await new Promise<void>((resolve) => bridgeServer.listen(bridgeSocket, resolve))
     bridge = await prepareOpenBridge(source, bridgeSocket)
     assert.equal(bridge.nativeSocket, socket)
     assert(bridge.remoteSocket)
     removeRegistry = await writeRemoteBridgeRegistry(source, {
-      version: 1,
+      version: 2,
       nativeSocket: socket,
       socket: bridge.remoteSocket!,
       secret: randomUUID().replaceAll('-', '').repeat(2),
+      node: cli.node,
+      payload: cli.payload,
     })
-    const command = sourcePythonCommand(
-      source,
-      'import socket,sys\ns=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.sendall(b"core-bridge");print(s.recv(100).decode())',
-      [bridge.remoteSocket!],
-    )
+    // A source-side client of the bridge, run by the Node.js the bootstrap found there.
+    const bridgeClient = `const s = require('node:net').createConnection(process.argv[1]); s.on('connect', () => s.write('core-bridge')); s.on('data', (d) => { console.log(String(d)); s.destroy() })`
     const delivered = await new Promise<string>((resolve, reject) =>
-      execFile(command.file, command.args, { env: command.env, timeout: 5000 }, (error, stdout) =>
-        error ? reject(error) : resolve(stdout.trim()),
+      execFile(
+        'ssh',
+        [
+          ...sshOptions(source),
+          `exec ${[cli.node, '-e', bridgeClient, bridge!.remoteSocket!].map(shellQuote).join(' ')}`,
+        ],
+        { timeout: 5000 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
       ),
     )
     assert.equal(

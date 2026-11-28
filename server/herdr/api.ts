@@ -68,22 +68,6 @@ export async function localHerdrSockets(location: HerdrLocation): Promise<HerdrS
   return { api, client }
 }
 
-// Resolve only the selected session on the destination. No CLI, startup files,
-// environment dump, directory scan or server mutation is involved.
-export const discoverHerdrPython = String.raw`import json,os,pathlib,stat,sys,tempfile
-location=json.loads(sys.argv[1]);session=location.get('herdrSession') or 'default'
-root=pathlib.Path(os.environ['XDG_CONFIG_HOME'])/'herdr' if 'XDG_CONFIG_HOME' in os.environ else pathlib.Path(os.environ['HOME'])/'.config/herdr' if 'HOME' in os.environ else pathlib.Path(tempfile.gettempdir())/'herdr'
-api=pathlib.Path(location['herdrSocket']) if location.get('herdrSocket') else root/'herdr.sock' if session=='default' else root/'sessions'/session/'herdr.sock'
-client=api.with_name(api.stem+'-client.sock')
-result={}
-for key,path in [('api',api),('client',client)]:
- if not path.is_absolute(): raise SystemExit('Herdr configuration directory must be absolute')
- try: path=path.resolve(strict=True)
- except FileNotFoundError: raise SystemExit('Herdr is not running: no socket at '+str(path))
- if not stat.S_ISSOCK(path.stat().st_mode): raise SystemExit('Herdr endpoint is not a Unix socket')
- result[key]=str(path)
-print(json.dumps(result))`
-
 export function parseHerdrSockets(text: string): HerdrSockets {
   let value: unknown
   try {

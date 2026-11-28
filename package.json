@@ -1,6 +1,6 @@
 {
   "name": "@thezzisu/canvas",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -8,12 +8,12 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "server:dev": "node --import tsx server/main.ts",
-    "server": "node dist/cli/main.js serve",
-    "build:server": "node scripts/build-server.mjs",
+    "server": "node dist/canvas.mjs serve",
+    "build:server": "node --import tsx scripts/build-server.ts",
     "build:web": "vite build",
     "deploy:web": "wrangler pages deploy dist/web",
     "build": "npm run build:server && npm run build:web",
-    "start": "node dist/cli/main.js serve",
+    "start": "node dist/canvas.mjs serve",
     "prepack": "VITE_CANVAS_BUILTIN_SERVER=true npm run build",
     "typecheck": "vue-tsc --noEmit",
     "test": "node --import tsx --test \"{server,shared,web/src,cli}/**/*.test.ts\"",
@@ -23,14 +23,9 @@
     "unused": "knip",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run unused && npm test"
   },
-  "dependencies": {
-    "@hono/node-server": "^2.1.6",
-    "hono": "^4.13.16",
-    "ws": "^8.22.1",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
     "@comark/vue": "^0.9.0",
+    "@hono/node-server": "^2.1.6",
     "@iconify-json/lucide": "^1.2.151",
     "@intlify/unplugin-vue-i18n": "^11.2.8",
     "@nuxt/ui": "^4.12.0",
@@ -52,8 +47,10 @@
     "@vueuse/integrations": "^15.0.0",
     "comark": "^0.9.0",
     "dompurify": "^3.4.17",
+    "esbuild": "^0.28.2",
     "eslint": "^10.14.0",
     "eslint-plugin-vue": "^10.12.1",
+    "hono": "^4.13.16",
     "katex": "^0.19.1",
     "knip": "^6.45.1",
     "material-icon-theme": "5.40.0",
@@ -64,6 +61,7 @@
     "qrcode": "^1.5.4",
     "reka-ui": "^2.11.0",
     "shiki": "^4.6.0",
+    "smol-toml": "^1.9.1",
     "sortablejs": "^1.15.7",
     "tailwindcss": "^4.3.4",
     "tsx": "^4.23.15",
@@ -76,7 +74,9 @@
     "vue-i18n": "^11.4.18",
     "vue-router": "^5.5.0",
     "vue-tsc": "3.3.13",
-    "wrangler": "^4.157.0"
+    "wrangler": "^4.157.0",
+    "ws": "^8.22.1",
+    "zod": "^4.6.7"
   },
   "files": [
     "dist",
@@ -87,7 +87,7 @@
   "description": "A browser workspace for local and SSH-connected herdr windows",
   "license": "Apache-2.0",
   "bin": {
-    "canvas": "dist/cli/main.js"
+    "canvas": "dist/canvas.mjs"
   },
   "repository": {
     "type": "git",

@@ -71,16 +71,19 @@ export interface OpenDownloadOptions {
   ): Promise<void>
   prepare(source: Source, localSocket: string): Promise<PreparedOpenBridge>
   publishRemote?(source: Source, record: RegistryRecord): Promise<() => Promise<void>>
-  installHelper?(source: Source): Promise<void>
+  /** Deploys the CLI on the source; the bridge record names it so any `canvas` can hand off. */
+  deployCli(source: Source): Promise<{ node: string; payload: string }>
   resources(source: Source): Promise<SourceResource>
   recipient(sourceId: string, windowId: string): Promise<DownloadRecipient | undefined>
 }
 
 interface RegistryRecord {
-  version: 1
+  version: 2
   nativeSocket: string
   socket: string
   secret: string
+  node: string
+  payload: string
 }
 
 interface Bridge {
@@ -280,7 +283,7 @@ export class OpenDownloadService {
   }
 
   private async startSource(entry: SourceBridge, source: Source, signature: string) {
-    if (this.options.installHelper) await this.options.installHelper(source)
+    const cli = await this.options.deployCli(source)
 
     const root = await mkdtemp(join(this.socketDirectory, 'cv-open-'))
     await chmod(root, 0o700)
@@ -303,10 +306,12 @@ export class OpenDownloadService {
       await chmod(localSocket, 0o600)
       prepared = await this.options.prepare(source, localSocket)
       const record: RegistryRecord = {
-        version: 1,
+        version: 2,
         nativeSocket: prepared.nativeSocket,
         socket: source.transport === 'ssh' ? prepared.remoteSocket! : localSocket,
         secret,
+        node: cli.node,
+        payload: cli.payload,
       }
       if (!record.socket || !record.nativeSocket.startsWith('/'))
         throw new Error('Native terminal file bridge could not be identified')

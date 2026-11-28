@@ -10,7 +10,6 @@ import { getRequestListener } from '@hono/node-server'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { Source, Canvas } from './state.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
@@ -18,8 +17,8 @@ import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { OpenDownloadService, type OpenDownloadOptions } from './open-download.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
+import { cliArgs, testCli } from '../cli/test-cli.ts'
 
-const helper = fileURLToPath(new URL('../cli/canvas', import.meta.url))
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
   assert.match(result.stderr, reason)
@@ -125,6 +124,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     },
     registryDirectory: registry,
     socketDirectory: sockets,
+    deployCli: testCli,
     idleTimeoutMs: 15,
     contextTimeoutMs: options.contextTimeoutMs,
     progressTimeoutMs: options.progressTimeoutMs,
@@ -223,7 +223,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     identity: { HERDR_SOCKET_PATH?: string; HERDR_PANE_ID?: string } = {},
   ) =>
     new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-      const child = spawn('python3', [helper, 'open', '--', path], {
+      const child = spawn(process.execPath, cliArgs(['open', '--', path]), {
         cwd: root,
         env: {
           PATH: process.env.PATH,
@@ -1069,6 +1069,7 @@ test('two independent Canvas backends on the same native socket fail closed', as
   const other = new OpenDownloadService({
     registryDirectory: f.registry,
     socketDirectory: f.sockets,
+    deployCli: testCli,
     createUpload: (metadata) => f.assets.begin(metadata),
     readTemporary: (id, range) => f.assets.readTemporary(id, range),
     prepare: async (_source, localSocket) => ({

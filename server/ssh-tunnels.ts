@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, lstat, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,6 +34,11 @@ interface TunnelRequest {
   tcp?: Record<string, { host: string; port: number }>
   reverse?: Record<string, { remotePath: string; localPath: string }>
   cleanupRemote?(): Promise<void>
+  /** Reports or cleans reverse socket inodes on the source. */
+  inspectReverse?(
+    operation: 'prepare' | 'ready' | 'clean',
+    identities: Record<string, string | null>,
+  ): Promise<Record<string, string>>
   signal?: AbortSignal
 }
 
@@ -44,77 +49,17 @@ function checkSocketPath(path: string): void {
     throw new Error('Unsupported remote Unix socket path')
 }
 
-// OpenSSH leaves reverse Unix socket names behind when its channel exits.
-// Only remove an inode previously observed in our private endpoint directory,
-// and only after its listener has gone away. Never replace another listener.
-const reverseSocketPython = String.raw`import errno,json,os,socket,stat,sys
-operation=sys.argv[1]
-entries=json.loads(sys.argv[2])
-result={}
-for path,expected in entries.items():
- parent=os.lstat(os.path.dirname(path))
- if not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=os.getuid() or parent.st_mode&0o077:
-  raise SystemExit('Reverse socket directory is not private')
- try: info=os.lstat(path)
- except FileNotFoundError:
-  if operation=='ready': raise SystemExit('Reverse socket is not ready')
-  continue
- if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=os.getuid(): raise SystemExit('Reverse socket path is not owned by Canvas')
- identity=str(info.st_dev)+':'+str(info.st_ino)
- if operation=='ready':
-  result[path]=identity; continue
- if expected!=identity: raise SystemExit('Reverse socket was replaced; leaving it untouched')
- connection=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
- connection.settimeout(0.2)
- try:
-  connection.connect(path)
- except OSError as error:
-  if error.errno not in (errno.ECONNREFUSED,errno.ENOENT): raise
- else:
-  raise SystemExit('Previous reverse socket listener is still active')
- finally:
-  connection.close()
- try: current=os.lstat(path)
- except FileNotFoundError: continue
- if (current.st_dev,current.st_ino)!=(info.st_dev,info.st_ino): raise SystemExit('Reverse socket changed during cleanup')
- os.unlink(path)
-print(json.dumps(result))`
-
-function shellArgument(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`
-}
-
-async function remoteSocketState(
+/**
+ * Reverse Unix socket names OpenSSH leaves behind are inspected and cleaned by the Canvas CLI on
+ * the source; it only removes an inode seen before, in a private directory, once nothing listens.
+ */
+function remoteSocketState(
   request: TunnelRequest,
   operation: 'prepare' | 'ready' | 'clean',
   identities: Record<string, string | null>,
 ): Promise<Record<string, string>> {
-  return await new Promise((resolve, reject) => {
-    const command = ['python3', '-c', reverseSocketPython, operation, JSON.stringify(identities)]
-      .map(shellArgument)
-      .join(' ')
-    execFile(
-      'ssh',
-      [...request.sshArgs, command],
-      {
-        env: request.env,
-        timeout: 8000,
-        maxBuffer: 64 * 1024,
-        encoding: 'utf8',
-      },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(new Error(stderr.trim().slice(-1200) || 'Reverse socket inspection failed'))
-          return
-        }
-        try {
-          resolve(JSON.parse(stdout))
-        } catch {
-          reject(new Error('Invalid reverse socket inspection response'))
-        }
-      },
-    )
-  })
+  if (!request.inspectReverse) throw new Error('Reverse socket inspection is unavailable')
+  return request.inspectReverse(operation, identities)
 }
 
 const NAME = /^[a-z][a-z0-9-]*\.sock$/u

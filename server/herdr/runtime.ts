@@ -6,7 +6,6 @@ import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
 import { watchHerdr } from './watch.ts'
 import { followSource, type StartWatch } from '../source-follow.ts'
 import {
-  discoverHerdrPython,
   HerdrApiError,
   herdrApiRequest,
   localHerdrSockets,
@@ -15,12 +14,8 @@ import {
   type HerdrSockets,
 } from '../herdr/api.ts'
 import { aggregateStatus, herdrStatus } from '../../shared/status.ts'
-import {
-  commandEnvironment,
-  execute,
-  sourcePythonCommand,
-  validateSource,
-} from '../source-command.ts'
+import { validateSource } from '../source-command.ts'
+import { runOperation } from '../source-cli.ts'
 import {
   closeTerminals,
   forgetEndpoint,
@@ -38,11 +33,7 @@ async function discoverHerdrSockets(source: Source, signal?: AbortSignal): Promi
   if (source.transport === 'local') return localHerdrSockets(source)
   const location = { herdrSocket: source.herdrSocket, herdrSession: source.herdrSession }
   return parseHerdrSockets(
-    await execute(
-      sourcePythonCommand(source, discoverHerdrPython, [JSON.stringify(location)]),
-      commandEnvironment(),
-      signal,
-    ),
+    await runOperation(source, 'herdr-sockets', [JSON.stringify(location)], { signal }),
   )
 }
 
