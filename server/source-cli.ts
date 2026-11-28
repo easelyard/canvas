@@ -173,7 +173,8 @@ export function sourceCli(source: Source): Promise<SourceCli> {
             }))
           : Promise.resolve({
               node: process.execPath,
-              payload: fileURLToPath(new URL('../cli/main.ts', import.meta.url)),
+              // Plain Node.js starts this, as a hand-off does; it loads the TypeScript itself.
+              payload: fileURLToPath(new URL('../cli/source.mjs', import.meta.url)),
               entry: sourceEntry(),
             })
         : deploy(source)

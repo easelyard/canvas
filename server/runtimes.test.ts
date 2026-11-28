@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
-import { readySourceCli, remoteCommand } from './source-cli.ts'
+import { readySourceCli, remoteCommand, sourceCli } from './source-cli.ts'
 
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url))
 import { herdrApiRequest } from './herdr/api.ts'
@@ -762,4 +762,18 @@ test('a listing carries the progress its open windows report, and only theirs', 
     [{ state: 'normal', value: 40 }, undefined],
   )
   assert.equal(resource.spaces[0]!.windows[0]!.progress, undefined, 'the listing is not changed')
+})
+
+test('a server run from source names a CLI that plain Node.js starts, as a hand-off runs it', async () => {
+  const source: Source = { id: randomUUID(), name: 'Local', runtime: 'herdr', transport: 'local' }
+  const { node, payload } = await sourceCli(source)
+  assert.equal(node, process.execPath)
+  // No loader flags: a hand-off is exactly `node <payload> <args>`.
+  const result = spawnSync(node, [payload, 'version'], {
+    env: { PATH: '/usr/bin:/bin', HOME: tmpdir() },
+    cwd: tmpdir(),
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /\S/u)
 })
