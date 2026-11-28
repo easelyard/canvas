@@ -1095,7 +1095,7 @@ test('two independent Canvas backends on the same native socket fail closed', as
   assert.deepEqual(f.receiver.messages, [])
 })
 
-test('capture distinguishes split tabs from an unavailable capture handler before launching', async (t) => {
+test('capture accepts a pane of a split tab and refuses only an unavailable capture handler', async (t) => {
   const f = await fixture(t)
   const record = JSON.parse(
     await readFile(join(f.registry, (await readdir(f.registry))[0]!), 'utf8'),
@@ -1135,8 +1135,6 @@ test('capture distinguishes split tabs from an unavailable capture handler befor
     status: 'unknown',
   })
   f.setResources(split)
-  assert.deepEqual(await request(), { ok: false, reason: 'capture-requires-single-pane' })
-  f.setResources(resources)
   assert.deepEqual(await request(), { ok: false, reason: 'capture-unavailable' })
   assert.deepEqual(f.receiver.messages, [])
 })

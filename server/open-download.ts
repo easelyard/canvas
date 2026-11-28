@@ -65,7 +65,6 @@ export interface OpenDownloadOptions {
   capture?(
     source: Source,
     windowId: string,
-    paneId: string,
     header: Record<string, unknown>,
     socket: Socket,
     recipient: DownloadRecipient,
@@ -447,13 +446,11 @@ export class OpenDownloadService {
     )
       return refuse('not-attached')
     if (request.kind === 'capture') {
-      if (window.panes.length !== 1) return refuse('capture-requires-single-pane')
       if (!this.options.capture) return refuse('capture-unavailable')
       socket.once('close', this.retainSource(source.id))
       return this.options.capture(
         source,
         window.id,
-        request.paneId,
         header as Record<string, unknown>,
         socket,
         recipient,

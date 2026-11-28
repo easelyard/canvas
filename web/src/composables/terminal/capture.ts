@@ -69,7 +69,6 @@ export function receiveCapture(
     typeof current.id !== 'string' ||
     !/^[A-Za-z0-9_-]{43}$/u.test(current.id) ||
     typeof current.path !== 'string' ||
-    typeof current.paneId !== 'string' ||
     typeof current.title !== 'string' ||
     current.windowId !== windowId
   )
@@ -109,7 +108,6 @@ export function receiveCapture(
       id: current.id,
       url: url.href,
       title: current.title.slice(0, 120),
-      paneId: current.paneId,
       viewKey,
       hidden,
       dispose: scope ? () => scope.stop() : previous!.dispose,

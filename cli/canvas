@@ -185,7 +185,6 @@ def capture_rejected(response, stage):
     if reason in ("not-attached", "pane-unavailable"):
         return rejected_response(response, False)
     messages = {
-        "capture-requires-single-pane": "capture does not support split-pane tabs; move this pane to a single-pane tab and retry",
         "capture-unavailable": "capture is not enabled on this Canvas server",
         "capture-address-unavailable": "the connected browser did not provide a capture API address; reload Canvas and reconnect this terminal",
         "capture-invalid-request": "capture request is invalid; update the Canvas CLI and server together",
@@ -859,13 +858,12 @@ def main():
     opened.add_argument("--preview-root", help="explicit resource root for --preview (default: the selected file's directory)")
     opened.add_argument("path", help="file, folder or HTTP(S) address")
     preview = commands.add_parser("preview", help="serve a directory and preview its static website", epilog=
-        "Uses capture in a connected single-pane tab. Return keeps the server running; Stop app or Ctrl+C stops it. "
+        "Uses capture in a connected terminal. Return keeps the server running; Stop app or Ctrl+C stops it. "
         "Relative URLs work under the capture prefix; root-relative URLs require site support for that prefix.")
     preview.add_argument("--runtime", choices=["hc", "herdr"], help="explicit identity for nested terminal environments")
     preview.add_argument("--preview-root", help="explicit resource root (default: the selected directory)")
     preview.add_argument("path", nargs="?", default=".", help="directory to serve (default: current directory)")
     capture = commands.add_parser("capture", help="run a command and display its Web UI", epilog=
-        "Capture requires a single-pane tab connected in Canvas. Split-pane tabs are not supported. "
         "PORT and CANVAS_CAPTURE_PORT are provided to the command. Command arguments are passed unchanged. "
         "Use -c 'python3 -m http.server \"$PORT\"' for explicit shell expansion. "
         "Only --env values expand named variables; $$ means a literal $. Options must precede the command.")

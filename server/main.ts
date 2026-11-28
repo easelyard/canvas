@@ -81,11 +81,10 @@ const sourcePreviews = new SourcePreviewService(store, captures, helperBytes.toS
 const socketSessions = new WeakMap<import('ws').WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
 const downloads = new OpenDownloadService({
-  capture: async (source, windowId, paneId, header, socket, recipient) =>
+  capture: async (source, windowId, header, socket, recipient) =>
     serveCaptureRequest(captures, socket, header, {
       source,
       windowId,
-      paneId,
       session: recipient.sessionId,
       publicBase: channels.get(recipient.socket)?.captureBase,
     }),
