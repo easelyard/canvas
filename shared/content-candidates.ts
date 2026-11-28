@@ -1,4 +1,4 @@
-import { posix } from 'node:path'
+import { normalizePath, pathExtension, resolvePath } from './posix-path.ts'
 import {
   MAX_CHECKED_PATHS,
   type ContentPane,
@@ -51,7 +51,7 @@ function linkedFile(value: string): string | undefined {
     const path = decodeURIComponent(url.pathname)
     if (!path.startsWith('/') || path.startsWith('//') || path.length > 8192 || controls.test(path))
       return
-    return posix.normalize(path)
+    return normalizePath(path)
   } catch {
     return
   }
@@ -76,9 +76,9 @@ function filePath(value: string, cwd?: string, reference = false): string | null
   )
     return
   if (value === '/' || value === './' || value === '../' || value === '~/') return
-  if (value.startsWith('/')) return posix.normalize(value)
+  if (value.startsWith('/')) return normalizePath(value)
   if (value.startsWith('~/')) return value
-  return cwd ? posix.resolve(cwd, value) : null
+  return cwd ? resolvePath(cwd, value) : null
 }
 
 function presentationPath(line: string): { value: string; closing?: string } {
@@ -154,7 +154,7 @@ function* pathSpans(
       if (
         !/[<>"'`|/]/u.test(version) &&
         /\p{L}/u.test(version) &&
-        /^\.[\p{N}][\p{L}\p{N}_-]*$/u.test(posix.extname(version)) &&
+        /^\.[\p{N}][\p{L}\p{N}_-]*$/u.test(pathExtension(version)) &&
         !seeds.has(start)
       )
         seeds.set(start, undefined)
