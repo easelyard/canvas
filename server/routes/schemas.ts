@@ -82,3 +82,8 @@ export const pick = <Value extends object, Key extends keyof Value>(
   keys: readonly Key[],
 ) => Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<Value, Key>
 export const composerSchema = z.object({ content: z.string().max(200_000) }).strict()
+/** A file on a source: absolute, or under its home directory, without control characters. */
+export const sourcePathSchema = z
+  .string()
+  .max(8192)
+  .regex(/^(?:\/|~\/)[^\x00-\x1f\x7f-\x9f]*$/u)

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { runSourceHelper, sourcePythonCommand } from './source-command.ts'
-import { withoutFileLocation } from './content-candidates.ts'
+import { withoutFileLocation } from '../shared/content-candidates.ts'
 import type { Source } from './state.ts'
 
 const readFilePython = String.raw`import json,os,stat,sys

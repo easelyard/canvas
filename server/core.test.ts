@@ -24,6 +24,7 @@ import type { FrameData } from './herdr/wire.ts'
 import { gridText } from './test-grid.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { PaneContext } from '../shared/pane-context.ts'
+import { shownContent } from './test-grid.ts'
 
 const delay = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 async function stop(child: ChildProcess) {
@@ -259,7 +260,7 @@ test(
     await writeFile(control, 'draw')
     await until(
       async () =>
-        !!(await client.content())?.some((pane) =>
+        !!(await shownContent(client))?.some((pane) =>
           pane.links.some((link) => link.url === 'https://example.test/fixture'),
         ),
       'live OSC 8 output was not preserved',
@@ -268,7 +269,7 @@ test(
       .filter((item) => item.kind === 'input')
       .map((item) => item.hex)
       .join('')
-    const content = await client.content()
+    const content = await shownContent(client)
     assert(
       content?.some((pane) => pane.lines.some((line) => line.includes('CORE_NATIVE_FIXTURE'))),
       'visible text is read from the current terminal',
@@ -368,7 +369,7 @@ test(
     })
     await until(
       async () =>
-        (await client.content())?.some(
+        (await shownContent(client))?.some(
           (pane) =>
             pane.id === 'floating-fixture' &&
             pane.lines.some((line) => line.includes('CORE_NATIVE_FIXTURE')),
@@ -406,7 +407,7 @@ test(
     )
     await client.paneAction(floatingContext!, { action: 'close' })
     await until(
-      async () => !(await client.content())?.some((pane) => pane.id === 'floating-fixture'),
+      async () => !(await shownContent(client))?.some((pane) => pane.id === 'floating-fixture'),
       'closing a floating pane did not restore the underlying layout',
     )
     const snapshot = await layout.snapshot()
@@ -424,13 +425,13 @@ test(
     const cloneText = () => (cloneScreen ? gridText(cloneScreen).join('\n') : '')
     cloneClient.screen.subscribe(({ grid: value }) => (cloneScreen = value))
     await until(
-      async () => (await cloneClient.content())?.length === 1,
+      async () => (await shownContent(cloneClient))?.length === 1,
       'the narrow initial view should expose one pane',
     )
     cloneClient.resize(110, 32)
     await until(
       async () =>
-        (await cloneClient.content())?.filter((pane) =>
+        (await shownContent(cloneClient))?.filter((pane) =>
           pane.lines.some((line) => line.includes('CORE_NATIVE_FIXTURE')),
         ).length === 2,
       'expanding the initial narrow viewport must attach and paint both panes without another layout event',

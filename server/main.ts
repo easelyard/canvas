@@ -28,7 +28,7 @@ import { editorAuthority } from './source-command.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { AssetStore } from './assets.ts'
 import { UploadService } from './uploads.ts'
-import { WindowContentService } from './window-content.ts'
+import { WindowFileService } from './window-files.ts'
 import { UrlForwardService } from './url-forward.ts'
 import { CaptureService, serveCaptureRequest } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
@@ -109,10 +109,9 @@ const downloads = new OpenDownloadService({
       : undefined
   },
 })
-const windowContent = new WindowContentService({
+const windowFiles = new WindowFileService({
   store,
   assets,
-  content: (source, spaceId, windowId) => terminals.content(source, spaceId, windowId),
   registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
 })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
@@ -133,14 +132,14 @@ const app = createApp(store, account, terminals, {
   },
   closeOpenBridge: (sourceId) => {
     uploads.closeSource(sourceId)
-    windowContent.closeSource(sourceId)
+    windowFiles.closeSource(sourceId)
     urlForwards.closeSource(sourceId)
     captures.closeSource(sourceId)
     return downloads.closeSource(sourceId)
   },
   assets,
   uploads,
-  windowContent,
+  windowFiles,
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
 })
 app.post('/api/captured-apps/:id/stop', (c) => {
@@ -346,7 +345,7 @@ async function stop() {
   clearInterval(heartbeat)
   eventLoop[Symbol.dispose]()
   watchers[Symbol.dispose]()
-  windowContent.close()
+  windowFiles.close()
   await captures.close()
   await sourcePreviews.close()
   await urlForwards.close()

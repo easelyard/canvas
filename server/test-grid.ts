@@ -4,6 +4,7 @@ import { GridEncoder } from './cell-grid.ts'
 import type { WindowTransport } from './transport.ts'
 import type { FrameData } from './herdr/wire.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
+import { paneContent } from '../shared/pane-content.ts'
 
 /** The text of each row, without trailing blanks. */
 export function mirrorText(mirror: CellMirror): string[] {
@@ -46,4 +47,13 @@ export function watch(client: WindowTransport) {
   })
   client.copies.subscribe((data) => seen.clipboard.push(data))
   return seen
+}
+
+/** What a browser reads of each pane: the client's pane map over the grid it last painted. */
+export async function shownContent(client: WindowTransport) {
+  const map = await client.paneMap()
+  let grid: FrameData | undefined
+  using _ = client.screen.subscribe((screen) => (grid = screen.grid))
+  await Promise.resolve()
+  return map && grid ? paneContent(gridMirror(grid), map) : undefined
 }

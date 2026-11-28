@@ -305,8 +305,6 @@ export const herdrRuntime: Runtime = {
           cols,
           rows,
           readSelection: (params) => herdrApiRequest(sockets.api, 'pane.selection.read', params),
-          readContent: async (params) =>
-            (await herdrApiRequest(sockets.api, 'pane.read', params, { timeoutMs: 5000 })).read,
           titles,
         }),
       cleanup,

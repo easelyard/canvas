@@ -9,6 +9,7 @@ import { gridColumns, watch } from '../test-grid.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
+import { shownContent } from '../test-grid.ts'
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 const report = (state: string) => `\x1b]7501;state=${state}:app=fixture\x1b\\`
@@ -369,7 +370,7 @@ test('native lifecycle events preserve unrelated terminals, replace restarted st
     f.streams[1]!.receive({ kind: 'data', data: Buffer.from('AFTER\x1b[?9001l') })
     await tick()
     await tick()
-    assert.equal((await client.content())?.[0]?.lines[0]?.trim(), 'AFTER')
+    assert.equal((await shownContent(client))?.[0]?.lines[0]?.trim(), 'AFTER')
     await f.event('removed', {}, 26)
     assert.deepEqual(
       exits,
@@ -444,7 +445,7 @@ test('a split pane finishing leaves its live sibling connected and the last exit
     )
     f.streams[1]!.receive({ kind: 'data', data: Buffer.from('\r\nSTILL LIVE') })
     await tick()
-    assert((await client.content())?.[0]?.lines.some((line) => line.includes('STILL LIVE')))
+    assert((await shownContent(client))?.[0]?.lines.some((line) => line.includes('STILL LIVE')))
     await f.notification('event', {
       terminal: 't2',
       type: 'finished',
@@ -473,7 +474,7 @@ test('recoverable lost terminals and transport-only stream endings do not remove
     f.streams[1]!.receive({ kind: 'data', data: Buffer.from('RECOVERED\x1b[?9001l') })
     await tick()
     await tick()
-    assert((await client.content())?.[0]?.lines.some((line) => line.includes('RECOVERED')))
+    assert((await shownContent(client))?.[0]?.lines.some((line) => line.includes('RECOVERED')))
     f.streams[1]!.receive({ kind: 'close', reason: { reason: 'disconnected' } })
     await tick()
     await tick()
@@ -585,7 +586,7 @@ test('missed snapshots recover ended streams and initial waiting panes without a
       const recovered = f.streams.at(-1)!
       recovered.receive({ kind: 'data', data: Buffer.from('RECOVERED\x1b[?9001l') })
       await client.completionFence()
-      assert.equal((await client.content())?.[0]?.lines[0]?.trim(), 'RECOVERED')
+      assert.equal((await shownContent(client))?.[0]?.lines[0]?.trim(), 'RECOVERED')
       client.write('x')
       await client.completionFence()
       assert(
@@ -802,7 +803,7 @@ test('widening a narrow core view attaches newly exposed panes before publishing
     await tick()
     assert(!seen.text.includes('Terminal unavailable'))
     assert.deepEqual(
-      (await client.content())?.map((pane) => pane.lines[0]?.trim()),
+      (await shownContent(client))?.map((pane) => pane.lines[0]?.trim()),
       ['LEFT', 'RIGHT'],
     )
     assert.equal(f.failures.length, 0)
@@ -899,7 +900,7 @@ test('rapid core resize retires a late pane attachment and can reveal it again',
     f.streams[2]!.receive({ kind: 'data', data: Buffer.from('RIGHT AGAIN\x1b[?9001l') })
     await tick()
     await tick()
-    assert.equal((await client.content())?.[1]?.lines[0]?.trim(), 'RIGHT AGAIN')
+    assert.equal((await shownContent(client))?.[1]?.lines[0]?.trim(), 'RIGHT AGAIN')
     assert.equal(f.failures.length, 0)
   } finally {
     client.kill()
@@ -990,7 +991,7 @@ test('floating panes share paint order with mouse, context targets and source-lo
       layout: frame.layout,
     })
     assert.equal(target?.paneId, 'floating')
-    const content = await client.content(),
+    const content = await shownContent(client),
       base = content!.find((pane) => pane.id === 'pane')!,
       floating = content!.find((pane) => pane.id === 'floating')!
     assert.equal(base.cwd, '/tmp/base')
@@ -1081,7 +1082,7 @@ test('a fully covered pane cannot be read and unsupported floating blocks absorb
       'a covered completed pane remains unread',
     )
     assert.deepEqual(
-      (await client.content())?.map((pane) => pane.id),
+      (await shownContent(client))?.map((pane) => pane.id),
       ['floating'],
     )
     assert(frame?.layout)
@@ -1130,7 +1131,7 @@ test('wide characters crossing an overlay edge never cover or copy through the t
         "the lower wide character must not consume the top pane's first cell",
       )
       assert.equal(
-        (await client.content())?.find((pane) => pane.id === 'pane')?.lines[0],
+        (await shownContent(client))?.find((pane) => pane.id === 'pane')?.lines[0],
         '123456789',
         'scan omits a partially covered wide character',
       )
@@ -1305,7 +1306,7 @@ test('core first paint waits for its trailing native marker and preserves the na
   try {
     const seen = watch(client)
     await tick()
-    const content = await client.content()
+    const content = await shownContent(client)
     assert.equal(content?.[0]?.lines[0], 'ABCDEFGHIJKLMNOPQRST')
     assert.equal(
       content?.[0]?.lines[1],
@@ -1350,7 +1351,7 @@ test('completion events cannot acknowledge result bytes which have not reached t
     )
     f.stream.receive({ kind: 'data', data: Buffer.from('\r\nRESULT' + report('idle')) })
     await tick()
-    await client.content()
+    await shownContent(client)
     await client.completionFence()
     assert.equal(frames.at(-1)?.panes[0]?.completion?.sequence, 1)
     await client.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 1 })
@@ -1373,7 +1374,7 @@ test('core live OSC 8 retains Unicode file paths and concealed cells remain mask
     })
     await tick()
     await tick()
-    const content = await client.content()
+    const content = await shownContent(client)
     assert.equal(
       content?.[0]?.links[0]?.url,
       'file:///tmp/%E6%89%AB%E6%8F%8F%20%E6%96%87%E4%BB%B6.txt',
@@ -1402,7 +1403,7 @@ test('coalesced native repaint never marks an unverified turn read and a fresh a
       data: Buffer.from('\x18\x1b[2J\x1b[HLATEST RESULT\x1b[?9001l' + report('idle')),
     })
     await tick()
-    await client.content()
+    await shownContent(client)
     const frame = await client.completionFence()
     assert.equal(
       frame?.panes[0]?.completion,
@@ -1465,7 +1466,7 @@ test('core scans recover native soft wraps without removing real filename spaces
   })
   const client = await opening
   try {
-    const content = await client.content()
+    const content = await shownContent(client)
     assert.equal(content?.[0]?.lines[0], path, 'space at the wrap boundary is part of the filename')
     assert(
       !content?.[0]?.coloredText?.includes(path.replace(' ', '')),
@@ -1544,24 +1545,24 @@ test('Core hover follows native tracking without clearing history, focusing or r
   try {
     const seen = watch(client)
     await client.completionFence()
-    const bottom = (await client.content())?.[0]?.lines
+    const bottom = (await shownContent(client))?.[0]?.lines
     client.write('\x1b[<64;1;1M')
     await tick()
     await tick()
-    const history = (await client.content())?.[0]?.lines
+    const history = (await shownContent(client))?.[0]?.lines
     assert.notDeepEqual(history, bottom)
     assert.deepEqual(seen.mouse, [], 'a shell does not take the mouse')
     for (const mode of [1002, 1003]) {
       f.stream.receive({ kind: 'data', data: Buffer.from(`\x1b[?${mode}h\x1b[?1006h`) })
       await tick()
-      await client.content()
+      await shownContent(client)
       const before = f.sent.length,
         painted = seen.paints
       client.write('\x1b[<35;2;2M')
       await tick()
       await tick()
       assert.deepEqual(
-        (await client.content())?.[0]?.lines,
+        (await shownContent(client))?.[0]?.lines,
         history,
         `${mode}: hover never jumps to live output`,
       )
@@ -1606,7 +1607,7 @@ test('a sideways wheel step leaves a scrolled Core pane where it is', async () =
     client.write('\x1b[<64;1;1M')
     await tick()
     await tick()
-    const history = (await client.content())?.[0]?.lines,
+    const history = (await shownContent(client))?.[0]?.lines,
       before = f.sent.length
     // A touchpad's two fingers drift: wheel left and right, which the shell never hears of.
     for (const button of [66, 67]) {
@@ -1614,7 +1615,7 @@ test('a sideways wheel step leaves a scrolled Core pane where it is', async () =
       await tick()
       await tick()
     }
-    assert.deepEqual((await client.content())?.[0]?.lines, history)
+    assert.deepEqual((await shownContent(client))?.[0]?.lines, history)
     assert.equal(f.sent.length, before, 'nothing reaches a program without mouse reporting')
     assert.deepEqual(f.failures, [])
   } finally {
@@ -1644,11 +1645,11 @@ test('Core typing and paste repaint the bottom immediately without waiting for p
     try {
       const seen = watch(client)
       await client.completionFence()
-      const bottom = (await client.content())?.[0]?.lines
+      const bottom = (await shownContent(client))?.[0]?.lines
       client.write('\x1b[<64;1;1M')
       await tick()
       await tick()
-      assert.notDeepEqual((await client.content())?.[0]?.lines, bottom)
+      assert.notDeepEqual((await shownContent(client))?.[0]?.lines, bottom)
       const before = seen.paints
       client.write(input)
       await tick()
@@ -1657,7 +1658,7 @@ test('Core typing and paste repaint the bottom immediately without waiting for p
         seen.paints > before,
         'input redraws a changed scroll position without any native output',
       )
-      assert.deepEqual((await client.content())?.[0]?.lines, bottom)
+      assert.deepEqual((await shownContent(client))?.[0]?.lines, bottom)
       assert.equal(
         f.sent
           .filter((frame) => frame.kind === 0)

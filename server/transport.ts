@@ -4,7 +4,7 @@ import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { Latest, Subscribable } from './channels.ts'
-import type { NativeContentPane } from './herdr/content.ts'
+import type { PaneMap } from '../shared/window-content.ts'
 import type { FrameData } from './herdr/wire.ts'
 
 /** A window's composed grid, with where its programs take the mouse. */
@@ -40,7 +40,8 @@ export interface WindowTransport {
     { windows: WindowMetadata[]; state: { bootId: string; revision: number } } | undefined
   completionFence(): Promise<WindowMetadata | undefined>
   acknowledgeCompletion?(paneId: string, completion: CompletionToken): Promise<void>
-  content(): Promise<NativeContentPane[] | undefined>
+  /** Where each pane's text lies in the grid this window last painted. */
+  paneMap(): Promise<PaneMap | undefined>
   paneContext(point: PanePoint): PaneContext | undefined
   paneAction(context: PaneContext, action: PaneAction, authorized?: () => boolean): Promise<unknown>
   write(data: string | Buffer): void

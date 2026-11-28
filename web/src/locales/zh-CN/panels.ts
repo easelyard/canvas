@@ -6,6 +6,7 @@ export default {
     title: '扫描内容',
     refresh: '重新扫描',
     failed: '扫描失败',
+    layoutChanged: '读取时窗口有变化，请重试',
     openFailed: '无法打开文件',
     staging: '暂存中…',
     incomplete: '部分内容未能读取',

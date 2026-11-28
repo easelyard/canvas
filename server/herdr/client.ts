@@ -20,7 +20,8 @@ import {
   type PaneSurfaceFrame,
   type ServerMessage,
 } from './wire.ts'
-import { readWindowContent } from './content.ts'
+import { surfacePaneMap } from '../pane-map.ts'
+import type { PaneMap } from '../../shared/window-content.ts'
 import { windowMetadata } from './metadata.ts'
 import type { PaneTitleSource } from './pane-titles.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
@@ -46,7 +47,6 @@ export interface HerdrClientOptions {
   handshakeTimeoutMs?: number
   /** Independent API reads leave the endpoint keyboard lane available. */
   readSelection?(params: Record<string, unknown>): Promise<unknown>
-  readContent?(params: Record<string, unknown>): Promise<unknown>
   /** Pane titles from herdr's API; the endpoint snapshot carries none that are current. */
   titles?: PaneTitleSource
 }
@@ -546,20 +546,15 @@ class HerdrClient implements WindowTransport {
     if (painted) this.painted.set(painted)
     this.flushInput()
   }
-  async content() {
+  async paneMap(): Promise<PaneMap | undefined> {
     const rendered = this.renderedContent
     if (this.closed || !rendered) return
-    const panes = await readWindowContent(
+    return surfacePaneMap(
       rendered.surface,
       rendered.snapshot,
       this.options.tabId,
-      (params) =>
-        this.options.readContent
-          ? this.options.readContent(params)
-          : Promise.reject(new Error('Pane read unavailable')),
+      this.layout.token,
     )
-    if (this.closed) return
-    return panes
   }
   paneContext(point: PanePoint): PaneContext | undefined {
     const rendered = this.renderedContent

@@ -1,7 +1,14 @@
 import { posix } from 'node:path'
-import type { WindowContentItem, WindowContentPane } from '../shared/window-content.ts'
-import type { NativeContentPane } from './herdr/content.ts'
-import { cellWidth } from './ghostty/module.ts'
+import {
+  MAX_CHECKED_PATHS,
+  type ContentPane,
+  type WindowContentItem,
+  type WindowContentPane,
+  type WindowContentScan,
+} from './window-content.ts'
+
+/** The number of terminal cells a text takes. */
+export type TextWidth = (text: string) => number
 
 const MAX_ITEMS = 200
 const controls = /[\x00-\x1f\x7f-\x9f]/u
@@ -108,6 +115,7 @@ function* pathSpans(
   lines: readonly string[],
   columns: number | undefined,
   budget: { remaining: number; characters: number },
+  cellWidth: TextWidth,
 ): Generator<PathSpan> {
   const pairs: Record<string, string> = { '(': ')', '（': '）', '[': ']', '{': '}' }
   const pathStart = (line: string, offset: number) => {
@@ -276,6 +284,7 @@ function* pathSpans(
 function* tablePathSpans(
   lines: readonly string[],
   budget: { remaining: number; characters: number },
+  cellWidth: TextWidth,
 ): Generator<PathSpan> {
   const row = (line: string | undefined) => {
     if (!line || line.length > 8192) return
@@ -329,16 +338,19 @@ function* tablePathSpans(
           lane.map((value) => value.trimEnd()),
           columns,
           budget,
+          cellWidth,
         )
     }
   }
 }
 
 /** Parse bounded visible text, never shell syntax or adjacent pane rows. */
-export function contentCandidates(panes: NativeContentPane[]): {
+export function contentCandidates(
+  panes: ContentPane[],
+  cellWidth: TextWidth,
+): {
   panes: WindowContentPane[]
   truncated: boolean
-  incomplete?: boolean
   fileChoices: Map<string, { paths: string[]; references: string[] }>
 } {
   let count = 0,
@@ -425,18 +437,69 @@ export function contentCandidates(panes: NativeContentPane[]): {
         add(match[0].replace(/\\([\\ "'`])/gu, '$1'))
       }
     }
-    for (const span of pathSpans(pane.lines, pane.columns, wrapBudget))
+    for (const span of pathSpans(pane.lines, pane.columns, wrapBudget, cellWidth))
       add(span.values[0]!, true, false, undefined, span.values.slice(1))
-    for (const span of tablePathSpans(pane.lines, wrapBudget))
+    for (const span of tablePathSpans(pane.lines, wrapBudget, cellWidth))
       add(span.values[0]!, true, false, undefined, span.values.slice(1))
     if (items.length)
       result.push({ id: pane.id, name: pane.name, ...(pane.cwd ? { cwd: pane.cwd } : {}), items })
   }
   truncated ||= wrapBudget.remaining === 0 || wrapBudget.characters <= 0
-  return {
-    panes: result,
-    truncated,
-    fileChoices,
-    ...(panes.some((pane) => pane.incomplete) ? { incomplete: true } : {}),
+  return { panes: result, truncated, fileChoices }
+}
+
+/**
+ * The files and links a window shows. Candidate paths are kept only where the source confirms a
+ * regular file: `check` maps each existing path to the path it names on the source, and a
+ * failed check keeps the links and marks the scan incomplete.
+ */
+export async function scanContent(
+  panes: ContentPane[],
+  cellWidth: TextWidth,
+  check: (paths: string[]) => Promise<Map<string, string>>,
+  signal?: AbortSignal,
+): Promise<WindowContentScan> {
+  const { fileChoices, ...scan } = contentCandidates(panes, cellWidth)
+  const all = [
+    ...new Set(
+      [...fileChoices.values()].flatMap((choice) => [...choice.paths, ...choice.references]),
+    ),
+  ]
+  const paths = all.slice(0, MAX_CHECKED_PATHS),
+    checked = new Set(paths)
+  const result: WindowContentScan = {
+    ...scan,
+    truncated: scan.truncated || paths.length < all.length,
   }
+  let files = new Map<string, string>()
+  if (paths.length) {
+    try {
+      files = await check(paths)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      result.incomplete = true
+    }
+  }
+  signal?.throwIfAborted()
+  result.panes = scan.panes.flatMap((pane) => {
+    const seen = new Set<string>()
+    const items = pane.items.flatMap<WindowContentItem>((item) => {
+      if (item.kind === 'link') return [item]
+      const choice = fileChoices.get(item.id)!
+      const existing = (paths: string[]) => [
+        ...new Set(paths.flatMap((path) => (files.has(path) ? [files.get(path)!] : []))),
+      ]
+      if (!choice.paths.every((path) => checked.has(path))) return []
+      const exact = existing(choice.paths)
+      if (!exact.length && !choice.references.every((path) => checked.has(path))) return []
+      const matches = exact.length ? exact : existing(choice.references)
+      if (matches.length !== 1) return []
+      const path = matches[0]!
+      if (seen.has(path)) return []
+      seen.add(path)
+      return [{ ...item, path, ...(path !== item.path ? { label: path } : {}) }]
+    })
+    return items.length ? [{ ...pane, items }] : []
+  })
+  return result
 }

@@ -14,7 +14,9 @@ import {
   paneContextSchema,
   paneActionSchema,
   composerSchema,
+  sourcePathSchema,
 } from './schemas.ts'
+import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
 
 export function windowRoutes({ app, store, terminals, options, order, source }: RouteContext) {
   const composerTarget = (c: { req: { param(name: string): string } }) => ({
@@ -65,23 +67,15 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     const assets = store.referenceComposerFiles(composerTarget(c), input.assetIds)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
-  app.get('/api/sources/:id/spaces/:space/windows/:window/text', async (c) => {
-    const source = store.get<Source>('source', c.req.param('id'))
-    if (!source || !options.windowContent) return c.json({ error: 'Window not found' }, 404)
-    const panes = await options.windowContent.read(
-      source,
-      c.req.param('space'),
-      c.req.param('window'),
-      bearerToken(c.req.header('authorization')),
-    )
-    if (panes.some((pane) => pane.incomplete))
-      return c.json({ error: 'Some window content could not be read' }, 503)
-    return c.json({
-      text: panes
-        .map((pane) => pane.lines.join('\n').trimEnd())
-        .filter(Boolean)
-        .join('\n\n'),
-    })
+  app.get('/api/sources/:id/spaces/:space/windows/:window/pane-map', async (c) => {
+    const connection = source(c.req.param('id')),
+      key = sourceConnectionKey(connection)
+    const map = await terminals.paneMap(connection, c.req.param('space'), c.req.param('window'))
+    if (!store.hasSession(bearerToken(c.req.header('authorization'))))
+      return c.json({ error: 'Please sign in' }, 401)
+    if (sourceConnectionKey(source(connection.id)) !== key)
+      return c.json({ error: 'Connection changed' }, 409)
+    return map ? c.json(map) : c.json({ error: 'Open this window first' }, 409)
   })
   app.post('/api/sources/:id/spaces/:space/windows/:window/pane-context', async (c) => {
     const point = z
@@ -141,25 +135,24 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     }
     return c.json({ ok: true })
   })
-  app.post('/api/sources/:id/spaces/:space/windows/:window/scan', async (c) => {
-    z.object({})
+  app.post('/api/sources/:id/spaces/:space/windows/:window/files/check', async (c) => {
+    const { paths } = z
+      .object({ paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS) })
       .strict()
       .parse(await c.req.json())
-    const source = store.get<Source>('source', c.req.param('id'))
-    if (!source || !options.windowContent) return c.json({ error: 'Window not found' }, 404)
-    return c.json(
-      await options.windowContent.scan(
-        source,
-        c.req.param('space'),
-        c.req.param('window'),
-        bearerToken(c.req.header('authorization')),
-        c.req.raw.signal,
-      ),
+    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
+    const files = await options.windowFiles.check(
+      source(c.req.param('id')),
+      paths,
+      bearerToken(c.req.header('authorization')),
+      c.req.raw.signal,
     )
+    return c.json({ files: Object.fromEntries(files) })
   })
-  app.post('/api/content-scans/:scan/items/:item/open', async (c) => {
-    const context = z
+  app.post('/api/sources/:id/spaces/:space/windows/:window/files/open', async (c) => {
+    const { path, ...context } = z
       .object({
+        path: sourcePathSchema,
         canvasId: z.union([z.string().uuid(), z.literal('overview')]).optional(),
         anchorId: z.string().max(150).optional(),
         position: nodeLayoutSchema.pick({ x: true, y: true }).optional(),
@@ -170,14 +163,17 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
           !value.position || (!!value.canvasId && value.canvasId !== 'overview' && !value.anchorId),
       )
       .parse(await c.req.json())
-    const opened = await options.windowContent?.open(
-      c.req.param('scan'),
-      c.req.param('item'),
-      bearerToken(c.req.header('authorization')),
-      context,
-      c.req.raw.signal,
+    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
+    return c.json(
+      await options.windowFiles.open(
+        source(c.req.param('id')),
+        c.req.param('window'),
+        path,
+        bearerToken(c.req.header('authorization')),
+        context,
+        c.req.raw.signal,
+      ),
     )
-    return opened ? c.json(opened) : c.json({ error: 'Scan expired; scan this window again' }, 404)
   })
   app.post('/api/sources/:id/spaces', async (c) => {
     const { name, sourceSpaceId } = createSpaceSchema.parse(await c.req.json())

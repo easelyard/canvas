@@ -7,7 +7,7 @@ import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import { GhosttyTerminal } from '../ghostty/terminal.ts'
 import { HerdrInputRouter } from '../herdr/input.ts'
 import { mouseAreas, paneAt, type ScreenSelection } from '../herdr/screen.ts'
-import { type NativeContentPane } from '../herdr/content.ts'
+import type { PaneMap } from '../../shared/window-content.ts'
 import { Events, Latest } from '../channels.ts'
 import {
   isClipboardPayload,
@@ -21,7 +21,7 @@ import type { ClientMessage, ClientShellSnapshot, PaneSurfaceFrame } from '../he
 import { CORE_CELL, coreInput, Win32InputMode } from './input.ts'
 import {
   composeWindow,
-  composedContent,
+  compositionPaneMap,
   markSelection,
   paneColumns,
   selectionText,
@@ -97,6 +97,7 @@ class CoreWindowClient implements WindowTransport {
     surface: PaneSurfaceFrame
     shell: ClientShellSnapshot
     composition: Composition
+    layout: string
   }
   private layoutToken = { signature: '', token: '' }
   private readonly attached = new Map<string, CorePane>()
@@ -681,7 +682,7 @@ class CoreWindowClient implements WindowTransport {
       this.shell = shell
       this.surface = surface
       this.input.refresh()
-      this.renderedContent = { surface, shell, composition }
+      this.renderedContent = { surface, shell, composition, layout: this.layoutToken.token }
       const painted = (this.renderedMetadata = this.paintedMetadata(layers, new Set(owners)))
       if (!painted) this.painted.clear()
       this.screen.set({
@@ -853,15 +854,16 @@ class CoreWindowClient implements WindowTransport {
     throw new Error(`Unsupported core view operation: ${method}`)
   }
 
-  async content(): Promise<NativeContentPane[] | undefined> {
+  async paneMap(): Promise<PaneMap | undefined> {
     await this.parseQueue
     const rendered = this.renderedContent
     if (this.closed || !rendered || !this.state) return
-    return composedContent(
+    return compositionPaneMap(
       rendered.composition,
       rendered.surface,
       rendered.shell,
       this.options.tabId,
+      rendered.layout,
       (paneId) => this.attached.get(paneId)?.engine,
     )
   }
