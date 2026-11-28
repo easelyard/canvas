@@ -26,6 +26,8 @@ import zhAccount from '../locales/zh-CN/account'
 import enAccount from '../locales/en/account'
 import zhNotifications from '../locales/zh-CN/notifications'
 import enNotifications from '../locales/en/notifications'
+import zhAssets from '../locales/zh-CN/assets'
+import enAssets from '../locales/en/assets'
 
 export type AppLocale = 'zh-CN' | 'en'
 export const languagePreference = useLocalStorage<'system' | AppLocale>('canvas:language', 'system')
@@ -52,6 +54,7 @@ const zh = {
   fileTransfer: zhFileTransfer,
   account: zhAccount,
   notifications: zhNotifications,
+  assets: zhAssets,
 }
 const en: typeof zh = {
   common: enCommon,
@@ -66,6 +69,7 @@ const en: typeof zh = {
   fileTransfer: enFileTransfer,
   account: enAccount,
   notifications: enNotifications,
+  assets: enAssets,
 }
 export const i18n = createI18n({
   legacy: false,

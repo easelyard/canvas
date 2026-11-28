@@ -20,14 +20,19 @@ function dosTime(ms: number) {
   }
 }
 
+/**
+ * The archive's exact length: each entry's local header, name, bytes and data descriptor, its
+ * central directory record, then the end record. Known before any byte is written.
+ */
+export const zipSize = (entries: readonly Pick<ZipEntry, 'path' | 'size'>[]) =>
+  entries.reduce(
+    (total, entry) => total + entry.size + 30 + 16 + 46 + 2 * Buffer.byteLength(entry.path),
+    22,
+  )
+
 /** Entries are stored, not compressed: Asset files are usually compressed media already. */
 export function zipStream(entries: ZipEntry[]): Readable {
-  if (
-    entries.reduce(
-      (total, entry) => total + entry.size + 30 + 46 + 16 + 2 * Buffer.byteLength(entry.path),
-      22,
-    ) > LIMIT
-  )
+  if (zipSize(entries) > LIMIT)
     throw new Error('This Asset is too large to download as one archive')
   return Readable.from(
     (async function* () {

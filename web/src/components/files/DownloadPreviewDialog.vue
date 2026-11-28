@@ -29,6 +29,11 @@ import { useTextPreviewActions } from '../../composables/files/text-preview-acti
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import { api } from '../../api/api'
+import type { AssetView } from '../../../../shared/assets'
+import { assetTitle } from '../../../../shared/assets'
+import { notify } from '../../composables/notify'
+import { useViewStore } from '../../stores/view'
 
 const { t, n } = useI18n()
 
@@ -50,6 +55,7 @@ const rendered = ref(true),
   formatted = ref(false),
   highlighted = ref(true)
 const sitePreview = useSourcePreview()
+const assetsEnabled = computed(() => useViewStore().features.includes('assets'))
 const previewBusy = sitePreview.busy
 function previewSite() {
   const item = downloadPreview.value
@@ -95,9 +101,28 @@ const available = computed(() =>
   headerShortcuts(actionsWidth.value, ['download', ...textShortcuts.value], false),
 )
 const showShortcut = (key: string) => !mobileHeader.value || available.value.has(key)
+/** A staged preview (`canvas open`, a scanned file) can be kept as an Asset of its terminal. */
+const staged = computed(() => downloadPreview.value?.url.startsWith('/api/downloads/'))
+const keeping = ref(false)
+async function keep() {
+  const preview = downloadPreview.value
+  if (!preview || keeping.value) return
+  keeping.value = true
+  try {
+    const kept = await api<AssetView>(`${preview.url}/asset`, { method: 'POST', body: '{}' })
+    notify.success(t('assets.saved'), { description: assetTitle(kept) })
+  } catch (reason) {
+    notify.error(reason)
+  } finally {
+    keeping.value = false
+  }
+}
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(downloadPreview.value?.preview === 'text' ? textActions.value : []),
   { label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: download },
+  ...(staged.value && assetsEnabled.value
+    ? [{ label: t('assets.saveAsAsset'), icon: 'i-lucide-package-plus', onSelect: keep }]
+    : []),
   {
     label: t(expanded.value ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen'),
     icon: expanded.value ? 'i-lucide-minimize' : 'i-lucide-maximize',

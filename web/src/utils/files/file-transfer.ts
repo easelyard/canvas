@@ -11,13 +11,14 @@ function sourceAccess(id: string) {
   const instance = instances.value.find((value) => value.id === id)
   return instance ? { base: instance.base, token: sessionToken(instance) } : undefined
 }
+/** A reference to stored content; `asset.id` is the note attachment it came from, if any. */
 export const fileReference = (
-  asset: { id: string; hash: string; filename: string },
+  asset: { id?: string; hash: string; filename: string },
   instance: { id: string; base: string },
 ): CanvasFileReference => ({
   instance: instance.id,
   base: instance.base,
-  assetId: asset.id,
+  ...(asset.id ? { assetId: asset.id } : {}),
   hash: asset.hash,
   filename: asset.filename,
 })
@@ -26,7 +27,10 @@ export function loadCanvasFile(reference: CanvasFileReference, signal: AbortSign
 }
 
 /** A file card copies like a note holding only that file; PNG also offers its image to other apps. */
-export function copyCanvasFile(asset: FileAsset, instance: { id: string; base: string }): void {
+export function copyCanvasFile(
+  asset: Pick<FileAsset, 'hash' | 'filename'> & { id?: string },
+  instance: { id: string; base: string },
+): void {
   const reference = fileReference(asset, instance),
     source = sourceAccess(reference.instance)
   if (!source || source.base !== reference.base || !source.token) {
@@ -36,7 +40,7 @@ export function copyCanvasFile(asset: FileAsset, instance: { id: string; base: s
   const note: NoteClipboard = { parts: [{ reference, filename: asset.filename }] }
   void copyText(asset.filename, { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) })
   if (
-    asset.mime !== 'image/png' ||
+    !asset.filename.toLowerCase().endsWith('.png') ||
     typeof ClipboardItem !== 'function' ||
     !navigator.clipboard?.write
   )

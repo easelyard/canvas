@@ -151,7 +151,7 @@ export function pruneFileViews(
   const valid = new Set(
     canvases.flatMap((canvas) =>
       canvas.nodes
-        .filter((node) => node.type === 'file')
+        .filter((node) => node.type === 'asset')
         .flatMap((node) => filePreferenceKeys(instance, canvas.id, node.id)),
     ),
   )
@@ -163,6 +163,8 @@ export function pruneFileViews(
         key &&
         (key.startsWith(modePrefix(instance)) || key.startsWith(readingPrefix(instance))) &&
         !valid.has(key) &&
+        // An Asset card keeps one view per file, named `<card>:<path>`.
+        ![...valid].some((prefix) => key.startsWith(`${prefix}:`)) &&
         !retained?.has(key)
       )
         storage.removeItem(key)

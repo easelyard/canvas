@@ -24,7 +24,11 @@ const { t } = useI18n()
 const [DefineNavigation, ReuseNavigation] = createReusableTemplate()
 const scene = useCanvasScene()
 const { workspace, session, shell, view } = scene
-const current = scene.route.canvasId
+const current = computed(() => (shell.assetsPage ? undefined : scene.route.canvasId.value))
+function openAssets() {
+  shell.sidebarOpen = false
+  shell.assetsPage = {}
+}
 const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
 
 /** One agent list is open at a time. */
@@ -93,6 +97,15 @@ function addConnection() {
             :actions-available="scene.reveal.available.value"
             @go="scene.reveal.goToWindow"
             @select="scene.visit('working-set')"
+          />
+          <CanvasNavItem
+            v-if="view.features.includes('assets')"
+            class="feature-nav-item"
+            icon="i-lucide-package"
+            :name="t('assets.title')"
+            :active="!!shell.assetsPage"
+            :agents="() => []"
+            @select="openAssets"
           />
         </nav>
         <div class="sidebar-divider" role="separator" />

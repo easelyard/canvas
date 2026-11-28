@@ -514,7 +514,10 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     [asset.origin, asset.sourceId, asset.windowId],
     ['terminal', f.source.id, 'window'],
   )
-  assert.equal(asset.sourcePreview, true)
+  assert(
+    asset.files.every((file) => file.current.sourcePreview),
+    'each file keeps its origin',
+  )
   assert.equal(
     f.store.assets.file(asset.id, 'report.txt')?.origin?.path,
     join(f.root, 'report.txt'),

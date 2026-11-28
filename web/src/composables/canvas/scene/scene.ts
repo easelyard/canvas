@@ -15,7 +15,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api'
 import { notify } from '../../notify'
 import { useReducedMotion } from '../../reduced-motion'
-import { setDownloadContext } from '../../files/downloads'
 import { addWindows, chooseWindowAction, shareCard } from '../../workspace/dialogs'
 import { usePreferencePruning } from '../../workspace/preference-pruning'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
@@ -27,7 +26,6 @@ import { useSessionStore } from '../../../stores/session'
 import { useShellStore, type ScanTarget } from '../../../stores/shell'
 import { useViewStore } from '../../../stores/view'
 import { useWorkspaceStore } from '../../../stores/workspace'
-import { isTerminalNode } from '../../../api/types'
 import { useCanvasControls, type CanvasControls } from '../control-zone'
 import { useMica, type Mica } from '../mica'
 import { useCanvasCamera, type CanvasCamera } from './camera'
@@ -186,6 +184,8 @@ export function createCanvasScene(): CanvasScene {
   })
 
   scene.visit = async (canvasId, target) => {
+    // Going to any canvas leaves the Assets page.
+    shell.assetsPage = null
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()
     scene.focus.clearContent()
     scene.windows.cancelReveal()
@@ -262,18 +262,19 @@ export function createCanvasScene(): CanvasScene {
     { immediate: true },
   )
 
-  // A file a terminal sends is offered next to that terminal's card.
-  setDownloadContext((resource) => {
-    const canvas = scene.canvas.value
-    const anchor = canvas?.nodes.find(
-      (node) =>
-        isTerminalNode(node) &&
-        node.sourceId === resource.sourceId &&
-        node.windowId === resource.windowId,
-    )
-    return canvas && anchor ? { canvasId: canvas.id, anchorId: anchor.id } : undefined
+  // The Assets page covers its canvas: moving to another canvas (Back included) leaves it, and
+  // switching Assets off closes it and any maximized Asset card.
+  watch(route.canvasId, () => {
+    shell.assetsPage = null
   })
-  onScopeDispose(() => setDownloadContext())
+  watch(
+    () => scene.view.features.includes('assets'),
+    (on) => {
+      if (on) return
+      shell.assetsPage = null
+      if (scene.focus.card.value?.type === 'asset') void scene.focus.closeCard()
+    },
+  )
 
   useEventListener(window, 'keydown', (event) => {
     if (event.isComposing || event.keyCode === 229 || shell.modalOpen) return
@@ -301,6 +302,7 @@ export function createCanvasScene(): CanvasScene {
       return
     if (
       scene.paging.active.value &&
+      !shell.assetsPage &&
       !scene.focus.terminal.value &&
       !panelOpen &&
       !scene.menus.display.value &&

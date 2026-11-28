@@ -47,6 +47,7 @@ import {
 } from '../api/types'
 import { useEditsStore } from './edits'
 import { useSessionStore } from './session'
+import { useViewStore } from './view'
 
 /** The connection fields that identify a herdr endpoint; changing one invalidates its windows. */
 export function sourceConnection(source: Source) {
@@ -160,9 +161,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         canvases.value.flatMap((canvas) => canvas.nodes.filter(isTerminalNode).map(windowKey)),
       ),
   )
-  const indicators = computed(() =>
-    discovered.value ? canvasIndicators(canvases.value, resources.value) : {},
-  )
+  const indicators = computed(() => {
+    if (!discovered.value) return {}
+    const assets = useViewStore().features.includes('assets')
+    return canvasIndicators(
+      canvases.value,
+      resources.value,
+      (node) => assets || node.type !== 'asset',
+    )
+  })
   // Recent settled windows age out of the working set without any other change.
   const clock = useNow({ scheduler: (update) => useIntervalFn(update, 30_000) })
   const workingSetEntries = computed(() =>

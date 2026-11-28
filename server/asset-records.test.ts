@@ -272,6 +272,15 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert(zip.includes(Buffer.from('page/index.html')) && zip.includes(Buffer.from('<h1>hi</h1>')))
   assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50)
   assert.equal(zip.readUInt16LE(zip.length - 12), 2, 'the archive lists both files')
+  assert.equal(Number(archive.headers.get('content-length')), zip.length, 'its length is exact')
+  // A browser download goes through a media ticket, which serves the same archive.
+  const ticket = await f.request('/api/media-tickets', 'POST', {
+    path: `/api/assets/${asset.id}/archive`,
+    download: true,
+  })
+  assert.equal(ticket.status, 200, await ticket.clone().text())
+  const viaTicket = await f.request(((await ticket.json()) as { url: string }).url)
+  assert.deepEqual(Buffer.from(await viaTicket.arrayBuffer()), zip)
   const preview = await f.request(`/api/settings/asset-prune?limit=1`)
   assert.deepEqual(await preview.json(), { versions: 0, bytes: 0 })
 })
@@ -295,3 +304,105 @@ function fetchLike(f: Awaited<ReturnType<typeof fixture>>, path: string, body: s
     body,
   })
 }
+
+test('a path that leaves and returns continues its numbers, and a trailing slash names a folder', async (t) => {
+  const f = await fixture(t)
+  const [one, two, three] = [await f.blob('1'), await f.blob('2'), await f.blob('3')]
+  const asset = f.records.create({
+    origin: 'upload',
+    files: ['x', 'kept', 'dir/y'].map((path) => ({ path, hash: one })),
+  })
+  f.records.addFiles(asset.id, [{ path: 'x', hash: two }], { replace: true })
+  assert.deepEqual(f.records.removeFiles(asset.id, ['dir/']).removed, ['dir/y'])
+  f.records.removeFiles(asset.id, ['x'])
+  const back = f.records.addFiles(asset.id, [
+    { path: 'x', hash: three },
+    { path: 'dir/y', hash: three },
+  ]).asset
+  assert.deepEqual(
+    back.files.map((file) => [file.path, file.current.version]),
+    [
+      ['kept', 1],
+      ['x', 3],
+      ['dir/y', 2],
+    ],
+    'a returning path never shows a number it had before',
+  )
+})
+
+test('pushes are dated apart from edits, and each version keeps the connection it was read from', async (t) => {
+  const f = await fixture(t)
+  const [a, b, c] = [await f.blob('a'), await f.blob('b'), await f.blob('c')]
+  const other = f.store.put<Source>('source', {
+    id: randomUUID(),
+    name: 'Other',
+    runtime: 'herdr',
+    transport: 'local',
+  })
+  const fromA = { sourceId: f.source.id, sourceKey: 'key-a', path: '/a/site/page.html' },
+    fromB = { sourceId: other.id, sourceKey: 'key-b', path: '/b/page.html' }
+  const asset = f.records.create({
+    origin: 'terminal',
+    pushed: true,
+    files: [{ path: 'page.html', hash: a, origin: fromA }],
+  })
+  const pushed = asset.pushedAt
+  assert(pushed)
+  assert.equal(f.records.update(asset.id, { description: 'Edited' }).pushedAt, pushed)
+  assert.equal(
+    f.records.addFiles(asset.id, [{ path: 'notes.txt', hash: c }]).asset.pushedAt,
+    pushed,
+    'a browser adding files is not a push',
+  )
+  const later = f.records.addFiles(asset.id, [{ path: 'page.html', hash: b, origin: fromB }], {
+    replace: true,
+    pushed: true,
+  }).asset
+  assert(later.pushedAt! >= pushed)
+  assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromB)
+  assert.deepEqual(f.records.file(asset.id, 'page.html', 1)?.origin, fromA)
+  assert.equal(f.records.file(asset.id, 'notes.txt')?.origin, undefined)
+  const restored = f.records.restoreVersion(asset.id, 'page.html', 1)
+  assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromA, 'its origin comes back')
+  assert.equal(restored.files[0]!.current.sourcePreview, true)
+  assert.equal(restored.files[1]!.current.sourcePreview, undefined)
+  const upload = f.records.create({ origin: 'upload', files: [{ path: 'x', hash: c }] })
+  assert.equal(upload.pushedAt, undefined)
+})
+
+test('an Asset made with its card is made whole or not at all', async (t) => {
+  const f = await fixture(t)
+  const hash = await f.blob('x')
+  const full = f.store.put<Canvas>('canvas', {
+    id: randomUUID(),
+    name: 'Full',
+    nodes: Array.from({ length: 500 }, () => ({
+      id: randomUUID(),
+      type: 'note' as const,
+      title: '',
+      content: '',
+      color: 'yellow' as const,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+    })),
+  })
+  assert.throws(
+    () =>
+      f.records.create({
+        origin: 'upload',
+        files: [{ path: 'x', hash }],
+        card: { canvasId: full.id, x: 0, y: 0 },
+      }),
+    /too many items/u,
+  )
+  assert.deepEqual(f.records.views(), [], 'no Asset is left without the card it was made with')
+  const made = f.records.create({
+    origin: 'upload',
+    files: [{ path: 'x', hash }],
+    card: { canvasId: f.canvas.id, x: 5, y: 6 },
+  })
+  const [card] = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
+  assert.deepEqual(card?.type === 'asset' && [card.assetId, card.x, card.y], [made.id, 5, 6])
+})

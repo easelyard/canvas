@@ -88,3 +88,15 @@ export const sourcePathSchema = z
   .string()
   .max(8192)
   .regex(/^(?:\/|~\/)[^\x00-\x1f\x7f-\x9f]*$/u)
+/** Pasted files that name content this server stores, to attach without copying bytes. */
+export const storedFilesSchema = z
+  .array(
+    z
+      .object({
+        hash: z.string().regex(/^[0-9a-f]{64}$/u),
+        filename: z.string().min(1).max(255),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(64)

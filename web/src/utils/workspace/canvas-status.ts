@@ -2,6 +2,7 @@ import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
 import {
   isTerminalNode,
   type Canvas,
+  type CanvasNode,
   type SourceResource,
   type WindowResource,
 } from '../../api/types'
@@ -33,10 +34,14 @@ const indicator = (states: ProgramStatus[], count = states.length): CanvasIndica
   status: states.length ? aggregateStatus(states) : null,
 })
 
-/** Summaries are independent of the active canvas, filters and mounted terminals. */
+/**
+ * Summaries are independent of the active canvas, filters and mounted terminals; a canvas counts
+ * the cards it shows, so a switched-off feature's cards are left out.
+ */
 export function canvasIndicators(
   canvases: readonly Canvas[],
   resources: readonly SourceResource[],
+  shown: (node: CanvasNode) => boolean = () => true,
 ): Record<string, CanvasIndicator> {
   const windows = new Map<string, ProgramStatus>()
   for (const source of resources)
@@ -49,7 +54,7 @@ export function canvasIndicators(
     const states = canvas.nodes
       .filter(isTerminalNode)
       .map((node) => windows.get(`${node.sourceId}/${node.windowId}`) || 'unknown')
-    result[canvas.id] = indicator(states, canvas.nodes.length)
+    result[canvas.id] = indicator(states, canvas.nodes.filter(shown).length)
   }
   return result
 }

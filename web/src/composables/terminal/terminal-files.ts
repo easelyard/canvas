@@ -11,6 +11,7 @@ import {
 } from '../../utils/notes/note-clipboard'
 import { previewWindowFile } from '../../utils/terminal/content-scan'
 import { captureRichPaste } from '../../utils/terminal/rich-paste'
+import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer'
 import { activateTerminalLink } from '../../utils/terminal/terminal-links'
 import { reportDownloadError } from '../files/downloads'
 import { previewRichPaste } from './rich-paste-dialog'
@@ -100,6 +101,16 @@ export function receivePaste(
   usable: () => boolean,
   signal: AbortSignal,
 ): boolean {
+  // A whole Asset arrives as the command that pulls it, typed and never run.
+  if (data.types.includes(CANVAS_ASSET_TYPE)) {
+    const pull = readAssetPull(data.getData(CANVAS_ASSET_TYPE))
+    if (typeof pull === 'object') session.uploads.reject(t(pull.error))
+    else if (pull && usable()) {
+      pasteText(session, pull)
+      focusTerminal(session)
+    } else session.uploads.reject(t('terminal.upload.disconnected'))
+    return true
+  }
   if (data.types.includes(NOTE_CLIPBOARD_TYPE)) {
     const note = readNoteClipboard(data)
     if (note) void pasteNote(session, note)

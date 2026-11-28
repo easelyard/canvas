@@ -137,7 +137,7 @@ export default {
   windowCount: '{count} window | {count} windows',
   connectionCount: '{count} connection | {count} connections',
   noteCount: '{count} note | {count} notes',
-  fileCount: '{count} file | {count} files',
+  assetCount: '{count} Asset | {count} Assets',
   onlineCount: '{count} online',
   overviewCount: '{connections} · {windows}',
   selectedWindows: '{count} window selected | {count} windows selected',

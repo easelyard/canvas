@@ -136,7 +136,7 @@ export default {
   windowCount: '{count} 个窗口',
   connectionCount: '{count} 个连接',
   noteCount: '{count} 个便签',
-  fileCount: '{count} 个文件',
+  assetCount: '{count} 个 Asset',
   onlineCount: '{count} 个连接在线',
   overviewCount: '{connections} · {windows}',
   selectedWindows: '已选 {count} 个窗口',

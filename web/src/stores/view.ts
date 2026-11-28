@@ -11,7 +11,7 @@ import {
 import type { ProgramStatus } from '../../../shared/status'
 
 const local = { listenToStorageChanges: false, writeDefaults: false }
-export const allFeatures = ['working-set'] as const
+export const allFeatures = ['working-set', 'assets'] as const
 export type Feature = (typeof allFeatures)[number]
 
 /** How this browser shows canvases. Filters hide windows; arrangement never does. */

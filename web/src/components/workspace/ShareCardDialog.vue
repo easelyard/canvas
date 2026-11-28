@@ -12,10 +12,10 @@ import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
 import { useEditsStore } from '../../stores/edits'
 import { useWorkspaceStore } from '../../stores/workspace'
-import type { FileCanvasNode, NoteCanvasNode } from '../../api/types'
+import type { AssetCanvasNode, NoteCanvasNode } from '../../api/types'
 
 // Adds a note or file card to another canvas; both then show the same content.
-const props = defineProps<{ canvasId: string; node: NoteCanvasNode | FileCanvasNode }>()
+const props = defineProps<{ canvasId: string; node: NoteCanvasNode | AssetCanvasNode }>()
 const emit = defineEmits<{ close: [added: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore(),
@@ -32,8 +32,8 @@ const items = computed(() =>
       disabled: canvas.nodes.some(
         (node) =>
           node.id === props.node.id ||
-          (node.type === 'file' &&
-            props.node.type === 'file' &&
+          (node.type === 'asset' &&
+            props.node.type === 'asset' &&
             node.assetId === props.node.assetId),
       ),
     })),

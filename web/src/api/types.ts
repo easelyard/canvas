@@ -4,6 +4,7 @@ import type { ProgramStatus } from '../../../shared/status'
 import type { WindowProgress } from '../../../shared/window-metadata'
 import type { CompletionToken } from '../../../shared/completion'
 import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump'
+import type { AssetView } from '../../../shared/assets'
 export type { ProgramStatus } from '../../../shared/status'
 
 export interface Source {
@@ -81,12 +82,12 @@ export interface FileAsset {
   createdAt: number
   sourcePreview?: boolean
 }
-export interface FileCanvasNode extends NodeLayout {
-  type: 'file'
+export interface AssetCanvasNode extends NodeLayout {
+  type: 'asset'
   assetId: string
-  asset: FileAsset
+  asset: AssetView
 }
-export type CanvasNode = TerminalCanvasNode | NoteCanvasNode | FileCanvasNode
+export type CanvasNode = TerminalCanvasNode | NoteCanvasNode | AssetCanvasNode
 export const isTerminalNode = (node: CanvasNode): node is TerminalCanvasNode =>
   node.type === 'terminal'
 export type NotePatch = Partial<Pick<NoteCanvasNode, 'title' | 'content' | 'color'>>
@@ -122,6 +123,10 @@ export interface SharedState {
   composers: Record<string, ComposerView>
   windowReads: Record<string, number>
   settings: GlobalSettings
+  /** Every Asset, newest first. */
+  assets: AssetView[]
+  /** When each terminal's Assets were last opened, by `sourceId/windowId`. */
+  assetSeen: Record<string, number>
 }
 export interface TerminalData {
   preferenceKey: string
@@ -168,7 +173,7 @@ export interface NoteData extends NoteCanvasNode {
   onFlush: () => void
   onAction: (action: string, id: string) => void
 }
-export interface FileData extends FileCanvasNode {
+export interface AssetData extends AssetCanvasNode {
   zoomKey: string
   instanceId: string
   canvasId: string

@@ -146,7 +146,11 @@ export class WindowFileService {
         try {
           current()
           const { hash } = await this.options.assets.receive(file.chunks, file.size, signal)
-          files.push({ path: assetPath(file.filename), hash, originPath: path })
+          files.push({
+            path: assetPath(file.filename),
+            hash,
+            origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
+          })
         } finally {
           await file.close()
         }
@@ -157,7 +161,6 @@ export class WindowFileService {
       return records.create({
         origin: 'terminal',
         association: { sourceId: source.id, windowId },
-        originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) },
         files,
       })
     })

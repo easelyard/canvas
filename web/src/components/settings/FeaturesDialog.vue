@@ -9,7 +9,10 @@ import { allFeatures, useViewStore, type Feature } from '../../stores/view'
 defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const view = useViewStore()
-const labels: Record<Feature, string> = { 'working-set': 'app.workingSet' }
+const labels: Record<Feature, string> = {
+  'working-set': 'app.workingSet',
+  assets: 'assets.title',
+}
 function toggle(feature: Feature, enabled: boolean) {
   view.features = allFeatures.filter((item) =>
     item === feature ? enabled : view.features.includes(item),

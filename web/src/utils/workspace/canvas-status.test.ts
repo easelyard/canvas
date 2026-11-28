@@ -86,6 +86,12 @@ test('empty canvases, nonterminal cards and unreported windows retain distinct m
   assert.deepEqual(result.empty, { count: 0, status: null })
   assert.deepEqual(result.notes, { count: 1, status: null })
   assert.deepEqual(result.missing, { count: 2, status: 'unknown' })
+  const hidden = canvasIndicators(
+    [canvas('notes', [note, terminal('closed')])],
+    [],
+    (node) => node.type !== 'note',
+  )
+  assert.deepEqual(hidden.notes, { count: 1, status: 'unknown' })
 })
 
 test('background or refreshing tabs keep their last native status without adding animation state', () => {

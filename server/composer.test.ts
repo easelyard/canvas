@@ -157,23 +157,21 @@ test('composer attachments survive garbage collection, link into notes without c
     height: 240,
   }
   const canvas = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'A', nodes: [note] })
-  assert.deepEqual(
-    f.store.referenceNoteFiles(canvas.id, note.id, [asset.id])?.map((item) => item.id),
-    [asset.id],
-  )
-  assert.equal(f.store.fileAssetIds().length, 1, 'pasting into a note links the same bytes')
+  const stored = f.store.fileAsset(asset.id)!
+  const [inNote] = f.store.referenceNoteFiles(canvas.id, note.id, [stored])!
+  assert.equal(inNote!.hash, stored.hash, 'pasting into a note links the same bytes')
   const linked = await (
     await f.request('/file-references', {
       method: 'POST',
-      body: JSON.stringify({ assetIds: [asset.id] }),
+      body: JSON.stringify({ files: [{ hash: stored.hash, filename: stored.filename }] }),
     })
   ).json()
-  assert.equal(linked[0].id, asset.id)
+  assert.equal(linked[0].hash, stored.hash)
   f.store.removeWindowReferences(f.source, ['window-a'])
   assert.equal(f.store.composer(f.target), undefined)
-  assert(f.store.fileAssetReferenced(asset.id), 'the note keeps its own reference')
+  assert(f.store.fileAssetReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.remove('canvas', canvas.id)
-  assert(!f.store.fileAssetReferenced(asset.id))
+  assert(!f.store.fileAssetReferenced(inNote!.id))
 })
 
 test('sending delivers the seen version once from stored bytes, then clears it and releases sent files', async (t) => {

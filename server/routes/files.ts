@@ -2,11 +2,13 @@
 import { Readable } from 'node:stream'
 import { z } from 'zod'
 import { bearerToken } from '../auth.ts'
-import { MediaTickets, mediaPath, type DownloadResponse } from '../media.ts'
+import { MediaTickets, type DownloadResponse } from '../media.ts'
+import { mediaPath } from '../../shared/blob-url.ts'
 import { receiveFile } from '../canvas-files.ts'
 import { captureAddress } from '../capture-address.ts'
 import { SourcePreviewError } from '../source-preview.ts'
 import { isBlobHash } from '../assets.ts'
+import { storedFilesSchema } from './schemas.ts'
 import { getMimeType } from 'hono/utils/mime'
 import type { RouteContext } from './context.ts'
 
@@ -142,10 +144,10 @@ export function fileRoutes({ app, store, options, origins }: RouteContext) {
   })
   app.post('/api/canvases/:id/notes/:note/file-references', async (c) => {
     const input = z
-      .object({ assetIds: z.array(z.string().uuid()).min(1).max(64) })
+      .object({ files: storedFilesSchema })
       .strict()
       .parse(await c.req.json())
-    const assets = store.referenceNoteFiles(c.req.param('id'), c.req.param('note'), input.assetIds)
+    const assets = store.referenceNoteFiles(c.req.param('id'), c.req.param('note'), input.files)
     return assets ? c.json(assets) : c.json({ error: 'Note or file not found' }, 404)
   })
   app.get('/api/downloads/:ticket', async (c) => {

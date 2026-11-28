@@ -97,6 +97,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!online(target) || !holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
+    shell.assetsPage = null
     if (canvasId !== scene.route.canvasId.value) {
       void scene.visit(canvasId)
       return

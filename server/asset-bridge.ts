@@ -81,6 +81,20 @@ const validSize = (value: unknown) =>
   (value as number) >= 0 &&
   (value as number) <= Number.MAX_SAFE_INTEGER
 
+const IDLE_MS = 5 * 60_000
+
+/** Resolves once the socket can take more, or once it is gone and never will. */
+const writable = (socket: Socket) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      socket.off('drain', done)
+      socket.off('close', done)
+      resolve()
+    }
+    socket.on('drain', done)
+    socket.on('close', done)
+  })
+
 /** Serves one request; every reply is one JSON line, then file bytes for a pull. */
 export async function serveAssetRequest(
   context: AssetBridgeContext,
@@ -95,7 +109,8 @@ export async function serveAssetRequest(
   const fail = (reason: string, extra: object = {}) =>
     void socket.end(line({ ok: false, reason, ...extra }))
   const asset = (id: unknown) => (typeof id === 'string' ? records.get(id) : undefined)
-  socket.setTimeout(0)
+  // Transfers can be long, but one that stops moving gives up its slot.
+  socket.setTimeout(IDLE_MS, () => socket.destroy())
   try {
     switch (header.action) {
       case 'list': {
@@ -197,8 +212,8 @@ export async function serveAssetRequest(
           const body = await context.files.readBlob(file!.hash, file!.size)
           if (!body) return void socket.destroy()
           for await (const chunk of body as AsyncIterable<Buffer>) {
+            if (!socket.write(chunk)) await writable(socket)
             if (socket.destroyed) return void body.destroy()
-            if (!socket.write(chunk)) await new Promise((resolve) => socket.once('drain', resolve))
           }
         }
         return void socket.end()
@@ -234,7 +249,13 @@ export async function serveAssetRequest(
             path: paths[index]!,
             hash,
             ...(typeof file.originPath === 'string' && file.originPath.startsWith('/')
-              ? { originPath: file.originPath.slice(0, 8192) }
+              ? {
+                  origin: {
+                    sourceId: source.id,
+                    sourceKey: sourceConnectionKey(source),
+                    path: file.originPath.slice(0, 8192),
+                  },
+                }
               : {}),
           })
         }
@@ -246,6 +267,7 @@ export async function serveAssetRequest(
             header.to !== undefined
               ? records.addFiles(header.to as string, files, {
                   replace: header.replace === true,
+                  pushed: true,
                   ...(header.description !== undefined
                     ? { description: header.description as string }
                     : {}),
@@ -258,7 +280,7 @@ export async function serveAssetRequest(
                       sourceId: source.id,
                       ...(context.windowId ? { windowId: context.windowId } : {}),
                     },
-                    originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) },
+                    pushed: true,
                     files,
                   }),
                   changed: files.map((file) => file.path),

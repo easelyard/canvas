@@ -17,6 +17,8 @@ export interface GlobalSettings {
   /** Versions each Asset file keeps, its current one included; 0 keeps every version. */
   assetVersionLimit: number
 }
+/** The cap a browser offers when version limiting is switched on. */
+export const DEFAULT_ASSET_VERSION_LIMIT = 10
 export const defaultContentFont = (): ContentFontSettings => ({
   stack: [{ family: 'Maple Mono NF CN' }, { family: 'Cascadia Code PL' }, { family: 'monospace' }],
   ligatures: false,

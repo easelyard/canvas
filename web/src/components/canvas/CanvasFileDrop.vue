@@ -2,15 +2,24 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useEventListener, useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { apiUpload, apiContext, apiRevision, requireCurrentApi, segment } from '../../api/api'
-import { hasFileTransfer, readFileTransfer } from '../../utils/browser-file-input'
+import { apiContext, apiRevision, requireCurrentApi } from '../../api/api'
+import { hasFileTransfer } from '../../utils/browser-file-input'
+import { readAssetSources, type AssetSource } from '../../utils/files/asset-sources'
+import { uploadAsset } from '../../utils/files/asset-upload'
+import { isSystemCanvas } from '../../../../shared/system-canvases'
+import { assetTitle } from '../../../../shared/assets'
+import { notify, toastAction } from '../../composables/notify'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UploadProgress from '../UploadProgress.vue'
 
 const props = defineProps<{
   canvasId?: string
   canvasName?: string
+  /** Dropping files makes Assets only while that feature is on. */
+  enabled: boolean
   getViewport: () => { x: number; y: number; zoom: number }
+  /** Shows a new Asset that has no card here, as on Overview. */
+  openAsset: (id: string) => void
 }>()
 const { t } = useI18n()
 const marker = ref<HTMLElement>()
@@ -25,7 +34,7 @@ const progress = ref<{
 const progressLabel = computed(() =>
   progress.value?.total && progress.value.transferred < progress.value.total
     ? `${Math.floor((progress.value.transferred / progress.value.total) * 100)}%`
-    : t('panels.file.adding'),
+    : t('assets.uploading'),
 )
 const error = ref('')
 const host = computed(() => marker.value?.parentElement)
@@ -36,16 +45,16 @@ const blank = (target: EventTarget | null) =>
     '.vue-flow__node,.vue-flow__minimap,.canvas-toolbar,.vue-flow__controls,button,input,textarea',
   )
 // Observe before child editors stop bubbling, but never claim their drop.
+const accepting = () => props.enabled && !!props.canvasId
 function track(event: DragEvent) {
   if (hasFileTransfer(event.dataTransfer))
-    dragging.value = !!props.canvasId && !current && blank(event.target)
+    dragging.value = accepting() && !current && blank(event.target)
 }
 function over(event: DragEvent) {
   if (!hasFileTransfer(event.dataTransfer) || !blank(event.target)) return
   event.preventDefault()
   event.stopPropagation()
-  if (event.dataTransfer)
-    event.dataTransfer.dropEffect = props.canvasId && !current ? 'copy' : 'none'
+  if (event.dataTransfer) event.dataTransfer.dropEffect = accepting() && !current ? 'copy' : 'none'
 }
 function clearDrag() {
   dragging.value = false
@@ -65,10 +74,15 @@ function cancel() {
   progress.value = undefined
   dragging.value = false
 }
-function admission(files: File[]) {
-  if (files.some((file) => file.webkitRelativePath)) return 'terminal.upload.foldersUnsupported'
-  if (files.length > 1) return 'panels.file.singleOnly'
-  if (!files.length) return 'panels.file.unreadableTransfer'
+/** Why a selection could not be read: too many files, or files that could not be read whole. */
+const readFailure = (reason: unknown) =>
+  t(
+    reason instanceof Error && reason.message === 'assets.tooMany'
+      ? 'assets.tooMany'
+      : 'assets.unreadable',
+  )
+function admission(sources: AssetSource[]) {
+  if (!sources.length) return 'assets.empty'
   return current ? 'panels.file.uploadBusy' : undefined
 }
 type Target = {
@@ -97,57 +111,65 @@ async function drop(event: DragEvent) {
   event.preventDefault()
   event.stopPropagation()
   dragging.value = false
-  if (!props.canvasId || !host.value) return
+  if (!accepting() || !host.value) return
   if (!blank(event.target)) {
     error.value = t('panels.file.dropOnCanvas')
     return
   }
-  const incoming = readFileTransfer(event.dataTransfer)
-  if (incoming.error) {
-    error.value = t(
-      incoming.error === 'folders'
-        ? 'terminal.upload.foldersUnsupported'
-        : 'panels.file.unreadableTransfer',
-    )
-    return
-  }
   const bounds = host.value.getBoundingClientRect(),
     target = targetAt(event.clientX - bounds.left, event.clientY - bounds.top)
-  if (target) await upload(incoming.files, target)
+  let sources: AssetSource[]
+  try {
+    sources = await readAssetSources(event.dataTransfer!)
+  } catch (reason) {
+    error.value = readFailure(reason)
+    return
+  }
+  if (target) await upload(sources, target)
 }
-async function upload(files: File[], target: Target) {
-  const rejected = admission(files)
+/** One Asset of everything dropped; a custom canvas also shows its card where it was dropped. */
+async function upload(sources: AssetSource[], target: Target) {
+  const rejected = admission(sources)
   if (rejected) {
     error.value = t(rejected)
     return
   }
-  const file = files[0]!,
-    request = (current = new AbortController())
+  const request = (current = new AbortController())
   error.value = ''
   progress.value = {
-    name: file.name,
+    name: sources.length === 1 ? sources[0]!.path : t('assets.files', sources.length),
     canvasId: target.canvasId,
     canvasName: target.canvasName,
     transferred: 0,
-    total: file.size,
+    total: sources.reduce((sum, source) => sum + source.file.size, 0),
   }
   try {
     requireCurrentApi(target.context)
-    const query = new URLSearchParams({
-      filename: file.name,
-      size: String(file.size),
-      x: String(Math.max(-1e7, Math.min(1e7, target.position.x))),
-      y: String(Math.max(-1e7, Math.min(1e7, target.position.y))),
-    })
-    await apiUpload(
-      `/api/canvases/${segment(target.canvasId)}/files?${query}`,
-      file,
-      (loaded) => {
-        if (current === request && progress.value) progress.value.transferred = loaded
+    const custom = !isSystemCanvas(target.canvasId)
+    const asset = await uploadAsset(
+      sources,
+      custom
+        ? {
+            canvas: {
+              canvasId: target.canvasId,
+              x: Math.max(-1e7, Math.min(1e7, target.position.x)),
+              y: Math.max(-1e7, Math.min(1e7, target.position.y)),
+            },
+          }
+        : {},
+      (value) => {
+        if (current === request && progress.value) progress.value.transferred = value.transferred
       },
       request.signal,
       target.context,
     )
+    if (asset && !custom)
+      notify.success(t('assets.added'), {
+        description: assetTitle(asset),
+        actions: [
+          { ...toastAction, label: t('common.open'), onClick: () => props.openAsset(asset.id) },
+        ],
+      })
   } catch (reason) {
     if (!request.signal.aborted && !target.context.signal.aborted)
       error.value = reason instanceof Error ? reason.message : t('panels.file.addFailed')
@@ -158,10 +180,10 @@ async function upload(files: File[], target: Target) {
     }
   }
 }
-const fileDialog = useFileDialog({ multiple: false, reset: true })
+const fileDialog = useFileDialog({ multiple: true, reset: true })
 let selection: Target | undefined
 function chooseFiles() {
-  if (!props.canvasId || !host.value) return
+  if (!accepting() || !host.value) return
   if (current) {
     error.value = t('panels.file.uploadBusy')
     return
@@ -179,7 +201,10 @@ fileDialog.onChange((files) => {
   const target = selection
   selection = undefined
   if (!target || target.context.signal.aborted) return
-  void upload([...files], target)
+  void readAssetSources([...files]).then(
+    (sources) => upload(sources, target),
+    (reason) => (error.value = readFailure(reason)),
+  )
 })
 fileDialog.onCancel(() => {
   selection = undefined
@@ -203,7 +228,13 @@ onBeforeUnmount(cancel)
 <template>
   <div ref="marker" class="canvas-file-drop-layer">
     <div v-if="dragging" class="canvas-file-drop-mask">
-      <UIcon name="i-lucide-file" class="size-6" /><span>{{ t('panels.file.dropToAdd') }}</span>
+      <UIcon name="i-lucide-package-plus" class="size-6" /><span>{{
+        t(
+          props.canvasId && isSystemCanvas(props.canvasId)
+            ? 'assets.addToAssets'
+            : 'assets.addToCanvas',
+        )
+      }}</span>
     </div>
     <UploadProgress
       v-if="progress || error"
