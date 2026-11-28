@@ -216,9 +216,21 @@ export async function terminalBridge(
   missing = 'no Canvas bridge for this herdr socket',
   env = process.env,
 ): Promise<Bridge> {
-  const [bridge] = await registryEntries(identity.nativeSocket, env)
+  const [bridge] = await liveBridges(identity.nativeSocket, env)
   if (!bridge) throw routingError(identity, missing)
   return bridge
+}
+
+/**
+ * The live bridges of a terminal, read and probed once per process: the hand-off and the command
+ * it leads to see the same answer, and its errors reach the command unchanged.
+ */
+const read = new Map<string, Promise<Bridge[]>>()
+function liveBridges(nativeSocket: string, env = process.env) {
+  const key = `${bridgeRegistry(env)}\0${nativeSocket}`
+  let bridges = read.get(key)
+  if (!bridges) read.set(key, (bridges = registryEntries(nativeSocket, env)))
+  return bridges
 }
 
 /**
@@ -227,20 +239,28 @@ export async function terminalBridge(
  * Without a usable bridge there is nothing to hand to, and this CLI reports the problem itself.
  */
 export async function handOff(runtime?: Runtime) {
-  let bridge: Bridge | undefined
+  let bridges: Bridge[]
   try {
     const identity = await terminalIdentity(runtime)
-    // The newest record whose socket exists names the CLI; every CLI picks the same one, so a
-    // hand-off never repeats. The command itself then checks that its bridge is live.
-    ;[bridge] = await registryEntries(identity.nativeSocket, process.env, false)
+    // Only the one live bridge names the CLI: a dead server's leftover record never does, and
+    // with none or several this CLI runs the command, which reports why.
+    bridges = await liveBridges(identity.nativeSocket)
   } catch {
     return
   }
+  const [bridge] = bridges
   if (!bridge) return
   const own = await realpath(process.argv[1]!).catch(() => process.argv[1]!)
   const theirs = await realpath(bridge.payload).catch(() => undefined)
   if (!theirs || theirs === own) return
-  process.execve!(bridge.node, [bridge.node, theirs, ...process.argv.slice(2)], process.env)
+  // A Node.js that has gone (an uninstalled version) leaves the command to this CLI.
+  const node = await lstat(bridge.node).catch(() => undefined)
+  if (!node?.isFile()) return
+  try {
+    process.execve!(bridge.node, [bridge.node, theirs, ...process.argv.slice(2)], process.env)
+  } catch {
+    /* This CLI runs the command itself. */
+  }
 }
 
 /** Connects to a bridge; its secret goes in the first request line. */
@@ -268,18 +288,35 @@ export function send(socket: Socket, value: object, limit = 16384): Promise<void
   )
 }
 
+/** The most a reader holds before it pauses its socket. */
+const HIGH_WATER = 1 << 20
+
+/** Resolves once a stream can take more, or once it is gone and never will. */
+export const writable = (stream: NodeJS.EventEmitter) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      stream.off('drain', done)
+      stream.off('close', done)
+      resolve()
+    }
+    stream.on('drain', done)
+    stream.on('close', done)
+  })
+
 /** Reads newline-delimited JSON objects from a socket, each within a deadline and a size. */
 export class Lines {
-  private buffered = Buffer.alloc(0)
+  private buffered: Buffer = Buffer.alloc(0)
   private ended = false
   private failure?: Error
   private waiting?: () => void
   constructor(
-    socket: Socket,
+    private readonly socket: Socket,
     private readonly maxLength = 32768,
   ) {
     socket.on('data', (chunk: Buffer) => {
-      this.buffered = Buffer.concat([this.buffered, chunk])
+      this.buffered = this.buffered.length ? Buffer.concat([this.buffered, chunk]) : chunk
+      // A reader slower than the socket holds it back instead of buffering without end.
+      if (this.buffered.length >= HIGH_WATER) socket.pause()
       this.waiting?.()
     })
     socket.on('end', () => {
@@ -300,7 +337,7 @@ export class Lines {
     for (let remaining = size; remaining > 0;) {
       if (this.buffered.length) {
         const part = this.buffered.subarray(0, remaining)
-        this.buffered = this.buffered.subarray(part.length)
+        this.taken(part.length)
         remaining -= part.length
         yield part
         continue
@@ -313,6 +350,10 @@ export class Lines {
         }
       })
     }
+  }
+  private taken(length: number) {
+    this.buffered = this.buffered.subarray(length)
+    if (this.buffered.length < HIGH_WATER && this.socket.isPaused()) this.socket.resume()
   }
   /** Whether a complete line is ready now. */
   get ready() {
@@ -329,7 +370,7 @@ export class Lines {
       if (end >= 0) {
         if (end > this.maxLength) throw new CanvasError(messages.tooLarge)
         const line = this.buffered.subarray(0, end)
-        this.buffered = this.buffered.subarray(end + 1)
+        this.taken(end + 1)
         let value: unknown
         try {
           value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line))

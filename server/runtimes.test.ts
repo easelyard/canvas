@@ -405,7 +405,7 @@ test('an existing canvas command Canvas did not write stays untouched', (t) => {
   }
 })
 
-test('the launcher is refused under symlinked or world-writable parents', (t) => {
+test('the launcher steps aside under symlinked or world-writable parents, and the payload stays ready', (t) => {
   const { root, ready } = launcherFixture(t)
   for (const kind of ['symlink', 'writable']) {
     const home = join(root, kind)
@@ -418,8 +418,8 @@ test('the launcher is refused under symlinked or world-writable parents', (t) =>
       chmodSync(join(home, '.local/bin'), 0o777)
     }
     const result = ready(process.execPath, home)
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /unsafe/u)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).launcher, false)
     assert(!existsSync(join(home, '.local/bin/canvas')))
     assert(!existsSync(join(home, 'elsewhere/canvas')))
   }
