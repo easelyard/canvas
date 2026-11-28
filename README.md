@@ -34,7 +34,7 @@ layouts and processes.
 ## Quick start
 
 Requirements: Node.js 24+ on a POSIX host (Linux is tested). Connected machines
-need an existing herdr session and Node.js 24+, as nvm's default or on `PATH`.
+need an existing herdr session and Node.js 24+ as `node` in the user's shell.
 SSH connections use key authentication, verified host keys and OpenSSH
 Unix-socket forwarding. Connected machines need no network access of their own.
 
