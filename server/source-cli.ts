@@ -138,9 +138,13 @@ async function deploy(source: Source): Promise<SourceCli> {
   if (!absolute(node) || (state === 'present' && !absolute(path)))
     throw new Error('Invalid Canvas CLI bootstrap response')
   if (state === 'present') return { node, payload: path!, entry: [path!] }
-  const installed = JSON.parse(await streamTo(source, [hash, 'install'], bytes)) as {
-    node?: unknown
-    payload?: unknown
+  // Startup files may print first here too; the installer's reply is the last line.
+  const reply = (await streamTo(source, [hash, 'install'], bytes)).split('\n').at(-1) ?? ''
+  let installed: { node?: unknown; payload?: unknown }
+  try {
+    installed = JSON.parse(reply) as typeof installed
+  } catch {
+    throw new Error('Invalid Canvas CLI installation response')
   }
   if (
     installed.node !== node ||
@@ -232,8 +236,9 @@ export async function runOperation(
       clearTimeout(timer)
       if (code === 0) resolve(stdout.trimEnd())
       else {
-        // A payload removed under a remembered deployment is deployed again next time.
-        if (code === 127) forgetSourceCli(source)
+        // Its Node.js or payload may be gone (removed by another server, or by hand): any failure
+        // makes the next operation look again, which costs one SSH round trip.
+        if (source.transport === 'ssh') forgetSourceCli(source)
         reject(new Error(stderr.trim() || `Canvas operation ${operation} failed`))
       }
     })

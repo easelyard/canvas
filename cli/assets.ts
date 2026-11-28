@@ -1,9 +1,9 @@
 // `canvas assets`: keep files from this terminal in Canvas, and take them back.
 import { randomBytes } from 'node:crypto'
 import { constants, createWriteStream } from 'node:fs'
-import { lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Socket } from 'node:net'
 import { formatBytes } from './open.ts'
 import {
@@ -15,6 +15,7 @@ import {
   terminalBridge,
   terminalIdentity,
   UsageError,
+  writable,
   type Runtime,
   type TerminalIdentity,
 } from './terminal.ts'
@@ -172,8 +173,8 @@ export async function push(
           }) as AsyncIterable<Buffer>) {
             sent += chunk.length
             if (sent > file.size) throw new CanvasError(`${file.path} changed while it was sent`)
-            if (!current.socket.write(chunk))
-              await new Promise((resolve) => current.socket.once('drain', resolve))
+            if (!current.socket.write(chunk)) await writable(current.socket)
+            if (current.socket.destroyed) throw new CanvasError('Canvas connection closed')
           }
           if (sent !== file.size) throw new CanvasError(`${file.path} changed while it was sent`)
         } finally {
@@ -268,8 +269,9 @@ export async function pull(
       const files = (reply.files as Array<{ path: string; size: number }>) ?? []
       const root = options.output ? resolve(options.output) : await inboxFolder(id)
       const targets = files.map((file) => {
-        const target = resolve(root, ...file.path.split('/'))
-        if (relative(root, target).startsWith('..') || target === root)
+        const target = resolve(root, ...file.path.split('/')),
+          inside = relative(root, target)
+        if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
           throw new CanvasError(
             `refusing a path outside the destination: ${JSON.stringify(file.path)}`,
           )
@@ -293,13 +295,17 @@ export async function pull(
           const output = createWriteStream(partial, { flags: 'wx', mode: 0o600 })
           written.push(partial)
           for await (const chunk of current.lines.bytes(file.size)) {
-            if (!output.write(chunk)) await new Promise((resolve) => output.once('drain', resolve))
+            if (!output.write(chunk)) await writable(output)
           }
           await new Promise<void>((resolve, reject) =>
             output.end((error?: Error | null) => (error ? reject(error) : resolve())),
           )
-          await rename(partial, target)
+          // A link never replaces a file that appeared meanwhile, as a rename would.
+          await link(partial, target).catch((error: NodeJS.ErrnoException) => {
+            throw error.code === 'EEXIST' ? new CanvasError(`already exists: ${target}`) : error
+          })
           written[written.length - 1] = target
+          await rm(partial, { force: true })
         }
       } catch (error) {
         for (const path of written) await rm(path, { force: true })

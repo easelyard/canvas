@@ -9,6 +9,8 @@ import { Refusal } from './refusal.ts'
 
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
 export const LAUNCHER_MARKER = '#!/bin/sh\n# @thezzisu/canvas managed launcher\n'
+/** The Python helper Canvas used to install as `canvas`; it is Canvas's own, so it is replaced. */
+const HELPER_MARKER = '#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\n'
 /** Payloads no bridge names and untouched this long are removed when a connection is made. */
 const STALE_MS = 24 * 60 * 60_000
 
@@ -40,7 +42,11 @@ async function writeLauncher(node: string, payload: string) {
   if (existing) {
     if (!existing.isFile() || existing.uid !== owner() || existing.size > 64 * 1024) return
     const current = await readFile(target, 'utf8')
-    if (current === body || !current.startsWith(LAUNCHER_MARKER)) return
+    if (
+      current === body ||
+      !(current.startsWith(LAUNCHER_MARKER) || current.startsWith(HELPER_MARKER))
+    )
+      return
   }
   const temporary = join(bin, `.canvas.${randomBytes(16).toString('hex')}.tmp`)
   const file = await open(
@@ -116,9 +122,17 @@ export async function ready(node: string | undefined, payload: string) {
   const directory = dirname(payload)
   const now = new Date()
   await utimes(directory, now, now).catch(() => {})
-  await writeLauncher(node, payload)
+  // The launcher is a convenience: a home it cannot safely write to leaves `canvas` unchanged,
+  // while the bridge still names this payload for every `canvas` that hands off to it.
+  const launcher = await writeLauncher(node, payload).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Refusal) return false
+      throw error
+    },
+  )
   if (dirname(directory) === payloadRoot()) await pruneStale(directory)
-  return { node, payload }
+  return { node, payload, launcher }
 }
 
 /**
@@ -141,14 +155,21 @@ export async function install(
     if (createHash('sha256').update(bytes).digest('hex') !== hash)
       throw new Refusal('Canvas CLI checksum mismatch')
     await safeDirectory(root)
-    const to = join(root, hash)
+    const to = join(root, hash),
+      payload = join(to, 'canvas.mjs')
     try {
       await rename(from, to)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code !== 'EEXIST' && code !== 'ENOTEMPTY') throw error
+      // A payload already there wins, as it holds the same bytes; a damaged one is replaced.
+      const present = await readFile(payload).catch(() => undefined)
+      if (!present || createHash('sha256').update(present).digest('hex') !== hash) {
+        await rm(to, { recursive: true, force: true })
+        await rename(from, to)
+      }
     }
-    return await ready(node, join(to, 'canvas.mjs'))
+    return await ready(node, payload)
   } finally {
     await rm(from, { recursive: true, force: true })
   }
