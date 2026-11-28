@@ -9,6 +9,7 @@ import { Store, type Canvas } from './state.ts'
 import { createApp } from './app.ts'
 import { receiveCanvasFile } from './canvas-files.ts'
 import type { TerminalManager } from './terminals.ts'
+import { blobUrl, storedBlobs } from './test-blobs.ts'
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-file-drop-')),
@@ -66,7 +67,7 @@ test('authenticated raw file uploads stream past the JSON limit into persistent 
   assert.equal(card.type, 'file')
   assert.equal(card.x, -123.5)
   assert.equal(card.y, 87.25)
-  const served = await f.app.request(`http://canvas.test/api/files/${asset.id}`, {
+  const served = await f.app.request(`http://canvas.test${blobUrl(asset)}`, {
     headers: { Authorization: 'Bearer fixture' },
   })
   assert.equal(served.status, 200)
@@ -92,7 +93,7 @@ test('file cards reject unauthenticated, overview, missing and invalid destinati
   assert.equal((await f.upload('short.txt', bytes, { size: bytes.length + 1 })).status, 400)
   assert.equal((await f.upload('long.txt', bytes, { size: bytes.length - 1 })).status, 400)
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 0)
-  assert.deepEqual(await readdir(join(f.root, 'files')), [])
+  assert.deepEqual(await storedBlobs(f.root), [])
   assert.deepEqual(
     (await readdir(join(f.root, 'tmp'))).filter((name) => name.endsWith('.part')),
     [],
@@ -138,6 +139,6 @@ test('request cancellation, logout and canvas removal cancel blocked uploads wit
       await assert.rejects(pending)
       assert(cancelled)
       assert.deepEqual(f.store.fileAssetIds(), [])
-      assert.deepEqual(await readdir(join(f.root, 'files')).catch(() => []), [])
+      assert.deepEqual(await storedBlobs(f.root), [])
     })
 })

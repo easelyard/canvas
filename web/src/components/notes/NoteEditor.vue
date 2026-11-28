@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { blobUrl } from '../../../../shared/blob-url'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -10,7 +11,7 @@ import { Plugin } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import { Slice } from '@tiptap/pm/model'
 import { VueNodeViewRenderer, VueRenderer } from '@tiptap/vue-3'
-import { apiContext, segment } from '../../api/api'
+import { apiContext } from '../../api/api'
 import { hasFileTransfer, readFileTransfer } from '../../utils/browser-file-input'
 import { presentDownload, reportDownloadError } from '../../composables/files/downloads'
 import {
@@ -112,10 +113,7 @@ const attachmentTarget = (event: Event) =>
     ?.getAttribute('data-note-attachment')
 function preview(id: string) {
   const asset = assets.value.find((item) => item.id === id)
-  if (asset)
-    void presentDownload({ ...asset, url: `/api/files/${segment(asset.id)}` }).catch(
-      reportDownloadError,
-    )
+  if (asset) void presentDownload({ ...asset, url: blobUrl(asset) }).catch(reportDownloadError)
   return !!asset
 }
 // Keyboard users select a capsule, as with Shift+Arrow, and press Enter to preview it.

@@ -8,6 +8,7 @@ import { Store, type Canvas, type NoteNode } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
+import { blobFile, blobUrl } from './test-blobs.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -154,27 +155,27 @@ test('file references retain the original bytes until the last canvas reference 
     /File asset not found/,
   )
   await f.request(`/api/canvases/${f.a.id}`, 'DELETE')
-  assert.deepEqual(await readFile(join(f.directory, 'files', asset.id)), bytes)
+  assert.deepEqual(await readFile(blobFile(f.directory, asset.hash)), bytes)
   assert.equal(
     f.store
       .canvasView(f.store.get<Canvas>('canvas', f.b.id)!)
       .nodes.find((node) => node.type === 'file')!.asset.id,
     asset.id,
   )
-  const served = await f.request(`/api/files/${asset.id}`)
+  const served = await f.request(`${blobUrl(asset)}`)
   assert.equal(served.status, 200)
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), bytes)
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   await f.request(`/api/canvases/${f.b.id}/nodes/${file.id}`, 'DELETE')
   assert.deepEqual(
-    await readFile(join(f.directory, 'files', asset.id)),
+    await readFile(blobFile(f.directory, asset.hash)),
     bytes,
     'last reference remains available for its undo grace period',
   )
   t.mock.timers.tick(5000)
   t.mock.timers.reset()
   const deadline = Date.now() + 2000
-  while (await stat(join(f.directory, 'files', asset.id)).catch(() => undefined)) {
+  while (await stat(blobFile(f.directory, asset.hash)).catch(() => undefined)) {
     assert(Date.now() < deadline, 'last-reference cleanup removes file bytes')
     await new Promise((resolve) => setTimeout(resolve, 5))
   }

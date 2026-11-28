@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
 import { testCli } from '../cli/test-cli.ts'
+import { blobFile, partials } from './test-blobs.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -511,7 +512,10 @@ test('custom-canvas opens add a persistent file beside the captured native windo
     headers: { Authorization: 'Bearer other-session' },
   })
   assert.equal(await responseFile.text(), 'card content')
-  assert.equal(await readFile(join(f.root, 'files', opened.id), 'utf8'), 'card content')
+  assert.equal(
+    await readFile(blobFile(f.root, f.store.fileAsset(opened.id)!.hash), 'utf8'),
+    'card content',
+  )
 })
 
 test('scan download stays temporary while an explicit destination adds a file note without a terminal anchor', async (t) => {
@@ -754,8 +758,8 @@ test('cancelling a selected-file transfer removes staged partials and never adds
   await ready
   controller.abort()
   await assert.rejects(pending)
-  assert.deepEqual(await readdir(join(f.root, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+  assert.deepEqual(await partials(f.root), [])
+  assert.deepEqual(await partials(f.root), [])
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
 })
 
@@ -768,8 +772,8 @@ test('cancellation before asset commit also removes the partial file', async (t)
   await assert.rejects(
     upload.complete({ sourceId: f.source.id, windowId: 'window' }, controller.signal),
   )
-  assert.deepEqual(await readdir(join(f.root, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+  assert.deepEqual(await partials(f.root), [])
+  assert.deepEqual(await partials(f.root), [])
 })
 
 test('logout or source replacement cancels an active pull and cleans partials', async (t) => {
@@ -805,8 +809,8 @@ test('logout or source replacement cancels an active pull and cleans partials', 
       if (cause === 'logout') f.store.removeSession('first-session')
       else f.store.put('source', { ...f.source, herdrSession: 'replacement' })
       await assert.rejects(pending)
-      assert.deepEqual(await readdir(join(f.root, 'tmp')), ['staged'])
-      assert.deepEqual(await readdir(join(f.root, 'tmp', 'staged')), [])
+      assert.deepEqual(await partials(f.root), [])
+      assert.deepEqual(await partials(f.root), [])
     })
 })
 

@@ -1,9 +1,14 @@
+import { blobUrl } from '../../../../shared/blob-url'
 import { resolveApiUrl } from '../instances/instance-url'
 
 export interface CanvasFileReference {
   instance: string
   base: string
+  /** The attachment on its instance, which a note there can link without copying. */
   assetId: string
+  /** The content, which any instance's browser reads by hash. */
+  hash: string
+  filename: string
 }
 export interface FileSourceAccess {
   base: string
@@ -22,9 +27,20 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
       typeof data.base === 'string' &&
       data.base.length <= 2048 &&
       typeof data.assetId === 'string' &&
-      uuid.test(data.assetId)
+      uuid.test(data.assetId) &&
+      typeof data.hash === 'string' &&
+      /^[0-9a-f]{64}$/u.test(data.hash) &&
+      typeof data.filename === 'string' &&
+      data.filename.length > 0 &&
+      data.filename.length <= 255
     )
-      return { instance: data.instance, base: data.base, assetId: data.assetId }
+      return {
+        instance: data.instance,
+        base: data.base,
+        assetId: data.assetId,
+        hash: data.hash,
+        filename: data.filename,
+      }
   } catch {
     /* Not a Canvas file reference. */
   }
@@ -63,7 +79,7 @@ export async function readReferencedFile(
       throw new Error('fileTransfer.sourceChanged')
   }
   assertCurrent()
-  const url = resolveApiUrl(source.base, `/api/files/${encodeURIComponent(reference.assetId)}`)
+  const url = resolveApiUrl(source.base, blobUrl(reference))
   const response = await request(url, {
     headers: { Authorization: `Bearer ${source.token}` },
     credentials: 'omit',

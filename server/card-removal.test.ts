@@ -9,6 +9,7 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
+import { blobFile } from './test-blobs.ts'
 
 const note = (id = 'note'): NoteNode => ({
   id,
@@ -157,7 +158,7 @@ test('final file bytes stay pinned during undo and are collected after the indep
   await upload.write(Buffer.from([0, 1, 2, 255]))
   const asset = await upload.complete({ canvasId: f.canvas.id, position: { x: 23.5, y: 90.25 } })
   const file = f.current().nodes.find((node) => node.type === 'file')!,
-    path = join(f.root, 'files', asset.id)
+    path = blobFile(f.root, asset.hash)
   const peer = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Peer', nodes: [] })
   f.store.addNodeReference(f.canvas.id, file.id, peer.id, { x: 500, y: 600 })
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
@@ -269,7 +270,7 @@ test('restart finalizes a pending last-file removal without persisting an undo j
   const next = await assets.begin({ filename: 'next.txt', size: 0 })
   await next.abort()
   assert.equal(store.fileAsset(file.id), undefined)
-  await assert.rejects(readFile(join(root, 'files', file.id)))
+  await assert.rejects(readFile(blobFile(root, file.hash)))
   assert.deepEqual(store.get<Canvas>('canvas', canvas.id)!.nodes, [])
 })
 
@@ -284,5 +285,5 @@ test('restoring a removed file cannot replace a different card that reused its n
   assert.equal((await f.undo(removal.undo!.token)).status, 404)
   assert.equal(f.current().nodes.find((node) => node.id === file.id)!.type, 'note')
   f.store.removeSession('first')
-  await removed(join(f.root, 'files', asset.id))
+  await removed(blobFile(f.root, asset.hash))
 })

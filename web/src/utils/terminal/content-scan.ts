@@ -89,7 +89,7 @@ export async function openWindowFile(
   )
   const url = apiUrl(file.url, context)
   if (
-    !/^api\/(?:files|downloads)\/[^/]+$/.test(
+    !/^api\/(?:downloads\/[^/]+|blobs\/[0-9a-f]{64}\/[^/]+)$/.test(
       url.pathname.slice(new URL(context.base).pathname.length),
     ) ||
     url.search

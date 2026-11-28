@@ -1,14 +1,15 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { Store, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
+import { blobFile, blobUrl, partials, storedBlobs } from './test-blobs.ts'
 
 async function streamText(stream: Readable) {
   const chunks: Buffer[] = []
@@ -129,7 +130,7 @@ test('file assets stream to private storage and publish metadata with a canvas c
   const chunks: Buffer[] = []
   for await (const chunk of read.body) chunks.push(Buffer.from(chunk))
   assert.deepEqual(Buffer.concat(chunks), content)
-  const stored = await stat(join(f.dir, 'files', asset.id))
+  const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
   const reopened = new Store(join(f.dir, 'canvas.db'))
   assert.deepEqual(
@@ -158,7 +159,7 @@ test('stored files expose transport metadata without a rendering decision', asyn
     const asset = await upload.complete(f.context())
     assert.equal(asset.mime, mime)
     assert.equal('preview' in asset, false)
-    const response = await f.request(`/api/files/${asset.id}`)
+    const response = await f.request(`${blobUrl(asset)}`)
     assert.equal(response.headers.get('content-type'), mime)
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
   }
@@ -172,7 +173,7 @@ test('authenticated file routes stream previews safely and support explicit atta
   const { temporary, ...asset } = await upload.complete(f.context())
   assert.equal(temporary, false)
   assert(asset)
-  const path = `/api/files/${asset.id}`
+  const path = `${blobUrl(asset)}`
   assert.equal((await f.request(path, 'GET', undefined, false)).status, 401)
   const inline = await f.request(path)
   assert.equal(inline.status, 200)
@@ -201,7 +202,7 @@ test('PDF responses allow the native viewer while keeping same-origin embedding'
   const { temporary, ...asset } = await upload.complete(f.context())
   assert.equal(temporary, false)
   assert(asset)
-  const response = await f.request(`/api/files/${asset.id}`)
+  const response = await f.request(`${blobUrl(asset)}`)
   assert.equal(response.headers.get('content-type'), 'application/pdf')
   assert.match(response.headers.get('content-disposition')!, /^inline;/u)
   assert.equal(
@@ -262,7 +263,7 @@ test("file nodes cannot refer to missing or another canvas's asset", async (t) =
     noAnchor.complete(f.context(f.canvas.id, 'not-an-anchor')),
     /destination no longer exists/u,
   )
-  assert.deepEqual(await readdir(join(f.dir, 'files')), [asset.id])
+  assert.deepEqual(await storedBlobs(f.dir), [asset.hash])
 })
 
 test('deleting one card keeps its shared canvas asset until the last reference is removed', async (t) => {
@@ -289,7 +290,7 @@ test('deleting one card keeps its shared canvas asset until the last reference i
       },
     ],
   })
-  const file = join(f.dir, 'files', asset.id)
+  const file = blobFile(f.dir, asset.hash)
   f.store.put('canvas', {
     ...duplicated,
     nodes: duplicated.nodes.filter((node) => node.id !== firstFile.id),
@@ -317,8 +318,8 @@ test('abandoned and overlong uploads do not retain partial files', async (t) => 
   await excess.abort()
   const large = await f.begin('large.bin', 5 * 1024 * 1024 * 1024)
   await large.abort()
-  assert.deepEqual(await readdir(join(f.dir, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.dir, 'files')), [])
+  assert.deepEqual(await partials(f.dir), [])
+  assert.deepEqual(await storedBlobs(f.dir), [])
 })
 
 test('aborting while completion is awaiting disk sync leaves neither a file nor a card', async (t) => {
@@ -331,8 +332,8 @@ test('aborting while completion is awaiting disk sync leaves neither a file nor 
   await failed
   assert.deepEqual(f.store.fileAssetIds(), [])
   assert(!f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.some((node) => node.type === 'file'))
-  assert.deepEqual(await readdir(join(f.dir, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.dir, 'files')), [])
+  assert.deepEqual(await partials(f.dir), [])
+  assert.deepEqual(await storedBlobs(f.dir), [])
 })
 
 test('overview uploads stage complete bytes while a removed custom canvas fails without retaining them', async (t) => {
@@ -358,11 +359,13 @@ test('overview uploads stage complete bytes while a removed custom canvas fails 
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
   assert.deepEqual(f.store.fileAssetIds(), [])
   assert.equal(f.store.get('canvas', f.canvas.id), undefined)
-  assert.deepEqual(await readdir(join(f.dir, 'tmp')), ['staged'])
-  assert.deepEqual(await readdir(join(f.dir, 'files')), [])
-  await f.assets.discardTemporary(staged.id)
+  assert.deepEqual(await partials(f.dir), [])
+  assert.deepEqual(await storedBlobs(f.dir), [staged.hash], 'only the staged copy owns these bytes')
+  f.assets.discardTemporary(staged.id)
+  await f.assets.collect()
   assert.equal(await f.assets.readTemporary(staged.id), undefined)
-  assert.deepEqual(await readdir(join(f.dir, 'tmp', 'staged')), [])
+  assert.deepEqual(await partials(f.dir), [])
+  assert.deepEqual(await storedBlobs(f.dir), [])
 })
 
 test('temporary uploads expire without interrupting a reader or deleting persistent files', async (t) => {
@@ -375,40 +378,41 @@ test('temporary uploads expire without interrupting a reader or deleting persist
   const staged = await upload.complete(f.context('overview'))
   const read = await f.assets.readTemporary(staged.id)
   assert(read)
-  await waitForRemoval(join(f.dir, 'tmp', 'staged', staged.id))
+  await waitForRemoval(blobFile(f.dir, staged.hash))
   assert.equal(await f.assets.readTemporary(staged.id), undefined)
   assert.equal(
     await streamText(read.body),
     'staged',
     'an already opened file remains readable after expiry unlinks its name',
   )
-  assert.equal(await readFile(join(f.dir, 'files', asset.id), 'utf8'), 'kept')
+  assert.equal(await readFile(blobFile(f.dir, asset.hash), 'utf8'), 'kept')
 })
 
-test('restart recovery removes only generated staged uploads and preserves committed assets', async (t) => {
+test('restart recovery removes interrupted writes and unowned blobs and keeps stored content', async (t) => {
   const f = await fixture(t),
     upload = await f.begin('saved.txt', 4)
   await upload.write(Buffer.from('kept'))
   const asset = await upload.complete(f.context())
-  const stale = randomUUID(),
-    partial = `${randomUUID()}.part`
-  await writeFile(join(f.dir, 'tmp', 'staged', stale), 'stale', { mode: 0o600 })
-  await writeFile(join(f.dir, 'tmp', 'staged', 'unmanaged.txt'), 'unmanaged', { mode: 0o600 })
+  const partial = `${randomUUID()}.part`,
+    orphan = 'ff'.repeat(32)
   await writeFile(join(f.dir, 'tmp', partial), 'partial', { mode: 0o600 })
+  await writeFile(join(f.dir, 'tmp', 'unmanaged.txt'), 'unmanaged', { mode: 0o600 })
+  await mkdir(join(f.dir, 'blobs', 'ff'), { recursive: true, mode: 0o700 })
+  await writeFile(blobFile(f.dir, orphan), 'crashed before its owner', { mode: 0o600 })
   const restarted = new AssetStore(f.dir, f.store)
   try {
     const saved = await restarted.read(asset.id)
     assert(saved)
     assert.equal(await streamText(saved.body), 'kept')
-    assert.deepEqual(await readdir(join(f.dir, 'tmp', 'staged')), ['unmanaged.txt'])
-    assert.deepEqual(await readdir(join(f.dir, 'tmp')), ['staged'])
-    assert.equal(await restarted.readTemporary(stale), undefined)
+    assert.deepEqual(await partials(f.dir), [])
+    assert.equal(await readFile(join(f.dir, 'tmp', 'unmanaged.txt'), 'utf8'), 'unmanaged')
+    assert.deepEqual(await storedBlobs(f.dir), [asset.hash])
   } finally {
     await restarted.close()
   }
 })
 
-test('closing asset storage removes staged uploads without deleting persistent assets', async (t) => {
+test('closing asset storage forgets staged uploads without deleting persistent assets', async (t) => {
   const f = await fixture(t),
     saved = await f.begin('saved.txt', 4)
   await saved.write(Buffer.from('kept'))
@@ -418,8 +422,37 @@ test('closing asset storage removes staged uploads without deleting persistent a
   const temporary = await upload.complete(f.context('overview'))
   await f.assets.close()
   assert.equal(await f.assets.readTemporary(temporary.id), undefined)
-  assert.deepEqual(await readdir(join(f.dir, 'tmp', 'staged')), [])
-  assert.equal(await readFile(join(f.dir, 'files', permanent.id), 'utf8'), 'kept')
+  assert.deepEqual(await partials(f.dir), [])
+  assert.equal(await readFile(blobFile(f.dir, permanent.hash), 'utf8'), 'kept')
+})
+
+test('identical content is stored once, and its blob outlives every owner but the last', async (t) => {
+  const f = await fixture(t)
+  const write = async (filename: string, canvas?: string) => {
+    const upload = await f.begin(filename, 4)
+    await upload.write(Buffer.from('same'))
+    return upload.complete(f.context(canvas))
+  }
+  const [first, second, staged] = await Promise.all([
+    write('first.txt'),
+    write('second.txt'),
+    write('staged.txt', 'overview'),
+  ])
+  assert.equal(first.hash, createHash('sha256').update('same').digest('hex'))
+  assert.equal(second.hash, first.hash)
+  assert.equal(staged.hash, first.hash)
+  assert.notEqual(first.id, second.id, 'each owner keeps its own name and identity')
+  assert.deepEqual(await storedBlobs(f.dir), [first.hash])
+  assert.deepEqual(await partials(f.dir), [])
+  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
+  f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'file') })
+  await f.assets.collect()
+  assert.equal(f.store.fileAsset(first.id), undefined)
+  assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')
+  f.assets.discardTemporary(staged.id)
+  await f.assets.collect()
+  assert.deepEqual(await storedBlobs(f.dir), [])
+  assert.equal(f.store.blobSize(first.hash), undefined)
 })
 
 test('Hono content types retain sandbox and nosniff headers for markup and code', async (t) => {
@@ -431,7 +464,7 @@ test('Hono content types retain sandbox and nosniff headers for markup and code'
     assert.equal(temporary, false)
     assert(asset)
     assert.equal('preview' in asset, false)
-    const response = await f.request(`/api/files/${asset.id}`)
+    const response = await f.request(`${blobUrl(asset)}`)
     assert.match(response.headers.get('content-disposition')!, /^inline;/u)
     assert.match(response.headers.get('content-security-policy')!, /sandbox/)
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff')

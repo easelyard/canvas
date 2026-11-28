@@ -12,6 +12,7 @@ import { sendComposer } from './composer-send.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { SourceResource } from './runtimes.ts'
 import type { PasteSegment } from '../shared/paste.ts'
+import { blobFile } from './test-blobs.ts'
 
 class FakeSocket {
   readyState = 1
@@ -302,7 +303,7 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
   assert(f.store.fileAssetReferenced(asset.id), 'files stay with the newer draft')
   const missing = await f.upload('gone.txt', 'g')
   await f.edit(token(missing.id))
-  await rm(join(f.root, 'files', missing.id))
+  await rm(blobFile(f.root, f.store.fileAsset(missing.id)!.hash))
   const failed = await f.send('missing')
   assert.equal(failed.at(-1)?.state, 'failed')
   assert.equal(f.pasted.length, 1, 'nothing is pasted without every file')

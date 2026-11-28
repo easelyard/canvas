@@ -114,6 +114,8 @@ export type FileAsset = {
   id: string
   filename: string
   size: number
+  /** The SHA-256 of its content, which names the blob. */
+  hash: string
   mime: string
   createdAt: number
   sourcePreview?: boolean
@@ -199,7 +201,18 @@ export class Store extends EventEmitter {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(path)
     this.db.exec(
-      "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id)); CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER); CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), data BLOB NOT NULL, document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE); CREATE TABLE IF NOT EXISTS canvas_files (id TEXT PRIMARY KEY, filename TEXT NOT NULL, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS note_files (note_id TEXT NOT NULL, asset_id TEXT NOT NULL REFERENCES canvas_files(id) ON DELETE CASCADE, PRIMARY KEY(note_id,asset_id)); CREATE INDEX IF NOT EXISTS note_files_asset ON note_files(asset_id);",
+      [
+        'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON',
+        'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
+        'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER)',
+        // Every stored byte is a content-addressed blob; owners reference its hash.
+        'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
+        "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
+        'CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, filename TEXT NOT NULL, blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL)',
+        'CREATE INDEX IF NOT EXISTS attachments_blob ON attachments(blob_hash)',
+        'CREATE TABLE IF NOT EXISTS note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
+        'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
+      ].join('; '),
     )
     // A system canvas only owns its background. Its name and generated window
     // layout never enter the editable canvas collection.
@@ -720,10 +733,10 @@ export class Store extends EventEmitter {
       }
       const composer = this.ensureComposer(context.composer)
       this.db
-        .prepare('INSERT INTO canvas_files(id,filename,size,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.size, asset.createdAt)
+        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
+        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
       this.db
-        .prepare('INSERT INTO note_files(note_id,asset_id) VALUES(?,?)')
+        .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
         .run(composer.id, asset.id)
       transaction.commit()
       this.changed()
@@ -744,10 +757,10 @@ export class Store extends EventEmitter {
         return false
       }
       this.db
-        .prepare('INSERT INTO canvas_files(id,filename,size,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.size, asset.createdAt)
+        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
+        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
       this.db
-        .prepare('INSERT INTO note_files(note_id,asset_id) VALUES(?,?)')
+        .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
         .run(context.noteId, asset.id)
     } else {
       let x: number, y: number
@@ -772,8 +785,8 @@ export class Store extends EventEmitter {
       }
       if (canvas.nodes.length >= 500) throw new Error('Canvas contains too many items')
       this.db
-        .prepare('INSERT INTO canvas_files(id,filename,size,created_at) VALUES(?,?,?,?)')
-        .run(asset.id, asset.filename, asset.size, asset.createdAt)
+        .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
+        .run(asset.id, asset.filename, asset.hash, asset.createdAt)
       const node: FileNode = {
         id: randomUUID(),
         type: 'file',
@@ -818,7 +831,9 @@ export class Store extends EventEmitter {
       return
     }
     const assets: FileAsset[] = existing as FileAsset[]
-    const link = this.db.prepare('INSERT OR IGNORE INTO note_files(note_id,asset_id) VALUES(?,?)')
+    const link = this.db.prepare(
+      'INSERT OR IGNORE INTO note_attachments(note_id,attachment_id) VALUES(?,?)',
+    )
     for (const asset of assets) changed = link.run(noteId, asset.id).changes > 0 || changed
     transaction.commit()
     if (changed) this.changed()
@@ -879,7 +894,7 @@ export class Store extends EventEmitter {
   private releaseEmptyComposer(composer: Composer): boolean {
     if (
       composer.content ||
-      this.db.prepare('SELECT 1 FROM note_files WHERE note_id=?').get(composer.id)
+      this.db.prepare('SELECT 1 FROM note_attachments WHERE note_id=?').get(composer.id)
     )
       return false
     this.db
@@ -891,7 +906,7 @@ export class Store extends EventEmitter {
     let removed = false
     for (const composer of this.list<Composer>('composer')) {
       if (!matches(composer)) continue
-      this.db.prepare('DELETE FROM note_files WHERE note_id=?').run(composer.id)
+      this.db.prepare('DELETE FROM note_attachments WHERE note_id=?').run(composer.id)
       this.db
         .prepare("DELETE FROM documents WHERE kind='composer' AND id=?")
         .run(composerKey(composer))
@@ -930,7 +945,9 @@ export class Store extends EventEmitter {
     }
     const assets: FileAsset[] = existing as FileAsset[]
     const composer = this.ensureComposer(target)
-    const link = this.db.prepare('INSERT OR IGNORE INTO note_files(note_id,asset_id) VALUES(?,?)')
+    const link = this.db.prepare(
+      'INSERT OR IGNORE INTO note_attachments(note_id,attachment_id) VALUES(?,?)',
+    )
     for (const asset of assets) changed = link.run(composer.id, asset.id).changes > 0 || changed
     transaction.commit()
     if (changed) this.changed()
@@ -949,7 +966,9 @@ export class Store extends EventEmitter {
     }
     const composer = { ...current, content: '', version: version + 1 }
     this.writeComposer(composer)
-    const unlink = this.db.prepare('DELETE FROM note_files WHERE note_id=? AND asset_id=?')
+    const unlink = this.db.prepare(
+      'DELETE FROM note_attachments WHERE note_id=? AND attachment_id=?',
+    )
     for (const id of assetIds) unlink.run(composer.id, id)
     this.releaseEmptyComposer(composer)
     transaction.commit()
@@ -960,7 +979,7 @@ export class Store extends EventEmitter {
   noteAttachments(noteId: string): FileAsset[] {
     return this.db
       .prepare(
-        "SELECT f.*, o.id IS NOT NULL AS source_preview FROM canvas_files f JOIN note_files n ON n.asset_id=f.id LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE n.note_id=? ORDER BY f.rowid",
+        "SELECT f.*, b.size, o.id IS NOT NULL AS source_preview FROM attachments f JOIN blobs b ON b.hash=f.blob_hash JOIN note_attachments n ON n.attachment_id=f.id LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE n.note_id=? ORDER BY f.rowid",
       )
       .all(noteId)
       .map((row) => this.fileAssetFromRow(row))
@@ -969,7 +988,7 @@ export class Store extends EventEmitter {
   private assetNoteIds(assetId: string): Set<string> {
     return new Set(
       this.db
-        .prepare('SELECT note_id FROM note_files WHERE asset_id=?')
+        .prepare('SELECT note_id FROM note_attachments WHERE attachment_id=?')
         .all(assetId)
         .map((row) => String(row.note_id)),
     )
@@ -983,7 +1002,7 @@ export class Store extends EventEmitter {
   fileAsset(id: string): FileAsset | undefined {
     const row = this.db
       .prepare(
-        "SELECT f.*, o.id IS NOT NULL AS source_preview FROM canvas_files f LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE f.id=?",
+        "SELECT f.*, b.size, o.id IS NOT NULL AS source_preview FROM attachments f JOIN blobs b ON b.hash=f.blob_hash LEFT JOIN documents o ON o.kind='file-origin' AND o.id=f.id WHERE f.id=?",
       )
       .get(id)
     return row ? this.fileAssetFromRow(row) : undefined
@@ -1002,6 +1021,7 @@ export class Store extends EventEmitter {
       id: String(row.id),
       filename: String(row.filename),
       size: Number(row.size),
+      hash: String(row.blob_hash),
       mime: getMimeType(String(row.filename)) || 'application/octet-stream',
       createdAt: Number(row.created_at),
       ...(row.source_preview ? { sourcePreview: true } : {}),
@@ -1010,7 +1030,7 @@ export class Store extends EventEmitter {
 
   fileAssetIds(): string[] {
     return this.db
-      .prepare('SELECT id FROM canvas_files')
+      .prepare('SELECT id FROM attachments')
       .all()
       .map((row) => String(row.id))
   }
@@ -1020,7 +1040,7 @@ export class Store extends EventEmitter {
     if (
       this.db
         .prepare(
-          "SELECT 1 FROM note_files n JOIN documents d ON d.kind='composer' AND json_extract(d.body,'$.id')=n.note_id WHERE n.asset_id=?",
+          "SELECT 1 FROM note_attachments n JOIN documents d ON d.kind='composer' AND json_extract(d.body,'$.id')=n.note_id WHERE n.attachment_id=?",
         )
         .get(id)
     )
@@ -1045,17 +1065,17 @@ export class Store extends EventEmitter {
 
   removeFileAssetIfUnreferenced(id: string): boolean {
     if (this.fileAssetReferenced(id)) return false
-    const removed = this.db.prepare('DELETE FROM canvas_files WHERE id=?').run(id).changes > 0
+    const removed = this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
     this.db.prepare("DELETE FROM documents WHERE kind='file-origin' AND id=?").run(id)
     return removed
   }
 
-  setCanvasBackground(canvasId: string, data: Uint8Array, opacity: number) {
+  setCanvasBackground(canvasId: string, hash: string, opacity: number) {
     this.db
       .prepare(
-        'INSERT INTO canvas_backgrounds(canvas_id,image_id,opacity,data) VALUES(?,?,?,?) ON CONFLICT(canvas_id) DO UPDATE SET image_id=excluded.image_id, opacity=excluded.opacity, data=excluded.data',
+        'INSERT INTO canvas_backgrounds(canvas_id,image_id,opacity,blob_hash) VALUES(?,?,?,?) ON CONFLICT(canvas_id) DO UPDATE SET image_id=excluded.image_id, opacity=excluded.opacity, blob_hash=excluded.blob_hash',
       )
-      .run(canvasId, randomUUID(), opacity, data)
+      .run(canvasId, randomUUID(), opacity, hash)
     this.changed()
   }
   setCanvasBackgroundOpacity(canvasId: string, opacity: number) {
@@ -1068,11 +1088,48 @@ export class Store extends EventEmitter {
     this.db.prepare('DELETE FROM canvas_backgrounds WHERE canvas_id=?').run(canvasId)
     this.changed()
   }
-  getBackground(imageId: string): Uint8Array | undefined {
-    const result = this.db
-      .prepare('SELECT data FROM canvas_backgrounds WHERE image_id=?')
+  getBackground(imageId: string): { hash: string; size: number } | undefined {
+    const row = this.db
+      .prepare(
+        'SELECT b.hash, b.size FROM canvas_backgrounds c JOIN blobs b ON b.hash=c.blob_hash WHERE c.image_id=?',
+      )
       .get(imageId)
-    return result?.data as Uint8Array | undefined
+    return row ? { hash: String(row.hash), size: Number(row.size) } : undefined
+  }
+  /** Records stored content; its owner is recorded next, under the same blob lock. */
+  recordBlob(hash: string, size: number) {
+    this.db
+      .prepare('INSERT OR IGNORE INTO blobs(hash,size,created_at) VALUES(?,?,?)')
+      .run(hash, size, Date.now())
+  }
+  blobSize(hash: string): number | undefined {
+    const row = this.db.prepare('SELECT size FROM blobs WHERE hash=?').get(hash)
+    return row ? Number(row.size) : undefined
+  }
+  hasBlob(hash: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM blobs WHERE hash=?').get(hash)
+  }
+  private static readonly blobOwners = [
+    'SELECT 1 FROM attachments WHERE blob_hash=b.hash',
+    'SELECT 1 FROM canvas_backgrounds WHERE blob_hash=b.hash',
+  ]
+  /** Stored content no owner references; staged downloads are the store's own references. */
+  unreferencedBlobs(): string[] {
+    return this.db
+      .prepare(
+        `SELECT hash FROM blobs b WHERE ${Store.blobOwners.map((owner) => `NOT EXISTS (${owner})`).join(' AND ')}`,
+      )
+      .all()
+      .map((row) => String(row.hash))
+  }
+  removeBlobIfUnreferenced(hash: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `DELETE FROM blobs AS b WHERE hash=? AND ${Store.blobOwners.map((owner) => `NOT EXISTS (${owner})`).join(' AND ')}`,
+        )
+        .run(hash).changes > 0
+    )
   }
   addSession(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now())

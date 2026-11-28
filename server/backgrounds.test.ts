@@ -9,6 +9,7 @@ import { validateBackground, storedBackgroundContentType } from './backgrounds.t
 import { createApp } from './app.ts'
 import { Store, canvasSchema, type CanvasView } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
+import { AssetStore } from './assets.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -21,9 +22,11 @@ function fixture(t: TestContext) {
     closeSource: async () => {},
   } as unknown as TerminalManager
   let store = new Store(path)
-  let app = createApp(store, account, terminals)
+  const assets = new AssetStore(directory, store)
+  let app = createApp(store, account, terminals, { assets })
   store.addSession('fixture-session')
-  t.after(() => {
+  t.after(async () => {
+    await assets.close()
     store.close()
     rmSync(directory, { recursive: true, force: true })
   })
@@ -71,7 +74,7 @@ function fixture(t: TestContext) {
     reopen() {
       store.close()
       store = new Store(path)
-      app = createApp(store, account, terminals)
+      app = createApp(store, account, terminals, { assets })
     },
   }
 }

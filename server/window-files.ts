@@ -1,4 +1,5 @@
 import type { WindowContentOpen } from '../shared/window-content.ts'
+import { blobUrl } from '../shared/blob-url.ts'
 import type { AssetStore } from './assets.ts'
 import type { DownloadContext } from './open-download.ts'
 import { readSourceFile, regularSourceFiles, type SourceFile } from './source-file.ts'
@@ -121,7 +122,7 @@ export class WindowFileService {
           mime: asset.mime,
           sourcePreview: asset.sourcePreview,
           temporary: asset.temporary,
-          url: asset.temporary ? `/api/downloads/${id}` : `/api/files/${id}`,
+          url: asset.temporary ? `/api/downloads/${id}` : blobUrl(asset),
         }
       } catch (error) {
         await upload?.abort()

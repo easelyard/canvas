@@ -12,7 +12,14 @@ import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from 
 
 const id = '11111111-1111-4111-8111-111111111111',
   instance = { id: '22222222-2222-4222-8222-222222222222', base: 'https://source.example/subpath/' }
-const asset = { id, filename: 'image.png', mime: 'image/png', size: 3, createdAt: 0 }
+const asset = {
+  id,
+  filename: 'image.png',
+  mime: 'image/png',
+  size: 3,
+  hash: 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+  createdAt: 0,
+}
 test('selected note clipboard preserves whitespace and attachment positions without credentials', () => {
   const copied = noteClipboard(
     `First\n${attachmentToken(id)} then ${attachmentToken(id)}\n`,
@@ -22,7 +29,13 @@ test('selected note clipboard preserves whitespace and attachment positions with
   assert.equal(clipboardText(copied), 'First\nimage.png then image.png\n')
   assert.deepEqual(parseNoteClipboard(JSON.stringify(copied)), copied)
   assert.deepEqual(copied.parts[1], {
-    reference: { instance: instance.id, base: instance.base, assetId: id },
+    reference: {
+      instance: instance.id,
+      base: instance.base,
+      assetId: id,
+      hash: asset.hash,
+      filename: 'image.png',
+    },
     filename: 'image.png',
   })
   assert.throws(() => noteClipboard(attachmentToken(id), [], instance), /fileTransfer.fileMissing/)
