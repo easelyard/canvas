@@ -1,0 +1,296 @@
+// Assets: their uploads, files, versions, association, deletion, archives and cards.
+import { Readable } from 'node:stream'
+import { z } from 'zod'
+import { bearerToken } from '../auth.ts'
+import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
+import { isBlobHash } from '../assets.ts'
+import { zipStream } from '../zip.ts'
+import { assetTitle } from '../../shared/assets.ts'
+import { isSystemCanvas } from '../../shared/system-canvases.ts'
+import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
+import type { RouteContext } from './context.ts'
+import { captureAddress } from '../capture-address.ts'
+import { SourcePreviewError } from '../source-preview.ts'
+
+const hashSchema = z.string().refine(isBlobHash, 'Invalid content hash')
+const fileSchema = z
+  .object({ path: z.string().transform((value) => assetPath(value)), hash: hashSchema })
+  .strict()
+const filesSchema = z.array(fileSchema).min(1).max(4096)
+const associationSchema = z
+  .object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300).optional() })
+  .strict()
+const descriptionSchema = z.string().max(2000)
+
+export function assetRoutes({ app, store, options }: RouteContext) {
+  const records = store.assets
+  const association = (value: z.infer<typeof associationSchema> | null | undefined) => {
+    if (value && !store.get<Source>('source', value.sourceId))
+      throw new Error('Connection not found')
+    return value ?? undefined
+  }
+  const conflict = (error: unknown) =>
+    error instanceof AssetConflict
+      ? { error: error.message, code: 'asset-conflict', paths: error.paths }
+      : undefined
+
+  // Raw bytes first: an Asset names its files' content by hash once every upload is complete.
+  app.post('/api/blobs', async (c) => {
+    if (!options.assets) return c.json({ error: 'File storage unavailable' }, 503)
+    const size = z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .parse(c.req.query('size'))
+    const session = bearerToken(c.req.header('authorization'))
+    const controller = new AbortController(),
+      abort = () => controller.abort()
+    const check = () => {
+      if (!store.hasSession(session)) abort()
+    }
+    c.req.raw.signal.addEventListener('abort', abort, { once: true })
+    store.on('sessions', check)
+    try {
+      const body = c.req.raw.body
+      const chunks: AsyncIterable<Uint8Array> = body
+        ? Readable.fromWeb(body as import('node:stream/web').ReadableStream)
+        : Readable.from([])
+      return c.json(await options.assets.receive(chunks, size, controller.signal), 201)
+    } finally {
+      c.req.raw.signal.removeEventListener('abort', abort)
+      store.off('sessions', check)
+    }
+  })
+
+  app.post('/api/assets', async (c) => {
+    const input = z
+      .object({
+        files: filesSchema,
+        description: descriptionSchema.optional(),
+        association: associationSchema.optional(),
+        canvas: z
+          .object({ canvasId: z.string().uuid(), x: z.number().finite(), y: z.number().finite() })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .parse(await c.req.json())
+    if (
+      input.canvas &&
+      (isSystemCanvas(input.canvas.canvasId) || !store.get('canvas', input.canvas.canvasId))
+    )
+      return c.json({ error: 'Canvas not found' }, 404)
+    try {
+      const asset = records.create({
+        origin: 'upload',
+        description: input.description,
+        association: association(input.association),
+        files: input.files,
+      })
+      if (input.canvas)
+        store.addAssetCard(input.canvas.canvasId, asset.id, {
+          x: input.canvas.x,
+          y: input.canvas.y,
+        })
+      return c.json(asset, 201)
+    } catch (error) {
+      const body = conflict(error)
+      if (body) return c.json(body, 409)
+      throw error
+    }
+  })
+
+  app.post('/api/assets/:id/files', async (c) => {
+    const input = z
+      .object({
+        files: filesSchema,
+        replace: z.boolean().optional(),
+        description: descriptionSchema.optional(),
+      })
+      .strict()
+      .parse(await c.req.json())
+    try {
+      return c.json(records.addFiles(c.req.param('id'), input.files, input))
+    } catch (error) {
+      const body = conflict(error)
+      if (body) return c.json(body, 409)
+      throw error
+    }
+  })
+
+  app.patch('/api/assets/:id', async (c) => {
+    const input = z
+      .object({
+        description: descriptionSchema.optional(),
+        association: associationSchema.nullable().optional(),
+      })
+      .strict()
+      .parse(await c.req.json())
+    return c.json(
+      records.update(c.req.param('id'), {
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.association !== undefined
+          ? { association: association(input.association) ?? null }
+          : {}),
+      }),
+    )
+  })
+
+  app.post('/api/assets/:id/restore', async (c) => {
+    const { path, version } = z
+      .object({ path: z.string(), version: z.number().int().positive() })
+      .strict()
+      .parse(await c.req.json())
+    return c.json(records.restoreVersion(c.req.param('id'), assetPath(path), version))
+  })
+
+  app.post('/api/assets/:id/remove', async (c) => {
+    const { paths } = z
+      .object({ paths: z.array(z.string()).min(1).max(4096).optional() })
+      .strict()
+      .parse(await c.req.json())
+    return c.json(records.removeFiles(c.req.param('id'), paths))
+  })
+
+  app.post('/api/asset-undo/:token', (c) => {
+    const asset = records.undoDelete(c.req.param('token'))
+    return asset ? c.json(asset) : c.json({ error: 'Undo expired' }, 404)
+  })
+
+  app.post('/api/asset-seen', async (c) => {
+    const { sourceId, windowId } = z
+      .object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) })
+      .strict()
+      .parse(await c.req.json())
+    records.markSeen(sourceId, windowId)
+    return c.body(null, 204)
+  })
+
+  app.get('/api/assets/:id/archive', (c) => {
+    const asset = records.get(c.req.param('id'))
+    if (!asset || !options.assets) return c.json({ error: 'Asset not found' }, 404)
+    const files = options.assets
+    const stream = zipStream(
+      asset.files.map((file) => ({
+        path: file.path,
+        size: file.current.size,
+        modified: file.current.createdAt,
+        open: () => files.readBlob(file.current.hash, file.current.size),
+      })),
+    )
+    const name = (assetTitle(asset).replace(/\/$/u, '') || 'asset') + '.zip'
+    const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
+    return c.newResponse(Readable.toWeb(stream) as ReadableStream, 200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+  })
+
+  app.post('/api/canvases/:id/assets', async (c) => {
+    const id = c.req.param('id')
+    const input = z
+      .object({ assetId: z.string().uuid() })
+      .merge(nodeLayoutSchema.pick({ x: true, y: true }))
+      .strict()
+      .parse(await c.req.json())
+    if (isSystemCanvas(id) || !store.get<Canvas>('canvas', id))
+      return c.json({ error: 'Canvas not found' }, 404)
+    if (!records.get(input.assetId)) return c.json({ error: 'Asset not found' }, 404)
+    return c.json(
+      store.canvasView(store.addAssetCard(id, input.assetId, { x: input.x, y: input.y })),
+    )
+  })
+
+  // A temporary preview of `canvas open` or of a scanned file, kept as an Asset of its terminal.
+  app.post('/api/downloads/:ticket/asset', async (c) => {
+    const { to, replace } = z
+      .object({ to: z.string().uuid().optional(), replace: z.boolean().optional() })
+      .strict()
+      .parse(await c.req.json())
+    const session = bearerToken(c.req.header('authorization'))
+    const id = options.stagedAssetId?.(c.req.param('ticket'), session)
+    const staged = id ? options.assets?.temporaryAsset(id) : undefined
+    if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
+    const file: NewFile = {
+      path: assetPath(staged.asset.filename),
+      hash: staged.asset.hash,
+      ...(staged.origin ? { originPath: staged.origin.path } : {}),
+    }
+    try {
+      if (to) return c.json(records.addFiles(to, [file], { replace }).asset)
+      const source = staged.origin && store.get<Source>('source', staged.origin.sourceId)
+      return c.json(
+        records.create({
+          origin: 'terminal',
+          files: [file],
+          ...(staged.association?.sourceId
+            ? {
+                association: {
+                  sourceId: staged.association.sourceId,
+                  ...(staged.association.windowId ? { windowId: staged.association.windowId } : {}),
+                },
+              }
+            : {}),
+          ...(source && sourceConnectionKey(source) === staged.origin!.sourceKey
+            ? { originSource: { sourceId: source.id, sourceKey: staged.origin!.sourceKey } }
+            : {}),
+        }),
+        201,
+      )
+    } catch (error) {
+      const body = conflict(error)
+      if (body) return c.json(body, 409)
+      throw error
+    }
+  })
+
+  // HTML and Markdown files that came from a connection preview from their original directory.
+  app.post('/api/assets/:id/preview', async (c) => {
+    const body = z
+      .object({
+        path: z.string(),
+        version: z.number().int().positive().optional(),
+        apiBase: z.string().max(2048),
+      })
+      .strict()
+      .parse(await c.req.json())
+    const file = records.file(c.req.param('id'), assetPath(body.path), body.version)
+    if (!file || !options.previewOrigin)
+      return c.json(
+        { error: 'Original preview unavailable', code: 'source-preview-unavailable' },
+        404,
+      )
+    let publicBase: string
+    try {
+      const url = new URL(c.req.url)
+      url.searchParams.set('apiBase', body.apiBase)
+      publicBase = captureAddress(url, c.req.header('x-forwarded-prefix'))!
+    } catch {
+      return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
+    }
+    try {
+      return c.json(
+        await options.previewOrigin(
+          file.origin,
+          bearerToken(c.req.header('authorization')),
+          publicBase,
+        ),
+      )
+    } catch (error) {
+      if (error instanceof SourcePreviewError)
+        return c.json(
+          { error: error.message, code: error.code },
+          error.code === 'source-preview-unavailable' ? 404 : 502,
+        )
+      throw error
+    }
+  })
+
+  app.get('/api/settings/asset-prune', (c) => {
+    const limit = z.coerce.number().int().min(0).max(1000).parse(c.req.query('limit'))
+    return c.json(records.prunePreview(limit))
+  })
+}

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { Store, type Canvas, type NoteNode, type NoteNodeView } from './state.ts'
 import { createApp } from './app.ts'
-import { receiveCanvasFile } from './canvas-files.ts'
+import { receiveFile } from './canvas-files.ts'
 import { CARD_REMOVAL_UNDO_MS } from '../shared/card-removal.ts'
 import type { TerminalManager } from './terminals.ts'
 import { blobUrl, storedBlobs } from './test-blobs.ts'
@@ -121,11 +121,12 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
         body: stream,
         duplex: 'half',
       } as RequestInit)
-      const pending = receiveCanvasFile(
+      const pending = receiveFile(
         f.store,
         f.assets,
-        f.canvas.id,
-        { noteId: f.note.id, filename: 'partial.png', size: 9 },
+        { filename: 'partial.png', size: 9 },
+        { canvasId: f.canvas.id, noteId: f.note.id },
+        () => f.store.hasNote(f.canvas.id, f.note.id),
         request,
         'fixture',
       )

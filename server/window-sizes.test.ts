@@ -193,6 +193,7 @@ test('normal native geometry derives from the latest shared dimensions and atomi
   const settings = {
     contentFont: { stack: [{ family: 'Fixture Mono' }], ligatures: false },
     terminalCell: { width: 8, height: 18 },
+    assetVersionLimit: 0,
   }
   store.updateSettings(settings)
   assert.deepEqual(snapshots, [{ settings, grid: { cols: 100, rows: 30 } }])

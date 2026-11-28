@@ -1,8 +1,7 @@
 import type { WindowContentOpen } from '../shared/window-content.ts'
-import { blobUrl } from '../shared/blob-url.ts'
 import type { AssetStore } from './assets.ts'
-import type { DownloadContext } from './open-download.ts'
 import { readSourceFile, regularSourceFiles, type SourceFile } from './source-file.ts'
+import { assetPath, type NewFile } from './asset-records.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
 
 interface Access {
@@ -84,13 +83,12 @@ export class WindowFileService {
     })
   }
 
-  /** Copies one source file to Canvas: staged for a download, or as a card on a canvas. */
+  /** Copies one source file to Canvas as a staged download of this window. */
   open(
     source: Source,
     windowId: string,
     path: string,
     sessionId: string,
-    context: DownloadContext & { position?: { x: number; y: number } },
     signal: AbortSignal,
   ): Promise<WindowContentOpen> {
     return this.run(source, sessionId, true, signal, async (signal, current) => {
@@ -104,25 +102,21 @@ export class WindowFileService {
           await upload.write(bytes)
         }
         current()
-        const destination = context.position
-          ? { canvasId: context.canvasId, position: context.position }
-          : { ...context, sourceId: source.id, windowId }
         const asset = await upload.complete(
           {
-            ...destination,
+            staged: { sourceId: source.id, windowId },
             origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
           },
           signal,
         )
-        const id = asset.temporary ? this.options.registerStaged(asset.id, sessionId) : asset.id
+        const id = this.options.registerStaged(asset.id, sessionId)
         return {
           id,
           filename: asset.filename,
           size: asset.size,
           mime: asset.mime,
           sourcePreview: asset.sourcePreview,
-          temporary: asset.temporary,
-          url: asset.temporary ? `/api/downloads/${id}` : blobUrl(asset),
+          url: `/api/downloads/${id}`,
         }
       } catch (error) {
         await upload?.abort()
@@ -130,6 +124,42 @@ export class WindowFileService {
       } finally {
         await file?.close()
       }
+    })
+  }
+
+  /**
+   * Copies chosen source files into one Asset of this window: a new one, or `to`. Every file is
+   * stored before the Asset changes, so a failed copy changes nothing.
+   */
+  save(
+    source: Source,
+    windowId: string,
+    paths: string[],
+    sessionId: string,
+    options: { to?: string; replace?: boolean },
+    signal: AbortSignal,
+  ) {
+    return this.run(source, sessionId, true, signal, async (signal, current) => {
+      const files: NewFile[] = []
+      for (const path of paths) {
+        const file = await (this.options.readFile || readSourceFile)(source, path, signal)
+        try {
+          current()
+          const { hash } = await this.options.assets.receive(file.chunks, file.size, signal)
+          files.push({ path: assetPath(file.filename), hash, originPath: path })
+        } finally {
+          await file.close()
+        }
+      }
+      current()
+      const records = this.options.store.assets
+      if (options.to) return records.addFiles(options.to, files, { replace: options.replace }).asset
+      return records.create({
+        origin: 'terminal',
+        association: { sourceId: source.id, windowId },
+        originSource: { sourceId: source.id, sourceKey: sourceConnectionKey(source) },
+        files,
+      })
     })
   }
 

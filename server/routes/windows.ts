@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { bearerToken } from '../auth.ts'
 import { receiveFile } from '../canvas-files.ts'
-import { sourceConnectionKey, nodeLayoutSchema, composerKey, type Source } from '../state.ts'
+import { sourceConnectionKey, composerKey, type Source } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshSource } from '../source-follow.ts'
 import { parseWriteMark } from '../write-order.ts'
@@ -17,6 +17,7 @@ import {
   sourcePathSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
+import { AssetConflict } from '../asset-records.ts'
 
 export function windowRoutes({ app, store, terminals, options, order, source }: RouteContext) {
   const composerTarget = (c: { req: { param(name: string): string } }) => ({
@@ -150,18 +151,9 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     return c.json({ files: Object.fromEntries(files) })
   })
   app.post('/api/sources/:id/spaces/:space/windows/:window/files/open', async (c) => {
-    const { path, ...context } = z
-      .object({
-        path: sourcePathSchema,
-        canvasId: z.union([z.string().uuid(), z.literal('overview')]).optional(),
-        anchorId: z.string().max(150).optional(),
-        position: nodeLayoutSchema.pick({ x: true, y: true }).optional(),
-      })
+    const { path } = z
+      .object({ path: sourcePathSchema })
       .strict()
-      .refine(
-        (value) =>
-          !value.position || (!!value.canvasId && value.canvasId !== 'overview' && !value.anchorId),
-      )
       .parse(await c.req.json())
     if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
     return c.json(
@@ -170,10 +162,36 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
         c.req.param('window'),
         path,
         bearerToken(c.req.header('authorization')),
-        context,
         c.req.raw.signal,
       ),
     )
+  })
+  app.post('/api/sources/:id/spaces/:space/windows/:window/files/save', async (c) => {
+    const { paths, to, replace } = z
+      .object({
+        paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS),
+        to: z.string().uuid().optional(),
+        replace: z.boolean().optional(),
+      })
+      .strict()
+      .parse(await c.req.json())
+    if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
+    try {
+      return c.json(
+        await options.windowFiles.save(
+          source(c.req.param('id')),
+          c.req.param('window'),
+          paths,
+          bearerToken(c.req.header('authorization')),
+          { to, replace },
+          c.req.raw.signal,
+        ),
+      )
+    } catch (error) {
+      if (error instanceof AssetConflict)
+        return c.json({ error: error.message, code: 'asset-conflict', paths: error.paths }, 409)
+      throw error
+    }
   })
   app.post('/api/sources/:id/spaces', async (c) => {
     const { name, sourceSpaceId } = createSpaceSchema.parse(await c.req.json())

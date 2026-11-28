@@ -3,6 +3,7 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { buildInfo } from '../server/build-info.ts'
 import { captureApplication, previewApplication, type CaptureOptions } from './capture.ts'
+import * as assets from './assets.ts'
 import { internal } from './internal.ts'
 import { openPath, openUrl } from './open.ts'
 import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
@@ -10,10 +11,11 @@ import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
 const routing = `Routing uses HERDR_SOCKET_PATH and HERDR_PANE_ID, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID,
 from this process. A daemon must receive the originating pane's values for each invocation.`
 
-const help = `Usage: canvas [serve | open [--preview] <path-or-url> | preview [directory] | capture [options] <command> | version]
+const help = `Usage: canvas [serve | open [--preview] <path-or-url> | assets <command> | preview [directory] | capture [options] <command> | version]
 
   serve       Start Canvas (default)
-  open        Open a file, directory or URL from a connected herdr pane
+  open        Preview a file, open a directory or URL from a connected herdr pane
+  assets      Keep files in Canvas and take them back (canvas assets --help)
   preview     Serve a directory and preview its static website in this terminal
   capture     Run a command and show its loopback Web UI in this terminal
   version     Print the installed version
@@ -30,6 +32,20 @@ Capture examples:
   canvas capture npm start
   canvas capture -c 'node server.js --port "$PORT"'
 Use canvas capture --help for ports, environment and readiness options.
+`
+
+const assetsHelp = `Usage: canvas assets <command> [options]
+
+  push <path…> [-m TEXT]                    keep files and folders as a new Asset of this terminal
+  push --to ID [<path…>] [-m TEXT] [--replace]
+                                            add files to an Asset, or only change its description;
+                                            --replace keeps a changed file as a new version
+  list [--all]                              this terminal's Assets, or every Asset
+  show ID                                   an Asset's files and kept versions
+  pull ID [<path…>] [--version N] [-o DIR]  copy files here (default: a new folder in the inbox)
+  rm --from ID [<path…>]                    remove files, or the whole Asset
+
+Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 `
 
 const runtimeOption = {
@@ -263,6 +279,93 @@ const failure: Record<keyof typeof commands, (preview: boolean) => string> = {
   open: (preview) => (preview ? 'preview failed' : 'file transfer failed'),
 }
 
+async function assetsCommand(argv: string[]): Promise<number> {
+  const [action, ...args] = argv
+  if (!action || ['--help', '-h', 'help'].includes(action)) {
+    ;(action ? process.stdout : process.stderr).write(assetsHelp)
+    return action ? 0 : 2
+  }
+  try {
+    const { values, positionals } = (() => {
+      try {
+        return parseArgs({
+          args,
+          allowPositionals: true,
+          strict: true,
+          options: {
+            help: { type: 'boolean', short: 'h' },
+            runtime: { type: 'string' },
+            message: { type: 'string', short: 'm' },
+            to: { type: 'string' },
+            from: { type: 'string' },
+            replace: { type: 'boolean' },
+            all: { type: 'boolean' },
+            version: { type: 'string' },
+            output: { type: 'string', short: 'o' },
+          },
+        })
+      } catch (error) {
+        throw new UsageError((error as Error).message.split('\n')[0]!)
+      }
+    })()
+    if (values.help) {
+      process.stdout.write(assetsHelp)
+      return 0
+    }
+    const runtime = runtimeOf(values.runtime)
+    await handOff(runtime)
+    const allowed: Record<string, string[]> = {
+      push: ['message', 'to', 'replace', 'runtime'],
+      list: ['all', 'runtime'],
+      show: ['runtime'],
+      pull: ['version', 'output', 'runtime'],
+      rm: ['from', 'runtime'],
+    }
+    if (!allowed[action]) throw new UsageError(`unknown assets command: ${action}`)
+    const extra = Object.keys(values).filter((key) => !allowed[action]!.includes(key))
+    if (extra.length) throw new UsageError(`--${extra[0]} does not apply to assets ${action}`)
+    const id = (value: unknown) => {
+      if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/iu.test(value))
+        throw new UsageError('an Asset ID is required')
+      return value.toLowerCase()
+    }
+    if (action === 'push')
+      await assets.push(positionals, {
+        ...(values.to !== undefined ? { to: id(values.to) } : {}),
+        ...(values.message !== undefined ? { description: values.message as string } : {}),
+        replace: !!values.replace,
+        runtime,
+      })
+    else if (action === 'list') {
+      if (positionals.length) throw new UsageError('assets list takes no paths')
+      await assets.list({ all: !!values.all, runtime })
+    } else if (action === 'show') {
+      if (positionals.length !== 1) throw new UsageError('assets show takes one Asset ID')
+      await assets.show(id(positionals[0]), { runtime })
+    } else if (action === 'pull') {
+      const [asset, ...paths] = positionals
+      const version = values.version === undefined ? undefined : Number(values.version)
+      if (version !== undefined && !(Number.isInteger(version) && version > 0))
+        throw new UsageError('--version needs a positive number')
+      await assets.pull(id(asset), paths, {
+        ...(values.output !== undefined ? { output: values.output as string } : {}),
+        ...(version !== undefined ? { version } : {}),
+        runtime,
+      })
+    } else await assets.remove(id(values.from), positionals, { runtime })
+    return 0
+  } catch (error) {
+    if (error instanceof UsageError) {
+      process.stderr.write(`${assetsHelp}canvas assets: error: ${error.message}\n`)
+      return 2
+    }
+    process.stderr.write(
+      `canvas: ${error instanceof CanvasError ? error.message : 'Asset request failed'}\n`,
+    )
+    return 1
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command = 'serve', ...args] = argv
   if (
@@ -281,6 +384,7 @@ async function main(argv: string[]): Promise<number> {
     return -1
   }
   if (command === 'internal') return internal(args)
+  if (command === 'assets') return assetsCommand(args)
   if (
     (command !== 'open' && command !== 'preview' && command !== 'capture') ||
     (command === 'open' && !args.length)

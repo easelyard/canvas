@@ -16,6 +16,7 @@ import { Store, type Source } from './state.ts'
 import { WriteOrder } from './write-order.ts'
 import type { TerminalManager } from './terminals.ts'
 import { BackgroundError, backgroundContentType } from './backgrounds.ts'
+import { assetRoutes } from './routes/assets.ts'
 export type { Account } from './account.ts'
 export function createApp(
   store: Store,
@@ -93,6 +94,7 @@ export function createApp(
     eventRoutes,
     sourceRoutes,
     canvasRoutes,
+    assetRoutes,
   ])
     routes(context)
   app.onError((error, c) => {

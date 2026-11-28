@@ -25,13 +25,9 @@ const CONTEXT_TIMEOUT = 10_000
 const STAGED_LIFETIME = 60 * 60_000
 const rejected = Buffer.from('{"ok":false}\n')
 
-type DownloadState = 'offered' | 'accepted' | 'transferring'
+type DownloadState = 'accepted' | 'transferring'
 type DownloadReason =
   'cancelled' | 'timed-out' | 'disconnected' | 'invalid-transfer' | 'not-attached'
-export interface DownloadContext {
-  canvasId?: string
-  anchorId?: string
-}
 interface Upload {
   write(chunk: Buffer): Promise<void>
   complete(target: FileAssetContext): Promise<FileAsset & { temporary: boolean }>
@@ -68,6 +64,13 @@ export interface OpenDownloadOptions {
     header: Record<string, unknown>,
     socket: Socket,
     recipient: DownloadRecipient,
+  ): Promise<void>
+  /** Serves `canvas assets` requests of a source's terminals. */
+  assets?(
+    source: Source,
+    windowId: string | undefined,
+    header: Record<string, unknown>,
+    socket: Socket,
   ): Promise<void>
   prepare(source: Source, localSocket: string): Promise<PreparedOpenBridge>
   publishRemote?(source: Source, record: RegistryRecord): Promise<() => Promise<void>>
@@ -123,7 +126,6 @@ interface DownloadTicket {
   lastProgressAt: number
   body?: Writable
   upload?: Upload
-  context?: DownloadContext
   releaseSource: () => void
   timer?: ReturnType<typeof setTimeout>
   removeCloseListener: () => void
@@ -154,6 +156,7 @@ function safeFilename(value: unknown): string | undefined {
 /** What a helper asks for over the bridge, once its header is read and checked. */
 type HelperRequest = { paneId: string } & (
   | { kind: 'capture' }
+  | { kind: 'asset' }
   | { kind: 'directory' | 'url'; path: string }
   | { kind: 'file'; filename: string; size: number; path?: string }
 )
@@ -179,6 +182,8 @@ function helperRequest(
     switch (header.kind) {
       case 'capture':
         return { kind: 'capture', paneId }
+      case 'asset':
+        return { kind: 'asset', paneId }
       case 'directory':
       case 'url':
         if (header.size !== undefined || header.filename !== undefined) return
@@ -439,6 +444,17 @@ export class OpenDownloadService {
           (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
         ),
       )
+    // Assets need no browser; a pane Canvas cannot name leaves only its connection.
+    if (request.kind === 'asset') {
+      if (!this.options.assets) return refuse('asset-unavailable')
+      socket.once('close', this.retainSource(source.id))
+      return this.options.assets(
+        source,
+        matches.length === 1 ? matches[0]!.id : undefined,
+        header as Record<string, unknown>,
+        socket,
+      )
+    }
     if (matches.length !== 1) return refuse('pane-unavailable')
     const [window] = matches as [(typeof matches)[number]]
     const recipient = await this.options.recipient(source.id, window.id).catch(() => undefined)
@@ -477,7 +493,7 @@ export class OpenDownloadService {
         : {}),
       filename,
       size,
-      state: 'offered',
+      state: 'accepted',
       transferred: 0,
       recipient: recipient.socket,
       lastProgressAt: 0,
@@ -485,24 +501,14 @@ export class OpenDownloadService {
       removeCloseListener: () => {},
     }
     const onClose = () => this.finish(ticket, 'failed', 'disconnected')
-    const onRecipientClose = () => {
-      if (ticket.state === 'offered') this.finish(ticket, 'failed', 'not-attached')
-    }
-    recipient.socket.once('close', onRecipientClose)
     socket.once('close', onClose)
-    ticket.removeCloseListener = () => {
-      recipient.socket.off('close', onRecipientClose)
-      socket.off('close', onClose)
-    }
+    ticket.removeCloseListener = () => socket.off('close', onClose)
     this.tickets.set(id, ticket)
     socket.setTimeout(0)
-    this.deadline(ticket, this.options.contextTimeoutMs ?? CONTEXT_TIMEOUT, 'not-attached')
-    try {
-      recipient.socket.send({ type: 'file-context', id, filename, size: ticket.size })
-      socket.write(jsonLine({ state: 'offered', transferred: 0, size: ticket.size }))
-    } catch {
-      this.finish(ticket, 'failed', 'disconnected')
-    }
+    // An open is always a temporary preview for the browser showing this terminal.
+    ticket.state = 'accepted'
+    this.deadline(ticket, this.options.progressTimeoutMs ?? 60_000, 'timed-out')
+    void this.copy(ticket).catch(() => this.finish(ticket, 'failed', 'invalid-transfer'))
   }
 
   private async sendReference(
@@ -653,18 +659,6 @@ export class OpenDownloadService {
     if (ticket) this.finish(ticket, 'cancelled', 'cancelled')
   }
 
-  prepare(ticketId: string, sessionId: string, context?: DownloadContext): boolean {
-    const ticket = this.tickets.get(ticketId)
-    if (!ticket || ticket.sessionId !== sessionId) return false
-    if (ticket.state === 'offered') {
-      ticket.context = { ...context }
-      ticket.state = 'accepted'
-      this.deadline(ticket, this.options.progressTimeoutMs ?? 60_000, 'timed-out')
-      void this.copy(ticket).catch(() => this.finish(ticket, 'failed', 'invalid-transfer'))
-    }
-    return true
-  }
-
   private async copy(ticket: DownloadTicket): Promise<void> {
     ticket.upload = await this.options.createUpload({
       filename: ticket.filename,
@@ -713,20 +707,18 @@ export class OpenDownloadService {
         }
         const complete = async () => {
           const asset = await upload.complete({
-            ...ticket.context,
-            sourceId: ticket.sourceId,
-            windowId: ticket.windowId,
-            origin: ticket.origin,
+            staged: { sourceId: ticket.sourceId, windowId: ticket.windowId },
+            ...(ticket.origin ? { origin: ticket.origin } : {}),
           })
           if (this.tickets.get(ticket.id) !== ticket) {
             callback(new Error('File transfer cancelled'))
             return
           }
-          if (asset.temporary) this.registerStaged(asset.id, ticket.sessionId, ticket.id)
+          this.registerStaged(asset.id, ticket.sessionId, ticket.id)
           // Success means the server has committed the complete file. Browser
           // download speed, save-dialog choices and HTTP aborts are independent.
           this.finish(ticket, 'completed')
-          if (asset.temporary && ticket.recipient.readyState === 1) {
+          if (ticket.recipient.readyState === 1) {
             try {
               ticket.recipient.send({
                 type: 'download',

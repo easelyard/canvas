@@ -205,18 +205,16 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     store.close()
     await rm(directory, { recursive: true, force: true })
   })
-  const sourceId = randomUUID(),
-    windowId = 'window'
   const canvas = store.put('canvas', {
     id: randomUUID(),
     name: 'Seek fixture',
     nodes: [
       {
-        type: 'terminal',
-        id: 'anchor',
-        sourceId,
-        spaceId: 'space',
-        windowId,
+        type: 'note',
+        id: 'note',
+        title: '',
+        content: '',
+        color: 'yellow',
         x: 0,
         y: 0,
         width: 480,
@@ -229,9 +227,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
   await upload.write(bytes)
   const asset = await upload.complete({
     canvasId: canvas.id,
-    anchorId: 'anchor',
-    sourceId,
-    windowId,
+    noteId: 'note',
   })
   const reads: Array<{ range?: { start: number; end: number }; stream: ReadStream }> = []
   const read = assets.readBlob.bind(assets)

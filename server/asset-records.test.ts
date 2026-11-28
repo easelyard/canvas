@@ -1,0 +1,297 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AssetStore } from './assets.ts'
+import { createApp } from './app.ts'
+import { Store, type Canvas, type Source } from './state.ts'
+import type { TerminalManager } from './terminals.ts'
+import { AssetConflict } from './asset-records.ts'
+import { assetTitle } from '../shared/assets.ts'
+import { blobFile, storedBlobs } from './test-blobs.ts'
+
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-asset-records-'))
+  const store = new Store(join(root, 'canvas.db')),
+    files = new AssetStore(root, store)
+  const source = store.put<Source>('source', {
+    id: randomUUID(),
+    name: 'Fixture',
+    runtime: 'herdr',
+    transport: 'local',
+  })
+  const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'One', nodes: [] })
+  const app = createApp(
+    store,
+    { username: 'fixture', passwordHash: 'unused' },
+    {
+      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
+    } as unknown as TerminalManager,
+    { assets: files },
+  )
+  store.addSession('owner')
+  t.after(async () => {
+    await files.close()
+    store.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const blob = async (text: string) => {
+    async function* chunks() {
+      yield Buffer.from(text)
+    }
+    return (await files.receive(chunks(), Buffer.byteLength(text))).hash
+  }
+  const request = (path: string, method = 'GET', body?: unknown) =>
+    app.request(`http://localhost${path}`, {
+      method,
+      headers: {
+        Host: 'localhost',
+        Authorization: 'Bearer owner',
+        'Content-Type': 'application/json',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+  return { root, store, files, records: store.assets, source, canvas, blob, request }
+}
+
+test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing paths', async (t) => {
+  const f = await fixture(t)
+  const [a, b] = [await f.blob('alpha'), await f.blob('beta')]
+  const asset = f.records.create({
+    origin: 'terminal',
+    association: { sourceId: f.source.id, windowId: 'w1' },
+    files: [
+      { path: 'site/index.html', hash: a },
+      { path: 'site/img/logo.png', hash: b },
+    ],
+  })
+  assert.deepEqual(
+    asset.files.map((file) => [file.path, file.current.version, file.mime]),
+    [
+      ['site/index.html', 1, 'text/html; charset=utf-8'],
+      ['site/img/logo.png', 1, 'image/png'],
+    ],
+  )
+  assert.equal(assetTitle(asset), 'site/')
+  assert.equal(asset.windowId, 'w1')
+  for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
+    assert.throws(() => f.records.create({ origin: 'upload', files: [{ path, hash: a }] }))
+  assert.throws(
+    () =>
+      f.records.create({
+        origin: 'upload',
+        files: [
+          { path: 'x', hash: a },
+          { path: 'x', hash: b },
+        ],
+      }),
+    AssetConflict,
+  )
+  assert.throws(
+    () => f.records.addFiles(asset.id, [{ path: 'site', hash: a }]),
+    AssetConflict,
+    'a path is a file or a folder, never both',
+  )
+  assert.throws(() =>
+    f.records.create({ origin: 'upload', files: [{ path: 'gone.txt', hash: 'ab'.repeat(32) }] }),
+  )
+})
+
+test('replacing a path needs consent, makes a version, and identical content changes nothing', async (t) => {
+  const f = await fixture(t)
+  const [one, two, three] = [await f.blob('v1'), await f.blob('v2'), await f.blob('v3')]
+  const asset = f.records.create({ origin: 'upload', files: [{ path: 'report.md', hash: one }] })
+  assert.throws(
+    () => f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }]),
+    (error: unknown) => error instanceof AssetConflict && error.paths[0] === 'report.md',
+  )
+  const before = f.records.get(asset.id)!.updatedAt
+  const same = f.records.addFiles(asset.id, [{ path: 'report.md', hash: one }], { replace: true })
+  assert.deepEqual([same.changed, same.unchanged], [[], ['report.md']])
+  assert.equal(same.asset.updatedAt, before, 'no change keeps the update time')
+  f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }], { replace: true })
+  const third = f.records.addFiles(asset.id, [{ path: 'report.md', hash: three }], {
+    replace: true,
+    description: 'Third draft',
+  }).asset
+  const file = third.files[0]!
+  assert.deepEqual(
+    file.versions.map((version) => [version.version, version.hash]),
+    [
+      [3, three],
+      [2, two],
+      [1, one],
+    ],
+  )
+  assert.equal(third.description, 'Third draft')
+  const restored = f.records.restoreVersion(asset.id, 'report.md', 1).files[0]!
+  assert.deepEqual([restored.current.version, restored.current.hash], [4, one])
+  assert.equal(
+    f.records.restoreVersion(asset.id, 'report.md', 4).files[0]!.current.version,
+    4,
+    'restoring the current content adds nothing',
+  )
+})
+
+test('the version cap keeps the newest versions, never reuses numbers, and 0 keeps all', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t)
+  const hashes = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((text) => f.blob(text)))
+  const asset = f.records.create({ origin: 'upload', files: [{ path: 'x', hash: hashes[0]! }] })
+  for (const hash of hashes.slice(1))
+    f.records.addFiles(asset.id, [{ path: 'x', hash }], { replace: true })
+  assert.equal(f.records.get(asset.id)!.files[0]!.versions.length, 5)
+  assert.deepEqual(f.records.prunePreview(0), { versions: 0, bytes: 0 })
+  assert.deepEqual(f.records.prunePreview(2), { versions: 3, bytes: 3 })
+  // Uploads wait an hour for an Asset to name them.
+  t.mock.timers.tick(60 * 60_000)
+  f.store.updateSettings({ assetVersionLimit: 2 })
+  assert.deepEqual(
+    f.records.get(asset.id)!.files[0]!.versions.map((version) => version.version),
+    [5, 4],
+  )
+  await f.files.collect()
+  assert.deepEqual(await storedBlobs(f.root), [hashes[3]!, hashes[4]!].sort())
+  const next = await f.blob('f')
+  f.records.addFiles(asset.id, [{ path: 'x', hash: next }], { replace: true })
+  assert.deepEqual(
+    f.records.get(asset.id)!.files[0]!.versions.map((version) => version.version),
+    [6, 5],
+  )
+  f.store.updateSettings({ assetVersionLimit: 0 })
+  f.records.addFiles(asset.id, [{ path: 'x', hash: await f.blob('g') }], { replace: true })
+  assert.equal(f.records.get(asset.id)!.files[0]!.versions.length, 3)
+})
+
+test('an Asset outlives its cards; deleting it removes every card and undo restores both', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = await fixture(t)
+  const hash = await f.blob('kept bytes')
+  const asset = f.records.create({ origin: 'upload', files: [{ path: 'kept.txt', hash }] })
+  const other = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Two', nodes: [] })
+  f.store.addAssetCard(f.canvas.id, asset.id, { x: 10, y: 20 })
+  f.store.addAssetCard(f.canvas.id, asset.id, { x: 99, y: 99 })
+  f.store.addAssetCard(other.id, asset.id, { x: 0, y: 0 })
+  const card = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
+  assert.equal(card.length, 1, 'a canvas shows an Asset once')
+  const view = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
+  assert.equal(view.nodes[0]!.type === 'asset' && view.nodes[0]!.asset.id, asset.id)
+  // Removing a card leaves the Asset and its bytes.
+  f.store.removeCard(f.canvas.id, card[0]!.id, 'owner')
+  await f.files.collect()
+  assert(f.records.get(asset.id))
+  assert.equal(await readFile(blobFile(f.root, hash), 'utf8'), 'kept bytes')
+  f.store.addAssetCard(f.canvas.id, asset.id, { x: 1, y: 2 })
+  const { undo } = f.records.removeFiles(asset.id)
+  assert(undo)
+  assert.equal(f.records.get(asset.id), undefined)
+  assert(!f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length)
+  assert(!f.store.get<Canvas>('canvas', other.id)!.nodes.length)
+  await f.files.collect()
+  assert.equal(await readFile(blobFile(f.root, hash), 'utf8'), 'kept bytes', 'undo keeps the bytes')
+  assert(f.records.undoDelete(undo.token))
+  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
+  assert.equal(f.store.get<Canvas>('canvas', other.id)!.nodes.length, 1)
+  assert.equal(f.records.undoDelete(undo.token), undefined, 'an undo applies once')
+  // Uploads wait an hour for an Asset to name them.
+  t.mock.timers.tick(60 * 60_000)
+  f.records.delete(asset.id)
+  t.mock.timers.tick(10_000)
+  await f.files.collect()
+  assert.deepEqual(await storedBlobs(f.root), [])
+})
+
+test('removing paths takes whole folders, an emptied Asset is deleted, and unknown paths are refused', async (t) => {
+  const f = await fixture(t)
+  const hash = await f.blob('x')
+  const asset = f.records.create({
+    origin: 'upload',
+    files: ['a/1', 'a/2', 'b'].map((path) => ({ path, hash })),
+  })
+  assert.throws(() => f.records.removeFiles(asset.id, ['missing']), /Not in this Asset/u)
+  const partial = f.records.removeFiles(asset.id, ['a'])
+  assert.deepEqual([partial.deleted, partial.removed.sort()], [false, ['a/1', 'a/2']])
+  assert.deepEqual(
+    partial.asset!.files.map((file) => file.path),
+    ['b'],
+  )
+  assert.equal(f.records.removeFiles(asset.id, ['b']).deleted, true)
+})
+
+test('HTTP routes create, extend, associate and archive Assets from uploaded content', async (t) => {
+  const f = await fixture(t)
+  const send = async (text: string) => {
+    const response = await fetchLike(f, `/api/blobs?size=${Buffer.byteLength(text)}`, text)
+    assert.equal(response.status, 201)
+    return (await response.json()) as { hash: string; size: number }
+  }
+  const index = await send('<h1>hi</h1>'),
+    style = await send('h1{}')
+  assert.equal(index.hash, createHash('sha256').update('<h1>hi</h1>').digest('hex'))
+  assert.equal((await fetchLike(f, '/api/blobs?size=99', 'short')).status, 400)
+  const created = await f.request('/api/assets', 'POST', {
+    files: [{ path: 'page/index.html', hash: index.hash }],
+    description: 'Landing page',
+    association: { sourceId: f.source.id, windowId: 'w1' },
+    canvas: { canvasId: f.canvas.id, x: 0, y: 0 },
+  })
+  assert.equal(created.status, 201, await created.clone().text())
+  const asset = (await created.json()) as { id: string }
+  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes[0]!.type, 'asset')
+  const conflict = await f.request(`/api/assets/${asset.id}/files`, 'POST', {
+    files: [{ path: 'page/index.html', hash: style.hash }],
+  })
+  assert.equal(conflict.status, 409)
+  assert.deepEqual((await conflict.json()).paths, ['page/index.html'])
+  assert.equal(
+    (
+      await f.request(`/api/assets/${asset.id}/files`, 'POST', {
+        files: [{ path: 'page/style.css', hash: style.hash }],
+      })
+    ).status,
+    200,
+  )
+  assert.equal(
+    (
+      await f.request(`/api/assets/${asset.id}`, 'PATCH', {
+        association: { sourceId: randomUUID() },
+      })
+    ).status,
+    400,
+    'only an existing connection can own an Asset',
+  )
+  const cleared = await f.request(`/api/assets/${asset.id}`, 'PATCH', { association: null })
+  assert.equal((await cleared.json()).sourceId, undefined)
+  const archive = await f.request(`/api/assets/${asset.id}/archive`)
+  assert.equal(archive.headers.get('content-type'), 'application/zip')
+  assert.match(archive.headers.get('content-disposition')!, /Landing page\.zip/u)
+  const zip = Buffer.from(await archive.arrayBuffer())
+  assert.equal(zip.readUInt32LE(0), 0x04034b50)
+  assert(zip.includes(Buffer.from('page/index.html')) && zip.includes(Buffer.from('<h1>hi</h1>')))
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50)
+  assert.equal(zip.readUInt16LE(zip.length - 12), 2, 'the archive lists both files')
+  const preview = await f.request(`/api/settings/asset-prune?limit=1`)
+  assert.deepEqual(await preview.json(), { versions: 0, bytes: 0 })
+})
+
+/** Sends a raw body, as a browser upload does. */
+function fetchLike(f: Awaited<ReturnType<typeof fixture>>, path: string, body: string) {
+  return createApp(
+    f.store,
+    { username: 'fixture', passwordHash: 'unused' },
+    {
+      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
+    } as unknown as TerminalManager,
+    { assets: f.files },
+  ).request(`http://localhost${path}`, {
+    method: 'POST',
+    headers: {
+      Host: 'localhost',
+      Authorization: 'Bearer owner',
+      'Content-Type': 'application/octet-stream',
+    },
+    body,
+  })
+}

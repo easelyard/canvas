@@ -1,0 +1,51 @@
+/** The terminal an Asset belongs to: a connection, optionally one of its windows. */
+export interface AssetAssociation {
+  sourceId: string
+  windowId?: string
+}
+
+export interface AssetVersionView {
+  version: number
+  hash: string
+  size: number
+  createdAt: number
+}
+
+export interface AssetFileView {
+  /** A relative POSIX path; a `/` places the file in a folder of the Asset. */
+  path: string
+  mime: string
+  current: AssetVersionView
+  /** Retained versions, newest first; the first is `current`. */
+  versions: AssetVersionView[]
+}
+
+export interface AssetView {
+  id: string
+  createdAt: number
+  /** Changed files, description or association move this. */
+  updatedAt: number
+  /** Uploaded by the user, or pushed from a terminal. */
+  origin: 'upload' | 'terminal'
+  description: string
+  sourceId?: string
+  windowId?: string
+  /** Its files came from a connection, so HTML can be previewed from their original directory. */
+  sourcePreview: boolean
+  files: AssetFileView[]
+}
+
+/** The Asset's name in lists: its description, else its only file or the files' common folder. */
+export function assetTitle(asset: Pick<AssetView, 'description' | 'files'>): string {
+  if (asset.description.trim()) return asset.description.trim().split('\n')[0]!
+  const [first] = asset.files
+  if (!first) return ''
+  if (asset.files.length === 1) return first.path.split('/').at(-1)!
+  const top = new Set(asset.files.map((file) => file.path.split('/')[0]))
+  return top.size === 1 && first.path.includes('/')
+    ? `${[...top][0]}/`
+    : first.path.split('/').at(-1)!
+}
+
+export const assetSize = (asset: Pick<AssetView, 'files'>) =>
+  asset.files.reduce((total, file) => total + file.current.size, 0)

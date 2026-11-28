@@ -675,7 +675,7 @@ test('capture explains known preparation limits without starting the command or 
     ['capture-stopping', /server is stopping; reconnect after it restarts/u],
     ['capture-sign-in', /session has expired; sign in again/u],
     ['capture-connection-changed', /connection changed; reconnect/u],
-    ['not-attached', /no browser ready.*\n  HC_TERMINAL_SOCKET=/u],
+    ['not-attached', /no Canvas browser is showing this terminal\n  HC_TERMINAL_SOCKET=/u],
     ['pane-unavailable', /herdr pane is unavailable.*\n  HC_TERMINAL_SOCKET=/u],
     ['UNTRUSTED_DETAIL', /Canvas rejected capture preparation/u],
     [{ bad: 'response' }, /Canvas rejected capture preparation/u],

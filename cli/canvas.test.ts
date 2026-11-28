@@ -343,7 +343,10 @@ test('canvas open rejects nonfiles and reports unavailable recipients without se
   assert.equal(denied.code, 1)
   assert.equal(
     denied.stderr,
-    routingError(f.nativeSocket, 'no browser ready to receive from this pane'),
+    routingError(
+      f.nativeSocket,
+      'no Canvas browser is showing this terminal; run canvas assets push to keep the file instead',
+    ),
   )
   assert.equal(denied.stdout, '')
   assert.equal(endpoint.bodies.length, 0)
@@ -380,7 +383,7 @@ test('canvas open directories fail promptly without a controlling browser and bo
   assert.equal(rejected.code, 1)
   assert.equal(
     rejected.stderr,
-    routingError(f.nativeSocket, 'no browser ready to receive from this pane'),
+    routingError(f.nativeSocket, 'no Canvas browser is showing this terminal'),
   )
   await rm(endpoint.record)
   await f.endpoint('unresponsive-directory', { neverComplete: true })
