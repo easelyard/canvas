@@ -1,16 +1,14 @@
-import { NOTE_CLIPBOARD_TYPE } from './notes/note-clipboard'
-
-/** What a paste takes from one clipboard item: plain text, Canvas's own note format, images. */
+/** What a paste takes from one clipboard item: plain text, the copied HTML, images. */
 export interface ClipboardContent {
   text?: string
-  note?: string
+  html?: string
   files: File[]
 }
 
 /**
- * The system clipboard as a paste button reads it. Canvas's own formats travel as web custom
- * formats (`web <type>`); images become files. A browser that cannot read a format leaves it out;
- * one that refuses the read rejects.
+ * The system clipboard as a paste button reads it. Canvas's own formats ride in the copied HTML
+ * (see clipboard-formats), so text and HTML are all a paste needs; images become files. One that
+ * refuses the read rejects.
  */
 export async function clipboardContent(
   items: readonly Pick<ClipboardItem, 'types' | 'getType'>[],
@@ -19,8 +17,7 @@ export async function clipboardContent(
   for (const item of items)
     for (const type of item.types) {
       if (type === 'text/plain') content.text ??= await (await item.getType(type)).text()
-      else if (type === `web ${NOTE_CLIPBOARD_TYPE}`)
-        content.note ??= await (await item.getType(type)).text()
+      else if (type === 'text/html') content.html ??= await (await item.getType(type)).text()
       else if (type.startsWith('image/')) {
         const blob = await item.getType(type)
         content.files.push(new File([blob], 'clipboard.png', { type: blob.type }))
@@ -37,7 +34,7 @@ export async function readClipboard(): Promise<DataTransfer> {
     : { text: await clipboard.readText(), files: [] }
   const data = new DataTransfer()
   if (content.text !== undefined) data.setData('text/plain', content.text)
-  if (content.note !== undefined) data.setData(NOTE_CLIPBOARD_TYPE, content.note)
+  if (content.html !== undefined) data.setData('text/html', content.html)
   for (const file of content.files) data.items.add(file)
   return data
 }

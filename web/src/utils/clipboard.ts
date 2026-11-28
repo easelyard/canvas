@@ -3,6 +3,7 @@ import { beginCopyFeedback } from './copy-feedback'
 import { notify, noticeDuration, toastAction } from '../composables/notify'
 import { t } from '../plugins/i18n'
 import type { ProgramCopyMode } from '../composables/terminal/terminal-settings'
+import { clipboardHtml } from './clipboard-formats'
 
 const MAX_COPY_BYTES = 1024 * 1024
 const COPY_GESTURE_MS = 3000
@@ -27,6 +28,8 @@ export async function copyText(
     feedback('failed')
     return false
   }
+  // Canvas's own formats ride in the copied HTML, which every system clipboard keeps.
+  const html = Object.keys(formats).length ? clipboardHtml(text, formats) : ''
   const documentSelection = document.getSelection()
   const ranges = documentSelection
     ? Array.from({ length: documentSelection.rangeCount }, (_, index) =>
@@ -59,7 +62,7 @@ export async function copyText(
   const onCopy = (event: ClipboardEvent) => {
     if (!event.clipboardData) return
     event.clipboardData.setData('text/plain', text)
-    for (const [type, value] of Object.entries(formats)) event.clipboardData.setData(type, value)
+    if (html) event.clipboardData.setData('text/html', html)
     event.preventDefault()
     event.stopImmediatePropagation()
   }
@@ -102,18 +105,14 @@ export async function copyText(
   }
   if (!copied && navigator.clipboard) {
     try {
-      if (Object.keys(formats).length) {
-        const entries = {
-          'text/plain': new Blob([text], { type: 'text/plain' }),
-          ...Object.fromEntries(
-            Object.entries(formats).map(([type, value]) => [
-              `web ${type}`,
-              new Blob([value], { type }),
-            ]),
-          ),
-        }
-        await navigator.clipboard.write([new ClipboardItem(entries)])
-      } else await navigator.clipboard.writeText(text)
+      if (html)
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': new Blob([text], { type: 'text/plain' }),
+            'text/html': new Blob([html], { type: 'text/html' }),
+          }),
+        ])
+      else await navigator.clipboard.writeText(text)
       copied = true
     } catch {
       copied = false

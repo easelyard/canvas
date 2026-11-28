@@ -4,7 +4,6 @@ import type { CanvasFileReference } from '../../utils/files/file-reference'
 import { loadCanvasFile } from '../../utils/files/file-transfer'
 import {
   loadNoteClipboard,
-  NOTE_CLIPBOARD_TYPE,
   readNoteClipboard,
   terminalNoteClipboard,
   type NoteClipboard,
@@ -12,6 +11,7 @@ import {
 import { previewWindowFile } from '../../utils/terminal/content-scan'
 import { captureRichPaste } from '../../utils/terminal/rich-paste'
 import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer'
+import { clipboardFormat } from '../../utils/clipboard-formats'
 import { activateTerminalLink } from '../../utils/terminal/terminal-links'
 import { reportDownloadError } from '../files/downloads'
 import { previewRichPaste } from './rich-paste-dialog'
@@ -102,8 +102,9 @@ export function receivePaste(
   signal: AbortSignal,
 ): boolean {
   // A whole Asset arrives as the command that pulls it, typed and never run.
-  if (data.types.includes(CANVAS_ASSET_TYPE)) {
-    const pull = readAssetPull(data.getData(CANVAS_ASSET_TYPE))
+  const asset = clipboardFormat(data, CANVAS_ASSET_TYPE)
+  if (asset !== undefined) {
+    const pull = readAssetPull(asset)
     if (typeof pull === 'object') session.uploads.reject(t(pull.error))
     else if (pull && usable()) {
       pasteText(session, pull)
@@ -111,8 +112,8 @@ export function receivePaste(
     } else session.uploads.reject(t('terminal.upload.disconnected'))
     return true
   }
-  if (data.types.includes(NOTE_CLIPBOARD_TYPE)) {
-    const note = readNoteClipboard(data)
+  const note = readNoteClipboard(data)
+  if (note !== undefined) {
     if (note) void pasteNote(session, note)
     else session.uploads.reject(t('fileTransfer.failed'))
     return true

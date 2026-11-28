@@ -2,6 +2,7 @@ import { parseFileReference, type CanvasFileReference } from '../files/file-refe
 import type { FileAsset } from '../../api/types'
 import type { PastePart } from '../../../../shared/paste'
 import { attachmentToken } from './note-document'
+import { clipboardFormat } from '../clipboard-formats'
 
 export const NOTE_CLIPBOARD_TYPE = 'application/x-canvas-note'
 export interface NoteClipboard {
@@ -70,10 +71,12 @@ export function parseNoteClipboard(value: string): NoteClipboard | undefined {
     /* Other clipboard formats remain ordinary text. */
   }
 }
-export function readNoteClipboard(data: DataTransfer | null): NoteClipboard | undefined {
-  return data?.types.includes(NOTE_CLIPBOARD_TYPE)
-    ? parseNoteClipboard(data.getData(NOTE_CLIPBOARD_TYPE))
-    : undefined
+/** A copied note in a paste or drop; `false` when one is there but cannot be read. */
+export function readNoteClipboard(
+  data: Pick<DataTransfer, 'types' | 'getData'> | null,
+): NoteClipboard | false | undefined {
+  const value = clipboardFormat(data, NOTE_CLIPBOARD_TYPE)
+  return value === undefined ? undefined : (parseNoteClipboard(value) ?? false)
 }
 
 /** Resolve every asset before starting any target write; preserve repeated references and order. */
