@@ -24,6 +24,28 @@ export const filePreferenceKeys = (instance: string, canvas: string, node: strin
   fileModeKey(instance, node),
   fileReadingKey(instance, canvas, node),
 ]
+/** Which file of a multi-file Asset card this browser shows. */
+export const assetFileKey = (instance: string, node: string) =>
+  `canvas:asset-file:${instance}:${node}`
+
+/**
+ * Every key an Asset card keeps in this browser: the file it shows, and the view and reading
+ * position of each file it showed (`<card>:<path>`).
+ */
+export function assetCardKeys(instance: string, canvas: string, node: string, storage?: Storage) {
+  const keys = [assetFileKey(instance, node)]
+  const prefixes = filePreferenceKeys(instance, canvas, node).map((key) => `${key}:`)
+  try {
+    storage ||= localStorage
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index)
+      if (key && prefixes.some((prefix) => key.startsWith(prefix))) keys.push(key)
+    }
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  return keys
+}
 const position = (value: unknown): ReadingPosition => {
   const point = value as Partial<ReadingPosition> | undefined
   const coordinate = (value: unknown) =>
@@ -152,7 +174,10 @@ export function pruneFileViews(
     canvases.flatMap((canvas) =>
       canvas.nodes
         .filter((node) => node.type === 'asset')
-        .flatMap((node) => filePreferenceKeys(instance, canvas.id, node.id)),
+        .flatMap((node) => [
+          ...filePreferenceKeys(instance, canvas.id, node.id),
+          assetFileKey(instance, node.id),
+        ]),
     ),
   )
   try {
@@ -161,7 +186,9 @@ export function pruneFileViews(
       const key = storage.key(index)
       if (
         key &&
-        (key.startsWith(modePrefix(instance)) || key.startsWith(readingPrefix(instance))) &&
+        (key.startsWith(modePrefix(instance)) ||
+          key.startsWith(readingPrefix(instance)) ||
+          key.startsWith(assetFileKey(instance, ''))) &&
         !valid.has(key) &&
         // An Asset card keeps one view per file, named `<card>:<path>`.
         ![...valid].some((prefix) => key.startsWith(`${prefix}:`)) &&

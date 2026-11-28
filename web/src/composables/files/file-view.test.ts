@@ -9,6 +9,8 @@ import {
   filePreferenceKeys,
   pruneFileViews,
   useFileView,
+  assetCardKeys,
+  assetFileKey,
 } from './file-view.ts'
 
 function storage(): Storage {
@@ -285,4 +287,27 @@ test('invalid or unavailable storage does not break reading; reading records nev
   assert.equal(local.wrap.value, true)
   assert.doesNotThrow(() => pruneFileViews('a', [], blocked))
   scope.stop()
+})
+
+test('an Asset card keeps a view per shown file, and Undo retains every one of them', () => {
+  const store = storage(),
+    scope = effectScope(),
+    options = browser(store)
+  for (const path of ['site/index.html', 'notes.md']) {
+    const view = scope.run(() =>
+      useFileView('a', 'canvas', `card:${path}`, true, () => true, options),
+    )!
+    view.wrap.value = true
+    view.remember({ x: 0, y: 120 })
+  }
+  store.setItem(assetFileKey('a', 'card'), JSON.stringify('notes.md'))
+  scope.stop()
+  const kept = assetCardKeys('a', 'canvas', 'card', store)
+  assert.equal(kept.length, 5, 'the shown file, and each file’s mode and reading position')
+  pruneFileViews('a', [], store, new Set(kept))
+  assert.equal(store.length, 5, 'a pending Undo keeps them all')
+  pruneFileViews('a', [{ id: 'canvas', nodes: [{ id: 'card', type: 'asset' }] }], store)
+  assert.equal(store.length, 5, 'a card still on its canvas keeps them')
+  pruneFileViews('a', [], store)
+  assert.equal(store.length, 0, 'a card that is gone releases them')
 })

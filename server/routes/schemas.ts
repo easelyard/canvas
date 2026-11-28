@@ -9,6 +9,7 @@ import {
   noteColorSchema,
 } from '../state.ts'
 import { layoutFields, type LayoutUpdate } from '../../shared/layout.ts'
+import { MAX_CANVAS_ITEMS } from '../../shared/system-canvases.ts'
 
 export const nameSchema = z.object({ name: z.string().trim().min(1).max(100) }).strict()
 /** What a canvas's own settings may change; its cards change through their own routes. */
@@ -30,7 +31,9 @@ export const paneActionSchema = z.discriminatedUnion('action', [
 ])
 export const opacitySchema = z.number().finite().min(0).max(1)
 export const backgroundOpacitySchema = z.object({ opacity: opacitySchema }).strict()
-export const nodeListSchema = z.object({ nodes: z.array(itemSchema).max(500) }).strict()
+export const nodeListSchema = z
+  .object({ nodes: z.array(itemSchema).max(MAX_CANVAS_ITEMS) })
+  .strict()
 export const layoutSchema = z
   .object({
     nodes: z
@@ -51,7 +54,7 @@ export const layoutSchema = z
                 )),
           ),
       )
-      .max(500),
+      .max(MAX_CANVAS_ITEMS),
   })
   .strict()
 export const noteCreateSchema = noteNodeSchema.omit({ id: true, type: true }).extend({

@@ -17,6 +17,8 @@ export interface ShownScreen {
   layout?: string
 }
 
+const PAINT_WAIT_FRAMES = 12
+
 /**
  * What each pane of a window shows, read from this browser's own mirror. The server supplies
  * only where the panes lie; a layout that changed since this browser painted reads nothing.
@@ -29,10 +31,15 @@ export async function readWindowPanes(
 ): Promise<{ panes: ContentPane[]; mirror: CellMirror }> {
   const map = await api<PaneMap>(`${windowPath}/pane-map`, { signal }, context)
   requireCurrentApi(context)
-  const screen = shown()
-  const panes = screen && screen.layout === map.layout && paneContent(screen.mirror, map)
-  if (!screen || !panes) throw new Error(t('panels.scan.layoutChanged'))
-  return { panes, mirror: screen.mirror }
+  // A busy terminal may not have painted its newest frame yet: wait a few frames for it.
+  for (let frame = 0; ; frame++) {
+    const screen = shown()
+    const panes = screen && screen.layout === map.layout && paneContent(screen.mirror, map)
+    if (screen && panes) return { panes, mirror: screen.mirror }
+    if (frame >= PAINT_WAIT_FRAMES || signal?.aborted)
+      throw new Error(t('panels.scan.layoutChanged'))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  }
 }
 
 /** The text of every pane, as the mobile selection sheet shows it. */

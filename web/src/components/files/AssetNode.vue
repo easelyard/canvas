@@ -28,7 +28,7 @@ import { activeInstance } from '../../composables/instances/instances'
 import { copyCanvasFile, fileReference } from '../../utils/files/file-transfer'
 import { writeFileReference } from '../../utils/files/file-reference'
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
-import { useFileView } from '../../composables/files/file-view'
+import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
 import {
   deleteAsset,
@@ -55,7 +55,7 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
 const shown = useLocalStorage<string | null>(
-  () => `canvas:asset-file:${props.data.instanceId}:${props.id}`,
+  () => assetFileKey(props.data.instanceId, props.id),
   null,
   { writeDefaults: false, listenToStorageChanges: false },
 )

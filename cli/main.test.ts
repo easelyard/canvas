@@ -42,7 +42,7 @@ test('unsupported commands and absent open arguments fail without starting the s
   }
 })
 
-test('open delegates to the bundled Python core without changing the caller working directory', () => {
+test('open from outside a herdr pane fails plainly without changing the caller working directory', () => {
   const result = run(['open', '.'])
   assert.equal(result.status, 1)
   assert.match(result.stderr, /connected herdr pane/u)
@@ -54,7 +54,7 @@ test('open delegates to the bundled Python core without changing the caller work
   assert.match(help.stdout, /each invocation/u)
 })
 
-test('capture delegates to the same standalone helper without requiring a sibling module', () => {
+test('capture explains itself from the one bundled CLI', () => {
   const help = run(['capture', '--help'])
   assert.equal(help.status, 0)
   assert.match(help.stdout, /--port/u)

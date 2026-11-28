@@ -61,7 +61,6 @@ export default {
     unreadableTransfer: '无法读取拖入的文件',
     uploadingTo: '上传到「{name}」',
     addFailed: '无法添加文件',
-    dropToAdd: '松开以添加为便签',
     adding: '正在添加文件',
     download: '下载文件',
     remove: '移除文件',
