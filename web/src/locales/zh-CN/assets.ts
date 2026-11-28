@@ -13,7 +13,6 @@ export default {
   addToCanvas: '加入画布',
   addToAssets: '加入 Assets',
   addFiles: '添加文件',
-  download: '下载',
   downloadAll: '全部下载',
   delete: '删除',
   deleted: '已删除 {name}',

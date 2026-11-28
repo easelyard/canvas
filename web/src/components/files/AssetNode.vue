@@ -158,7 +158,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   ...(showingFile.value
     ? [
         {
-          label: t('assets.download'),
+          label: t('panels.file.download'),
           icon: 'i-lucide-download',
           onSelect: () => view.value?.download(),
         },
