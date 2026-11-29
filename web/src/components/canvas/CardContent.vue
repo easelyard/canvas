@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
+import { vCardControl } from '../../composables/canvas/card-control'
+import { setWheelRule } from '../../composables/canvas/card-wheel'
+import { useDocumentFocus } from '../../composables/document-focus'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
 // The body of a card: where its content lives, scrolls and takes input. Every card follows one rule,
 // which the canvas reads from this element alone (`.card-content`, `data-content-active`, the
-// layer): the canvas keeps the wheel and the keys until the user picks the content, by a click
-// inside or Enter on it, and the content keeps them until focus leaves. Content whose every click
-// does something (a list, a frame, a document) is picked through a layer over it, so the picking
-// click only picks; on a touch layout a tap acts at once, so there is no layer. Header controls
-// never pick content.
-//
-// The terminal's own surface is the one exception: its wheel goes to the program it runs, which
-// the canvas decides separately.
+// layer, a wheel rule): the canvas keeps the wheel and the keys until the user picks the content,
+// by a click inside or Enter on it, and the content keeps them until focus leaves. Content whose
+// every click does something (a list, a frame, a document) is picked through a layer over it, so
+// the picking click only picks; on a touch layout a tap acts at once, so there is no layer. A press
+// inside never drags the card or pans the canvas (v-card-control). A body whose wheel belongs
+// elsewhere, as a terminal's belongs to the program it runs, says so by its own wheel rule.
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(
   defineProps<{
@@ -28,48 +28,80 @@ const props = withDefaults(
     /** The body's own tab stop: 0, -1 for focus by code only, or none when an editor inside holds focus. */
     tabindex?: 0 | -1 | null
     tag?: string
+    /** Decides the wheel over the body in place of the rule above: true keeps it here. */
+    wheel?: (event: WheelEvent) => boolean
   }>(),
   { tabindex: 0, tag: 'div' },
 )
 const active = defineModel<boolean>('active', { default: false })
 const { t } = useI18n()
 const body = ref<HTMLElement>()
-const content = useCardContentFocus(body, () => props.readOnly)
 const touch = useMobileLayout()
-watchEffect(() => (active.value = content.active.value))
-defineExpose({ focus: content.focus, element: body })
+const { activeElement, windowFocused } = useDocumentFocus()
+// Picked while focus is inside, past the layer. A native viewer (a frame) stays picked until focus
+// moves elsewhere in this page: its own focus events do not reach this document.
+const picked = computed(() => {
+  const element = activeElement.value
+  return (
+    !props.readOnly &&
+    (windowFocused.value || element instanceof HTMLIFrameElement) &&
+    !!element &&
+    !!body.value?.contains(element) &&
+    !element.closest('.card-content-activate')
+  )
+})
+watchEffect(() => (active.value = picked.value))
+watchEffect(() => {
+  if (body.value) setWheelRule(body.value, props.wheel)
+})
+function focus() {
+  if (!props.readOnly) body.value?.focus({ preventScroll: true })
+}
+// A click inside picks the content, unless it lands on something that takes focus on its own.
+function pointerDown(event: PointerEvent) {
+  if (props.readOnly || event.button !== 0 || !(event.target instanceof Element)) return
+  const native = event.target.closest(
+    'a[href],button,input,textarea,select,[contenteditable],audio,video,iframe,[tabindex]',
+  )
+  if (
+    native &&
+    (native !== body.value || native.matches('input,textarea,select,[contenteditable]'))
+  )
+    return
+  if (!body.value?.contains(document.activeElement)) focus()
+}
+defineExpose({ focus, element: body })
 </script>
 
 <template>
+  <!-- `nowheel`: vue-flow zooms on a wheel with its zoom key held unless the body says no. -->
   <component
     :is="tag"
     ref="body"
+    v-card-control
     v-bind="$attrs"
-    class="card-content nodrag nopan nowheel"
+    class="card-content nowheel"
     :class="{
       relative: layer,
       'outline-primary/25 -outline-offset-3 focus-visible:outline-3': tabindex === 0 && !readOnly,
     }"
-    :data-content-active="content.active.value"
+    :data-content-active="picked"
     :tabindex="readOnly ? -1 : (tabindex ?? undefined)"
     :aria-label="label"
     :inert="readOnly || disabled || undefined"
     :aria-hidden="readOnly || undefined"
-    @pointerdown.capture="content.pointerDown"
-    @pointerdown.stop
-    @mousedown.stop
-    @dblclick.stop
+    @pointerdown.capture="pointerDown"
   >
-    <slot :active="content.active.value" />
+    <slot :active="picked" />
     <div
-      v-if="layer && !touch && !readOnly && !content.active.value"
+      v-if="layer && !touch && !readOnly && !picked"
       class="card-content-activate outline-primary/25 -outline-offset-3 focus-visible:outline-3"
       role="button"
       tabindex="0"
       :aria-label="t('common.openCard', { name: label })"
-      @click.stop="content.focus"
-      @keydown.enter.stop.prevent="content.focus"
-      @keydown.space.stop.prevent="content.focus"
+      @click.stop="focus"
+      @keydown.enter.stop.prevent="focus"
+      @keydown.space.stop.prevent="focus"
     />
   </component>
 </template>

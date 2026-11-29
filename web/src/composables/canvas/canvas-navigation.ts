@@ -1,6 +1,5 @@
 import { t } from '../../plugins/i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { terminalConsumesWheel } from '../terminal/terminals'
 import { touchViewport, type TouchPosition } from '../mobile-layout'
 import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../viewport'
 import {
@@ -11,6 +10,7 @@ import {
   type PageDirection,
 } from '../../utils/canvas/overview-paging'
 import { WheelOwner } from '../../utils/wheel-owner'
+import { wheelRule } from './card-wheel'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {
@@ -335,18 +335,21 @@ export function useCanvasNavigation(options: {
   /**
    * Card content scrolls natively once content of its card holds focus: the active
    * body itself, or another content region of the same card such as a terminal's
-   * composer. Header controls and unfocused cards never capture the canvas wheel.
+   * composer. A body with a wheel rule of its own decides by it instead. Header
+   * controls and unfocused cards never capture the canvas wheel.
    */
-  function contentOwnsWheel(body: HTMLElement) {
+  function contentOwnsWheel(body: HTMLElement, event: WheelEvent) {
+    const rule = wheelRule(body)
+    if (rule) return rule(event)
     const focus = document.activeElement
     if (!document.hasFocus() || !focus || body.closest('[inert]')) return false
     if (body.dataset.contentActive === 'true' && body.contains(focus)) return true
-    const card = body.closest('.terminal-card, .note-card, .file-card'),
+    const card = body.closest('.vue-flow__node'),
       focusedContent = focus.closest('.card-content')
     return (
       !!focusedContent &&
       !!card?.contains(focusedContent) &&
-      !body.querySelector('.card-content-activate')
+      !body.querySelector(':scope > .card-content-activate')
     )
   }
   function wheel(event: WheelEvent) {
@@ -357,12 +360,7 @@ export function useCanvasNavigation(options: {
     const target = event.target instanceof Element ? event.target : undefined
     if (target?.closest('.vue-flow__minimap, .canvas-toolbar')) return
     const body = target?.closest<HTMLElement>('.card-content')
-    const active =
-      !event.ctrlKey &&
-      body &&
-      (body.classList.contains('terminal-host')
-        ? terminalConsumesWheel(event)
-        : contentOwnsWheel(body))
+    const active = !event.ctrlKey && body && contentOwnsWheel(body, event)
     const owner = wheelOwner.resolve(active ? body : null, performance.now(), event.ctrlKey)
     if (owner) {
       cancelFeedback()

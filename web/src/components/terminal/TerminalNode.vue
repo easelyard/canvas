@@ -55,7 +55,11 @@ import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
-import { cachedTerminalView, hasTerminalFrame } from '../../composables/terminal/terminals'
+import {
+  cachedTerminalView,
+  hasTerminalFrame,
+  terminalConsumesWheel,
+} from '../../composables/terminal/terminals'
 import '../../assets/css/terminal-grid.css'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
@@ -82,7 +86,8 @@ const props = defineProps<
 >()
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
-const host = ref<HTMLElement>()
+const hostContent = ref<InstanceType<typeof CardContent>>()
+const host = computed(() => hostContent.value?.element)
 const app = computed(() => capturedApp(props.data.sourceId, props.data.windowId))
 const captureHost = ref<HTMLElement>()
 const trustedApp = computed(
@@ -398,7 +403,6 @@ function previewClick(event: MouseEvent) {
 }
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
-  event.stopPropagation()
   closeComposer()
   closeAssets()
   if (event.button === 2) return
@@ -1071,24 +1075,23 @@ async function resized(event: { params: { width: number; height: number; x: numb
           t('terminal.capture.app')
         }}</UButton>
       </CardContent>
-      <div
+      <!-- The terminal's own input holds focus; its wheel goes to the program it runs. -->
+      <CardContent
         v-if="keepTerminal"
-        ref="host"
-        class="terminal-host card-content nodrag nopan nowheel"
-        :data-content-active="inputFocused"
+        ref="hostContent"
+        class="terminal-host"
         :class="{
           'terminal-paused': maximizedElsewhere,
           'terminal-drop-target': status.draggingFile,
         }"
-        :inert="mobilePreview || closed || showApp || undefined"
-        :aria-hidden="mobilePreview || undefined"
+        :tabindex="null"
+        :read-only="mobilePreview"
+        :disabled="closed || showApp"
+        :wheel="terminalConsumesWheel"
         @pointerdown="contentPointerDown"
-        @mousedown.stop
-        @wheel.stop
-        @dblclick.stop
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
-      </div>
+      </CardContent>
       <Transition name="terminal-composer"
         ><TerminalDropDown
           v-if="assetsOpen && showAssets"
@@ -1385,7 +1388,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .terminal-transition :deep(.terminal-grid) {
   opacity: 0;
 }
-.terminal-host[data-content-active='false'] :deep(.terminal-grid) {
+.terminal-card:not(.input-focused) .terminal-host :deep(.terminal-grid) {
   cursor: inherit;
 }
 .terminal-card.input-focused {
