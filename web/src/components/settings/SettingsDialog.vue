@@ -556,7 +556,7 @@ defineExpose({ close })
                 t('common.open')
               }}</UButton></UFormField
             >
-            <AssetVersionLimit :field="field" />
+            <AssetVersionLimit :field="field" :shown="scope === 'global'" />
           </section>
         </div>
       </div>

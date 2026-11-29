@@ -12,7 +12,7 @@ import { notify } from '../../composables/notify'
 import { formatBytes } from '../../utils/files/bytes'
 
 // How many versions each Asset file keeps, for the whole instance; off keeps every version.
-defineProps<{ field: Record<string, string> }>()
+const props = defineProps<{ field: Record<string, string>; shown?: boolean }>()
 const { t, n } = useI18n()
 const workspace = useWorkspaceStore()
 const saved = computed(() => workspace.settings?.assetVersionLimit ?? 0)
@@ -25,7 +25,14 @@ const history = ref<number>()
 async function measure() {
   history.value = (await api<{ bytes: number }>('/api/settings/asset-prune?limit=1')).bytes
 }
-void measure().catch(() => {})
+// Measured when its panel is first shown, not while it waits behind the other tab.
+watch(
+  () => props.shown,
+  (shown) => {
+    if (shown && history.value === undefined) void measure().catch(() => {})
+  },
+  { immediate: true },
+)
 
 /** Enter saves, then the confirmation takes focus and blurs the input; one change asks once. */
 let saving = false
