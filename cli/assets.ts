@@ -12,8 +12,7 @@ import {
   Lines,
   routingError,
   send,
-  terminalBridge,
-  terminalIdentity,
+  machineBridge,
   UsageError,
   writable,
   type Runtime,
@@ -60,8 +59,15 @@ async function exchange<T>(
   request: Record<string, unknown>,
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
-  const identity = await terminalIdentity(runtime)
-  const bridge = await terminalBridge(identity)
+  // Assets need no pane: outside one, they belong to the connection alone.
+  const { identity, bridge } = await machineBridge(runtime)
+  if (!bridge)
+    throw routingError(
+      identity,
+      identity.pane
+        ? 'no Canvas bridge for this herdr socket'
+        : 'no Canvas connection serves this machine',
+    )
   const socket = await connectBridge(bridge)
   try {
     const lines = new Lines(socket, 64 * 1024 * 1024)

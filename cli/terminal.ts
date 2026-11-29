@@ -53,6 +53,7 @@ const names = (runtime: Runtime) =>
 export interface TerminalIdentity {
   runtime: Runtime
   nativeSocket: string
+  /** Empty when the process runs outside any pane (a daemon, a tmux-like session). */
   pane: string
 }
 
@@ -76,6 +77,49 @@ export async function terminalIdentity(
   throw new CanvasError('run this command inside a connected herdr pane')
 }
 
+/** A runtime's own socket on this machine, found as Canvas finds it, with no pane. */
+async function runtimeIdentity(runtime: Runtime, env: NodeJS.ProcessEnv) {
+  const socket =
+    runtime === 'hc'
+      ? await (await import('../server/core/endpoint.ts')).localCoreSocket({}, env)
+      : (await import('../server/herdr/api.ts')).herdrSocketPaths({}, env).api
+  return { runtime, nativeSocket: await canonical(socket), pane: '' }
+}
+
+/**
+ * Where a command that works outside any pane (a daemon, a tmux-like session) reaches Canvas: the
+ * pane it runs in when there is one; otherwise the runtime that serves this machine, by its own
+ * socket. Canvas then knows the connection but not the terminal. Without --runtime both runtimes
+ * are tried; the one with a live bridge is used, and two are ambiguous.
+ */
+export async function machineBridge(
+  selected?: Runtime,
+  env = process.env,
+): Promise<{ identity: TerminalIdentity; bridge?: Bridge }> {
+  const inPane = !!(
+    env.HC_TERMINAL_SOCKET ||
+    env.HC_TERMINAL_ID ||
+    env.HERDR_SOCKET_PATH ||
+    env.HERDR_PANE_ID
+  )
+  if (inPane) {
+    const identity = await terminalIdentity(selected, env)
+    return { identity, bridge: (await liveBridges(identity.nativeSocket, env))[0] }
+  }
+  const found: Array<{ identity: TerminalIdentity; bridge?: Bridge }> = []
+  for (const runtime of selected ? [selected] : (['herdr', 'hc'] as const)) {
+    const identity = await runtimeIdentity(runtime, env).catch(() => undefined)
+    if (identity)
+      found.push({ identity, bridge: (await liveBridges(identity.nativeSocket, env))[0] })
+  }
+  const served = found.filter((item) => item.bridge)
+  if (served.length > 1)
+    throw new CanvasError('both herdr and Core serve this machine; specify --runtime herdr or hc')
+  const chosen = served[0] ?? found[0]
+  if (!chosen) throw new CanvasError('no herdr or Core runs on this machine')
+  return chosen
+}
+
 /** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */
 const quoted = (value: string) =>
   JSON.stringify(value).replace(
@@ -87,7 +131,9 @@ const quoted = (value: string) =>
 export function routingError(identity: TerminalIdentity, message: string): CanvasError {
   const [socketKey, paneKey] = names(identity.runtime)
   return new CanvasError(
-    `${message}\n  ${socketKey}=${quoted(identity.nativeSocket)} ${paneKey}=${quoted(identity.pane)}`,
+    identity.pane
+      ? `${message}\n  ${socketKey}=${quoted(identity.nativeSocket)} ${paneKey}=${quoted(identity.pane)}`
+      : `${message}\n  socket=${quoted(identity.nativeSocket)} (outside any pane)`,
   )
 }
 
@@ -238,17 +284,16 @@ function liveBridges(nativeSocket: string, env = process.env) {
  * whole command. Any other `canvas` replaces itself with that payload before doing anything.
  * Without a usable bridge there is nothing to hand to, and this CLI reports the problem itself.
  */
-export async function handOff(runtime?: Runtime) {
-  let bridges: Bridge[]
+export async function handOff(runtime?: Runtime, outsidePane = false) {
+  let bridge: Bridge | undefined
   try {
-    const identity = await terminalIdentity(runtime)
     // Only the one live bridge names the CLI: a dead server's leftover record never does, and
     // with none or several this CLI runs the command, which reports why.
-    bridges = await liveBridges(identity.nativeSocket)
+    if (outsidePane) bridge = (await machineBridge(runtime)).bridge
+    else bridge = (await liveBridges((await terminalIdentity(runtime)).nativeSocket))[0]
   } catch {
     return
   }
-  const [bridge] = bridges
   if (!bridge) return
   const own = await realpath(process.argv[1]!).catch(() => process.argv[1]!)
   const theirs = await realpath(bridge.payload).catch(() => undefined)

@@ -23,7 +23,10 @@ async function fixture(t: TestContext) {
   for (const directory of [registry, sockets]) await mkdir(directory, { mode: 0o700 })
   await mkdir(home)
   await mkdir(work)
-  const nativeSocket = join(root, 'herdr.sock')
+  // Where herdr puts its socket by default, so a process outside any pane finds it too.
+  const config = join(root, 'config')
+  await mkdir(join(config, 'herdr'), { recursive: true })
+  const nativeSocket = join(config, 'herdr', 'herdr.sock')
   const store = new Store(join(root, 'canvas.db'))
   store.put('source', source)
   const files = new AssetStore(root, store)
@@ -68,7 +71,8 @@ async function fixture(t: TestContext) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  const canvas = (args: string[], pane = 'pane') =>
+  /** Runs `canvas assets …` in a pane, or with `pane: null` outside any (a daemon, a tmux-like session). */
+  const canvas = (args: string[], pane: string | null = 'pane') =>
     new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, cliArgs(['assets', ...args]), {
         cwd: work,
@@ -76,8 +80,8 @@ async function fixture(t: TestContext) {
           PATH: process.env.PATH,
           HOME: home,
           LANG: 'C.UTF-8',
-          HERDR_SOCKET_PATH: nativeSocket,
-          HERDR_PANE_ID: pane,
+          XDG_CONFIG_HOME: config,
+          ...(pane === null ? {} : { HERDR_SOCKET_PATH: nativeSocket, HERDR_PANE_ID: pane }),
           CANVAS_BRIDGE_REGISTRY_DIR: registry,
         },
       })
@@ -203,6 +207,31 @@ test('a push from a pane Canvas cannot name belongs to its connection alone', as
   assert.equal(pushed.code, 0, pushed.stderr)
   const asset = f.store.assets.get(pushed.stdout.trim())!
   assert.deepEqual([asset.sourceId, asset.windowId], [source.id, undefined])
+})
+
+test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
+  const f = await fixture(t)
+  await writeFile(join(f.work, 'daemon.log'), 'from a daemon')
+  const pushed = await f.canvas(['push', 'daemon.log', '-m', 'Daemon output'], null)
+  assert.equal(pushed.code, 0, pushed.stderr)
+  const id = pushed.stdout.trim()
+  const asset = f.store.assets.get(id)!
+  assert.deepEqual(
+    [asset.sourceId, asset.windowId],
+    [source.id, undefined],
+    'no terminal, only the connection',
+  )
+  // `list` outside a pane shows the connection's own Assets, those without a terminal.
+  const listed = await f.canvas(['list'], null)
+  assert.equal(listed.code, 0, listed.stderr)
+  assert.match(listed.stdout, new RegExp(id))
+  assert.equal((await f.canvas(['list', '--all'], null)).code, 0)
+  assert.equal((await f.canvas(['show', id], null)).code, 0)
+  const pulled = await f.canvas(['pull', id, '-o', 'copy'], null)
+  assert.equal(pulled.code, 0, pulled.stderr)
+  assert.equal(await readFile(join(f.work, 'copy', 'daemon.log'), 'utf8'), 'from a daemon')
+  assert.equal((await f.canvas(['rm', '--from', id], null)).code, 0)
+  assert.equal(f.store.assets.get(id), undefined)
 })
 
 test('assets commands refuse bad usage before contacting Canvas', async (t) => {
