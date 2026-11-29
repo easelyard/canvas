@@ -11,6 +11,7 @@ import {
 } from '../../utils/canvas/overview-paging'
 import { WheelOwner } from '../../utils/wheel-owner'
 import { wheelRule } from './card-wheel'
+import { cardKey, cardPressed } from './card-activation'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {
@@ -527,18 +528,20 @@ export function useCanvasNavigation(options: {
     cancelFeedback()
     pageWheel.reset()
   }
+  /** A press outside the active card makes it inactive; one on the same card keeps it active. */
   function pointerDown(event: PointerEvent) {
     const active = document.activeElement
     const body = active instanceof HTMLElement ? active.closest('.card-content') : null
-    const preservesFocus =
-      event.target instanceof Element && event.target.closest('[data-preserve-content-focus]')
+    const target = event.target instanceof Element ? event.target : undefined
+    const card = body?.closest('[data-card-root]')
     if (
       !options.mobile() &&
-      !preservesFocus &&
       body &&
       active instanceof HTMLElement &&
-      event.target instanceof Node &&
-      !body.contains(event.target)
+      target &&
+      !body.contains(target) &&
+      !target.closest('[data-preserve-content-focus]') &&
+      !(card && card.contains(target))
     )
       active.blur()
     interacted()
@@ -550,6 +553,8 @@ export function useCanvasNavigation(options: {
   onMounted(() => {
     document.addEventListener('fullscreenchange', fullscreenChanged)
     document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('pointerdown', cardPressed, true)
+    document.addEventListener('keydown', cardKey, true)
     document.addEventListener('focusin', interacted, true)
     document.addEventListener('keydown', interacted, true)
     window.addEventListener('keydown', escape, true)
@@ -561,6 +566,8 @@ export function useCanvasNavigation(options: {
     void exitFullscreen()
     document.removeEventListener('fullscreenchange', fullscreenChanged)
     document.removeEventListener('pointerdown', pointerDown, true)
+    document.removeEventListener('pointerdown', cardPressed, true)
+    document.removeEventListener('keydown', cardKey, true)
     document.removeEventListener('focusin', interacted, true)
     document.removeEventListener('keydown', interacted, true)
     window.removeEventListener('keydown', escape, true)

@@ -60,7 +60,7 @@ const imageFailed = ref(false)
 function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)
 }
-defineExpose({ download })
+defineExpose({ download, focus: () => content.value?.focus() })
 // The body follows the one card content rule (CardContent); a PDF takes its first click on a layer.
 const content = ref<InstanceType<typeof CardContent>>()
 const body = computed(() => content.value?.element)

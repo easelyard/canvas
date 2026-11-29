@@ -511,13 +511,13 @@ html {
     --frame-rest: var(--program-color, var(--ui-color-neutral-600));
   }
 }
-.terminal-card:is(.selected, .focused, :focus-within) {
+.terminal-card.focused {
   --frame-rest: color-mix(in srgb, var(--program-color, var(--ui-color-neutral-600)) 82%, var(--ui-border-inverted));
 }
 .terminal-card.program-unknown:hover {
   --frame-rest: var(--ui-color-neutral-500);
 }
-.terminal-card.program-unknown:is(.selected, .focused, :focus-within) {
+.terminal-card.program-unknown.focused {
   --frame-rest: var(--ui-color-neutral-400);
 }
 .terminal-card:not(.program-unknown) .terminal-header {
@@ -997,13 +997,13 @@ html {
   color: var(--ui-text-dimmed);
 }
 
-.app-shell .note-card.input-focused:focus-within {
+.app-shell .note-card.input-focused {
   border-color: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
 }
 .note-card.input-focused .note-header {
   background: color-mix(in srgb, var(--note-color) 27%, var(--ui-bg-elevated));
 }
-.app-shell .file-card.input-focused:focus-within {
+.app-shell .file-card.input-focused {
   border-color: var(--ui-color-neutral-300);
 }
 .file-card.input-focused .file-header {

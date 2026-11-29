@@ -51,6 +51,7 @@ import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
+import { useCardActivation } from '../../composables/canvas/card-activation'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -193,6 +194,13 @@ const maximizedElsewhere = computed(
 )
 // Whether the captured app holds focus, as its CardContent body reports it.
 const captureActive = ref(false)
+const captureContent = ref<InstanceType<typeof CardContent>>()
+// A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
+useCardActivation(layoutRoot, () => {
+  if (mobilePreview.value || editing.value || closed.value) return
+  if (showApp.value) captureContent.value?.focus()
+  else terminal?.focus()
+})
 useRetainedFrame(captureHost, () =>
   app.value && trustedApp.value
     ? {
@@ -826,7 +834,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
     class="terminal-card"
     :class="[
       {
-        selected,
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
         focused: data.focus,
@@ -1042,6 +1049,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       <CardContent
         v-if="app"
         v-show="showApp && trustedApp"
+        ref="captureContent"
         v-model:active="captureActive"
         class="capture-body"
         layer

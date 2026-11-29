@@ -29,6 +29,7 @@ import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-tr
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import CardContent from '../canvas/CardContent.vue'
+import { useCardActivation } from '../../composables/canvas/card-activation'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
@@ -82,6 +83,10 @@ const colors = ['yellow', 'blue', 'green', 'pink', 'neutral'] as const
 const title = ref(props.data.title)
 const content = ref(props.data.content)
 const editingTitle = ref(false)
+// A press anywhere on the note makes it active: its editor takes focus where it last was.
+useCardActivation(layoutRoot, () => {
+  if (!mobilePreview.value && !editing.value && !editingTitle.value) noteEditor.value?.resume()
+})
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
 const colorOpen = ref(false)
