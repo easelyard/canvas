@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
+import CardContent from '../canvas/CardContent.vue'
 import {
   dropDownHeightBounds,
   readStoredHeight,
@@ -19,10 +19,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-const root = ref<HTMLElement>()
+// Card content by the one rule (CardContent): while focused it owns wheel and keys, as a note does.
+const content = ref<InstanceType<typeof CardContent>>()
+const root = computed(() => content.value?.element)
 const fraction = ref(readStoredHeight(props.storage))
-// The drop-down is card content: while focused it owns wheel and keyboard input like a note body.
-const { active: contentActive } = useCardContentFocus(root, () => false)
 
 let drag: { pointer: number; top: number; height: number } | undefined
 function resizeStart(event: PointerEvent) {
@@ -66,18 +66,15 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
 </script>
 
 <template>
-  <section
-    ref="root"
-    class="terminal-drop-down card-content nodrag nopan nowheel"
-    :data-content-active="contentActive"
+  <CardContent
+    ref="content"
+    tag="section"
+    class="terminal-drop-down"
     :class="{ full: fraction >= 1, mobile }"
     :style="{ height: `${fraction * 100}%` }"
     role="region"
-    tabindex="-1"
-    :aria-label="label"
-    @pointerdown.stop
-    @mousedown.stop
-    @wheel.stop
+    :tabindex="-1"
+    :label="label"
     @keydown="keydown"
   >
     <slot />
@@ -99,7 +96,7 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
     >
       <span />
     </div>
-  </section>
+  </CardContent>
 </template>
 
 <style scoped>

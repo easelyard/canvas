@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { useI18n } from 'vue-i18n'
@@ -22,6 +23,7 @@ import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
+import CardContent from '../canvas/CardContent.vue'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -76,7 +78,7 @@ const folder = useLocalStorage<string>(
   '',
   { writeDefaults: false, listenToStorageChanges: false },
 )
-const rows = computed(() => cardRows(asset.value.files, title.value))
+const rows = computed(() => cardRows(asset.value.files, title.value, false))
 const trail = computed(() => folderTrail(rows.value, folder.value))
 const folderShown = computed(() => trail.value.at(-1)?.children ?? rows.value)
 const single = computed(() => asset.value.files.length === 1)
@@ -251,6 +253,12 @@ function drag(event: DragEvent) {
   if (!ok) event.preventDefault()
   event.stopPropagation()
 }
+// One top folder named by the header: the card is that folder, with a folder's icon; otherwise the
+// Asset's own icon, as lists show it.
+const folderTop = computed(
+  () =>
+    !asset.value.description.trim() && assetTree(asset.value.files).length === 1 && !single.value,
+)
 // Files with neither a description nor one folder are named by their count, as lists name them.
 const counted = computed(
   () => !asset.value.description.trim() && assetTree(asset.value.files).length > 1,
@@ -319,7 +327,10 @@ const summary = computed(() =>
         @click="shown = null"
       />
       <span v-else class="file-icon" :class="{ 'cutout-status': data.focus }"
-        ><FileIcon :name="single ? filename : 'folder/'" :size="13"
+        ><FileIcon
+          v-if="single || folderTop"
+          :name="single ? filename : 'folder/'"
+          :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
       /></span>
       <span
         class="file-title"
@@ -399,32 +410,36 @@ const summary = computed(() =>
       @reading="remember"
       @kind="(value) => (kind = value)"
     />
-    <div v-else class="asset-files card-content nodrag nopan nowheel" @wheel.stop @pointerdown.stop>
-      <template v-if="display === 'icons'">
-        <AssetPathBar
-          v-if="rows.some((row) => row.children)"
-          class="asset-card-path"
-          :root="title"
-          :label="title"
-          :trail="trail"
-          @go="(key) => (folder = key)"
-        />
-        <AssetFileGrid
-          :nodes="folderShown"
+    <!-- Every click in a list does something: its first click only picks it (CardContent's layer). -->
+    <CardContent v-else class="asset-files-frame" layer :label="title" :read-only="mobilePreview">
+      <div class="asset-files">
+        <template v-if="display === 'icons'">
+          <AssetPathBar
+            v-if="rows.some((row) => row.children)"
+            class="asset-card-path"
+            :root="title"
+            :label="title"
+            :folder="folderTop ? 'folder/' : undefined"
+            :trail="trail"
+            @go="(key) => (folder = key)"
+          />
+          <AssetFileGrid
+            :nodes="folderShown"
+            @open="(item) => (shown = item.path)"
+            @enter="(key) => (folder = key)"
+            @up="folder = trail.at(-2)?.key ?? ''"
+          />
+        </template>
+        <AssetFileTree
+          v-else
+          :id="asset.id"
+          :files="asset.files"
+          :name="title"
+          :aria-label="title"
           @open="(item) => (shown = item.path)"
-          @enter="(key) => (folder = key)"
-          @up="folder = trail.at(-2)?.key ?? ''"
         />
-      </template>
-      <AssetFileTree
-        v-else
-        :id="asset.id"
-        :files="asset.files"
-        :name="title"
-        :aria-label="title"
-        @open="(item) => (shown = item.path)"
-      />
-    </div>
+      </div>
+    </CardContent>
     <nav v-if="file && !single" class="asset-step nodrag">
       <UButton
         icon="i-lucide-chevron-left"
@@ -512,9 +527,14 @@ const summary = computed(() =>
 .file-copy:active {
   cursor: grabbing;
 }
-.asset-files {
+.asset-files-frame {
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+.asset-files {
+  flex: 1;
+  min-width: 0;
   overflow: auto;
   padding: 4px;
 }

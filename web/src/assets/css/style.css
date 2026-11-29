@@ -1020,12 +1020,6 @@ html {
 .file-body.card-content {
   position: relative;
 }
-.file-preview-activate {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  cursor: pointer;
-}
 .note-content,
 .file-body :is(.text-preview-source, .text-preview-markdown) {
   overscroll-behavior: contain;
