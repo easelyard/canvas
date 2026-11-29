@@ -58,6 +58,13 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     element.value = ''
     if (text && options.active()) options.send(text)
   }
+  // A key the terminal takes is the program's alone: it stops at the field, so nothing on the page
+  // or in the browser acts on it too. The field is a textarea, which page-level scripts treat as
+  // a text field: Vivaldi blurs one on Escape from a listener on the window.
+  const consume = (event: KeyboardEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
   const key = (event: KeyboardEvent) => {
     if (!options.active()) {
       event.preventDefault()
@@ -69,11 +76,11 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     // Text still waiting to be read was typed before this key.
     if (commitTimer !== undefined) commit()
     const decided = options.key?.(event)
-    if (decided === 'sent') event.preventDefault()
+    if (decided === 'sent') consume(event)
     if (decided) return
     const data = encodeKey(event, options.mac)
     if (data === undefined) return
-    event.preventDefault()
+    consume(event)
     if (data) options.send(data)
   }
   const beforeInput = (event: InputEvent) => {

@@ -212,7 +212,9 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
       meta: event.metaKey,
     })
   ) {
+    // Sent keys stop here, as the desktop field's do.
     event.preventDefault()
+    event.stopPropagation()
     return 'sent'
   }
   if (event.type === 'keydown' && session.state.readOnly) claimFocus(session)
