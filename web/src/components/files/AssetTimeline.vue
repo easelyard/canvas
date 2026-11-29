@@ -156,6 +156,12 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
     ],
   ]
 }
+// A single file already named by the title, at its only version, needs no list: the title opens it.
+const listed = (asset: AssetView) =>
+  asset.files.length !== 1 ||
+  !!asset.description.trim() ||
+  asset.files[0]!.path.includes('/') ||
+  asset.files[0]!.versions.length > 1
 function preview(asset: AssetView, index: number) {
   const file = asset.files[index]!,
     filename = file.path.split('/').at(-1)!
@@ -225,7 +231,15 @@ const when = (asset: AssetView) =>
               :name="asset.files.length === 1 ? asset.files[0]!.path : 'folder/'"
               :size="14"
             />
-            <strong class="asset-title" :title="asset.description || assetTitle(asset)">{{
+            <button
+              v-if="!listed(asset)"
+              type="button"
+              class="asset-title"
+              :title="asset.description || assetTitle(asset)"
+              @click="preview(asset, 0)"
+            >
+              {{ assetTitle(asset) }}</button
+            ><strong v-else class="asset-title" :title="asset.description || assetTitle(asset)">{{
               assetTitle(asset)
             }}</strong>
             <span class="asset-meta"
@@ -241,7 +255,7 @@ const when = (asset: AssetView) =>
                 :aria-label="t('common.more')"
             /></UDropdownMenu>
           </div>
-          <ul class="asset-files">
+          <ul v-if="listed(asset)" class="asset-files">
             <li v-for="(file, index) in asset.files.slice(0, compact ? 3 : 8)" :key="file.path">
               <button type="button" @click="preview(asset, index)">
                 <span>{{ file.path }}</span
@@ -323,6 +337,10 @@ const when = (asset: AssetView) =>
   white-space: nowrap;
   font-size: var(--text-sm);
   font-weight: 500;
+  text-align: start;
+}
+button.asset-title:hover {
+  text-decoration: underline;
 }
 .asset-meta {
   flex: none;
