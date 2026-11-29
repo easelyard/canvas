@@ -157,16 +157,13 @@ html {
   display: flex;
   flex-direction: column;
 }
-/* Asset lists, on the page, in a terminal and on a card, share one row geometry: rows pad their
-   content by --asset-row-pad, so a list lines its timestamps and its heading up with the names. */
+/* Asset lists, on the page, in a terminal and on a card, on a desktop and a phone alike, share one
+   row geometry: rows pad their content by --asset-row-pad, so a list lines its timestamps and its
+   heading up with the names. */
 :root {
   --asset-row-pad: 0.625rem;
   --asset-row-gap: 0.375rem;
   --asset-twistie: 1rem;
-}
-.mobile-layout {
-  --asset-row-pad: 0.75rem;
-  --asset-row-gap: 0.5rem;
 }
 /* The Assets page lies over the canvas, which stays mounted and keeps its place. */
 .assets-page {

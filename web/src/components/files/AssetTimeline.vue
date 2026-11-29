@@ -441,10 +441,10 @@ const when = (asset: AssetView) =>
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  padding: 10px calc(var(--assets-gutter) - var(--asset-row-pad));
+  padding: 6px calc(var(--assets-gutter) - var(--asset-row-pad));
 }
 .compact .asset-row {
-  padding-block: 6px;
+  padding-block: 4px;
 }
 /* The focused Asset is marked inside the row, taking none of its width. */
 .asset-row.highlighted {
