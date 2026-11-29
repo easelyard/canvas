@@ -11,6 +11,7 @@ import type { AssetData } from '../../api/types'
 import { assetSize, assetTitle, type AssetFileView } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import FileIcon from './FileIcon.vue'
+import AssetFileTree from './AssetFileTree.vue'
 import FileView from './FileView.vue'
 import AssetPlace from './AssetPlace.vue'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
@@ -30,6 +31,7 @@ import { writeFileReference } from '../../utils/files/file-reference'
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
+import { assetTree, treeFiles } from '../../utils/files/asset-tree'
 import {
   deleteAsset,
   downloadAsset,
@@ -80,34 +82,13 @@ const path = computed(() =>
     ? blobUrl({ hash: version.value.hash, filename: filename.value })
     : '',
 )
+// Previous and next follow the files as the tree shows them.
+const order = computed(() => treeFiles(assetTree(asset.value.files)))
 const step = (offset: number) => {
-  const index = asset.value.files.findIndex((item) => item.path === file.value?.path)
-  const count = asset.value.files.length
-  shown.value = asset.value.files[(index + offset + count) % count]!.path
+  const files = order.value
+  const index = files.findIndex((item) => item.path === file.value?.path)
+  shown.value = files[(index + offset + files.length) % files.length]!.path
 }
-
-/** The tree as indented rows: each folder once, then its files. */
-const rows = computed(() => {
-  const result: Array<{
-    kind: 'folder' | 'file'
-    name: string
-    depth: number
-    file?: AssetFileView
-  }> = []
-  const opened: string[] = []
-  for (const item of asset.value.files) {
-    const parts = item.path.split('/')
-    let depth = 0
-    while (depth < opened.length && opened[depth] === parts[depth]) depth++
-    opened.length = depth
-    for (; depth < parts.length - 1; depth++) {
-      opened.push(parts[depth]!)
-      result.push({ kind: 'folder', name: parts[depth]!, depth })
-    }
-    result.push({ kind: 'file', name: parts.at(-1)!, depth: parts.length - 1, file: item })
-  }
-  return result
-})
 
 const kind = ref<FilePreview>('file')
 const markup = computed(
@@ -382,20 +363,15 @@ const summary = computed(() =>
       @reading="remember"
       @kind="(value) => (kind = value)"
     />
-    <ul v-else class="asset-files card-content nodrag nopan nowheel" @wheel.stop @pointerdown.stop>
-      <li
-        v-for="(row, index) in rows"
-        :key="index"
-        :style="{ '--depth': row.depth }"
-        :class="row.kind === 'folder' ? 'asset-folder' : 'asset-file'"
-      >
-        <button v-if="row.file" type="button" @click="shown = row.file.path">
-          <FileIcon :name="row.name" :size="13" /><span>{{ row.name }}</span
-          ><span class="file-meta">{{ formatBytes(row.file.current.size, n) }}</span>
-        </button>
-        <span v-else><FileIcon name="folder/" :size="13" />{{ row.name }}</span>
-      </li>
-    </ul>
+    <div v-else class="asset-files card-content nodrag nopan nowheel" @wheel.stop @pointerdown.stop>
+      <AssetFileTree
+        :id="asset.id"
+        :files="asset.files"
+        :name="title"
+        :aria-label="title"
+        @open="(item) => (shown = item.path)"
+      />
+    </div>
     <nav v-if="file && !single" class="asset-step nodrag">
       <UButton
         icon="i-lucide-chevron-left"
@@ -487,33 +463,7 @@ const summary = computed(() =>
   flex: 1;
   min-height: 0;
   overflow: auto;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  font-size: var(--text-sm);
-}
-.asset-files li > * {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 7px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 10px 0 calc(10px + var(--depth) * 16px);
-  text-align: start;
-  color: var(--ui-text);
-}
-.asset-files li > * > span:first-of-type {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.asset-folder > span {
-  color: var(--ui-text-muted);
-}
-.asset-file button:hover {
-  background: var(--ui-bg-elevated);
+  padding: 4px;
 }
 .asset-step,
 .asset-place {
