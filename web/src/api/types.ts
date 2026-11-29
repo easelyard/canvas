@@ -4,7 +4,7 @@ import type { ProgramStatus } from '../../../shared/status'
 import type { WindowProgress } from '../../../shared/window-metadata'
 import type { CompletionToken } from '../../../shared/completion'
 import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump'
-import type { AssetView } from '../../../shared/assets'
+import type { AssetSummary, AssetView } from '../../../shared/assets'
 export type { ProgramStatus } from '../../../shared/status'
 
 export interface Source {
@@ -123,10 +123,8 @@ export interface SharedState {
   composers: Record<string, ComposerView>
   windowReads: Record<string, number>
   settings: GlobalSettings
-  /** Every Asset, newest first. */
-  assets: AssetView[]
-  /** When each terminal's Assets were last opened, by `sourceId/windowId`. */
-  assetSeen: Record<string, number>
+  /** Assets are listed a page at a time; every viewer holds only this. */
+  assets: AssetSummary
 }
 export interface TerminalData {
   preferenceKey: string

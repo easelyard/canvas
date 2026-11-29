@@ -42,7 +42,7 @@ const { t } = useI18n()
 const scene = createCanvasScene()
 const { workspace, session, shell, focus, layout, morph, graph, view } = scene
 // A new Asset from a terminal opens the Assets page on it.
-useAssetNotices((asset) => (shell.assetsPage = { focus: asset.id }))
+useAssetNotices((id) => (shell.assetsPage = { focus: id }))
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
 watch(

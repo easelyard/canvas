@@ -13,7 +13,8 @@ import { notify } from '../../composables/notify'
 import { contentFontReady } from '../../composables/settings/content-font'
 import type { Source } from '../../api/types'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
-import { connectionIndicator } from '../../utils/workspace/canvas-status'
+import { connectionIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import { useAssets } from '../../composables/files/assets'
 import CanvasNavItem from './CanvasNavItem.vue'
 import { editCanvasName, editSource } from '../../composables/workspace/dialogs'
 import SidebarList from './SidebarList.vue'
@@ -29,6 +30,11 @@ function openAssets() {
   shell.sidebarOpen = false
   shell.assetsPage = {}
 }
+// Unread Assets count on their row, with the breathing dot of a finished agent.
+const assets = useAssets()
+const assetsIndicator = computed<CanvasIndicator | undefined>(() =>
+  assets.unread.value ? { count: assets.unread.value, status: 'done' } : undefined,
+)
 const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
 
 /** One agent list is open at a time. */
@@ -104,6 +110,9 @@ function addConnection() {
             icon="i-lucide-package"
             :name="t('assets.title')"
             :active="!!shell.assetsPage"
+            :indicator="assetsIndicator"
+            :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
+            :fresh="workspace.freshStatuses"
             :agents="() => []"
             @select="openAssets"
           />

@@ -434,3 +434,101 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
   assert(f.records.undoDelete(token), 'the Asset comes back')
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)
 })
+
+test('timelines come a page at a time, newest first, for everything or one terminal', async (t) => {
+  const f = await fixture(t)
+  const hash = await f.blob('page')
+  const terminal = { sourceId: f.source.id, windowId: 'w1' }
+  // Created one after another: the clock may not move between them, the row order still does.
+  const made = Array.from({ length: 7 }, (_, index) =>
+    f.records.create({
+      origin: index % 2 ? 'terminal' : 'upload',
+      ...(index % 2 ? { association: terminal } : {}),
+      files: [{ path: `file-${index}.txt`, hash }],
+    }),
+  )
+  const newest = made.map((asset) => asset.id).reverse()
+  const first = f.records.page({ order: 'created', size: 3 })
+  assert.deepEqual([first.total, first.page], [7, 1])
+  assert.deepEqual(
+    first.items.map((asset) => asset.id),
+    newest.slice(0, 3),
+  )
+  assert.deepEqual(
+    f.records.page({ order: 'created', size: 3, page: 3 }).items.map((asset) => asset.id),
+    newest.slice(6),
+  )
+  // A page past the end is the last one.
+  assert.equal(f.records.page({ order: 'created', size: 3, page: 9 }).page, 3)
+  // Focus finds the page that holds an Asset.
+  const focused = f.records.page({ order: 'created', size: 3, focus: made[1]!.id })
+  assert.equal(focused.page, 2)
+  assert(focused.items.some((asset) => asset.id === made[1]!.id))
+  // One terminal's own Assets.
+  const own = f.records.page({ order: 'created', size: 50, ...terminal })
+  assert.deepEqual(
+    own.items.map((asset) => asset.id),
+    newest.filter((id) => made.find((asset) => asset.id === id)!.windowId === 'w1'),
+  )
+  assert.equal(own.total, 3)
+  // By last change: an edited Asset moves to the top.
+  f.records.update(made[0]!.id, { description: 'edited' })
+  assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, made[0]!.id)
+  // Over HTTP, with the browser's query.
+  const response = await f.request(
+    `/api/assets?order=created&size=2&page=2&sourceId=${f.source.id}&windowId=w1`,
+  )
+  assert.equal(response.status, 200)
+  const body = (await response.json()) as { items: { id: string }[]; total: number; page: number }
+  assert.deepEqual([body.total, body.page, body.items.length], [3, 2, 1])
+  assert.equal((await f.request('/api/assets?windowId=w1')).status, 400)
+  assert.equal((await f.request('/api/assets?size=500')).status, 400)
+})
+
+test('the shared state holds a summary of Assets, not the Assets themselves', async (t) => {
+  const f = await fixture(t)
+  const hash = await f.blob('summary')
+  const terminal = { sourceId: f.source.id, windowId: 'w1' }
+  const before = f.store.snapshot().assets
+  assert.deepEqual(before, {
+    revision: before.revision,
+    count: 0,
+    unread: 0,
+    unseen: [],
+    pushes: [],
+  })
+  // Reads and changes are compared by the millisecond.
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
+  await tick()
+  const pushed = f.records.create({
+    origin: 'terminal',
+    pushed: true,
+    association: terminal,
+    files: [{ path: 'report.md', hash }],
+  })
+  f.records.create({ origin: 'upload', files: [{ path: 'notes.txt', hash }] })
+  const after = f.store.snapshot()
+  assert(after.assets.revision > before.revision, 'every change moves the revision on')
+  assert.equal(after.assets.count, 2)
+  assert.deepEqual(after.assets.unseen, [`${f.source.id}/w1`])
+  assert.deepEqual(after.assets.pushes, [
+    { id: pushed.id, pushedAt: pushed.pushedAt, title: 'report.md', ...terminal },
+  ])
+  assert.equal('assetSeen' in after, false)
+  assert.equal(after.assets.unread, 2)
+  // Opening the terminal's list reads its Assets; the page reads the rest, and clears terminals too.
+  await tick()
+  f.records.markSeen(terminal.sourceId, terminal.windowId)
+  assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 1])
+  await tick()
+  const again = f.records.create({
+    origin: 'terminal',
+    association: terminal,
+    files: [{ path: 'again.md', hash }],
+  })
+  assert.deepEqual(f.store.snapshot().assets.unseen, [`${f.source.id}/w1`])
+  await tick()
+  assert.equal((await f.request('/api/asset-seen', 'POST', {})).status, 204)
+  assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])
+  assert(again.id)
+})

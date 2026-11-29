@@ -1,8 +1,15 @@
-// Assets as the browser shows them: the shared list, the actions on one, and their notices.
-import { computed, watch } from 'vue'
+// Assets as the browser shows them: timeline pages, the actions on one, and their notices.
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import type { AssetAssociation, AssetView } from '../../../../shared/assets'
-import { assetTitle } from '../../../../shared/assets'
+import {
+  assetPageSizes,
+  assetTitle,
+  defaultAssetPageSize,
+  type AssetAssociation,
+  type AssetOrder,
+  type AssetPage,
+  type AssetView,
+} from '../../../../shared/assets'
 import { api, apiContext, segment } from '../../api/api'
 import { t } from '../../plugins/i18n'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -10,22 +17,25 @@ import { useViewStore } from '../../stores/view'
 import { downloadMedia } from '../files/media'
 import { notify, toastAction } from '../notify'
 
-export type AssetOrder = 'created' | 'updated'
+/** How timelines show an Asset's files: as a tree, or as icons in folders. */
+export type AssetDisplay = 'tree' | 'icons'
 
-/** How this browser orders Asset timelines; the page and every terminal list follow it. */
-export function useAssetOrder() {
-  return useLocalStorage<AssetOrder>('canvas:assets:order', 'created', {
-    listenToStorageChanges: true,
-    writeDefaults: false,
+// How this browser shows timelines: the page and every terminal list follow the same choices.
+const shared = { listenToStorageChanges: true, writeDefaults: false }
+export const useAssetOrder = () =>
+  useLocalStorage<AssetOrder>('canvas:assets:order', 'created', shared)
+export const useAssetDisplay = () =>
+  useLocalStorage<AssetDisplay>('canvas:assets:display', 'tree', shared)
+export function useAssetPageSize() {
+  const stored = useLocalStorage<number>('canvas:assets:page-size', defaultAssetPageSize, shared)
+  return computed({
+    get: () =>
+      (assetPageSizes as readonly number[]).includes(stored.value)
+        ? stored.value
+        : defaultAssetPageSize,
+    set: (value: number) => (stored.value = value),
   })
 }
-
-const time = (asset: AssetView, order: AssetOrder) =>
-  order === 'updated' ? asset.updatedAt : asset.createdAt
-
-/** Newest first, by creation or by last change. */
-export const orderAssets = (assets: readonly AssetView[], order: AssetOrder) =>
-  [...assets].sort((a, b) => time(b, order) - time(a, order))
 
 /**
  * Where an Asset belongs, as the four ways a timeline shows it: nowhere (said as an upload when it
@@ -40,12 +50,10 @@ export type AssetPlace =
 export function useAssets() {
   const workspace = useWorkspaceStore()
   const view = useViewStore()
-  const order = useAssetOrder()
-  const all = computed(() => workspace.state?.assets ?? [])
   const enabled = computed(() => view.features.includes('assets'))
 
   /** Each Asset's place: a terminal that is open now, its connection, or neither. */
-  function place(asset: AssetView): AssetPlace {
+  function place(asset: Pick<AssetView, 'sourceId' | 'windowId' | 'origin'>): AssetPlace {
     if (!asset.sourceId) return { kind: 'none', upload: asset.origin === 'upload' }
     const source = workspace.state?.sources.find((item) => item.id === asset.sourceId)
     if (!source) return { kind: 'removed', sourceId: asset.sourceId }
@@ -66,15 +74,9 @@ export function useAssets() {
       : { kind: 'connection', sourceId: source.id, name: source.name }
   }
 
-  const ordered = computed(() => orderAssets(all.value, order.value))
-  /** One terminal's Assets, newest first. */
-  const ofWindow = (sourceId: string, windowId: string) =>
-    ordered.value.filter((asset) => asset.sourceId === sourceId && asset.windowId === windowId)
   /** Whether a terminal received or changed an Asset since its list was last opened. */
-  function unseen(sourceId: string, windowId: string) {
-    const seen = workspace.state?.assetSeen[`${sourceId}/${windowId}`] ?? 0
-    return ofWindow(sourceId, windowId).some((asset) => asset.updatedAt > seen)
-  }
+  const unseen = (sourceId: string, windowId: string) =>
+    !!workspace.state?.assets.unseen.includes(`${sourceId}/${windowId}`)
   function markSeen(sourceId: string, windowId: string) {
     if (!unseen(sourceId, windowId)) return
     void api('/api/asset-seen', {
@@ -82,7 +84,68 @@ export function useAssets() {
       body: JSON.stringify({ sourceId, windowId }),
     }).catch(() => {})
   }
-  return { all, ordered, order, enabled, place, ofWindow, unseen, markSeen }
+  /** Assets changed since the Assets page or their terminal's list was last opened. */
+  const unread = computed(() => workspace.state?.assets.unread ?? 0)
+  /** The Assets page shows what is there now. */
+  const markAllSeen = () =>
+    void api('/api/asset-seen', { method: 'POST', body: '{}' }).catch(() => {})
+  /** Moves on with every change to an Asset. */
+  const revision = computed(() => workspace.state?.assets.revision ?? 0)
+  return { enabled, place, unseen, markSeen, unread, markAllSeen, revision }
+}
+
+export interface AssetPageQuery {
+  order: AssetOrder
+  size: number
+  page: number
+  /** Ask for the page that holds this Asset. */
+  focus?: string
+  /** Only this terminal's Assets. */
+  window?: { sourceId: string; windowId: string }
+}
+
+/**
+ * One timeline page from the server, fetched again when the query changes, when any Asset
+ * changes, or when the instance does; no query, no page. The answer names its page, which differs
+ * from the one asked for when a focus picked it or the timeline got shorter.
+ */
+export function useAssetPage(query: () => AssetPageQuery | undefined) {
+  const workspace = useWorkspaceStore()
+  const result = shallowRef<AssetPage>()
+  const failed = ref('')
+  let latest = 0
+  watch(
+    () =>
+      [
+        JSON.stringify(query()),
+        workspace.state?.instanceId,
+        workspace.state?.assets.revision,
+      ] as const,
+    async () => {
+      const asked = query(),
+        request = ++latest
+      if (!asked) result.value = undefined
+      if (!workspace.state || !asked) return
+      const params = new URLSearchParams({
+        order: asked.order,
+        size: String(asked.size),
+        page: String(asked.page),
+        ...(asked.focus ? { focus: asked.focus } : {}),
+        ...(asked.window ? asked.window : {}),
+      })
+      try {
+        const page = await api<AssetPage>(`/api/assets?${params}`)
+        if (request !== latest) return
+        result.value = page
+        failed.value = ''
+      } catch (error) {
+        if (request === latest)
+          failed.value = error instanceof Error ? error.message : String(error)
+      }
+    },
+    { immediate: true },
+  )
+  return { result, failed }
 }
 
 /** Deletes an Asset and its cards; the notice can undo it while the server keeps it. */
@@ -152,7 +215,7 @@ export function downloadAsset(asset: AssetView) {
  * in a browser are not announced. One terminal's notices share one toast, which counts what
  * arrived; nothing shows while Assets are switched off.
  */
-export function useAssetNotices(open: (asset: AssetView) => void) {
+export function useAssetNotices(open: (id: string) => void) {
   const workspace = useWorkspaceStore()
   const assets = useAssets()
   // The last push of each Asset this browser has seen, kept for Assets that go and come back.
@@ -161,9 +224,9 @@ export function useAssetNotices(open: (asset: AssetView) => void) {
   // The Assets each terminal's toast counts, while it shows.
   const counted = new Map<string, Set<string>>()
   watch(
-    () => workspace.state?.assets,
-    (list) => {
-      if (!list) return
+    () => workspace.state?.assets.pushes,
+    (pushes) => {
+      if (!pushes) return
       // Another instance's Assets are all new to this browser, not newly sent.
       if (workspace.state?.instanceId !== instance) {
         instance = workspace.state?.instanceId
@@ -171,24 +234,24 @@ export function useAssetNotices(open: (asset: AssetView) => void) {
       }
       const previous = known
       known = new Map(previous)
-      for (const asset of list) if (asset.pushedAt) known.set(asset.id, asset.pushedAt)
+      for (const push of pushes) known.set(push.id, push.pushedAt)
       if (!previous || !assets.enabled.value) return
-      for (const asset of list) {
-        if (!asset.pushedAt || (previous.get(asset.id) ?? 0) >= asset.pushedAt) continue
-        const key = `asset:${asset.sourceId ?? ''}/${asset.windowId ?? ''}`
+      for (const push of pushes) {
+        if ((previous.get(push.id) ?? 0) >= push.pushedAt) continue
+        const key = `asset:${push.sourceId ?? ''}/${push.windowId ?? ''}`
         const ids = counted.get(key) ?? new Set<string>()
-        counted.set(key, ids.add(asset.id))
+        counted.set(key, ids.add(push.id))
         const count = ids.size
-        const place = assets.place(asset)
+        const place = assets.place({ ...push, origin: 'terminal' })
         notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
           id: key,
-          description: `${assetTitle(asset)}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
+          description: `${push.title}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
           duration: 6000,
           actions: [
             {
               ...toastAction,
               label: t('common.open'),
-              onClick: () => open(asset),
+              onClick: () => open(push.id),
             },
           ],
           'onUpdate:open': (value: boolean) => {

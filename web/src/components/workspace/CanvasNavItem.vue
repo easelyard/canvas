@@ -20,6 +20,8 @@ const props = defineProps<{
   icon: string
   active?: boolean
   indicator?: CanvasIndicator
+  /** What the indicator says, when it is not its status. */
+  detail?: string
   unavailable?: string
   fresh?: boolean
   agents(): CanvasAgent[]
@@ -32,8 +34,10 @@ const emit = defineEmits<{
   go: [target: Pick<CanvasAgent, 'sourceId' | 'windowId'>]
 }>()
 const { t, n } = useI18n()
-const detail = computed(() =>
-  props.indicator?.status ? statusLabel(props.indicator.status) : props.unavailable,
+const detail = computed(
+  () =>
+    props.detail ??
+    (props.indicator?.status ? statusLabel(props.indicator.status) : props.unavailable),
 )
 const label = computed(() =>
   detail.value
@@ -171,7 +175,10 @@ const content = computed(() => ({
         ><UIcon name="i-lucide-circle-dashed" class="size-2.5"
       /></span>
       <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3"
-        ><i class="program-dot" :style="{ '--program-color': statusColor(status) }"
+        ><i
+          class="program-dot"
+          :data-status-pulse="fresh && needsAttention(status)"
+          :style="{ '--program-color': statusColor(status) }"
       /></span>
     </UButton>
     <UButton

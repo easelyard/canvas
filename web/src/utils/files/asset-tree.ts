@@ -61,3 +61,43 @@ export const treeFiles = (nodes: readonly AssetTreeNode[]): AssetFileView[] =>
 /** Every folder's key, outermost first. */
 export const treeFolders = (nodes: readonly AssetTreeNode[]): string[] =>
   nodes.flatMap((node) => (node.children ? [node.key, ...treeFolders(node.children)] : []))
+
+/** The key of a root that stands for a whole Asset in a list. */
+export const ASSET_ROOT = '/'
+
+/**
+ * How a list shows one Asset, always as one row that can fold: its description over the files,
+ * else its one file or top folder, else a root standing for them all, named by `count`.
+ */
+export function listRows(
+  files: readonly AssetFileView[],
+  description: string | undefined,
+  count: (files: number) => string,
+): AssetTreeNode[] {
+  const tree = assetTree(files)
+  const text = description?.trim()
+  if (text) return [{ key: ASSET_ROOT, label: text.split('\n')[0]!, children: tree }]
+  return tree.length === 1
+    ? tree
+    : [{ key: ASSET_ROOT, label: count(files.length), children: tree }]
+}
+
+/** How a card shows an Asset under its header: a top folder the header names is not repeated. */
+export function cardRows(files: readonly AssetFileView[], name: string): AssetTreeNode[] {
+  const tree = assetTree(files)
+  return tree.length === 1 && tree[0]!.children && tree[0]!.key === name ? tree[0]!.children : tree
+}
+
+/** The folders from the top down to `key`; an unknown key ends at the deepest known one. */
+export function folderTrail(nodes: readonly AssetTreeNode[], key: string): AssetTreeNode[] {
+  const trail: AssetTreeNode[] = []
+  let level = nodes
+  while (key) {
+    const folder = level.find((node) => node.children && key.startsWith(node.key))
+    if (!folder) break
+    trail.push(folder)
+    if (folder.key === key) break
+    level = folder.children!
+  }
+  return trail
+}

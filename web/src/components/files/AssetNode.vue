@@ -12,6 +12,8 @@ import { assetSize, assetTitle, type AssetFileView } from '../../../../shared/as
 import { blobUrl } from '../../../../shared/blob-url'
 import FileIcon from './FileIcon.vue'
 import AssetFileTree from './AssetFileTree.vue'
+import AssetFileGrid from './AssetFileGrid.vue'
+import AssetPathBar from './AssetPathBar.vue'
 import FileView from './FileView.vue'
 import AssetPlace from './AssetPlace.vue'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
@@ -31,7 +33,8 @@ import { writeFileReference } from '../../utils/files/file-reference'
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
-import { assetTree, treeFiles } from '../../utils/files/asset-tree'
+import { assetTree, cardRows, folderTrail, treeFiles } from '../../utils/files/asset-tree'
+import type { AssetDisplay } from '../../composables/files/assets'
 import {
   deleteAsset,
   downloadAsset,
@@ -62,6 +65,20 @@ const shown = useLocalStorage<string | null>(
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const versionShown = ref<number>()
+// How this card lists its files, icons by default, and the folder its icons stand in.
+const display = useLocalStorage<AssetDisplay>(
+  () => `${assetFileKey(props.data.instanceId, props.id)}:display`,
+  'icons',
+  { writeDefaults: false, listenToStorageChanges: false },
+)
+const folder = useLocalStorage<string>(
+  () => `${assetFileKey(props.data.instanceId, props.id)}:folder`,
+  '',
+  { writeDefaults: false, listenToStorageChanges: false },
+)
+const rows = computed(() => cardRows(asset.value.files, title.value))
+const trail = computed(() => folderTrail(rows.value, folder.value))
+const folderShown = computed(() => trail.value.at(-1)?.children ?? rows.value)
 const single = computed(() => asset.value.files.length === 1)
 const file = computed<AssetFileView | undefined>(() =>
   single.value ? asset.value.files[0] : asset.value.files.find((item) => item.path === shown.value),
@@ -145,6 +162,15 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
+  ...(!single.value && !showingFile.value
+    ? [
+        {
+          label: display.value === 'icons' ? t('assets.showTree') : t('assets.showIcons'),
+          icon: display.value === 'icons' ? 'i-lucide-list-tree' : 'i-lucide-layout-grid',
+          onSelect: () => (display.value = display.value === 'icons' ? 'tree' : 'icons'),
+        },
+      ]
+    : []),
   ...(!single.value
     ? [{ label: t('assets.downloadAll'), icon: 'i-lucide-folder-down', onSelect: downloadAll }]
     : []),
@@ -225,13 +251,23 @@ function drag(event: DragEvent) {
   if (!ok) event.preventDefault()
   event.stopPropagation()
 }
+// Files with neither a description nor one folder are named by their count, as lists name them.
+const counted = computed(
+  () => !asset.value.description.trim() && assetTree(asset.value.files).length > 1,
+)
 const title = computed(() =>
-  file.value && !single.value ? filename.value : assetTitle(asset.value),
+  file.value && !single.value
+    ? filename.value
+    : counted.value
+      ? t('assets.files', asset.value.files.length)
+      : assetTitle(asset.value),
 )
 const summary = computed(() =>
   single.value || file.value
     ? formatBytes(version.value?.size ?? 0, n)
-    : `${t('assets.files', asset.value.files.length)} · ${formatBytes(assetSize(asset.value), n)}`,
+    : counted.value
+      ? formatBytes(assetSize(asset.value), n)
+      : `${t('assets.files', asset.value.files.length)} · ${formatBytes(assetSize(asset.value), n)}`,
 )
 </script>
 
@@ -364,7 +400,24 @@ const summary = computed(() =>
       @kind="(value) => (kind = value)"
     />
     <div v-else class="asset-files card-content nodrag nopan nowheel" @wheel.stop @pointerdown.stop>
+      <template v-if="display === 'icons'">
+        <AssetPathBar
+          v-if="rows.some((row) => row.children)"
+          class="asset-card-path"
+          :root="title"
+          :label="title"
+          :trail="trail"
+          @go="(key) => (folder = key)"
+        />
+        <AssetFileGrid
+          :nodes="folderShown"
+          @open="(item) => (shown = item.path)"
+          @enter="(key) => (folder = key)"
+          @up="folder = trail.at(-2)?.key ?? ''"
+        />
+      </template>
       <AssetFileTree
+        v-else
         :id="asset.id"
         :files="asset.files"
         :name="title"
@@ -464,6 +517,17 @@ const summary = computed(() =>
   min-height: 0;
   overflow: auto;
   padding: 4px;
+}
+/* GNOME Files' path bar, kept in view while the tiles scroll. */
+.asset-card-path {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 4px;
+  padding: 2px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-elevated);
+  font-size: var(--text-xs);
 }
 .asset-step,
 .asset-place {
