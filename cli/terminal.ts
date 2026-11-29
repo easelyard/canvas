@@ -33,22 +33,25 @@ async function canonical(path: string, depth = 0): Promise<string> {
   }
 }
 
+const names = (runtime: Runtime) =>
+  runtime === 'hc'
+    ? (['HC_TERMINAL_SOCKET', 'HC_TERMINAL_ID'] as const)
+    : (['HERDR_SOCKET_PATH', 'HERDR_PANE_ID'] as const)
+/** Whether this process carries a pane identity of that runtime. */
+const carries = (runtime: Runtime, env: NodeJS.ProcessEnv) =>
+  names(runtime).some((name) => !!env[name])
+
 /** Which runtime's identity this process carries; `selected` comes from --runtime. */
 export function identityRuntime(selected?: Runtime, env = process.env): Runtime {
   if (selected) return selected
-  const core = !!(env.HC_TERMINAL_SOCKET || env.HC_TERMINAL_ID)
-  const tui = !!(env.HERDR_SOCKET_PATH || env.HERDR_PANE_ID)
+  const core = carries('hc', env),
+    tui = carries('herdr', env)
   if (core && tui)
     throw new CanvasError(
       'both Core and TUI identities are present; specify --runtime hc or --runtime herdr',
     )
   return core ? 'hc' : 'herdr'
 }
-
-const names = (runtime: Runtime) =>
-  runtime === 'hc'
-    ? (['HC_TERMINAL_SOCKET', 'HC_TERMINAL_ID'] as const)
-    : (['HERDR_SOCKET_PATH', 'HERDR_PANE_ID'] as const)
 
 export interface TerminalIdentity {
   runtime: Runtime
@@ -96,22 +99,21 @@ export async function machineBridge(
   selected?: Runtime,
   env = process.env,
 ): Promise<{ identity: TerminalIdentity; bridge?: Bridge }> {
-  const inPane = !!(
-    env.HC_TERMINAL_SOCKET ||
-    env.HC_TERMINAL_ID ||
-    env.HERDR_SOCKET_PATH ||
-    env.HERDR_PANE_ID
-  )
-  if (inPane) {
+  if (carries('hc', env) || carries('herdr', env)) {
     const identity = await terminalIdentity(selected, env)
     return { identity, bridge: (await liveBridges(identity.nativeSocket, env))[0] }
   }
-  const found: Array<{ identity: TerminalIdentity; bridge?: Bridge }> = []
-  for (const runtime of selected ? [selected] : (['herdr', 'hc'] as const)) {
-    const identity = await runtimeIdentity(runtime, env).catch(() => undefined)
-    if (identity)
-      found.push({ identity, bridge: (await liveBridges(identity.nativeSocket, env))[0] })
-  }
+  // Both runtimes are looked for at once; the order of the answers stays herdr, then Core.
+  const found = (
+    await Promise.all(
+      (selected ? [selected] : (['herdr', 'hc'] as const)).map(async (runtime) => {
+        const identity = await runtimeIdentity(runtime, env).catch(() => undefined)
+        return identity
+          ? [{ identity, bridge: (await liveBridges(identity.nativeSocket, env))[0] }]
+          : []
+      }),
+    )
+  ).flat()
   const served = found.filter((item) => item.bridge)
   if (served.length > 1)
     throw new CanvasError('both herdr and Core serve this machine; specify --runtime herdr or hc')
