@@ -27,7 +27,7 @@ import { reportDownloadError } from '../../composables/files/downloads'
 import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
+import CardContent from '../canvas/CardContent.vue'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
@@ -41,16 +41,13 @@ const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const zoom = useContentZoom(() => props.data.zoomKey)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
-const noteBody = ref<HTMLElement>()
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
 // A touch layout edits a note only when it is open; its editing row then carries the save state.
 const editingRow = computed(() => !!props.data.mobile && !!props.data.focus)
 const owner = computed(() => canvasNoteOwner(props.data.canvasId, props.id))
 const copyContent = computed(() => noteText(content.value, props.data.attachments))
-const { active: contentActive, pointerDown: contentPointerDown } = useCardContentFocus(
-  noteBody,
-  () => mobilePreview.value,
-)
+// Whether the note's content holds focus, as its CardContent body reports it.
+const contentActive = ref(false)
 const shortcuts = computed(() => [...(props.data.focus ? ['zoom'] : []), 'copy'])
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(props.data.focus ? contentZoomMenu(zoom) : []),
@@ -319,15 +316,12 @@ function dragNote(event: DragEvent) {
         /></template>
       </CardHeaderActions>
     </header>
-    <div
-      ref="noteBody"
-      class="note-content card-content nodrag nowheel"
-      :data-content-active="contentActive"
-      :inert="mobilePreview || undefined"
-      :aria-hidden="mobilePreview || undefined"
-      @pointerdown.stop="contentPointerDown"
-      @wheel.stop
-      @dblclick.stop
+    <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
+    <CardContent
+      v-model:active="contentActive"
+      class="note-content"
+      :tabindex="null"
+      :read-only="mobilePreview"
     >
       <NoteEditor
         ref="noteEditor"
@@ -346,7 +340,7 @@ function dragNote(event: DragEvent) {
         "
         @flush="flush"
       />
-    </div>
+    </CardContent>
     <EditorActions v-if="editingRow" class="note-editor-actions" :editor="noteEditor" mobile>
       <template #end><SaveStatus :owner="owner.key" size="lg" /></template>
     </EditorActions>

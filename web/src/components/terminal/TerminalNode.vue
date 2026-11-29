@@ -49,7 +49,7 @@ import {
 import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
-import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
+import CardContent from '../canvas/CardContent.vue'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -84,7 +84,6 @@ const { editing } = useLayoutCard(layoutRoot)
 const host = ref<HTMLElement>()
 const app = computed(() => capturedApp(props.data.sourceId, props.data.windowId))
 const captureHost = ref<HTMLElement>()
-const captureBody = ref<HTMLElement>()
 const trustedApp = computed(
   () =>
     !!app.value &&
@@ -186,14 +185,8 @@ const maximizedElsewhere = computed(
     !!status.value.presentation?.maximized &&
     (!status.value.presentation.owned || !props.data.focus),
 )
-const {
-  active: captureActive,
-  focus: focusCapture,
-  pointerDown: capturePointerDown,
-} = useCardContentFocus(
-  captureBody,
-  () => !showApp.value || !trustedApp.value || mobilePreview.value || editing.value,
-)
+// Whether the captured app holds focus, as its CardContent body reports it.
+const captureActive = ref(false)
 useRetainedFrame(captureHost, () =>
   app.value && trustedApp.value
     ? {
@@ -1054,42 +1047,30 @@ async function resized(event: { params: { width: number; height: number; x: numb
       />
     </div>
     <div class="terminal-body">
-      <div
+      <!-- A captured app takes its first click on CardContent's layer, as any frame does. -->
+      <CardContent
         v-if="app"
         v-show="showApp && trustedApp"
-        ref="captureBody"
-        class="capture-body card-content nodrag nopan nowheel outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-        :data-content-active="captureActive"
-        :tabindex="mobilePreview ? -1 : 0"
-        :inert="mobilePreview || editing || undefined"
-        :aria-label="app.title"
-        @pointerdown.capture="capturePointerDown"
-        @pointerdown.stop
-        @mousedown.stop
-        @wheel.stop
+        v-model:active="captureActive"
+        class="capture-body"
+        layer
+        :label="app.title"
+        :read-only="mobilePreview"
+        :disabled="editing"
       >
         <div ref="captureHost" class="capture-host" />
-        <div
-          v-if="!data.mobile && !captureActive"
-          class="capture-activate card-content-activate outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-          role="button"
-          tabindex="0"
-          :aria-label="t('common.openCard', { name: app.title })"
-          @click.stop="focusCapture"
-          @keydown.enter.stop.prevent="focusCapture"
-          @keydown.space.stop.prevent="focusCapture"
-        />
-      </div>
-      <div
+      </CardContent>
+      <CardContent
         v-if="showApp && !trustedApp"
-        class="capture-trust-prompt card-content"
-        :inert="mobilePreview || editing || undefined"
+        class="capture-trust-prompt"
+        :tabindex="null"
+        :disabled="mobilePreview || editing"
       >
         <UIcon name="i-lucide-globe" class="size-8" /><span>{{ app?.title }}</span
         ><UButton v-if="!mobilePreview" color="neutral" variant="outline" @click="activateApp">{{
           t('terminal.capture.app')
         }}</UButton>
-      </div>
+      </CardContent>
       <div
         v-if="keepTerminal"
         ref="host"
@@ -1621,11 +1602,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
   width: 100%;
   height: 100%;
   border: 0;
-}
-.capture-activate {
-  position: absolute;
-  inset: 0;
-  cursor: pointer;
 }
 .terminal-mobile.focused .capture-toolbar {
   flex-basis: 44px;

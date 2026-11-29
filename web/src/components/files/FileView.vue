@@ -13,7 +13,7 @@ import FileIcon from './FileIcon.vue'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
-import { useCardContentFocus } from '../../composables/canvas/card-content-focus'
+import CardContent from '../canvas/CardContent.vue'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 
 // One stored file shown in place: media, PDF, text or a download button.
@@ -61,12 +61,10 @@ function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)
 }
 defineExpose({ download })
-const body = ref<HTMLElement>()
-const {
-  active,
-  focus: focusContent,
-  pointerDown,
-} = useCardContentFocus(body, () => !!props.readOnly)
+// The body follows the one card content rule (CardContent); a PDF takes its first click on a layer.
+const content = ref<InstanceType<typeof CardContent>>()
+const body = computed(() => content.value?.element)
+const active = ref(false)
 const pdfHost = ref<HTMLElement>()
 useRetainedFrame(pdfHost, () =>
   preview.value === 'pdf' && pdfPreview && url.value
@@ -139,19 +137,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="body"
-    class="file-body card-content nodrag nopan outline-primary/25 -outline-offset-3 focus-visible:outline-3"
+  <CardContent
+    ref="content"
+    v-model:active="active"
+    class="file-body"
     :style="{ '--content-zoom': (zoom ?? 100) / 100 }"
-    :data-content-active="active"
     :data-preview-kind="preview"
-    :tabindex="readOnly ? -1 : 0"
-    :aria-label="filename"
-    :inert="readOnly || undefined"
-    :aria-hidden="readOnly || undefined"
-    @pointerdown.capture="pointerDown"
-    @pointerdown.stop
-    @dblclick.stop
+    :label="filename"
+    :read-only="readOnly"
+    :layer="preview === 'pdf' && pdfPreview && !!url"
   >
     <div
       v-if="
@@ -191,7 +185,7 @@ onBeforeUnmount(() => {
       :read-only="readOnly"
       @download="download"
     />
-    <div v-else-if="preview === 'text'" class="file-text-body nowheel" @wheel.stop>
+    <div v-else-if="preview === 'text'" class="file-text-body">
       <div v-if="textLoading" class="file-text-status" role="status">
         <UIcon
           name="i-lucide-loader-circle"
@@ -224,16 +218,6 @@ onBeforeUnmount(() => {
     </div>
     <template v-else-if="preview === 'pdf' && pdfPreview && url">
       <div ref="pdfHost" class="file-preview-host" />
-      <div
-        v-if="!mobile && !active"
-        class="file-preview-activate card-content-activate outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-        role="button"
-        tabindex="0"
-        :aria-label="t('common.openCard', { name: filename })"
-        @click.stop="focusContent"
-        @keydown.enter.stop.prevent="focusContent"
-        @keydown.space.stop.prevent="focusContent"
-      />
     </template>
     <UButton
       v-else
@@ -247,7 +231,7 @@ onBeforeUnmount(() => {
     >
       <template #leading><FileIcon :name="filename" size="2.5rem" /></template>
     </UButton>
-  </div>
+  </CardContent>
 </template>
 
 <style scoped>
