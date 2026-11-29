@@ -432,21 +432,23 @@ export class OpenDownloadService {
     const bridge = this.sources.get(source.id)?.bridge
     if (!bridge || bridge.source !== source || bridge.sockets.size > MAX_TRANSFERS_PER_SOURCE)
       return refuse()
-    let resources: SourceResource
-    try {
-      resources = await this.options.resources(source)
-    } catch {
-      return refuse()
+    // Only a pane is looked for among the windows: a request from outside any pane names none.
+    let matches: SourceResource['spaces'][number]['windows'] = []
+    if (request.paneId) {
+      let resources: SourceResource
+      try {
+        resources = await this.options.resources(source)
+      } catch {
+        return refuse()
+      }
+      matches = resources.spaces
+        .flatMap((space) => space.windows)
+        .filter((window) =>
+          window.panes.some(
+            (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
+          ),
+        )
     }
-    const matches = request.paneId
-      ? resources.spaces
-          .flatMap((space) => space.windows)
-          .filter((window) =>
-            window.panes.some(
-              (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
-            ),
-          )
-      : []
     // Assets need no browser; a pane Canvas cannot name leaves only its connection.
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')
