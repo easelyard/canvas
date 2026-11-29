@@ -76,6 +76,15 @@ function go(key: string) {
   view.go(key)
   if (!open.value) folders.setOpen(props.id, [[root.value.key, true]])
 }
+// A file's version (when it has more than one) and size; a folder row has none.
+function details(row: AssetTreeNode) {
+  const file = row.file
+  if (!file) return summary(row)
+  const size = formatBytes(file.current.size, n)
+  return file.versions.length > 1
+    ? `${t('assets.version', { version: file.current.version })} · ${size}`
+    : size
+}
 // The root row of a list carries what the Asset holds. In the tree one file is its own row with
 // its size; in icons its tile has no size, so the row has it.
 function summary(row: AssetTreeNode) {
@@ -106,8 +115,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       :size="touch ? 'md' : 'sm'"
       :ui="{
         link: ['asset-row-link items-start px-(--asset-row-pad) gap-(--asset-row-gap)'],
-        linkLabel: 'asset-row-label flex min-w-0 flex-1 items-center whitespace-normal',
-        linkTrailing: 'asset-row-detail text-xs font-normal text-dimmed tabular-nums',
+        linkLabel: 'asset-row-label block min-w-0 flex-1 overflow-visible whitespace-normal',
+        // The details live in the label (below); Nuxt UI's own chevron stays out of sight.
+        linkTrailing: 'hidden',
       }"
       @select="select"
     >
@@ -128,8 +138,12 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :open="isOpen"
           :size="16"
       /></template>
+      <!-- The details float at the end of the name's first line; only the name wraps below them. -->
       <template #item-label="{ item }"
-        ><template v-if="icons && view.trail.value.length && node(item).key === root.key"
+        ><span v-if="details(node(item))" class="asset-row-detail">{{ details(node(item)) }}</span
+        ><span
+          v-if="icons && view.trail.value.length && node(item).key === root.key"
+          class="asset-crumbs"
           ><button
             type="button"
             tabindex="-1"
@@ -151,7 +165,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             ><span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">{{
               folder.label
             }}</span></template
-          ></template
+          ></span
         ><span
           v-else
           class="asset-row-name"
@@ -163,15 +177,6 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           "
           >{{ item.label }}</span
         ></template
-      >
-      <!-- A folder's slot keeps an element: an empty slot would bring back Nuxt UI's chevron. -->
-      <template #item-trailing="{ item }"
-        ><template v-if="node(item).file"
-          ><span v-if="node(item).file!.versions.length > 1">{{
-            t('assets.version', { version: node(item).file!.current.version })
-          }}</span
-          ><span>{{ formatBytes(node(item).file!.current.size, n) }}</span></template
-        ><span v-else>{{ summary(node(item)) }}</span></template
       >
     </UTree>
     <AssetFileGrid
@@ -194,33 +199,31 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 .asset-file-tree {
   min-width: 0;
 }
-/* A name is shown whole: a long one wraps under itself, never past the row or out of sight. Its
-   count and size keep one line at the row's end; only when that would leave the name too narrow
-   do they take the line below, still at the end, so sizes always read down one column. */
+/* A name is shown whole: a long one wraps, never past the row or out of sight. Its count and size
+   float at the end of its first line, on one line of their own, so a name that fits beside them
+   keeps one line and sizes read down one column; a longer name wraps under them. */
 .asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-/* The name and its smaller count and size share one text baseline, on the name's first line. */
-.asset-file-tree :deep(:is(.asset-row-label, .asset-row-detail)) {
-  align-self: baseline;
-}
-.asset-file-tree :deep(.asset-row-label) {
-  flex: 1 1 10rem;
 }
 .asset-row-name {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
-.asset-file-tree :deep(.asset-row-detail) {
-  flex: none;
-  margin-inline-start: auto;
-  padding-inline-start: 0.75rem;
+.asset-row-detail {
+  float: right;
+  margin-inline-start: 0.75rem;
+  /* The name's line, so the smaller text sits on the name's baseline. */
+  line-height: 1lh;
+  color: var(--ui-text-dimmed);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.asset-file-tree :deep(.asset-row-detail:not(:has(:not(:empty)))) {
-  display: none;
+.asset-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
 }
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {
