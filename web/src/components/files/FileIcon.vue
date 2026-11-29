@@ -2,9 +2,14 @@
 import { computed } from 'vue'
 import { computedAsync } from '@vueuse/core'
 
-const props = withDefaults(defineProps<{ name: string; size?: number | string }>(), { size: 16 })
+const props = withDefaults(
+  defineProps<{ name: string; size?: number | string; open?: boolean }>(),
+  {
+    size: 16,
+  },
+)
 const url = computedAsync(async () =>
-  (await import('../../utils/files/file-icons')).fileIconUrl(props.name),
+  (await import('../../utils/files/file-icons')).fileIconUrl(props.name, props.open),
 )
 const dimension = computed(() => (typeof props.size === 'number' ? `${props.size}px` : props.size))
 const style = computed(() => ({
