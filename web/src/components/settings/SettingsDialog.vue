@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -63,9 +63,29 @@ import { copyText } from '../../utils/clipboard'
 
 const { t, n, d } = useI18n()
 const scope = ref('local')
+// The panels are rendered here, beside the tab list, so both can be laid out at once (below). Each
+// takes the id reka gives a panel (`<base>-content-<value>`) and names its tab as its label; the
+// tab, which links to its panel only when reka renders it, is pointed at it the same way.
+const tabList = ref<{ $el: HTMLElement }>()
+const tabIds = ref<Record<string, { panel: string; tab: string }>>({})
+function linkTabs() {
+  const tabs = tabList.value?.$el.querySelectorAll<HTMLElement>('[role=tab]') ?? []
+  const ids: Record<string, { panel: string; tab: string }> = {}
+  for (const tab of tabs) {
+    const value = tab.id.match(/-trigger-(.+)$/u)?.[1]
+    if (!value) continue
+    ids[value] = { tab: tab.id, panel: tab.id.replace(/-trigger-(.+)$/u, '-content-$1') }
+    tab.setAttribute('aria-controls', ids[value].panel)
+  }
+  tabIds.value = ids
+}
+watch(tabList, () => void nextTick(linkTabs))
+// Both panels share the dialog's scroll: a switch starts the other panel at its top.
+const panels = ref<HTMLElement>()
+watch(scope, () => panels.value?.closest('[data-slot=body]')?.scrollTo({ top: 0 }))
 const scopes = computed(() => [
-  { label: t('settings.local'), value: 'local', slot: 'local' as const },
-  { label: t('settings.global'), value: 'global', slot: 'global' as const },
+  { label: t('settings.local'), value: 'local' },
+  { label: t('settings.global'), value: 'global' },
 ])
 
 const props = defineProps<{ open: boolean; settings: GlobalSettings; hasDisplayCutout?: boolean }>()
@@ -236,15 +256,44 @@ defineExpose({ close })
     v-if="open"
     :open="true"
     :title="t('common.settings')"
-    :ui="{ content: 'settings-modal [--dialog-width:28rem]', footer: 'justify-between' }"
+    :ui="{
+      content: 'settings-modal [--dialog-width:28rem]',
+      header: 'border-b-0 pb-2 sm:pb-2',
+      body: 'pt-0 sm:pt-0',
+      footer: 'justify-between',
+    }"
     @update:open="close"
   >
     <template #body>
       <!-- Local settings belong to this browser; global ones to every device of this instance.
            Every row is a horizontal UFormField: label (and status) left, control right.
-           USeparator is the only divider between sections. -->
-      <UTabs v-model="scope" :items="scopes" variant="link" :ui="{ root: 'gap-3', list: 'w-full' }">
-        <template #local>
+           USeparator is the only divider between sections. The tab strip is the header's divider:
+           it spans the dialog edge to edge, its labels start in the title's column, and the
+           underline is exactly as wide as its label.
+           Both panels are laid out in one grid cell, so the dialog is as tall as the taller one
+           and switching never changes its height; the hidden one is `visibility: hidden` (out of
+           focus and the accessibility tree), the shown one fades in. -->
+      <UTabs
+        ref="tabList"
+        v-model="scope"
+        :items="scopes"
+        :content="false"
+        variant="link"
+        :ui="{
+          root: 'settings-tabs mb-4 items-stretch sm:mb-6',
+          list: '-mx-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:px-6',
+          trigger: 'px-0 py-2.5',
+        }"
+      />
+      <div ref="panels" class="settings-panels">
+        <div
+          :id="tabIds.local?.panel"
+          role="tabpanel"
+          class="settings-panel"
+          :aria-labelledby="tabIds.local?.tab"
+          :data-active="scope === 'local'"
+          :inert="scope !== 'local' || undefined"
+        >
           <section class="settings-section">
             <UFormField :label="t('common.language')" orientation="horizontal" :ui="field"
               ><LanguageSelect
@@ -492,8 +541,15 @@ defineExpose({ close })
               >
             </UFormField>
           </section>
-        </template>
-        <template #global>
+        </div>
+        <div
+          :id="tabIds.global?.panel"
+          role="tabpanel"
+          class="settings-panel"
+          :aria-labelledby="tabIds.global?.tab"
+          :data-active="scope === 'global'"
+          :inert="scope !== 'global' || undefined"
+        >
           <section class="settings-section">
             <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field"
               ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">{{
@@ -502,8 +558,8 @@ defineExpose({ close })
             >
             <AssetVersionLimit :field="field" />
           </section>
-        </template>
-      </UTabs>
+        </div>
+      </div>
     </template>
     <template #footer>
       <UButton
@@ -554,6 +610,34 @@ defineExpose({ close })
 </template>
 
 <style scoped>
+/* Both panels in one cell: the dialog is as tall as the taller panel, so switching never
+   changes its height. The hidden one keeps its place but is invisible and out of focus and the
+   accessibility tree; the shown one fades in. */
+.settings-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.settings-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.settings-panel[data-active='false'] {
+  visibility: hidden;
+}
+.settings-panel[data-active='true'] {
+  animation: settings-panel-in var(--duration) ease-out;
+}
+@keyframes settings-panel-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-panel[data-active='true'] {
+    animation: none;
+  }
+}
 .settings-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
