@@ -19,8 +19,6 @@ export default {
   removeFile: '移除文件',
   changeOwner: '更改终端',
   owner: '终端',
-  noOwner: '无',
-  connectionOnly: '仅连接',
   versions: '版本',
   version: 'v{version}',
   makeCurrent: '设为当前',

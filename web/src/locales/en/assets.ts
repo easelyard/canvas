@@ -19,8 +19,6 @@ export default {
   removeFile: 'Remove file',
   changeOwner: 'Change terminal',
   owner: 'Terminal',
-  noOwner: 'None',
-  connectionOnly: 'Connection only',
   versions: 'Versions',
   version: 'v{version}',
   makeCurrent: 'Make current',

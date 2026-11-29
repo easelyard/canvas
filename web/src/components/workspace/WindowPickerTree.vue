@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import UBadge from '@nuxt/ui/components/Badge.vue'
@@ -24,19 +24,29 @@ type PickerItem = TreeItem & {
   count?: number
   window?: PickerWindow
   live?: boolean
+  /** In single choice, what choosing this row picks: a connection or a terminal. */
+  choice?: string
   children?: PickerItem[]
 }
 const props = defineProps<{
   resources: SourceResource[]
   sources: Source[]
   query: string
+  /** Many windows, by key; or, with `single`, the one chosen row's value. */
   selected: string[]
-  existing: Set<string>
+  existing?: Set<string>
   fresh?: boolean
+  /**
+   * One choice instead of many: a connection row stands for the connection alone, a window row
+   * for that terminal; `none` adds a first row for no choice at all. Values are `sourceId` and
+   * `sourceId/windowId`, the empty string for `none`.
+   */
+  single?: { none?: string }
 }>()
 const emit = defineEmits<{ 'update:selected': [value: string[]] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
+const NONE = '\u0000none'
 const online = computed(
   () =>
     new Set(
@@ -45,12 +55,37 @@ const online = computed(
         .map((source) => source.id),
     ),
 )
-const items = computed<PickerItem[]>(() =>
-  pickerGroups(props.sources, props.resources, props.query, props.existing).map((source) => ({
+const items = computed<PickerItem[]>(() => {
+  const groups = pickerGroups(
+    props.sources,
+    props.resources,
+    props.query,
+    props.existing ?? new Set(),
+  )
+  // A single choice also offers connections with nothing open, which a connection alone can be.
+  const sources = props.single
+    ? props.sources
+        .filter(
+          (source) =>
+            `${source.name}`.toLocaleLowerCase().includes(props.query.trim().toLocaleLowerCase()) ||
+            groups.some((group) => group.id === source.id),
+        )
+        .map(
+          (source) =>
+            groups.find((group) => group.id === source.id) ?? {
+              id: source.id,
+              name: source.name,
+              spaces: [],
+              eligible: [],
+            },
+        )
+    : groups
+  const rows: PickerItem[] = sources.map((source) => ({
     key: source.id,
     label: source.name,
     icon: 'i-lucide-server',
     eligible: source.eligible,
+    choice: props.single ? source.id : undefined,
     count: source.spaces.reduce((count, space) => count + space.windows.length, 0),
     children: source.spaces.map((space) => ({
       key: `${source.id}/${space.id}`,
@@ -62,19 +97,47 @@ const items = computed<PickerItem[]>(() =>
         key: window.key,
         label: windowLabel(window),
         slot: 'window' as const,
-        disabled: window.added,
-        eligible: window.added ? [] : [window.key],
+        disabled: !props.single && window.added,
+        eligible: window.added && !props.single ? [] : [window.key],
+        choice: props.single ? `${source.id}/${window.id}` : undefined,
         window,
         live: !!props.fresh && online.value.has(source.id),
       })),
     })),
-  })),
-)
+  }))
+  return props.single?.none !== undefined && !props.query.trim()
+    ? [
+        {
+          key: NONE,
+          label: props.single.none,
+          icon: 'i-lucide-circle-off',
+          eligible: [],
+          choice: '',
+        },
+        ...rows,
+      ]
+    : rows
+})
 const selected = computed(() => new Set(props.selected))
 const groups = computed(() =>
-  items.value.flatMap((source) => [source.key, ...source.children!.map((space) => space.key)]),
+  items.value.flatMap((source) => [
+    source.key,
+    ...(source.children ?? []).map((space) => space.key),
+  ]),
 )
 const collapsed = ref(new Set<string>())
+// One choice opens on its own row: every other connection starts folded.
+watch(
+  () => !!props.single,
+  (single) => {
+    if (!single) return
+    const chosen = props.selected[0]?.split('/')[0]
+    collapsed.value = new Set(
+      items.value.filter((item) => item.key !== chosen).map((item) => item.key),
+    )
+  },
+  { immediate: true },
+)
 // A search shows every match; otherwise groups stay as the user left them.
 const expanded = computed({
   get: () =>
@@ -86,14 +149,26 @@ const expanded = computed({
 })
 // Slot items arrive as the stock TreeItem type.
 const picked = (item: unknown) => item as PickerItem
+const chosen = (item: PickerItem) => item.choice !== undefined && props.selected[0] === item.choice
 function toggle(item: PickerItem, checked = pickerChecked(item.eligible, selected.value) !== true) {
+  if (props.single) {
+    if (item.choice !== undefined) emit('update:selected', [item.choice])
+    return
+  }
   if (item.eligible.length)
     emit('update:selected', updatePickerSelection(props.selected, item.eligible, checked))
 }
-// The checkboxes own selection: a row click opens a group or checks a window, the keyboard checks either.
+// The checkboxes own selection: a row click opens a group or checks a window, the keyboard checks
+// either. A single choice is the row itself: clicking a connection or a terminal chooses it.
 function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   event.preventDefault()
-  if (picked(item).window || event.detail.originalEvent.type !== 'click') toggle(picked(item))
+  const row = picked(item)
+  if (
+    props.single
+      ? row.choice !== undefined
+      : row.window || event.detail.originalEvent.type !== 'click'
+  )
+    toggle(row)
 }
 </script>
 
@@ -110,10 +185,18 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       link: touch ? 'min-h-[44px]' : undefined,
       linkLabel: 'flex min-w-0 items-center gap-1.5',
     }"
+    :role="single ? 'radiogroup' : undefined"
     @select="select"
   >
     <template #item-leading="{ item, ui }"
-      ><span class="flex" @click.stop @keydown.stop
+      ><span v-if="single" class="flex"
+        ><span
+          v-if="picked(item).choice !== undefined"
+          class="picker-radio"
+          role="radio"
+          :aria-checked="chosen(picked(item))"
+          :aria-label="item.label" /></span
+      ><span v-else class="flex" @click.stop @keydown.stop
         ><UCheckbox
           :model-value="pickerChecked(picked(item).eligible, selected)"
           :disabled="!picked(item).eligible.length"
@@ -124,12 +207,18 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     /></template>
     <template #item-label="{ item }"
       ><span class="truncate" :title="item.label">{{ item.label }}</span
-      ><span class="flex-none text-dimmed tabular-nums">{{
+      ><span v-if="picked(item).count !== undefined" class="flex-none text-dimmed tabular-nums">{{
         n(picked(item).count || 0)
       }}</span></template
     >
     <template #window-leading="{ item }"
-      ><UCheckbox
+      ><span
+        v-if="single"
+        class="picker-radio"
+        role="radio"
+        :aria-checked="chosen(picked(item))"
+        :aria-label="picked(item).label" /><UCheckbox
+        v-else
         :model-value="pickerChecked(picked(item).eligible, selected) === true"
         :disabled="picked(item).disabled"
         :aria-label="picked(item).label"
@@ -149,3 +238,29 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     >
   </UTree>
 </template>
+
+<style scoped>
+/* The radio of a single choice: the checkbox's box, round, with Nuxt UI's radio dot. */
+.picker-radio {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--ui-border-accented);
+  pointer-events: none;
+}
+.picker-radio[aria-checked='true'] {
+  background: var(--ui-primary);
+  box-shadow: none;
+}
+.picker-radio[aria-checked='true']::after {
+  content: '';
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--ui-bg);
+}
+</style>
