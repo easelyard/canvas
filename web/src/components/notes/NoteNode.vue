@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
@@ -213,16 +214,16 @@ function dragNote(event: DragEvent) {
       <UPopover v-model:open="colorOpen" :content="colorContent" :ui="{ content: 'p-1' }">
         <UButton
           ref="colorTrigger"
+          v-card-control
           color="neutral"
           variant="ghost"
           :size="data.mobile && data.focus ? 'xl' : 'md'"
           square
-          class="note-color-trigger nodrag"
+          class="note-color-trigger"
           :class="[touchTarget, { 'cutout-status': data.focus }]"
           :active="colorOpen"
           :title="t('panels.note.color')"
           :aria-label="t('panels.note.color')"
-          @pointerdown.stop
           @click.stop
           ><span class="grid size-5 place-items-center"
             ><span
@@ -258,9 +259,10 @@ function dragNote(event: DragEvent) {
         v-if="editingTitle"
         ref="titleField"
         v-model="title"
+        v-card-control
         variant="none"
         size="xs"
-        class="note-title-input nodrag min-w-0 flex-1"
+        class="note-title-input min-w-0 flex-1"
         :class="{ 'cutout-title': data.focus }"
         :ui="{
           base: [
@@ -280,7 +282,7 @@ function dragNote(event: DragEvent) {
         class="note-title"
         :class="{ 'cutout-title': data.focus }"
         :title="title || t('panels.note.name')"
-        @dblclick.stop="rename"
+        @dblclick="rename"
         >{{ title || t('panels.note.name') }}</span
       >
       <SaveStatus v-if="!editingRow" :owner="owner.key" size="xs" />
@@ -310,7 +312,6 @@ function dragNote(event: DragEvent) {
             :draggable="!!content"
             :title="t('panels.note.copy')"
             :aria-label="t('panels.note.copy')"
-            @pointerdown.stop
             @click="copyNote"
             @dragstart="dragNote"
         /></template>

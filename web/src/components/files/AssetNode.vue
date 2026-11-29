@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
@@ -316,14 +317,13 @@ const summary = computed(() =>
     >
       <UButton
         v-if="file && !single"
-        class="nodrag"
+        v-card-control
         icon="i-lucide-list"
         color="neutral"
         variant="ghost"
         size="xs"
         :title="t('assets.back')"
         :aria-label="t('assets.back')"
-        @pointerdown.stop
         @click="shown = null"
       />
       <span v-else class="file-icon" :class="{ 'cutout-status': data.focus }"
@@ -371,13 +371,11 @@ const summary = computed(() =>
         <template #versions
           ><UDropdownMenu :items="versionItems" :content="{ align: 'end' }"
             ><UButton
-              class="nodrag"
               color="neutral"
               variant="ghost"
               size="xs"
               :label="t('assets.version', { version: version?.version ?? 0 })"
-              :title="t('assets.versions')"
-              @pointerdown.stop /></UDropdownMenu
+              :title="t('assets.versions')" /></UDropdownMenu
         ></template>
         <template #copy
           ><UButton
@@ -386,7 +384,6 @@ const summary = computed(() =>
             draggable="true"
             :title="t('fileTransfer.copy')"
             :aria-label="t('fileTransfer.copy')"
-            @pointerdown.stop
             @click="copy"
             @dragstart="drag"
         /></template>
@@ -440,14 +437,13 @@ const summary = computed(() =>
         />
       </div>
     </CardContent>
-    <nav v-if="file && !single" class="asset-step nodrag">
+    <nav v-if="file && !single" v-card-control class="asset-step">
       <UButton
         icon="i-lucide-chevron-left"
         color="neutral"
         variant="ghost"
         size="xs"
         :aria-label="t('assets.previous')"
-        @pointerdown.stop
         @click="step(-1)"
       />
       <span>{{ asset.files.indexOf(file) + 1 }} / {{ asset.files.length }}</span>
@@ -457,7 +453,6 @@ const summary = computed(() =>
         variant="ghost"
         size="xs"
         :aria-label="t('assets.next')"
-        @pointerdown.stop
         @click="step(1)"
       />
     </nav>

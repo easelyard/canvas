@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import { computed, ref } from 'vue'
 import { useElementSize, useEventListener } from '@vueuse/core'
 import { headerShortcuts } from '../../utils/header-capacity'
@@ -117,14 +118,13 @@ useEventListener(
 <template>
   <div
     ref="root"
-    class="card-header-actions nodrag nopan"
+    v-card-control
+    class="card-header-actions"
     :class="{ 'card-header-mobile': mobile }"
     :style="{
       '--header-actions-width': `${((shortcuts?.length || 0) + 3 + (removable ? 1 : 0)) * 44}px`,
     }"
-    @pointerdown.stop
     @click.stop
-    @dblclick.stop
   >
     <!-- Every header action is a ghost UButton that turns primary (the card's color) while active;
          a focused phone card gives each a 44px touch target. -->

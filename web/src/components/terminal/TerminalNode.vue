@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -994,10 +995,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
     </header>
     <div
       v-if="app"
+      v-card-control
       :inert="mobilePreview || editing || undefined"
-      class="capture-toolbar nodrag nopan"
-      @pointerdown.stop
-      @mousedown.stop
+      class="capture-toolbar"
     >
       <span
         class="capture-title"
@@ -1182,11 +1182,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
       />
       <div
         v-if="data.available && maximizedElsewhere"
-        class="terminal-maximized nodrag nopan"
+        v-card-control
+        class="terminal-maximized"
         :inert="mobilePreview || undefined"
         :aria-hidden="mobilePreview || undefined"
-        @pointerdown.stop
-        @mousedown.stop
         @click.stop
       >
         <span>{{ t('terminal.maximized') }}</span>
@@ -1209,7 +1208,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
       </div>
       <div
         v-if="!closed && data.available && status.status === 'disconnected'"
-        class="terminal-disconnected nodrag"
+        v-card-control
+        class="terminal-disconnected"
         :inert="mobilePreview || undefined"
         :aria-hidden="mobilePreview || undefined"
       >
@@ -1228,7 +1228,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
         <div
           v-if="loading"
           ref="loadingCover"
-          class="terminal-loading nodrag"
+          v-card-control
+          class="terminal-loading"
           :class="{ 'terminal-loading-initial mica': firstFrame }"
           role="status"
         >

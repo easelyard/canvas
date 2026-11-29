@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRafFn } from '@vueuse/core'
@@ -572,10 +573,9 @@ onBeforeUnmount(() => {
 
 <template>
   <section
+    v-card-control
     class="mobile-keyboard"
     :class="{ 'reduced-motion': reducedMotion }"
-    @pointerdown.stop
-    @mousedown.stop
     @keydown.esc.stop.prevent="escape"
   >
     <div
@@ -624,10 +624,10 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="deck"
+      v-card-control:scroll
       class="mobile-key-dock"
       role="region"
       :aria-label="t('terminal.keyboard.builtin')"
-      @wheel.stop
     >
       <div
         class="mobile-key-actions"
