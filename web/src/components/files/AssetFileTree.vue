@@ -43,7 +43,11 @@ const count = (files: number) => t('assets.files', files)
 const root = computed(() => iconRoot(props.files, props.description, count))
 const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
   if (props.name !== undefined) return cardRows(props.files, props.name)
-  const rows = props.icons ? [root.value] : listRows(props.files, props.description, count)
+  // In icons the tiles show the files: the row holds one empty child, enough for the tree to fold
+  // it, instead of a hidden copy of every file.
+  const rows = props.icons
+    ? [{ ...root.value, children: [{ key: `${root.value.key}\u0000tiles`, label: '' }] }]
+    : listRows(props.files, props.description, count)
   return rows.map((row) =>
     row.key === ASSET_ROOT ? { ...row, class: 'text-sm font-medium' } : row,
   )
