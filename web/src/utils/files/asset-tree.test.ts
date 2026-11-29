@@ -82,8 +82,26 @@ test('a list shows every Asset as one row that folds', () => {
 
 test('a card does not repeat the folder its header names', () => {
   const files = ['site/a.html', 'site/b.css'].map(file)
-  assert.deepEqual(outline(cardRows(files, 'site')), ['a.html', 'b.css'])
-  assert.deepEqual(outline(cardRows(files, 'Report')), [{ site: ['a.html', 'b.css'] }])
+  assert.deepEqual(outline(cardRows({ description: '', files })), ['a.html', 'b.css'])
+  assert.deepEqual(outline(cardRows({ description: 'Report', files })), [
+    { site: ['a.html', 'b.css'] },
+  ])
+  // The header names the folder pushed; the folders inside still merge in the tree, not with it.
+  const nested = ['site/data/a.csv', 'site/data/b.csv'].map(file)
+  assert.deepEqual(outline(cardRows({ description: '', files: nested })), [
+    { data: ['a.csv', 'b.csv'] },
+  ])
+  // A name that only happens to match a folder strips nothing.
+  assert.deepEqual(outline(cardRows({ description: 'site', files })), [
+    { site: ['a.html', 'b.css'] },
+  ])
+})
+
+test('every view of one list of files shares its tree', () => {
+  const files = ['a/x', 'b/y'].map(file)
+  assert.equal(assetTree(files), assetTree(files))
+  assert.notEqual(assetTree(files), assetTree(files, false))
+  assert.notEqual(assetTree(files), assetTree([...files]))
 })
 
 test('a folder trail leads from the top to the folder shown', () => {
@@ -129,7 +147,7 @@ test('icon views enter one folder at a time, as a file manager does', () => {
     { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
     'index.html',
   ])
-  assert.deepEqual(outline(cardRows(files, 'site', false)), [
+  assert.deepEqual(outline(cardRows({ description: '', files }, false)), [
     { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
     'index.html',
   ])

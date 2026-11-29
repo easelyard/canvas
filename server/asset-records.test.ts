@@ -10,7 +10,7 @@ import { Store, type Canvas, type Source } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict } from './asset-records.ts'
-import { assetTitle } from '../shared/assets.ts'
+import { assetName } from '../shared/assets.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
 
 async function fixture(t: TestContext) {
@@ -75,7 +75,11 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
       ['site/img/logo.png', 1, 'image/png'],
     ],
   )
-  assert.equal(assetTitle(asset), 'site', 'a folder is named without a trailing separator')
+  assert.deepEqual(
+    assetName(asset),
+    { kind: 'folder', label: 'site' },
+    'a folder is named without a trailing separator',
+  )
   assert.equal(asset.windowId, 'w1')
   for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
     assert.throws(() => f.records.create({ origin: 'upload', files: [{ path, hash: a }] }))
@@ -512,7 +516,12 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   assert.equal(after.assets.count, 2)
   assert.deepEqual(after.assets.unseen, [`${f.source.id}/w1`])
   assert.deepEqual(after.assets.pushes, [
-    { id: pushed.id, pushedAt: pushed.pushedAt, title: 'report.md', ...terminal },
+    {
+      id: pushed.id,
+      pushedAt: pushed.pushedAt,
+      name: { kind: 'file', label: 'report.md' },
+      ...terminal,
+    },
   ])
   assert.equal('assetSeen' in after, false)
   assert.equal(after.assets.unread, 2)
@@ -531,4 +540,10 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   assert.equal((await f.request('/api/asset-seen', 'POST', {})).status, 204)
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])
   assert(again.id)
+  // Every open list marks again with each change; one that reads nothing new tells no browser.
+  let published = 0
+  f.store.on('change', () => published++)
+  f.records.markSeen()
+  f.records.markSeen(terminal.sourceId, terminal.windowId)
+  assert.equal(published, 0)
 })

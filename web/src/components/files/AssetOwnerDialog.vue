@@ -7,7 +7,7 @@ import UAlert from '@nuxt/ui/components/Alert.vue'
 import UModal from '../CanvasModal.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 import type { AssetView } from '../../../../shared/assets'
-import { assetTitle } from '../../../../shared/assets'
+import { assetLabel } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { updateAsset } from '../../composables/files/assets'
 import { useSubmit } from '../../composables/use-submit'
@@ -48,7 +48,7 @@ async function submit() {
   <UModal
     :open="true"
     :title="t('assets.changeOwner')"
-    :description="assetTitle(asset)"
+    :description="assetLabel(asset)"
     :ui="{ content: '[--dialog-width:36rem]' }"
     @update:open="(value) => value || emit('close')"
   >

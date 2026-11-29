@@ -1,17 +1,21 @@
 // Assets as the browser shows them: timeline pages, the actions on one, and their notices.
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import {
+  assetName,
   assetPageSizes,
-  assetTitle,
+  assetSize,
   defaultAssetPageSize,
   type AssetAssociation,
+  type AssetName,
   type AssetOrder,
   type AssetPage,
   type AssetView,
 } from '../../../../shared/assets'
-import { api, apiContext, segment } from '../../api/api'
-import { t } from '../../plugins/i18n'
+import { api, apiContext, isCurrentApi, segment } from '../../api/api'
+import { i18n, t } from '../../plugins/i18n'
+import { formatBytes } from '../../utils/files/bytes'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
 import { downloadMedia } from '../files/media'
@@ -19,6 +23,33 @@ import { notify, toastAction } from '../notify'
 
 /** How timelines show an Asset's files: as a tree, or as icons in folders. */
 export type AssetDisplay = 'tree' | 'icons'
+/** The menu item that switches a list of files between icons and the tree. */
+export const displayItem = (display: Ref<AssetDisplay>): DropdownMenuItem =>
+  display.value === 'icons'
+    ? {
+        label: t('assets.showTree'),
+        icon: 'i-lucide-list-tree',
+        onSelect: () => (display.value = 'tree'),
+      }
+    : {
+        label: t('assets.showIcons'),
+        icon: 'i-lucide-layout-grid',
+        onSelect: () => (display.value = 'icons'),
+      }
+
+/** An Asset's name as this browser says it. */
+export function assetLabel(asset: AssetName | Parameters<typeof assetName>[0]) {
+  const name = 'kind' in asset ? asset : assetName(asset)
+  return name.kind === 'files' ? t('assets.files', name.count) : name.label
+}
+/** What an Asset holds, said after its name: the size, and the count unless the name says it. */
+export function assetHolding(asset: Pick<AssetView, 'description' | 'files'>) {
+  const size = formatBytes(assetSize(asset), i18n.global.n)
+  const { kind } = assetName(asset)
+  return kind === 'files' || kind === 'file'
+    ? size
+    : `${t('assets.files', asset.files.length)} · ${size}`
+}
 
 // How this browser shows timelines: the page and every terminal list follow the same choices.
 const shared = { listenToStorageChanges: true, writeDefaults: false }
@@ -77,21 +108,47 @@ export function useAssets() {
   /** Whether a terminal received or changed an Asset since its list was last opened. */
   const unseen = (sourceId: string, windowId: string) =>
     !!workspace.state?.assets.unseen.includes(`${sourceId}/${windowId}`)
-  function markSeen(sourceId: string, windowId: string) {
-    if (!unseen(sourceId, windowId)) return
-    void api('/api/asset-seen', {
-      method: 'POST',
-      body: JSON.stringify({ sourceId, windowId }),
-    }).catch(() => {})
-  }
   /** Assets changed since the Assets page or their terminal's list was last opened. */
   const unread = computed(() => workspace.state?.assets.unread ?? 0)
-  /** The Assets page shows what is there now. */
-  const markAllSeen = () =>
-    void api('/api/asset-seen', { method: 'POST', body: '{}' }).catch(() => {})
   /** Moves on with every change to an Asset. */
   const revision = computed(() => workspace.state?.assets.revision ?? 0)
-  return { enabled, place, unseen, markSeen, unread, markAllSeen, revision }
+  /**
+   * A list on screen keeps what it shows read: a terminal's, or with none the Assets page. Each
+   * change that leaves it unread marks it again, so a quick run of arrivals cannot outpace it.
+   */
+  function keepSeen(window: () => AssetWindow | undefined) {
+    watch(
+      () => {
+        const terminal = window()
+        return [
+          terminal ? unseen(terminal.sourceId, terminal.windowId) : unread.value > 0,
+          revision.value,
+        ] as const
+      },
+      ([due]) => {
+        if (due) markSeen(window())
+      },
+      { immediate: true },
+    )
+  }
+  return { enabled, place, unseen, unread, revision, keepSeen }
+}
+
+type AssetWindow = { sourceId: string; windowId: string }
+// One mark of each list on its way at a time; a change meanwhile sends one more after it, as the
+// mark may have reached the server before that change did.
+const marking = new Map<string, boolean>()
+function markSeen(terminal: AssetWindow | undefined) {
+  const key = terminal ? `${terminal.sourceId}/${terminal.windowId}` : ''
+  if (marking.has(key)) return void marking.set(key, true)
+  marking.set(key, false)
+  void api('/api/asset-seen', { method: 'POST', body: JSON.stringify(terminal ?? {}) })
+    .catch(() => {})
+    .finally(() => {
+      const again = marking.get(key)
+      marking.delete(key)
+      if (again) markSeen(terminal)
+    })
 }
 
 export interface AssetPageQuery {
@@ -105,27 +162,40 @@ export interface AssetPageQuery {
 }
 
 /**
- * One timeline page from the server, fetched again when the query changes, when any Asset
- * changes, or when the instance does; no query, no page. The answer names its page, which differs
- * from the one asked for when a focus picked it or the timeline got shorter.
+ * One timeline page from the server, fetched again when the query changes or any Asset does; no
+ * query, no page. The answer names its page, which differs from the one asked for when a focus
+ * picked it or the timeline got shorter; asking next for that page, without the focus, is the
+ * question already answered.
  */
 export function useAssetPage(query: () => AssetPageQuery | undefined) {
   const workspace = useWorkspaceStore()
   const result = shallowRef<AssetPage>()
-  const failed = ref('')
-  let latest = 0
+  const key = (asked: AssetPageQuery) =>
+    JSON.stringify([
+      asked.order,
+      asked.size,
+      asked.page,
+      asked.focus,
+      asked.window,
+      workspace.state?.instanceId,
+      workspace.state?.assets.revision,
+    ])
+  let latest = 0,
+    answered = ''
   watch(
-    () =>
-      [
-        JSON.stringify(query()),
-        workspace.state?.instanceId,
-        workspace.state?.assets.revision,
-      ] as const,
-    async () => {
+    () => {
+      const asked = query()
+      return asked ? key(asked) : ''
+    },
+    async (current) => {
       const asked = query(),
         request = ++latest
-      if (!asked) result.value = undefined
-      if (!workspace.state || !asked) return
+      if (!asked) {
+        result.value = undefined
+        answered = ''
+      }
+      if (!workspace.state || !asked || current === answered) return
+      const context = apiContext()
       const params = new URLSearchParams({
         order: asked.order,
         size: String(asked.size),
@@ -133,19 +203,17 @@ export function useAssetPage(query: () => AssetPageQuery | undefined) {
         ...(asked.focus ? { focus: asked.focus } : {}),
         ...(asked.window ? asked.window : {}),
       })
-      try {
-        const page = await api<AssetPage>(`/api/assets?${params}`)
-        if (request !== latest) return
-        result.value = page
-        failed.value = ''
-      } catch (error) {
-        if (request === latest)
-          failed.value = error instanceof Error ? error.message : String(error)
-      }
+      // A page that cannot be read keeps the last one shown; the next change asks again.
+      const page = await api<AssetPage>(`/api/assets?${params}`, undefined, context).catch(
+        () => undefined,
+      )
+      if (!page || request !== latest || !isCurrentApi(context)) return
+      result.value = page
+      answered = key({ ...asked, page: page.page, focus: undefined })
     },
     { immediate: true },
   )
-  return { result, failed }
+  return { result }
 }
 
 /** Deletes an Asset and its cards; the notice can undo it while the server keeps it. */
@@ -158,7 +226,7 @@ export async function deleteAsset(asset: AssetView) {
   )
   if (!result.undo) return
   const { token, remainingMs } = result.undo
-  notify.info(t('assets.deleted', { name: assetTitle(asset) }), {
+  notify.info(t('assets.deleted', { name: assetLabel(asset) }), {
     id: `asset-deleted:${asset.id}`,
     duration: remainingMs,
     actions: [
@@ -204,10 +272,7 @@ export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number
   })
 
 export function downloadAsset(asset: AssetView) {
-  return downloadMedia(
-    `/api/assets/${segment(asset.id)}/archive`,
-    `${assetTitle(asset) || 'asset'}.zip`,
-  )
+  return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${assetLabel(asset)}.zip`)
 }
 
 /**
@@ -245,7 +310,7 @@ export function useAssetNotices(open: (id: string) => void) {
         const place = assets.place({ ...push, origin: 'terminal' })
         notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
           id: key,
-          description: `${push.title}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
+          description: `${assetLabel(push.name)}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
           duration: 6000,
           actions: [
             {

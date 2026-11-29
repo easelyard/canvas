@@ -7,7 +7,7 @@ import { hasFileTransfer } from '../../utils/browser-file-input'
 import { readAssetSources, type AssetSource } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'
 import { isSystemCanvas } from '../../../../shared/system-canvases'
-import { assetTitle } from '../../../../shared/assets'
+import { assetLabel } from '../../composables/files/assets'
 import { notify, toastAction } from '../../composables/notify'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UploadProgress from '../UploadProgress.vue'
@@ -165,7 +165,7 @@ async function upload(sources: AssetSource[], target: Target) {
     )
     if (asset && !custom)
       notify.success(t('assets.added'), {
-        description: assetTitle(asset),
+        description: assetLabel(asset),
         actions: [
           { ...toastAction, label: t('common.open'), onClick: () => props.openAsset(asset.id) },
         ],

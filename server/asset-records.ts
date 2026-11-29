@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
 import {
-  assetTitle,
+  assetName,
   type AssetAssociation,
   type AssetFileView,
   type AssetOrder,
@@ -28,6 +28,8 @@ export const ASSET_SCHEMA = [
   // Timelines page through live Assets newest first, by creation or by last change.
   'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
   'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
+  // Every browser hears of the latest pushes.
+  'CREATE INDEX IF NOT EXISTS assets_pushed ON assets(pushed_at) WHERE deleted_at IS NULL AND pushed_at IS NOT NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
 
@@ -103,8 +105,15 @@ export class AssetRecords {
 
   /** Changes with every change to an Asset, so timelines know to fetch their page again. */
   revision = 0
-  private changed() {
+  // Every state the browsers receive holds the summary, so it is kept until an Asset or a read
+  // mark changes, rather than counted again for every change to anything else.
+  private kept?: AssetSummary
+  private moved() {
     this.revision++
+    this.kept = undefined
+  }
+  private changed() {
+    this.moved()
     this.store.publish()
   }
 
@@ -169,39 +178,54 @@ export class AssetRecords {
 
   /** What every browser holds of the Assets: their count, unseen terminals and latest pushes. */
   summary(): AssetSummary {
-    const count = Number(
-      this.db.prepare('SELECT COUNT(*) AS n FROM assets WHERE deleted_at IS NULL').get()!.n,
-    )
+    return (this.kept ??= this.count())
+  }
+
+  private count(): AssetSummary {
     // An Asset is read once seen on the Assets page or in its terminal's list after its last change.
     const page = Number(
       this.db.prepare("SELECT seen_at FROM asset_seen WHERE source_id='' AND window_id=''").get()
         ?.seen_at ?? 0,
     )
-    const unseen = this.db
+    let count = 0,
+      unread = 0
+    const unseen: string[] = []
+    for (const row of this.db
       .prepare(
-        'SELECT a.source_id, a.window_id FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL AND a.window_id IS NOT NULL GROUP BY a.source_id, a.window_id HAVING MAX(a.updated_at) > MAX(COALESCE(MAX(s.seen_at), 0), ?)',
+        'SELECT a.source_id, a.window_id, COUNT(*) AS total, SUM(a.updated_at > MAX(COALESCE(s.seen_at, 0), ?)) AS unread FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL GROUP BY a.source_id, a.window_id',
       )
-      .all(page)
-      .map((row) => `${String(row.source_id)}/${String(row.window_id)}`)
-    const unread = Number(
-      this.db
-        .prepare(
-          'SELECT COUNT(*) AS n FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL AND a.updated_at > MAX(COALESCE(s.seen_at, 0), ?)',
-        )
-        .get(page)!.n,
-    )
+      .all(page)) {
+      count += Number(row.total)
+      unread += Number(row.unread)
+      if (row.window_id !== null && Number(row.unread))
+        unseen.push(`${String(row.source_id)}/${String(row.window_id)}`)
+    }
+    // A notice needs only each Asset's name: its description and file paths, not its versions.
     const pushed = this.db
       .prepare(
-        `SELECT id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
+        `SELECT id, pushed_at, description, source_id, window_id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
       )
       .all()
-      .map((row) => String(row.id))
-    const pushes = this.many(pushed).map((asset) => ({
-      id: asset.id,
-      pushedAt: asset.pushedAt!,
-      title: assetTitle(asset),
-      ...(asset.sourceId ? { sourceId: asset.sourceId } : {}),
-      ...(asset.windowId ? { windowId: asset.windowId } : {}),
+    const paths = new Map<string, Array<{ path: string }>>()
+    if (pushed.length)
+      for (const row of this.db
+        .prepare(
+          `SELECT asset_id, path FROM asset_entries WHERE asset_id IN (${pushed.map(() => '?').join(',')})`,
+        )
+        .all(...pushed.map((row) => String(row.id)))) {
+        const list = paths.get(String(row.asset_id)) ?? []
+        paths.set(String(row.asset_id), list)
+        list.push({ path: String(row.path) })
+      }
+    const pushes = pushed.map((row) => ({
+      id: String(row.id),
+      pushedAt: Number(row.pushed_at),
+      name: assetName({
+        description: String(row.description),
+        files: paths.get(String(row.id)) ?? [],
+      }),
+      ...(row.source_id ? { sourceId: String(row.source_id) } : {}),
+      ...(row.window_id ? { windowId: String(row.window_id) } : {}),
     }))
     return { revision: this.revision, count, unread, unseen, pushes }
   }
@@ -261,14 +285,21 @@ export class AssetRecords {
     }
   }
 
-  /** A terminal's list, or with no terminal the Assets page, shows what is there now. */
+  /**
+   * A terminal's list, or with no terminal the Assets page, shows what is there now. Browsers hear
+   * of it only when that read something: every open list marks again with each change.
+   */
   markSeen(sourceId = '', windowId = '') {
+    const before = this.summary()
     this.db
       .prepare(
         'INSERT INTO asset_seen(source_id,window_id,seen_at) VALUES(?,?,?) ON CONFLICT(source_id,window_id) DO UPDATE SET seen_at=excluded.seen_at',
       )
       .run(sourceId, windowId, Date.now())
-    this.store.publish()
+    this.kept = undefined
+    const after = this.summary()
+    if (after.unread !== before.unread || after.unseen.join() !== before.unseen.join())
+      this.store.publish()
   }
 
   private transaction<T>(task: () => T): T {
@@ -613,11 +644,14 @@ export class AssetRecords {
   /** Keeps the newest `limit` versions of each path (of one Asset, or all); 0 keeps every one. */
   prune(limit: number, id?: string) {
     if (!limit) return 0
-    return this.db
+    const removed = this.db
       .prepare(
         `DELETE FROM asset_versions WHERE rowid IN (SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY asset_id, path ORDER BY version DESC) AS rank FROM asset_versions ${id ? 'WHERE asset_id=?' : ''}) WHERE rank > ?)`,
       )
       .run(...(id ? [id, limit] : [limit])).changes
+    // A cap lowered for every Asset changes what timelines show; the settings change publishes.
+    if (!id && removed) this.moved()
+    return removed
   }
 
   /** The content of one file: its current version, or a retained one. */

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useElementVisibility } from '@vueuse/core'
-import type { AssetFileView } from '../../../../shared/assets'
+import { assetFileName, type AssetFileView } from '../../../../shared/assets'
 import FileIcon from './FileIcon.vue'
 import { thumbnailUrl } from '../../composables/files/thumbnails'
 
-// An image's tile shows the image: its type icon until the image, asked for once the tile is in
-// view, has loaded; an image that does not load leaves the icon.
+// An image's tile shows the image: its type icon until the image, asked for once the tile has
+// come into view, has loaded; an image that does not load leaves the icon. It fills the tile's
+// icon box.
 const props = defineProps<{ file: AssetFileView }>()
 const root = ref<HTMLElement>()
-const seen = useElementVisibility(root)
-const filename = computed(() => props.file.path.split('/').at(-1)!)
+const seen = useElementVisibility(root, { once: true })
+const filename = computed(() => assetFileName(props.file.path))
 const url = ref('')
 const loaded = ref(false)
 let asked = ''
@@ -52,8 +53,8 @@ watch(
 .asset-thumbnail {
   display: grid;
   place-items: center;
-  width: 4rem;
-  height: 4rem;
+  width: 100%;
+  height: 100%;
 }
 .asset-thumbnail img {
   max-width: 100%;

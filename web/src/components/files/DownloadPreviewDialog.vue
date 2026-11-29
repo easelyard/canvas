@@ -31,7 +31,7 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { api } from '../../api/api'
 import type { AssetView } from '../../../../shared/assets'
-import { assetTitle } from '../../../../shared/assets'
+import { assetLabel } from '../../composables/files/assets'
 import { notify } from '../../composables/notify'
 import { useViewStore } from '../../stores/view'
 
@@ -110,7 +110,7 @@ async function keep() {
   keeping.value = true
   try {
     const kept = await api<AssetView>(`${preview.url}/asset`, { method: 'POST', body: '{}' })
-    notify.success(t('assets.saved'), { description: assetTitle(kept) })
+    notify.success(t('assets.saved'), { description: assetLabel(kept) })
   } catch (reason) {
     notify.error(reason)
   } finally {

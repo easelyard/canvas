@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { AssetFileView } from '../../../../shared/assets'
-import type { AssetTreeNode } from '../../utils/files/asset-tree'
+import { folderPath, nodeIcon, type AssetTreeNode } from '../../utils/files/asset-tree'
 import FileIcon from './FileIcon.vue'
 import AssetThumbnail from './AssetThumbnail.vue'
 
@@ -10,7 +10,7 @@ import AssetThumbnail from './AssetThumbnail.vue'
 // between tiles, Backspace goes up a folder.
 withDefaults(
   defineProps<{
-    nodes: AssetTreeNode[]
+    nodes: readonly AssetTreeNode[]
     /** Names under the tiles; off when a row above already names the one file. */
     captions?: boolean
   }>(),
@@ -64,14 +64,15 @@ function move(event: KeyboardEvent) {
       <button
         type="button"
         class="asset-tile"
-        :title="node.file?.path ?? node.key.replace(/\/$/u, '')"
+        :title="node.file?.path ?? folderPath(node.key)"
         :aria-label="node.label"
         @click="activate(node)"
       >
-        <AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" /><span
-          v-else
-          class="asset-tile-icon"
-          ><FileIcon :name="node.children ? node.key : node.label" :size="48"
+        <span class="asset-tile-icon"
+          ><AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" /><FileIcon
+            v-else
+            :name="nodeIcon(node)"
+            :size="48"
         /></span>
         <span v-if="captions" class="asset-tile-name">{{ node.label }}</span>
       </button>

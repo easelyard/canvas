@@ -8,7 +8,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileDialog } from '@vueuse/core'
 import type { AssetAssociation, AssetFileView, AssetView } from '../../../../shared/assets'
-import { assetPageSizes, assetTitle } from '../../../../shared/assets'
+import { assetFileName, assetPageSizes } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
@@ -16,7 +16,9 @@ import AssetPlace from './AssetPlace.vue'
 import { iconRoot, listRows } from '../../utils/files/asset-tree'
 import {
   addAssetCard,
+  assetLabel,
   deleteAsset,
+  displayItem,
   downloadAsset,
   useAssetDisplay,
   useAssetOrder,
@@ -87,15 +89,11 @@ watch(
   { flush: 'post' },
 )
 watch(page, () => timeline.value?.scrollTo({ top: 0 }))
-// The page is open: what it shows is read, again with each change while unread ones remain.
-watch(
-  () => [!props.window && assets.unread.value > 0, assets.revision.value] as const,
-  ([unread]) => unread && assets.markAllSeen(),
-  { immediate: true },
-)
+// What the list shows is read: a terminal's Assets, or on the page all of them.
+assets.keepSeen(() => props.window)
 
 const count = (files: number) => t('assets.files', files)
-// The rows that fold, as the view in use draws them.
+// The rows that fold, as the view in use draws them; the trees are the ones the rows are drawn from.
 const roots = computed(() =>
   list.value.flatMap((asset) => {
     const row =
@@ -114,11 +112,7 @@ const viewItems = computed<DropdownMenuItem[][]>(() => [
       disabled: !roots.value.length,
       onSelect: () => folders.setAll(roots.value, !anyOpen.value),
     },
-    {
-      label: display.value === 'tree' ? t('assets.showIcons') : t('assets.showTree'),
-      icon: display.value === 'tree' ? 'i-lucide-layout-grid' : 'i-lucide-list-tree',
-      onSelect: () => (display.value = display.value === 'tree' ? 'icons' : 'tree'),
-    },
+    displayItem(display),
   ],
 ])
 const orderItems = computed<DropdownMenuItem[]>(() =>
@@ -238,7 +232,7 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
-  const filename = file.path.split('/').at(-1)!
+  const filename = assetFileName(file.path)
   void presentDownload({
     id: `${asset.id}:${file.path}:${file.current.version}`,
     filename,
@@ -334,7 +328,7 @@ const when = (asset: AssetView) =>
           :files="asset.files"
           :description="asset.description"
           :icons="display === 'icons'"
-          :aria-label="assetTitle(asset)"
+          :aria-label="assetLabel(asset)"
           @open="(file) => preview(asset, file)"
         />
       </li>
