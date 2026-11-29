@@ -195,7 +195,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           class="picker-radio"
           role="radio"
           :aria-checked="chosen(picked(item))"
-          :aria-label="item.label" /></span
+          :aria-label="item.label" /><span v-else class="picker-radio-space" /></span
       ><span v-else class="flex" @click.stop @keydown.stop
         ><UCheckbox
           :model-value="pickerChecked(picked(item).eligible, selected)"
@@ -251,6 +251,11 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--ui-border-accented);
   pointer-events: none;
+}
+/* A row that is not a choice keeps the radio's place, so icons line up across a level. */
+.picker-radio-space {
+  flex: none;
+  width: 1rem;
 }
 .picker-radio[aria-checked='true'] {
   background: var(--ui-primary);
