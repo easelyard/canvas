@@ -170,11 +170,12 @@ function helperRequest(
     expected = Buffer.from(secret)
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return
   const { paneId } = header
+  // Only an Asset request may come from outside any pane: it then belongs to the connection alone.
   if (
     header.version !== 1 ||
     header.nativeSocket !== nativeSocket ||
     typeof paneId !== 'string' ||
-    !paneId ||
+    (!paneId && header.kind !== 'asset') ||
     paneId.length > 256
   )
     return
@@ -437,13 +438,15 @@ export class OpenDownloadService {
     } catch {
       return refuse()
     }
-    const matches = resources.spaces
-      .flatMap((space) => space.windows)
-      .filter((window) =>
-        window.panes.some(
-          (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
-        ),
-      )
+    const matches = request.paneId
+      ? resources.spaces
+          .flatMap((space) => space.windows)
+          .filter((window) =>
+            window.panes.some(
+              (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
+            ),
+          )
+      : []
     // Assets need no browser; a pane Canvas cannot name leaves only its connection.
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')

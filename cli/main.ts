@@ -313,7 +313,8 @@ async function assetsCommand(argv: string[]): Promise<number> {
       return 0
     }
     const runtime = runtimeOf(values.runtime)
-    await handOff(runtime)
+    // Assets work outside any pane too (a daemon, a tmux-like session): for the connection alone.
+    await handOff(runtime, true)
     const allowed: Record<string, string[]> = {
       push: ['message', 'to', 'replace', 'runtime'],
       list: ['all', 'runtime'],
