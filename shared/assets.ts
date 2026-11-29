@@ -51,3 +51,39 @@ export function assetTitle(asset: Pick<AssetView, 'description' | 'files'>): str
 
 export const assetSize = (asset: Pick<AssetView, 'files'>) =>
   asset.files.reduce((total, file) => total + file.current.size, 0)
+
+/** How a timeline orders Assets, newest first: by creation or by last change. */
+export type AssetOrder = 'created' | 'updated'
+/** How many Assets a timeline page holds; the first is too small to need a pager for most. */
+export const assetPageSizes = [15, 50, 100] as const
+export const defaultAssetPageSize = 50
+
+/** One page of a timeline. */
+export interface AssetPage {
+  items: AssetView[]
+  total: number
+  /** From 1; the page holding the focused Asset when one was asked for. */
+  page: number
+}
+
+/** A terminal sending files into an Asset, as a notice announces it. */
+export interface AssetPush {
+  id: string
+  pushedAt: number
+  title: string
+  sourceId?: string
+  windowId?: string
+}
+
+/** What every browser holds of the Assets; timelines fetch their pages. */
+export interface AssetSummary {
+  /** Changes with every change to an Asset: a timeline fetches its page again. */
+  revision: number
+  count: number
+  /** Assets changed since the Assets page or their terminal's list was last opened. */
+  unread: number
+  /** Terminals, as `sourceId/windowId`, whose Assets changed since either was last opened. */
+  unseen: string[]
+  /** The latest pushes from terminals, newest first. */
+  pushes: AssetPush[]
+}

@@ -5,7 +5,7 @@ import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
-import { assetTitle } from '../../shared/assets.ts'
+import { assetTitle, defaultAssetPageSize } from '../../shared/assets.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
 import type { RouteContext } from './context.ts'
@@ -33,6 +33,20 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     error instanceof AssetConflict
       ? { error: error.message, code: 'asset-conflict', paths: error.paths }
       : undefined
+
+  // Timelines, a page at a time: every Asset, or one terminal's.
+  const pageSchema = z
+    .object({
+      order: z.enum(['created', 'updated']).default('created'),
+      size: z.coerce.number().int().min(1).max(100).default(defaultAssetPageSize),
+      page: z.coerce.number().int().min(1).optional(),
+      focus: z.string().min(1).max(100).optional(),
+      sourceId: z.string().uuid().optional(),
+      windowId: z.string().min(1).max(300).optional(),
+    })
+    .strict()
+    .refine((query) => !query.windowId || query.sourceId, 'A terminal needs its connection')
+  app.get('/api/assets', (c) => c.json(records.page(pageSchema.parse(c.req.query()))))
 
   // Raw bytes first: an Asset names its files' content by hash once every upload is complete.
   app.post('/api/blobs', async (c) => {
@@ -155,11 +169,17 @@ export function assetRoutes({ app, store, options }: RouteContext) {
   })
 
   app.post('/api/asset-seen', async (c) => {
-    const { sourceId, windowId } = z
-      .object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) })
-      .strict()
+    // A terminal's list, or with neither the Assets page.
+    const seen = z
+      .union([
+        z.object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) }).strict(),
+        z.object({}).strict(),
+      ])
       .parse(await c.req.json())
-    records.markSeen(sourceId, windowId)
+    records.markSeen(
+      'sourceId' in seen ? seen.sourceId : undefined,
+      'windowId' in seen ? seen.windowId : undefined,
+    )
     return c.body(null, 204)
   })
 

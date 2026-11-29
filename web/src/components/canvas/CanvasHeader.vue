@@ -36,7 +36,7 @@ const refreshed = computed(() =>
     : t('app.refresh'),
 )
 const counts = computed(() => {
-  if (assetsPage.value) return t('app.assetCount', workspace.state?.assets.length ?? 0)
+  if (assetsPage.value) return t('app.assetCount', workspace.state?.assets.count ?? 0)
   if (workspace.pending || workspace.undiscoveredSources.length) return ''
   const windows = workspace.allWindows.length
   if (scene.kind.value === 'overview')

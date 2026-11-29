@@ -11,7 +11,7 @@ import { api, ApiError, apiContext, requireCurrentApi, segment, uuid } from '../
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { assetTitle } from '../../../../shared/assets'
-import { useAssets } from '../../composables/files/assets'
+import { useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
 import { confirmAssetReplace } from '../../composables/workspace/dialogs'
 import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
@@ -39,9 +39,19 @@ const assets = useAssets()
 /** Files chosen to keep as one Asset; Assets of this window can take them too. */
 const chosen = ref<string[]>([])
 const saving = ref(false)
-const windowAssets = computed(() =>
-  props.target ? assets.ofWindow(props.target.sourceId, props.target.windowId) : [],
+// The window's latest Assets, offered while files are chosen.
+const order = useAssetOrder()
+const { result: windowPage } = useAssetPage(() =>
+  props.target && chosen.value.length
+    ? {
+        order: order.value,
+        size: 100,
+        page: 1,
+        window: { sourceId: props.target.sourceId, windowId: props.target.windowId },
+      }
+    : undefined,
 )
+const windowAssets = computed(() => windowPage.value?.items ?? [])
 const errorMessage = computed(() =>
   error.value instanceof Error ? error.value.message : error.value ? t(error.value) : '',
 )

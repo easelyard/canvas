@@ -11,7 +11,7 @@ import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
 import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
 import { safeFilename } from './assets.ts'
-import type { AssetView } from '../shared/assets.ts'
+import type { AssetSummary, AssetView } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
@@ -193,9 +193,8 @@ export type SharedState = {
   windowSizes: Record<string, WindowSize>
   composers: Record<string, ComposerView>
   windowReads: Record<string, number>
-  assets: AssetView[]
-  /** When each terminal's Assets were last opened, by `sourceId/windowId`. */
-  assetSeen: Record<string, number>
+  /** Assets are listed a page at a time; every viewer holds only this. */
+  assets: AssetSummary
 }
 export class LayoutConflict extends Error {}
 
@@ -479,18 +478,25 @@ export class Store extends EventEmitter {
   publish() {
     this.changed()
   }
-  private assetsById() {
-    return new Map(this.assets.views().map((asset) => [asset.id, asset]))
+  /** The Assets these canvases show as cards, by id. */
+  private cardAssets(canvases: Canvas[]) {
+    const ids = new Set(
+      canvases.flatMap((canvas) =>
+        canvas.nodes.flatMap((node) => (node.type === 'asset' ? [node.assetId] : [])),
+      ),
+    )
+    return new Map(this.assets.many([...ids]).map((asset) => [asset.id, asset]))
   }
   snapshot(): SharedState {
-    const assets = this.assetsById()
+    const canvases = this.list<Canvas>('canvas')
+    const assets = this.cardAssets(canvases)
     return {
       navigationOrder: this.navigationOrder(),
       settings: this.settings(),
       instanceId: this.instanceId,
       revision: this.revision,
       sources: this.list<Source>('source'),
-      canvases: this.list<Canvas>('canvas').map((canvas) => this.canvasView(canvas, assets)),
+      canvases: canvases.map((canvas) => this.canvasView(canvas, assets)),
       overviewBackground: this.canvasView(this.get<Canvas>('canvas', 'overview')!).background,
       workingSetBackground: this.canvasView(this.get<Canvas>('canvas', 'working-set')!).background,
       windowSizes: Object.fromEntries(
@@ -508,8 +514,7 @@ export class Store extends EventEmitter {
       windowReads: Object.fromEntries(
         this.list<{ id: string; at: number }>('window-read').map(({ id, at }) => [id, at]),
       ),
-      assets: [...assets.values()],
-      assetSeen: this.assets.seen(),
+      assets: this.assets.summary(),
     }
   }
   settings(): GlobalSettings {
@@ -551,7 +556,7 @@ export class Store extends EventEmitter {
     this.changed(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
     return settings
   }
-  canvasView(canvas: Canvas, assets = this.assetsById()): CanvasView {
+  canvasView(canvas: Canvas, assets = this.cardAssets([canvas])): CanvasView {
     const background = this.db
       .prepare('SELECT image_id, opacity FROM canvas_backgrounds WHERE canvas_id=?')
       .get(canvas.id)

@@ -2,11 +2,15 @@
 import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
-import type {
-  AssetAssociation,
-  AssetFileView,
-  AssetVersionView,
-  AssetView,
+import {
+  assetTitle,
+  type AssetAssociation,
+  type AssetFileView,
+  type AssetOrder,
+  type AssetPage,
+  type AssetSummary,
+  type AssetVersionView,
+  type AssetView,
 } from '../shared/assets.ts'
 import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { Canvas, FileOrigin, Store } from './state.ts'
@@ -21,10 +25,15 @@ export const ASSET_SCHEMA = [
   // The last number each path was given, kept when the path is removed: numbers are never reused.
   'CREATE TABLE IF NOT EXISTS asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
   'CREATE TABLE IF NOT EXISTS asset_seen (source_id TEXT NOT NULL, window_id TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
+  // Timelines page through live Assets newest first, by creation or by last change.
+  'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
 
 export const MAX_ASSET_FILES = 4096
+/** How many of the latest terminal pushes every browser hears about. */
+const RECENT_PUSHES = 20
 const MAX_PATH = 4096
 
 export class AssetConflict extends Error {
@@ -82,10 +91,21 @@ export class AssetRecords {
   constructor(private readonly store: Store) {
     // An undo window does not outlive the process that offered it.
     this.store.db.exec('DELETE FROM assets WHERE deleted_at IS NOT NULL')
+    // The Assets page is read from when Canvas first keeps this record: earlier Assets are read.
+    this.store.db
+      .prepare("INSERT OR IGNORE INTO asset_seen(source_id,window_id,seen_at) VALUES('','',?)")
+      .run(Date.now())
   }
 
   private get db() {
     return this.store.db
+  }
+
+  /** Changes with every change to an Asset, so timelines know to fetch their page again. */
+  revision = 0
+  private changed() {
+    this.revision++
+    this.store.publish()
   }
 
   /** Each live Asset, newest first, with its files and their retained versions. */
@@ -94,12 +114,101 @@ export class AssetRecords {
   }
 
   get(id: string): AssetView | undefined {
-    return this.load(id)[0]
+    return this.load([id])[0]
   }
 
-  private load(id?: string): AssetView[] {
-    const only = id === undefined ? '' : ' AND a.id=?',
-      args = id === undefined ? [] : [id]
+  /** These live Assets, in the order asked; missing ones are left out. */
+  many(ids: readonly string[]): AssetView[] {
+    return ids.length ? this.load(ids) : []
+  }
+
+  /**
+   * One page of a timeline, newest first: every live Asset, or one connection's, or one terminal's.
+   * With `focus`, the page that holds that Asset.
+   */
+  page(query: {
+    order: AssetOrder
+    size: number
+    page?: number
+    focus?: string
+    sourceId?: string
+    windowId?: string
+  }): AssetPage {
+    const column = query.order === 'updated' ? 'updated_at' : 'created_at'
+    const filters = [
+      ['source_id', query.sourceId],
+      ['window_id', query.windowId],
+    ].filter((filter): filter is [string, string] => !!filter[1])
+    const clause = ['deleted_at IS NULL', ...filters.map(([name]) => `${name}=?`)].join(' AND '),
+      args = filters.map(([, value]) => value)
+    const total = Number(
+      this.db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${clause}`).get(...args)!.n,
+    )
+    let page = Math.min(Math.max(1, query.page ?? 1), Math.max(1, Math.ceil(total / query.size)))
+    const focused =
+      query.focus &&
+      this.db
+        .prepare(`SELECT ${column} AS at, rowid AS row FROM assets WHERE id=? AND ${clause}`)
+        .get(query.focus, ...args)
+    if (focused) {
+      const before = this.db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM assets WHERE ${clause} AND (${column} > ? OR (${column} = ? AND rowid > ?))`,
+        )
+        .get(...args, Number(focused.at), Number(focused.at), Number(focused.row))!
+      page = Math.floor(Number(before.n) / query.size) + 1
+    }
+    const ids = this.db
+      .prepare(
+        `SELECT id FROM assets WHERE ${clause} ORDER BY ${column} DESC, rowid DESC LIMIT ? OFFSET ?`,
+      )
+      .all(...args, query.size, (page - 1) * query.size)
+      .map((row) => String(row.id))
+    return { items: this.many(ids), total, page }
+  }
+
+  /** What every browser holds of the Assets: their count, unseen terminals and latest pushes. */
+  summary(): AssetSummary {
+    const count = Number(
+      this.db.prepare('SELECT COUNT(*) AS n FROM assets WHERE deleted_at IS NULL').get()!.n,
+    )
+    // An Asset is read once seen on the Assets page or in its terminal's list after its last change.
+    const page = Number(
+      this.db.prepare("SELECT seen_at FROM asset_seen WHERE source_id='' AND window_id=''").get()
+        ?.seen_at ?? 0,
+    )
+    const unseen = this.db
+      .prepare(
+        'SELECT a.source_id, a.window_id FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL AND a.window_id IS NOT NULL GROUP BY a.source_id, a.window_id HAVING MAX(a.updated_at) > MAX(COALESCE(MAX(s.seen_at), 0), ?)',
+      )
+      .all(page)
+      .map((row) => `${String(row.source_id)}/${String(row.window_id)}`)
+    const unread = Number(
+      this.db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL AND a.updated_at > MAX(COALESCE(s.seen_at, 0), ?)',
+        )
+        .get(page)!.n,
+    )
+    const pushed = this.db
+      .prepare(
+        `SELECT id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
+      )
+      .all()
+      .map((row) => String(row.id))
+    const pushes = this.many(pushed).map((asset) => ({
+      id: asset.id,
+      pushedAt: asset.pushedAt!,
+      title: assetTitle(asset),
+      ...(asset.sourceId ? { sourceId: asset.sourceId } : {}),
+      ...(asset.windowId ? { windowId: asset.windowId } : {}),
+    }))
+    return { revision: this.revision, count, unread, unseen, pushes }
+  }
+
+  private load(ids?: readonly string[]): AssetView[] {
+    const only = ids === undefined ? '' : ` AND a.id IN (${ids.map(() => '?').join(',')})`,
+      args = ids ?? []
     const rows = this.db
       .prepare(
         `SELECT * FROM assets a WHERE deleted_at IS NULL${only} ORDER BY created_at DESC, rowid DESC`,
@@ -132,7 +241,10 @@ export class AssetRecords {
           versions: [version],
         })
     }
-    return rows.map((row) => this.view(row, files.get(String(row.id)) ?? []))
+    const views = rows.map((row) => this.view(row, files.get(String(row.id)) ?? []))
+    if (!ids) return views
+    const byId = new Map(views.map((view) => [view.id, view]))
+    return ids.flatMap((id) => byId.get(id) ?? [])
   }
 
   private view(row: Record<string, unknown>, files: AssetFileView[]): AssetView {
@@ -149,17 +261,8 @@ export class AssetRecords {
     }
   }
 
-  /** When each terminal's Assets were last opened, shared by every device. */
-  seen(): Record<string, number> {
-    return Object.fromEntries(
-      this.db
-        .prepare('SELECT source_id, window_id, seen_at FROM asset_seen')
-        .all()
-        .map((row) => [`${row.source_id}/${row.window_id}`, Number(row.seen_at)]),
-    )
-  }
-
-  markSeen(sourceId: string, windowId: string) {
+  /** A terminal's list, or with no terminal the Assets page, shows what is there now. */
+  markSeen(sourceId = '', windowId = '') {
     this.db
       .prepare(
         'INSERT INTO asset_seen(source_id,window_id,seen_at) VALUES(?,?,?) ON CONFLICT(source_id,window_id) DO UPDATE SET seen_at=excluded.seen_at',
@@ -233,7 +336,7 @@ export class AssetRecords {
         this.store.placeAssetCard(canvas, id, input.card)
       }
     })
-    this.store.publish()
+    this.changed()
     return this.get(id)!
   }
 
@@ -319,7 +422,7 @@ export class AssetRecords {
         this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
       this.prune(this.store.settings().assetVersionLimit, id)
     })
-    this.store.publish()
+    this.changed()
     return { asset: this.get(id)!, changed, unchanged }
   }
 
@@ -368,7 +471,7 @@ export class AssetRecords {
       this.prune(this.store.settings().assetVersionLimit, id)
       changed = true
     })
-    if (changed) this.store.publish()
+    if (changed) this.changed()
     return this.get(id)!
   }
 
@@ -388,7 +491,7 @@ export class AssetRecords {
           .run(patch.association?.sourceId ?? null, patch.association?.windowId ?? null, id)
       this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(Date.now(), id)
     })
-    this.store.publish()
+    this.changed()
     return this.get(id)!
   }
 
@@ -428,7 +531,7 @@ export class AssetRecords {
       }
     })
     if (!empty) {
-      this.store.publish()
+      this.changed()
       return { asset: this.get(id)!, deleted: false, removed }
     }
     return { deleted: true, removed, undo: this.delete(id) }
@@ -455,7 +558,7 @@ export class AssetRecords {
     const timer = setTimeout(() => this.purge(id), UNDO_MS)
     timer.unref()
     this.deleted.set(token, { id, timer, cards })
-    this.store.publish()
+    this.changed()
     return { token, remainingMs: UNDO_MS }
   }
 
@@ -466,7 +569,7 @@ export class AssetRecords {
         this.deleted.delete(token)
       }
     this.db.prepare('DELETE FROM assets WHERE id=? AND deleted_at IS NOT NULL').run(id)
-    this.store.publish()
+    this.changed()
   }
 
   undoDelete(token: string): AssetView | undefined {
@@ -492,7 +595,7 @@ export class AssetRecords {
         update.run(JSON.stringify(canvas), canvasId)
       }
     })
-    this.store.publish()
+    this.changed()
     return this.get(id)
   }
 
