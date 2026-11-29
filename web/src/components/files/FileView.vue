@@ -64,7 +64,8 @@ defineExpose({ download, focus: () => content.value?.focus() })
 // The body follows the one card content rule (CardContent); a PDF takes its first click on a layer.
 const content = ref<InstanceType<typeof CardContent>>()
 const body = computed(() => content.value?.element)
-const active = ref(false)
+// Whether the file holds focus; the card shows itself active while it does.
+const active = defineModel<boolean>('active', { default: false })
 const pdfHost = ref<HTMLElement>()
 useRetainedFrame(pdfHost, () =>
   preview.value === 'pdf' && pdfPreview && url.value

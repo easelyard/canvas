@@ -157,6 +157,9 @@ const shortcuts = computed(() => [
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const view = ref<InstanceType<typeof FileView>>()
 const filesContent = ref<InstanceType<typeof CardContent>>()
+// Whether the file or the list holds focus: the card is active while either does.
+const fileActive = ref(false),
+  filesActive = ref(false)
 // A press anywhere on the card makes it active: the file shown, or the list of files.
 useCardActivation(layoutRoot, () => {
   if (mobilePreview.value || editing.value) return
@@ -285,7 +288,11 @@ const summary = computed(() =>
   <article
     ref="layoutRoot"
     class="file-card"
-    :class="{ 'mobile-card-preview': mobilePreview, 'card-focused': data.focus }"
+    :class="{
+      'mobile-card-preview': mobilePreview,
+      'card-focused': data.focus,
+      'input-focused': fileActive || filesActive,
+    }"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
   >
@@ -380,6 +387,7 @@ const summary = computed(() =>
     <FileView
       v-if="file && version"
       ref="view"
+      v-model:active="fileActive"
       v-model:formatted="formatted"
       v-model:highlighted="highlighted"
       :path="path"
@@ -399,6 +407,7 @@ const summary = computed(() =>
     <CardContent
       v-else
       ref="filesContent"
+      v-model:active="filesActive"
       class="asset-files-frame"
       layer
       :label="title"
