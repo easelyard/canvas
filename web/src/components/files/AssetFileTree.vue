@@ -115,7 +115,8 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       :size="touch ? 'md' : 'sm'"
       :ui="{
         link: ['asset-row-link items-start px-(--asset-row-pad) gap-(--asset-row-gap)'],
-        linkLabel: 'asset-row-label block min-w-0 flex-1 overflow-visible whitespace-normal',
+        linkLabel:
+          'asset-row-label relative block min-w-0 flex-1 overflow-visible whitespace-normal',
         // The details live in the label (below); Nuxt UI's own chevron stays out of sight.
         linkTrailing: 'hidden',
       }"
@@ -138,9 +139,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :open="isOpen"
           :size="16"
       /></template>
-      <!-- The details float at the end of the name's first line; only the name wraps below them. -->
+      <!-- The details end the name's last line, as a chat message's time does: an unseen copy holds
+           their room after the name, and they stand at the end of the line the copy lands on. -->
       <template #item-label="{ item }"
-        ><span v-if="details(node(item))" class="asset-row-detail">{{ details(node(item)) }}</span
         ><span
           v-if="icons && view.trail.value.length && node(item).key === root.key"
           class="asset-crumbs"
@@ -165,18 +166,25 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             ><span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">{{
               folder.label
             }}</span></template
-          ></span
-        ><span
-          v-else
-          class="asset-row-name"
-          :title="
-            node(item).file?.path ??
-            (node(item).key === ASSET_ROOT
-              ? description?.trim() || item.label
-              : folderPath(node(item).key))
-          "
-          >{{ item.label }}</span
-        ></template
+          ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
+            details(node(item))
+          }}</span></span
+        ><template v-else
+          ><span
+            class="asset-row-name"
+            :title="
+              node(item).file?.path ??
+              (node(item).key === ASSET_ROOT
+                ? description?.trim() || item.label
+                : folderPath(node(item).key))
+            "
+            >{{ item.label }}</span
+          ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
+            details(node(item))
+          }}</span></template
+        ><span v-if="details(node(item))" class="asset-row-detail">{{
+          details(node(item))
+        }}</span></template
       >
     </UTree>
     <AssetFileGrid
@@ -200,30 +208,45 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   min-width: 0;
 }
 /* A name is shown whole: a long one wraps, never past the row or out of sight. Its count and size
-   float at the end of its first line, on one line of their own, so a name that fits beside them
-   keeps one line and sizes read down one column; a longer name wraps under them. */
+   end its last line, at the row's end, as a chat message's time ends its text: a name that fits
+   beside them keeps one line, sizes read down one column, and a wrapped name reads on to them. */
 .asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
 }
 .asset-row-name {
   overflow-wrap: anywhere;
 }
+.asset-row-room,
 .asset-row-detail {
-  float: right;
-  margin-inline-start: 0.75rem;
-  /* The name's line, so the smaller text sits on the name's baseline. */
-  line-height: 1lh;
+  padding-inline-start: 0.75rem;
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The unseen copy after the name: it moves to a line of its own when the last line has no room. */
+.asset-row-room {
+  display: inline-block;
+  vertical-align: top;
+  line-height: 1lh;
+  visibility: hidden;
+}
+/* The details themselves, at the end of that line, on the name's baseline (the name's line height). */
+.asset-row-detail {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  line-height: 1lh;
+}
 .asset-crumbs {
   display: flex;
   align-items: center;
   min-width: 0;
   overflow: hidden;
+}
+.asset-crumbs .asset-row-room {
+  flex: none;
 }
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {

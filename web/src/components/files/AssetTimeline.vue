@@ -390,8 +390,15 @@ const when = (asset: AssetView) =>
 .compact .assets-bar {
   padding-block: 6px;
 }
-/* A narrow bar keeps the heading whole: its buttons drop their words, keeping their names. */
+/* A narrow list (a phone, a terminal's drop-down) gives the names all of its width: the rows reach
+   its edges and their content keeps only the rows' own padding, the bar and the pager line up
+   with it, and the bar's buttons drop their words (keeping their names) so the heading stays whole. */
 @container assets (width < 36rem) {
+  .assets-bar,
+  .assets-timeline,
+  .assets-pager {
+    --assets-gutter: var(--asset-row-pad);
+  }
   .assets-bar :deep([data-slot='label']) {
     display: none;
   }
