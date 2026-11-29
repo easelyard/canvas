@@ -75,7 +75,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
       ['site/img/logo.png', 1, 'image/png'],
     ],
   )
-  assert.equal(assetTitle(asset), 'site/')
+  assert.equal(assetTitle(asset), 'site', 'a folder is named without a trailing separator')
   assert.equal(asset.windowId, 'w1')
   for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
     assert.throws(() => f.records.create({ origin: 'upload', files: [{ path, hash: a }] }))

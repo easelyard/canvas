@@ -37,16 +37,17 @@ export interface AssetView {
   files: AssetFileView[]
 }
 
-/** The Asset's name in lists: its description, else its only file or the files' common folder. */
+/**
+ * The Asset's name: its description, else its only file or the files' common folder, named as a
+ * file manager names a folder, with no separator after it.
+ */
 export function assetTitle(asset: Pick<AssetView, 'description' | 'files'>): string {
   if (asset.description.trim()) return asset.description.trim().split('\n')[0]!
   const [first] = asset.files
   if (!first) return ''
   if (asset.files.length === 1) return first.path.split('/').at(-1)!
   const top = new Set(asset.files.map((file) => file.path.split('/')[0]))
-  return top.size === 1 && first.path.includes('/')
-    ? `${[...top][0]}/`
-    : first.path.split('/').at(-1)!
+  return top.size === 1 && first.path.includes('/') ? [...top][0]! : first.path.split('/').at(-1)!
 }
 
 export const assetSize = (asset: Pick<AssetView, 'files'>) =>

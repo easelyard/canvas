@@ -194,7 +194,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       open: () => files.readBlob(file.current.hash, file.current.size),
     }))
     const stream = zipStream(entries)
-    const name = (assetTitle(asset).replace(/\/$/u, '') || 'asset') + '.zip'
+    const name = (assetTitle(asset) || 'asset') + '.zip'
     const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
     return c.newResponse(Readable.toWeb(stream) as ReadableStream, 200, {
       'Content-Type': 'application/zip',

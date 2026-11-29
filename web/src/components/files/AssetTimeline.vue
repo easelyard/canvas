@@ -12,9 +12,8 @@ import { assetPageSizes, assetTitle } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
-import AssetIconView from './AssetIconView.vue'
 import AssetPlace from './AssetPlace.vue'
-import { listRows } from '../../utils/files/asset-tree'
+import { iconRoot, listRows } from '../../utils/files/asset-tree'
 import {
   addAssetCard,
   deleteAsset,
@@ -96,11 +95,13 @@ watch(
 )
 
 const count = (files: number) => t('assets.files', files)
-/** One file and nothing else is a single row in either view. */
-const single = (asset: AssetView) => asset.files.length === 1 && !asset.description.trim()
+// The rows that fold, as the view in use draws them.
 const roots = computed(() =>
   list.value.flatMap((asset) => {
-    const row = listRows(asset.files, asset.description, count)[0]!
+    const row =
+      display.value === 'icons'
+        ? iconRoot(asset.files, asset.description, count)
+        : listRows(asset.files, asset.description, count)[0]!
     return row.children ? [{ asset: asset.id, root: row.key }] : []
   }),
 )
@@ -328,18 +329,11 @@ const when = (asset: AssetView) =>
               :aria-label="t('common.more')"
           /></UDropdownMenu>
         </div>
-        <AssetIconView
-          v-if="display === 'icons' && !single(asset)"
-          :id="asset.id"
-          :files="asset.files"
-          :description="asset.description"
-          @open="(file) => preview(asset, file)"
-        />
         <AssetFileTree
-          v-else
           :id="asset.id"
           :files="asset.files"
           :description="asset.description"
+          :icons="display === 'icons'"
           :aria-label="assetTitle(asset)"
           @open="(file) => preview(asset, file)"
         />
