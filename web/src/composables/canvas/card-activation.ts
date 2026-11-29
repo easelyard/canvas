@@ -57,8 +57,10 @@ export function cardPressed(event: PointerEvent) {
     // that act put it somewhere else (a dialog, a menu, the composer).
     setTimeout(() => {
       const focus = document.activeElement
+      // The card's own canvas node (focused by the canvas on a press) is part of the card.
+      const frame = card.closest('.vue-flow__node') ?? card
       if (!card.isConnected) return
-      if (focus && focus !== document.body && !card.contains(focus)) return
+      if (focus && focus !== document.body && !frame.contains(focus)) return
       if (focus?.closest('.card-content')) return
       activate()
     })
