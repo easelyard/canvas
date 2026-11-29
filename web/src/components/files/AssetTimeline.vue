@@ -34,6 +34,7 @@ import { copyAssetPull } from '../../utils/files/asset-transfer'
 import { readAssetSources } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'
 import { apiContext } from '../../api/api'
+import { useMobileLayout } from '../../composables/mobile-layout'
 import { useWorkspaceStore } from '../../stores/workspace'
 
 // Every Asset as one timeline, newest first, a page at a time. A terminal's list shows the same
@@ -46,6 +47,8 @@ const props = defineProps<{
   compact?: boolean
 }>()
 const { t, d } = useI18n()
+const touch = useMobileLayout()
+const buttonSize = computed(() => (touch.value ? 'lg' : 'sm'))
 const assets = useAssets()
 const workspace = useWorkspaceStore()
 const order = useAssetOrder()
@@ -253,29 +256,32 @@ const when = (asset: AssetView) =>
     <header class="assets-bar">
       <h2 class="assets-title">{{ window ? t('assets.associated') : t('assets.global') }}</h2>
       <span class="grow" />
+      <!-- Toolbar buttons as everywhere in the app (the composer, card headers): ghost, neutral. -->
       <UDropdownMenu :items="viewItems" :content="{ align: 'end' }"
         ><UButton
           icon="i-lucide-ellipsis"
           color="neutral"
-          variant="outline"
-          size="sm"
+          variant="ghost"
+          :size="buttonSize"
           :aria-label="t('common.more')"
+          :title="t('common.more')"
       /></UDropdownMenu>
       <UDropdownMenu :items="orderItems" :content="{ align: 'end' }"
         ><UButton
           icon="i-lucide-arrow-down-wide-narrow"
           color="neutral"
-          variant="outline"
-          size="sm"
+          variant="ghost"
+          :size="buttonSize"
           :aria-label="t('assets.order')"
           :title="t('assets.order')"
       /></UDropdownMenu>
       <UButton
         icon="i-lucide-upload"
         color="neutral"
-        variant="outline"
-        size="sm"
-        :label="compact ? undefined : t('assets.upload')"
+        variant="ghost"
+        :size="buttonSize"
+        :label="t('assets.upload')"
+        :aria-label="t('assets.upload')"
         :title="t('assets.upload')"
         :disabled="!!progress"
         @click="choose('files')"
@@ -283,9 +289,10 @@ const when = (asset: AssetView) =>
       <UButton
         icon="i-lucide-folder-up"
         color="neutral"
-        variant="outline"
-        size="sm"
-        :label="compact ? undefined : t('assets.uploadFolder')"
+        variant="ghost"
+        :size="buttonSize"
+        :label="t('assets.uploadFolder')"
+        :aria-label="t('assets.uploadFolder')"
         :title="t('assets.uploadFolder')"
         :disabled="!!progress"
         @click="choose('folder')"
@@ -316,11 +323,13 @@ const when = (asset: AssetView) =>
           /></template>
           <UDropdownMenu :items="actions(asset)" :content="{ align: 'end' }"
             ><UButton
+              class="asset-menu"
               icon="i-lucide-ellipsis"
               color="neutral"
               variant="ghost"
-              size="xs"
+              :size="touch ? 'md' : 'xs'"
               :aria-label="t('common.more')"
+              :title="t('common.more')"
           /></UDropdownMenu>
         </div>
         <AssetFileTree
@@ -358,24 +367,38 @@ const when = (asset: AssetView) =>
 </template>
 
 <style scoped>
+/* One gutter for the whole list: the heading, each Asset's time line and the names in its rows
+   start at it, and the row hover backgrounds reach out by their own padding around it. */
 .assets {
+  --assets-gutter: 16px;
+  container: assets / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
 }
+.assets.compact {
+  --assets-gutter: 12px;
+}
 .assets-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: 2px;
+  padding: 10px var(--assets-gutter);
   border-bottom: 1px solid var(--ui-border);
 }
 .compact .assets-bar {
-  padding: 8px 10px;
+  padding-block: 6px;
+}
+/* A narrow bar keeps the heading whole: its buttons drop their words, keeping their names. */
+@container assets (width < 36rem) {
+  .assets-bar :deep([data-slot='label']) {
+    display: none;
+  }
 }
 .assets-title {
   min-width: 0;
+  margin-inline-end: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -388,18 +411,18 @@ const when = (asset: AssetView) =>
   align-items: center;
   justify-content: center;
   gap: 8px 16px;
-  padding: 8px 16px;
+  padding: 8px var(--assets-gutter);
   border-top: 1px solid var(--ui-border);
 }
 .compact .assets-pager {
-  padding: 6px 10px;
+  padding-block: 6px;
 }
 .assets-page-size {
   width: 8rem;
 }
 /* The page reads as one column, its bar lined up with it; a terminal's list keeps its width. */
 .assets:not(.compact) .assets-bar {
-  padding-inline: max(16px, calc((100% - 60rem) / 2 + 16px));
+  padding-inline: max(var(--assets-gutter), calc((100% - 60rem) / 2 + var(--assets-gutter)));
 }
 .assets:not(.compact) .asset-row {
   width: min(100%, 60rem);
@@ -410,36 +433,39 @@ const when = (asset: AssetView) =>
   min-height: 0;
   overflow: auto;
   margin: 0;
-  padding: 8px 0;
+  padding: 4px 0;
   list-style: none;
 }
+/* A row is exactly as wide as the list: its tree wraps or narrows inside it, never past it. */
 .asset-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  padding: 10px 16px;
-  border-inline-start: 2px solid transparent;
+  padding: 10px calc(var(--assets-gutter) - var(--asset-row-pad));
 }
 .compact .asset-row {
-  padding: 8px 10px;
+  padding-block: 6px;
 }
+/* The focused Asset is marked inside the row, taking none of its width. */
 .asset-row.highlighted {
-  border-inline-start-color: var(--ui-primary);
   background: var(--ui-bg-elevated);
+  box-shadow: inset 2px 0 var(--ui-primary);
 }
-/* The time and what the Asset holds, lined up with the tree's icons; its menu at the end. */
+/* The time and where the Asset belongs, at the names' column; its menu at the details' end. */
 .asset-line {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding-inline-start: 10px;
+  padding-inline: var(--asset-row-pad);
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }
 .asset-time {
   flex: none;
 }
-.asset-line > :last-child {
-  margin-inline-start: auto;
+.asset-menu {
+  margin-block: -4px;
+  margin-inline: auto -4px;
 }
 </style>
