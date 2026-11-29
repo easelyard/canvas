@@ -546,6 +546,7 @@ export function useCanvasNavigation(options: {
       active.blur()
     interacted()
   }
+  const pressed = (event: PointerEvent) => cardPressed(event, options.mobile())
   function blurPaging() {
     wheelOwner.reset()
     cancelFeedback(false)
@@ -553,7 +554,7 @@ export function useCanvasNavigation(options: {
   onMounted(() => {
     document.addEventListener('fullscreenchange', fullscreenChanged)
     document.addEventListener('pointerdown', pointerDown, true)
-    document.addEventListener('pointerdown', cardPressed, true)
+    document.addEventListener('pointerdown', pressed, true)
     document.addEventListener('keydown', cardKey, true)
     document.addEventListener('focusin', interacted, true)
     document.addEventListener('keydown', interacted, true)
@@ -566,7 +567,7 @@ export function useCanvasNavigation(options: {
     void exitFullscreen()
     document.removeEventListener('fullscreenchange', fullscreenChanged)
     document.removeEventListener('pointerdown', pointerDown, true)
-    document.removeEventListener('pointerdown', cardPressed, true)
+    document.removeEventListener('pointerdown', pressed, true)
     document.removeEventListener('keydown', cardKey, true)
     document.removeEventListener('focusin', interacted, true)
     document.removeEventListener('keydown', interacted, true)
