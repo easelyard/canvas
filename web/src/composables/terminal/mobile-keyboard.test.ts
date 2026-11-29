@@ -2,8 +2,8 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   bindMobileKeyboard,
-  dismissMobileKeyboard,
   hideMobileKeyboard,
+  modalOverKeyboard,
   systemKeyboardVisible,
   type MobileKeyboardState,
 } from './mobile-keyboard.ts'
@@ -274,6 +274,20 @@ test('a file picker over the composer returns focus to its editor', (t) => {
   assert.equal(document.activeElement, editor)
 })
 
+test('a file preview over the composer keeps it open and gives its editor back', (t) => {
+  const { keyboard, document, Element } = fixture(t)
+  const editor = new Element('textarea')
+  let lost = 0
+  keyboard.composer(editor as unknown as HTMLElement, () => lost++)
+  modalOverKeyboard(true)
+  editor.blur()
+  assert.equal(lost, 0, 'the composer is not collapsed')
+  assert.equal(keyboard.state.composer, true)
+  modalOverKeyboard(false)
+  assert.equal(document.activeElement, editor, 'closing the preview focuses the draft again')
+  keyboard.composer()
+})
+
 test('one terminal owns the keyboard', async (t) => {
   const first = fixture(t)
   const second = first.bind()
@@ -283,8 +297,17 @@ test('one terminal owns the keyboard', async (t) => {
   assert.equal(second.keyboard.state.open, true)
 
   second.keyboard.suspend(true)
-  dismissMobileKeyboard()
+  modalOverKeyboard(true)
   assert.equal(second.keyboard.state.open, true)
+  second.keyboard.suspend(false)
+  t.mock.timers.tick(0)
+  modalOverKeyboard(true)
+  assert.equal(
+    second.keyboard.state.open,
+    false,
+    'a modal closes the keyboard of the owning terminal',
+  )
+  second.keyboard.focus(true)
   hideMobileKeyboard()
   await tick()
   assert.equal(second.keyboard.state.open, false)
