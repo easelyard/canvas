@@ -95,7 +95,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 </script>
 
 <template>
-  <div class="asset-file-tree" :class="{ touch, flat: !keys.length }">
+  <div class="asset-file-tree">
     <UTree
       v-bind="$attrs"
       v-model:expanded="expanded"
@@ -103,12 +103,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       :as="{ link: 'div' }"
       :get-key="(item) => node(item).key"
       color="neutral"
-      :size="touch ? 'lg' : 'sm'"
+      :size="touch ? 'md' : 'sm'"
       :ui="{
-        link: [
-          'asset-row-link items-start px-(--asset-row-pad) gap-(--asset-row-gap)',
-          touch && 'min-h-[44px]',
-        ],
+        link: ['asset-row-link items-start px-(--asset-row-pad) gap-(--asset-row-gap)'],
         linkLabel: 'asset-row-label flex min-w-0 flex-1 items-center whitespace-normal',
         linkTrailing: 'asset-row-detail text-xs font-normal text-dimmed tabular-nums',
       }"
@@ -190,28 +187,27 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 </template>
 
 <style scoped>
-/* The row geometry is shared (style.css): rows pad their content by --asset-row-pad, so the tiles
-   below and a list's own lines start where a row's content does. The tree measures its own width:
-   a list is as wide as the page, the terminal's drop-down or a card. */
+/* One row for every list and layout: a phone reads it at its own text size with the desktop's
+   padding and indent, so a list is as dense there as on the desktop. The row geometry is shared
+   (style.css): rows pad their content by --asset-row-pad, so the tiles below and a list's own lines
+   start where a row's content does. */
 .asset-file-tree {
-  /* What stands before a name: the twistie, when the tree has folders, and the icon. */
-  --asset-row-lead: calc(var(--asset-twistie) + 16px + 2 * var(--asset-row-gap));
-  container: asset-tree / inline-size;
   min-width: 0;
 }
-.asset-file-tree.flat {
-  --asset-row-lead: calc(16px + var(--asset-row-gap));
-}
 /* A name is shown whole: a long one wraps under itself, never past the row or out of sight. Its
-   count and size keep one line at the end of the row. */
+   count and size keep one line at the row's end; only when that would leave the name too narrow
+   do they take the line below, still at the end, so sizes always read down one column. */
 .asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
   flex-wrap: wrap;
-  /* A row taller than its lines (a touch target) keeps them in its middle. */
-  align-content: center;
+  row-gap: 0;
+}
+/* The name and its smaller count and size share one text baseline, on the name's first line. */
+.asset-file-tree :deep(:is(.asset-row-label, .asset-row-detail)) {
+  align-self: baseline;
 }
 .asset-file-tree :deep(.asset-row-label) {
-  flex: 1 1 0;
+  flex: 1 1 10rem;
 }
 .asset-row-name {
   min-width: 0;
@@ -223,26 +219,12 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   padding-inline-start: 0.75rem;
   white-space: nowrap;
 }
+.asset-file-tree :deep(.asset-row-detail:not(:has(:not(:empty)))) {
+  display: none;
+}
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {
   margin-block: calc((1lh - 16px) / 2);
-}
-/* Narrow, the details move under the name, where the name starts, so the name has the width. */
-@container asset-tree (width < 30rem) {
-  .asset-file-tree :deep(.asset-row-link) {
-    row-gap: 0;
-  }
-  .asset-file-tree :deep(.asset-row-label) {
-    flex-basis: calc(100% - var(--asset-row-lead));
-  }
-  .asset-file-tree :deep(.asset-row-detail) {
-    flex-basis: calc(100% - var(--asset-row-lead));
-    margin-inline-start: var(--asset-row-lead);
-    padding-inline-start: 0;
-  }
-  .asset-file-tree :deep(.asset-row-detail:not(:has(:not(:empty)))) {
-    display: none;
-  }
 }
 /* VSCode's twistie: a chevron that turns down as its folder opens; files keep its column. */
 .asset-twistie {
