@@ -533,7 +533,9 @@ export function useCanvasNavigation(options: {
     const active = document.activeElement
     const body = active instanceof HTMLElement ? active.closest('.card-content') : null
     const target = event.target instanceof Element ? event.target : undefined
-    const card = body?.closest('[data-card-root]')
+    // The card's whole canvas frame counts as the card, its resize edges included.
+    const root = body?.closest('[data-card-root]'),
+      card = root?.closest('.vue-flow__node') ?? root
     if (
       !options.mobile() &&
       body &&

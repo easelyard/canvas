@@ -1,10 +1,12 @@
 import { onBeforeUnmount, watch, type Ref } from 'vue'
 
 // A card is active or not, nothing in between: active while its content holds focus, as a window
-// is while its contents do. On a desktop layout a press on a card's header (its title, its empty
-// part, its icon) makes the card active, as a click inside its content already does (CardContent).
-// The header's buttons act and keep their own focus rules; a press on the canvas, or Escape, makes
-// the card inactive. Touch layouts open a card by a tap and keep their own rule.
+// is while its contents do. On a desktop layout any press on a card makes it active: on its
+// content (CardContent picks it), its header, a header button, its edge; dragging or resizing the
+// card does too. Controls that open something (a menu, a popover) or keep focus where it is on
+// purpose leave focus to what they do, and a press that pans the canvas is not a press on a card.
+// A press elsewhere makes the card inactive (Escape belongs to the content: a terminal's program
+// gets it). Touch layouts open a card by a tap.
 //
 // Each card says how its content takes focus, since that differs: a terminal focuses its input,
 // a note its editor at the caret, an Asset its file or its list.
@@ -30,31 +32,47 @@ export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: 
   })
 }
 
-// Inside a header, these act on their own: buttons, fields and anything that opens something.
-const control = 'button,a[href],input,textarea,select,[contenteditable="true"],[role="button"]'
+// Pressing these leaves focus to them: fields, the content (it picks itself), controls that open
+// something, controls that keep focus where it is, and the layout editor's handles.
+const ownFocus = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable="true"]',
+  '.card-content',
+  '[aria-haspopup]',
+  '[aria-expanded]',
+  '[data-preserve-content-focus]',
+  '.card-layout-mask',
+].join(',')
+
+const cardOf = (target: Element) =>
+  target.closest<HTMLElement>('[data-card-root]') ??
+  target.closest('.vue-flow__node')?.querySelector<HTMLElement>('[data-card-root]')
 
 /**
- * A press on a card's header makes the card active once the press is done, when nothing else took
- * focus by then (a menu, a dialog) and the press did not drag the card.
+ * A press on a card makes it active once the press is done: after a button's click has acted,
+ * when nothing else took focus by then (a dialog, the composer), and when the press did not pan
+ * the canvas (the pointer moved while the card stayed where it was, at the size it was).
  */
 export function cardPressed(event: PointerEvent, mobile: boolean) {
   if (mobile || event.button !== 0 || !(event.target instanceof Element)) return
-  const header = event.target.closest('.drag-handle')
-  const card = header?.closest<HTMLElement>('[data-card-root]')
+  const card = cardOf(event.target)
   const activate = card && activators.get(card)
-  if (!activate || event.target.closest(control)) return
-  const start = { x: event.clientX, y: event.clientY }
+  if (!activate || event.target.closest(ownFocus)) return
+  const node = card.closest<HTMLElement>('.vue-flow__node')
+  const place = () =>
+    node ? `${node.style.transform} ${node.offsetWidth}x${node.offsetHeight}` : ''
+  const start = { x: event.clientX, y: event.clientY, place: place() }
   const done = (end: PointerEvent) => {
     window.removeEventListener('pointerup', done, true)
     window.removeEventListener('pointercancel', done, true)
-    if (
-      end.type === 'pointercancel' ||
-      Math.hypot(end.clientX - start.x, end.clientY - start.y) > 4
-    )
-      return
+    if (end.type === 'pointercancel') return
+    const moved = Math.hypot(end.clientX - start.x, end.clientY - start.y) > 4
+    if (moved && place() === start.place) return
     setTimeout(() => {
       const focus = document.activeElement
-      const frame = card.closest('.vue-flow__node') ?? card
+      const frame = node ?? card
       if (!card.isConnected) return
       if (focus && focus !== document.body && !frame.contains(focus)) return
       if (focus?.closest('.card-content')) return
