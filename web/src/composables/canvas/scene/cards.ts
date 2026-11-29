@@ -7,7 +7,7 @@ import type { WindowMenuItem } from '../../../components/workspace/WindowMenuDia
 import type { CardRemovalResponse } from '../../../../../shared/card-removal'
 import type { Canvas, TerminalCanvasNode } from '../../../api/types'
 import type { CanvasScene } from './scene'
-import { assetTitle } from '../../../../../shared/assets'
+import { assetLabel } from '../../files/assets'
 
 type WindowRef = Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>
 
@@ -55,7 +55,7 @@ export function useCardActions(scene: CanvasScene) {
         saved.type === 'terminal'
           ? workspace.resourceFor(saved).window?.name || t('app.window')
           : saved.type === 'asset'
-            ? assetTitle(saved.asset)
+            ? assetLabel(saved.asset)
             : saved.title || t('app.note')
       const started = performance.now()
       const result = await api<CardRemovalResponse<Canvas>>(

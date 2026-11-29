@@ -3,20 +3,22 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
-import { assetSize, type AssetFileView } from '../../../../shared/assets'
+import type { AssetFileView } from '../../../../shared/assets'
 import FileIcon from './FileIcon.vue'
 import AssetFileGrid from './AssetFileGrid.vue'
 import { formatBytes } from '../../utils/files/bytes'
 import {
   ASSET_ROOT,
   cardRows,
-  folderTrail,
+  folderPath,
   iconRoot,
   listRows,
+  nodeIcon,
   treeFolders,
   type AssetTreeNode,
 } from '../../utils/files/asset-tree'
-import { useAssetFolders } from '../../composables/files/asset-folders'
+import { useAssetFolders, useFolderView } from '../../composables/files/asset-folders'
+import { assetHolding } from '../../composables/files/assets'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
 // An Asset's files as VSCode's explorer shows a folder: chevron and folder open together, a guide
@@ -30,8 +32,8 @@ const props = defineProps<{
   files: AssetFileView[]
   /** A description the files hang under, as their root. */
   description?: string
-  /** The Asset's name in a header above the tree: no root row, and a top folder of that name is not repeated. */
-  name?: string
+  /** Under a card's header, which names the Asset: no root row of its own. */
+  card?: boolean
   /** Icons instead of the tree: the Asset's row over the tiles of the folder it stands in. */
   icons?: boolean
 }>()
@@ -40,13 +42,13 @@ const { t, n } = useI18n()
 const touch = useMobileLayout()
 const folders = useAssetFolders()
 const count = (files: number) => t('assets.files', files)
+const asset = computed(() => ({ description: props.description ?? '', files: props.files }))
 const root = computed(() => iconRoot(props.files, props.description, count))
 const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
-  if (props.name !== undefined) return cardRows(props.files, props.name)
-  // In icons the tiles show the files: the row holds one empty child, enough for the tree to fold
-  // it, instead of a hidden copy of every file.
+  if (props.card) return cardRows(asset.value)
+  // In icons the tiles show the files: the row folds an empty list rather than a hidden copy.
   const rows = props.icons
-    ? [{ ...root.value, children: [{ key: `${root.value.key}\u0000tiles`, label: '' }] }]
+    ? [{ ...root.value, children: [] }]
     : listRows(props.files, props.description, count)
   return rows.map((row) =>
     row.key === ASSET_ROOT ? { ...row, class: 'text-sm font-medium' } : row,
@@ -62,27 +64,24 @@ const expanded = computed({
     ),
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
-const trail = computed(() =>
-  props.icons ? folderTrail(root.value.children ?? [], folders.standing(props.id)) : [],
+const view = useFolderView(
+  () => root.value.children ?? [],
+  computed({
+    get: () => folders.standing(props.id),
+    set: (key) => folders.stand(props.id, key),
+  }),
 )
-const shown = computed(() => trail.value.at(-1)?.children ?? root.value.children ?? [])
+// A folder named in the row goes there, opening the row if it was folded.
 function go(key: string) {
-  folders.stand(props.id, key)
+  view.go(key)
   if (!open.value) folders.setOpen(props.id, [[root.value.key, true]])
 }
-const up = () => go(trail.value.at(-2)?.key ?? '')
-// The root row of a list carries what the Asset holds; a count or a size is not said twice. In the
-// tree one file is its own row with its size; in icons its tile has no size, so the row has it.
+// The root row of a list carries what the Asset holds. In the tree one file is its own row with
+// its size; in icons its tile has no size, so the row has it.
 function summary(row: AssetTreeNode) {
-  if (props.name !== undefined || !row.children || items.value[0]?.key !== row.key) return ''
-  if (!props.icons && props.files.length === 1) return ''
-  const size = formatBytes(assetSize(props), n)
-  return row.key === ASSET_ROOT && !props.description?.trim()
-    ? size
-    : `${count(props.files.length)} · ${size}`
+  if (props.card || !row.children || items.value[0]?.key !== row.key) return ''
+  return !props.icons && props.files.length === 1 ? '' : assetHolding(asset.value)
 }
-// A folder is named as a file manager names it: no separator after it.
-const folderPath = (key: string) => key.replace(/\/$/u, '')
 // Slot items arrive as the stock TreeItem type.
 const node = (item: unknown) => item as AssetTreeNode
 // No selection mark: a file opens; Enter opens or closes a folder, as a click already does.
@@ -106,10 +105,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       color="neutral"
       :size="touch ? 'lg' : 'sm'"
       :ui="{
-        link: touch ? 'min-h-[44px]' : undefined,
+        link: ['px-(--asset-row-pad) gap-(--asset-row-gap)', touch && 'min-h-[44px]'],
         linkLabel: 'flex min-w-0 items-center',
         linkTrailing: 'text-xs font-normal text-dimmed tabular-nums',
-        listWithChildren: icons ? 'hidden' : undefined,
       }"
       @select="select"
     >
@@ -125,12 +123,12 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           name="i-lucide-package"
           class="size-[16px] shrink-0 text-dimmed" /><FileIcon
           v-else
-          :name="node(item).icon ?? (item.children ? node(item).key : node(item).label)"
+          :name="nodeIcon(node(item))"
           :open="isOpen"
           :size="16"
       /></template>
       <template #item-label="{ item }"
-        ><template v-if="icons && trail.length && node(item).key === root.key"
+        ><template v-if="icons && view.trail.value.length && node(item).key === root.key"
           ><button
             type="button"
             tabindex="-1"
@@ -139,9 +137,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             @click.stop="go('')"
           >
             {{ item.label }}</button
-          ><template v-for="(folder, index) in trail" :key="folder.key"
+          ><template v-for="(folder, index) in view.trail.value" :key="folder.key"
             ><UIcon name="i-lucide-chevron-right" class="asset-crumb-separator" /><button
-              v-if="index < trail.length - 1"
+              v-if="index < view.trail.value.length - 1"
               type="button"
               tabindex="-1"
               class="asset-crumb truncate"
@@ -178,16 +176,42 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     <AssetFileGrid
       v-if="icons && open"
       class="asset-icons-grid"
-      :nodes="shown"
+      :nodes="view.shown.value"
       :captions="!root.icon"
       @open="emit('open', $event)"
       @enter="go"
-      @up="up"
+      @up="view.up"
     />
   </div>
 </template>
 
 <style scoped>
+/* The row's padding and gap are set here, so the tiles below can start where its icon does. */
+.asset-file-tree {
+  --asset-row-pad: 0.625rem;
+  --asset-row-gap: 0.375rem;
+  --asset-twistie: 1rem;
+}
+.asset-file-tree.touch {
+  --asset-row-pad: 0.75rem;
+  --asset-row-gap: 0.5rem;
+}
+/* VSCode's twistie: a chevron that turns down as its folder opens; files keep its column. */
+.asset-twistie {
+  flex: none;
+  width: var(--asset-twistie);
+  height: var(--asset-twistie);
+  color: var(--ui-text-dimmed);
+  transition: transform var(--duration) ease-out;
+}
+.asset-twistie.open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .asset-twistie {
+    transition: none;
+  }
+}
 /* The breadcrumb in an icon view's row: earlier folders go back there, the last is where it stands. */
 .asset-crumb,
 .asset-crumb-current {
@@ -207,11 +231,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   margin-inline: 2px;
   color: var(--ui-text-dimmed);
 }
-/* Tiles start where the row's icon does: past its padding, chevron and gap. */
 .asset-icons-grid {
-  padding: 4px 0 6px calc(0.625rem + 1rem + 0.375rem);
-}
-.touch .asset-icons-grid {
-  padding-inline-start: calc(0.75rem + 1rem + 0.5rem);
+  padding: 4px 0 6px calc(var(--asset-row-pad) + var(--asset-twistie) + var(--asset-row-gap));
 }
 </style>

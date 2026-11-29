@@ -10,8 +10,7 @@ import type { WindowContentItem, WindowContentScan } from '../../../../shared/wi
 import { api, ApiError, apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { AssetView } from '../../../../shared/assets'
-import { assetTitle } from '../../../../shared/assets'
-import { useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
+import { assetLabel, useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
 import { confirmAssetReplace } from '../../composables/workspace/dialogs'
 import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
@@ -176,7 +175,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
       }),
     })
     chosen.value = []
-    notify.success(t('assets.saved'), { description: assetTitle(kept) })
+    notify.success(t('assets.saved'), { description: assetLabel(kept) })
   } catch (reason) {
     const paths =
       reason instanceof ApiError ? (reason.body as { paths?: string[] })?.paths : undefined
@@ -190,7 +189,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
 }
 const addItems = computed<DropdownMenuItem[]>(() =>
   windowAssets.value.map((asset) => ({
-    label: assetTitle(asset),
+    label: assetLabel(asset),
     onSelect: () => void save(asset),
   })),
 )

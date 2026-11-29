@@ -37,17 +37,29 @@ export interface AssetView {
   files: AssetFileView[]
 }
 
+/** A file's name, without the folders of its path. */
+export const assetFileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
 /**
- * The Asset's name: its description, else its only file or the files' common folder, named as a
- * file manager names a folder, with no separator after it.
+ * What an Asset is called, wherever it is named: the first line of its description, else its one
+ * file, else the one folder that holds every file (named as a file manager names a folder, with
+ * no separator after it), else its files by their count, which each reader says in its language.
  */
-export function assetTitle(asset: Pick<AssetView, 'description' | 'files'>): string {
-  if (asset.description.trim()) return asset.description.trim().split('\n')[0]!
-  const [first] = asset.files
-  if (!first) return ''
-  if (asset.files.length === 1) return first.path.split('/').at(-1)!
-  const top = new Set(asset.files.map((file) => file.path.split('/')[0]))
-  return top.size === 1 && first.path.includes('/') ? [...top][0]! : first.path.split('/').at(-1)!
+export type AssetName =
+  { kind: 'description' | 'file' | 'folder'; label: string } | { kind: 'files'; count: number }
+
+export function assetName(asset: {
+  description: string
+  files: ReadonlyArray<{ path: string }>
+}): AssetName {
+  const text = asset.description.trim()
+  if (text) return { kind: 'description', label: text.split('\n')[0]! }
+  const [first, ...rest] = asset.files
+  if (first && !rest.length) return { kind: 'file', label: assetFileName(first.path) }
+  const top = new Set(asset.files.map((file) => file.path.split('/')[0]!))
+  return first?.path.includes('/') && top.size === 1
+    ? { kind: 'folder', label: [...top][0]! }
+    : { kind: 'files', count: asset.files.length }
 }
 
 export const assetSize = (asset: Pick<AssetView, 'files'>) =>
@@ -57,6 +69,7 @@ export const assetSize = (asset: Pick<AssetView, 'files'>) =>
 export type AssetOrder = 'created' | 'updated'
 /** How many Assets a timeline page holds; the first is too small to need a pager for most. */
 export const assetPageSizes = [15, 50, 100] as const
+export const maxAssetPageSize = assetPageSizes.at(-1)!
 export const defaultAssetPageSize = 50
 
 /** One page of a timeline. */
@@ -71,7 +84,7 @@ export interface AssetPage {
 export interface AssetPush {
   id: string
   pushedAt: number
-  title: string
+  name: AssetName
   sourceId?: string
   windowId?: string
 }

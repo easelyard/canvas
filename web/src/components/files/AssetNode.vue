@@ -10,7 +10,7 @@ import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { useLocalStorage } from '@vueuse/core'
 import type { AssetData } from '../../api/types'
-import { assetSize, assetTitle, type AssetFileView } from '../../../../shared/assets'
+import { assetFileName, assetName, type AssetFileView } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import FileIcon from './FileIcon.vue'
 import AssetFileTree from './AssetFileTree.vue'
@@ -36,14 +36,18 @@ import { writeFileReference } from '../../utils/files/file-reference'
 import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
-import { assetTree, cardRows, folderTrail, treeFiles } from '../../utils/files/asset-tree'
-import type { AssetDisplay } from '../../composables/files/assets'
+import { cardRows, treeFiles } from '../../utils/files/asset-tree'
 import {
+  assetHolding,
+  assetLabel,
   deleteAsset,
+  displayItem,
   downloadAsset,
   removeAssetFiles,
   restoreAssetVersion,
+  type AssetDisplay,
 } from '../../composables/files/assets'
+import { useFolderView } from '../../composables/files/asset-folders'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { notify } from '../../composables/notify'
 import { editAssetOwner } from '../../composables/workspace/dialogs'
@@ -79,9 +83,9 @@ const folder = useLocalStorage<string>(
   '',
   { writeDefaults: false, listenToStorageChanges: false },
 )
-const rows = computed(() => cardRows(asset.value.files, title.value, false))
-const trail = computed(() => folderTrail(rows.value, folder.value))
-const folderShown = computed(() => trail.value.at(-1)?.children ?? rows.value)
+const name = computed(() => assetName(asset.value))
+const rows = computed(() => cardRows(asset.value, false))
+const folderView = useFolderView(() => rows.value, folder)
 const single = computed(() => asset.value.files.length === 1)
 const file = computed<AssetFileView | undefined>(() =>
   single.value ? asset.value.files[0] : asset.value.files.find((item) => item.path === shown.value),
@@ -96,18 +100,18 @@ const version = computed(
       file.value?.versions.find((item) => item.version === versionShown.value)) ||
     file.value?.current,
 )
-const filename = computed(() => file.value?.path.split('/').at(-1) ?? '')
+const filename = computed(() => (file.value ? assetFileName(file.value.path) : ''))
 const path = computed(() =>
   file.value && version.value
     ? blobUrl({ hash: version.value.hash, filename: filename.value })
     : '',
 )
-// Previous and next follow the files as the tree shows them.
-const order = computed(() => treeFiles(assetTree(asset.value.files)))
+// Previous and next follow the files as the tree shows them, and so does the place shown.
+const order = computed(() => treeFiles(rows.value))
+const position = computed(() => order.value.findIndex((item) => item.path === file.value?.path))
 const step = (offset: number) => {
   const files = order.value
-  const index = files.findIndex((item) => item.path === file.value?.path)
-  shown.value = files[(index + offset + files.length) % files.length]!.path
+  shown.value = files[(position.value + offset + files.length) % files.length]!.path
 }
 
 const kind = ref<FilePreview>('file')
@@ -165,15 +169,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
-  ...(!single.value && !showingFile.value
-    ? [
-        {
-          label: display.value === 'icons' ? t('assets.showTree') : t('assets.showIcons'),
-          icon: display.value === 'icons' ? 'i-lucide-list-tree' : 'i-lucide-layout-grid',
-          onSelect: () => (display.value = display.value === 'icons' ? 'tree' : 'icons'),
-        },
-      ]
-    : []),
+  ...(!single.value && !showingFile.value ? [displayItem(display)] : []),
   ...(!single.value
     ? [{ label: t('assets.downloadAll'), icon: 'i-lucide-folder-down', onSelect: downloadAll }]
     : []),
@@ -254,29 +250,13 @@ function drag(event: DragEvent) {
   if (!ok) event.preventDefault()
   event.stopPropagation()
 }
-// One top folder named by the header: the card is that folder, with a folder's icon; otherwise the
-// Asset's own icon, as lists show it.
-const folderTop = computed(
-  () =>
-    !asset.value.description.trim() && assetTree(asset.value.files).length === 1 && !single.value,
-)
-// Files with neither a description nor one folder are named by their count, as lists name them.
-const counted = computed(
-  () => !asset.value.description.trim() && assetTree(asset.value.files).length > 1,
-)
+// The card is named as the Asset is everywhere; one named by its folder is that folder, with a
+// folder's icon, and the others have the Asset's own icon, as lists show it.
 const title = computed(() =>
-  file.value && !single.value
-    ? filename.value
-    : counted.value
-      ? t('assets.files', asset.value.files.length)
-      : assetTitle(asset.value),
+  file.value && !single.value ? filename.value : assetLabel(name.value),
 )
 const summary = computed(() =>
-  single.value || file.value
-    ? formatBytes(version.value?.size ?? 0, n)
-    : counted.value
-      ? formatBytes(assetSize(asset.value), n)
-      : `${t('assets.files', asset.value.files.length)} · ${formatBytes(assetSize(asset.value), n)}`,
+  single.value || file.value ? formatBytes(version.value?.size ?? 0, n) : assetHolding(asset.value),
 )
 </script>
 
@@ -328,7 +308,7 @@ const summary = computed(() =>
       />
       <span v-else class="file-icon" :class="{ 'cutout-status': data.focus }"
         ><FileIcon
-          v-if="single || folderTop"
+          v-if="single || name.kind === 'folder'"
           :name="single ? filename : 'folder/'"
           :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
       /></span>
@@ -414,24 +394,24 @@ const summary = computed(() =>
           <AssetPathBar
             v-if="rows.some((row) => row.children)"
             class="asset-card-path"
-            :root="title"
-            :label="title"
-            :folder="folderTop ? 'folder/' : undefined"
-            :trail="trail"
-            @go="(key) => (folder = key)"
+            :name="title"
+            :folder="name.kind === 'folder'"
+            :trail="folderView.trail.value"
+            @go="folderView.go"
           />
           <AssetFileGrid
-            :nodes="folderShown"
+            :nodes="folderView.shown.value"
             @open="(item) => (shown = item.path)"
-            @enter="(key) => (folder = key)"
-            @up="folder = trail.at(-2)?.key ?? ''"
+            @enter="folderView.go"
+            @up="folderView.up"
           />
         </template>
         <AssetFileTree
           v-else
           :id="asset.id"
           :files="asset.files"
-          :name="title"
+          :description="asset.description"
+          card
           :aria-label="title"
           @open="(item) => (shown = item.path)"
         />
@@ -446,7 +426,7 @@ const summary = computed(() =>
         :aria-label="t('assets.previous')"
         @click="step(-1)"
       />
-      <span>{{ asset.files.indexOf(file) + 1 }} / {{ asset.files.length }}</span>
+      <span>{{ position + 1 }} / {{ order.length }}</span>
       <UButton
         icon="i-lucide-chevron-right"
         color="neutral"

@@ -436,19 +436,6 @@ function toggleAssets() {
 watch(assetsDropDown, (dropDown) => {
   if (dropDown && !props.data.mobile) dropDown.focus()
 })
-// The open list shows everything, including what arrives or is uploaded while it is open: each
-// change that leaves it unseen marks it again, so a quick run of arrivals cannot outpace the mark.
-watch(
-  () =>
-    [
-      assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
-      assets.revision.value,
-    ] as const,
-  ([unseen]) => {
-    if (unseen) assets.markSeen(props.data.sourceId, props.data.windowId)
-  },
-  { immediate: true },
-)
 watch(composerOpen, (open) => {
   if (open) assetsOpen.value = false
 })

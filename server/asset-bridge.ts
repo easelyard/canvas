@@ -3,7 +3,7 @@ import type { Socket } from 'node:net'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
-import { assetSize, assetTitle, type AssetView } from '../shared/assets.ts'
+import { assetName, assetSize, type AssetView } from '../shared/assets.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 
@@ -64,9 +64,11 @@ export interface AssetBridgeContext {
 }
 
 function summary(asset: AssetView) {
+  const name = assetName(asset)
   return {
     id: asset.id,
-    title: assetTitle(asset),
+    // Files with no name of their own are said by their count, which the list shows already.
+    title: name.kind === 'files' ? '' : name.label,
     description: asset.description,
     files: asset.files.length,
     size: assetSize(asset),
