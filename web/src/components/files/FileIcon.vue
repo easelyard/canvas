@@ -1,6 +1,18 @@
+<script lang="ts">
+import { shallowRef } from 'vue'
+
+// The icon set loads once, on the first icon shown, for every icon after it; until then an icon
+// is blank, as it was while each one loaded the set for itself.
+const icons = shallowRef<typeof import('../../utils/files/file-icons')>()
+let loading: Promise<void> | undefined
+const load = () =>
+  (loading ??= import('../../utils/files/file-icons').then((module) => {
+    icons.value = module
+  }))
+</script>
+
 <script setup lang="ts">
 import { computed } from 'vue'
-import { computedAsync } from '@vueuse/core'
 
 const props = withDefaults(
   defineProps<{ name: string; size?: number | string; open?: boolean }>(),
@@ -8,15 +20,16 @@ const props = withDefaults(
     size: 16,
   },
 )
-const url = computedAsync(async () =>
-  (await import('../../utils/files/file-icons')).fileIconUrl(props.name, props.open),
-)
+void load()
 const dimension = computed(() => (typeof props.size === 'number' ? `${props.size}px` : props.size))
-const style = computed(() => ({
-  width: dimension.value,
-  height: dimension.value,
-  backgroundImage: url.value && `url("${url.value}")`,
-}))
+const style = computed(() => {
+  const url = icons.value?.fileIconUrl(props.name, props.open)
+  return {
+    width: dimension.value,
+    height: dimension.value,
+    backgroundImage: url && `url("${url}")`,
+  }
+})
 </script>
 
 <template>
