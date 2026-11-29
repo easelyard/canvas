@@ -341,7 +341,8 @@ useEventListener(
   (event) => {
     if (event.isTrusted && notificationSoundEnabled.value) void unlockNotificationSound()
   },
-  { passive: true },
+  // Before anything on the page: a terminal keeps the keys it takes to itself.
+  { capture: true, passive: true },
 )
 useEventListener(window, ['focus', 'blur'], () => {
   refreshNotificationPermission()

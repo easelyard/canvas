@@ -86,6 +86,24 @@ test('keys become bytes and never reach the field', (t) => {
   assert.equal(element.value, '')
 })
 
+test('a key the terminal takes goes no further than its field', (t) => {
+  const { keydown, sent } = fixture(t)
+  // Vivaldi blurs a focused text field on Escape from a listener on the window; neither it nor
+  // the page's own shortcuts may act on a key the program received.
+  for (const [key, code] of [
+    ['Escape', 'Escape'],
+    ['a', 'KeyA'],
+    ['Enter', 'Enter'],
+  ] as const) {
+    const event = keydown(key, code)
+    assert.equal(event.cancelBubble, true, key)
+  }
+  assert.deepEqual(sent, ['\x1b', 'a', '\r'])
+  // A key left to the browser (a paste chord, a bare modifier) still reaches the page.
+  assert.equal(keydown('v', 'KeyV', { ctrlKey: true, shiftKey: true }).cancelBubble, false)
+  assert.equal(keydown('Shift', 'ShiftLeft', { shiftKey: true }).cancelBubble, false)
+})
+
 test("a key that is not the terminal's is left to the browser", (t) => {
   const { keydown, sent } = fixture(t)
   assert.equal(keydown('v', 'KeyV', { ctrlKey: true, shiftKey: true }).defaultPrevented, false)
