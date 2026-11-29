@@ -1,13 +1,13 @@
 import { onBeforeUnmount, watch, type Ref } from 'vue'
 
 // A card is active or not, nothing in between: active while its content holds focus, as a window
-// is while its contents do. Any press on a card makes it active, wherever it lands: on the content
-// (CardContent picks it), on the header, a header button or the card's edge (here), and Enter or
-// Space on a card's frame does the same. A press that opens a menu, a popover or a dialog leaves
-// focus to it; whatever a button does runs first, and the card is made active only after.
+// is while its contents do. On a desktop layout a press on a card's header (its title, its empty
+// part, its icon) makes the card active, as a click inside its content already does (CardContent).
+// The header's buttons act and keep their own focus rules; a press on the canvas, or Escape, makes
+// the card inactive. Touch layouts open a card by a tap and keep their own rule.
 //
 // Each card says how its content takes focus, since that differs: a terminal focuses its input,
-// a note its editor, an Asset list its body.
+// a note its editor at the caret, an Asset its file or its list.
 const activators = new WeakMap<Element, () => void>()
 
 /** Makes `root` a card whose content `activate` focuses. */
@@ -30,34 +30,30 @@ export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: 
   })
 }
 
-// Pressing these leaves focus where they put it: fields and editors, controls that open something,
-// the content itself (CardContent picks it), and the layout editor's own handles.
-const keepsFocus = [
-  'input',
-  'textarea',
-  'select',
-  '[contenteditable="true"]',
-  '[aria-haspopup]',
-  '[data-preserve-content-focus]',
-  '.card-content',
-  '.card-layout-mask',
-].join(',')
+// Inside a header, these act on their own: buttons, fields and anything that opens something.
+const control = 'button,a[href],input,textarea,select,[contenteditable="true"],[role="button"]'
 
-/** A press anywhere on the page: on a card, the card becomes active once the press is done. */
-export function cardPressed(event: PointerEvent) {
-  if (event.button !== 0 || !(event.target instanceof Element)) return
-  const card = event.target.closest<HTMLElement>('[data-card-root]')
+/**
+ * A press on a card's header makes the card active once the press is done, when nothing else took
+ * focus by then (a menu, a dialog) and the press did not drag the card.
+ */
+export function cardPressed(event: PointerEvent, mobile: boolean) {
+  if (mobile || event.button !== 0 || !(event.target instanceof Element)) return
+  const header = event.target.closest('.drag-handle')
+  const card = header?.closest<HTMLElement>('[data-card-root]')
   const activate = card && activators.get(card)
-  if (!activate || event.target.closest(keepsFocus)) return
-  const done = (end: Event) => {
+  if (!activate || event.target.closest(control)) return
+  const start = { x: event.clientX, y: event.clientY }
+  const done = (end: PointerEvent) => {
     window.removeEventListener('pointerup', done, true)
     window.removeEventListener('pointercancel', done, true)
-    if (end.type === 'pointercancel') return
-    // After the click this press makes: a button acts first, then the card takes focus unless
-    // that act put it somewhere else (a dialog, a menu, the composer).
+    if (
+      end.type === 'pointercancel' ||
+      Math.hypot(end.clientX - start.x, end.clientY - start.y) > 4
+    )
+      return
     setTimeout(() => {
       const focus = document.activeElement
-      // The card's own canvas node (focused by the canvas on a press) is part of the card.
       const frame = card.closest('.vue-flow__node') ?? card
       if (!card.isConnected) return
       if (focus && focus !== document.body && !frame.contains(focus)) return
@@ -69,9 +65,9 @@ export function cardPressed(event: PointerEvent) {
   window.addEventListener('pointercancel', done, true)
 }
 
-/** Enter or Space on a card's own frame (its focusable canvas node) makes it active. */
+/** Enter on a card's own frame (its focusable canvas node) makes it active, as a press does. */
 export function cardKey(event: KeyboardEvent) {
-  if (!['Enter', ' '].includes(event.key) || !(event.target instanceof Element)) return
+  if (event.key !== 'Enter' || !(event.target instanceof Element)) return
   if (!event.target.matches('.vue-flow__node')) return
   const card = event.target.querySelector('[data-card-root]')
   const activate = card && activators.get(card)
