@@ -4,15 +4,21 @@ import FileIcon from './FileIcon.vue'
 
 // Where an icon view stands, as GNOME Files' path bar: the top, then each folder down to the one
 // shown. Any segment goes there; the last is the current place.
-defineProps<{
-  /** The top: its name, or none when a header above already names it. */
-  root?: string
-  /** What the top is called for those who cannot see its icon. */
-  label: string
-  /** The top is a folder of the Asset rather than the Asset. */
-  folder?: string
-  trail: Array<{ key: string; label: string }>
-}>()
+// A boolean left out would read as false; `open` stays unset unless given.
+withDefaults(
+  defineProps<{
+    /** The top: its name, or none when a header above already names it. */
+    root?: string
+    /** What the top is called for those who cannot see its icon. */
+    label: string
+    /** The top is a folder of the Asset rather than the Asset. */
+    folder?: string
+    /** That folder shows open; by default, while a folder inside it is shown. */
+    open?: boolean
+    trail: Array<{ key: string; label: string }>
+  }>(),
+  { open: undefined },
+)
 const emit = defineEmits<{ go: [key: string] }>()
 </script>
 
@@ -26,7 +32,7 @@ const emit = defineEmits<{ go: [key: string] }>()
       :title="label"
       @click="emit('go', '')"
     >
-      <FileIcon v-if="folder" :name="folder" :open="trail.length > 0" :size="16" /><UIcon
+      <FileIcon v-if="folder" :name="folder" :open="open ?? trail.length > 0" :size="16" /><UIcon
         v-else
         name="i-lucide-package"
         class="size-4 shrink-0 text-dimmed"
