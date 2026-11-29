@@ -52,6 +52,7 @@ const up = () => go(trail.value.at(-2)?.key ?? '')
         :root="root.label"
         :label="description?.trim() || root.label"
         :folder="root.key === ASSET_ROOT ? undefined : root.key"
+        :open="open"
         :trail="trail"
         @go="go"
       />
