@@ -624,7 +624,6 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="deck"
-      v-card-control:scroll
       class="mobile-key-dock"
       role="region"
       :aria-label="t('terminal.keyboard.builtin')"

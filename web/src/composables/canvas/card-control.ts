@@ -1,32 +1,20 @@
-import type { Directive, DirectiveBinding } from 'vue'
+import type { Directive } from 'vue'
 
-// One rule for every control placed on a card: pressing, dragging or double-clicking it acts on the
-// control alone. vue-flow reads `nodrag` (the card does not move) and `nopan` (the canvas does not
-// pan); the press stops at the control, so the card is not selected and the gesture does not reach
-// the card. A control that scrolls inside itself (`v-card-control:scroll`) also keeps the wheel
-// (`nowheel`). Card content follows its own rule in CardContent.
-//
-// Vue rewrites `class` when a binding changes, so the marks are put back after every update.
+// One rule for everything on a card that is not the card itself: a press, a drag or a double-click
+// acts there alone. vue-flow and d3 start a card drag or a canvas pan from a press that reaches the
+// card (mousedown, touchstart) and react to a double-click on it, so those stop where they start,
+// and pointerdown with them, so no handler above takes the press for one on the card. A click still
+// reaches the card and selects it, as any click on a card does. The rule is in the listeners alone:
+// a mark in `class` would be lost whenever a component rewrites its own classes.
 const stop = (event: Event) => event.stopPropagation()
-const scrolls = (binding: DirectiveBinding) => binding.arg === 'scroll'
-const stopped = (binding: DirectiveBinding) => [
-  'pointerdown',
-  'mousedown',
-  'dblclick',
-  ...(scrolls(binding) ? ['wheel'] : []),
-]
-function mark(element: HTMLElement, binding: DirectiveBinding) {
-  element.classList.add('nodrag', 'nopan')
-  if (scrolls(binding)) element.classList.add('nowheel')
-}
+const presses = ['pointerdown', 'mousedown', 'touchstart', 'dblclick'] as const
+const listening = { passive: true }
 
 export const vCardControl: Directive<HTMLElement> = {
-  mounted(element, binding) {
-    mark(element, binding)
-    for (const type of stopped(binding)) element.addEventListener(type, stop)
+  mounted(element) {
+    for (const type of presses) element.addEventListener(type, stop, listening)
   },
-  updated: mark,
-  beforeUnmount(element, binding) {
-    for (const type of stopped(binding)) element.removeEventListener(type, stop)
+  beforeUnmount(element) {
+    for (const type of presses) element.removeEventListener(type, stop)
   },
 }

@@ -3,65 +3,95 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'vue/compiler-sfc'
 
-// Every card body follows the one content rule through CardContent: picked by a click inside or
-// through its layer, the wheel and keys its own only then. Bodies wired by hand drifted apart and
-// lost scrolling more than once. The terminal's surface is the one exception: the canvas sends its
-// wheel to the program it runs.
+// Everything on a card follows one of two rules, each kept in one place. A card body is a
+// CardContent: picked by a click inside or through its layer, the wheel and keys its own only then,
+// or by a wheel rule of its own. A control is v-card-control: a press, drag or double-click on it
+// acts there alone. Bodies and controls wired by hand drifted apart and lost scrolling or dragged
+// their card more than once, so these tests read every template for a hand-wired copy.
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const components = readdirSync(root, { recursive: true, encoding: 'utf8' })
-  .filter((name) => name.endsWith('.vue') && path.basename(name) !== 'CardContent.vue')
+  .filter((name) => name.endsWith('.vue'))
   .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
 
+// The template AST as compiler-core shapes it; the kinds are its NodeTypes.
+interface Prop {
+  type: number
+  name: string
+  arg?: { content: string }
+  exp?: { content: string }
+  value?: { content: string }
+  modifiers?: Array<{ content: string }>
+}
+interface Node {
+  type: number
+  tag?: string
+  props?: Prop[]
+  children?: Node[]
+}
+const ELEMENT = 1,
+  ATTRIBUTE = 6
+
+/** Every element of a template, with whether it sits in a popover's `#content` slot. */
+function* elements(source: string): Generator<{ node: Node; popover: boolean }> {
+  const tree = parse(source).descriptor.template?.ast as Node | undefined
+  const walk = function* (
+    node: Node,
+    popover: boolean,
+  ): Generator<{ node: Node; popover: boolean }> {
+    for (const child of node.children ?? []) {
+      if (child.type !== ELEMENT) continue
+      const inside =
+        popover ||
+        (child.tag === 'template' &&
+          !!child.props?.some((prop) => prop.name === 'slot' && prop.arg?.content === 'content'))
+      yield { node: child, popover: inside }
+      yield* walk(child, inside)
+    }
+  }
+  if (tree) yield* walk(tree, false)
+}
+const describe = (name: string, node: Node) =>
+  `${name}: <${node.tag} ${(node.props ?? []).map((prop) => (prop.type === ATTRIBUTE ? prop.name : `${prop.name}:${prop.arg?.content ?? ''}`)).join(' ')}>`
+
 test('card bodies come from CardContent, not from hand wiring', () => {
-  const handWired = components.flatMap(({ name, source }) =>
-    [...source.matchAll(/class="([^"]*\bcard-content\b[^"]*)"/g)]
-      .map((match) => match[1]!)
-      .filter((classes) => !classes.split(/\s+/).includes('terminal-host'))
-      .map((classes) => `${name}: ${classes}`),
-  )
+  const marks = /(?<![\w-])(card-content(-activate)?|nodrag|nopan|nowheel)(?![\w-])/
+  const handWired = components
+    .filter(({ name }) => path.basename(name) !== 'CardContent.vue')
+    .flatMap(({ name, source }) =>
+      [...elements(source)]
+        .filter(({ node }) =>
+          node.props?.some(
+            (prop) =>
+              (prop.name === 'class' && marks.test(prop.value?.content ?? '')) ||
+              (prop.arg?.content === 'class' && marks.test(prop.exp?.content ?? '')) ||
+              [prop.name, prop.arg?.content].includes('data-content-active'),
+          ),
+        )
+        .map(({ node }) => describe(name, node)),
+    )
   assert.deepEqual(handWired, [])
 })
 
-test('only CardContent picks content and draws the picking layer', () => {
-  const offending = components
-    .filter(({ source }) =>
-      /useCardContentFocus|card-content-activate|data-content-active="(?!inputFocused)/.test(
-        source,
-      ),
-    )
-    .map(({ name }) => name)
-  assert.deepEqual(offending, [])
-})
-
-// Opening tags of a template, attribute values kept whole (they may hold `>` in `=>`).
-function tags(source: string) {
-  const template = source.slice(source.indexOf('<template'), source.lastIndexOf('</template>'))
-  const found: string[] = []
-  for (let at = template.indexOf('<'); at >= 0; at = template.indexOf('<', at + 1)) {
-    if (!/[A-Za-z]/.test(template[at + 1] ?? '')) continue
-    let quote = '',
-      end = at + 1
-    for (; end < template.length; end++) {
-      const char = template[end]!
-      if (quote) quote = char === quote ? '' : quote
-      else if (char === '"' || char === "'") quote = char
-      else if (char === '>') break
-    }
-    found.push(template.slice(at, end + 1))
-  }
-  return found
-}
-
 test('card controls take the canvas rule from v-card-control, not from hand wiring', () => {
-  // The canvas markers and the stops that only matter on a card; the terminal's surface is the one
-  // element that keeps its own, as its wheel goes to the program it runs.
-  const marker =
-    /\bclass="[^"]*\b(nodrag|nopan|nowheel)\b|@(mousedown|dblclick|wheel)\.stop\b|@pointerdown\.stop\.prevent/
-  const handWired = components.flatMap(({ name, source }) =>
-    tags(source)
-      .filter((tag) => marker.test(tag) && !/\bterminal-host\b/.test(tag))
-      .map((tag) => `${name}: ${tag.replace(/\s+/g, ' ').slice(0, 120)}`),
-  )
+  // A popover's content is not on the card, and neither is the app's debug toolbar: they may keep a
+  // press to themselves for reasons of their own.
+  const offCard = new Set([path.join('components', 'settings', 'ViewportDiagnostics.vue')])
+  const handWired = components
+    .filter(({ name }) => !offCard.has(name))
+    .flatMap(({ name, source }) =>
+      [...elements(source)]
+        .filter(({ node, popover }) =>
+          node.props?.some(
+            (prop) =>
+              prop.name === 'on' &&
+              prop.modifiers?.some((modifier) => modifier.content === 'stop') &&
+              (['mousedown', 'touchstart', 'dblclick', 'wheel'].includes(prop.arg?.content ?? '') ||
+                (prop.arg?.content === 'pointerdown' && !popover)),
+          ),
+        )
+        .map(({ node }) => describe(name, node)),
+    )
   assert.deepEqual(handWired, [])
 })
