@@ -212,13 +212,20 @@ useEventListener(
   pointer-events: none;
   transition: opacity var(--duration);
 }
+/* A card shows its actions while it is active (anything in it holds focus), maximized, under the
+   pointer, or on a touch layout; one card is not active in one way and selected in another. */
 :is(.terminal-card, .note-card, .file-card):focus-within .card-header-actions,
-.vue-flow__node.selected .card-header-actions,
 .terminal-card.focused .card-header-actions,
 .card-focused .card-header-actions,
 .mobile-layout .card-header-actions {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) {
+  :is(.terminal-card, .note-card, .file-card):hover .card-header-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 /* A focused phone card: 44px touch targets, and the title keeps at least half the header;
    shortcuts that do not fit move into the overflow menu. */

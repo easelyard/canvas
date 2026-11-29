@@ -471,6 +471,8 @@ defineExpose({
   chooseFiles,
   pending,
   focus: () => editor()?.commands.focus('end'),
+  /** Takes focus where the caret last was, as returning to a window does. */
+  resume: () => editor()?.commands.focus(null, { scrollIntoView: false }),
   element: () => editor()?.view.dom,
   canUndo,
   canRedo,

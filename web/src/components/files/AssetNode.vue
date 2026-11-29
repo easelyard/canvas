@@ -25,6 +25,7 @@ import TextPreviewActions from './TextPreviewActions.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
+import { useCardActivation } from '../../composables/canvas/card-activation'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -155,6 +156,13 @@ const shortcuts = computed(() => [
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const view = ref<InstanceType<typeof FileView>>()
+const filesContent = ref<InstanceType<typeof CardContent>>()
+// A press anywhere on the card makes it active: the file shown, or the list of files.
+useCardActivation(layoutRoot, () => {
+  if (mobilePreview.value || editing.value) return
+  if (file.value) view.value?.focus()
+  else filesContent.value?.focus()
+})
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(showingFile.value && kind.value === 'text'
     ? [...contentZoomMenu(zoom), ...textActions.value]
@@ -388,7 +396,14 @@ const summary = computed(() =>
       @kind="(value) => (kind = value)"
     />
     <!-- Every click in a list does something: its first click only picks it (CardContent's layer). -->
-    <CardContent v-else class="asset-files-frame" layer :label="title" :read-only="mobilePreview">
+    <CardContent
+      v-else
+      ref="filesContent"
+      class="asset-files-frame"
+      layer
+      :label="title"
+      :read-only="mobilePreview"
+    >
       <div class="asset-files">
         <template v-if="display === 'icons'">
           <AssetPathBar
