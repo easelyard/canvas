@@ -9,7 +9,7 @@ import { notificationSurface } from '../composables/notifications/notification-s
 import { richPasteRequest } from '../composables/terminal/rich-paste-dialog'
 import { directoryRequest } from '../composables/terminal/directories'
 import { urlRequest } from '../composables/terminal/urls'
-import { dismissMobileKeyboard } from '../composables/terminal/mobile-keyboard'
+import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard'
 import { downloadPreview } from '../composables/files/downloads'
 import { trustedPreviewRequest } from '../composables/files/trusted-preview'
 import type { Canvas } from '../api/types'
@@ -88,9 +88,8 @@ export const useShellStore = defineStore('shell', () => {
   watch(connectionsOpen, (open) => {
     if (open && sidebarDrawer.value) sidebarOpen.value = false
   })
-  watch(modalOpen, (open) => {
-    if (open) dismissMobileKeyboard()
-  })
+  // A modal closes the keyboard, but an open composer keeps its draft and editor across it.
+  watch(modalOpen, (open) => modalOverKeyboard(open))
   // A different account or instance: nothing opened for the previous one stays.
   watch(apiRevision, () => {
     closePanels()

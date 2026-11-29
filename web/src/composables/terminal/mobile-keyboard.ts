@@ -56,8 +56,12 @@ function viewportChanged() {
 export function hideMobileKeyboard() {
   owner?.blur()
 }
-export function dismissMobileKeyboard() {
-  owner?.dismiss()
+/**
+ * A modal (a dialog, a file preview) takes the foreground: an open composer keeps its draft and
+ * gets its editor back when the modal closes, as after a file picker; otherwise the keyboard closes.
+ */
+export function modalOverKeyboard(open: boolean) {
+  owner?.modal(open)
 }
 
 /**
@@ -78,6 +82,8 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     deck = false
   // A dialog or file picker has borrowed focus; the keyboard returns when it is done.
   let paused = false
+  // A modal over the composer holds it, keeping the draft open, until the modal closes.
+  let modalHeld = false
   // `opened` marks a composer that opened the keyboard itself and closes it again when it leaves.
   let composer: { element: HTMLElement; opened: boolean; lost?: () => void } | undefined
   let swap: ReturnType<typeof setTimeout> | undefined
@@ -226,11 +232,27 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     dismiss() {
       if (!paused) controller.blur()
     },
+    modal(value: boolean) {
+      if (!composer) {
+        if (value) controller.dismiss()
+        return
+      }
+      if (value) {
+        if (paused) return
+        paused = true
+        modalHeld = true
+      } else if (modalHeld) {
+        modalHeld = false
+        paused = false
+        composer.element.focus({ preventScroll: true })
+      }
+    },
     /** Close the keyboard and the composer, whoever asked. */
     blur() {
       const lost = composer?.lost
       composer = undefined
       paused = false
+      modalHeld = false
       open = false
       clearTimeout(resume)
       resume = undefined
