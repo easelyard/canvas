@@ -7,6 +7,8 @@ export interface AssetTreeNode {
   label: string
   file?: AssetFileView
   children?: AssetTreeNode[]
+  /** The name whose icon a root shows when it stands for one file rather than the Asset. */
+  icon?: string
 }
 
 interface Folder {
@@ -20,9 +22,10 @@ const nameOf = (file: AssetFileView) => file.path.slice(file.path.lastIndexOf('/
 
 /**
  * The files as VSCode's explorer shows a folder: folders first, then files, each in natural name
- * order; a folder that holds only one folder shares its row, as `a/b`.
+ * order; a folder that holds only one folder shares its row, as `a/b`. Icon views do not merge
+ * folders: as in a file manager, each is entered on its own.
  */
-export function assetTree(files: readonly AssetFileView[]): AssetTreeNode[] {
+export function assetTree(files: readonly AssetFileView[], compact = true): AssetTreeNode[] {
   const top: Folder = { folders: new Map(), files: [] }
   for (const file of files) {
     let folder = top
@@ -39,7 +42,7 @@ export function assetTree(files: readonly AssetFileView[]): AssetTreeNode[] {
       .map(([name, inner]) => {
         let label = name
         let key = `${prefix}${name}/`
-        while (!inner.files.length && inner.folders.size === 1) {
+        while (compact && !inner.files.length && inner.folders.size === 1) {
           const [next, deeper] = [...inner.folders][0]!
           label += `/${next}`
           key += `${next}/`
@@ -82,10 +85,35 @@ export function listRows(
     : [{ key: ASSET_ROOT, label: count(files.length), children: tree }]
 }
 
+/**
+ * How an icon view shows one Asset in a list: always a row over its tiles, so nothing mixes rows
+ * and tiles. The row is the description, else the one top folder, else, for one file, the file
+ * itself (its tile then needs no caption), else a root named by the count.
+ */
+export function iconRoot(
+  files: readonly AssetFileView[],
+  description: string | undefined,
+  count: (files: number) => string,
+): AssetTreeNode {
+  const tree = assetTree(files, false)
+  const text = description?.trim()
+  if (text) return { key: ASSET_ROOT, label: text.split('\n')[0]!, children: tree }
+  if (tree.length === 1 && tree[0]!.children) return tree[0]!
+  if (tree.length === 1)
+    return { key: ASSET_ROOT, label: tree[0]!.label, icon: tree[0]!.label, children: tree }
+  return { key: ASSET_ROOT, label: count(files.length), children: tree }
+}
+
 /** How a card shows an Asset under its header: a top folder the header names is not repeated. */
-export function cardRows(files: readonly AssetFileView[], name: string): AssetTreeNode[] {
-  const tree = assetTree(files)
-  return tree.length === 1 && tree[0]!.children && tree[0]!.key === name ? tree[0]!.children : tree
+export function cardRows(
+  files: readonly AssetFileView[],
+  name: string,
+  compact = true,
+): AssetTreeNode[] {
+  const tree = assetTree(files, compact)
+  return tree.length === 1 && tree[0]!.children && tree[0]!.label === name
+    ? tree[0]!.children
+    : tree
 }
 
 /** The folders from the top down to `key`; an unknown key ends at the deepest known one. */

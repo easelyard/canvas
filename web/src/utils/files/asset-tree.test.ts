@@ -6,6 +6,7 @@ import {
   assetTree,
   cardRows,
   folderTrail,
+  iconRoot,
   listRows,
   treeFiles,
   treeFolders,
@@ -81,7 +82,7 @@ test('a list shows every Asset as one row that folds', () => {
 
 test('a card does not repeat the folder its header names', () => {
   const files = ['site/a.html', 'site/b.css'].map(file)
-  assert.deepEqual(outline(cardRows(files, 'site/')), ['a.html', 'b.css'])
+  assert.deepEqual(outline(cardRows(files, 'site')), ['a.html', 'b.css'])
   assert.deepEqual(outline(cardRows(files, 'Report')), [{ site: ['a.html', 'b.css'] }])
 })
 
@@ -92,4 +93,44 @@ test('a folder trail leads from the top to the folder shown', () => {
   assert.deepEqual(keys('a/b/d/'), ['a/', 'a/b/', 'a/b/d/'])
   // A folder that is gone leaves the trail at the deepest one still there.
   assert.deepEqual(keys('a/b/gone/'), ['a/', 'a/b/'])
+})
+
+test('an icon view always has a row over the tiles, one file as its own row', () => {
+  const count = (files: number) => `${files} files`
+  const label = (node: AssetTreeNode) => [
+    node.key,
+    node.label,
+    (node.children ?? []).map((child) => child.label),
+  ]
+  // One file is its own row, named once there; its tile below carries no caption.
+  assert.deepEqual(label(iconRoot([file('a.png')], '', count)), [ASSET_ROOT, 'a.png', ['a.png']])
+  assert.equal(iconRoot([file('a.png')], '', count).icon, 'a.png')
+  assert.deepEqual(label(iconRoot(['site/a.html', 'site/b.css'].map(file), '', count)), [
+    'site/',
+    'site',
+    ['a.html', 'b.css'],
+  ])
+  assert.deepEqual(label(iconRoot([file('a.png')], 'Report', count)), [
+    ASSET_ROOT,
+    'Report',
+    ['a.png'],
+  ])
+})
+
+test('icon views enter one folder at a time, as a file manager does', () => {
+  const files = ['site/data/2026/11/results.csv', 'site/index.html'].map(file)
+  const count = (n: number) => `${n} files`
+  // The tree merges the chain; the icon view keeps each folder, so no name holds a separator.
+  assert.deepEqual(outline(assetTree(files)), [
+    { site: [{ 'data/2026/11': ['results.csv'] }, 'index.html'] },
+  ])
+  const root = iconRoot(files, '', count)
+  assert.deepEqual(outline(root.children!), [
+    { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
+    'index.html',
+  ])
+  assert.deepEqual(outline(cardRows(files, 'site', false)), [
+    { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
+    'index.html',
+  ])
 })

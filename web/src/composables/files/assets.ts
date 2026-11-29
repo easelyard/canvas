@@ -206,7 +206,7 @@ export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number
 export function downloadAsset(asset: AssetView) {
   return downloadMedia(
     `/api/assets/${segment(asset.id)}/archive`,
-    `${assetTitle(asset).replace(/\/$/u, '') || 'asset'}.zip`,
+    `${assetTitle(asset) || 'asset'}.zip`,
   )
 }
 

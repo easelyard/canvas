@@ -35,7 +35,7 @@ const emit = defineEmits<{ go: [key: string] }>()
       <FileIcon v-if="folder" :name="folder" :open="open ?? trail.length > 0" :size="16" /><UIcon
         v-else
         name="i-lucide-package"
-        class="size-4 shrink-0 text-dimmed"
+        class="size-[16px] shrink-0 text-dimmed"
       /><span v-if="root" class="truncate">{{ root }}</span>
     </button>
     <template v-for="(segment, index) in trail" :key="segment.key">

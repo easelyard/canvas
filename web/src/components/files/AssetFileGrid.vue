@@ -8,7 +8,14 @@ import AssetThumbnail from './AssetThumbnail.vue'
 // A folder as GNOME Files shows it by default: one tile per item, folders first, the icon or the
 // image itself over the name. A click opens a file or goes into a folder; the arrow keys move
 // between tiles, Backspace goes up a folder.
-defineProps<{ nodes: AssetTreeNode[] }>()
+withDefaults(
+  defineProps<{
+    nodes: AssetTreeNode[]
+    /** Names under the tiles; off when a row above already names the one file. */
+    captions?: boolean
+  }>(),
+  { captions: true },
+)
 const emit = defineEmits<{ open: [file: AssetFileView]; enter: [key: string]; up: [] }>()
 const grid = ref<HTMLElement>()
 
@@ -57,7 +64,8 @@ function move(event: KeyboardEvent) {
       <button
         type="button"
         class="asset-tile"
-        :title="node.file?.path ?? node.key"
+        :title="node.file?.path ?? node.key.replace(/\/$/u, '')"
+        :aria-label="node.label"
         @click="activate(node)"
       >
         <AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" /><span
@@ -65,7 +73,7 @@ function move(event: KeyboardEvent) {
           class="asset-tile-icon"
           ><FileIcon :name="node.children ? node.key : node.label" :size="48"
         /></span>
-        <span class="asset-tile-name">{{ node.label }}</span>
+        <span v-if="captions" class="asset-tile-name">{{ node.label }}</span>
       </button>
     </li>
   </ul>
