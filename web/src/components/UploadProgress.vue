@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../composables/canvas/card-control'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -22,12 +23,7 @@ const percentage = computed(() =>
 </script>
 
 <template>
-  <div
-    class="file-transfer-progress nodrag nopan"
-    :class="{ 'upload-failed': failed }"
-    @pointerdown.stop
-    @mousedown.stop
-  >
+  <div v-card-control class="file-transfer-progress" :class="{ 'upload-failed': failed }">
     <div class="file-transfer-row">
       <span class="file-transfer-name" :title="name">{{ name }}<slot /></span>
       <small v-if="queued">+{{ queued }}</small>

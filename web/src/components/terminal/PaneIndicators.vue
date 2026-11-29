@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { useEventListener } from '@vueuse/core'
@@ -128,17 +129,17 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
 <template>
   <UButton
     ref="triggerButton"
+    v-card-control
     color="neutral"
     variant="ghost"
     size="md"
     square
-    class="terminal-status-trigger nodrag cutout-status justify-center"
+    class="terminal-status-trigger cutout-status justify-center"
     :active="open"
     :data-connection-status="available ? connection : 'unavailable'"
     :aria-label="t('terminal.statusSummary', { status: summary })"
     :aria-expanded="open"
     :aria-controls="panelId"
-    @pointerdown.stop
     @mouseenter="enter"
     @mouseleave="leave"
     @focus="enter"
@@ -174,7 +175,6 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
         role="region"
         :aria-label="t('terminal.windowStatus')"
         @pointerdown.stop
-        @wheel.stop
         @keydown.esc.stop.prevent="close"
       >
         <div class="flex items-center gap-2">

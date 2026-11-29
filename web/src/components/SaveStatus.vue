@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../composables/canvas/card-control'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ButtonProps } from '@nuxt/ui'
@@ -19,15 +20,15 @@ const status = computed(() => pendingWrites.status(props.owner))
   >
     <UButton
       v-if="status === 'failed'"
-      class="save-status nodrag"
+      v-card-control
+      class="save-status"
       color="error"
       variant="ghost"
       square
       :size="size"
       :title="t('app.saveFailed')"
       :aria-label="t('app.saveFailed')"
-      @pointerdown.stop.prevent
-      @dblclick.stop
+      @pointerdown.prevent
       @click.stop="pendingWrites.retry(owner)"
       ><UIcon name="i-lucide-triangle-exclamation-point" class="size-4"
     /></UButton>

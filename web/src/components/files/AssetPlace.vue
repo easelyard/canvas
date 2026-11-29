@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -22,10 +23,10 @@ function go() {
 <template>
   <button
     v-if="place.kind === 'terminal'"
+    v-card-control
     type="button"
     class="asset-place-link"
     :title="`${place.name} › ${place.window}`"
-    @pointerdown.stop
     @click="go"
   >
     <UIcon name="i-lucide-square-terminal" class="size-3.5 shrink-0" /><span

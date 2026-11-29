@@ -55,7 +55,7 @@ useEventListener(
       :title="label"
       :aria-label="label"
       :aria-expanded="open"
-      @pointerdown.stop.prevent="pointer = true"
+      @pointerdown.prevent="pointer = true"
       @keydown="pointer = false"
     />
     <template #content
@@ -69,7 +69,6 @@ useEventListener(
         :mobile="mobile"
         :disabled="disabled"
         @pointerdown.stop
-        @wheel.stop
         @keydown="pointer = false"
         @reset="reset ? reset() : (zoom = 100)"
     /></template>

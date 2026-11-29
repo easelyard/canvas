@@ -77,13 +77,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="media-preview nowheel nopan"
-    :class="`media-preview-${kind}`"
-    @keydown="keydown"
-    @wheel.stop
-  >
+  <div ref="root" class="media-preview" :class="`media-preview-${kind}`" @keydown="keydown">
     <component
       :is="kind"
       v-if="!failed"

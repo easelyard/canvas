@@ -33,3 +33,35 @@ test('only CardContent picks content and draws the picking layer', () => {
     .map(({ name }) => name)
   assert.deepEqual(offending, [])
 })
+
+// Opening tags of a template, attribute values kept whole (they may hold `>` in `=>`).
+function tags(source: string) {
+  const template = source.slice(source.indexOf('<template'), source.lastIndexOf('</template>'))
+  const found: string[] = []
+  for (let at = template.indexOf('<'); at >= 0; at = template.indexOf('<', at + 1)) {
+    if (!/[A-Za-z]/.test(template[at + 1] ?? '')) continue
+    let quote = '',
+      end = at + 1
+    for (; end < template.length; end++) {
+      const char = template[end]!
+      if (quote) quote = char === quote ? '' : quote
+      else if (char === '"' || char === "'") quote = char
+      else if (char === '>') break
+    }
+    found.push(template.slice(at, end + 1))
+  }
+  return found
+}
+
+test('card controls take the canvas rule from v-card-control, not from hand wiring', () => {
+  // The canvas markers and the stops that only matter on a card; the terminal's surface is the one
+  // element that keeps its own, as its wheel goes to the program it runs.
+  const marker =
+    /\bclass="[^"]*\b(nodrag|nopan|nowheel)\b|@(mousedown|dblclick|wheel)\.stop\b|@pointerdown\.stop\.prevent/
+  const handWired = components.flatMap(({ name, source }) =>
+    tags(source)
+      .filter((tag) => marker.test(tag) && !/\bterminal-host\b/.test(tag))
+      .map((tag) => `${name}: ${tag.replace(/\s+/g, ' ').slice(0, 120)}`),
+  )
+  assert.deepEqual(handWired, [])
+})

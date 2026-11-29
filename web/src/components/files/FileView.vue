@@ -72,7 +72,7 @@ useRetainedFrame(pdfHost, () =>
         key: `pdf:${props.frameKey}`,
         src: url.value,
         attributes: {
-          class: 'file-preview nowheel',
+          class: 'file-preview',
           title: props.filename,
           referrerpolicy: 'no-referrer',
           tabindex: !props.mobile && !active.value ? '-1' : '0',

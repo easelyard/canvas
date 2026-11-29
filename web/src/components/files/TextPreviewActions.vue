@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import { computed } from 'vue'
 import { useVModels } from '@vueuse/core'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -35,12 +36,7 @@ const shown = computed(() =>
 </script>
 
 <template>
-  <div
-    class="text-preview-actions nodrag nopan flex flex-none items-center gap-0.5"
-    @pointerdown.stop
-    @click.stop
-    @dblclick.stop
-  >
+  <div v-card-control class="text-preview-actions flex flex-none items-center gap-0.5" @click.stop>
     <UButton
       v-for="item in shown"
       :key="item.slot"

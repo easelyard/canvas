@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -309,12 +310,11 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="ready && !readOnly"
+      v-card-control
       class="image-preview-tools"
       role="toolbar"
       :aria-label="t('panels.image.zoom')"
-      @pointerdown.stop
-      @mousedown.prevent.stop
-      @dblclick.stop
+      @mousedown.prevent
     >
       <UTheme
         :props="{

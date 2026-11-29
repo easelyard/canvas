@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
 import type { NodeProps } from '@vue-flow/core'
@@ -19,9 +20,10 @@ defineProps<
 
 <template>
   <UButton
+    v-card-control
     color="neutral"
     variant="ghost"
-    class="overview-create nodrag nopan size-full"
+    class="overview-create size-full"
     :class="
       data.spaceId
         ? 'overview-create-tab flex-col justify-center gap-2.5 border border-dashed border-scene text-muted enabled:hover:border-scene-strong enabled:hover:bg-scene-tint enabled:hover:text-highlighted enabled:active:border-scene-strong enabled:active:bg-scene-tint enabled:active:text-highlighted'
@@ -42,9 +44,7 @@ defineProps<
     :loading="data.pending()"
     :disabled="!data.available || data.pending()"
     :title="data.available ? undefined : t('panels.overview.unavailable')"
-    @pointerdown.stop
     @click.stop="data.create()"
-    @dblclick.stop
   >
     <template v-if="!data.spaceId" #trailing
       ><span
