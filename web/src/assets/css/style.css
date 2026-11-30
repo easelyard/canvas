@@ -305,7 +305,6 @@ html {
   flex-direction: column;
   overflow: clip;
   box-shadow: var(--card-shadow);
-  transition: border-color var(--duration);
 }
 .terminal-header {
   position: relative;

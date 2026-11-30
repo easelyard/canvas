@@ -56,9 +56,26 @@
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .terminal-card {
-    transition: none;
+/* A colour that says a state (active, an agent's status, a note's colour) eases into its new
+   value in one shared duration, everywhere it shows: a card's frame, header and title together,
+   the status dots, and the minimap's windows. The values follow --program-color and --note-color
+   through color-mix, so changing the variable is enough. The sidebar's current row and the
+   minimap's hover brightening stay immediate: they answer the pointer. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.terminal-card, .note-card, .file-card),
+  :is(.terminal-header, .note-header, .file-header),
+  :is(.terminal-name, .note-title, .file-title, .terminal-live-title) {
+    transition-property: border-color, background-color, color;
+    transition-duration: var(--duration);
+    transition-timing-function: ease-out;
+  }
+  .program-dot {
+    transition: background-color var(--duration) ease-out;
+  }
+  .vue-flow__minimap-node {
+    transition:
+      fill var(--duration) ease-out,
+      stroke var(--duration) ease-out;
   }
 }
 
