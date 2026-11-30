@@ -374,9 +374,11 @@ export function useCanvasGraph(scene: CanvasScene) {
       })
     }
     const cards = [...windows.values()]
-    return ringLayout(cards, ringPin).map((placed, index) =>
-      terminalNode({ ...cards[index]!, x: placed.x, y: placed.y }, true),
-    )
+    // Reads re-order the ring, not the cards: moving a card's element in the page would take the
+    // keyboard from its terminal, so the cards keep one order and paging follows the ring's.
+    return ringLayout(cards, ringPin)
+      .map((placed, index) => terminalNode({ ...cards[index]!, x: placed.x, y: placed.y }, true))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
   }
 
   // VueFlow has no locale API; its public attributes and live-message state
