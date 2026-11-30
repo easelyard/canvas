@@ -75,8 +75,13 @@ export function useWindowReveal(scene: CanvasScene) {
           space.windows.some((window) => window.id === target.windowId),
         ),
     )
+  /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
   const holds = (canvasId: string, target: WindowFocus) =>
     canvasId === 'overview' ||
+    (canvasId === 'working-set' &&
+      workspace.workingSetEntries.some(
+        (entry) => entry.sourceId === target.sourceId && entry.windowId === target.windowId,
+      )) ||
     !!workspace.canvases
       .find((canvas) => canvas.id === canvasId)
       ?.nodes.some(

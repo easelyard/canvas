@@ -101,7 +101,7 @@ function addConnection() {
             v-bind="agentList('working-set')"
             :agents="() => workspace.workingSetEntries"
             :actions-available="scene.reveal.available.value"
-            @go="scene.reveal.goToWindow"
+            @go="(target) => scene.reveal.goTo('working-set', target)"
             @select="scene.visit('working-set')"
           />
           <CanvasNavItem
