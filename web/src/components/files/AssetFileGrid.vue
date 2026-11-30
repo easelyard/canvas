@@ -112,6 +112,7 @@ function move(event: KeyboardEvent) {
   place-items: center;
   width: 4rem;
   height: 4rem;
+  overflow: hidden;
 }
 /* Two lines of the name, broken anywhere, as GNOME Files does; the whole name is the tooltip. */
 .asset-tile-name {
