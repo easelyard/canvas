@@ -93,3 +93,12 @@ export function cardKey(event: KeyboardEvent) {
   event.preventDefault()
   activate()
 }
+
+/** Gives focus back to the content of the card `element` is in, as a press on it would. */
+export function activateCardOf(element: Element | undefined) {
+  const card = element && cardOf(element)
+  const activate = card && activators.get(card)
+  if (!activate) return false
+  activate()
+  return true
+}

@@ -30,6 +30,7 @@ import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-tr
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation } from '../../composables/canvas/card-activation'
+import { holdsCardMenu } from '../../composables/canvas/card-menu'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
@@ -194,7 +195,7 @@ function dragNote(event: DragEvent) {
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': contentActive,
+      'input-focused': contentActive || holdsCardMenu(layoutRoot),
     }"
     :data-note-id="id"
     :style="{ '--note-color': noteColor(color), '--content-zoom': data.focus ? zoom / 100 : 1 }"
