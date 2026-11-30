@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
+import ToolTransition from '../ToolTransition.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 
@@ -146,9 +147,10 @@ useEventListener(
         },
       }"
     >
-      <template v-for="key in shortcuts" :key="key"
-        ><slot v-if="visible(key) && !trailing?.includes(key)" :name="key"
-      /></template>
+      <ToolTransition
+        ><template v-for="key in shortcuts" :key="key"
+          ><slot v-if="visible(key) && !trailing?.includes(key)" :name="key" /></template
+      ></ToolTransition>
       <UButton
         v-if="visible('add')"
         class="card-add"
@@ -157,9 +159,10 @@ useEventListener(
         :aria-label="addLabel"
         @click="emit('add')"
       />
-      <template v-for="key in trailing" :key="key"
-        ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key"
-      /></template>
+      <ToolTransition
+        ><template v-for="key in trailing" :key="key"
+          ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
+      ></ToolTransition>
       <UDropdownMenu
         v-model:open="open"
         :modal="false"
@@ -209,6 +212,8 @@ useEventListener(
 
 <style>
 .card-header-actions {
+  /* A shortcut that leaves holds its place (ToolTransition) while the others slide over. */
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;

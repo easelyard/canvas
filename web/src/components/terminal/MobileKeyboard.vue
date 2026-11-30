@@ -8,12 +8,11 @@ import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 import type { TouchpadControl } from '../../utils/touchpad-gesture'
 import CanvasGlyph from '../CanvasGlyph.vue'
 import UModal from '../CanvasModal.vue'
+import ToolTransition from '../ToolTransition.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import { useReducedMotion } from '../../composables/reduced-motion'
 
 const { t } = useI18n()
-const reducedMotion = useReducedMotion()
 
 type TouchMode = TerminalTouchMode
 interface Keycap {
@@ -518,21 +517,6 @@ function reset(clearFileSelection = true) {
   closeSheet()
   emit('modifiers', { shift: false, ctrl: false, alt: false, meta: false })
 }
-// Keep leaving flex items at their painted position while the remaining items move.
-function pinLeavingTool(element: Element) {
-  const button = element as HTMLElement
-  Object.assign(button.style, {
-    left: `${button.offsetLeft}px`,
-    top: `${button.offsetTop}px`,
-    width: `${button.offsetWidth}px`,
-  })
-}
-function unpinTool(element: Element) {
-  const button = element as HTMLElement
-  button.style.removeProperty('left')
-  button.style.removeProperty('top')
-  button.style.removeProperty('width')
-}
 function visibilityChanged() {
   if (document.hidden) cancelPress()
 }
@@ -572,12 +556,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section
-    v-card-control
-    class="mobile-keyboard"
-    :class="{ 'reduced-motion': reducedMotion }"
-    @keydown.esc.stop.prevent="escape"
-  >
+  <section v-card-control class="mobile-keyboard" @keydown.esc.stop.prevent="escape">
     <div
       class="mobile-key-row"
       role="toolbar"
@@ -634,11 +613,7 @@ onBeforeUnmount(() => {
         :aria-label="t('terminal.keyboard.actions')"
         @contextmenu.prevent
       >
-        <TransitionGroup
-          name="mobile-tool"
-          @before-leave="pinLeavingTool"
-          @leave-cancelled="unpinTool"
-        >
+        <ToolTransition>
           <button
             key="file"
             type="button"
@@ -761,7 +736,7 @@ onBeforeUnmount(() => {
           >
             <UIcon name="i-lucide-touchpad" class="size-[18px]" />
           </button>
-        </TransitionGroup>
+        </ToolTransition>
       </div>
       <div
         class="mobile-key-deck"
@@ -1059,27 +1034,6 @@ onBeforeUnmount(() => {
 }
 .mobile-key-actions .mobile-mouse-button {
   touch-action: none;
-}
-.mobile-tool-move {
-  transition: transform var(--duration) ease-out;
-}
-.mobile-tool-enter-active,
-.mobile-tool-leave-active {
-  transition:
-    opacity var(--duration) ease-out,
-    transform var(--duration) ease-out;
-}
-.mobile-tool-enter-from,
-.mobile-tool-leave-to {
-  opacity: 0;
-  transform: translateY(3px);
-}
-.mobile-tool-leave-active {
-  position: absolute;
-  pointer-events: none;
-}
-.reduced-motion :is(.mobile-tool-move, .mobile-tool-enter-active, .mobile-tool-leave-active) {
-  transition: none;
 }
 .mobile-key-actions button:active {
   background: var(--ui-bg-accented);
