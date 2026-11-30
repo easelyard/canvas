@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
 import { computed, ref } from 'vue'
-import { useElementSize, useEventListener } from '@vueuse/core'
-import { headerShortcuts } from '../../utils/header-capacity'
+import { useEventListener } from '@vueuse/core'
+import type { HeaderOrder } from '../../utils/header-capacity'
+import { useHeaderCapacity } from '../../composables/header-capacity'
 import { useI18n } from 'vue-i18n'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -10,14 +11,23 @@ import UTheme from '@nuxt/ui/components/Theme.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 
+// A card's actions: its shortcuts, Add, the menu with everything else, maximize or restore, and,
+// on a card that is not maximized, remove. A maximized card is all of the screen, where a cross
+// reads as closing the view: there it is the menu's Remove. On a touch header (mobile) shortcuts
+// show by the one capacity rule (useHeaderCapacity); a shortcut with something unseen (attention)
+// marks its menu and its menu item with the same dot while it is there.
 const props = defineProps<{
   items: DropdownMenuItem[]
   expanded: boolean
   removable?: boolean
   mobile?: boolean
   shortcuts?: string[]
-  priority?: string[]
+  /** The order shortcuts take a touch header's places in; an array is a group. */
+  priority?: HeaderOrder
+  /** Shortcuts drawn after Add, nearest the menu. */
   trailing?: string[]
+  /** Shortcuts that mark something unseen, such as a draft or new Assets. */
+  attention?: string[]
   addLabel: string
   removeLabel?: string
   maximizeLabel?: string
@@ -28,24 +38,22 @@ const props = defineProps<{
 const emit = defineEmits<{ add: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
-const { width } = useElementSize(
-  computed(() => (props.mobile ? root.value : undefined)),
-  undefined,
-  { box: 'content-box' },
-)
-const available = computed(() =>
-  props.mobile
-    ? headerShortcuts(width.value, props.shortcuts || [], !!props.removable, props.priority)
-    : undefined,
-)
-const visible = (key: string) => !available.value || available.value.has(key)
+const visible = useHeaderCapacity(root, {
+  touch: () => !!props.mobile,
+  shortcuts: () => [...(props.shortcuts ?? []), 'add'],
+  order: () => [...(props.priority ?? props.shortcuts ?? []), 'add'],
+})
+/** A shortcut that is in the menu, not on the header. */
+const folded = (key: string) => !!props.shortcuts?.includes(key) && !visible(key)
+const attended = (key: string | undefined) => !!key && !!props.attention?.includes(key)
+const menuAttention = computed(() => !!props.attention?.some(folded))
 const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
       ...(!visible('add')
         ? [{ label: props.addLabel, icon: 'i-lucide-layers', onSelect: () => emit('add') }]
         : []),
-      ...(props.removable && !visible('remove')
+      ...(props.removable && props.expanded
         ? [
             {
               label: props.removeLabel || t('common.close'),
@@ -55,9 +63,9 @@ const menu = computed<DropdownMenuItem[][]>(() =>
           ]
         : []),
     ],
-    props.items.filter(
-      (item) => !item.slot || !props.shortcuts?.includes(item.slot) || !visible(item.slot),
-    ),
+    props.items
+      .filter((item) => !item.slot || !props.shortcuts?.includes(item.slot) || folded(item.slot))
+      .map((item) => (attended(item.slot) ? { ...item, class: [item.class, 'has-draft'] } : item)),
   ].filter((group) => group.length),
 )
 const open = useCardMenu(),
@@ -120,10 +128,7 @@ useEventListener(
     ref="root"
     v-card-control
     class="card-header-actions"
-    :class="{ 'card-header-mobile': mobile }"
-    :style="{
-      '--header-actions-width': `${((shortcuts?.length || 0) + 3 + (removable ? 1 : 0)) * 44}px`,
-    }"
+    :class="{ 'card-header-touch': mobile }"
     @click.stop
   >
     <!-- Every header action is a ghost UButton that turns primary (the card's color) while active;
@@ -165,6 +170,7 @@ useEventListener(
         <UButton
           ref="triggerButton"
           class="card-more"
+          :class="{ 'has-draft': menuAttention }"
           icon="i-lucide-ellipsis"
           :active="open"
           :aria-label="moreLabel || t('common.more')"
@@ -190,7 +196,7 @@ useEventListener(
         @click="emit('toggle')"
       />
       <UButton
-        v-if="removable && visible('remove')"
+        v-if="removable && !expanded"
         class="card-remove"
         icon="i-lucide-x"
         :title="removeLabel || t('common.close')"
@@ -227,19 +233,42 @@ useEventListener(
     pointer-events: auto;
   }
 }
-/* A focused phone card: 44px touch targets, and the title keeps at least half the header;
-   shortcuts that do not fit move into the overflow menu. */
-.card-header-mobile {
+/* A touch header's actions fill its trailing half, which decides how many shortcuts show. */
+.card-header-touch {
+  flex: 1 1 auto;
   gap: 0;
   justify-content: flex-end;
   min-width: 0;
-  width: min(var(--header-actions-width), max(88px, round(down, 50cqw, 44px)));
 }
-@media (hover: hover) {
-  :is(.terminal-card, .note-card, .file-card):hover .card-header-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
+/* One dot marks something unseen (a draft, new Assets): on its shortcut, on the menu while the
+   shortcut is in it, and on its item there. */
+/* At the icon's corner, whatever the button's size: a touch target is wider than its icon. */
+/* The icon is Nuxt UI's: md (size-5) on a card header, xl (size-6) on a touch one. */
+.card-header-actions .has-draft {
+  position: relative;
+  --dot-icon: 1.25rem;
+}
+.card-header-touch .has-draft {
+  --dot-icon: 1.5rem;
+}
+.card-header-actions .has-draft::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - var(--dot-icon) / 2 - 2px);
+  left: calc(50% + var(--dot-icon) / 2 - 3px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+}
+.card-action-menu .has-draft::after {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--ui-primary);
 }
 @media (prefers-reduced-motion: reduce) {
   .card-header-actions {

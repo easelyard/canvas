@@ -65,12 +65,13 @@ import '../../assets/css/terminal-grid.css'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 import type { TouchpadControl } from '../../utils/touchpad-gesture'
-import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { useDocumentFocus } from '../../composables/document-focus'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
+import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
+import { terminalHeaderOrder, terminalHeaderTrailing } from './terminal-header'
 import PaneContextMenu from './PaneContextMenu.vue'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -462,6 +463,12 @@ const canSendComposer = computed(
 const composerDraft = computed(
   () => !composerOpen.value && !composerSending.value && composerHasContent(composer.value.content),
 )
+// A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
+// each is read only while its shortcut is offered.
+const attention = computed(() => [
+  ...(canCompose.value && composerDraft.value ? ['composer'] : []),
+  ...(showAssets.value && assetsUnseen.value ? ['assets'] : []),
+])
 const composerLabel = computed(() =>
   composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
 )
@@ -866,15 +873,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
     @dragleave="noteDragLeave"
     @drop.capture="dropNote"
   >
-    <header
+    <CardHeader
       class="terminal-header drag-handle"
+      :split="mobileFocus"
+      :edge="mobileFocus"
       :inert="mobilePreview || undefined"
       :aria-hidden="mobilePreview || undefined"
-      :class="{ 'cutout-header': mobileFocus }"
-      :data-cutout-position="mobileFocus && cutoutWidth > 0 ? cutoutPosition : undefined"
-      :style="
-        mobileFocus ? { '--cutout-width': `calc(${cutoutWidth}px / var(--ui-zoom))` } : undefined
-      "
     >
       <!-- A program's progress report (OSC 9;4), as light behind the header's content. -->
       <div
@@ -901,96 +905,96 @@ async function resized(event: { params: { width: number; height: number; x: numb
       />
       <WindowTitle
         class="terminal-name"
-        :class="{ 'cutout-title': mobileFocus }"
         :window="data"
         :pane-id="status.focusedPaneId"
         :description="data.subtitle"
       />
-      <CardHeaderActions
-        class="terminal-actions"
-        :class="{ 'cutout-actions': mobileFocus }"
-        :items="menu"
-        :expanded="data.focus"
-        :removable="!data.overview"
-        :mobile="mobileFocus"
-        :shortcuts="shortcuts"
-        :priority="['previous', 'next', 'keyboard', 'composer', 'assets', 'zoom']"
-        :trailing="['composer', 'assets']"
-        :disabled="closed && !data.focus"
-        :add-label="t('terminal.action.addToCanvas')"
-        :remove-label="t('terminal.action.removeFromCanvas')"
-        :maximize-label="t('terminal.action.focus')"
-        :restore-label="t('terminal.action.restore')"
-        :more-label="t('terminal.action.windowActions')"
-        @add="action('add')"
-        @toggle="action(data.focus ? 'unfocus' : 'focus')"
-        @remove="action('remove')"
-      >
-        <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]
-          ><UButton
-            :class="`card-${jump.direction}-canvas`"
-            :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
-            data-preserve-content-focus
-            :disabled="!jump.target"
-            :title="jump.label"
-            :aria-label="jump.label"
-            @pointerdown.prevent
-            @click="jumpCanvas(jump.direction, $event)"
-        /></template>
-        <template #keyboard
-          ><UButton
-            class="terminal-keyboard"
-            icon="i-lucide-keyboard"
-            :title="
-              status.keyboardRequested
-                ? t('terminal.action.hideKeyboard')
-                : t('terminal.action.showKeyboard')
-            "
-            :aria-label="
-              status.keyboardRequested
-                ? t('terminal.action.hideKeyboard')
-                : t('terminal.action.showKeyboard')
-            "
-            :active="!!status.keyboardRequested"
-            :aria-pressed="!!status.keyboardRequested"
-            @pointerdown.prevent
-            @click="toggleKeyboard"
-        /></template>
-        <template #composer
-          ><UButton
-            class="terminal-composer-toggle"
-            icon="i-lucide-square-pen"
-            :class="{ 'has-draft': composerDraft }"
-            :title="composerLabel"
-            :aria-label="composerLabel"
-            :active="composerOpen"
-            :aria-pressed="composerOpen"
-            @pointerdown.prevent
-            @click="toggleComposer"
-        /></template>
-        <template #assets
-          ><UButton
-            class="terminal-assets-toggle"
-            icon="i-lucide-package"
-            :class="{ 'has-draft': assetsUnseen }"
-            :title="t('assets.title')"
-            :aria-label="t('assets.title')"
-            :active="assetsOpen"
-            :aria-pressed="assetsOpen"
-            @pointerdown.prevent
-            @click="toggleAssets"
-        /></template>
-        <template #zoom
-          ><ContentZoom
-            v-model="zoom"
-            :mobile="data.mobile"
-            :disabled="!data.available"
-            :label="t('terminal.zoom.title')"
-            :reset="resetZoom"
-            :reset-label="t('terminal.settings.restoreDefault')"
-        /></template>
-      </CardHeaderActions>
-    </header>
+      <template #actions
+        ><CardHeaderActions
+          class="terminal-actions"
+          :items="menu"
+          :expanded="data.focus"
+          :removable="!data.overview"
+          :mobile="mobileFocus"
+          :shortcuts="shortcuts"
+          :priority="terminalHeaderOrder"
+          :trailing="terminalHeaderTrailing"
+          :attention="attention"
+          :disabled="closed && !data.focus"
+          :add-label="t('terminal.action.addToCanvas')"
+          :remove-label="t('terminal.action.removeFromCanvas')"
+          :maximize-label="t('terminal.action.focus')"
+          :restore-label="t('terminal.action.restore')"
+          :more-label="t('terminal.action.windowActions')"
+          @add="action('add')"
+          @toggle="action(data.focus ? 'unfocus' : 'focus')"
+          @remove="action('remove')"
+        >
+          <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]
+            ><UButton
+              :class="`card-${jump.direction}-canvas`"
+              :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
+              data-preserve-content-focus
+              :disabled="!jump.target"
+              :title="jump.label"
+              :aria-label="jump.label"
+              @pointerdown.prevent
+              @click="jumpCanvas(jump.direction, $event)"
+          /></template>
+          <template #keyboard
+            ><UButton
+              class="terminal-keyboard"
+              icon="i-lucide-keyboard"
+              :title="
+                status.keyboardRequested
+                  ? t('terminal.action.hideKeyboard')
+                  : t('terminal.action.showKeyboard')
+              "
+              :aria-label="
+                status.keyboardRequested
+                  ? t('terminal.action.hideKeyboard')
+                  : t('terminal.action.showKeyboard')
+              "
+              :active="!!status.keyboardRequested"
+              :aria-pressed="!!status.keyboardRequested"
+              @pointerdown.prevent
+              @click="toggleKeyboard"
+          /></template>
+          <template #composer
+            ><UButton
+              class="terminal-composer-toggle"
+              icon="i-lucide-square-pen"
+              :class="{ 'has-draft': composerDraft }"
+              :title="composerLabel"
+              :aria-label="composerLabel"
+              :active="composerOpen"
+              :aria-pressed="composerOpen"
+              @pointerdown.prevent
+              @click="toggleComposer"
+          /></template>
+          <template #assets
+            ><UButton
+              class="terminal-assets-toggle"
+              icon="i-lucide-package"
+              :class="{ 'has-draft': assetsUnseen }"
+              :title="t('assets.title')"
+              :aria-label="t('assets.title')"
+              :active="assetsOpen"
+              :aria-pressed="assetsOpen"
+              @pointerdown.prevent
+              @click="toggleAssets"
+          /></template>
+          <template #zoom
+            ><ContentZoom
+              v-model="zoom"
+              :mobile="data.mobile"
+              :disabled="!data.available"
+              :label="t('terminal.zoom.title')"
+              :reset="resetZoom"
+              :reset-label="t('terminal.settings.restoreDefault')"
+          /></template> </CardHeaderActions
+      ></template>
+    </CardHeader>
     <div
       v-if="app"
       v-card-control
@@ -1339,25 +1343,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
     transition: none;
   }
 }
-/* The composer and Assets toggles mark unseen content with the same dot. */
-.terminal-composer-toggle,
-.terminal-assets-toggle {
-  position: relative;
-}
 .terminal-assets .terminal-assets-list {
   flex: 1;
   height: auto;
-}
-.terminal-composer-toggle.has-draft::after,
-.terminal-assets-toggle.has-draft::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ui-primary);
 }
 .terminal-transition-surface {
   position: absolute;
@@ -1503,28 +1491,13 @@ async function resized(event: { params: { width: number; height: number; x: numb
   visibility: hidden;
 }
 .terminal-mobile.focused {
-  --terminal-header-height: calc(44px + var(--mobile-safe-top, 0px));
   min-height: 0;
   border-radius: 0;
   box-shadow: none;
 }
-.terminal-mobile.focused .terminal-header {
-  height: var(--terminal-header-height);
-  min-height: var(--terminal-header-height);
-  flex: 0 0 var(--terminal-header-height);
-  padding: var(--mobile-safe-top, 0px) 0 0;
-  gap: 0;
-  cursor: default;
-}
 .terminal-mobile.focused .terminal-name {
   height: 44px;
   font-size: var(--text-base);
-}
-.canvas-fullscreen .terminal-mobile.focused {
-  --terminal-header-height: 44px;
-}
-.canvas-fullscreen .terminal-mobile.focused .terminal-header {
-  padding-top: 0;
 }
 .terminal-mobile.focused {
   container-type: inline-size;
