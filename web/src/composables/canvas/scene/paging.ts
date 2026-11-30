@@ -8,6 +8,7 @@ import {
   type PageDirection,
 } from '../../../utils/canvas/overview-paging'
 import { ringNeighbour } from '../../../utils/canvas/ring-layout'
+import { windowKey } from '../../../stores/workspace'
 import type { CanvasScene } from './scene'
 
 const ease = (value: number) => 1 - (1 - value) ** 3
@@ -28,8 +29,8 @@ export function useCanvasPaging(scene: CanvasScene) {
   const current = shallowRef<OverviewPage>()
   // Vertical navigation keeps its intended column even when a short row clamps it.
   const preferredX = ref<number>()
-  const pages = computed<OverviewPage[]>(() =>
-    nodes.value
+  const pages = computed<OverviewPage[]>(() => {
+    const found = nodes.value
       .filter((node) => node.type === 'terminal' || (node.type === 'create' && node.data.spaceId))
       .map((node) => ({
         id: node.type === 'terminal' ? `${node.data.sourceId}/${node.data.windowId}` : node.id,
@@ -41,8 +42,12 @@ export function useCanvasPaging(scene: CanvasScene) {
         ...node.position,
         width: node.data.width,
         height: node.data.height,
-      })),
-  )
+      }))
+    if (scene.kind.value !== 'working-set') return found
+    // The ring goes round most recent first, whatever order its cards are in.
+    const order = [...new Set(scene.workspace.workingSetEntries.map(windowKey))]
+    return found.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+  })
   const arrows = {
     left: { key: 'ArrowLeft', label: 'app.previousWindow', icon: 'i-lucide-chevron-left' },
     up: { key: 'ArrowUp', label: 'app.previousSpace', icon: 'i-lucide-chevron-up' },
