@@ -2,8 +2,8 @@
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useElementSize } from '@vueuse/core'
-import { headerShortcuts } from '../../utils/header-capacity'
+import { useHeaderCapacity } from '../../composables/header-capacity'
+import CardHeader from '../canvas/CardHeader.vue'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -24,7 +24,6 @@ import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import { useMobileViewport } from '../../composables/viewport'
-import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { useMobileLayout } from '../../composables/mobile-layout'
@@ -94,13 +93,10 @@ const textShortcuts = computed(() =>
     : [],
 )
 const actions = ref<HTMLElement>()
-const { width: actionsWidth } = useElementSize(
-  computed(() => (mobileHeader.value ? actions.value : undefined)),
-)
-const available = computed(() =>
-  headerShortcuts(actionsWidth.value, ['download', ...textShortcuts.value], false),
-)
-const showShortcut = (key: string) => !mobileHeader.value || available.value.has(key)
+const showShortcut = useHeaderCapacity(actions, {
+  touch: () => mobileHeader.value,
+  shortcuts: () => ['download', ...textShortcuts.value],
+})
 /** A staged preview (`canvas open`, a scanned file) can be kept as an Asset of its terminal. */
 const staged = computed(() => downloadPreview.value?.url.startsWith('/api/downloads/'))
 const keeping = ref(false)
@@ -275,13 +271,10 @@ onBeforeUnmount(() => request?.abort())
     @update:open="openChanged"
   >
     <template #header>
-      <header
+      <CardHeader
         class="download-preview-header"
-        :class="{ 'cutout-header': mobileHeader && expanded }"
-        :data-cutout-position="
-          mobileHeader && expanded && cutoutWidth > 0 ? cutoutPosition : undefined
-        "
-        :style="{ '--cutout-width': `calc(${cutoutWidth}px / var(--ui-zoom))` }"
+        :split="mobileHeader"
+        :edge="mobileHeader && expanded"
       >
         <span v-if="preparing" class="download-preview-pending" role="status"
           ><UIcon
@@ -289,9 +282,7 @@ onBeforeUnmount(() => request?.abort())
             class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
           />{{ t('common.loading') }}</span
         >
-        <DialogTitle
-          class="download-preview-title"
-          :class="{ 'cutout-title': mobileHeader && expanded, 'sr-only': preparing }"
+        <DialogTitle class="download-preview-title" :class="{ 'sr-only': preparing }"
           ><FileIcon class="me-2" :name="downloadPreview.filename" :size="16" />{{
             downloadPreview.filename
           }}<span
@@ -302,90 +293,86 @@ onBeforeUnmount(() => request?.abort())
             +{{ n(downloadPreviewCount - 1) }}</span
           ></DialogTitle
         >
-        <div
-          ref="actions"
-          class="download-preview-actions"
-          :class="{ 'cutout-actions': mobileHeader && expanded }"
-          :style="{ '--header-actions-width': `${(textShortcuts.length + 3) * 44}px` }"
-        >
-          <UTheme
-            :props="{
-              button: {
-                color: 'neutral',
-                variant: 'ghost',
-                activeColor: 'primary',
-                activeVariant: 'soft',
-                size: mobileHeader ? 'xl' : 'md',
-                square: true,
-                class: mobileHeader
-                  ? 'min-w-[44px] min-h-[44px] flex-none justify-center'
-                  : undefined,
-              },
-            }"
-          >
-            <template v-for="key in textShortcuts" :key="key"
-              ><TextPreviewActions
-                v-if="showShortcut(key)"
-                v-model:rendered="rendered"
-                v-model:wrap="wrap"
-                v-model:formatted="formatted"
-                v-model:highlighted="highlighted"
-                :only="key"
-                :filename="downloadPreview.filename"
-                :source-preview="downloadPreview.sourcePreview"
-                :preview-busy="previewBusy"
-                @preview="previewSite"
-            /></template>
-            <UButton
-              v-if="!preparing && showShortcut('download')"
-              class="download-preview-download"
-              icon="i-lucide-download"
-              :aria-label="t('panels.file.download')"
-              :title="t('panels.file.download')"
-              @click="download"
-            />
-            <UDropdownMenu
-              v-if="mobileHeader && !preparing"
-              v-model:open="menuOpen"
-              :modal="false"
-              :items="menu"
-              :content="{ align: 'end', ...menuDismiss }"
-              :ui="{ content: 'card-action-menu download-preview-menu min-w-[160px]' }"
+        <template #actions
+          ><div ref="actions" class="download-preview-actions">
+            <UTheme
+              :props="{
+                button: {
+                  color: 'neutral',
+                  variant: 'ghost',
+                  activeColor: 'primary',
+                  activeVariant: 'soft',
+                  size: mobileHeader ? 'xl' : 'md',
+                  square: true,
+                  class: mobileHeader
+                    ? 'min-w-[44px] min-h-[44px] flex-none justify-center'
+                    : undefined,
+                },
+              }"
             >
+              <template v-for="key in textShortcuts" :key="key"
+                ><TextPreviewActions
+                  v-if="showShortcut(key)"
+                  v-model:rendered="rendered"
+                  v-model:wrap="wrap"
+                  v-model:formatted="formatted"
+                  v-model:highlighted="highlighted"
+                  :only="key"
+                  :filename="downloadPreview.filename"
+                  :source-preview="downloadPreview.sourcePreview"
+                  :preview-busy="previewBusy"
+                  @preview="previewSite"
+              /></template>
               <UButton
-                ref="menuTrigger"
-                icon="i-lucide-ellipsis"
-                :active="menuOpen"
-                :aria-label="t('common.more')"
-                :title="t('common.more')"
+                v-if="!preparing && showShortcut('download')"
+                class="download-preview-download"
+                icon="i-lucide-download"
+                :aria-label="t('panels.file.download')"
+                :title="t('panels.file.download')"
+                @click="download"
               />
-            </UDropdownMenu>
-            <UButton
-              v-else-if="!preparing"
-              class="download-preview-expand"
-              :icon="expanded ? 'i-lucide-minimize' : 'i-lucide-maximize'"
-              :active="expanded"
-              :aria-label="
-                t(expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen')
-              "
-              :title="t(expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen')"
-              :aria-pressed="expanded"
-              @click="expanded = !expanded"
-            />
-            <UButton
-              class="download-preview-close"
-              :icon="mobile && expanded ? 'i-lucide-minimize' : 'i-lucide-x'"
-              :aria-label="
-                t(mobile && expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.close')
-              "
-              :title="
-                t(mobile && expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.close')
-              "
-              @click="mobile && expanded ? (expanded = false) : dismissDownloadPreview()"
-            />
-          </UTheme>
-        </div>
-      </header>
+              <UDropdownMenu
+                v-if="mobileHeader && !preparing"
+                v-model:open="menuOpen"
+                :modal="false"
+                :items="menu"
+                :content="{ align: 'end', ...menuDismiss }"
+                :ui="{ content: 'card-action-menu download-preview-menu min-w-[160px]' }"
+              >
+                <UButton
+                  ref="menuTrigger"
+                  icon="i-lucide-ellipsis"
+                  :active="menuOpen"
+                  :aria-label="t('common.more')"
+                  :title="t('common.more')"
+                />
+              </UDropdownMenu>
+              <UButton
+                v-else-if="!preparing"
+                class="download-preview-expand"
+                :icon="expanded ? 'i-lucide-minimize' : 'i-lucide-maximize'"
+                :active="expanded"
+                :aria-label="
+                  t(expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen')
+                "
+                :title="t(expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen')"
+                :aria-pressed="expanded"
+                @click="expanded = !expanded"
+              />
+              <UButton
+                class="download-preview-close"
+                :icon="mobile && expanded ? 'i-lucide-minimize' : 'i-lucide-x'"
+                :aria-label="
+                  t(mobile && expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.close')
+                "
+                :title="
+                  t(mobile && expanded ? 'panels.preview.exitFullscreen' : 'panels.preview.close')
+                "
+                @click="mobile && expanded ? (expanded = false) : dismissDownloadPreview()"
+              />
+            </UTheme></div
+        ></template>
+      </CardHeader>
     </template>
     <template #body>
       <div
@@ -560,7 +547,6 @@ onBeforeUnmount(() => request?.abort())
   display: contents;
 }
 .download-preview-header {
-  container-type: inline-size;
   display: flex;
   align-items: center;
   height: 44px;
@@ -598,23 +584,20 @@ onBeforeUnmount(() => request?.abort())
 .download-preview-mobile .download-preview-title {
   padding-left: 12px;
 }
+/* A touch header's actions fill its trailing half, which decides how many commands show. */
 .download-preview-mobile .download-preview-actions {
+  flex: 1 1 auto;
   gap: 0;
   min-width: 0;
   justify-content: flex-end;
-  width: min(var(--header-actions-width), max(88px, round(down, 50cqw, 44px)));
 }
 .download-preview-modal {
   container-type: inline-size;
 }
-.canvas-fullscreen.has-display-cutout .download-preview-fullscreen.download-preview-mobile {
+/* A fullscreen touch preview's header is the screen's top edge: it pads the status bar and avoids
+   the camera itself (CardHeader). */
+.download-preview-fullscreen.download-preview-mobile {
   padding-top: 0;
-}
-.canvas-fullscreen.has-display-cutout
-  .download-preview-mobile
-  .cutout-header[data-cutout-position='center']
-  > .cutout-title {
-  margin-left: 0;
 }
 .download-preview-body {
   display: flex;

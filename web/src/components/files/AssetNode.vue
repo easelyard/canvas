@@ -20,6 +20,7 @@ import FileView from './FileView.vue'
 import AssetPlace from './AssetPlace.vue'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import CardPreview from '../canvas/CardPreview.vue'
+import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
@@ -34,7 +35,6 @@ import { isMarkdownFile } from '../../utils/notes/markdown'
 import { activeInstance } from '../../composables/instances/instances'
 import { copyCanvasFile, fileReference } from '../../utils/files/file-transfer'
 import { writeFileReference } from '../../utils/files/file-reference'
-import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
 import { cardRows, treeFiles } from '../../utils/files/asset-tree'
@@ -296,17 +296,10 @@ const summary = computed(() =>
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
   >
-    <header
+    <CardHeader
       class="file-header drag-handle"
-      :class="{ 'cutout-header': data.focus && data.mobile }"
-      :data-cutout-position="
-        data.focus && data.mobile && cutoutWidth > 0 ? cutoutPosition : undefined
-      "
-      :style="
-        data.focus && data.mobile
-          ? { '--cutout-width': `calc(${cutoutWidth}px / var(--ui-zoom))` }
-          : undefined
-      "
+      :split="!!data.focus && !!data.mobile"
+      :edge="!!data.focus && !!data.mobile"
       :inert="mobilePreview || undefined"
       :aria-hidden="mobilePreview || undefined"
     >
@@ -321,69 +314,66 @@ const summary = computed(() =>
         :aria-label="t('assets.back')"
         @click="shown = null"
       />
-      <span v-else class="file-icon" :class="{ 'cutout-status': data.focus }"
+      <span v-else class="file-icon"
         ><FileIcon
           v-if="single || name.kind === 'folder'"
           :name="single ? filename : 'folder/'"
           :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
       /></span>
-      <span
-        class="file-title"
-        :class="{ 'cutout-title': data.focus }"
-        :title="`${title} · ${summary}`"
+      <span class="file-title" :title="`${title} · ${summary}`"
         >{{ title }}<span class="file-meta">{{ summary }}</span></span
       >
-      <CardHeaderActions
-        class="file-actions"
-        :class="{ 'cutout-actions': data.mobile && data.focus }"
-        :items="menu"
-        :expanded="!!data.focus"
-        removable
-        :mobile="!!data.mobile && !!data.focus"
-        :shortcuts="shortcuts"
-        :priority="['copy', 'versions', 'zoom']"
-        :add-label="t('app.addToOtherCanvas')"
-        :remove-label="t('panels.file.remove')"
-        @add="data.onAction?.('add', id)"
-        @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
-        @remove="data.onRemove(id)"
-      >
-        <template v-for="key in textShortcuts" :key="key" #[key]
-          ><TextPreviewActions
-            v-model:rendered="rendered"
-            v-model:wrap="wrap"
-            v-model:formatted="formatted"
-            v-model:highlighted="highlighted"
-            :only="key"
-            :filename="filename"
-            :source-preview="!!version?.sourcePreview"
-            :preview-busy="previewBusy"
-            @preview="previewSite"
-        /></template>
-        <template #zoom
-          ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
-        /></template>
-        <template #versions
-          ><UDropdownMenu :items="versionItems" :content="{ align: 'end' }"
+      <template #actions
+        ><CardHeaderActions
+          class="file-actions"
+          :items="menu"
+          :expanded="!!data.focus"
+          removable
+          :mobile="!!data.mobile && !!data.focus"
+          :shortcuts="shortcuts"
+          :priority="['copy', 'versions', 'zoom']"
+          :add-label="t('app.addToOtherCanvas')"
+          :remove-label="t('panels.file.remove')"
+          @add="data.onAction?.('add', id)"
+          @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
+          @remove="data.onRemove(id)"
+        >
+          <template v-for="key in textShortcuts" :key="key" #[key]
+            ><TextPreviewActions
+              v-model:rendered="rendered"
+              v-model:wrap="wrap"
+              v-model:formatted="formatted"
+              v-model:highlighted="highlighted"
+              :only="key"
+              :filename="filename"
+              :source-preview="!!version?.sourcePreview"
+              :preview-busy="previewBusy"
+              @preview="previewSite"
+          /></template>
+          <template #zoom
+            ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
+          /></template>
+          <template #versions
+            ><UDropdownMenu :items="versionItems" :content="{ align: 'end' }"
+              ><UButton
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :label="t('assets.version', { version: version?.version ?? 0 })"
+                :title="t('assets.versions')" /></UDropdownMenu
+          ></template>
+          <template #copy
             ><UButton
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              :label="t('assets.version', { version: version?.version ?? 0 })"
-              :title="t('assets.versions')" /></UDropdownMenu
-        ></template>
-        <template #copy
-          ><UButton
-            class="file-copy"
-            icon="i-lucide-copy"
-            draggable="true"
-            :title="t('fileTransfer.copy')"
-            :aria-label="t('fileTransfer.copy')"
-            @click="copy"
-            @dragstart="drag"
-        /></template>
-      </CardHeaderActions>
-    </header>
+              class="file-copy"
+              icon="i-lucide-copy"
+              draggable="true"
+              :title="t('fileTransfer.copy')"
+              :aria-label="t('fileTransfer.copy')"
+              @click="copy"
+              @dragstart="drag"
+          /></template> </CardHeaderActions
+      ></template>
+    </CardHeader>
     <FileView
       v-if="file && version"
       ref="view"
@@ -567,12 +557,6 @@ const summary = computed(() =>
 .card-focused .file-header {
   cursor: default;
 }
-.mobile-layout .card-focused .file-header {
-  height: calc(44px + var(--mobile-safe-top, 0px));
-  flex-basis: calc(44px + var(--mobile-safe-top, 0px));
-  padding: var(--mobile-safe-top, 0px) 0 0;
-  gap: 0;
-}
 .mobile-layout .card-focused .file-title {
   font-size: var(--text-base);
   margin-inline: 6px;
@@ -581,10 +565,5 @@ const summary = computed(() =>
   width: 44px;
   height: 44px;
   justify-content: center;
-}
-.mobile-layout.canvas-fullscreen .card-focused .file-header {
-  height: 44px;
-  flex-basis: 44px;
-  padding-top: 0;
 }
 </style>

@@ -134,7 +134,7 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
     variant="ghost"
     size="md"
     square
-    class="terminal-status-trigger cutout-status justify-center"
+    class="terminal-status-trigger justify-center"
     :active="open"
     :data-connection-status="available ? connection : 'unavailable'"
     :aria-label="t('terminal.statusSummary', { status: summary })"

@@ -14,6 +14,7 @@ import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import { noteText } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
+import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
@@ -26,7 +27,6 @@ import { clipboardText, noteClipboard, NOTE_CLIPBOARD_TYPE } from '../../utils/n
 import { apiContext } from '../../api/api'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
-import { cutoutPosition, cutoutWidth } from '../../composables/display-cutout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation } from '../../composables/canvas/card-activation'
@@ -202,17 +202,10 @@ function dragNote(event: DragEvent) {
     @dragover.capture="rejectNoteCardDrop"
     @drop.capture="rejectNoteCardDrop"
   >
-    <header
+    <CardHeader
       class="note-header drag-handle"
-      :class="{ 'cutout-header': data.focus && data.mobile }"
-      :data-cutout-position="
-        data.focus && data.mobile && cutoutWidth > 0 ? cutoutPosition : undefined
-      "
-      :style="
-        data.focus && data.mobile
-          ? { '--cutout-width': `calc(${cutoutWidth}px / var(--ui-zoom))` }
-          : undefined
-      "
+      :split="!!data.focus && !!data.mobile"
+      :edge="!!data.focus && !!data.mobile"
       :inert="mobilePreview || undefined"
       :aria-hidden="mobilePreview || undefined"
     >
@@ -225,7 +218,7 @@ function dragNote(event: DragEvent) {
           :size="data.mobile && data.focus ? 'xl' : 'md'"
           square
           class="note-color-trigger"
-          :class="[touchTarget, { 'cutout-status': data.focus }]"
+          :class="touchTarget"
           :active="colorOpen"
           :title="t('panels.note.color')"
           :aria-label="t('panels.note.color')"
@@ -268,7 +261,6 @@ function dragNote(event: DragEvent) {
         variant="none"
         size="xs"
         class="note-title-input min-w-0 flex-1"
-        :class="{ 'cutout-title': data.focus }"
         :ui="{
           base: [
             'px-0 text-xs font-medium selection:bg-primary/30',
@@ -282,46 +274,41 @@ function dragNote(event: DragEvent) {
         @keydown.enter.stop.prevent="titleInput?.blur()"
         @keydown.esc="escapeTitle"
       />
-      <span
-        v-else
-        class="note-title"
-        :class="{ 'cutout-title': data.focus }"
-        :title="title || t('panels.note.name')"
-        @dblclick="rename"
-        >{{ title || t('panels.note.name') }}</span
-      >
+      <span v-else class="note-title" :title="title || t('panels.note.name')" @dblclick="rename">{{
+        title || t('panels.note.name')
+      }}</span>
       <SaveStatus v-if="!editingRow" :owner="owner.key" size="xs" />
-      <CardHeaderActions
-        class="note-actions"
-        :class="{ 'cutout-actions': data.mobile && data.focus }"
-        :items="menu"
-        :expanded="!!data.focus"
-        removable
-        :mobile="!!data.mobile && !!data.focus"
-        :shortcuts="shortcuts"
-        :priority="['copy', 'zoom']"
-        :add-label="t('app.addToOtherCanvas')"
-        :remove-label="t('panels.note.remove')"
-        @add="data.onAction('add', id)"
-        @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
-        @remove="data.onAction('remove', id)"
-      >
-        <template #zoom
-          ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
-        /></template>
-        <template #copy
-          ><UButton
-            class="note-copy"
-            icon="i-lucide-copy"
-            :disabled="!content"
-            :draggable="!!content"
-            :title="t('panels.note.copy')"
-            :aria-label="t('panels.note.copy')"
-            @click="copyNote"
-            @dragstart="dragNote"
-        /></template>
-      </CardHeaderActions>
-    </header>
+      <template #actions
+        ><CardHeaderActions
+          class="note-actions"
+          :items="menu"
+          :expanded="!!data.focus"
+          removable
+          :mobile="!!data.mobile && !!data.focus"
+          :shortcuts="shortcuts"
+          :priority="['copy', 'zoom']"
+          :add-label="t('app.addToOtherCanvas')"
+          :remove-label="t('panels.note.remove')"
+          @add="data.onAction('add', id)"
+          @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
+          @remove="data.onAction('remove', id)"
+        >
+          <template #zoom
+            ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
+          /></template>
+          <template #copy
+            ><UButton
+              class="note-copy"
+              icon="i-lucide-copy"
+              :disabled="!content"
+              :draggable="!!content"
+              :title="t('panels.note.copy')"
+              :aria-label="t('panels.note.copy')"
+              @click="copyNote"
+              @dragstart="dragNote"
+          /></template> </CardHeaderActions
+      ></template>
+    </CardHeader>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
     <CardContent
       v-model:active="contentActive"
