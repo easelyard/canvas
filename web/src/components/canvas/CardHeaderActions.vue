@@ -11,6 +11,7 @@ import UTheme from '@nuxt/ui/components/Theme.vue'
 import ToolTransition from '../ToolTransition.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useCardMenu } from '../../composables/canvas/card-menu'
+import { activateCardOf } from '../../composables/canvas/card-activation'
 
 // A card's actions: its shortcuts, Add, the menu with everything else, maximize or restore, and,
 // on a card that is not maximized, remove. A maximized card is all of the screen, where a cross
@@ -69,14 +70,25 @@ const menu = computed<DropdownMenuItem[][]>(() =>
       .map((item) => (attended(item.slot) ? { ...item, class: [item.class, 'has-draft'] } : item)),
   ].filter((group) => group.length),
 )
-const open = useCardMenu(),
-  triggerButton = ref<{ $el: HTMLElement }>(),
+const triggerButton = ref<{ $el: HTMLElement }>(),
   menuElement = ref<HTMLElement>()
 const trigger = computed(() => triggerButton.value?.$el)
+const open = useCardMenu(trigger)
 let preserveInput = false
+// A menu opened by a pointer from a card's active content gives focus back to that content when it
+// closes by Escape or by an item that leaves focus where it is, as a window's own menu does. One
+// opened from the keyboard returns to its trigger, the native menu behaviour; a press elsewhere
+// takes focus where it lands.
+let returnToContent = false
 const dismiss = usePointerDismiss(open, trigger)
 function pointerOpen(event: PointerEvent) {
   const active = document.activeElement
+  const card = trigger.value?.closest('[data-card-root]')
+  returnToContent =
+    !open.value &&
+    active instanceof HTMLElement &&
+    !!active.closest('.card-content') &&
+    !!card?.contains(active)
   preserveInput =
     event.pointerType === 'touch' &&
     !!props.mobile &&
@@ -89,6 +101,11 @@ const content = {
   side: 'bottom' as const,
   align: 'end' as const,
   ...dismiss,
+  // A press elsewhere decides focus itself, whichever listener saw it first.
+  onInteractOutside() {
+    returnToContent = false
+    dismiss.onInteractOutside()
+  },
   onOpenAutoFocus(event: Event) {
     if (event.target instanceof HTMLElement) menuElement.value = event.target
     if (preserveInput) event.preventDefault()
@@ -97,6 +114,17 @@ const content = {
     menuElement.value = undefined
     dismiss.onCloseAutoFocus(event)
     if (preserveInput) event.preventDefault()
+    // A press elsewhere (seen before canvas gestures, which prevents the default) decides focus.
+    else if (returnToContent && !event.defaultPrevented) {
+      event.preventDefault()
+      const card = trigger.value
+      // An item that moved focus on purpose (a rename field, a dialog) keeps it.
+      setTimeout(() => {
+        const focus = document.activeElement
+        if (!focus || focus === document.body || focus === card) activateCardOf(card)
+      })
+    }
+    returnToContent = false
   },
 }
 // Keep pointer selection on native menu items from blurring the mobile editor.
@@ -223,9 +251,10 @@ useEventListener(
   pointer-events: none;
   transition: opacity var(--duration);
 }
-/* A card shows its actions while it is active (anything in it holds focus), maximized, under the
-   pointer, or on a touch layout; one card is not active in one way and selected in another. */
-:is(.terminal-card, .note-card, .file-card):focus-within .card-header-actions,
+/* A card shows its actions while it is active (anything in it holds focus, or its menu is open),
+   maximized, under the pointer, or on a touch layout; one card is not active in one way and
+   selected in another. */
+:is(.terminal-card, .note-card, .file-card):is(:focus-within, .input-focused) .card-header-actions,
 .terminal-card.focused .card-header-actions,
 .card-focused .card-header-actions,
 .mobile-layout .card-header-actions {

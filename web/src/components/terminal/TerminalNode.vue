@@ -52,6 +52,7 @@ import { capturedApp, setCaptureVisible } from '../../composables/terminal/captu
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation } from '../../composables/canvas/card-activation'
+import { holdsCardMenu } from '../../composables/canvas/card-menu'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -844,7 +845,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
         focused: data.focus,
-        'input-focused': inputFocused || captureActive,
+        'input-focused': inputFocused || captureActive || holdsCardMenu(layoutRoot),
         'terminal-mobile': data.mobile,
         'terminal-mobile-preview': mobilePreview,
         closed,

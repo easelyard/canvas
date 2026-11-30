@@ -27,6 +27,7 @@ import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation } from '../../composables/canvas/card-activation'
+import { holdsCardMenu } from '../../composables/canvas/card-menu'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -291,7 +292,7 @@ const summary = computed(() =>
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': fileActive || filesActive,
+      'input-focused': fileActive || filesActive || holdsCardMenu(layoutRoot),
     }"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
