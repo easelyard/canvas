@@ -50,15 +50,19 @@ watch(
 </template>
 
 <style scoped>
+/* The tile's icon box, which an image of any shape fits inside: a percentage height does not bound
+   an image in a grid area, so it is bounded by the box's own size. */
 .asset-thumbnail {
+  --thumbnail-box: 4rem;
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
+  width: var(--thumbnail-box);
+  height: var(--thumbnail-box);
+  overflow: hidden;
 }
 .asset-thumbnail img {
-  max-width: 100%;
-  max-height: 100%;
+  max-width: var(--thumbnail-box);
+  max-height: var(--thumbnail-box);
   object-fit: contain;
   border-radius: calc(var(--ui-radius) / 2);
   box-shadow: 0 0 0 1px var(--ui-border);
