@@ -1816,6 +1816,47 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   await f.terminal.close()
 })
 
+test('a read that arrives after input is answered unread, so the browser reads again', async () => {
+  const f = fakeWindow(),
+    client = new Client()
+  f.show('zero')
+  f.paint('layout')
+  f.terminal.join(client.socket)
+  await tick()
+  const unread = () =>
+    messages(client).filter((message) => message.type === 'completion-unread').length
+  // The user typed after the frame the read names: the server holds no frame to take it against.
+  client.command({ type: 'input', data: 'z' })
+  client.command({
+    type: 'completion-read',
+    generation: 0,
+    paneId: 'pane',
+    bootId: 'b',
+    sequence: 1,
+  })
+  assert.equal(unread(), 1, 'the browser learns its read was not taken')
+  // A read of another generation is an old one, answered by nothing.
+  client.command({
+    type: 'completion-read',
+    generation: 7,
+    paneId: 'pane',
+    bootId: 'b',
+    sequence: 1,
+  })
+  assert.equal(unread(), 1)
+  // The browser fences again; its next read waits for that frame.
+  client.command({ type: 'completion-fence', generation: 1 })
+  client.command({
+    type: 'completion-read',
+    generation: 1,
+    paneId: 'pane',
+    bootId: 'b',
+    sequence: 1,
+  })
+  assert.equal(unread(), 1, 'a read while the fence is pending waits for it')
+  await f.terminal.close()
+})
+
 test('a redraw that changes nothing a completion frame says sends no frame again', async () => {
   const f = fakeWindow(),
     client = new Client()
