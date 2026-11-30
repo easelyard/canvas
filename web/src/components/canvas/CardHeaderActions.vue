@@ -76,9 +76,8 @@ const trigger = computed(() => triggerButton.value?.$el)
 const open = useCardMenu(trigger)
 let preserveInput = false
 // A menu opened by a pointer from a card's active content gives focus back to that content when it
-// closes by Escape or by an item that leaves focus where it is, as a window's own menu does. One
-// opened from the keyboard returns to its trigger, the native menu behaviour; a press elsewhere
-// takes focus where it lands.
+// is dismissed by Escape, as a window's own menu does. Otherwise focus follows the native menu: to
+// its trigger after a keyboard opening or an item, where it lands after a press elsewhere.
 let returnToContent = false
 const dismiss = usePointerDismiss(open, trigger)
 function pointerOpen(event: PointerEvent) {
@@ -114,19 +113,25 @@ const content = {
     menuElement.value = undefined
     dismiss.onCloseAutoFocus(event)
     if (preserveInput) event.preventDefault()
-    // A press elsewhere (seen before canvas gestures, which prevents the default) decides focus.
-    else if (returnToContent && !event.defaultPrevented) {
+    // Only Escape gives focus back to the content. A press elsewhere (seen before canvas
+    // gestures, which prevents the default) decides focus itself, and an item keeps what its
+    // action did with it (a rename field, a dialog, a native file chooser that focus would close).
+    else if (returnToContent && escaped && !event.defaultPrevented) {
       event.preventDefault()
       const card = trigger.value
-      // An item that moved focus on purpose (a rename field, a dialog) keeps it.
       setTimeout(() => {
         const focus = document.activeElement
         if (!focus || focus === document.body || focus === card) activateCardOf(card)
       })
     }
     returnToContent = false
+    escaped = false
   },
 }
+let escaped = false
+useEventListener(menuElement, 'keydown', (event: KeyboardEvent) => {
+  if (event.key === 'Escape') escaped = true
+})
 // Keep pointer selection on native menu items from blurring the mobile editor.
 useEventListener(menuElement, 'pointerdown', (event) => {
   if (preserveInput) event.preventDefault()
@@ -175,7 +180,7 @@ useEventListener(
         },
       }"
     >
-      <ToolTransition
+      <ToolTransition :still="mobile"
         ><template v-for="key in shortcuts" :key="key"
           ><slot v-if="visible(key) && !trailing?.includes(key)" :name="key" /></template
       ></ToolTransition>
@@ -187,7 +192,7 @@ useEventListener(
         :aria-label="addLabel"
         @click="emit('add')"
       />
-      <ToolTransition
+      <ToolTransition :still="mobile"
         ><template v-for="key in trailing" :key="key"
           ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
       ></ToolTransition>

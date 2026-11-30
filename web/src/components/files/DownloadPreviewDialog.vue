@@ -311,7 +311,7 @@ onBeforeUnmount(() => request?.abort())
                 },
               }"
             >
-              <ToolTransition
+              <ToolTransition :still="mobileHeader"
                 ><template v-for="key in textShortcuts" :key="key"
                   ><TextPreviewActions
                     v-if="showShortcut(key)"

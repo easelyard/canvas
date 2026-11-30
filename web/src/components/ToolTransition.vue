@@ -7,7 +7,9 @@ import { useReducedMotion } from '../composables/reduced-motion'
 // row is its parent's: this adds no element, so its children are the row's items. A leaving tool
 // keeps its painted box (absolute, so the others can take its place), which needs a positioned
 // row. It keeps its distance from the row's end: a header's tools sit at its end, and their row
-// narrows from the start as one leaves.
+// narrows from the start as one leaves. A row whose tools fold away for lack of room (a touch
+// header) is `still`: a folding tool goes at once, never lingering over the camera's place.
+defineProps<{ still?: boolean }>()
 const reduced = useReducedMotion()
 
 function pin(element: Element) {
@@ -29,8 +31,8 @@ function unpin(element: Element) {
 
 <template>
   <TransitionGroup
-    :name="reduced ? '' : 'tool'"
-    :css="!reduced"
+    :name="reduced || still ? '' : 'tool'"
+    :css="!reduced && !still"
     @before-leave="pin"
     @leave-cancelled="unpin"
     ><slot
