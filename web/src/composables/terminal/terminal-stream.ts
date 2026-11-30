@@ -26,7 +26,7 @@ import {
   schedulePresentation,
   updateFocusSize,
 } from './terminal-presentation'
-import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus'
+import { refenceRead, refreshReadFocus, syncViewVisibility } from './terminal-read-focus'
 import {
   afterPaint,
   claimFocus,
@@ -323,6 +323,9 @@ function receive(
         session.completion = frame
         refreshReadFocus()
       })
+  } else if (message.type === 'completion-unread') {
+    // Input reached the server before the read: the read is owed again, from a fresh fence.
+    if (message.generation === (session.readGeneration || 0)) refenceRead(session)
   } else if (message.type === 'pane-focus')
     setState(session, {
       ...session.state,

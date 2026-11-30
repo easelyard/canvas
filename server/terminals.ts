@@ -45,6 +45,8 @@
 //                     sent when it changes, and on joining when any program takes it
 //   completion-frame  { generation, focusedPaneId, layout, panes }; follows the cell message
 //                     that painted it, when it differs from the one the browser holds
+//   completion-unread { generation }, a completion-read that came after input made its frame
+//                     stale; the browser fences again for a paint after the input
 //   capture           { capture }
 //   clipboard         { data }, base64 text copied by a pane or a selection
 //   bell              the window rang; sent only to the browser controlling its input
@@ -714,16 +716,22 @@ export class LiveTerminal {
       })
       .catch(() => {})
   }
-  /** The browser showed a completion in the focused pane, in the frame it was last sent. */
+  /**
+   * The browser showed a completion in the focused pane, in the frame it was last sent. Input since
+   * that frame makes it stale, and so the read with it; the browser is told (`completion-unread`)
+   * and fences again for a paint after the input, instead of keeping a read the server never took.
+   */
   private completionRead(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
     const frame = view.sentFrame
-    const pane = frame?.panes.find((pane) => pane.id === msg.paneId && pane.active)
+    if (msg.generation !== view.readGeneration || view.pendingFence !== undefined) return
+    if (!frame) {
+      json(ws, { type: 'completion-unread', generation: view.readGeneration })
+      return
+    }
+    const pane = frame.panes.find((pane) => pane.id === msg.paneId && pane.active)
     const completion = { bootId: msg.bootId, sequence: msg.sequence } as CompletionToken
     if (
-      !frame ||
       !pane?.completion ||
-      msg.generation !== view.readGeneration ||
-      view.pendingFence !== undefined ||
       !this.canRender(ws) ||
       pane.id !== this.focusedPaneId ||
       !sameCompletion(pane.completion, completion)
