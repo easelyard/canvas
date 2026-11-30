@@ -14,6 +14,7 @@ import ImagePreview from './ImagePreview.vue'
 import MediaPreview from './MediaPreview.vue'
 import TextPreview from './TextPreview.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
+import ToolTransition from '../ToolTransition.vue'
 import {
   downloadPreview,
   downloadPreviewCount,
@@ -310,19 +311,20 @@ onBeforeUnmount(() => request?.abort())
                 },
               }"
             >
-              <template v-for="key in textShortcuts" :key="key"
-                ><TextPreviewActions
-                  v-if="showShortcut(key)"
-                  v-model:rendered="rendered"
-                  v-model:wrap="wrap"
-                  v-model:formatted="formatted"
-                  v-model:highlighted="highlighted"
-                  :only="key"
-                  :filename="downloadPreview.filename"
-                  :source-preview="downloadPreview.sourcePreview"
-                  :preview-busy="previewBusy"
-                  @preview="previewSite"
-              /></template>
+              <ToolTransition
+                ><template v-for="key in textShortcuts" :key="key"
+                  ><TextPreviewActions
+                    v-if="showShortcut(key)"
+                    v-model:rendered="rendered"
+                    v-model:wrap="wrap"
+                    v-model:formatted="formatted"
+                    v-model:highlighted="highlighted"
+                    :only="key"
+                    :filename="downloadPreview.filename"
+                    :source-preview="downloadPreview.sourcePreview"
+                    :preview-busy="previewBusy"
+                    @preview="previewSite" /></template
+              ></ToolTransition>
               <UButton
                 v-if="!preparing && showShortcut('download')"
                 class="download-preview-download"
@@ -573,6 +575,7 @@ onBeforeUnmount(() => request?.abort())
   font-variant-numeric: tabular-nums;
 }
 .download-preview-actions {
+  position: relative;
   display: flex;
   flex: none;
   gap: 2px;

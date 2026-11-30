@@ -5,7 +5,11 @@ import { isMarkdownFile } from '../../utils/notes/markdown'
 import { textCapabilities } from '../../utils/files/code-preview-language'
 
 type View = Record<'rendered' | 'wrap' | 'formatted' | 'highlighted', Ref<boolean>>
-/** The toolbar and its menu use the same native action items and conditions. */
+/**
+ * The toolbar and its menu use the same native action items and conditions. The tools that act on
+ * the text as written (format, highlight, wrap) come and go with Source/Rendered, so they come
+ * first, and the toggle stays last, where it does not move when they do.
+ */
 export function useTextPreviewActions(
   filename: MaybeRefOrGetter<string>,
   view: View,
@@ -31,6 +35,17 @@ export function useTextPreviewActions(
       },
     })
     return [
+      ...(!markup || !view.rendered.value
+        ? [
+            ...(capabilities.format
+              ? [toggle('format', 'i-lucide-list-tree', view.formatted)]
+              : []),
+            ...(capabilities.highlight
+              ? [toggle('highlight', 'i-lucide-palette', view.highlighted)]
+              : []),
+            toggle('wrap', 'i-lucide-wrap-text', view.wrap),
+          ]
+        : []),
       ...(markup
         ? [
             {
@@ -44,17 +59,6 @@ export function useTextPreviewActions(
                 view.rendered.value = !value
               },
             },
-          ]
-        : []),
-      ...(!markup || !view.rendered.value
-        ? [
-            ...(capabilities.format
-              ? [toggle('format', 'i-lucide-list-tree', view.formatted)]
-              : []),
-            ...(capabilities.highlight
-              ? [toggle('highlight', 'i-lucide-palette', view.highlighted)]
-              : []),
-            toggle('wrap', 'i-lucide-wrap-text', view.wrap),
           ]
         : []),
       ...(!toValue(options.hideSite) && (capabilities.html || markup)
