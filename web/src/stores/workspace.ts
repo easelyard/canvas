@@ -237,7 +237,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases)
     state.value = snapshot
-    applyComposers(snapshot.composers)
+    // A snapshot without drafts (a server before 0.4.0, which had no composer) has none.
+    applyComposers(snapshot.composers ?? {})
     retainBackgrounds(
       [
         snapshot.overviewBackground,
