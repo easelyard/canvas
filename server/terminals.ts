@@ -1013,7 +1013,7 @@ export class TerminalManager {
   ) {
     // A person changes the window's panes only while no session holds it, like its input.
     const allowed = () => authorized() && !this.inputLock?.(source.id, windowId)
-    if (!allowed()) throw new Error('An automation session has taken this window over')
+    if (!allowed()) throw new Error('takenOver')
     return (await this.paneClient(source, spaceId, windowId)).paneAction(context, action, allowed)
   }
   async captureFilePaste(sourceId: string, windowId: string, ws: TerminalChannel) {

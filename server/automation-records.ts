@@ -24,9 +24,10 @@ import type { AutomationSettings } from '../shared/settings.ts'
 import type { Store } from './state.ts'
 
 export const AUTOMATION_SCHEMA = [
-  "CREATE TABLE IF NOT EXISTS automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_id TEXT NOT NULL, window_id TEXT, trust TEXT NOT NULL DEFAULT 'none' CHECK(trust IN ('none','read','readwrite')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL)",
+  // A session started from a pane (its runtime's address), else from outside any pane ('').
+  "CREATE TABLE IF NOT EXISTS automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_id TEXT NOT NULL, window_id TEXT, pane TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'none' CHECK(trust IN ('none','read','readwrite')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL)",
   // Grants and takeovers keep the names their window had, which the log says when they end.
-  "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
+  "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, granted_at INTEGER NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
   // One session at most holds a window; the session's end releases it.
   'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(source_id,window_id))',
   'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
@@ -42,6 +43,7 @@ interface SessionRow {
   name: string
   sourceId: string
   windowId?: string
+  pane: string
   trust: AutomationTrust
   createdAt: number
   activeAt: number
@@ -51,6 +53,7 @@ const sessionOf = (row: Record<string, unknown>): SessionRow => ({
   name: String(row.name),
   sourceId: String(row.source_id),
   ...(row.window_id ? { windowId: String(row.window_id) } : {}),
+  pane: String(row.pane),
   trust: row.trust as AutomationTrust,
   createdAt: Number(row.created_at),
   activeAt: Number(row.active_at),
@@ -135,37 +138,50 @@ export class AutomationRecords {
     const row = this.db.prepare('SELECT * FROM automation_sessions WHERE id=?').get(id)
     return row ? sessionOf(row) : undefined
   }
-  /** The sessions a terminal started; a request from it names its own when it is the one. */
-  sessionsFrom(sourceId: string, windowId: string | undefined): SessionRow[] {
+  /** The sessions started from a pane of a connection, or with '' from outside any pane. */
+  sessionsFrom(sourceId: string, pane: string): SessionRow[] {
     return this.sessions().filter(
-      (session) => session.sourceId === sourceId && session.windowId === windowId,
+      (session) => session.sourceId === sourceId && session.pane === pane,
     )
   }
+  /** Why a session ended, while the log still says. */
+  endedBecause(sessionId: string): AutomationEndReason | undefined {
+    for (const row of this.db
+      .prepare(
+        "SELECT body FROM automation_log WHERE session_id=? AND kind='event' ORDER BY id DESC",
+      )
+      .all(sessionId)) {
+      const event = JSON.parse(String(row.body)) as AutomationEvent
+      if (event.event === 'end') return event.reason
+    }
+  }
   /**
-   * A terminal (or a connection, outside any pane) has one session: starting another ends the one
-   * before, and nothing a person allowed it carries over.
+   * A pane has one session: starting another there ends the one before, and nothing a person
+   * allowed it carries over. Outside any pane, sessions are told apart by their ids.
    */
-  start(name: string, sourceId: string, windowId?: string): SessionRow {
-    this.end(
-      (session) => session.sourceId === sourceId && session.windowId === windowId,
-      'replaced',
-      false,
-    )
+  start(name: string, sourceId: string, windowId: string | undefined, pane: string): SessionRow {
+    if (pane)
+      this.end(
+        (session) => session.sourceId === sourceId && session.pane === pane,
+        'replaced',
+        false,
+      )
     const now = this.now()
     const session: SessionRow = {
       id: randomUUID(),
       name,
       sourceId,
       ...(windowId ? { windowId } : {}),
+      pane,
       trust: 'none',
       createdAt: now,
       activeAt: now,
     }
     this.db
       .prepare(
-        'INSERT INTO automation_sessions(id,name,source_id,window_id,trust,created_at,active_at) VALUES(?,?,?,?,?,?,?)',
+        'INSERT INTO automation_sessions(id,name,source_id,window_id,pane,trust,created_at,active_at) VALUES(?,?,?,?,?,?,?,?)',
       )
-      .run(session.id, name, sourceId, windowId ?? null, 'none', now, now)
+      .run(session.id, name, sourceId, windowId ?? null, pane, 'none', now, now)
     this.log(session, undefined, { event: 'start' })
     this.changed()
     return session
@@ -227,9 +243,17 @@ export class AutomationRecords {
   grant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess) {
     this.db
       .prepare(
-        'INSERT OR IGNORE INTO automation_grants(session_id,source_id,window_id,access,connection,window) VALUES(?,?,?,?,?,?)',
+        'INSERT OR IGNORE INTO automation_grants(session_id,source_id,window_id,access,connection,window,granted_at) VALUES(?,?,?,?,?,?,?)',
       )
-      .run(sessionId, target.sourceId, target.windowId, access, target.connection, target.window)
+      .run(
+        sessionId,
+        target.sourceId,
+        target.windowId,
+        access,
+        target.connection,
+        target.window,
+        this.now(),
+      )
     this.changed()
   }
   revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess): boolean {
@@ -355,25 +379,36 @@ export class AutomationRecords {
   }
 
   /**
-   * What a connection lists now: the windows it no longer has are gone for automation too, as when
-   * Canvas closes them. A window number a runtime gives again names another window.
+   * What a connection listed, read from `readAt`: a session whose terminal it no longer has ends,
+   * and a takeover or grant of a window it no longer has goes, for a window number a runtime gives
+   * again names another window. What came after the read began is newer than the listing and
+   * stays. A person's own mark on a window ends only when they end it.
    */
-  observe(sourceId: string, listed: ReadonlySet<string>): boolean {
-    const known = new Set([
-      ...this.sessions().flatMap((item) =>
-        item.sourceId === sourceId && item.windowId ? [item.windowId] : [],
-      ),
-      ...this.db
-        .prepare(
-          'SELECT window_id FROM automation_takeovers WHERE source_id=? UNION SELECT window_id FROM automation_grants WHERE source_id=? UNION SELECT window_id FROM automation_exclusive WHERE source_id=?',
-        )
-        .all(sourceId, sourceId, sourceId)
-        .map((row) => String(row.window_id)),
-    ])
-    const gone = [...known].filter((windowId) => !listed.has(windowId))
-    if (!gone.length || !this.removeWindows(sourceId, gone)) return false
-    this.store.publish()
-    return true
+  observe(sourceId: string, listed: ReadonlySet<string>, readAt: number): boolean {
+    const gone = (windowId: string | undefined) => !!windowId && !listed.has(windowId)
+    let changed = !!this.end(
+      (session) =>
+        session.sourceId === sourceId && gone(session.windowId) && session.createdAt <= readAt,
+      'terminal',
+      false,
+    ).ended.length
+    for (const takeover of this.takeovers())
+      if (takeover.sourceId === sourceId && gone(takeover.windowId) && takeover.takenAt <= readAt)
+        changed = this.releaseRow(takeover, 'closed') || changed
+    for (const row of this.db
+      .prepare(
+        'SELECT DISTINCT window_id FROM automation_grants WHERE source_id=? AND granted_at<=?',
+      )
+      .all(sourceId, readAt))
+      if (gone(String(row.window_id)))
+        changed =
+          this.db
+            .prepare(
+              'DELETE FROM automation_grants WHERE source_id=? AND window_id=? AND granted_at<=?',
+            )
+            .run(sourceId, String(row.window_id), readAt).changes > 0 || changed
+    if (changed) this.changed()
+    return changed
   }
   /** The windows closed through Canvas: their sessions end, and nothing of them stays. */
   removeWindows(sourceId: string, windowIds: readonly string[]): boolean {
@@ -398,8 +433,8 @@ export class AutomationRecords {
    * A connection removed, or pointed elsewhere: every session from it ends, and nothing refers to
    * its windows, whose ids may name others there.
    */
-  removeSource(sourceId: string) {
-    this.end((session) => session.sourceId === sourceId, 'connection', false)
+  removeSource(sourceId: string, reason: 'connection' | 'changed' = 'connection') {
+    this.end((session) => session.sourceId === sourceId, reason, false)
     for (const table of ['automation_takeovers', 'automation_grants', 'automation_exclusive'])
       this.db.prepare(`DELETE FROM ${table} WHERE source_id=?`).run(sourceId)
     this.touched()

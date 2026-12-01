@@ -70,6 +70,7 @@ export default {
     revoked: '在 Canvas 中结束',
     disabled: '其连接已关闭自动化',
     connection: '连接已移除',
+    changed: '连接已指向别处',
     terminal: '起始终端已关闭',
     idle: '闲置超时',
   },
