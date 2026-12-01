@@ -211,13 +211,23 @@ export class AutomationService implements Disposable {
   }
 
   /**
-   * What a connection lists now: a session whose terminal is gone ends, and a takeover of a
-   * window that is gone is released. A person's own mark on a window stays until they end it.
+   * What a connection lists now: a session whose pane or terminal is gone ends, and a takeover of
+   * a window that is gone is released. A person's own mark on a window stays until they end it.
    */
   observe(resource: SourceResource) {
-    if (resource.status !== 'online') return
-    const windows = new Set(resource.spaces.flatMap((space) => space.windows.map((w) => w.id)))
-    this.records.observe(resource.id, windows, resource.readSequence)
+    const source = this.store.get<Source>('source', resource.id)
+    if (resource.status !== 'online' || !source) return
+    const windows = resource.spaces.flatMap((space) => space.windows)
+    this.records.observe(
+      resource.id,
+      {
+        windows: new Set(windows.map((window) => window.id)),
+        panes: new Set(
+          windows.flatMap((window) => window.panes.flatMap((p) => paneAddress(source, p) ?? [])),
+        ),
+      },
+      resource.readSequence,
+    )
   }
 
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
@@ -341,8 +351,9 @@ export class AutomationService implements Disposable {
     }
     const parsed = requestSchema.safeParse(header)
     if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
-    // The bridge matched the window to this pane; outside any pane it is ''.
-    const pane = typeof header.paneId === 'string' ? header.paneId : ''
+    // The bridge names the pane's window only when its connection lists the pane: a pane it does
+    // not know, whatever the CLI says, is outside any pane ('').
+    const pane = window && typeof header.paneId === 'string' ? header.paneId : ''
     try {
       reply({
         ok: true,

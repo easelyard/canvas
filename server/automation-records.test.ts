@@ -30,6 +30,11 @@ async function fixture(t: TestContext) {
   const records = new AutomationRecords(store, () => clock.now)
   return { store, records, clock }
 }
+/** A listing of these windows, each with its one pane, `<window>-pane`. */
+const listed = (...windows: string[]) => ({
+  windows: new Set(windows),
+  panes: new Set(windows.map((id) => `${id}-pane`)),
+})
 const activity = (records: AutomationRecords) =>
   records.logRows().filter((row): row is AutomationActivityRow => row.kind === 'activity')
 const events = (records: AutomationRecords) =>
@@ -209,7 +214,7 @@ test('what a connection lists replaces what automation knew of its windows', asy
   store.automation.grant(other.id, target('gone'), 'read')
   store.automation.grant(other.id, target('kept'), 'read')
   store.automation.setExclusive(window('gone-too'), true)
-  assert.equal(records.observe(source.id, new Set(['kept']), currentSequence()), true)
+  assert.equal(records.observe(source.id, listed('kept'), currentSequence()), true)
   assert.equal(records.session(session.id), undefined, 'its terminal is gone')
   assert.equal(records.takeover(window('gone')), undefined)
   assert.deepEqual(
@@ -220,7 +225,7 @@ test('what a connection lists replaces what automation knew of its windows', asy
   assert.equal(records.exclusive(window('gone-too')), true, 'a person’s mark ends only by them')
   const released = events(records).find((row) => row.event === 'release')
   assert.deepEqual(released?.target, target('gone'), 'the log keeps the names it had')
-  assert.equal(records.observe(source.id, new Set(['kept']), currentSequence()), false)
+  assert.equal(records.observe(source.id, listed('kept'), currentSequence()), false)
 })
 
 test('a connection pointed elsewhere keeps nothing of its sessions or windows', async (t) => {
@@ -252,6 +257,28 @@ test('a pane of a connection pointed elsewhere joins no row from before', async 
   )
 })
 
+test('a session ends with its pane, while the window and its other panes stay', async (t) => {
+  const { records } = await fixture(t)
+  const closing = records.start('one', source.id, 'shared', 'first-pane'),
+    staying = records.start('two', source.id, 'shared', 'second-pane'),
+    outside = records.start('three', source.id, undefined, '')
+  records.take(closing, target('build'))
+  const read = currentSequence()
+  assert.equal(
+    records.observe(
+      source.id,
+      { windows: new Set(['shared', 'build']), panes: new Set(['second-pane', 'build-pane']) },
+      read,
+    ),
+    true,
+  )
+  assert.equal(records.session(closing.id), undefined)
+  assert.equal(records.endedBecause(closing.id), 'terminal')
+  assert.equal(records.takeover(window('build')), undefined, 'its takeover ends with it')
+  assert.ok(records.session(staying.id))
+  assert.ok(records.session(outside.id), 'outside any pane, no pane can close')
+})
+
 test('a session name can neither break a line nor reorder the text around it', () => {
   assert.equal(sessionName('ops\u202ekcatta\u202c\nbot', 'x'), 'ops kcatta  bot')
   assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')
@@ -265,14 +292,14 @@ test('a listing read before a window or a session began leaves them alone, whate
   const session = records.start('new', source.id, 'fresh', 'fresh-pane')
   records.grant(session.id, target('fresher'), 'read')
   records.take(session, target('fresher'))
-  assert.equal(records.observe(source.id, new Set(), read), false)
+  assert.equal(records.observe(source.id, listed(), read), false)
   assert.ok(records.session(session.id))
   assert.ok(records.takeover(window('fresher')))
   assert.equal(records.granted(session.id, window('fresher'), 'read'), true)
   // Eight hours ahead, as after a host slept: a listing read after them still speaks of them.
   clock.now += 9 * 3_600_000
   const later = records.start('later', source.id, 'later', 'later-pane')
-  assert.equal(records.observe(source.id, new Set(), currentSequence()), true)
+  assert.equal(records.observe(source.id, listed(), currentSequence()), true)
   assert.equal(records.session(session.id), undefined)
   assert.equal(records.session(later.id), undefined)
   assert.equal(records.takeover(window('fresher')), undefined)
@@ -284,10 +311,10 @@ test('a new server counts on from the records it keeps, so they are older than i
   // As a server before a restart had counted further than this one has.
   const far = currentSequence() + 1000
   store.db.prepare('UPDATE automation_sessions SET seq=? WHERE id=?').run(far, session.id)
-  assert.equal(records.observe(source.id, new Set(), currentSequence()), false)
+  assert.equal(records.observe(source.id, listed(), currentSequence()), false)
   new AutomationRecords(store)
   assert.ok(currentSequence() >= far)
-  assert.equal(records.observe(source.id, new Set(), currentSequence()), true)
+  assert.equal(records.observe(source.id, listed(), currentSequence()), true)
   assert.equal(records.session(session.id), undefined)
 })
 
