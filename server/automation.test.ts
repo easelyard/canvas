@@ -428,6 +428,12 @@ test('automation: two agents in two panes of one window keep their own sessions'
   )
   assert.ok(f.store.automation.session(second), 'the other pane keeps its session')
   assert.ok(f.store.automation.session(again))
+  // Replaced again, the first session's CLI still hears why it ended.
+  assert.equal((await f.canvas(['automation', 'start', '--name', 'one'])).code, 0)
+  assert.equal(
+    (await f.canvas(['automation', 'status', '--session', first])).stderr,
+    'canvas: this automation session has ended: replaced by a new session started in its pane\n',
+  )
 })
 
 test('automation: the page has sessions a page at a time, the latest first, or the one asked for', async (t) => {

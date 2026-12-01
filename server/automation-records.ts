@@ -82,14 +82,13 @@ export function sessionName(value: string | undefined, fallback: string) {
   return (readableName(value ?? '') || readableName(fallback)).slice(0, 100)
 }
 /**
- * Who a log row is about. A pane runs one session at a time and starts another as it pleases, so
- * there the actor is the pane and the name it gives, whichever session it runs now; outside any
- * pane, it is the session.
+ * Who a log row is about: the place a session runs from, which its CLI cannot choose, a pane of a
+ * connection or the connection outside any pane. A place starts sessions as it pleases, under any
+ * name, so its rows are its own whichever session it runs now; the name is only what they show.
  */
-const actorOf = (session: SessionRow) =>
-  session.pane ? JSON.stringify([session.sourceId, session.pane, session.name]) : session.id
-/** How every pane actor of a connection begins. */
-const paneActorsOf = (sourceId: string) => JSON.stringify([sourceId]).slice(0, -1) + ','
+const actorOf = (session: SessionRow) => JSON.stringify([session.sourceId, session.pane])
+/** How every actor of a connection begins. */
+const actorsOf = (sourceId: string) => JSON.stringify([sourceId]).slice(0, -1) + ','
 /** How many ended sessions are remembered: a pane may start one after another without end. */
 const ENDED_KEPT = 1000
 /** A takeover with the names its window had when it was taken, and the sequence it was taken at. */
@@ -485,11 +484,11 @@ export class AutomationRecords {
       if (takeover.sourceId === sourceId) this.releaseRow(takeover, 'closed')
     for (const table of ['automation_grants', 'automation_exclusive'])
       this.db.prepare(`DELETE FROM ${table} WHERE source_id=?`).run(sourceId)
-    // Its pane ids may name other panes now: rows of the panes it had are joined no more.
-    const panes = paneActorsOf(sourceId)
+    // Its pane ids may name other panes now: rows of the places it had are joined no more.
+    const places = actorsOf(sourceId)
     this.db
       .prepare('UPDATE automation_log SET actor=session_id WHERE substr(actor,1,length(?))=?')
-      .run(panes, panes)
+      .run(places, places)
     this.touched()
   }
 
@@ -517,8 +516,8 @@ export class AutomationRecords {
   /** A row joined by what the session did now: it follows the session, the latest it is about. */
   private updateRow(session: SessionRow, id: number, now: number, body: object) {
     this.db
-      .prepare('UPDATE automation_log SET session_id=?, ended_at=?, body=? WHERE id=?')
-      .run(session.id, now, JSON.stringify(body), id)
+      .prepare('UPDATE automation_log SET session_id=?, name=?, ended_at=?, body=? WHERE id=?')
+      .run(session.id, session.name, now, JSON.stringify(body), id)
   }
   /**
    * An authorization event. The same one from the same actor on the same terminal within a row's
