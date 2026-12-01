@@ -93,6 +93,20 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
   f.setCli({})
   const all = await f.canvas(['assets', 'list', '--all'])
   for (const id of [own, theirs.id, unassociated.id]) assert.ok(all.stdout.includes(id))
+
+  // Tightened while a push is under way, the setting holds for the write.
+  const receive = f.files.receive.bind(f.files)
+  f.files.receive = (...args) => {
+    f.setCli({ assets: 'connection' })
+    return receive(...args)
+  }
+  const late = await f.canvas(['assets', 'push', '--to', theirs.id, 'a.txt'])
+  assert.equal(late.code, 1)
+  assert.equal(
+    late.stderr,
+    `canvas: that Asset is not one of this connection's (${SETTINGS} › Assets)\n`,
+  )
+  assert.equal(f.store.assets.get(theirs.id)!.files.length, 1, 'nothing was written to it')
 })
 
 test('automation off for a connection refuses every automation command from it', async (t) => {

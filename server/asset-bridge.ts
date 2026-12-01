@@ -4,7 +4,7 @@ import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
 import { assetName, assetSize, type AssetView } from '../shared/assets.ts'
-import { assetInScope, cliSettingsOf } from './cli-permissions.ts'
+import { assetInScope, bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 
@@ -280,6 +280,15 @@ export async function serveAssetRequest(
         const current = store.get<Source>('source', source.id)
         if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
           return fail('connection-changed')
+        // A transfer takes time: what the connection's CLI may do is asked again as it writes.
+        const settings = cliSettingsOf(store, current)
+        const refused = bridgeRefusal(settings, 'asset')
+        if (refused) return fail(refused)
+        if (header.to !== undefined) {
+          const target = records.get(header.to as string)
+          if (!target) return fail('asset-not-found')
+          if (!assetInScope(settings.assets, current, target)) return fail('cli-assets-scope')
+        }
         try {
           // Everything the CLI sends is a CLI upload, of this connection and the window its pane
           // belongs to; an update records that on the versions it writes.
