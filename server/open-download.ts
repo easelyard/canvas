@@ -20,6 +20,8 @@ import { LineSplitter } from './lines.ts'
 
 const MAX_HEADER = 16 * 1024
 const MAX_TRANSFERS_PER_SOURCE = 4
+/** Automation requests wait on people and programs, in slots of their own. */
+const MAX_AUTOMATION_PER_SOURCE = 32
 const HANDSHAKE_TIMEOUT = 30_000
 const CONTEXT_TIMEOUT = 10_000
 const STAGED_LIFETIME = 60 * 60_000
@@ -104,6 +106,8 @@ interface Bridge {
   root: string
   server: Server
   sockets: Set<Socket>
+  /** The sockets of automation requests, which the transfer limit leaves out. */
+  automation: Set<Socket>
   cleanupRuntime: () => Promise<void>
   cleanupRegistry: () => Promise<void>
   signature: string
@@ -339,6 +343,7 @@ export class OpenDownloadService {
         root,
         server,
         sockets,
+        automation: new Set(),
         cleanupRuntime: prepared.cleanup,
         cleanupRegistry: async () => {},
         signature,
@@ -442,7 +447,13 @@ export class OpenDownloadService {
         : undefined
     if (!request) return refuse()
     const bridge = this.sources.get(source.id)?.bridge
-    if (!bridge || bridge.source !== source || bridge.sockets.size > MAX_TRANSFERS_PER_SOURCE)
+    if (!bridge || bridge.source !== source) return refuse()
+    // A session waiting on its workers never takes the slots of the connection's other commands.
+    if (request.kind === 'automation') {
+      if (bridge.automation.size >= MAX_AUTOMATION_PER_SOURCE) return refuse('automation-busy')
+      bridge.automation.add(socket)
+      socket.once('close', () => bridge.automation.delete(socket))
+    } else if (bridge.sockets.size - bridge.automation.size > MAX_TRANSFERS_PER_SOURCE)
       return refuse()
     const refused = this.options.refusal?.(source, request.kind)
     if (refused) return refuse(refused)

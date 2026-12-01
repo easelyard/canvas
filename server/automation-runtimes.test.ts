@@ -102,7 +102,7 @@ test(
       'a wait that runs out checks in',
     )
     await control.send(source, address, 'sleep 30', { caller }, signal)
-    await control.keys(source, address, ['ctrl+c'], caller)
+    await control.keys(source, address, ['ctrl+c'], caller, signal)
     await control.send(source, address, 'echo after-$((1+1))', { caller }, signal)
     await until(
       () => control.read(source, address),
@@ -190,7 +190,7 @@ test(
     // A pane with no agent status counts as working, as in Core, until the wait runs out.
     const working = await control.wait(source, pane, { caller, timeout: 1 }, signal)
     assert.deepEqual([working.ended, working.reason], [false, 'timeout'])
-    await control.keys(source, pane, ['ctrl+c'], caller)
+    await control.keys(source, pane, ['ctrl+c'], caller, signal)
     assert.equal((await control.interrupt(source, pane, undefined, signal)).key, 'ctrl+c')
     await assert.rejects(control.read(source, 'w9:p9'), /not found/u)
   },

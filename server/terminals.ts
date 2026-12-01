@@ -439,6 +439,8 @@ export class LiveTerminal {
     const deadline = Date.now() + PASTE_TOTAL_LIMIT_MS
     for (const [index, segment] of segments.entries()) {
       if (this.closed) throw new Error('windowClosed')
+      // A session may take the window over between two segments: the rest is not typed.
+      if (this.locked) throw new Error('takenOver')
       const pace =
         segment.file && index < segments.length - 1
           ? Math.min(PASTE_SETTLE_LIMIT_MS, deadline - Date.now())
@@ -756,7 +758,7 @@ export class LiveTerminal {
     if (this.pasting)
       this.holdInput(
         this.pasting.then(() => {
-          if (!this.closed) this.proc.write(data)
+          if (!this.closed && !this.locked) this.proc.write(data)
         }),
       )
     else this.proc.write(data)
@@ -1009,11 +1011,10 @@ export class TerminalManager {
     action: PaneAction,
     authorized: () => boolean,
   ) {
-    return (await this.paneClient(source, spaceId, windowId)).paneAction(
-      context,
-      action,
-      authorized,
-    )
+    // A person changes the window's panes only while no session holds it, like its input.
+    const allowed = () => authorized() && !this.inputLock?.(source.id, windowId)
+    if (!allowed()) throw new Error('An automation session has taken this window over')
+    return (await this.paneClient(source, spaceId, windowId)).paneAction(context, action, allowed)
   }
   async captureFilePaste(sourceId: string, windowId: string, ws: TerminalChannel) {
     return (await this.entry(sourceId, windowId))?.captureFilePaste(ws)

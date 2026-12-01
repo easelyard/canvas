@@ -6,6 +6,7 @@ import {
   Lines,
   machineBridge,
   routingError,
+  quoted,
   send,
   settingRefusal,
   type Runtime,
@@ -50,11 +51,19 @@ const reasons: Record<string, string> = {
   'automation-invalid': 'invalid automation request; update the Canvas CLI and server together',
   'automation-unavailable': 'automation is not enabled on this Canvas server',
   'automation-failed': 'Canvas could not complete this request',
+  'automation-busy':
+    'too many automation requests from this connection are waiting; retry when one ends',
 }
-/** A name another session gave itself, with nothing that could steer this terminal. */
-const shown = (value: unknown) =>
-  JSON.stringify(String(value)).replace(
-    /[\u007f-￿]/gu,
+/** A word from a program or a runtime, with every control or format character escaped. */
+const word = (value: unknown) =>
+  String(value).replace(
+    /[\p{Cc}\p{Cf}\u2028\u2029]/gu,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  )
+/** JSON whose strings carry no C1 control or format character a terminal could act on. */
+const json = (value: unknown) =>
+  JSON.stringify(value).replace(
+    /[\u007f-\u009f\p{Cf}\u2028\u2029]/gu,
     (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
   )
 
@@ -109,7 +118,7 @@ export async function automationRequest(
       const refused = settingRefusal(reply)
       if (refused) throw refused
       if (reply.reason === 'automation-taken')
-        throw new CanvasError(`taken over by ${shown(reply.by)}`)
+        throw new CanvasError(`taken over by ${quoted(String(reply.by))}`)
       if (reply.reason === 'pane-unavailable')
         throw routingError(identity, 'herdr pane is unavailable')
       throw new CanvasError(
@@ -122,18 +131,23 @@ export async function automationRequest(
   }
 }
 
-/** What a command prints: JSON for programs (or with --json), plain lines for a person. */
+/**
+ * What a command prints: JSON for programs (or with --json), plain lines for a person. Names come
+ * from other terminals and their programs, so none reaches this terminal unescaped.
+ */
 export function printResult(
   action: AutomationAction,
   reply: Record<string, unknown>,
-  json: boolean,
+  asJson: boolean,
 ) {
   const { ok: _ok, ...result } = reply
   const out = (text: string) => process.stdout.write(text.endsWith('\n') ? text : text + '\n')
-  if (action === 'start') return out(String(reply.session))
+  if (action === 'start') return out(word(reply.session))
+  // A screen is what `hc read` prints: text the runtime has already stripped of controls.
   if (action === 'read') return out(String(reply.text ?? ''))
   if (action === 'end' || action === 'take') return
-  if (json) return out(JSON.stringify(result))
+  if (asJson) return out(json(result))
+  const name = (value: unknown) => quoted(String(value))
   if (action === 'release') return reply.released ? undefined : out('not taken over')
   if (action === 'ls') {
     const windows = (reply.windows as Array<Record<string, unknown>>) ?? []
@@ -141,12 +155,12 @@ export function printResult(
       windows
         .map((item) =>
           [
-            item.target,
-            item.status,
+            name(item.target),
+            word(item.status),
             item.taken === true
               ? 'taken by this session'
               : item.taken
-                ? `taken by ${shown(item.taken)}`
+                ? `taken by ${name(item.taken)}`
                 : '',
             item.exclusive ? 'kept by a person' : '',
           ]
@@ -160,13 +174,13 @@ export function printResult(
     const session = reply.session as Record<string, unknown>
     return out(
       [
-        `session ${shown(session.name)} ${session.id}`,
-        `trust ${session.trust}`,
-        ...(session.origin ? [`started in ${session.origin}`] : []),
+        `session ${name(session.name)} ${word(session.id)}`,
+        `trust ${word(session.trust)}`,
+        ...(session.origin ? [`started in ${name(session.origin)}`] : []),
         ...((session.grants as Array<{ target: string; access: string }>) ?? []).map(
-          (grant) => `may ${grant.access} ${grant.target}`,
+          (grant) => `may ${word(grant.access)} ${name(grant.target)}`,
         ),
-        ...((session.takeovers as string[]) ?? []).map((target) => `holds ${target}`),
+        ...((session.takeovers as string[]) ?? []).map((target) => `holds ${name(target)}`),
       ].join('\n'),
     )
   }
@@ -176,8 +190,9 @@ export function printResult(
     return out(
       [wait.ended ? 'ended' : 'still working', wait.reason, wait.status, wait.exit_code]
         .filter((part) => part !== undefined && part !== null && part !== '')
+        .map(word)
         .join(' · '),
     )
   }
-  if (action === 'interrupt') return out(`${result.key} · ${result.outcome}`)
+  if (action === 'interrupt') return out(`${word(result.key)} · ${word(result.outcome)}`)
 }

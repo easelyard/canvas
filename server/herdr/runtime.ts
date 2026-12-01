@@ -294,8 +294,8 @@ const control: TerminalControl = {
         : {}),
     }
   },
-  async keys(source, pane, keys) {
-    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys })
+  async keys(source, pane, keys, _caller, signal) {
+    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal)
   },
   async wait(source, pane, { timeout, output }, signal) {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS

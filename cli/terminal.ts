@@ -138,7 +138,7 @@ export async function machineBridge(
 }
 
 /** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */
-const quoted = (value: string) =>
+export const quoted = (value: string) =>
   JSON.stringify(value).replace(
     /[\u007f-\uffff]/gu,
     (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),

@@ -75,6 +75,7 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
 }
 
 test('canvas automation sends one request per command, as the options name it', async (t) => {
+  const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
   const f = await fixture(t, (header) =>
     header.action === 'start'
       ? [{ ok: true, session: 'S-1', name: 'builder' }]
@@ -92,7 +93,7 @@ test('canvas automation sends one request per command, as the options name it', 
   const read = await f.canvas(['read', 'Alpha/build', '--lines', '20'])
   assert.deepEqual([read.code, read.stdout], [0, 'screen\n'], 'a person was asked, then it read')
   const sent = await f.canvas(['send', 'Alpha/build/2', 'make test', '--wait', '--timeout', '30'], {
-    CANVAS_AUTOMATION_SESSION: 'S-2',
+    CANVAS_AUTOMATION_SESSION: SESSION,
   })
   assert.equal(sent.code, 0, sent.stderr)
   assert.deepEqual(JSON.parse(sent.stdout).wait, { ended: true, reason: 'status', status: 'idle' })
@@ -104,7 +105,7 @@ test('canvas automation sends one request per command, as the options name it', 
     {
       ...frame,
       action: 'send',
-      session: 'S-2',
+      session: SESSION,
       target: 'Alpha/build/2',
       timeout: 30,
       text: 'make test',
@@ -156,4 +157,29 @@ test('canvas automation usage errors name what is wrong and send nothing', async
   assert.equal(help.code, 0)
   assert.match(help.stdout, /^Usage: canvas automation <command>/u)
   assert.match(help.stdout, /On herdr: send types the text and\nEnter at once/u)
+})
+
+test('canvas automation escapes what other terminals named, in every line it prints', async (t) => {
+  const evil = 'build\u001b]0;pwned\u0007‮'
+  const f = await fixture(t, (header) =>
+    header.action === 'ls'
+      ? [{ ok: true, windows: [{ target: `Alpha/${evil}`, status: 'idle', taken: evil }] }]
+      : [
+          {
+            ok: true,
+            session: {
+              id: 'x',
+              name: evil,
+              trust: 'none',
+              origin: evil,
+              grants: [],
+              takeovers: [evil],
+            },
+          },
+        ],
+  )
+  for (const args of [['ls'], ['status'], ['ls', '--json']]) {
+    const { stdout } = await f.canvas(args)
+    assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/u, args.join(' '))
+  }
 })

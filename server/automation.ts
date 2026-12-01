@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
 import {
+  AUTOMATION_TEXT_BYTES,
   trustCovers,
   type AutomationAccess,
   type AutomationAnswer,
@@ -20,6 +21,7 @@ import {
   type AutomationRecords,
   type AutomationSession,
 } from './automation-records.ts'
+import { cliSettingsOf } from './cli-permissions.ts'
 import { CoreRpcError } from './core/rpc.ts'
 import { HerdrApiError } from './herdr/api.ts'
 import {
@@ -32,6 +34,7 @@ import {
 import type { Source, Store } from './state.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
+const windowKey = (window: AutomationWindow) => `${window.sourceId}/${window.windowId}`
 
 /** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
 const requestSchema = z.object({
@@ -54,7 +57,11 @@ const requestSchema = z.object({
   lines: z.number().int().min(0).max(100_000).optional(),
   timeout: z.number().finite().min(0).max(86_400).optional(),
   output: z.string().min(1).max(4096).optional(),
-  text: z.string().max(12_000).optional(),
+  // The whole request is one bridge line of at most 16 KiB.
+  text: z
+    .string()
+    .refine((text) => Buffer.byteLength(text) <= AUTOMATION_TEXT_BYTES)
+    .optional(),
   keys: z.array(z.string().min(1).max(64)).min(1).max(256).optional(),
   wait: z.boolean().optional(),
   force: z.boolean().optional(),
@@ -110,8 +117,18 @@ export interface AutomationOptions {
   sweepMs?: number
 }
 
+/** Input a session is typing now; it is cancelled when the session no longer holds the window. */
+interface Typing {
+  sessionId: string
+  window: AutomationWindow
+  abort: AbortController
+}
+
 export class AutomationService implements Disposable {
   private readonly pending = new Map<string, Pending>()
+  private readonly typing = new Set<Typing>()
+  /** The windows a session holds, as `sourceId/windowId`; every browser input asks this. */
+  private held = new Set<string>()
   private readonly sweeper: ReturnType<typeof setInterval>
   private readonly records: AutomationRecords
   private readonly store: Store
@@ -122,12 +139,13 @@ export class AutomationService implements Disposable {
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     this.store.on('change', this.reconcile)
+    this.reconcile()
     this.sweep()
   }
 
   /** Whether a session holds the window: every browser may only read it. */
   locked(sourceId: string, windowId: string): boolean {
-    return !!this.records.takeover({ sourceId, windowId })
+    return this.held.has(windowKey({ sourceId, windowId }))
   }
 
   // What a person does in a browser.
@@ -162,7 +180,7 @@ export class AutomationService implements Disposable {
       this.settle(pending, false)
       return false
     }
-    if (answer === 'session') this.records.grant(session.id, prompt, prompt.access)
+    if (answer === 'session') this.records.grant(session.id, pending.target, prompt.access)
     // The answer is the one event: it names the trust it set.
     else if (answer === 'trust-read' || answer === 'trust-readwrite')
       this.records.setTrust(session.id, answer === 'trust-read' ? 'read' : 'readwrite', false)
@@ -178,16 +196,7 @@ export class AutomationService implements Disposable {
   observe(resource: SourceResource) {
     if (resource.status !== 'online') return
     const windows = new Set(resource.spaces.flatMap((space) => space.windows.map((w) => w.id)))
-    const { ended, released } = this.records.end(
-      (session) =>
-        session.sourceId === resource.id && !!session.windowId && !windows.has(session.windowId),
-      'terminal',
-    )
-    let changed = ended.length > 0 || released.length > 0
-    for (const takeover of this.records.takeovers())
-      if (takeover.sourceId === resource.id && !windows.has(takeover.windowId))
-        changed = this.records.release(takeover, 'closed') || changed
-    if (changed) this.options.locksChanged()
+    if (this.records.observe(resource.id, windows)) this.options.locksChanged()
   }
 
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
@@ -202,10 +211,37 @@ export class AutomationService implements Disposable {
     if (changed) this.options.locksChanged()
   }
 
-  /** A prompt whose session ended meanwhile is denied at once. */
+  /**
+   * After every change: a session whose connection may no longer automate ends; a prompt whose
+   * session ended is denied; input a session no longer holds its window for is cancelled before
+   * it is typed; and the held windows are read again for the browsers' input.
+   */
   private readonly reconcile = () => {
+    const disabled = this.records
+      .sessions()
+      .filter((session) => {
+        const source = this.store.get<Source>('source', session.sourceId)
+        return !source || !cliSettingsOf(this.store, source).automation
+      })
+      .map((session) => session.id)
+    // Ending publishes a change, which runs this again with them gone.
+    if (disabled.length) {
+      this.records.end((session) => disabled.includes(session.id), 'disabled')
+      this.options.locksChanged()
+      return
+    }
     for (const pending of this.pending.values())
       if (!this.records.session(pending.prompt.sessionId)) this.settle(pending, false)
+    const takeovers = this.records.takeovers()
+    this.held = new Set(takeovers.map(windowKey))
+    for (const typing of this.typing)
+      if (
+        !takeovers.some(
+          (item) =>
+            item.sessionId === typing.sessionId && windowKey(item) === windowKey(typing.window),
+        )
+      )
+        typing.abort.abort()
   }
 
   // A terminal's request, over its connection's bridge.
@@ -294,13 +330,13 @@ export class AutomationService implements Disposable {
       case 'take': {
         this.takeable(session, resolved)
         await this.authorize(session, resolved, 'take', socket)
-        const taken = this.records.take(session, window, resolved.target)
+        const taken = this.records.take(session, resolved.target)
         if (taken !== 'taken') this.takeable(session, resolved)
         this.options.locksChanged()
         return {}
       }
       case 'release': {
-        const released = this.records.release(window, 'release', session.id, resolved.target)
+        const released = this.records.release(window, 'release', session.id)
         if (released) this.options.locksChanged()
         return { released }
       }
@@ -312,24 +348,41 @@ export class AutomationService implements Disposable {
         held ? 'automation-taken' : 'automation-not-taken',
         held ? { by: held.name } : {},
       )
-    let result: object
-    if (request.action === 'send') {
-      if (request.text === undefined) throw new Refused('automation-invalid')
-      result = await control.send(
-        resolved.source,
-        resolved.address,
-        request.text,
-        { caller, wait: request.wait, timeout: request.timeout, force: request.force },
-        signal,
-      )
-    } else if (request.action === 'keys') {
-      if (!request.keys) throw new Refused('automation-invalid')
-      await control.keys(resolved.source, resolved.address, request.keys, caller)
-      result = {}
-    } else
-      result = await control.interrupt(resolved.source, resolved.address, request.timeout, signal)
-    this.records.count(session, resolved.target, 'writes')
-    return result
+    // A person who takes the window back before the runtime is asked to type stops the input.
+    const typing: Typing = { sessionId: session.id, window, abort: new AbortController() }
+    this.typing.add(typing)
+    const typed = AbortSignal.any([signal, typing.abort.signal])
+    try {
+      let result: object
+      if (request.action === 'send') {
+        if (request.text === undefined) throw new Refused('automation-invalid')
+        result = await control.send(
+          resolved.source,
+          resolved.address,
+          request.text,
+          { caller, wait: request.wait, timeout: request.timeout, force: request.force },
+          typed,
+        )
+      } else if (request.action === 'keys') {
+        if (!request.keys) throw new Refused('automation-invalid')
+        await control.keys(resolved.source, resolved.address, request.keys, caller, typed)
+        result = {}
+      } else
+        result = await control.interrupt(resolved.source, resolved.address, request.timeout, typed)
+      this.records.count(session, resolved.target, 'writes')
+      return result
+    } catch (error) {
+      if (typing.abort.signal.aborted && !signal.aborted) {
+        const now = this.records.takeover(window)
+        throw new Refused(
+          now ? 'automation-taken' : 'automation-not-taken',
+          now ? { by: now.name } : {},
+        )
+      }
+      throw error
+    } finally {
+      this.typing.delete(typing)
+    }
   }
 
   /**
@@ -407,6 +460,10 @@ export class AutomationService implements Disposable {
           id: randomUUID(),
           sessionId: session.id,
           name: session.name,
+          origin: {
+            sourceId: session.sourceId,
+            ...(session.windowId ? { windowId: session.windowId } : {}),
+          },
           sourceId: resolved.source.id,
           windowId: resolved.window.id,
           access,
@@ -493,6 +550,8 @@ export class AutomationService implements Disposable {
       if (!rest.length) continue
       const resource = await this.options.resources(source)
       if (resource.status !== 'online') throw new Refused('automation-offline')
+      // What a connection lists when it is used is what automation knows of it.
+      this.observe(resource)
       for (const window of resource.spaces.flatMap((space) => space.windows))
         for (const remainder of rest)
           for (const name of new Set([window.name, window.id])) {

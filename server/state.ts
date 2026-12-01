@@ -292,14 +292,19 @@ export class Store extends EventEmitter {
       this.validateAssetNodes(canvas)
       result = { ...result, nodes: this.normalizeNodes(canvas.nodes) }
     }
+    const previous = kind === 'source' ? this.get<Source>('source', result.id) : undefined
     this.upsert(kind, result.id, result)
-    if (kind === 'source')
+    if (kind === 'source') {
+      const key = sourceConnectionKey(result as unknown as Source)
       this.cancelRemovals(
         (item) =>
           item.node.type === 'terminal' &&
           item.node.sourceId === result.id &&
-          item.sourceKey !== sourceConnectionKey(result as unknown as Source),
+          item.sourceKey !== key,
       )
+      // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
+      if (previous && sourceConnectionKey(previous) !== key) this.automation.removeSource(result.id)
+    }
     this.changed()
     return result
   }

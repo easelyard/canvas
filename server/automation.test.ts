@@ -228,3 +228,64 @@ test('automation: a request outside any pane names its session; another connecti
   })
   assert.equal(missing.stderr, 'canvas: no such terminal; canvas automation ls lists them\n')
 })
+
+test('automation: a prompt says where its session started, which its own name cannot change', async (t) => {
+  const f = await bridgeFixture(t)
+  await f.canvas(['automation', 'start', '--name', 'agent‮ (Alpha/docs)\nfake'], 'docs-pane')
+  const reading = f.canvas(['automation', 'read', 'Alpha/build'], 'docs-pane')
+  const [prompt] = await prompted(f)
+  assert.equal(prompt!.name, 'agent  (Alpha/docs) fake')
+  assert.deepEqual(prompt!.origin, { sourceId: f.source.id, windowId: 'docs' })
+  f.automation.answer(prompt!.id, 'deny')
+  await reading
+})
+
+test('automation: turning it off for a connection ends its sessions and their takeovers', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.setCli({ automation: false })
+  assert.equal(f.store.automation.session(session), undefined)
+  assert.equal(f.automation.locked(f.source.id, 'build'), false, 'nothing stays locked')
+})
+
+test('automation: a person taking the window back stops a send the runtime has not typed yet', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  let resume!: () => void
+  f.slow.send = new Promise((resolve) => (resume = resolve))
+  const reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const sending = f.canvas(['automation', 'send', 'Alpha/build', 'rm -rf build'])
+  // Its request reached the runtime, which has not typed it.
+  await reached
+  f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
+  resume()
+  const sent = await sending
+  assert.equal(sent.code, 1)
+  assert.equal(sent.stderr, 'canvas: take this terminal over first (canvas automation take)\n')
+  assert.deepEqual(
+    f.calls.filter((call) => call.op === 'send'),
+    [],
+    'nothing was typed after 收回',
+  )
+})
+
+test('automation: waiting requests never take the slots of the connection’s other commands', async (t) => {
+  const f = await bridgeFixture(t)
+  const reads = await Promise.all(
+    Array.from({ length: 6 }, async (_, index) => {
+      const pane = ['origin-pane', 'build-pane', 'docs-pane'][index % 3]!
+      if (index < 3) await f.canvas(['automation', 'start'], pane)
+      return pane
+    }),
+  )
+  const waiting = reads.map((pane) => f.canvas(['automation', 'read', 'Alpha/docs'], pane))
+  await prompted(f, 3)
+  const listed = await f.canvas(['assets', 'list'])
+  assert.equal(listed.code, 0, listed.stderr)
+  for (const prompt of f.store.snapshot().automation.prompts) f.automation.answer(prompt.id, 'deny')
+  await Promise.all(waiting)
+})

@@ -17,7 +17,7 @@ import type { CliSettings } from '../../../../shared/settings'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
-import { settingsField } from '../../utils/settings/settings-field'
+import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
@@ -206,11 +206,21 @@ const subdialog = ref<'terminal' | 'font' | 'features'>()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
 const view = useViewStore()
-// What every connection's CLI may do unless it says otherwise; the shared state brings it back.
-const saveCli = (cli: Partial<CliSettings>) =>
-  void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ cli }) }).catch(notify.error)
+// What every connection's CLI may do unless it says otherwise. Only the field changed is sent, so
+// devices changing different ones never undo each other; the shared state brings it back.
+function saveCli(cli: Partial<CliSettings>) {
+  const changed = Object.fromEntries(
+    Object.entries(cli).filter(
+      ([key, value]) => props.settings.cli[key as keyof CliSettings] !== value,
+    ),
+  )
+  if (Object.keys(changed).length)
+    void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ cli: changed }) }).catch(
+      notify.error,
+    )
+}
 provideSegmentedFit()
-const separator = { root: 'my-1', label: 'text-xs text-muted font-normal' }
+const separator = settingsSeparator
 // The switch shows on, off and waiting; text says only why the screen is not kept awake.
 const wakeStatus = computed(
   () =>

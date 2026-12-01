@@ -49,12 +49,18 @@ export async function bridgeFixture(t: TestContext) {
   })
   /** What the terminals were asked to do, as their runtime would have been. */
   const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
+  /** While set, a send waits for it before it types, as a slow runtime would, saying it arrived. */
+  const slow: { send?: Promise<void>; reached?: () => void } = {}
   const control: TerminalControl = {
     async read(_source, terminal, lines) {
       calls.push({ op: 'read', terminal, lines })
       return { text: `screen of ${terminal}`, complete: true }
     },
-    async send(_source, terminal, text, options) {
+    async send(_source, terminal, text, options, signal) {
+      slow.reached?.()
+      await slow.send
+      // A runtime asked to stop does not type.
+      signal.throwIfAborted()
       calls.push({ op: 'send', terminal, text, caller: options.caller })
       return { status: 'idle' }
     },
@@ -138,6 +144,7 @@ export async function bridgeFixture(t: TestContext) {
     windows,
     automation,
     calls,
+    slow,
     locks: () => locks,
     canvas,
     /** Keeps an Asset of one small file, belonging where `association` says. */
