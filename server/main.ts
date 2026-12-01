@@ -31,7 +31,7 @@ import { CaptureService, serveCaptureRequest } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
 import { SourcePreviewService } from './source-preview.ts'
 import { RecordingService } from './recording.ts'
-import { captureToolbarHeight } from '../shared/capture.ts'
+import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
 import { sendComposer } from './composer-send.ts'
 import { buildInfo } from './build-info.ts'
 import { announceLogging, log, watchEventLoop } from './log.ts'
@@ -43,8 +43,12 @@ const store = new Store(join(dataDir, 'canvas.db'))
 const urlForwards = new UrlForwardService(store)
 const captures = new CaptureService(store, {
   onChange: (sourceId, windowId) => {
-    void terminals.captureChanged(sourceId, windowId)
+    void terminals.publish(sourceId, windowId, captureState(sourceId, windowId))
   },
+})
+const captureState = (sourceId: string, windowId: string): CaptureState => ({
+  type: 'capture',
+  capture: captures.current(sourceId, windowId),
 })
 const assets = new AssetStore(dataDir, store)
 const completionReads = new CompletionReads(store)
@@ -57,9 +61,9 @@ const terminals = new TerminalManager(
       windowId,
       captures.current(sourceId, windowId) ? captureToolbarHeight : 0,
     ),
-  (sourceId, windowId) => captures.current(sourceId, windowId),
   (source, windowId) => store.markWindowRead(source, windowId),
 )
+terminals.windowState(captureState)
 const watchers = new SourceWatchers({
   sources: () => store.list<Source>('source'),
   follow: followResources,
