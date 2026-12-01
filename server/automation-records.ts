@@ -70,6 +70,7 @@ const sessionOf = (row: Record<string, unknown>): SessionRow => ({
   activeAt: Number(row.active_at),
   seq: Number(row.seq),
 })
+const windowKey = (window: AutomationWindow) => `${window.sourceId}/${window.windowId}`
 const sameTarget = (a?: AutomationWindow, b?: AutomationWindow) =>
   a?.sourceId === b?.sourceId && a?.windowId === b?.windowId
 
@@ -107,6 +108,8 @@ export class AutomationRecords {
   prompts: AutomationPrompt[] = []
 
   private publishing?: ReturnType<typeof setTimeout>
+  /** Why takeovers ended since the service last asked, by `sourceId/windowId`. */
+  private released = new Map<string, AutomationReleaseReason>()
 
   constructor(
     private readonly store: Store,
@@ -231,6 +234,7 @@ export class AutomationRecords {
     for (const session of ending) {
       for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
         this.log(session, takeover, { event: 'release', reason: 'ended' })
+        this.released.set(windowKey(takeover), 'ended')
         released.push(takeover)
       }
       this.log(session, undefined, { event: 'end', reason })
@@ -313,6 +317,12 @@ export class AutomationRecords {
   takeover(window: AutomationWindow): HeldWindow | undefined {
     return this.takeovers().find((item) => sameTarget(item, window))
   }
+  /** Why takeovers ended since this was last asked, which the service follows on every change. */
+  releasedSince(): ReadonlyMap<string, AutomationReleaseReason> {
+    const released = this.released
+    this.released = new Map()
+    return released
+  }
   /** Takes the window for the session, unless another session or a person holds it. */
   take(session: SessionRow, target: AutomationLogTarget): 'taken' | 'exclusive' | HeldWindow {
     if (this.exclusive(target)) return 'exclusive'
@@ -355,6 +365,7 @@ export class AutomationRecords {
     this.db
       .prepare('DELETE FROM automation_takeovers WHERE source_id=? AND window_id=?')
       .run(window.sourceId, window.windowId)
+    this.released.set(windowKey(window), reason)
     const session = this.session(held.sessionId)
     if (session) this.log(session, held, { event: 'release', reason })
     return true
@@ -470,7 +481,9 @@ export class AutomationRecords {
    */
   removeSource(sourceId: string, reason: 'connection' | 'changed' = 'connection') {
     this.end((session) => session.sourceId === sourceId, reason, false)
-    for (const table of ['automation_takeovers', 'automation_grants', 'automation_exclusive'])
+    for (const takeover of this.takeovers())
+      if (takeover.sourceId === sourceId) this.releaseRow(takeover, 'closed')
+    for (const table of ['automation_grants', 'automation_exclusive'])
       this.db.prepare(`DELETE FROM ${table} WHERE source_id=?`).run(sourceId)
     // Its pane ids may name other panes now: rows of the panes it had are joined no more.
     const panes = paneActorsOf(sourceId)

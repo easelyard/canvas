@@ -305,6 +305,15 @@ test('automation: a person taking the window back stops a send the runtime has n
     [],
     'nothing was typed after 收回',
   )
+  // Its window closing says that, not that a person took it.
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/docs'])).code, 0)
+  f.slow.send = new Promise((resolve) => (resume = resolve))
+  const again = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const closing = f.canvas(['automation', 'send', 'Alpha/docs', 'make'])
+  await again
+  f.store.removeWindowReferences(f.source, ['docs'])
+  resume()
+  assert.equal((await closing).stderr, 'canvas: this terminal closed; nothing was typed\n')
 })
 
 test('automation: waiting requests never take the slots of the connection’s other commands', async (t) => {
@@ -391,7 +400,12 @@ test('automation: every way a takeover ends tells the browsers, a replaced sessi
   })
   assert.deepEqual(
     f.marks.map((mark) => mark.label),
-    ['taken over by agent', 'released by agent', 'taken over by agent', 'taken back from agent'],
+    [
+      'taken over by agent',
+      'released as agent ended',
+      'taken over by agent',
+      'taken back from agent',
+    ],
     'the window’s recording marks each',
   )
 })
