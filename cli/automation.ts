@@ -58,7 +58,14 @@ const reasons: Record<string, string> = {
   'automation-busy':
     'too many automation requests from this connection are waiting; retry when one ends',
   'automation-unauthorized': 'it may no longer read this terminal; its rights changed in Canvas',
-  'automation-taken-back': 'a person took this terminal back in Canvas',
+}
+/** Why a session no longer holds a terminal it was typing into, as Canvas records it. */
+const releases: Record<string, string> = {
+  revoked: 'a person took this terminal back in Canvas',
+  release: 'this session released this terminal',
+  idle: 'the takeover of this terminal was idle too long',
+  closed: 'this terminal closed',
+  ended: 'this automation session has ended',
 }
 /** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
 const escape = (c: string) =>
@@ -151,13 +158,16 @@ export async function automationRequest(
             }`
           : reply.reason === 'automation-taken'
             ? `taken over by ${quoted(String(reply.by))}`
-            : (typeof reply.reason === 'string' && reasons[reply.reason]) ||
-              'Canvas rejected this request'
+            : reply.reason === 'automation-released'
+              ? (typeof reply.because === 'string' && releases[reply.because]) ||
+                'this session no longer holds this terminal'
+              : (typeof reply.reason === 'string' && reasons[reply.reason]) ||
+                'Canvas rejected this request'
       // Input the runtime was given may have been typed before it stopped: say so, so that a
       // retry knows; input stopped before it went says nothing was typed.
       if (reply.sent === true) throw new CanvasError(`sent, then interrupted: ${said}`)
       throw new CanvasError(
-        reply.reason === 'automation-taken-back' ? `${said}; nothing was typed` : said,
+        reply.reason === 'automation-released' ? `${said}; nothing was typed` : said,
       )
     }
   } finally {

@@ -12,6 +12,7 @@ import {
   type AutomationAnswer,
   type AutomationLogTarget,
   type AutomationPrompt,
+  type AutomationReleaseReason,
   type AutomationTakeover,
   type AutomationTrust,
   type AutomationView,
@@ -39,6 +40,14 @@ import type { RecordingService } from './recording.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 const windowKey = (window: AutomationWindow) => `${window.sourceId}/${window.windowId}`
+/** What a window's recording marks when its takeover ends, by why it ended. */
+const releaseMarks: Record<AutomationReleaseReason, (name: string) => string> = {
+  release: (name) => `released by ${name}`,
+  idle: (name) => `released by ${name}, idle`,
+  ended: (name) => `released as ${name} ended`,
+  closed: (name) => `released by ${name} as the window closed`,
+  revoked: (name) => `taken back from ${name}`,
+}
 /** A window no session holds and people do not keep. */
 const nothingShown: AutomationWindowState = {
   type: 'automation',
@@ -143,7 +152,9 @@ interface InFlight {
   /** Its input went to the runtime: what follows may not stop it being typed. */
   sent?: boolean
   abort: AbortController
-  why?: 'ended' | 'taken-back' | 'unauthorized'
+  why?: 'ended' | 'released' | 'unauthorized'
+  /** Why its window's takeover ended, when that stopped its input. */
+  released?: AutomationReleaseReason
 }
 
 export class AutomationService implements Disposable {
@@ -282,17 +293,20 @@ export class AutomationService implements Disposable {
     }
     for (const pending of this.pending.values())
       if (!this.records.session(pending.prompt.sessionId)) this.settle(pending, false)
-    const takeovers = this.records.takeovers()
+    // Why takeovers ended since the last change: a window closed, a session let it go or went
+    // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
+    const released = this.records.releasedSince()
     for (const request of this.inFlight) {
       const session = this.records.session(request.sessionId)
       if (!session) request.why = 'ended'
-      else if (request.input && !request.sent && !this.holds(session, request.input))
-        request.why = 'taken-back'
-      else if (request.reads && !request.allowedOnce && !this.mayRead(session, request.reads))
+      else if (request.input && !request.sent && !this.holds(session, request.input)) {
+        request.why = 'released'
+        request.released = released.get(windowKey(request.input))
+      } else if (request.reads && !request.allowedOnce && !this.mayRead(session, request.reads))
         request.why = 'unauthorized'
       if (request.why) request.abort.abort()
     }
-    this.show(takeovers)
+    this.show(this.records.takeovers(), released)
   }
 
   /**
@@ -300,7 +314,10 @@ export class AutomationService implements Disposable {
    * sessions started in it; a recording of the window marks who took it over, and whether they
    * let it go or a person took it back.
    */
-  private show(takeovers: AutomationTakeover[]) {
+  private show(
+    takeovers: AutomationTakeover[],
+    released: ReadonlyMap<string, AutomationReleaseReason>,
+  ) {
     const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
     const entry = (window: AutomationWindow) => {
       const key = windowKey(window)
@@ -337,9 +354,7 @@ export class AutomationService implements Disposable {
           this.options.recordings?.mark(
             sourceId,
             windowId,
-            after.exclusive && !before.exclusive
-              ? `taken back from ${before.takeover.name}`
-              : `released by ${before.takeover.name}`,
+            releaseMarks[released.get(key) ?? 'release'](before.takeover.name),
           )
         if (after.takeover)
           this.options.recordings?.mark(sourceId, windowId, `taken over by ${after.takeover.name}`)
@@ -423,7 +438,8 @@ export class AutomationService implements Disposable {
           because: this.records.endedBecause(session.id),
           ...sent,
         })
-      if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back', sent)
+      if (inFlight.why === 'released')
+        throw new Refused('automation-released', { because: inFlight.released, ...sent })
       if (inFlight.why === 'unauthorized') throw new Refused('automation-unauthorized', sent)
       // Whatever stops it after its input went, its CLI is told the input went: a retry can tell.
       if (inFlight.sent) {
@@ -503,10 +519,7 @@ export class AutomationService implements Disposable {
       signal,
       ready: () => {
         const current = gate()
-        if (!this.holds(current, window)) {
-          inFlight.why = 'taken-back'
-          throw new Refused('automation-taken-back')
-        }
+        if (!this.holds(current, window)) throw new Refused('automation-released')
         inFlight.sent = true
         inFlight.reads = window
         this.records.active(current, window)
