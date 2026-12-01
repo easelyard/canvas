@@ -967,12 +967,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
           v-if="!closed"
           :control="recording"
           place="header"
-          :compact="mobileFocus"
+          :compact="data.mobile"
         /><TerminalAutomation
           :source-id="data.sourceId"
           :window-id="data.windowId"
           place="chip"
-          :compact="mobileFocus"
+          :compact="data.mobile"
         />
       </span>
       <template #actions
