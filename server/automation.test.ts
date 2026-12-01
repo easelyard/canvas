@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { createApp } from './app.ts'
+import type { TerminalManager } from './terminals.ts'
 import { bridgeFixture } from './test-bridge.ts'
 import type { Source } from './state.ts'
 
@@ -434,6 +436,139 @@ test('automation: two agents in two panes of one window keep their own sessions'
     (await f.canvas(['automation', 'status', '--session', first])).stderr,
     'canvas: this automation session has ended: replaced by a new session started in its pane\n',
   )
+})
+
+test('automation: losing a herdr connection takes every right on its terminals, whoever held it', async (t) => {
+  const f = await bridgeFixture(t)
+  const beta: Source = { id: randomUUID(), name: 'Beta', runtime: 'herdr', transport: 'local' }
+  f.store.put('source', beta)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const there = { sourceId: beta.id, windowId: 'w1:t1', connection: 'Beta', window: 'one' }
+  f.store.automation.grant(session, there, 'read')
+  f.store.automation.take(f.store.automation.session(session)!, there)
+  const followed = f.follows.find((item) => item.sourceId === beta.id)
+  assert.ok(followed, 'a connection any right points at is followed')
+  followed.listener.failed(new Error('herdr went away'))
+  assert.deepEqual(f.store.automation.grants(session), [])
+  assert.equal(f.automation.locked(beta.id, 'w1:t1'), false)
+  assert.ok(f.store.automation.session(session), 'its session runs elsewhere and goes on')
+  // A watch already broken when it is joined says nothing of what came after the break.
+  f.watch.broken = true
+  f.store.automation.grant(session, there, 'read')
+  assert.equal(f.store.automation.granted(session, there, 'read'), true)
+})
+
+test('automation: “only this time” allows one of the requests waiting on it; the rest ask again', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const reads = [
+    f.canvas(['automation', 'read', 'Alpha/docs']),
+    f.canvas(['automation', 'read', 'Alpha/docs']),
+  ]
+  const [first] = await prompted(f)
+  f.automation.answer(first!.id, 'once')
+  const [again] = await prompted(f)
+  assert.notEqual(again!.id, first!.id, 'the other request is asked about anew')
+  f.automation.answer(again!.id, 'deny')
+  const codes = (await Promise.all(reads)).map((result) => result.code).sort()
+  assert.deepEqual(codes, [0, 1])
+  assert.ok(f.store.automation.session(session))
+})
+
+test('automation: a start is of the boot listed, and one whose CLI has gone replaces nothing', async (t) => {
+  const f = await bridgeFixture(t)
+  f.watch.boot = 'first'
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  // The terminal server started again: what was started under the first boot is gone with it.
+  f.watch.boot = 'second'
+  const status = await f.canvas(['automation', 'status'])
+  assert.equal(status.stderr, 'canvas: this automation session has ended: its terminal closed\n')
+  assert.equal(f.store.automation.endedBecause(session), 'terminal')
+  const kept = (await f.canvas(['automation', 'start'])).stdout.trim()
+  // A start lists the connection twice: the bridge finds its pane, then the start reads it.
+  let lists = 0,
+    listed!: () => void
+  const looking = new Promise<void>((resolve) => (listed = resolve))
+  let reached!: () => void
+  const atStart = new Promise<void>((resolve) => (reached = resolve))
+  f.slow.listing = () => {
+    if (++lists !== 2) return
+    reached()
+    return looking
+  }
+  const stop = new AbortController()
+  const starting = f.canvas(['automation', 'start'], 'origin-pane', {}, stop.signal)
+  await atStart
+  stop.abort()
+  await starting
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  listed()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.ok(f.store.automation.session(kept), 'the pane keeps its session')
+  assert.equal(f.store.automation.sessionsFrom(f.source.id, 'origin-pane').length, 1)
+})
+
+test('automation: a takeover goes with the rights that allowed it, unless a person allowed that take', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.automation.setTrust(session, 'read')
+  assert.equal(f.automation.locked(f.source.id, 'build'), false)
+  assert.equal(f.marks.at(-1)?.label, 'released by agent, its rights changed')
+  // Allowed once by a person, a take is theirs to end, whatever the trust does.
+  f.automation.setTrust(session, 'none')
+  const taking = f.canvas(['automation', 'take', 'Alpha/docs'])
+  const [prompt] = await prompted(f)
+  f.automation.answer(prompt!.id, 'once')
+  assert.equal((await taking).code, 0)
+  f.automation.setTrust(session, 'read')
+  f.automation.setTrust(session, 'none')
+  assert.equal(f.automation.locked(f.source.id, 'docs'), true)
+  // Who holds a window is said only to a session that may read it.
+  const other = (await f.canvas(['automation', 'start'], 'build-pane')).stdout.trim()
+  const blind = await f.canvas(['automation', 'send', 'Alpha/docs', 'x'], 'build-pane')
+  assert.equal(blind.stderr, 'canvas: another automation session has taken this terminal over\n')
+  f.automation.setTrust(other, 'read')
+  const seeing = await f.canvas(['automation', 'send', 'Alpha/docs', 'x'], 'build-pane')
+  assert.equal(seeing.stderr, 'canvas: taken over by "agent"\n')
+})
+
+test('automation: the page revokes a grant as the page lists it', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.store.automation.grant(
+    session,
+    { sourceId: f.source.id, windowId: 'docs', connection: 'Alpha', window: 'docs' },
+    'read',
+  )
+  f.store.addSession('fixture')
+  const app = createApp(
+    f.store,
+    { username: 'fixture', passwordHash: 'unused' },
+    {} as TerminalManager,
+    { automation: f.automation },
+  )
+  const api = (path: string, body?: unknown) =>
+    app.request(`http://localhost/api/automation${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Host: 'localhost',
+        Origin: 'http://localhost',
+        Authorization: 'Bearer fixture',
+        'Content-Type': 'application/json',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+  const page = (await (await api('/sessions?size=15')).json()) as {
+    items: Array<{ id: string; grants: Array<Record<string, string>> }>
+  }
+  const [grant] = page.items.find((item) => item.id === session)!.grants
+  // As the page sends it: the grant's identity, from the grant the page was given.
+  const { sourceId, windowId, access } = grant!
+  const revoked = await api(`/sessions/${session}/revoke-grant`, { sourceId, windowId, access })
+  assert.equal(revoked.status, 200)
+  assert.deepEqual(f.store.automation.grants(session), [])
 })
 
 test('automation: a broken watch on herdr ends its sessions with their rights; a person’s mark stays', async (t) => {

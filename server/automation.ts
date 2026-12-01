@@ -49,6 +49,8 @@ const releaseMarks: Record<AutomationReleaseReason, (name: string) => string> = 
   ended: (name) => `released as ${name} ended`,
   closed: (name) => `released by ${name} as the window closed`,
   revoked: (name) => `taken back from ${name}`,
+  lost: (name) => `released by ${name} as Canvas lost the connection`,
+  rights: (name) => `released by ${name}, its rights changed`,
 }
 /** A window no session holds and people do not keep. */
 const nothingShown: AutomationWindowState = {
@@ -120,9 +122,12 @@ interface Pending {
   key: string
   prompt: AutomationPrompt
   target: AutomationLogTarget
-  answered: Promise<boolean>
-  settle(allowed: boolean): void
+  /** The person's answer; no answer in time, or nobody waiting any more, denies. */
+  answered: Promise<AutomationAnswer>
+  settle(answer: AutomationAnswer): void
   waiters: number
+  /** "Only this time" allows one request; it was taken by one of those waiting. */
+  onceTaken?: boolean
   timer: ReturnType<typeof setTimeout>
 }
 
@@ -184,9 +189,10 @@ export class AutomationService implements Disposable {
       message: (sourceId, windowId) => this.windowState(sourceId, windowId),
       locksInput: (sourceId, windowId) => this.locked(sourceId, windowId),
     })
-    // Nothing followed herdr while Canvas was not running: its sessions may be of another start of
-    // herdr, whose window ids are the old ones again.
-    this.records.end((session) => this.followsHerdr(session.sourceId), 'lost')
+    // Nothing followed herdr while Canvas was not running: what was known of its terminals may be
+    // of another start of herdr, whose window ids are the old ones again.
+    for (const source of this.store.list<Source>('source'))
+      if (source.runtime === 'herdr') this.records.lose(source.id)
     this.store.on('change', this.reconcile)
     this.reconcile()
     this.sweep()
@@ -230,7 +236,7 @@ export class AutomationService implements Disposable {
     if (answer === 'trust-read' && prompt.access !== 'read') return false
     const session = this.records.session(prompt.sessionId)
     if (!session) {
-      this.settle(pending, false)
+      this.settle(pending, 'deny')
       return false
     }
     if (answer === 'session') this.records.grant(session.id, pending.target, prompt.access)
@@ -238,7 +244,7 @@ export class AutomationService implements Disposable {
     else if (answer === 'trust-read' || answer === 'trust-readwrite')
       this.records.setTrust(session.id, answer === 'trust-read' ? 'read' : 'readwrite', false)
     this.records.log(session, pending.target, { event: 'answer', access: prompt.access, answer })
-    this.settle(pending, answer !== 'deny')
+    this.settle(pending, answer)
     return true
   }
 
@@ -287,27 +293,41 @@ export class AutomationService implements Disposable {
    */
   private readonly reconcile = () => {
     const defaults = this.store.settings().cli
+    const sources = new Map(this.store.list<Source>('source').map((source) => [source.id, source]))
+    const sessions = new Map(this.records.sessions().map((session) => [session.id, session]))
     const disabled = new Set(
-      this.records
-        .sessions()
+      [...sessions.values()]
         .filter((session) => {
-          const source = this.store.get<Source>('source', session.sourceId)
+          const source = sources.get(session.sourceId)
           return !source || !resolveCli(source.cli, defaults).automation
         })
         .map((session) => session.id),
     )
-    // Ending publishes a change, which runs this again with them gone.
+    // Ending or releasing publishes a change, which runs this again with them gone.
     if (disabled.size) {
       this.records.end((session) => disabled.has(session.id), 'disabled')
       return
     }
+    // What grants power fails closed: a takeover the session's rights no longer cover goes,
+    // unless a person allowed that one take.
+    const takeovers = this.records.takeovers()
+    const uncovered = takeovers.filter((item) => {
+      const session = sessions.get(item.sessionId)
+      return (
+        !item.once &&
+        !!session &&
+        !trustCovers(session.trust, 'take') &&
+        !this.records.granted(session.id, item, 'take')
+      )
+    })
+    if (this.records.releaseAll(uncovered, 'rights')) return
     for (const pending of this.pending.values())
-      if (!this.records.session(pending.prompt.sessionId)) this.settle(pending, false)
+      if (!sessions.has(pending.prompt.sessionId)) this.settle(pending, 'deny')
     // Why takeovers ended since the last change: a window closed, a session let it go or went
     // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
     const released = this.records.releasedSince()
     for (const request of this.inFlight) {
-      const session = this.records.session(request.sessionId)
+      const session = sessions.get(request.sessionId)
       if (!session) request.why = 'ended'
       else if (request.input && !request.sent && !this.holds(session, request.input)) {
         request.why = 'released'
@@ -316,26 +336,23 @@ export class AutomationService implements Disposable {
         request.why = 'unauthorized'
       if (request.why) request.abort.abort()
     }
-    this.show(this.records.takeovers(), released)
-    this.follow()
+    this.show(takeovers, [...sessions.values()], released)
+    this.follow(sources)
   }
 
-  /** Whether the connection runs herdr, whose listing names no boot. */
-  private followsHerdr(sourceId: string) {
-    return this.store.get<Source>('source', sourceId)?.runtime === 'herdr'
-  }
   /**
-   * Follows each herdr connection sessions run on. herdr names no boot, and a restart of herdr
-   * always breaks the watch on it, socket or SSH: so a watch that breaks ends that connection's
-   * sessions, their grants and takeovers with them, as the conservative reading. A person's mark
-   * on a window stays; at worst it keeps automation from a new window that reuses the id.
+   * Follows each herdr connection that any session, grant or takeover refers to. herdr names no
+   * boot, and a restart of herdr always breaks the watch on it, socket or SSH: so a watch that
+   * breaks takes every right on that connection's terminals with it (Records.lose), as the
+   * conservative reading. A person's mark on a window stays; at worst it keeps automation from a
+   * new window that reuses the id.
    */
-  private follow() {
+  private follow(sources: ReadonlyMap<string, Source>) {
     const { follow } = this.options
     if (!follow) return
     const wanted = new Map<string, Source>()
-    for (const session of this.records.sessions()) {
-      const source = this.store.get<Source>('source', session.sourceId)
+    for (const id of this.records.referenced()) {
+      const source = sources.get(id)
       if (source?.runtime === 'herdr') wanted.set(source.id, source)
     }
     for (const [id, entry] of this.followed) {
@@ -346,6 +363,9 @@ export class AutomationService implements Disposable {
     }
     for (const [id, source] of wanted) {
       if (this.followed.has(id)) continue
+      // A watch broken before this one joined it is told at once: that break is older than the
+      // records it would end, which were made since, or at Canvas's start, already ended.
+      let joining = true
       const following = follow(source, {
         snapshot: (listing, read) =>
           this.observe({
@@ -356,11 +376,12 @@ export class AutomationService implements Disposable {
             readSequence: read.sequence,
             ...listing,
           }),
-        // A herdr restart always breaks our watch: a broken watch ends the connection's sessions.
-        // Told at once when it is already broken: that follows after this change is done.
-        failed: () =>
-          queueMicrotask(() => this.records.end((session) => session.sourceId === id, 'lost')),
+        // A herdr restart always breaks our watch: a broken watch ends every right on its terminals.
+        failed: () => {
+          if (!joining) this.records.lose(id)
+        },
       })
+      joining = false
       this.followed.set(id, { key: sourceConnectionKey(source), following })
     }
   }
@@ -372,6 +393,7 @@ export class AutomationService implements Disposable {
    */
   private show(
     takeovers: AutomationTakeover[],
+    sessions: readonly AutomationSession[],
     released: ReadonlyMap<string, AutomationReleaseReason>,
   ) {
     const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
@@ -391,7 +413,7 @@ export class AutomationService implements Disposable {
     for (const item of takeovers)
       entry(item).takeover = { sessionId: item.sessionId, name: item.name }
     for (const item of this.records.exclusiveWindows()) entry(item).exclusive = true
-    for (const session of this.records.sessions())
+    for (const session of sessions)
       if (session.windowId)
         entry({ sourceId: session.sourceId, windowId: session.windowId }).sessions.push({
           id: session.id,
@@ -463,6 +485,12 @@ export class AutomationService implements Disposable {
     signal: AbortSignal,
   ): Promise<object> {
     if (request.action === 'start') {
+      // What the connection lists now: closed panes end their sessions, and the terminal server's
+      // boot is known before a session of it starts, so that a new boot ends it.
+      const listed = await this.options.resources(source).catch(() => undefined)
+      if (listed) this.observe(listed)
+      // A CLI gone meanwhile starts nothing, and replaces nothing.
+      signal.throwIfAborted()
       const session = this.records.start(
         sessionName(request.name, window?.name ?? source.name),
         source.id,
@@ -551,8 +579,8 @@ export class AutomationService implements Disposable {
       }
       case 'take': {
         this.takeable(session, resolved)
-        await this.authorize(session, resolved, 'take', socket)
-        const taken = this.records.take(gate(), resolved.target)
+        const once = await this.authorize(session, resolved, 'take', socket)
+        const taken = this.records.take(gate(), resolved.target, once)
         if (taken !== 'taken') this.takeable(session, resolved)
         return {}
       }
@@ -565,7 +593,7 @@ export class AutomationService implements Disposable {
     if (held?.sessionId !== session.id)
       throw new Refused(
         held ? 'automation-taken' : 'automation-not-taken',
-        held ? { by: held.name } : {},
+        this.holderFor(session, window, held),
       )
     inFlight.input = window
     // The gate as the runtime issues the input, where input happens: the session must still hold
@@ -645,7 +673,11 @@ export class AutomationService implements Disposable {
     this.records.log(session, resolved.target, { event: 'refused', access: 'take', because })
     this.records.touched()
     this.store.publish()
-    throw new Refused(`automation-${because}`, because === 'taken' ? { by: held!.name } : {})
+    throw new Refused(`automation-${because}`, this.holderFor(session, window, held))
+  }
+  /** Who holds a window, said only to a session that may read it. */
+  private holderFor(session: AutomationSession, window: AutomationWindow, held?: { name: string }) {
+    return held && this.mayRead(this.current(session), window) ? { by: held.name } : {}
   }
 
   /** Whether the session holds the window. */
@@ -685,7 +717,7 @@ export class AutomationService implements Disposable {
    * Asks every browser with Automation on. The same question from the same session waits for the
    * same answer; no answer in time denies, and a question nobody waits for any more is dropped.
    */
-  private ask(
+  private async ask(
     session: AutomationSession,
     resolved: Resolved,
     access: AutomationAccess,
@@ -695,8 +727,8 @@ export class AutomationService implements Disposable {
     let pending = this.pending.get(key)
     if (!pending) {
       const seconds = this.store.settings().automation.promptSeconds
-      let settle!: (allowed: boolean) => void
-      const answered = new Promise<boolean>((resolve) => (settle = resolve))
+      let settle!: (answer: AutomationAnswer) => void
+      const answered = new Promise<AutomationAnswer>((resolve) => (settle = resolve))
       const created: Pending = (pending = {
         key,
         prompt: {
@@ -725,7 +757,7 @@ export class AutomationService implements Disposable {
               access,
               answer: 'expired',
             })
-          this.settle(created, false)
+          this.settle(created, 'deny')
         }, seconds * 1000),
       })
       pending.timer.unref()
@@ -735,22 +767,26 @@ export class AutomationService implements Disposable {
     const asked = pending
     asked.waiters++
     const leave = () => {
-      if (--asked.waiters === 0 && this.pending.get(key) === asked) this.settle(asked, false)
+      if (--asked.waiters === 0 && this.pending.get(key) === asked) this.settle(asked, 'deny')
     }
     // A CLI that has gone already waits for nothing.
     if (socket.destroyed) {
       leave()
-      return Promise.resolve(false)
+      return false
     }
     socket.write(line({ state: 'asking', expiresAt: asked.prompt.expiresAt }))
     socket.once('close', leave)
-    return asked.answered.finally(() => socket.off('close', leave))
+    const answer = await asked.answered.finally(() => socket.off('close', leave))
+    if (answer !== 'once') return answer !== 'deny'
+    // "Only this time" allows one request; any other that waited on the same question asks again.
+    if (!asked.onceTaken) return (asked.onceTaken = true)
+    return this.ask(this.current(session), resolved, access, socket)
   }
-  private settle(pending: Pending, allowed: boolean) {
+  private settle(pending: Pending, answer: AutomationAnswer) {
     if (this.pending.get(pending.key) !== pending) return
     this.pending.delete(pending.key)
     clearTimeout(pending.timer)
-    pending.settle(allowed)
+    pending.settle(answer)
     this.publishPrompts()
   }
   private publishPrompts() {
@@ -877,7 +913,7 @@ export class AutomationService implements Disposable {
     this.store.off('change', this.reconcile)
     for (const { following } of this.followed.values()) following[Symbol.dispose]()
     this.followed.clear()
-    for (const pending of [...this.pending.values()]) this.settle(pending, false)
+    for (const pending of [...this.pending.values()]) this.settle(pending, 'deny')
     for (const request of this.inFlight) request.abort.abort()
   }
 }

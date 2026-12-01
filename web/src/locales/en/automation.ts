@@ -82,5 +82,7 @@ export default {
     closed: 'window closed',
     idle: 'idle',
     ended: 'session ended',
+    lost: 'connection lost',
+    rights: 'rights changed',
   },
 }
