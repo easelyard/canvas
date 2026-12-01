@@ -40,7 +40,12 @@ import type { RecordingService } from './recording.ts'
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 const windowKey = (window: AutomationWindow) => `${window.sourceId}/${window.windowId}`
 /** A window no session holds and people do not keep. */
-const nothingShown: AutomationWindowState = { type: 'automation', takeover: null, exclusive: false }
+const nothingShown: AutomationWindowState = {
+  type: 'automation',
+  takeover: null,
+  exclusive: false,
+  sessions: [],
+}
 
 /** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
 const requestSchema = z.object({
@@ -176,6 +181,9 @@ export class AutomationService implements Disposable {
   view(): AutomationView {
     return this.records.view()
   }
+  sessions(query: { size: number; page?: number; focus?: string }) {
+    return this.records.sessionPage(query)
+  }
   setTrust(sessionId: string, trust: AutomationTrust): boolean {
     return this.records.setTrust(sessionId, trust)
   }
@@ -286,9 +294,9 @@ export class AutomationService implements Disposable {
   }
 
   /**
-   * Tells each window's viewers of a change in who holds it or whether people keep it, which a
-   * recording of the window marks: who took it over, and whether they let it go or a person took
-   * it back.
+   * Tells each window's viewers of a change in who holds it, whether people keep it or which
+   * sessions started in it; a recording of the window marks who took it over, and whether they
+   * let it go or a person took it back.
    */
   private show(takeovers: AutomationTakeover[]) {
     const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
@@ -300,7 +308,7 @@ export class AutomationService implements Disposable {
           key,
           (found = {
             window: { sourceId: window.sourceId, windowId: window.windowId },
-            state: { ...nothingShown },
+            state: { ...nothingShown, sessions: [] },
           }),
         )
       return found.state
@@ -308,6 +316,12 @@ export class AutomationService implements Disposable {
     for (const item of takeovers)
       entry(item).takeover = { sessionId: item.sessionId, name: item.name }
     for (const item of this.records.exclusiveWindows()) entry(item).exclusive = true
+    for (const session of this.records.sessions())
+      if (session.windowId)
+        entry({ sourceId: session.sourceId, windowId: session.windowId }).sessions.push({
+          id: session.id,
+          name: session.name,
+        })
     const previous = this.shown
     this.shown = shown
     for (const key of new Set([...previous.keys(), ...shown.keys()])) {

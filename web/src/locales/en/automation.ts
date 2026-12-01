@@ -64,6 +64,7 @@ export default {
       taken: 'Takeover refused: held by another session',
     },
   },
+  pageSize: 'Sessions per page',
   endReason: {
     end: 'by the session',
     replaced: 'replaced by a new session in its pane',

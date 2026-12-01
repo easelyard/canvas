@@ -41,28 +41,29 @@ const chip = computed(() => {
     }
   return undefined
 })
-// A terminal starts at most one session; with Automation on, its card names it, a link to it.
-const origin = computed(() => {
-  const session = automation.enabled.value
-    ? automation.startedIn(props.sourceId, props.windowId)
-    : undefined
-  return (
-    session && {
-      icon: 'i-lucide-bot',
-      label: session.name,
-      go: () => (shell.featurePage = { feature: 'automation', focus: session.id }),
-    }
-  )
-})
+// Each pane starts at most one session; with Automation on, the card names them, links to them.
+const origins = computed(() =>
+  automation.enabled.value
+    ? automation.startedIn(props.sourceId, props.windowId).map((session) => ({
+        id: session.id,
+        icon: 'i-lucide-bot',
+        label: session.name,
+        go: () => (shell.featurePage = { feature: 'automation', focus: session.id }),
+      }))
+    : [],
+)
 </script>
 
 <template>
-  <PlaceLink
-    v-if="place === 'origin' && origin"
-    class="terminal-automation-origin"
-    v-bind="origin"
-  />
-  <HeaderChip v-else-if="place === 'chip' && chip" v-bind="chip" :compact="compact" />
+  <template v-if="place === 'origin'">
+    <PlaceLink
+      v-for="{ id, ...origin } in origins"
+      :key="id"
+      class="terminal-automation-origin"
+      v-bind="origin"
+    />
+  </template>
+  <HeaderChip v-else-if="chip" v-bind="chip" :compact="compact" />
 </template>
 
 <style scoped>

@@ -2,8 +2,6 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import UPagination from '@nuxt/ui/components/Pagination.vue'
-import USelect from '@nuxt/ui/components/Select.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileDialog } from '@vueuse/core'
@@ -13,9 +11,11 @@ import type {
   AssetView,
   ProvenanceKind,
 } from '../../../../shared/assets'
-import { assetFileName, assetPageSizes, provenanceKinds } from '../../../../shared/assets'
+import { assetFileName, provenanceKinds } from '../../../../shared/assets'
+import { pageSizes } from '../../../../shared/paging'
 import { blobUrl } from '../../../../shared/blob-url'
 import FeaturePage from '../FeaturePage.vue'
+import FeaturePager from '../FeaturePager.vue'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
 import AssetPlace from './AssetPlace.vue'
@@ -164,12 +164,6 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
     onUpdateChecked: () => (provenance.value = kind),
   })),
 ])
-const sizes = computed(() =>
-  assetPageSizes.map((value) => ({
-    value: value as number,
-    label: t('assets.perPage', { count: value }),
-  })),
-)
 
 const progress = ref<{ name: string; transferred: number; total: number }>()
 const failure = ref('')
@@ -410,32 +404,16 @@ const when = (asset: AssetView) =>
         />
       </li>
     </ol>
-    <template v-if="total > assetPageSizes[0]" #footer>
-      <UPagination
+    <template v-if="total > pageSizes[0]" #footer>
+      <FeaturePager
         v-model:page="page"
+        v-model:size="size"
         :total="total"
-        :items-per-page="size"
-        :sibling-count="compact ? 0 : 1"
-        size="sm"
-        color="neutral"
-        variant="ghost"
-        active-color="neutral"
-        active-variant="soft"
-        show-edges
-      />
-      <USelect
-        v-model="size"
-        :items="sizes"
-        size="sm"
-        :aria-label="t('assets.pageSize')"
-        class="assets-page-size"
+        :compact="compact"
+        :size-label="t('assets.pageSize')"
       />
     </template>
   </FeaturePage>
 </template>
 
-<style scoped>
-.assets-page-size {
-  width: 8rem;
-}
-</style>
+<style scoped></style>

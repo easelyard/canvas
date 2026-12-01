@@ -7,6 +7,7 @@ import {
   type AutomationAnswer,
   type AutomationGrant,
   type AutomationPrompt,
+  type AutomationSessionView,
   type AutomationTrust,
   type AutomationView,
   type AutomationWindow,
@@ -18,6 +19,7 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { notify, toastAction } from '../notify'
 import { useWindowPlace } from './window-place'
 import { windowAutomation } from '../terminal/window-automation'
+import { usePagedList } from '../paged-list'
 
 export function useAutomation() {
   const workspace = useWorkspaceStore()
@@ -33,11 +35,9 @@ export function useAutomation() {
     /** Whether a person keeps the window to themselves, also shown in every browser. */
     exclusive: (sourceId: string, windowId: string) =>
       !!windowAutomation(sourceId, windowId)?.exclusive,
-    /** The session a terminal started, if it has one. */
+    /** The sessions started in a terminal's panes. */
     startedIn: (sourceId: string, windowId: string) =>
-      summary.value?.sessions.find(
-        (item) => item.sourceId === sourceId && item.windowId === windowId,
-      ),
+      windowAutomation(sourceId, windowId)?.sessions ?? [],
   }
 }
 
@@ -61,7 +61,7 @@ export const endSession = (id: string) =>
 export const revokeGrant = (id: string, grant: AutomationGrant) =>
   post(`/api/automation/sessions/${segment(id)}/revoke-grant`, grant).catch(notify.error)
 
-/** The Automation page's sessions and log, fetched again whenever automation changes. */
+/** The Automation page's log, fetched again whenever automation changes. */
 export function useAutomationView() {
   const workspace = useWorkspaceStore()
   const result = shallowRef<AutomationView>()
@@ -81,6 +81,23 @@ export function useAutomationView() {
     { immediate: true },
   )
   return result
+}
+
+/** The Automation page's sessions, a page at a time, read again whenever automation changes. */
+export function useAutomationSessions(query: () => { size: number; page: number; focus?: string }) {
+  const workspace = useWorkspaceStore()
+  return usePagedList<AutomationSessionView>(
+    '/api/automation/sessions',
+    () => {
+      const { size, page, focus } = query()
+      return new URLSearchParams({
+        size: String(size),
+        page: String(page),
+        ...(focus ? { focus } : {}),
+      })
+    },
+    () => workspace.state?.automation.revision,
+  )
 }
 
 /** Answers a request; a request no longer waiting says so. */

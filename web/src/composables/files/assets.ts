@@ -1,19 +1,16 @@
 // Assets as the browser shows them: timeline pages, the actions on one, and their notices.
-import { computed, shallowRef, watch, type Ref } from 'vue'
+import { computed, watch, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import {
   assetName,
-  assetPageSizes,
   assetSize,
-  defaultAssetPageSize,
   type AssetAssociation,
   type AssetName,
   type AssetOrder,
-  type AssetPage,
   type AssetView,
 } from '../../../../shared/assets'
-import { api, apiContext, isCurrentApi, segment } from '../../api/api'
+import { api, apiContext, segment } from '../../api/api'
 import { i18n, t } from '../../plugins/i18n'
 import { formatBytes } from '../../utils/files/bytes'
 import type { PlaceNames } from '../../utils/files/provenance'
@@ -21,6 +18,7 @@ import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-pa
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
 import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
+import { usePageSize, usePagedList } from '../paged-list'
 import { downloadMedia } from '../files/media'
 import { notify, toastAction } from '../notify'
 
@@ -60,16 +58,7 @@ export const useAssetOrder = () =>
   useLocalStorage<AssetOrder>('canvas:assets:order', 'created', shared)
 export const useAssetDisplay = () =>
   useLocalStorage<AssetDisplay>('canvas:assets:display', 'tree', shared)
-export function useAssetPageSize() {
-  const stored = useLocalStorage<number>('canvas:assets:page-size', defaultAssetPageSize, shared)
-  return computed({
-    get: () =>
-      (assetPageSizes as readonly number[]).includes(stored.value)
-        ? stored.value
-        : defaultAssetPageSize,
-    set: (value: number) => (stored.value = value),
-  })
-}
+export const useAssetPageSize = () => usePageSize('canvas:assets:page-size')
 
 /**
  * Where an Asset belongs, as the four ways a timeline shows it: nowhere, a removed connection, a
@@ -151,42 +140,14 @@ function markSeen(terminal: AssetWindow | undefined) {
  */
 export function useAssetPage(query: () => AssetPageQuery | undefined) {
   const workspace = useWorkspaceStore()
-  const result = shallowRef<AssetPage>()
-  const key = (asked: AssetPageQuery) =>
-    JSON.stringify([
-      assetPageParams(asked).toString(),
-      workspace.state?.instanceId,
-      workspace.state?.assets.revision,
-    ])
-  let latest = 0,
-    answered = ''
-  watch(
+  return usePagedList<AssetView>(
+    '/api/assets',
     () => {
       const asked = query()
-      return asked ? key(asked) : ''
+      return asked && assetPageParams(asked)
     },
-    async (current) => {
-      const asked = query(),
-        request = ++latest
-      if (!asked) {
-        result.value = undefined
-        answered = ''
-      }
-      if (!workspace.state || !asked || current === answered) return
-      const context = apiContext()
-      // A page that cannot be read keeps the last one shown; the next change asks again.
-      const page = await api<AssetPage>(
-        `/api/assets?${assetPageParams(asked)}`,
-        undefined,
-        context,
-      ).catch(() => undefined)
-      if (!page || request !== latest || !isCurrentApi(context)) return
-      result.value = page
-      answered = key({ ...asked, page: page.page, focus: undefined })
-    },
-    { immediate: true },
+    () => workspace.state?.assets.revision,
   )
-  return { result }
 }
 
 /** Deletes an Asset and its cards; the notice can undo it while the server keeps it. */
