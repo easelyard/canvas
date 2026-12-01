@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { followSource, refreshSource, type StartWatch } from './source-follow.ts'
+import type { ReadMark } from './sequence.ts'
 import type { Source } from './state.ts'
 
 function fixture(t: TestContext) {
   const source: Source = { id: randomUUID(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
   const watches: {
-    snapshot(value: number, readAt: number): void
+    snapshot(value: number, read: ReadMark): void
     ended(error: Error): void
     refreshed: number
     closed: boolean
@@ -41,7 +42,7 @@ test('followers of a connection share one watch, which ends with the last of the
   const second = f.follow()
   assert.equal(f.watches.length, 1)
   assert.equal(f.watches[0]!.refreshed, 1, 'a newcomer has the source read again')
-  f.watches[0]!.snapshot(7, 1)
+  f.watches[0]!.snapshot(7, { at: 1, sequence: 1 })
   assert.deepEqual([first.seen, second.seen], [[7], [7]])
   first.following[Symbol.dispose]()
   assert.equal(f.watches[0]!.closed, false)
@@ -58,8 +59,8 @@ test('a broken watch is told of at once and opened again', async (t) => {
   assert.deepEqual(f.follow().seen, ['broken'], 'a newcomer is told too')
   await sleep(300)
   assert.equal(f.watches.length, 2)
-  f.watches[0]!.snapshot(1, 1)
-  f.watches[1]!.snapshot(2, 2)
+  f.watches[0]!.snapshot(1, { at: 1, sequence: 1 })
+  f.watches[1]!.snapshot(2, { at: 2, sequence: 2 })
   assert.deepEqual(seen, ['broken', 2], 'what the old watch says no longer counts')
 })
 

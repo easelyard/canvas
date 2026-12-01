@@ -13,6 +13,7 @@ import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
 import type { SourceResource, TerminalControl, WindowResource } from './runtimes.ts'
 import { Store, type Source } from './state.ts'
+import { currentSequence } from './sequence.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 
 const window = (id: string, name: string, more: string[] = []): WindowResource => ({
@@ -59,6 +60,7 @@ export async function bridgeFixture(t: TestContext) {
     status: 'online',
     // As a runtime's: when the read began, before the windows were looked at.
     readAt: Date.now(),
+    readSequence: currentSequence(),
     spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
   })
   /** What the terminals were asked to do, as their runtime would have been. */

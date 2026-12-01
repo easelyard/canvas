@@ -76,7 +76,7 @@ const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
   try {
     const { api } = await connectedHerdrSockets(source, signal)
     const watching = watchHerdr(api, {
-      snapshot: (result, readAt) => handlers.snapshot(listing(source, result), readAt),
+      snapshot: (result, read) => handlers.snapshot(listing(source, result), read),
       pane: (record) => titles.update(record),
       ended(error) {
         // What it said may be out of date, and it may listen elsewhere when it is back.

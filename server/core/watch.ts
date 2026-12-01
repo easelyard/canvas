@@ -1,11 +1,12 @@
 import { Reread } from '../reread.ts'
 import type { CoreRpc } from './rpc.ts'
+import type { ReadMark } from '../sequence.ts'
 
 // Follows one herdr-core through its event stream. An event says only that something changed:
 // what Canvas lists is read again, after the subscription has started.
 
 export interface CoreWatchHandlers<T> {
-  snapshot(value: T, readAt: number): void
+  snapshot(value: T, read: ReadMark): void
   /** Nothing is followed any more; changes since may be unknown. */
   ended(error: Error): void
 }
@@ -30,9 +31,9 @@ export function watchCore<T>(
     handlers.ended(error)
   }
   const reread = owned.use(
-    new Reread(async (readAt) => {
+    new Reread(async (mark) => {
       const value = await read()
-      if (!closed) handlers.snapshot(value, readAt)
+      if (!closed) handlers.snapshot(value, mark)
     }, fail),
   )
   owned.use(rpc.onClose(fail))

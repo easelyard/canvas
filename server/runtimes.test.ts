@@ -781,6 +781,7 @@ test('a listing carries the progress its open windows report, and only theirs', 
     id: 'source',
     name: 'Source',
     readAt: 0,
+    readSequence: 0,
     status: 'online',
     spaces: [{ id: 'space', name: 'Space', windows: [window('open'), window('closed')] }],
   }

@@ -22,15 +22,18 @@ import {
   type AutomationWindow,
 } from '../shared/automation.ts'
 import type { AutomationSettings } from '../shared/settings.ts'
+import { continueSequence, nextSequence } from './sequence.ts'
 import type { Store } from './state.ts'
 
+// Sessions, grants and takeovers each keep the server's sequence (`seq`) when they were made: a
+// listing that began before that cannot speak of them. Their times are for people and for idling.
 export const AUTOMATION_SCHEMA = [
   // A session started from a pane (its runtime's address), else from outside any pane ('').
-  "CREATE TABLE IF NOT EXISTS automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_id TEXT NOT NULL, window_id TEXT, pane TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'none' CHECK(trust IN ('none','read','readwrite')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS automation_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_id TEXT NOT NULL, window_id TEXT, pane TEXT NOT NULL, trust TEXT NOT NULL DEFAULT 'none' CHECK(trust IN ('none','read','readwrite')), created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, seq INTEGER NOT NULL)",
   // Grants and takeovers keep the names their window had, which the log says when they end.
-  "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, granted_at INTEGER NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
+  "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, granted_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
   // One session at most holds a window; the session's end releases it.
-  'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(source_id,window_id))',
+  'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
   'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
   // A row's body holds its counts or its event; names are those of when it was written. Its actor
   // is who it is about (see `actorOf`), its session the latest of them, which the page links to.
@@ -51,6 +54,8 @@ interface SessionRow {
   trust: AutomationTrust
   createdAt: number
   activeAt: number
+  /** The server's sequence when it started. */
+  seq: number
 }
 const sessionOf = (row: Record<string, unknown>): SessionRow => ({
   id: String(row.id),
@@ -61,6 +66,7 @@ const sessionOf = (row: Record<string, unknown>): SessionRow => ({
   trust: row.trust as AutomationTrust,
   createdAt: Number(row.created_at),
   activeAt: Number(row.active_at),
+  seq: Number(row.seq),
 })
 const sameTarget = (a?: AutomationWindow, b?: AutomationWindow) =>
   a?.sourceId === b?.sourceId && a?.windowId === b?.windowId
@@ -83,8 +89,8 @@ const actorOf = (session: SessionRow) =>
 const paneActorsOf = (sourceId: string) => JSON.stringify([sourceId]).slice(0, -1) + ','
 /** How many ended sessions are remembered: a pane may start one after another without end. */
 const ENDED_KEPT = 1000
-/** A takeover with the names its window had when it was taken. */
-type HeldWindow = AutomationTakeover & AutomationLogTarget
+/** A takeover with the names its window had when it was taken, and the sequence it was taken at. */
+type HeldWindow = AutomationTakeover & AutomationLogTarget & { seq: number }
 const targetOf = (row: Record<string, unknown>): AutomationLogTarget => ({
   sourceId: String(row.source_id),
   windowId: String(row.window_id),
@@ -103,7 +109,18 @@ export class AutomationRecords {
   constructor(
     private readonly store: Store,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    // Records kept from before a restart stay older than every listing read after it.
+    continueSequence(
+      Number(
+        this.db
+          .prepare(
+            'SELECT MAX(seq) AS seq FROM (SELECT seq FROM automation_sessions UNION ALL SELECT seq FROM automation_grants UNION ALL SELECT seq FROM automation_takeovers)',
+          )
+          .get()?.seq ?? 0,
+      ),
+    )
+  }
 
   private get db() {
     return this.store.db
@@ -175,12 +192,13 @@ export class AutomationRecords {
       trust: 'none',
       createdAt: now,
       activeAt: now,
+      seq: nextSequence(),
     }
     this.db
       .prepare(
-        'INSERT INTO automation_sessions(id,name,source_id,window_id,pane,trust,created_at,active_at) VALUES(?,?,?,?,?,?,?,?)',
+        'INSERT INTO automation_sessions(id,name,source_id,window_id,pane,trust,created_at,active_at,seq) VALUES(?,?,?,?,?,?,?,?,?)',
       )
-      .run(session.id, name, sourceId, windowId ?? null, pane, 'none', now, now)
+      .run(session.id, name, sourceId, windowId ?? null, pane, 'none', now, now, session.seq)
     this.log(session, undefined, { event: 'start' })
     this.changed()
     return session
@@ -250,7 +268,7 @@ export class AutomationRecords {
   grant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess) {
     this.db
       .prepare(
-        'INSERT OR IGNORE INTO automation_grants(session_id,source_id,window_id,access,connection,window,granted_at) VALUES(?,?,?,?,?,?,?)',
+        'INSERT OR IGNORE INTO automation_grants(session_id,source_id,window_id,access,connection,window,granted_at,seq) VALUES(?,?,?,?,?,?,?,?)',
       )
       .run(
         sessionId,
@@ -260,6 +278,7 @@ export class AutomationRecords {
         target.connection,
         target.window,
         this.now(),
+        nextSequence(),
       )
     this.changed()
   }
@@ -291,6 +310,7 @@ export class AutomationRecords {
         sessionId: String(row.session_id),
         name: String(row.name),
         takenAt: Number(row.taken_at),
+        seq: Number(row.seq),
       }))
   }
   takeover(window: AutomationWindow): HeldWindow | undefined {
@@ -305,7 +325,7 @@ export class AutomationRecords {
       const now = this.now()
       this.db
         .prepare(
-          'INSERT INTO automation_takeovers(source_id,window_id,session_id,taken_at,active_at,connection,window) VALUES(?,?,?,?,?,?,?)',
+          'INSERT INTO automation_takeovers(source_id,window_id,session_id,taken_at,active_at,connection,window,seq) VALUES(?,?,?,?,?,?,?,?)',
         )
         .run(
           target.sourceId,
@@ -315,6 +335,7 @@ export class AutomationRecords {
           now,
           target.connection,
           target.window,
+          nextSequence(),
         )
       this.log(session, target, { event: 'take' })
       this.changed()
@@ -394,34 +415,30 @@ export class AutomationRecords {
   }
 
   /**
-   * What a connection listed, read from `readAt`: a session whose terminal it no longer has ends,
-   * and a takeover or grant of a window it no longer has goes, for a window number a runtime gives
-   * again names another window. What came after the read began is newer than the listing and
-   * stays. A person's own mark on a window ends only when they end it.
+   * What a connection listed, read from the server's sequence `read`: a session whose terminal it
+   * no longer has ends, and a takeover or grant of a window it no longer has goes, for a window
+   * number a runtime gives again names another window. What was made after the read began has a
+   * higher number, is newer than the listing, and stays. A person's own mark on a window ends only
+   * when they end it.
    */
-  observe(sourceId: string, listed: ReadonlySet<string>, readAt: number): boolean {
+  observe(sourceId: string, listed: ReadonlySet<string>, read: number): boolean {
     const gone = (windowId: string | undefined) => !!windowId && !listed.has(windowId)
     let changed = !!this.end(
-      (session) =>
-        session.sourceId === sourceId && gone(session.windowId) && session.createdAt <= readAt,
+      (session) => session.sourceId === sourceId && gone(session.windowId) && session.seq <= read,
       'terminal',
       false,
     ).ended.length
     for (const takeover of this.takeovers())
-      if (takeover.sourceId === sourceId && gone(takeover.windowId) && takeover.takenAt <= readAt)
+      if (takeover.sourceId === sourceId && gone(takeover.windowId) && takeover.seq <= read)
         changed = this.releaseRow(takeover, 'closed') || changed
     for (const row of this.db
-      .prepare(
-        'SELECT DISTINCT window_id FROM automation_grants WHERE source_id=? AND granted_at<=?',
-      )
-      .all(sourceId, readAt))
+      .prepare('SELECT DISTINCT window_id FROM automation_grants WHERE source_id=? AND seq<=?')
+      .all(sourceId, read))
       if (gone(String(row.window_id)))
         changed =
           this.db
-            .prepare(
-              'DELETE FROM automation_grants WHERE source_id=? AND window_id=? AND granted_at<=?',
-            )
-            .run(sourceId, String(row.window_id), readAt).changes > 0 || changed
+            .prepare('DELETE FROM automation_grants WHERE source_id=? AND window_id=? AND seq<=?')
+            .run(sourceId, String(row.window_id), read).changes > 0 || changed
     if (changed) this.changed()
     return changed
   }

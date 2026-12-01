@@ -30,6 +30,7 @@ const resources = {
   name: source.name,
   status: 'online' as const,
   readAt: 0,
+  readSequence: 0,
   spaces: [
     {
       id: 'space',

@@ -1,4 +1,4 @@
-import { serverTime } from './server-time.ts'
+import { readMark, type ReadMark } from './sequence.ts'
 
 const COLLAPSE_MS = 100
 /**
@@ -19,8 +19,8 @@ export class Reread implements Disposable {
   private closed = false
   private began = -Infinity
   constructor(
-    /** `readAt` is when the read began: it holds whatever changed before then. */
-    private readonly read: (readAt: number) => Promise<void>,
+    /** `read` is when the read began: it holds whatever changed before then. */
+    private readonly read: (read: ReadMark) => Promise<void>,
     private readonly failed: (error: Error) => void,
   ) {}
   /** Something changed. */
@@ -50,7 +50,7 @@ export class Reread implements Disposable {
     this.changed = false
     this.began = performance.now()
     try {
-      await this.read(serverTime())
+      await this.read(readMark())
     } catch (error) {
       if (!this.closed) this.failed(error instanceof Error ? error : new Error('Read failed'))
       return
