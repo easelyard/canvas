@@ -6,6 +6,7 @@ import { preventFileNavigation } from '../../utils/terminal/uploads'
 import { metadataAfterListing } from '../../utils/workspace/live-resources'
 import { clearDownloads } from '../files/downloads'
 import { clearCaptures, removeCaptures } from './capture'
+import { clearRecordings, removeRecordings } from './recording'
 import { clearDirectories } from './directories'
 import { disposeSession } from './terminal-create'
 import { focusTerminal, ownsWheel } from './terminal-keys'
@@ -80,8 +81,14 @@ export function retainTerminalMetadata(
   changedSources: readonly string[] = [],
 ) {
   for (const sourceId of metadataSources)
-    if (!sourceIds.includes(sourceId)) removeCaptures(sourceId)
-  for (const sourceId of changedSources) removeCaptures(sourceId)
+    if (!sourceIds.includes(sourceId)) {
+      removeCaptures(sourceId)
+      removeRecordings(sourceId)
+    }
+  for (const sourceId of changedSources) {
+    removeCaptures(sourceId)
+    removeRecordings(sourceId)
+  }
   metadataSources.clear()
   for (const sourceId of sourceIds) metadataSources.add(sourceId)
   const next = new Map(liveTerminalMetadata.value)
@@ -158,6 +165,7 @@ export function clearTerminals() {
   clearDirectories()
   clearUrls()
   clearCaptures()
+  clearRecordings()
   for (const session of sessions.values()) {
     disconnect(session)
     disposeSession(session)

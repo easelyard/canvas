@@ -1,10 +1,12 @@
 import mimeTypes from 'mime'
 
-export type FilePreview = 'image' | 'audio' | 'video' | 'pdf' | 'text' | 'file'
+export type FilePreview = 'image' | 'audio' | 'video' | 'pdf' | 'cast' | 'text' | 'file'
 
 /** Rendering and codec support belong to the browser. Unknown bytes are tried
- * as bounded plain text; a decoding failure falls back to the original file. */
+ * as bounded plain text; a decoding failure falls back to the original file. A terminal
+ * recording (asciicast), whoever made it, plays as one. */
 export function filePreview(file: { filename: string; mime?: string }): FilePreview {
+  if (/\.cast$/iu.test(file.filename)) return 'cast'
   const registered = mimeTypes.getType(file.filename)
   const mime = registered || file.mime?.split(';')[0] || 'application/octet-stream'
   if (mime.startsWith('image/')) return 'image'

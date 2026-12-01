@@ -10,7 +10,8 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import { useSubmit } from '../composables/use-submit'
 import type { ActionRequest } from '../composables/workspace/dialogs'
 
-// A confirmation, optionally with one name field. It runs the request's action itself.
+// A confirmation, optionally with one name field, and optionally a second way to go on. It runs
+// the request's actions itself.
 const props = defineProps<ActionRequest>()
 const emit = defineEmits<{ close: [done: boolean] }>()
 const { t } = useI18n()
@@ -19,6 +20,9 @@ const value = ref(props.value || '')
 const { busy, error, run } = useSubmit()
 async function submit() {
   if (await run(() => props.submit(value.value.trim()))) emit('close', true)
+}
+async function alternate() {
+  if (props.alternative && (await run(() => props.alternative!.submit()))) emit('close', true)
 }
 /** With a name field the form submits; a plain confirmation acts on the button itself. */
 function confirm() {
@@ -64,6 +68,15 @@ function confirm() {
     <template #footer>
       <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close', false)">
         {{ t('common.cancel') }}
+      </UButton>
+      <UButton
+        v-if="alternative"
+        :color="alternative.danger ? 'error' : 'neutral'"
+        variant="outline"
+        :disabled="busy"
+        @click="alternate"
+      >
+        {{ alternative.button }}
       </UButton>
       <UButton
         :type="label ? 'submit' : 'button'"

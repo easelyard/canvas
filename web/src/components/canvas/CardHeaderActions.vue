@@ -12,11 +12,15 @@ import ToolTransition from '../ToolTransition.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 
+/** What a shortcut marks: something the reader has not seen, or something going on now. */
+export type HeaderAttention = 'unseen' | 'live'
+
 // A card's actions: its shortcuts, Add, the menu with everything else, maximize or restore, and,
 // on a card that is not maximized, remove. A maximized card is all of the screen, where a cross
 // reads as closing the view: there it is the menu's Remove. On a touch header (mobile) shortcuts
-// show by the one capacity rule (useHeaderCapacity); a shortcut with something unseen (attention)
-// marks its menu and its menu item with the same dot while it is there.
+// show by the one capacity rule (useHeaderCapacity); a shortcut that marks something (attention)
+// marks its menu and its menu item while it is there: something unseen with the card's dot at the
+// top, something live, such as a recording, with a red breathing dot at the bottom.
 const props = defineProps<{
   items: DropdownMenuItem[]
   expanded: boolean
@@ -27,8 +31,8 @@ const props = defineProps<{
   priority?: HeaderOrder
   /** Shortcuts drawn after Add, nearest the menu. */
   trailing?: string[]
-  /** Shortcuts that mark something unseen, such as a draft or new Assets. */
-  attention?: string[]
+  /** Shortcuts that mark something: unseen (a draft, new Assets) or live (a recording). */
+  attention?: Partial<Record<string, HeaderAttention>>
   addLabel: string
   removeLabel?: string
   maximizeLabel?: string
@@ -46,8 +50,10 @@ const visible = useHeaderCapacity(root, {
 })
 /** A shortcut that is in the menu, not on the header. */
 const folded = (key: string) => !!props.shortcuts?.includes(key) && !visible(key)
-const attended = (key: string | undefined) => !!key && !!props.attention?.includes(key)
-const menuAttention = computed(() => !!props.attention?.some(folded))
+const attention = (key: string | undefined) => (key ? props.attention?.[key] : undefined)
+const menuAttention = (tone: HeaderAttention) =>
+  Object.entries(props.attention ?? {}).some(([key, value]) => value === tone && folded(key))
+const attentionClass = { unseen: 'has-draft', live: 'has-live' } as const
 const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
@@ -66,7 +72,10 @@ const menu = computed<DropdownMenuItem[][]>(() =>
     ],
     props.items
       .filter((item) => !item.slot || !props.shortcuts?.includes(item.slot) || folded(item.slot))
-      .map((item) => (attended(item.slot) ? { ...item, class: [item.class, 'has-draft'] } : item)),
+      .map((item) => {
+        const tone = attention(item.slot)
+        return tone ? { ...item, class: [item.class, attentionClass[tone]] } : item
+      }),
   ].filter((group) => group.length),
 )
 const open = useCardMenu(),
@@ -189,14 +198,19 @@ useEventListener(
         <UButton
           ref="triggerButton"
           class="card-more"
-          :class="{ 'has-draft': menuAttention }"
+          :class="{ 'has-draft': menuAttention('unseen') }"
           icon="i-lucide-ellipsis"
           :active="open"
           :aria-label="moreLabel || t('common.more')"
           :title="moreLabel || t('common.more')"
           @pointerdown="pointerOpen"
           @keydown="preserveInput = false"
-        />
+          ><span
+            v-if="menuAttention('live')"
+            class="card-live-dot"
+            data-status-pulse="true"
+            aria-hidden="true"
+        /></UButton>
       </UDropdownMenu>
       <UButton
         class="card-maximize"
@@ -241,9 +255,10 @@ useEventListener(
 }
 /* A card shows its actions while anything in it holds focus (a popup it opened counts: see
    usePopupFocus), maximized, under the pointer, or on a touch layout; one card is not active in one
-   way and selected in another. */
+   way and selected in another. A recorded window's card shows them always: its record button says
+   so to everyone who sees it. */
 :is(.terminal-card, .note-card, .file-card):is(:focus-within, .input-focused) .card-header-actions,
-.terminal-card.focused .card-header-actions,
+.terminal-card:is(.focused, .recorded) .card-header-actions,
 .card-focused .card-header-actions,
 .mobile-layout .card-header-actions {
   opacity: 1;
@@ -263,15 +278,25 @@ useEventListener(
   min-width: 0;
 }
 /* One dot marks something unseen (a draft, new Assets): on its shortcut, on the menu while the
-   shortcut is in it, and on its item there. */
+   shortcut is in it, and on its item there. Something live (a recording) has its own: red and
+   breathing, at the bottom corner, so the two can show at once. */
 /* At the icon's corner, whatever the button's size: a touch target is wider than its icon. */
 /* The icon is Nuxt UI's: md (size-5) on a card header, xl (size-6) on a touch one. */
-.card-header-actions .has-draft {
+.card-header-actions :is(.has-draft, .card-more) {
   position: relative;
   --dot-icon: 1.25rem;
 }
-.card-header-touch .has-draft {
+.card-header-touch :is(.has-draft, .card-more) {
   --dot-icon: 1.5rem;
+}
+.card-live-dot {
+  position: absolute;
+  top: calc(50% + var(--dot-icon) / 2 - 3px);
+  left: calc(50% + var(--dot-icon) / 2 - 3px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ui-error);
 }
 .card-header-actions .has-draft::after {
   content: '';
@@ -291,6 +316,15 @@ useEventListener(
   margin-inline-start: auto;
   border-radius: 50%;
   background: var(--ui-primary);
+}
+.card-action-menu .has-live::after {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--ui-error);
 }
 @media (prefers-reduced-motion: reduce) {
   .card-header-actions {

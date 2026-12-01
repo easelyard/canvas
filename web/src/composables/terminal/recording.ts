@@ -1,0 +1,86 @@
+// A window's recording as this browser sees it, and the requests that change it. Whether a window is
+// recorded is the server's to say, to every browser on the window; like capture state, it arrives
+// on the window's channel and is kept here by window, for every card that shows it.
+import { shallowReactive } from 'vue'
+import type { RecordingDescriptor, RecordingStop } from '../../../../shared/recording'
+import { blobUrl } from '../../../../shared/blob-url'
+import { ApiError, api, segment } from '../../api/api'
+import { t } from '../../plugins/i18n'
+import { useViewStore } from '../../stores/view'
+import { downloadMedia } from '../files/media'
+import { reportDownloadError } from '../files/downloads'
+
+const recordings = shallowReactive(new Map<string, RecordingDescriptor>())
+const key = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+
+export const windowRecording = (sourceId: string, windowId: string) =>
+  recordings.get(key(sourceId, windowId))
+
+const isDescriptor = (value: unknown): value is RecordingDescriptor => {
+  const recording = value as RecordingDescriptor
+  return (
+    !!recording &&
+    typeof recording === 'object' &&
+    (recording.mode === 'normal' || recording.mode === 'dashcam') &&
+    Number.isFinite(recording.startedAt) &&
+    typeof recording.input === 'boolean' &&
+    Number.isSafeInteger(recording.bytes)
+  )
+}
+
+export function receiveRecording(
+  sourceId: string,
+  windowId: string,
+  message: Record<string, unknown>,
+): boolean {
+  if (message.type !== 'recording') return false
+  if (message.recording === null) recordings.delete(key(sourceId, windowId))
+  else if (isDescriptor(message.recording))
+    recordings.set(key(sourceId, windowId), message.recording)
+  return true
+}
+/** A window that is gone, or every window of a connection, records nothing any more. */
+export function removeRecordings(sourceId: string, windowId?: string) {
+  if (windowId !== undefined) return void recordings.delete(key(sourceId, windowId))
+  for (const entry of [...recordings.keys()])
+    if (entry.startsWith(sourceId + '/')) recordings.delete(entry)
+}
+/** Another account or instance: none of these windows are its. */
+export function clearRecordings() {
+  recordings.clear()
+}
+
+export type RecordingAction =
+  | { action: 'start'; mode: 'normal' | 'dashcam'; input: boolean }
+  | { action: 'stop'; save: boolean }
+  | { action: 'clip' }
+  | { action: 'convert' }
+  | { action: 'unlimited' }
+
+/**
+ * Asks the server to change a window's recording. A save this browser asked for, here with no
+ * Assets to show it, is downloaded as well; every browser hears of it as a new Asset otherwise.
+ */
+export async function recordWindow(
+  window: { sourceId: string; spaceId: string; windowId: string },
+  request: RecordingAction,
+) {
+  const path = `/api/sources/${segment(window.sourceId)}/spaces/${segment(window.spaceId)}/windows/${segment(window.windowId)}/recording`
+  const result = await api<RecordingStop | { ok: boolean }>(path, {
+    method: 'POST',
+    body: JSON.stringify(request),
+  })
+  if ('asset' in result && !useViewStore().features.includes('assets'))
+    void downloadMedia(
+      blobUrl({ hash: result.asset.hash, filename: result.asset.name }),
+      result.asset.name,
+    ).catch(reportDownloadError)
+}
+
+/** A refused request, said in this browser's language where the server names why. */
+export function recordingFailure(reason: unknown) {
+  return reason instanceof ApiError &&
+    (reason.body as { code?: string } | undefined)?.code === 'recording-disk-full'
+    ? new Error(t('terminal.recording.diskFull'))
+    : reason
+}
