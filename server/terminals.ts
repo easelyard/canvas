@@ -146,6 +146,8 @@ export interface LiveTerminalOptions {
   /** The window went away while a browser had it in front. */
   onFocusedRemove?(): void
   capture?(): CaptureDescriptor | null
+  /** Window state every viewer holds besides capture, such as recording: sent on joining. */
+  states?(): object[]
   /** A browser started reading the window. */
   onReadFocus?(): void
 }
@@ -186,6 +188,14 @@ export class LiveTerminal {
   controller?: TerminalChannel
   private downloadController?: TerminalChannel
   private idle?: ReturnType<typeof setTimeout>
+  /**
+   * What keeps the window open with no browser on it, such as a recording: each holder hears
+   * whether the window was removed when it closes. Until 0.7.0 only windows a browser showed
+   * were emulated and composed here; a held window is too, with no viewer at all.
+   */
+  private readonly holders = new Set<(removed: boolean) => void>()
+  /** Everything written into the window, by any browser or paste, as it was written. */
+  readonly written = new Events<string>()
   /** A view keeps its size over its channels, so the owner is the view. */
   geometry: GeometryController<ViewRecord>
   closing?: Promise<void>
@@ -445,7 +455,7 @@ export class LiveTerminal {
           : 0
       const settled = pace > 0 ? this.outputSettled(pace) : undefined
       // The surface the input router reads always has bracketed paste on.
-      this.proc.write(bracketedPaste(segment.text))
+      this.write(bracketedPaste(segment.text))
       await settled
     }
   }
@@ -608,6 +618,7 @@ export class LiveTerminal {
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
     json(ws, { type: 'capture', capture: this.capture } satisfies CaptureState)
+    for (const state of this.options.states?.() ?? []) json(ws, state)
     this.snapshot(ws)
     this.status()
     json(ws, this.geometry.state(record))
@@ -755,14 +766,34 @@ export class LiveTerminal {
     if (this.pasting)
       this.holdInput(
         this.pasting.then(() => {
-          if (!this.closed) this.proc.write(data)
+          if (!this.closed) this.write(data)
         }),
       )
-    else this.proc.write(data)
+    else this.write(data)
   }
-  /** A window no browser shows closes after a while, unless one comes back. */
+  /** The one way into the window, so that whoever watches what is written sees all of it. */
+  private write(data: string) {
+    this.proc.write(data)
+    this.written.emit(data)
+  }
+  /** A message for every browser on the window, such as a change of a state it holds. */
+  broadcast(message: object) {
+    if (this.closed) return
+    for (const ws of this.clients.keys()) json(ws, message)
+  }
+  /** Keeps the window open with no browser on it until disposed; `closed` hears when it closes. */
+  hold(closed: (removed: boolean) => void): Disposable {
+    this.holders.add(closed)
+    clearTimeout(this.idle)
+    return {
+      [Symbol.dispose]: () => {
+        if (this.holders.delete(closed)) this.closeWhenUnwatched()
+      },
+    }
+  }
+  /** A window no browser shows, and nothing holds, closes after a while, unless one comes back. */
   closeWhenUnwatched() {
-    if (this.clients.size || this.closed) return
+    if (this.clients.size || this.holders.size || this.closed) return
     clearTimeout(this.idle)
     this.idle = setTimeout(() => void this.close(), IDLE_MS)
     this.idle.unref()
@@ -801,6 +832,10 @@ export class LiveTerminal {
     this.closed = true
     for (const waiter of this.outputWaiters) waiter()
     this.owned.dispose()
+    const holders = [...this.holders]
+    this.holders.clear()
+    for (const closed of holders) closed(reason === 'removed')
+    this.written[Symbol.dispose]()
     if (reason === 'removed') this.reads?.removeWindow(this.source, this.windowId)
     if (focused) this.options.onFocusedRemove?.()
     clearTimeout(this.idle)
@@ -888,6 +923,27 @@ export class TerminalManager {
       terminal.setNormalSize(this.normalSize(terminal.sourceId, terminal.windowId))
   }
   async connect(source: Source, target: TerminalTarget, ws: TerminalChannel) {
+    const terminal = await this.open(source, target)
+    terminal.join(ws)
+    // A channel that could not join leaves the window as unwatched as before.
+    terminal.closeWhenUnwatched()
+  }
+  /** Each window as it opens, whoever opened it. */
+  readonly opened = new Events<LiveTerminal>()
+  private readonly states: Array<(sourceId: string, windowId: string) => object> = []
+  /** Window state every viewer holds, sent to each browser as it joins the window. */
+  windowState(state: (sourceId: string, windowId: string) => object) {
+    this.states.push(state)
+  }
+  /** A changed window state, for the browsers on the window now. */
+  async publish(sourceId: string, windowId: string, message: object) {
+    ;(await this.entry(sourceId, windowId))?.broadcast(message)
+  }
+  /**
+   * The window's live terminal, opened with no browser if it was not open. It closes once nothing
+   * shows or holds it (LiveTerminal.hold).
+   */
+  async open(source: Source, target: TerminalTarget): Promise<LiveTerminal> {
     if (this.stopped || this.closingSources.has(source.id))
       throw new Error('Terminal service is closing')
     const key = `${source.id}/${target.windowId}`
@@ -917,9 +973,11 @@ export class TerminalManager {
             },
             onFocusedRemove: () => this.onFocusedWindowRemoved?.(source, target.windowId),
             capture: () => this.capture(source.id, target.windowId),
+            states: () => this.states.map((state) => state(source.id, target.windowId)),
             onReadFocus: () => this.onWindowRead?.(source, target.windowId),
           })
           this.live.add(terminal)
+          this.opened.emit(terminal)
           // A card/font edit may have committed while the native socket opened.
           terminal.setNormalSize(this.normalSize(source.id, target.windowId))
           transport.snapshots.subscribe(() => {
@@ -951,9 +1009,8 @@ export class TerminalManager {
     if (terminal.closed) throw new Error('Terminal is detaching; reconnect in a moment')
     if (terminal.connectionKey !== sourceConnectionKey(source))
       throw new Error('Terminal connection changed')
-    terminal.join(ws)
-    // A channel that could not join leaves the window as unwatched as before.
     terminal.closeWhenUnwatched()
+    return terminal
   }
   /** The window's live terminal, once it has opened; undefined if it is not open or failed. */
   private async entry(sourceId: string, windowId: string) {
