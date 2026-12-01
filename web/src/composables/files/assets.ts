@@ -13,11 +13,10 @@ import {
 import { api, apiContext, segment } from '../../api/api'
 import { i18n, t } from '../../plugins/i18n'
 import { formatBytes } from '../../utils/files/bytes'
-import type { PlaceNames } from '../../utils/files/provenance'
 import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
-import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
+import { placeNamesOf, useWindowPlace, type WindowPlace } from '../workspace/window-place'
 import { usePageSize, usePagedList } from '../paged-list'
 import { downloadMedia } from '../files/media'
 import { notify, toastAction } from '../notify'
@@ -67,12 +66,7 @@ export const useAssetPageSize = () => usePageSize('canvas:assets:page-size')
 export type AssetPlace = WindowPlace
 
 /** The names a place says, which provenance beside it need not say again. */
-export const placeNames = (place: AssetPlace | undefined): PlaceNames | undefined =>
-  place?.kind === 'terminal'
-    ? { connection: place.name, window: place.window }
-    : place?.kind === 'connection'
-      ? { connection: place.name }
-      : undefined
+export const placeNames = (place: AssetPlace | undefined) => placeNamesOf(place)
 
 export function useAssets() {
   const workspace = useWorkspaceStore()
