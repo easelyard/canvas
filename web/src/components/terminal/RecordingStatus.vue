@@ -35,7 +35,7 @@ const control = props.control
       !control.state.value.unlimited &&
       !readOnly
     "
-    class="recording-cap"
+    class="terminal-notice recording-cap"
     role="status"
   >
     <span>{{ t('terminal.recording.nearCap') }}</span>
@@ -51,20 +51,11 @@ const control = props.control
 </template>
 
 <style scoped>
-/* A notice over the terminal's top end, as its copy notices are. */
+/* A copy notice's look (style.css), with room around the choice it offers, which takes presses. */
 .recording-cap {
-  position: absolute;
-  z-index: 8;
-  top: 8px;
-  right: 9px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 3px 3px 3px 8px;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-toned);
-  font-size: var(--text-xs);
 }
 </style>
