@@ -37,34 +37,26 @@ const shown = (value: RecordingLimits) =>
   ) as Record<keyof RecordingLimits, number>
 const draft = reactive(shown(saved.value))
 watch(saved, (value) => Object.assign(draft, shown(value)))
-/** What the fields say, as the server keeps it. */
-const asked = (): RecordingLimits =>
-  Object.fromEntries(
-    limits.map(({ key, scale }) => [key, draft[key] * scale]),
-  ) as unknown as RecordingLimits
+/** What one field says, as the server keeps it. */
+const asked = (key: keyof RecordingLimits) => {
+  const limit = limits.find((item) => item.key === key)!
+  return draft[key] * limit.scale
+}
 
 /**
- * Enter saves, and so does leaving the field; one change saves once. All four are sent as the
- * fields say them, so a second edit made before the first is saved cannot undo it.
+ * Enter saves, and so does leaving the field; a field saves only itself, as the versions kept per
+ * file does, so an edit made on another device to another limit is never undone by this one.
  */
-let saving = false
-async function save() {
-  const values = asked()
-  const keys = Object.keys(values) as Array<keyof RecordingLimits>
-  if (saving || keys.some((key) => !Number.isFinite(values[key]))) return
-  if (keys.every((key) => values[key] === saved.value[key])) return
-  saving = true
-  try {
-    await api<GlobalSettings>('/api/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({ recording: values }),
-    })
-  } catch (reason) {
+function save(key: keyof RecordingLimits) {
+  const value = asked(key)
+  if (!Number.isFinite(value) || value === saved.value[key]) return
+  void api<GlobalSettings>('/api/settings', {
+    method: 'PATCH',
+    body: JSON.stringify({ recording: { [key]: value } }),
+  }).catch((reason) => {
     Object.assign(draft, shown(saved.value))
     notify.error(reason)
-  } finally {
-    saving = false
-  }
+  })
 }
 </script>
 
@@ -84,11 +76,11 @@ async function save() {
         size="sm"
         class="w-28"
         :aria-label="t(limit.label)"
-        @blur="save"
-        @keydown.enter="save"
+        @blur="save(limit.key)"
+        @keydown.enter="save(limit.key)"
       />
       <span class="w-8 text-xs text-muted">{{
-        limit.scale === MINUTE ? t('settings.minutes') : 'MiB'
+        t(limit.scale === MINUTE ? 'settings.minutes' : 'settings.mib')
       }}</span>
     </div>
   </UFormField>

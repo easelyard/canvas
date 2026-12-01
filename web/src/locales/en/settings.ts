@@ -22,6 +22,7 @@ export default {
   oldVersions: 'Old versions: {size}',
   recording: 'Recording',
   minutes: 'min',
+  mib: 'MiB',
   recordingDuration: 'Longest recording',
   recordingSize: 'Largest recording',
   dashcamDuration: 'Dashcam keeps',
