@@ -48,6 +48,36 @@ test('global font defaults do not write data; generic chains persist and publish
   assert.equal(store.revision, 0)
 })
 
+test('a change to a group of settings names only its fields, so devices editing others never collide', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'canvas-settings-'))
+  const store = new Store(join(directory, 'canvas.db'))
+  t.after(() => {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const defaults = defaultSettings()
+  // Two devices, each changing one field of each group.
+  store.updateSettings({
+    recording: { maxSeconds: 600 },
+    cli: { webPreview: false },
+    automation: { logRows: 50 },
+  })
+  store.updateSettings({
+    recording: { dashcamBytes: 2 * 1024 ** 2 },
+    cli: { assets: 'connection' },
+    automation: { promptSeconds: 30 },
+  })
+  const { recording, cli, automation } = store.settings()
+  assert.deepEqual(recording, {
+    ...defaults.recording,
+    maxSeconds: 600,
+    dashcamBytes: 2 * 1024 ** 2,
+  })
+  assert.deepEqual(cli, { ...defaults.cli, webPreview: false, assets: 'connection' })
+  assert.deepEqual(automation, { ...defaults.automation, logRows: 50, promptSeconds: 30 })
+  assert.throws(() => store.updateSettings({ recording: { maxSeconds: 1 } }))
+})
+
 test('settings routes enforce account/origin boundaries and validate family names independently of catalog', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-settings-api-'))
   const store = new Store(join(directory, 'canvas.db'))
