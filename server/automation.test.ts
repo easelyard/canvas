@@ -91,9 +91,23 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
   assert.equal((await taking).code, 0)
   assert.equal(f.store.automation.session(session)?.trust, 'readwrite')
   assert.ok(f.automation.locked(f.source.id, 'build'), 'browsers may only read it now')
-  assert.ok(f.locks() > 0)
   assert.deepEqual(
-    f.store.snapshot().automation.takeovers.map((item) => item.windowId),
+    f.published.at(-1),
+    {
+      windowId: 'build',
+      message: {
+        type: 'automation',
+        takeover: { sessionId: session, name: f.store.automation.session(session)!.name },
+        exclusive: false,
+      },
+    },
+    'every viewer of the window is told who holds it',
+  )
+  assert.deepEqual(
+    f.automation
+      .view()
+      .sessions.find((item) => item.id === session)
+      ?.takeovers.map((item) => item.windowId),
     ['build'],
   )
 
@@ -152,9 +166,11 @@ test('automation: a takeover is exclusive across sessions, and a kept window ref
   // 收回: a person keeps it. The takeover ends; nobody may take it again until they stop.
   f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
-  assert.deepEqual(f.store.snapshot().automation.exclusive, [
-    { sourceId: f.source.id, windowId: 'build' },
-  ])
+  assert.deepEqual(f.automation.windowState(f.source.id, 'build'), {
+    type: 'automation',
+    takeover: null,
+    exclusive: true,
+  })
   for (const pane of ['origin-pane', 'docs-pane']) {
     const again = await f.canvas(['automation', 'take', 'Alpha/build'], pane)
     assert.equal(again.code, 1)
@@ -341,13 +357,30 @@ test('automation: several sessions outside any pane are told apart by id', async
 
 test('automation: every way a takeover ends tells the browsers, a replaced session’s included', async (t) => {
   const f = await bridgeFixture(t)
-  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
-  const before = f.locks()
-  assert.equal((await f.canvas(['automation', 'start'])).code, 0)
+  const before = f.published.length
+  const next = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
-  assert.equal(f.locks(), before + 1, 'the browsers on it may type again')
+  assert.deepEqual(
+    f.published.slice(before),
+    [{ windowId: 'build', message: { type: 'automation', takeover: null, exclusive: false } }],
+    'the browsers on it may type again',
+  )
+  // A person taking it back is marked apart from a session letting it go.
+  f.automation.setTrust(next, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
+  assert.deepEqual(f.published.at(-1), {
+    windowId: 'build',
+    message: { type: 'automation', takeover: null, exclusive: true },
+  })
+  assert.deepEqual(
+    f.marks.map((mark) => mark.label),
+    ['taken over by agent', 'released by agent', 'taken over by agent', 'taken back from agent'],
+    'the window’s recording marks each',
+  )
 })
 
 test('automation: two agents in two panes of one window keep their own sessions', async (t) => {

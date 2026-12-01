@@ -5,8 +5,7 @@ import type { FontPresentation } from '../../utils/settings/fonts'
 import { preventFileNavigation } from '../../utils/terminal/uploads'
 import { metadataAfterListing } from '../../utils/workspace/live-resources'
 import { clearDownloads } from '../files/downloads'
-import { clearCaptures, removeCaptures } from './capture'
-import { clearRecordings, removeRecordings } from './recording'
+import { clearWindowStates, removeWindowStates } from './window-states'
 import { clearDirectories } from './directories'
 import { disposeSession } from './terminal-create'
 import { focusTerminal, ownsWheel } from './terminal-keys'
@@ -81,14 +80,8 @@ export function retainTerminalMetadata(
   changedSources: readonly string[] = [],
 ) {
   for (const sourceId of metadataSources)
-    if (!sourceIds.includes(sourceId)) {
-      removeCaptures(sourceId)
-      removeRecordings(sourceId)
-    }
-  for (const sourceId of changedSources) {
-    removeCaptures(sourceId)
-    removeRecordings(sourceId)
-  }
+    if (!sourceIds.includes(sourceId)) removeWindowStates(sourceId)
+  for (const sourceId of changedSources) removeWindowStates(sourceId)
   metadataSources.clear()
   for (const sourceId of sourceIds) metadataSources.add(sourceId)
   const next = new Map(liveTerminalMetadata.value)
@@ -164,8 +157,7 @@ export function clearTerminals() {
   clearDownloads()
   clearDirectories()
   clearUrls()
-  clearCaptures()
-  clearRecordings()
+  clearWindowStates()
   for (const session of sessions.values()) {
     disconnect(session)
     disposeSession(session)

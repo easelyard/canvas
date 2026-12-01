@@ -126,17 +126,6 @@ export class AutomationRecords {
         sourceId,
         ...(windowId ? { windowId } : {}),
       })),
-      takeovers: this.takeovers().map(({ sourceId, windowId, sessionId, name, takenAt }) => ({
-        sourceId,
-        windowId,
-        sessionId,
-        name,
-        takenAt,
-      })),
-      exclusive: this.db
-        .prepare('SELECT source_id, window_id FROM automation_exclusive ORDER BY since')
-        .all()
-        .map((row) => ({ sourceId: String(row.source_id), windowId: String(row.window_id) })),
       prompts: this.prompts,
     }
   }
@@ -361,6 +350,13 @@ export class AutomationRecords {
   }
 
   // Windows a person keeps to themselves.
+  /** The windows people keep to themselves. */
+  exclusiveWindows(): AutomationWindow[] {
+    return this.db
+      .prepare('SELECT source_id, window_id FROM automation_exclusive ORDER BY since')
+      .all()
+      .map((row) => ({ sourceId: String(row.source_id), windowId: String(row.window_id) }))
+  }
   exclusive(window: AutomationWindow): boolean {
     return !!this.db
       .prepare('SELECT 1 FROM automation_exclusive WHERE source_id=? AND window_id=?')
@@ -378,9 +374,10 @@ export class AutomationRecords {
       if (removed) this.changed()
       return removed > 0
     }
+    // One change: no one is ever told the window is let go and not kept.
     const held = this.takeover(window)
     if (held) {
-      this.release(window, 'revoked')
+      this.releaseRow(window, 'revoked')
       this.db
         .prepare(
           "DELETE FROM automation_grants WHERE session_id=? AND source_id=? AND window_id=? AND access='take'",
@@ -589,7 +586,19 @@ export class AutomationRecords {
   }
   view(): { sessions: AutomationSessionView[]; log: AutomationLogRow[]; dropped: number } {
     return {
-      sessions: this.sessions().map((session) => ({ ...session, grants: this.grants(session.id) })),
+      sessions: this.sessions().map((session) => ({
+        ...session,
+        grants: this.grants(session.id),
+        takeovers: this.takeovers()
+          .filter((item) => item.sessionId === session.id)
+          .map(({ sourceId, windowId, sessionId, name, takenAt }) => ({
+            sourceId,
+            windowId,
+            sessionId,
+            name,
+            takenAt,
+          })),
+      })),
       log: this.logRows(),
       dropped: this.dropped(),
     }

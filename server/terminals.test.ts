@@ -169,10 +169,12 @@ async function fixture(
     (source, windowId) => store?.markWindowRead(source, windowId),
   )
   // As the server registers it: every viewer holds the window's capture, or that it has none.
-  manager.windowState((sourceId, windowId) => ({
-    type: 'capture',
-    capture: captures?.current(sourceId, windowId) ?? null,
-  }))
+  manager.windowState({
+    message: (sourceId, windowId) => ({
+      type: 'capture',
+      capture: captures?.current(sourceId, windowId) ?? null,
+    }),
+  })
   const setNormalSize = (cols: number, rows: number) => {
     normalSize = { cols, rows }
     manager.refreshNormalSizes()
@@ -1746,9 +1748,13 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     proc,
     size: { cols, rows },
     onClose() {},
-    // As the server's states begin: the window has no capture.
-    states: () => [{ type: 'capture', capture: null }],
-    inputLocked,
+    // As the server's states begin: the window has no capture, and may be taken over.
+    states: [
+      { message: () => ({ type: 'capture', capture: null }) },
+      ...(inputLocked
+        ? [{ message: () => ({ type: 'automation' }), locksInput: inputLocked }]
+        : []),
+    ],
   })
   const grid = (text: string, width = cols, height = rows): FrameData => ({
     width,
@@ -2277,7 +2283,7 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
   assert.equal(readOnly(), false)
   const paste = f.terminal.captureFilePaste(client.socket)!
   locked = true
-  f.terminal.status()
+  f.terminal.publishState({ type: 'automation' })
   assert.equal(readOnly(), true, 'every viewer is told at once')
   client.command({ type: 'input', data: 'b' })
   client.command({ type: 'focus' })
@@ -2289,7 +2295,7 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
     'a paste begun before it waits',
   )
   locked = false
-  f.terminal.status()
+  f.terminal.publishState({ type: 'automation' })
   assert.equal(readOnly(), false)
   client.command({ type: 'input', data: 'd' })
   // Keys held behind a paste are checked when they are typed, not when they came.
@@ -2320,9 +2326,13 @@ test('a takeover refuses a person’s pane actions on the window, as it does the
       { action: 'zoom' } as never,
       () => true,
     )
-  manager.inputLock = (sourceId, windowId) => sourceId === 'fake' && windowId === 'window'
+  let locked = true
+  manager.windowState({
+    message: () => ({ type: 'automation' }),
+    locksInput: (sourceId, windowId) => locked && sourceId === 'fake' && windowId === 'window',
+  })
   await assert.rejects(act(), /takenOver/u)
-  manager.inputLock = () => false
+  locked = false
   await assert.rejects(act(), /Open this window first/u)
   await manager.closeAll()
 })

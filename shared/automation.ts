@@ -1,6 +1,7 @@
 // Automation: a session a terminal starts with `canvas automation`, through which it reads and
-// drives other terminals. The browser shows what every viewer must see in the shared state; the
-// Automation page fetches the rest.
+// drives other terminals. Every viewer of a window holds its automation on the window's channel,
+// as its recording; the shared state holds sessions and prompts, and the Automation page fetches
+// the rest.
 
 /** What a session may do without asking: nothing, read every terminal, or also take any over. */
 export type AutomationTrust = 'none' | 'read' | 'readwrite'
@@ -54,10 +55,16 @@ export interface AutomationSummary {
   /** Changes with every change, so the page knows to fetch again. */
   revision: number
   sessions: AutomationSessionSummary[]
-  takeovers: AutomationTakeover[]
-  /** Windows a person keeps to themselves: no session may take them over. */
-  exclusive: AutomationWindow[]
   prompts: AutomationPrompt[]
+}
+
+/** A window's automation, as every viewer of it holds it: a window state, like its recording. */
+export interface AutomationWindowState {
+  type: 'automation'
+  /** The session holding the window: people may only read it meanwhile. */
+  takeover: { sessionId: string; name: string } | null
+  /** People keep the window to themselves: no session may take it over. */
+  exclusive: boolean
 }
 
 /** A permission a person gave a session on one window for as long as the session lasts. */
@@ -70,6 +77,7 @@ export interface AutomationSessionView extends AutomationSessionSummary {
   createdAt: number
   activeAt: number
   grants: AutomationGrant[]
+  takeovers: AutomationTakeover[]
 }
 
 /** A terminal named in the log as it was called then, kept after renames and removal. */

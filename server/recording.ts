@@ -376,7 +376,9 @@ export class RecordingService {
       reopenMs?: readonly number[]
     },
   ) {
-    options.terminals.windowState((sourceId, windowId) => this.state(sourceId, windowId))
+    options.terminals.windowState({
+      message: (sourceId, windowId) => this.state(sourceId, windowId),
+    })
     // A window opened by a browser while its recorder waited for it is taken up at once.
     options.terminals.opened.subscribe((terminal) => {
       const recorder = this.recorders.get(windowKey(terminal.sourceId, terminal.windowId))

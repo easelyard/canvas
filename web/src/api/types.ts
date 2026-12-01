@@ -128,7 +128,7 @@ export interface SharedState {
   settings: GlobalSettings
   /** Assets are listed a page at a time; every viewer holds only this. */
   assets: AssetSummary
-  /** What every viewer must know of automation: takeovers, kept windows and prompts. */
+  /** What every viewer must know of automation: its sessions and the prompts waiting. */
   automation: AutomationSummary
 }
 export interface TerminalData {
