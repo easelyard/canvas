@@ -184,7 +184,8 @@ function connect(
     try {
       start = entry ?? (await index()).entry
     } catch (error) {
-      return fail(error instanceof SiteArchiveError ? error.reason : 'unreadable')
+      if (current === loads) fail(error instanceof SiteArchiveError ? error.reason : 'unreadable')
+      return
     }
     if (current !== loads) return
     port?.close()
