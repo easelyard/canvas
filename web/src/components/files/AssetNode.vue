@@ -24,12 +24,15 @@ import CardPreview from '../canvas/CardPreview.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
+import SitePreview from './SitePreview.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
+import { assetSite, useShownSite } from '../../composables/files/site-preview'
+import { sitePage } from '../../utils/files/site-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import { isMarkdownFile } from '../../utils/notes/markdown'
@@ -52,6 +55,7 @@ import {
 } from '../../composables/files/assets'
 import { useFolderView } from '../../composables/files/asset-folders'
 import { reportDownloadError } from '../../composables/files/downloads'
+import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
 import { editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
@@ -141,12 +145,45 @@ function previewSite() {
       version: version.value?.version,
     })
 }
+// The card shows its site in place of its files: a page's own toggle opens it at that page, and the
+// toggle of the whole Asset at the page the site opens at.
+const plan = computed(() => assetSite(asset.value))
+const siteView = useShownSite(() => `${props.data.instanceId}:${props.id}`)
+const siteShown = computed(() => !!plan.value && !!siteView.value)
+// A page shown at an older version, or read from a connection, has its own previews.
+const page = computed(() =>
+  file.value && versionShown.value === undefined && !version.value?.sourcePreview
+    ? sitePage(plan.value, file.value.path)
+    : undefined,
+)
+const textPage = computed(() => page.value !== undefined && kind.value === 'text')
+function toggleSite() {
+  siteView.value = siteShown.value ? undefined : { entry: page.value }
+}
 const textActions = useTextPreviewActions(
   () => filename.value,
   { rendered, wrap, formatted, highlighted },
-  { sourcePreview: () => !!version.value?.sourcePreview, busy: previewBusy, preview: previewSite },
+  {
+    sourcePreview: () => !!version.value?.sourcePreview,
+    busy: previewBusy,
+    preview: previewSite,
+    site: () => (page.value !== undefined ? siteShown.value : undefined),
+    toggleSite,
+  },
 )
-const showingFile = computed(() => !!file.value)
+const siteItem = computed<DropdownMenuItem | undefined>(() =>
+  plan.value && (siteShown.value || !textPage.value)
+    ? {
+        slot: 'asset-site',
+        label: t('panels.site.preview'),
+        icon: 'i-lucide-globe',
+        type: 'checkbox',
+        checked: siteShown.value,
+        onUpdateChecked: toggleSite,
+      }
+    : undefined,
+)
+const showingFile = computed(() => !!file.value && !siteShown.value)
 const textShortcuts = computed(() =>
   showingFile.value && kind.value === 'text' && props.data.focus
     ? textActions.value.map((item) => item.slot!)
@@ -154,6 +191,7 @@ const textShortcuts = computed(() =>
 )
 const shortcuts = computed(() => [
   ...textShortcuts.value,
+  ...(siteItem.value && (siteShown.value || props.data.focus) ? ['asset-site'] : []),
   ...(showingFile.value && kind.value === 'text' && props.data.focus ? ['zoom'] : []),
   ...(showingFile.value && file.value!.versions.length > 1 ? ['versions'] : []),
   'copy',
@@ -161,35 +199,33 @@ const shortcuts = computed(() => [
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const view = ref<InstanceType<typeof FileView>>()
 const filesContent = ref<InstanceType<typeof CardContent>>()
-// Whether the file or the list holds focus: the card is active while either does.
+// Whether the file, the list or the site holds focus: the card is active while any does.
 const fileActive = ref(false),
-  filesActive = ref(false)
+  filesActive = ref(false),
+  siteActive = ref(false)
+const siteContent = ref<InstanceType<typeof CardContent>>()
 const popupFocus = usePopupFocus(layoutRoot)
 // A press anywhere on the card makes it active: the file shown, or the list of files.
 useCardActivation(layoutRoot, () => {
   if (mobilePreview.value || editing.value) return
-  if (file.value) view.value?.focus()
+  if (siteShown.value) siteContent.value?.focus()
+  else if (file.value) view.value?.focus()
   else filesContent.value?.focus()
 })
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(showingFile.value && kind.value === 'text'
     ? [...contentZoomMenu(zoom), ...textActions.value]
     : []),
+  ...(siteItem.value ? [siteItem.value] : []),
   { slot: 'copy', label: t('fileTransfer.copy'), icon: 'i-lucide-copy', onSelect: copy },
-  ...(showingFile.value
-    ? [
-        {
-          label: t('panels.file.download'),
-          icon: 'i-lucide-download',
-          onSelect: () => view.value?.download(),
-        },
-      ]
+  ...(file.value && (single.value || showingFile.value)
+    ? [{ label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: downloadFile }]
     : []),
-  ...(!single.value && !showingFile.value ? [displayItem(display)] : []),
+  ...(!single.value && !file.value && !siteShown.value ? [displayItem(display)] : []),
   ...(!single.value
     ? [{ label: t('assets.downloadAll'), icon: 'i-lucide-folder-down', onSelect: downloadAll }]
     : []),
-  ...(file.value && !single.value
+  ...(showingFile.value && !single.value
     ? [
         {
           label: t('assets.removeFile'),
@@ -253,15 +289,19 @@ const versionItems = computed(() => [
 function downloadAll() {
   void downloadAsset(asset.value).catch(reportDownloadError)
 }
+function downloadFile() {
+  void downloadMedia(path.value, filename.value).catch(reportDownloadError)
+}
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */
+const copiesFile = computed(() => (showingFile.value || single.value) && !!version.value)
 function copy() {
-  if (file.value && version.value)
-    copyCanvasFile({ hash: version.value.hash, filename: filename.value }, sourceInstance)
+  if (copiesFile.value)
+    copyCanvasFile({ hash: version.value!.hash, filename: filename.value }, sourceInstance)
   else copyAssetPull(asset.value)
 }
 function drag(event: DragEvent) {
   const ok =
-    file.value && version.value
+    copiesFile.value && version.value
       ? writeFileReference(
           event.dataTransfer,
           fileReference({ hash: version.value.hash, filename: filename.value }, sourceInstance),
@@ -273,10 +313,12 @@ function drag(event: DragEvent) {
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.
 const title = computed(() =>
-  file.value && !single.value ? filename.value : assetLabel(name.value),
+  showingFile.value && !single.value ? filename.value : assetLabel(name.value),
 )
 const summary = computed(() =>
-  single.value || file.value ? formatBytes(version.value?.size ?? 0, n) : assetHolding(asset.value),
+  single.value || showingFile.value
+    ? formatBytes(version.value?.size ?? 0, n)
+    : assetHolding(asset.value),
 )
 </script>
 
@@ -300,10 +342,10 @@ const summary = computed(() =>
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': fileActive || filesActive || popupFocus,
+      'input-focused': fileActive || filesActive || siteActive || popupFocus,
     }"
     :data-asset-id="asset.id"
-    :data-preview-kind="file ? kind : undefined"
+    :data-preview-kind="siteShown ? 'site' : file ? kind : undefined"
   >
     <CardHeader
       class="file-header drag-handle"
@@ -313,7 +355,7 @@ const summary = computed(() =>
       :aria-hidden="mobilePreview || undefined"
     >
       <UButton
-        v-if="file && !single"
+        v-if="showingFile && !single"
         v-card-control
         icon="i-lucide-list"
         color="neutral"
@@ -357,7 +399,18 @@ const summary = computed(() =>
               :filename="filename"
               :source-preview="!!version?.sourcePreview"
               :preview-busy="previewBusy"
+              :site="page !== undefined ? siteShown : undefined"
               @preview="previewSite"
+              @site="toggleSite"
+          /></template>
+          <template v-if="siteItem" #asset-site
+            ><UButton
+              icon="i-lucide-globe"
+              :active="siteShown"
+              :aria-pressed="siteShown"
+              :title="siteItem.label"
+              :aria-label="siteItem.label"
+              @click="toggleSite"
           /></template>
           <template #zoom
             ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
@@ -387,8 +440,25 @@ const summary = computed(() =>
           /></template> </CardHeaderActions
       ></template>
     </CardHeader>
+    <!-- A site takes its first click on CardContent's layer, as any frame does. -->
+    <CardContent
+      v-if="siteShown"
+      ref="siteContent"
+      v-model:active="siteActive"
+      class="asset-site"
+      layer
+      :label="title"
+      :read-only="mobilePreview"
+    >
+      <SitePreview
+        :asset="asset"
+        :entry="siteView?.entry"
+        :frame-key="`site:${data.instanceId}:${id}`"
+        :focusable="!!data.mobile || siteActive"
+      />
+    </CardContent>
     <FileView
-      v-if="file && version"
+      v-else-if="file && version"
       ref="view"
       v-model:active="fileActive"
       v-model:formatted="formatted"
@@ -444,7 +514,7 @@ const summary = computed(() =>
         />
       </div>
     </CardContent>
-    <nav v-if="file && !single" v-card-control class="asset-step">
+    <nav v-if="showingFile && !single" v-card-control class="asset-step">
       <UButton
         icon="i-lucide-chevron-left"
         color="neutral"
@@ -463,7 +533,7 @@ const summary = computed(() =>
         @click="step(1)"
       />
     </nav>
-    <footer v-if="!file || single" class="asset-place">
+    <footer v-if="!showingFile || single" class="asset-place">
       <AssetPlace :place="place" /><span aria-hidden="true">·</span
       ><AssetProvenance :provenance="asset.provenance" :place="place" />
     </footer>
@@ -530,7 +600,8 @@ const summary = computed(() =>
 .file-copy:active {
   cursor: grabbing;
 }
-.asset-files-frame {
+.asset-files-frame,
+.asset-site {
   display: flex;
   flex: 1;
   min-height: 0;

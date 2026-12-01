@@ -5,10 +5,13 @@
     "cli/main.ts",
     "cli/source.mjs",
     "scripts/*.ts",
+    "preview/{shell,sw,markdown}.ts",
     "**/*.test.ts"
   ],
-  "project": ["{web/src,server,shared,cli,scripts}/**/*.{ts,vue,mjs,js,css}", "*.config.ts"],
+  "project": [
+    "{web/src,server,shared,cli,scripts,preview}/**/*.{ts,vue,mjs,js,css}",
+    "*.config.ts"
+  ],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["@iconify-json/lucide"],
   "ignoreBinaries": ["mkfifo"]
 }

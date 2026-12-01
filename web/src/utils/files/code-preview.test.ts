@@ -7,7 +7,8 @@ import {
   type CodePreviewResult,
 } from './code-preview'
 import { extensions } from './code-preview-language'
-import { MAX_HIGHLIGHT_TOKENS, grammars, processCode } from './code-preview-process'
+import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process'
+import { grammars } from './code-preview-grammars'
 
 const request = (filename: string, text: string, format = false, highlight = false) => ({
   filename,

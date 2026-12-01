@@ -54,6 +54,14 @@ export default {
     pdfUnavailable: '浏览器不支持 PDF 预览',
     truncated: '已显示前 1 MiB',
   },
+  site: {
+    preview: '站点预览',
+    blocked: '此浏览器不允许在这里进行站点预览',
+    timeout: '站点预览未能启动',
+    large: '压缩包过大，无法预览',
+    unreadable: '无法读取此站点',
+    empty: '压缩包中没有可打开的页面',
+  },
   file: {
     singleOnly: '一次只能上传一个文件',
     uploadBusy: '正在上传，请稍后再试',

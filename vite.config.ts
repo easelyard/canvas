@@ -7,6 +7,7 @@ import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 import { fileURLToPath } from 'node:url'
 import { readBuildInfo } from './build-info.config.ts'
 import { contentFontsPlugin } from './fonts.config.ts'
+import { katexStylesheet, woff2Only } from './katex.config.ts'
 
 const buildInfo = readBuildInfo()
 
@@ -25,12 +26,10 @@ export default defineConfig({
   define: { __CANVAS_FRONTEND_BUILD__: JSON.stringify(buildInfo) },
   plugins: [
     {
-      // Every supported browser reads woff2; drop KaTeX's woff/ttf fallbacks so they are not emitted.
       name: 'canvas-katex-woff2',
       enforce: 'pre',
       transform(code, id) {
-        if (/katex[\\/]dist[\\/]katex(\.min)?\.css$/.test(id))
-          return code.replace(/,url\([^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, '')
+        if (katexStylesheet.test(id)) return woff2Only(code)
       },
     },
     {
