@@ -68,6 +68,11 @@ test(
     }
     t.after(async () => {
       await closeRuntimeConnections(source.id)
+      // Core keeps its terminals in a holder of their own, which outlives `serve` unless Core is
+      // told to stop, as the Core fixture does.
+      const owner = await CoreRpc.connect(socket, { timeoutMs: 1000 }).catch(() => undefined)
+      await owner?.call('server.stop', {}, { timeoutMs: 1000 }).catch(() => {})
+      owner?.close()
       await stop(core)
       await rm(root, { recursive: true, force: true })
     })
