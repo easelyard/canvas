@@ -32,6 +32,7 @@ test('a site opens at index.html, then index.md, then README.md, under the folde
   assert.equal(siteLayout(['README.md', 'index.md', 'index.html'])?.entry, '/index.html')
   assert.equal(siteLayout(['README.md', 'index.md'])?.entry, '/index.md')
   assert.equal(siteLayout(['README.md', 'docs/a.md'])?.entry, '/README.md')
+  assert.equal(siteLayout(['readme.md', 'docs/a.md'])?.entry, '/readme.md')
   // A page in a subfolder is not the site's own.
   assert.equal(siteLayout(['docs/index.html', 'style.css']), undefined)
   assert.deepEqual(siteLayout(['dist/site/index.html', 'dist/site/js/app.js']), {

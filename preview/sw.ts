@@ -1,50 +1,36 @@
 /// <reference lib="webworker" />
-// The preview origin's service worker: every request of a previewed site goes to the shell that
-// embeds it, which asks the Canvas page holding the site's bytes. Only the origin's own folder
-// (`/__canvas__/`) reaches the network. A Markdown document opened as a page becomes the Markdown
-// page, which renders it.
+// The preview origin's service worker: every request of a previewed site goes to a shell, which asks
+// the Canvas page holding the site's bytes. Each shell of a subdomain previews the same Asset, so
+// the first that is connected answers. Only the origin's own folder (`/__canvas__/`) reaches the
+// network. A Markdown document opened as a page becomes the Markdown page, which renders it.
 import {
   sitePreviewFolder,
   sitePreviewShell,
   type SitePreviewAnswer,
   type SitePreviewFetch,
 } from '../shared/site-preview'
-import { ShellRoutes } from './shell-routes'
 
 declare const self: ServiceWorkerGlobalScope
 
 /** The page fetches what a request needs from its Canvas server; this bounds a lost answer. */
 const ANSWER_MS = 60_000
-const routes = new ShellRoutes()
 
 self.addEventListener('install', () => void self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin || url.pathname.startsWith(sitePreviewFolder)) return
-  event.respondWith(serve(event, url))
+  event.respondWith(serve(event.request, url))
 })
 
-async function serve(event: FetchEvent, url: URL): Promise<Response> {
-  const { request } = event
+async function serve(request: Request, url: URL): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Method Not Allowed')
-  const clients = await self.clients.matchAll({ type: 'all', includeUncontrolled: true })
-  routes.prune(new Set(clients.map((client) => client.id)))
-  const shells = clients.filter(
-    (client) => client.type === 'window' && new URL(client.url).pathname === sitePreviewShell,
-  )
-  for (const id of routes.candidates(
-    event.clientId,
-    shells.map((shell) => shell.id),
-  )) {
-    const answer = await ask(
-      shells.find((shell) => shell.id === id)!,
-      url.pathname,
-    )
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  for (const client of clients) {
+    if (new URL(client.url).pathname !== sitePreviewShell) continue
+    const answer = await ask(client, url.pathname)
     // A shell that is not connected yet passes the request on.
-    if (!answer) continue
-    routes.bind(event.resultingClientId || event.clientId, id)
-    return respond(request, url, answer)
+    if (answer) return respond(request, url, answer)
   }
   return text(503, 'This preview is not open in Canvas.')
 }

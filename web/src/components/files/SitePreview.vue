@@ -21,16 +21,12 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const host = ref<HTMLElement>()
-const title = computed(() => assetLabel(props.asset))
-const state = useSitePreview(host, () => ({
+const { state, retry } = useSitePreview(host, () => ({
   key: props.frameKey,
   asset: props.asset,
   entry: props.entry,
-  attributes: {
-    class: 'site-frame',
-    title: title.value,
-    tabindex: props.focusable ? '0' : '-1',
-  },
+  title: assetLabel(props.asset),
+  focusable: props.focusable,
 }))
 const single = computed(() => props.asset.files.length === 1)
 </script>
@@ -46,6 +42,12 @@ const single = computed(() => props.asset.files.length === 1)
     </div>
     <div v-else-if="state.status === 'failed'" class="site-status" role="alert">
       <span :title="state.detail">{{ t(`panels.site.${state.reason}`) }}</span
+      ><UButton
+        v-if="state.reason !== 'large' && state.reason !== 'empty'"
+        variant="link"
+        size="xs"
+        @click="retry"
+        >{{ t('common.retry') }}</UButton
       ><UButton variant="link" size="xs" @click="downloadSite(asset)">{{
         t(single ? 'panels.file.download' : 'assets.downloadAll')
       }}</UButton>
@@ -68,10 +70,7 @@ const single = computed(() => props.asset.files.length === 1)
   width: 100%;
   height: 100%;
   border: 0;
-  /* The site sees Canvas's scheme: one that follows it renders dark, like Canvas's own Markdown,
-     and one that does not keeps its own light canvas. */
-  background: var(--ui-bg);
-  color-scheme: dark;
+  background: var(--paper);
 }
 .site-status {
   position: absolute;

@@ -29,10 +29,13 @@ export function siteLayout(paths: readonly string[]): SiteLayout | undefined {
     root += `${top}/`
   }
   const names = paths.map((path) => path.slice(root.length))
+  // A repository's README may be named in any case, as GitHub finds it.
   const entry =
     names.length === 1 && html.test(names[0]!)
       ? names[0]
-      : siteEntries.find((name) => names.includes(name))
+      : siteEntries
+          .map((entry) => names.find((name) => name.toLowerCase() === entry.toLowerCase()))
+          .find((name) => name !== undefined)
   return entry === undefined ? undefined : { root: root.slice(0, -1), entry: `/${entry}` }
 }
 
@@ -132,8 +135,9 @@ export function unpackSite(archive: Uint8Array): Promise<Map<string, Uint8Array>
 
 /**
  * The subdomain label of an Asset's site: the same for one Asset of one Canvas server in every
- * browser, and a different origin, so separate storage, for every other. Base32 of 160 bits of
- * SHA-256 is 32 lowercase letters and digits, a valid DNS label.
+ * browser, and a different origin, with its own storage and service worker, for every other (only
+ * cookies a site sets for the whole zone reach the others). Base32 of 160 bits of SHA-256 is 32
+ * lowercase letters and digits, a valid DNS label.
  */
 export async function siteLabel(apiBase: string, assetId: string): Promise<string> {
   const digest = new Uint8Array(

@@ -82,7 +82,7 @@ await writeFile(
 
 /__canvas__/shell.html
   Cache-Control: no-store
-  Content-Security-Policy: frame-ancestors ${ancestors.join(' ')}; script-src 'self'; object-src 'none'; base-uri 'none'
+  Content-Security-Policy: frame-ancestors ${ancestors.join(' ')}
 
 /__canvas__/sw.js
   Cache-Control: no-store

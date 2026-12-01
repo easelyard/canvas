@@ -100,8 +100,11 @@ for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href]'))
   }
 document.body.replaceChildren(article)
 document.title = article.querySelector('h1')?.textContent?.trim() || document.title
-if (location.hash)
+try {
   document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView()
+} catch {
+  // An address that names no heading stays at the top.
+}
 await Promise.all([highlight(article), typeset(article)])
 
 function alertBox(quote: Element) {

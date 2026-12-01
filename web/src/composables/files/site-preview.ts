@@ -5,11 +5,11 @@
 import { computed, ref, shallowReactive, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import { blobUrl } from '../../../../shared/blob-url'
 import {
-  sitePreviewReady,
   sitePreviewShell,
   type SitePreviewAnswer,
   type SitePreviewInit,
   type SitePreviewPageMessage,
+  type SitePreviewReady,
   type SitePreviewShellMessage,
 } from '../../../../shared/site-preview'
 import { apiContext, apiFetch } from '../../api/api'
@@ -20,6 +20,7 @@ import { downloadMedia } from './media'
 import { activeInstance } from '../instances/instances'
 import { useRetainedFrame } from './retained-frame'
 import {
+  maxSiteBytes,
   resolveSitePath,
   SiteArchiveError,
   siteContentType,
@@ -78,6 +79,8 @@ async function readSite(asset: AssetView, context = apiContext()): Promise<SiteI
   }
   const archive = plan && asset.files.find((file) => file.path === plan.path)
   if (!archive) throw new SiteArchiveError('unreadable')
+  // An archive is read whole before it unpacks; one larger than what it may unpack is refused first.
+  if (archive.current.size > maxSiteBytes) throw new SiteArchiveError('large')
   const unpacked = await unpackSite(new Uint8Array(await read(archive)))
   const layout = siteLayout([...unpacked.keys()])
   if (!layout) throw new SiteArchiveError('empty')
@@ -100,20 +103,24 @@ const address = (path: string) => path.split('/').map(encodeURIComponent).join('
 interface SiteSession {
   state: ShallowRef<SiteState>
   update(asset: AssetView, entry: string | undefined): void
+  /** Loads the shell again, as after a failure. */
+  retry(): void
   dispose(): void
 }
 
 function connect(
   frame: HTMLIFrameElement,
   origin: string,
-  first: { asset: AssetView; entry?: string },
+  first: { asset: AssetView; entry?: string; title: string },
 ): SiteSession {
   const state = shallowRef<SiteState>({ status: 'loading' })
   const context = apiContext()
   let asset = first.asset,
     entry = first.entry,
     port: MessagePort | undefined,
-    site: Promise<SiteIndex> | undefined
+    site: Promise<SiteIndex> | undefined,
+    timer: ReturnType<typeof setTimeout> | undefined,
+    loads = 0
   // Read once per version of the Asset; a failed read is tried again by the next request.
   const index = () =>
     (site ??= readSite(asset, context).catch((error) => {
@@ -124,7 +131,12 @@ function connect(
     clearTimeout(timer)
     state.value = { status: 'failed', reason, ...(detail ? { detail } : {}) }
   }
-  const timer = setTimeout(() => fail('timeout'), SHELL_MS)
+  const load = () => {
+    state.value = { status: 'loading' }
+    clearTimeout(timer)
+    timer = setTimeout(() => fail('timeout'), SHELL_MS)
+  }
+  load()
   const send = (message: SitePreviewPageMessage, transfer: Transferable[] = []) =>
     port?.postMessage(message, transfer)
 
@@ -158,26 +170,33 @@ function connect(
     )
       void answer(message.id, message.path)
   }
-  // Only this frame's shell, on its own origin, gets a port: a frame that loads again gets a new one.
+  // Only this frame's shell, on its own origin, gets a port. A frame that loads again gets a new one,
+  // and only the latest load is answered, so a reload during the first read keeps its port.
   async function ready(event: MessageEvent) {
     if (
       event.source !== frame.contentWindow ||
       event.origin !== origin ||
-      event.data?.type !== sitePreviewReady
+      (event.data as SitePreviewReady | undefined)?.type !== 'canvas-site:ready'
     )
       return
+    const current = ++loads
     let start: string
     try {
       start = entry ?? (await index()).entry
     } catch (error) {
       return fail(error instanceof SiteArchiveError ? error.reason : 'unreadable')
     }
+    if (current !== loads) return
     port?.close()
     const channel = new MessageChannel()
     port = channel.port1
     port.onmessage = receive
     frame.contentWindow?.postMessage(
-      { type: 'canvas-site:init', entry: address(start) } satisfies SitePreviewInit,
+      {
+        type: 'canvas-site:init',
+        entry: address(start),
+        title: first.title,
+      } satisfies SitePreviewInit,
       origin,
       [channel.port2],
     )
@@ -197,6 +216,12 @@ function connect(
           .catch(() => {})
       entry = page
     },
+    retry() {
+      load()
+      site = undefined
+      // Setting the address again loads the frame again.
+      frame.src = frame.src
+    },
     dispose() {
       clearTimeout(timer)
       window.removeEventListener('message', ready)
@@ -214,20 +239,23 @@ const sessions = shallowReactive(new Map<string, SiteSession>())
 export function useSitePreview(
   host: Ref<HTMLElement | undefined>,
   view: () =>
-    | { key: string; asset: AssetView; entry?: string; attributes: Record<string, string> }
+    | { key: string; asset: AssetView; entry?: string; title: string; focusable: boolean }
     | undefined,
 ) {
+  // The site's origin, for the Asset it was worked out for.
   const origin = ref<{ id: string; value: string }>()
   watch(
     () => {
       const current = view()?.asset.id
       return current && `${activeInstance.value.base}\n${current}`
     },
-    async (id) => {
+    async (id, _previous, onCleanup) => {
+      let stale = false
+      onCleanup(() => (stale = true))
       if (!id) return
       const [base, asset] = id.split('\n') as [string, string]
       const value = siteOrigin(template, await siteLabel(base, asset))
-      if (value) origin.value = { id, value }
+      if (value && !stale) origin.value = { id, value }
     },
     { immediate: true },
   )
@@ -238,7 +266,13 @@ export function useSitePreview(
     return {
       key: current.key,
       src: `${shell}${sitePreviewShell}`,
-      attributes: { ...current.attributes, sandbox, referrerpolicy: 'no-referrer' },
+      attributes: {
+        class: 'site-frame',
+        title: current.title,
+        tabindex: current.focusable ? '0' : '-1',
+        sandbox,
+        referrerpolicy: 'no-referrer',
+      },
       attach(frame) {
         sessions.set(current.key, connect(frame, shell, current))
         return () => {
@@ -248,17 +282,21 @@ export function useSitePreview(
       },
     }
   })
+  const session = computed(() => {
+    const key = view()?.key
+    return key ? sessions.get(key) : undefined
+  })
   watch(
     () => {
       const current = view()
-      return current && ([sessions.get(current.key), current.asset, current.entry] as const)
+      return current && ([session.value, current.asset, current.entry] as const)
     },
     (value) => value?.[0]?.update(value[1], value[2]),
   )
-  return computed<SiteState>(() => {
-    const key = view()?.key
-    return (key && sessions.get(key)?.state.value) || { status: 'loading' }
-  })
+  return {
+    state: computed<SiteState>(() => session.value?.state.value ?? { status: 'loading' }),
+    retry: () => session.value?.retry(),
+  }
 }
 
 /** Which cards show their site, and from which page, for as long as this page lives. */

@@ -200,7 +200,7 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
             {
               label: t('panels.site.preview'),
               icon: 'i-lucide-globe',
-              onSelect: () => presentSite(asset, assetLabel(asset)),
+              onSelect: () => presentSite(asset),
             },
           ]
         : []),
