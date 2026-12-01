@@ -2,6 +2,7 @@ import { herdrApiRequest } from './api.ts'
 import { subscribeHerdrEvents } from './events.ts'
 import type { PaneRecord } from './pane-titles.ts'
 import { Reread } from '../reread.ts'
+import type { ReadMark } from '../sequence.ts'
 
 // Follows one herdr server through its API. An event says only that something changed: what the
 // server holds is read again from `session.snapshot`, after each subscription has started, so
@@ -39,7 +40,7 @@ const RETRY_MS = 1000
 
 export interface HerdrWatchHandlers {
   /** The result of a `session.snapshot`. */
-  snapshot(result: Record<string, unknown>, readAt: number): void
+  snapshot(result: Record<string, unknown>, read: ReadMark): void
   /** One pane's record, as an event carried it ahead of the next snapshot. */
   pane(record: PaneRecord): void
   /** Nothing is followed any more; changes since may be unknown. */
@@ -83,11 +84,11 @@ export function watchHerdr(
     close()
     handlers.ended(error)
   }
-  const reread = new Reread(async (readAt) => {
+  const reread = new Reread(async (read) => {
     const result = await herdrApiRequest(api, 'session.snapshot', {}, { signal: aborted.signal })
     if (aborted.signal.aborted) return
     followStatuses(agentPanes(result))
-    handlers.snapshot(result, readAt)
+    handlers.snapshot(result, read)
   }, fail)
   // A status change in between is read after the new subscription starts.
   const followStatuses = (panes: string[]) => {

@@ -80,7 +80,7 @@ const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
       serverVersion: rpc.hello.version,
     }),
     {
-      snapshot: (value, readAt) => handlers.snapshot(value, readAt),
+      snapshot: (value, read) => handlers.snapshot(value, read),
       ended(error) {
         forgetEndpoint(source)
         handlers.ended(error)

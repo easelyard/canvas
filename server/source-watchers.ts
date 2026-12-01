@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { Events } from './channels.ts'
 import type { RuntimeListing, SourceResource } from './runtimes.ts'
 import type { FollowListener, Following } from './source-follow.ts'
-import { serverTime } from './server-time.ts'
+import { readMark } from './sequence.ts'
 import { sourceConnectionKey, type Source } from './state.ts'
 
 /** How long the watches outlast the last browser, as an open terminal does. */
@@ -12,7 +12,7 @@ const GRACE_MS = 20_000
 // When it was read is no news by itself.
 const digestOf = (resource: SourceResource) =>
   createHash('sha256')
-    .update(JSON.stringify({ ...resource, readAt: 0 }))
+    .update(JSON.stringify({ ...resource, readAt: 0, readSequence: 0 }))
     .digest('base64')
 
 interface Watched {
@@ -88,14 +88,23 @@ export class SourceWatchers implements Disposable {
     const entry = { source, key } as Watched
     this.watched.set(source.id, entry)
     entry.following = this.options.follow(source, {
-      snapshot: (listing, readAt) => this.publish(entry, { status: 'online', readAt, ...listing }),
-      failed: (error) =>
+      snapshot: (listing, read) =>
+        this.publish(entry, {
+          status: 'online',
+          readAt: read.at,
+          readSequence: read.sequence,
+          ...listing,
+        }),
+      failed: (error) => {
+        const read = readMark()
         this.publish(entry, {
           status: 'offline',
           error: error.message,
-          readAt: serverTime(),
+          readAt: read.at,
+          readSequence: read.sequence,
           spaces: [],
-        }),
+        })
+      },
     })
   }
   /** Something Canvas adds to the source's listing changed. */

@@ -113,6 +113,7 @@ function fixture(
       {
         ...source,
         readAt: 0,
+        readSequence: 0,
         status: 'online',
         spaces: [
           {

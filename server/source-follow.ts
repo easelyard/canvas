@@ -5,6 +5,7 @@ import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
 import { holdConnections, onRelease } from './source-connections.ts'
 import { sourceConnectionKey, type Source } from './state.ts'
+import type { ReadMark } from './sequence.ts'
 
 interface Watch {
   refresh(): void
@@ -13,12 +14,12 @@ interface Watch {
 /** Opens a runtime's watch. It reports until closed, or until it ends. */
 export type StartWatch<T> = (
   source: Source,
-  handlers: { snapshot(value: T, readAt: number): void; ended(error: Error): void },
+  handlers: { snapshot(value: T, read: ReadMark): void; ended(error: Error): void },
   signal: AbortSignal,
 ) => Promise<Watch>
 
 export interface FollowListener<T> {
-  snapshot(value: T, readAt: number): void
+  snapshot(value: T, read: ReadMark): void
   /** Nothing is known of the source until its next snapshot. */
   failed(error: Error): void
 }
@@ -79,8 +80,8 @@ class Follower<T> {
     }
     signal.addEventListener('abort', () => end(), { signal: done.signal })
     const handlers = {
-      snapshot: (value: T, readAt: number) => {
-        if (!done.signal.aborted) this.read(value, readAt)
+      snapshot: (value: T, read: ReadMark) => {
+        if (!done.signal.aborted) this.read(value, read)
       },
       ended: end,
     }
@@ -94,11 +95,11 @@ class Follower<T> {
     )
     return ended.promise
   }
-  private read(value: T, readAt: number) {
+  private read(value: T, read: ReadMark) {
     this.failure = undefined
     this.delay = FIRST_RETRY_MS
     log('source', 'watch', { source: this.name, state: 'read' })
-    for (const listener of this.listeners) listener.snapshot(value, readAt)
+    for (const listener of this.listeners) listener.snapshot(value, read)
   }
   private failed(error: Error) {
     this.failure = error

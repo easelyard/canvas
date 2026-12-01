@@ -63,12 +63,12 @@ test('only a listing that differs is pushed; a new browser has all of it sent ag
   const f = fixture(t)
   f.watchers.view()
   const { listener } = f.follows[0]!
-  listener.snapshot(listing('a'), 1)
-  listener.snapshot(listing('a'), 2)
+  listener.snapshot(listing('a'), { at: 1, sequence: 1 })
+  listener.snapshot(listing('a'), { at: 2, sequence: 2 })
   assert.equal(f.pushed.length, 1)
   f.watchers.view()
   assert.equal(f.follows[0]!.refreshed, 1)
-  listener.snapshot(listing('a'), 3)
+  listener.snapshot(listing('a'), { at: 3, sequence: 3 })
   assert.equal(f.pushed.length, 2)
 })
 
@@ -76,14 +76,14 @@ test('a broken source is pushed as offline at once, and only once', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const { listener } = f.follows[0]!
-  listener.snapshot(listing('a'), 4)
+  listener.snapshot(listing('a'), { at: 4, sequence: 4 })
   listener.failed(new Error('unreachable'))
   listener.failed(new Error('unreachable'))
   assert.deepEqual(
     f.pushed.map((resource) => resource.status),
     ['online', 'offline'],
   )
-  listener.snapshot(listing('a'), 5)
+  listener.snapshot(listing('a'), { at: 5, sequence: 5 })
   assert.equal(f.pushed.at(-1)!.status, 'online')
 })
 
@@ -93,12 +93,12 @@ test('an edited connection is watched anew; a renamed one keeps its watch', (t) 
   f.state.sources = [{ ...f.state.sources[0]!, name: 'Two' }]
   f.watchers.sync()
   assert.equal(f.follows.length, 1)
-  f.follows[0]!.listener.snapshot(listing('a'), 6)
+  f.follows[0]!.listener.snapshot(listing('a'), { at: 6, sequence: 6 })
   assert.equal(f.pushed[0]!.name, 'Two')
   f.state.sources = [{ ...f.state.sources[0]!, runtime: 'hc' }]
   f.watchers.sync()
   assert.equal(f.follows[0]!.ended, true)
-  f.follows[0]!.listener.snapshot(listing('late'), 7)
+  f.follows[0]!.listener.snapshot(listing('late'), { at: 7, sequence: 7 })
   assert.equal(f.pushed.length, 1, 'the old connection says nothing more')
   f.state.sources = []
   f.watchers.sync()
@@ -109,7 +109,7 @@ test('a listing a browser read for itself that differs from the push has the nex
   const f = fixture(t)
   f.watchers.view()
   const follow = f.follows[0]!
-  follow.listener.snapshot(listing('a'), 10)
+  follow.listener.snapshot(listing('a'), { at: 10, sequence: 10 })
   const pushed = f.pushed.at(-1)!
   const refreshed = follow.refreshed
   f.watchers.answered({ ...pushed, readAt: 11 })
@@ -117,7 +117,7 @@ test('a listing a browser read for itself that differs from the push has the nex
   // The browser's own read failed and is later than the push, so the browser now shows it offline.
   f.watchers.answered({ ...pushed, status: 'offline', error: 'timed out', readAt: 12, spaces: [] })
   assert.equal(follow.refreshed, refreshed + 1)
-  follow.listener.snapshot(listing('a'), 13)
+  follow.listener.snapshot(listing('a'), { at: 13, sequence: 13 })
   assert.equal(f.pushed.length, 2, 'the unchanged reading corrects the browser')
   assert.equal(f.pushed.at(-1)!.status, 'online')
 })

@@ -217,7 +217,7 @@ export class AutomationService implements Disposable {
   observe(resource: SourceResource) {
     if (resource.status !== 'online') return
     const windows = new Set(resource.spaces.flatMap((space) => space.windows.map((w) => w.id)))
-    this.records.observe(resource.id, windows, resource.readAt)
+    this.records.observe(resource.id, windows, resource.readSequence)
   }
 
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
@@ -641,6 +641,7 @@ export class AutomationService implements Disposable {
           name: source.name,
           status: 'offline',
           readAt: 0,
+          readSequence: 0,
           spaces: [],
         })),
       })),

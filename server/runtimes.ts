@@ -6,7 +6,7 @@ import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { validateSource } from './source-command.ts'
-import { serverTime } from './server-time.ts'
+import { readMark } from './sequence.ts'
 import { closeRuntimeConnections, holding } from './source-connections.ts'
 import {
   followSource,
@@ -50,6 +50,8 @@ export interface SourceResource {
   serverVersion?: string
   /** When the read of it began, on the server's clock. */
   readAt: number
+  /** The server's sequence when the read began: what is numbered later is newer than this. */
+  readSequence: number
   spaces: SpaceResource[]
 }
 /** What a runtime lists of a source. */
@@ -163,11 +165,13 @@ export async function probeSource(
 
 export async function listResources(source: Source): Promise<SourceResource> {
   validateSource(source)
+  const read = readMark()
   const result: SourceResource = {
     id: source.id,
     name: source.name,
     status: 'online',
-    readAt: serverTime(),
+    readAt: read.at,
+    readSequence: read.sequence,
     spaces: [],
   }
   try {
