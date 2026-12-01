@@ -1706,7 +1706,7 @@ test('initial completed panes remain unread without replaying notifications, the
 })
 
 /** A herdr client stand-in that shows whatever grid a test gives it. */
-function fakeWindow(cols = 8, rows = 2) {
+function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
   const channels = {
     screen: new Latest<Screen>(),
     painted: new Latest<WindowMetadata>(),
@@ -1718,7 +1718,8 @@ function fakeWindow(cols = 8, rows = 2) {
     notifications: new Events<NativeNotification>(),
     exit: new Latest<TransportExit>(),
   }
-  const sizes: { cols: number; rows: number }[] = []
+  const sizes: { cols: number; rows: number }[] = [],
+    writes: string[] = []
   const proc: WindowTransport = {
     ...channels,
     completionSnapshot: () => undefined,
@@ -1726,7 +1727,7 @@ function fakeWindow(cols = 8, rows = 2) {
     paneMap: async () => undefined,
     paneContext: () => undefined,
     paneAction: async () => undefined,
-    write() {},
+    write: (data) => void writes.push(String(data)),
     resize: (cols, rows) => void sizes.push({ cols, rows }),
     kill() {},
   }
@@ -1738,6 +1739,7 @@ function fakeWindow(cols = 8, rows = 2) {
     proc,
     size: { cols, rows },
     onClose() {},
+    inputLocked,
   })
   const grid = (text: string, width = cols, height = rows): FrameData => ({
     width,
@@ -1764,6 +1766,7 @@ function fakeWindow(cols = 8, rows = 2) {
   return {
     terminal,
     sizes,
+    writes,
     show(text: string, width?: number, height?: number, mouse: readonly MouseArea[] = []) {
       channels.screen.set({ grid: grid(text, width, height), mouse })
     },
@@ -2248,5 +2251,34 @@ test('a view no longer maximized gives the size back when its new channel joins'
   const shared = f.sizes[1]!
   f.show('screen', shared.cols, shared.rows)
   assert.equal(presentation(next)?.maximized, false)
+  await f.terminal.close()
+})
+
+test('a takeover makes the window read-only for every browser, keys, pastes and drafts alike', async () => {
+  let locked = false
+  const f = fakeWindow(8, 2, () => locked),
+    client = new Client()
+  f.show('one')
+  f.terminal.join(client.socket)
+  const readOnly = () =>
+    messages(client)
+      .filter((item) => item.type === 'status')
+      .at(-1)?.readOnly
+  client.command({ type: 'input', data: 'a' })
+  assert.equal(readOnly(), false)
+  const paste = f.terminal.captureFilePaste(client.socket)!
+  locked = true
+  f.terminal.status()
+  assert.equal(readOnly(), true, 'every viewer is told at once')
+  client.command({ type: 'input', data: 'b' })
+  client.command({ type: 'focus' })
+  client.command({ type: 'input', data: 'c' })
+  assert.throws(() => f.terminal.captureFilePaste(client.socket), /takenOver/u)
+  await assert.rejects(paste([{ text: 'pasted' }]), /takenOver/u, 'a paste begun before it waits')
+  locked = false
+  f.terminal.status()
+  assert.equal(readOnly(), false)
+  client.command({ type: 'input', data: 'd' })
+  assert.deepEqual(f.writes, ['a', 'd'])
   await f.terminal.close()
 })

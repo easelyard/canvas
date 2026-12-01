@@ -191,6 +191,7 @@ test('normal native geometry derives from the latest shared dimensions and atomi
     }),
   )
   const settings = {
+    ...defaultSettings(),
     contentFont: { stack: [{ family: 'Fixture Mono' }], ligatures: false },
     terminalCell: { width: 8, height: 18 },
     assetVersionLimit: 0,

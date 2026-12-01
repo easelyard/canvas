@@ -1,0 +1,159 @@
+// Test helpers: a Canvas server's CLI bridge for one connection, with no browser and no runtime,
+// and the CLI run from source in its terminals.
+import type { TestContext } from 'node:test'
+import { spawn } from 'node:child_process'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { AssetStore } from './assets.ts'
+import { serveAssetRequest } from './asset-bridge.ts'
+import { AutomationService } from './automation.ts'
+import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
+import { OpenDownloadService } from './open-download.ts'
+import type { SourceResource, TerminalControl, WindowResource } from './runtimes.ts'
+import { Store, type Source } from './state.ts'
+import { cliArgs, testCli } from '../cli/test-cli.ts'
+
+const window = (id: string, name: string): WindowResource => ({
+  id,
+  name,
+  status: 'idle',
+  panes: [{ id: `${id}-pane`, name: '1', active: true, status: 'idle' }],
+})
+
+/** One herdr connection with an origin terminal and two others, and a CLI in its panes. */
+export async function bridgeFixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-cli-bridge-'))
+  const registry = join(root, 'registry'),
+    sockets = join(root, 'sockets'),
+    home = join(root, 'home'),
+    work = join(root, 'work'),
+    config = join(root, 'config')
+  for (const directory of [registry, sockets]) await mkdir(directory, { mode: 0o700 })
+  for (const directory of [home, work, join(config, 'herdr')])
+    await mkdir(directory, { recursive: true })
+  // Where herdr puts its socket by default, so a process outside any pane finds it too.
+  const nativeSocket = join(config, 'herdr', 'herdr.sock')
+  const source: Source = { id: randomUUID(), name: 'Alpha', runtime: 'herdr', transport: 'local' }
+  const store = new Store(join(root, 'canvas.db'))
+  store.put('source', source)
+  const files = new AssetStore(root, store)
+  const windows = [window('origin', 'agent'), window('build', 'build'), window('docs', 'docs')]
+  const resources = async (): Promise<SourceResource> => ({
+    id: source.id,
+    name: source.name,
+    status: 'online',
+    readAt: 0,
+    spaces: [{ id: 'space', name: 'Space', windows }],
+  })
+  /** What the terminals were asked to do, as their runtime would have been. */
+  const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
+  const control: TerminalControl = {
+    async read(_source, terminal, lines) {
+      calls.push({ op: 'read', terminal, lines })
+      return { text: `screen of ${terminal}`, complete: true }
+    },
+    async send(_source, terminal, text, options) {
+      calls.push({ op: 'send', terminal, text, caller: options.caller })
+      return { status: 'idle' }
+    },
+    async keys(_source, terminal, keys) {
+      calls.push({ op: 'keys', terminal, keys })
+    },
+    async wait(_source, terminal, options) {
+      calls.push({ op: 'wait', terminal, caller: options.caller })
+      return { ended: true, reason: 'status', status: 'idle' }
+    },
+    async interrupt(_source, terminal) {
+      calls.push({ op: 'interrupt', terminal })
+      return { key: 'ctrl+c', outcome: 'stopped' }
+    },
+  }
+  let locks = 0
+  const automation = new AutomationService({
+    store,
+    resources,
+    control: () => control,
+    locksChanged: () => void locks++,
+  })
+  const service = new OpenDownloadService({
+    registryDirectory: registry,
+    socketDirectory: sockets,
+    deployCli: testCli,
+    createUpload: (metadata) => files.begin(metadata),
+    readTemporary: (id) => files.readTemporary(id),
+    prepare: async (_source, localSocket) => ({
+      nativeSocket,
+      remoteSocket: localSocket,
+      cleanup: async () => {},
+    }),
+    resources,
+    recipient: async () => undefined,
+    assets: (connection, windowId, header, socket) =>
+      serveAssetRequest({ store, files, source: connection, windowId }, header, socket),
+    automation: (connection, windowId, header, socket) =>
+      automation.serve(connection, windowId, header, socket),
+    refusal: (connection, kind) => bridgeRefusal(cliSettingsOf(store, connection), kind),
+  })
+  await service.ensureSource(source)
+  t.after(async () => {
+    automation[Symbol.dispose]()
+    await service.closeAll()
+    await files.close()
+    store.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  /** Runs `canvas …` in a pane (by default the origin's), or with `pane: null` outside any. */
+  const canvas = (
+    args: string[],
+    pane: string | null = 'origin-pane',
+    env: NodeJS.ProcessEnv = {},
+  ) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, cliArgs(args), {
+        cwd: work,
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          LANG: 'C.UTF-8',
+          XDG_CONFIG_HOME: config,
+          ...(pane === null ? {} : { HERDR_SOCKET_PATH: nativeSocket, HERDR_PANE_ID: pane }),
+          CANVAS_BRIDGE_REGISTRY_DIR: registry,
+          ...env,
+        },
+      })
+      let stdout = '',
+        stderr = ''
+      child.stdout.on('data', (data) => (stdout += data))
+      child.stderr.on('data', (data) => (stderr += data))
+      child.once('error', reject)
+      child.once('close', (code) => resolve({ code, stdout, stderr }))
+    })
+  return {
+    root,
+    work,
+    source,
+    store,
+    windows,
+    automation,
+    calls,
+    locks: () => locks,
+    canvas,
+    /** Keeps an Asset of one small file, belonging where `association` says. */
+    async addAsset(description: string, association?: { sourceId: string; windowId?: string }) {
+      const bytes = Buffer.from(description)
+      const { hash } = await files.receive([bytes], bytes.length)
+      return store.assets.create({
+        origin: association ? 'terminal' : 'upload',
+        description,
+        ...(association ? { association } : {}),
+        files: [{ path: 'file.txt', hash }],
+      })
+    },
+    /** Edits the connection's own CLI answers. */
+    setCli(cli: Source['cli']) {
+      store.put('source', { ...store.get<Source>('source', source.id)!, cli })
+    },
+  }
+}

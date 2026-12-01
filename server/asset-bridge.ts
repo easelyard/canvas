@@ -4,6 +4,7 @@ import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
 import { assetName, assetSize, type AssetView } from '../shared/assets.ts'
+import { assetInScope, cliSettingsOf } from './cli-permissions.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 
@@ -105,12 +106,20 @@ export async function serveAssetRequest(
 ): Promise<void> {
   const { store, source } = context,
     records = store.assets
+  // Which Assets the connection's CLI may reach; with none, the bridge refused it already.
+  const scope = cliSettingsOf(store, source).assets
   const reply = (value: unknown) => {
     if (!socket.destroyed) socket.write(line(value))
   }
   const fail = (reason: string, extra: object = {}) =>
     void socket.end(line({ ok: false, reason, ...extra }))
-  const asset = (id: unknown) => (typeof id === 'string' ? records.get(id) : undefined)
+  /** The Asset a request names, if it exists and the connection may reach it; else refused. */
+  const reach = (id: unknown) => {
+    const found = typeof id === 'string' ? records.get(id) : undefined
+    if (!found) fail('asset-not-found')
+    else if (!assetInScope(scope, source, found)) fail('cli-assets-scope')
+    else return found
+  }
   // Transfers can be long, but one that stops moving gives up its slot.
   socket.setTimeout(IDLE_MS, () => socket.destroy())
   try {
@@ -121,25 +130,26 @@ export async function serveAssetRequest(
           .views()
           .filter(
             (item) =>
-              all ||
-              (item.sourceId === source.id &&
-                (context.windowId ? item.windowId === context.windowId : !item.windowId)),
+              assetInScope(scope, source, item) &&
+              (all ||
+                (item.sourceId === source.id &&
+                  (context.windowId ? item.windowId === context.windowId : !item.windowId))),
           )
         return void socket.end(line({ ok: true, assets: assets.map(summary) }))
       }
       case 'describe': {
-        if (!asset(header.id)) return fail('asset-not-found')
+        if (!reach(header.id)) return
         if (typeof header.description !== 'string') return fail('asset-invalid')
         records.update(header.id as string, { description: header.description })
         return void socket.end(line({ ok: true }))
       }
       case 'show': {
-        const found = asset(header.id)
-        if (!found) return fail('asset-not-found')
+        const found = reach(header.id)
+        if (!found) return
         return void socket.end(line({ ok: true, asset: found }))
       }
       case 'rm': {
-        if (!asset(header.id)) return fail('asset-not-found')
+        if (!reach(header.id)) return
         const paths = header.paths
         if (
           paths !== undefined &&
@@ -150,8 +160,8 @@ export async function serveAssetRequest(
         return void socket.end(line({ ok: true, deleted: result.deleted, removed: result.removed }))
       }
       case 'pull': {
-        const found = asset(header.id)
-        if (!found) return fail('asset-not-found')
+        const found = reach(header.id)
+        if (!found) return
         // `version` is the bridge protocol's; the file's is its own field.
         const version = header.fileVersion
         const wanted = header.paths
@@ -239,7 +249,7 @@ export async function serveAssetRequest(
           }
         })
         if (paths.some((path) => !path)) return fail('asset-invalid')
-        if (header.to !== undefined && !asset(header.to)) return fail('asset-not-found')
+        if (header.to !== undefined && !reach(header.to)) return
         const reader = new ByteReader(socket)
         reply({ ok: true, state: 'ready' })
         const files: NewFile[] = []
