@@ -45,8 +45,6 @@
 //                     sent when it changes, and on joining when any program takes it
 //   completion-frame  { generation, focusedPaneId, layout, panes }; follows the cell message
 //                     that painted it, when it differs from the one the browser holds
-//   completion-unread { generation }, a completion-read that came after input made its frame
-//                     stale; the browser fences again for a paint after the input
 //   capture           { capture }
 //   clipboard         { data }, base64 text copied by a pane or a selection
 //   bell              the window rang; sent only to the browser controlling its input
@@ -86,7 +84,6 @@ import { bracketedPaste, type PasteSegment } from '../shared/paste.ts'
 import type { CaptureDescriptor, CaptureState } from '../shared/capture.ts'
 import { defaultTerminalCell } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
-import { isTerminalHoverInput } from '../shared/terminal-mouse.ts'
 export type TerminalTarget = {
   sourceId: string
   spaceId: string
@@ -128,7 +125,7 @@ interface View {
   /** The completion frame, then the presentation, follow the next cell message. */
   frameDue: boolean
   presentationDue: boolean
-  /** The completion frame its reads refer to, cleared when something may have changed it. */
+  /** The completion frame its reads refer to, cleared while the browser cannot be showing it. */
   sentFrame?: WindowMetadata
   /** The completion frame message the browser holds, which a FRAME makes it drop. */
   heldFrame?: string
@@ -673,8 +670,7 @@ export class LiveTerminal {
         return
       }
       case 'input':
-        if (typeof msg.data === 'string' && msg.data.length <= 64 * 1024)
-          this.input(ws, view, msg.data)
+        if (typeof msg.data === 'string' && msg.data.length <= 64 * 1024) this.input(ws, msg.data)
         return
     }
   }
@@ -716,22 +712,16 @@ export class LiveTerminal {
       })
       .catch(() => {})
   }
-  /**
-   * The browser showed a completion in the focused pane, in the frame it was last sent. Input since
-   * that frame makes it stale, and so the read with it; the browser is told (`completion-unread`)
-   * and fences again for a paint after the input, instead of keeping a read the server never took.
-   */
+  /** The browser showed a completion in the focused pane, in the frame it was last sent. */
   private completionRead(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
     const frame = view.sentFrame
-    if (msg.generation !== view.readGeneration || view.pendingFence !== undefined) return
-    if (!frame) {
-      json(ws, { type: 'completion-unread', generation: view.readGeneration })
-      return
-    }
-    const pane = frame.panes.find((pane) => pane.id === msg.paneId && pane.active)
+    const pane = frame?.panes.find((pane) => pane.id === msg.paneId && pane.active)
     const completion = { bootId: msg.bootId, sequence: msg.sequence } as CompletionToken
     if (
+      !frame ||
       !pane?.completion ||
+      msg.generation !== view.readGeneration ||
+      view.pendingFence !== undefined ||
       !this.canRender(ws) ||
       pane.id !== this.focusedPaneId ||
       !sameCompletion(pane.completion, completion)
@@ -751,12 +741,13 @@ export class LiveTerminal {
     } else this.maximize(ws, token)
     this.geometry.begin(view.record, token, size)
   }
-  /** Keys, pastes and pointer input, only from the browser that controls the window. */
-  private input(ws: TerminalChannel, view: View, data: string) {
+  /**
+   * Keys, pastes and pointer input, only from the browser that controls the window. Input leaves
+   * the completion frame its reads refer to: a read says the user saw that completion, which input
+   * cannot undo, and the completion names itself (boot and turn), which the read must match.
+   */
+  private input(ws: TerminalChannel, data: string) {
     if (this.controller !== ws || (this.maximized && this.maximized.owner !== ws)) return
-    // Outer window focus reports cannot change the native pane or pixels.
-    if (data !== '\x1b[I' && data !== '\x1b[O' && !isTerminalHoverInput(data))
-      view.sentFrame = undefined
     if (this.pasting)
       this.holdInput(
         this.pasting.then(() => {

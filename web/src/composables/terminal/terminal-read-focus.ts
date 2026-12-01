@@ -47,18 +47,6 @@ export function finishTerminalReadGesture() {
       session.connection?.send({ type: 'completion-fence', generation: session.readGeneration })
     }
 }
-/**
- * The server could not take this view's read: input reached it after the frame the read named.
- * The read is owed again, from a frame the server paints after that input.
- */
-export function refenceRead(session: Session) {
-  if (!online(session)) return
-  session.readGeneration = (session.readGeneration || 0) + 1
-  session.completion = undefined
-  session.readCompletion = undefined
-  session.connection!.send({ type: 'completion-fence', generation: session.readGeneration })
-  refreshReadFocus()
-}
 export function setTerminalReadFocus(focus?: WindowFocus) {
   logicalFocus = focus
   refreshReadFocus()

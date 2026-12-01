@@ -1,4 +1,5 @@
-import { onBeforeUnmount, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, watch, type Ref } from 'vue'
+import { useDocumentFocus } from '../document-focus'
 
 // A card is active or not, nothing in between: active while its content holds focus, as a window
 // is while its contents do. On a desktop layout any press on a card makes it active: on its
@@ -6,7 +7,8 @@ import { onBeforeUnmount, watch, type Ref } from 'vue'
 // card does too. Controls that open something (a menu, a popover) or keep focus where it is on
 // purpose leave focus to what they do, and a press that pans the canvas is not a press on a card.
 // A press elsewhere makes the card inactive (Escape belongs to the content: a terminal's program
-// gets it). Touch layouts open a card by a tap.
+// gets it). Touch layouts open a card by a tap. A popup the card opened (its menu, a popover) holds
+// focus for the card: the card stays active until the popup closes (usePopupFocus).
 //
 // Each card says how its content takes focus, since that differs: a terminal focuses its input,
 // a note its editor at the caret, an Asset its file or its list.
@@ -30,6 +32,20 @@ export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: 
   onBeforeUnmount(() => {
     if (root.value) activators.delete(root.value)
   })
+}
+
+/**
+ * Whether a popup opened from inside `root` holds focus. A popup is drawn above the page, outside
+ * the card, so its focus stands at the control that opened it (useDocumentFocus).
+ */
+export function usePopupFocus(root: Ref<HTMLElement | undefined>) {
+  const { activeElement, focusedElement } = useDocumentFocus()
+  return computed(
+    () =>
+      !!focusedElement.value &&
+      focusedElement.value !== activeElement.value &&
+      !!root.value?.contains(focusedElement.value),
+  )
 }
 
 // Pressing these leaves focus to them: fields, the content (it picks itself), controls that open
@@ -92,13 +108,4 @@ export function cardKey(event: KeyboardEvent) {
   if (!activate) return
   event.preventDefault()
   activate()
-}
-
-/** Gives focus back to the content of the card `element` is in, as a press on it would. */
-export function activateCardOf(element: Element | undefined) {
-  const card = element && cardOf(element)
-  const activate = card && activators.get(card)
-  if (!activate) return false
-  activate()
-  return true
 }

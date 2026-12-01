@@ -29,8 +29,7 @@ import { reportDownloadError } from '../../composables/files/downloads'
 import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation } from '../../composables/canvas/card-activation'
-import { holdsCardMenu } from '../../composables/canvas/card-menu'
+import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
@@ -51,6 +50,7 @@ const owner = computed(() => canvasNoteOwner(props.data.canvasId, props.id))
 const copyContent = computed(() => noteText(content.value, props.data.attachments))
 // Whether the note's content holds focus, as its CardContent body reports it.
 const contentActive = ref(false)
+const popupFocus = usePopupFocus(layoutRoot)
 const shortcuts = computed(() => [...(props.data.focus ? ['zoom'] : []), 'copy'])
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(props.data.focus ? contentZoomMenu(zoom) : []),
@@ -195,7 +195,7 @@ function dragNote(event: DragEvent) {
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': contentActive || holdsCardMenu(layoutRoot),
+      'input-focused': contentActive || popupFocus,
     }"
     :data-note-id="id"
     :style="{ '--note-color': noteColor(color), '--content-zoom': data.focus ? zoom / 100 : 1 }"

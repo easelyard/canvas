@@ -51,8 +51,7 @@ import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation } from '../../composables/canvas/card-activation'
-import { holdsCardMenu } from '../../composables/canvas/card-menu'
+import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -196,6 +195,8 @@ const maximizedElsewhere = computed(
 )
 // Whether the captured app holds focus, as its CardContent body reports it.
 const captureActive = ref(false)
+// A menu or popover the card opened keeps it active while it holds focus.
+const popupFocus = usePopupFocus(layoutRoot)
 const captureContent = ref<InstanceType<typeof CardContent>>()
 // A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
 useCardActivation(layoutRoot, () => {
@@ -845,7 +846,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
         focused: data.focus,
-        'input-focused': inputFocused || captureActive || holdsCardMenu(layoutRoot),
+        'input-focused': inputFocused || captureActive || popupFocus,
         'terminal-mobile': data.mobile,
         'terminal-mobile-preview': mobilePreview,
         closed,
