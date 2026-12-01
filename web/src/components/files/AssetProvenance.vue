@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AssetProvenance } from '../../../../shared/assets'
 import { placeNames, type AssetPlace } from '../../composables/files/assets'
 import { namesBeside, provenanceIcons, provenanceNames } from '../../utils/files/provenance'
+import PlaceLink from '../PlaceLink.vue'
 
 // How an Asset, or one version of a file, came into Canvas: the kind of write, the version it
 // restored, and the connection and window it came from unless the place beside it says them. The
@@ -34,9 +34,10 @@ const details = computed(() =>
 </script>
 
 <template>
-  <span class="asset-meta" :title="details" :data-provenance="provenance.kind">
-    <UIcon :name="provenanceIcons[provenance.kind]" class="size-3.5 shrink-0" /><span>{{
-      label
-    }}</span>
-  </span>
+  <PlaceLink
+    :icon="provenanceIcons[provenance.kind]"
+    :label="label"
+    :title="details"
+    :data-provenance="provenance.kind"
+  />
 </template>

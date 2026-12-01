@@ -165,21 +165,6 @@ html {
   --asset-row-gap: 0.375rem;
   --asset-twistie: 1rem;
 }
-/* What a row or card says of an Asset inline, where it belongs and how it came in: an icon and one
-   muted line that ends in an ellipsis rather than wrapping. */
-.asset-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-}
-.asset-meta > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
 .workspace-page {
   position: absolute;
