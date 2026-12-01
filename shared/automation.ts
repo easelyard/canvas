@@ -25,7 +25,9 @@ export type AutomationAnswer = 'deny' | 'once' | 'session' | 'trust-read' | 'tru
 export interface AutomationPrompt extends AutomationWindow {
   id: string
   sessionId: string
+  /** The name the session gave itself; where it started is what identifies it. */
   name: string
+  origin: { sourceId: string; windowId?: string }
   access: AutomationAccess
   /** When it was asked, and when no answer denies it, on the server's clock. */
   askedAt: number
@@ -77,7 +79,8 @@ export interface AutomationLogTarget extends AutomationWindow {
 }
 
 /** Why a session ended, or a takeover was released. */
-export type AutomationEndReason = 'end' | 'revoked' | 'connection' | 'terminal' | 'idle'
+export type AutomationEndReason =
+  'end' | 'replaced' | 'revoked' | 'disabled' | 'connection' | 'terminal' | 'idle'
 export type AutomationReleaseReason = 'release' | 'revoked' | 'closed' | 'idle' | 'ended'
 
 /**
@@ -121,6 +124,9 @@ export interface AutomationView {
   /** Rows the log no longer keeps, by count or by age. */
   dropped: number
 }
+
+/** The most text one `send` types, in UTF-8 bytes: a request is one bridge line of 16 KiB. */
+export const AUTOMATION_TEXT_BYTES = 12_000
 
 /** A row takes events while they come within 5 minutes of each other, for at most an hour. */
 export const AUTOMATION_ROW_QUIET_MS = 5 * 60_000

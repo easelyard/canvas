@@ -132,8 +132,8 @@ const control: TerminalControl = {
     )
     return { status: result.status ?? null, ...(wait ? { wait: result.wait ?? null } : {}) }
   },
-  async keys(source, terminal, keys, caller) {
-    await call(source, 'terminal.keys', { terminal, keys, caller }, MARGIN_SECONDS)
+  async keys(source, terminal, keys, caller, signal) {
+    await call(source, 'terminal.keys', { terminal, keys, caller }, MARGIN_SECONDS, signal)
   },
   wait: (source, terminal, { caller, timeout, output }, signal) => {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS

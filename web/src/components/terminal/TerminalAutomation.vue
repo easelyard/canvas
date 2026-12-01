@@ -11,7 +11,7 @@ import PlaceLink from '../PlaceLink.vue'
 
 // What automation does to a terminal, in its header. Every viewer sees a takeover, with 收回, and a
 // window people keep to themselves, with 结束, whatever their Features; with Automation on, the
-// terminal that started sessions also names them.
+// terminal that started a session also names it.
 const props = defineProps<{ sourceId: string; windowId: string }>()
 const { t } = useI18n()
 const automation = useAutomation()
@@ -19,19 +19,16 @@ const shell = useShellStore()
 const window = computed(() => ({ sourceId: props.sourceId, windowId: props.windowId }))
 const takeover = computed(() => automation.takeover(props.sourceId, props.windowId))
 const exclusive = computed(() => automation.exclusive(props.sourceId, props.windowId))
-const started = computed(() =>
-  automation.enabled.value ? automation.startedIn(props.sourceId, props.windowId) : [],
-)
+// A terminal starts at most one session; with Automation on, its card names it, a link to it.
 const origin = computed(() => {
-  const [first, ...rest] = started.value
+  const session = automation.enabled.value
+    ? automation.startedIn(props.sourceId, props.windowId)
+    : undefined
   return (
-    first && {
+    session && {
       icon: 'i-lucide-bot',
-      label: rest.length
-        ? t('automation.startedMany', { name: first.name, count: rest.length })
-        : first.name,
-      title: started.value.map((session) => session.name).join('\n'),
-      go: () => (shell.featurePage = { feature: 'automation', focus: first.id }),
+      label: session.name,
+      go: () => (shell.featurePage = { feature: 'automation', focus: session.id }),
     }
   )
 })

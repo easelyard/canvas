@@ -11,6 +11,7 @@ import {
   type AutomationEventRow,
   type AutomationLogTarget,
   type AutomationLogRow,
+  type AutomationPrompt,
   type AutomationSessionView,
   type AutomationTrust,
   type AutomationWindow,
@@ -18,15 +19,18 @@ import {
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import {
+  answerPrompt,
   endSession,
   keepWindow,
+  promptAnswers,
   revokeGrant,
   setSessionTrust,
   useAutomation,
   useAutomationView,
+  usePromptTitle,
 } from '../../composables/workspace/automation'
 import { useWindowPlace } from '../../composables/workspace/window-place'
-import { settingsField } from '../../utils/settings/settings-field'
+import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import FeaturePage from '../FeaturePage.vue'
 import PlaceLink from '../PlaceLink.vue'
 import SegmentedControl from '../SegmentedControl.vue'
@@ -43,6 +47,16 @@ const windowPlace = useWindowPlace()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 
 const sessions = computed(() => [...(view.value?.sessions ?? [])].reverse())
+// Requests waiting for a person are answered here too, as in their notices.
+const prompts = computed(() => automation.summary.value?.prompts ?? [])
+const promptTitle = usePromptTitle()
+const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
+  { type: 'label', label: t('automation.prompt.trustDescription') },
+  ...promptAnswers(prompt, true).map(({ label, value }) => ({
+    label,
+    onSelect: () => answerPrompt(prompt, value),
+  })),
+]
 const log = computed(() => view.value?.log ?? [])
 const takeovers = (session: AutomationSessionView) =>
   automation.summary.value?.takeovers.filter((item) => item.sessionId === session.id) ?? []
@@ -141,6 +155,38 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
 
 <template>
   <FeaturePage ref="frame" :title="t('automation.sessions')">
+    <ol v-if="prompts.length" class="feature-list" :aria-label="t('automation.requests')">
+      <li v-for="prompt in prompts" :key="prompt.id" class="feature-row highlighted">
+        <div class="feature-row-line">
+          <time class="feature-row-time">{{ when(prompt.askedAt) }}</time
+          ><span aria-hidden="true">·</span
+          ><PlaceLink
+            :icon="prompt.access === 'take' ? 'i-lucide-hand' : 'i-lucide-bot'"
+            :label="t('automation.requests')"
+          />
+        </div>
+        <p class="automation-event">{{ promptTitle(prompt) }}</p>
+        <div class="automation-answers">
+          <UButton
+            v-for="choice in promptAnswers(prompt, false)"
+            :key="choice.value"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            :label="choice.label"
+            @click="answerPrompt(prompt, choice.value)"
+          />
+          <UDropdownMenu :items="promptItems(prompt)" :content="{ align: 'start' }"
+            ><UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              trailing-icon="i-lucide-chevron-down"
+              :label="t('automation.prompt.more')"
+          /></UDropdownMenu>
+        </div>
+      </li>
+    </ol>
     <ol v-if="sessions.length" class="feature-list" :aria-label="t('automation.sessions')">
       <li
         v-for="session in sessions"
@@ -213,7 +259,7 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
     <template v-if="log.length || view?.dropped">
       <USeparator
         :label="t('automation.activity')"
-        :ui="{ root: 'automation-separator', label: 'text-xs text-muted font-normal' }"
+        :ui="{ ...settingsSeparator, root: 'automation-separator' }"
       />
       <ol class="feature-list" :aria-label="t('automation.activity')">
         <li v-for="row in log" :key="row.id" class="feature-row">
@@ -277,6 +323,12 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
 .automation-event {
   padding-inline: var(--asset-row-pad);
   color: var(--ui-text);
+}
+.automation-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-inline: var(--asset-row-pad);
 }
 .automation-counts {
   flex: none;

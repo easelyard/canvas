@@ -2283,6 +2283,37 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
   f.terminal.status()
   assert.equal(readOnly(), false)
   client.command({ type: 'input', data: 'd' })
-  assert.deepEqual(f.writes, ['a', 'd'])
+  // Keys held behind a paste are checked when they are typed, not when they came.
+  const second = f.terminal.captureFilePaste(client.socket)!
+  const pasting = second([
+    { text: 'one', file: true },
+    { text: 'two', file: false },
+  ])
+  client.command({ type: 'input', data: 'e' })
+  locked = true
+  f.show('typed')
+  await assert.rejects(pasting, /takenOver/u)
+  await tick()
+  locked = false
+  assert.deepEqual(f.writes, ['a', 'd', '\x1b[200~one\x1b[201~'])
   await f.terminal.close()
+})
+
+test('a takeover refuses a person’s pane actions on the window, as it does their input', async () => {
+  const manager = new TerminalManager()
+  const source: Source = { id: 'fake', name: 'Fake', runtime: 'herdr', transport: 'local' }
+  const act = () =>
+    manager.paneAction(
+      source,
+      'space',
+      'window',
+      { id: 'pane', name: '' } as never,
+      { action: 'zoom' } as never,
+      () => true,
+    )
+  manager.inputLock = (sourceId, windowId) => sourceId === 'fake' && windowId === 'window'
+  await assert.rejects(act(), /automation session has taken this window over/u)
+  manager.inputLock = () => false
+  await assert.rejects(act(), /Open this window first/u)
+  await manager.closeAll()
 })

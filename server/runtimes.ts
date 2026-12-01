@@ -85,7 +85,13 @@ export interface TerminalControl {
     options: { caller: string; wait?: boolean; timeout?: number; force?: boolean },
     signal: AbortSignal,
   ): Promise<{ status?: string | null; wait?: WaitOutcome | null }>
-  keys(source: Source, terminal: string, keys: string[], caller: string): Promise<void>
+  keys(
+    source: Source,
+    terminal: string,
+    keys: string[],
+    caller: string,
+    signal: AbortSignal,
+  ): Promise<void>
   wait(
     source: Source,
     terminal: string,

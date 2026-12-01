@@ -34,11 +34,11 @@ export function useAutomation() {
     /** Whether a person keeps the window to themselves, also shown in every browser. */
     exclusive: (sourceId: string, windowId: string) =>
       !!summary.value?.exclusive.some((item) => same(item, sourceId, windowId)),
-    /** The sessions a terminal started. */
+    /** The session a terminal started, if it has one. */
     startedIn: (sourceId: string, windowId: string) =>
-      summary.value?.sessions.filter(
+      summary.value?.sessions.find(
         (item) => item.sourceId === sourceId && item.windowId === windowId,
-      ) ?? [],
+      ),
   }
 }
 
@@ -84,98 +84,129 @@ export function useAutomationView() {
   return result
 }
 
+/** Answers a request; a request no longer waiting says so. */
+export function answerPrompt(prompt: AutomationPrompt, value: AutomationAnswer) {
+  const context = apiContext()
+  void post(`/api/automation/prompts/${segment(prompt.id)}`, { answer: value }).catch((reason) => {
+    if (isCurrentApi(context)) notify.error(reason)
+  })
+}
+
+/** The answers a request offers: three, or with more, the trust its whole session may get. */
+export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
+  return more
+    ? [
+        ...(prompt.access === 'read'
+          ? [{ label: t('automation.trust.read'), value: 'trust-read' as const }]
+          : []),
+        { label: t('automation.trust.readwrite'), value: 'trust-readwrite' as const },
+      ]
+    : [
+        { label: t('automation.prompt.deny'), value: 'deny' as const },
+        { label: t('automation.prompt.once'), value: 'once' as const },
+        { label: t('automation.prompt.session'), value: 'session' as const },
+      ]
+}
+
+/**
+ * What a request says. A session names itself, so where it started (its connection, which only
+ * people name, and its terminal) is said with it: two sessions of one name are told apart.
+ */
+export function usePromptTitle() {
+  const place = useWindowPlace()
+  const named = (sourceId: string, windowId?: string) => {
+    const where = place(sourceId, windowId)
+    return where.kind === 'terminal'
+      ? `${where.name} › ${where.window}`
+      : where.kind === 'connection'
+        ? where.name
+        : t('assets.removed')
+  }
+  return (prompt: AutomationPrompt) =>
+    t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
+      name: prompt.name,
+      origin: named(prompt.origin.sourceId, prompt.origin.windowId),
+      target: named(prompt.sourceId, prompt.windowId),
+    })
+}
+
 /**
  * Each request waiting for a person is a notice in every browser with Automation on, until it is
- * answered here or elsewhere, or runs out. Its three answers stay in view; 更多 swaps them for
- * the trust the whole session may be given instead.
+ * answered here or elsewhere, or runs out; one dismissed here waits on the Automation page. Its
+ * three answers stay in view; 更多 swaps them for the trust the whole session may be given.
  */
 export function useAutomationPrompts() {
   const workspace = useWorkspaceStore()
   const automation = useAutomation()
-  const place = useWindowPlace()
+  const title = usePromptTitle()
   const toast = useToast()
-  const shown = new Map<string, AutomationPrompt>()
+  /** Each prompt shown here: what it says, whether it offers more, and when it arrived. */
+  interface Shown {
+    prompt: AutomationPrompt
+    title: string
+    more: boolean
+    /** On this browser's own clock; the server's deadline is counted from it. */
+    at: number
+  }
+  const shown = new Map<string, Shown>()
   const id = (prompt: AutomationPrompt) => `automation-prompt:${prompt.id}`
 
-  function answer(prompt: AutomationPrompt, value: AutomationAnswer) {
-    const context = apiContext()
-    void post(`/api/automation/prompts/${segment(prompt.id)}`, { answer: value }).catch(
-      (reason) => {
-        if (isCurrentApi(context)) notify.error(reason)
-      },
-    )
-  }
-  function title(prompt: AutomationPrompt) {
-    const where = place(prompt.sourceId, prompt.windowId)
-    const target =
-      where.kind === 'terminal'
-        ? `${where.name} › ${where.window}`
-        : where.kind === 'connection'
-          ? where.name
-          : ''
-    return t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
-      name: prompt.name,
-      target,
-    })
-  }
-  /** What the notice offers: the three answers, or with more, the trust the session may get. */
-  function choices(prompt: AutomationPrompt, more: boolean) {
-    const action = (label: string, value: AutomationAnswer) => ({
-      ...toastAction,
-      label,
-      onClick: () => answer(prompt, value),
-    })
+  /** The notice as it is now; every change to it keeps counting the time it had left. */
+  function notice(entry: Shown) {
+    const { prompt, more } = entry
     return {
+      title: entry.title,
       description: more ? t('automation.prompt.trustDescription') : undefined,
-      // No answer denies it on the server; the notice counts the time it has left.
-      duration: Math.min(
-        prompt.expiresAt - prompt.askedAt,
-        Math.max(1000, prompt.expiresAt - Date.now()),
-      ),
+      // The server denies it when its time is up, which also removes the notice.
+      duration: Math.max(1000, prompt.expiresAt - prompt.askedAt - (performance.now() - entry.at)),
       actions: [
-        ...(more
-          ? [
-              ...(prompt.access === 'read'
-                ? [action(t('automation.trust.read'), 'trust-read')]
-                : []),
-              action(t('automation.trust.readwrite'), 'trust-readwrite'),
-            ]
-          : [
-              action(t('automation.prompt.deny'), 'deny'),
-              action(t('automation.prompt.once'), 'once'),
-              action(t('automation.prompt.session'), 'session'),
-            ]),
+        ...promptAnswers(prompt, more).map(({ label, value }) => ({
+          ...toastAction,
+          label,
+          onClick: () => answerPrompt(prompt, value),
+        })),
         {
           ...toastAction,
           label: t(more ? 'automation.prompt.less' : 'automation.prompt.more'),
           trailingIcon: more ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down',
           closeOnClick: false,
-          onClick: () => toast.update(id(prompt), choices(prompt, !more)),
+          onClick: () => {
+            entry.more = !more
+            toast.update(id(prompt), notice(entry))
+          },
         },
       ],
     }
   }
+  // Each prompt with what it says now: names follow the windows as their connections list them.
   watch(
     () =>
-      automation.enabled.value
-        ? (workspace.state?.automation.prompts ?? [])
-        : ([] as AutomationPrompt[]),
+      (automation.enabled.value ? (workspace.state?.automation.prompts ?? []) : []).map(
+        (prompt) => ({ prompt, title: title(prompt) }),
+      ),
     (prompts) => {
-      const current = new Set(prompts.map((prompt) => prompt.id))
-      for (const [key, prompt] of shown)
+      const current = new Set(prompts.map(({ prompt }) => prompt.id))
+      for (const [key, { prompt }] of shown)
         if (!current.has(key)) {
           shown.delete(key)
           toast.remove(id(prompt))
         }
-      for (const prompt of prompts)
-        if (!shown.has(prompt.id)) {
-          shown.set(prompt.id, prompt)
-          notify.info(title(prompt), {
+      for (const { prompt, title } of prompts) {
+        const entry = shown.get(prompt.id)
+        if (!entry) {
+          const created: Shown = { prompt, title, more: false, at: performance.now() }
+          shown.set(prompt.id, created)
+          const { title: heading, ...rest } = notice(created)
+          notify.info(heading, {
             id: id(prompt),
             icon: prompt.access === 'take' ? 'i-lucide-hand' : 'i-lucide-bot',
-            ...choices(prompt, false),
+            ...rest,
           })
+        } else if (entry.title !== title) {
+          entry.title = title
+          toast.update(id(prompt), notice(entry))
         }
+      }
     },
     { immediate: true },
   )

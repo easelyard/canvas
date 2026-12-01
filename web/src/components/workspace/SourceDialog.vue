@@ -14,6 +14,7 @@ import USeparator from '@nuxt/ui/components/Separator.vue'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import CliSettingsFields from '../settings/CliSettingsFields.vue'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
+import { settingsSeparator } from '../../utils/settings/settings-field'
 import { api, apiContext, isCurrentApi, segment, write } from '../../api/api'
 import { errorMessage, notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
@@ -219,7 +220,7 @@ const probeText = computed(() =>
           </template>
         </UCollapsible>
         <template v-if="workspace.settings">
-          <USeparator label="CLI" :ui="{ root: 'my-1', label: 'text-xs text-muted font-normal' }" />
+          <USeparator :label="t('settings.cli')" :ui="settingsSeparator" />
           <div class="grid gap-3">
             <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
           </div>

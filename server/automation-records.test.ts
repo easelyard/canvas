@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { AutomationRecords } from './automation-records.ts'
+import { AutomationRecords, sessionName } from './automation-records.ts'
 import { Store, type Source } from './state.ts'
 import type { AutomationActivityRow, AutomationEventRow } from '../shared/automation.ts'
 
@@ -115,31 +115,31 @@ test('the log keeps its newest rows within the row and day limits and counts wha
 
 test('a takeover is exclusive, a kept window refuses it, and keeping one ends the takeover', async (t) => {
   const { records } = await fixture(t)
-  const one = records.start('one', source.id),
-    two = records.start('two', source.id)
-  assert.equal(records.take(one, window('w1'), target('w1')), 'taken')
-  assert.equal(records.take(one, window('w1'), target('w1')), 'taken', 'again is no change')
-  const held = records.take(two, window('w1'), target('w1'))
+  const one = records.start('one', source.id, 'o1'),
+    two = records.start('two', source.id, 'o2')
+  assert.equal(records.take(one, target('w1')), 'taken')
+  assert.equal(records.take(one, target('w1')), 'taken', 'again is no change')
+  const held = records.take(two, target('w1'))
   assert.equal(typeof held === 'object' && held.name, 'one')
   assert.equal(
     records.release(window('w1'), 'release', two.id),
     false,
     'only its holder releases it',
   )
-  records.grant(one.id, window('w1'), 'take')
+  records.grant(one.id, target('w1'), 'take')
   assert.equal(records.setExclusive(window('w1'), true), true)
   assert.equal(records.takeover(window('w1')), undefined)
   assert.equal(records.granted(one.id, window('w1'), 'take'), false, '收回 takes the grant back')
-  assert.equal(records.take(one, window('w1'), target('w1')), 'exclusive')
+  assert.equal(records.take(one, target('w1')), 'exclusive')
   records.setExclusive(window('w1'), false)
-  assert.equal(records.take(two, window('w1'), target('w1')), 'taken')
+  assert.equal(records.take(two, target('w1')), 'taken')
 })
 
 test('grants last for the session; a take grant also reads', async (t) => {
   const { records } = await fixture(t)
   const session = records.start('agent', source.id)
-  records.grant(session.id, window('w1'), 'take')
-  records.grant(session.id, window('w2'), 'read')
+  records.grant(session.id, target('w1'), 'take')
+  records.grant(session.id, target('w2'), 'read')
   assert.equal(records.granted(session.id, window('w1'), 'read'), true)
   assert.equal(records.granted(session.id, window('w2'), 'take'), false)
   assert.equal(records.revokeGrant(session.id, window('w1'), 'take'), true)
@@ -152,8 +152,8 @@ test('closing a window ends the sessions it started and every takeover, grant an
   const { store, records } = await fixture(t)
   const started = store.automation.start('from w1', source.id, 'w1'),
     other = store.automation.start('from w2', source.id, 'w2')
-  store.automation.take(other, window('w1'), target('w1'))
-  store.automation.grant(other.id, window('w1'), 'read')
+  store.automation.take(other, target('w1'))
+  store.automation.grant(other.id, target('w1'), 'read')
   store.automation.setExclusive(window('w3'), true)
   store.removeWindowReferences(source, ['w1', 'w3'])
   assert.equal(records.session(started.id), undefined)
@@ -165,4 +165,74 @@ test('closing a window ends the sessions it started and every takeover, grant an
   assert.equal(ended && 'reason' in ended && ended.reason, 'terminal')
   store.remove('source', source.id)
   assert.deepEqual(records.sessions(), [], 'a removed connection ends every session from it')
+})
+
+test('a terminal has one session: starting another ends the one before, with its grants', async (t) => {
+  const { records } = await fixture(t)
+  const first = records.start('agent', source.id, 'origin')
+  records.grant(first.id, target('w1'), 'read')
+  records.setTrust(first.id, 'readwrite')
+  const second = records.start('agent', source.id, 'origin')
+  assert.deepEqual(
+    records.sessions().map((item) => [item.id, item.trust]),
+    [[second.id, 'none']],
+  )
+  assert.equal(records.granted(second.id, window('w1'), 'read'), false)
+  const ended = events(records).find((row) => row.event === 'end')
+  assert.equal(ended && 'reason' in ended && ended.reason, 'replaced')
+})
+
+test('a session repeating itself fills one row per event and terminal, whatever came between', async (t) => {
+  const { records, clock } = await fixture(t)
+  const session = records.start('agent', source.id)
+  records.take(session, target('w1'))
+  for (let index = 0; index < 5; index++) {
+    clock.now += 1000
+    records.release(window('w1'), 'release', session.id)
+    records.take(session, target('w1'))
+  }
+  assert.deepEqual(Object.fromEntries(events(records).map((row) => [row.event, row.count])), {
+    take: 6,
+    release: 5,
+    start: 1,
+  })
+  assert.equal(events(records).length, 3)
+})
+
+test('what a connection lists replaces what automation knew of its windows', async (t) => {
+  const { store, records } = await fixture(t)
+  const session = store.automation.start('agent', source.id, 'gone-origin'),
+    other = store.automation.start('other', source.id, 'kept')
+  store.automation.take(other, target('gone'))
+  store.automation.grant(other.id, target('gone'), 'read')
+  store.automation.grant(other.id, target('kept'), 'read')
+  store.automation.setExclusive(window('gone-too'), true)
+  assert.equal(records.observe(source.id, new Set(['kept'])), true)
+  assert.equal(records.session(session.id), undefined, 'its terminal is gone')
+  assert.equal(records.takeover(window('gone')), undefined)
+  assert.deepEqual(
+    records.grants(other.id).map((grant) => grant.windowId),
+    ['kept'],
+    'a window id given again names another window',
+  )
+  assert.equal(records.exclusive(window('gone-too')), false)
+  const released = events(records).find((row) => row.event === 'release')
+  assert.deepEqual(released?.target, target('gone'), 'the log keeps the names it had')
+  assert.equal(records.observe(source.id, new Set(['kept'])), false)
+})
+
+test('a connection pointed elsewhere keeps nothing of its sessions or windows', async (t) => {
+  const { store, records } = await fixture(t)
+  const session = store.automation.start('agent', source.id)
+  store.automation.setExclusive(window('w1'), true)
+  store.put('source', { ...source, name: 'Renamed' })
+  assert.ok(records.session(session.id), 'a new name is the same connection')
+  store.put('source', { ...source, transport: 'ssh', target: 'elsewhere' })
+  assert.equal(records.session(session.id), undefined)
+  assert.equal(records.exclusive(window('w1')), false)
+})
+
+test('a session name can neither break a line nor reorder the text around it', () => {
+  assert.equal(sessionName('ops\u202ekcatta\u202c\nbot', 'x'), 'ops kcatta  bot')
+  assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')
 })

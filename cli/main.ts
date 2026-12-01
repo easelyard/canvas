@@ -12,6 +12,7 @@ import {
   type AutomationRequest,
 } from './automation.ts'
 import { internal } from './internal.ts'
+import { AUTOMATION_TEXT_BYTES } from '../shared/automation.ts'
 import { openPath, openUrl } from './open.ts'
 import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
 
@@ -58,7 +59,8 @@ Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 
 const automationHelp = `Usage: canvas automation <command> [options]
 
-  start [--name NAME]                      start a session; prints its id
+  start [--name NAME]                      start a session, ending this terminal's earlier one;
+                                           prints its id
   end                                      end the session
   status                                   the session's trust, grants and takeovers
   ls                                       the terminals the session may read
@@ -496,6 +498,10 @@ async function automationCommand(argv: string[]): Promise<number> {
             : `unrecognized arguments: ${rest.join(' ')}`,
       )
     const session = values.session ?? (process.env.CANVAS_AUTOMATION_SESSION || undefined)
+    if (session !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(session))
+      throw new UsageError('--session needs the id canvas automation start printed')
+    if (command.rest === 'text' && Buffer.byteLength(rest[0]!) > AUTOMATION_TEXT_BYTES)
+      throw new UsageError(`TEXT is longer than ${AUTOMATION_TEXT_BYTES} bytes`)
     const request: AutomationRequest = {
       action: action as AutomationAction,
       ...(session !== undefined ? { session } : {}),
