@@ -146,8 +146,11 @@ function previewSite() {
 const plan = computed(() => assetSite(asset.value))
 const siteView = useShownSite(() => `${props.data.instanceId}:${props.id}`)
 const siteShown = computed(() => !!plan.value && !!siteView.value)
+// A page shown at an older version, or read from a connection, has its own previews.
 const page = computed(() =>
-  file.value && !version.value?.sourcePreview ? sitePage(plan.value, file.value.path) : undefined,
+  file.value && versionShown.value === undefined && !version.value?.sourcePreview
+    ? sitePage(plan.value, file.value.path)
+    : undefined,
 )
 const textPage = computed(() => page.value !== undefined && kind.value === 'text')
 function toggleSite() {
@@ -167,7 +170,7 @@ const textActions = useTextPreviewActions(
 const siteItem = computed<DropdownMenuItem | undefined>(() =>
   plan.value && (siteShown.value || !textPage.value)
     ? {
-        slot: 'site',
+        slot: 'asset-site',
         label: t('panels.site.preview'),
         icon: 'i-lucide-globe',
         type: 'checkbox',
@@ -184,7 +187,7 @@ const textShortcuts = computed(() =>
 )
 const shortcuts = computed(() => [
   ...textShortcuts.value,
-  ...(siteItem.value && (siteShown.value || props.data.focus) ? ['site'] : []),
+  ...(siteItem.value && (siteShown.value || props.data.focus) ? ['asset-site'] : []),
   ...(showingFile.value && kind.value === 'text' && props.data.focus ? ['zoom'] : []),
   ...(showingFile.value && file.value!.versions.length > 1 ? ['versions'] : []),
   'copy',
@@ -392,7 +395,7 @@ const summary = computed(() =>
               @preview="previewSite"
               @site="toggleSite"
           /></template>
-          <template v-if="siteItem" #site
+          <template v-if="siteItem" #asset-site
             ><UButton
               icon="i-lucide-globe"
               :active="siteShown"

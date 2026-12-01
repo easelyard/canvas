@@ -4,10 +4,10 @@
 // origin, under the sandbox the page gave the shell.
 import {
   sitePreviewFolder,
-  sitePreviewReady,
   type SitePreviewFetch,
   type SitePreviewInit,
   type SitePreviewPageMessage,
+  type SitePreviewReady,
   type SitePreviewShellMessage,
 } from '../shared/site-preview'
 import { originAllowed } from './ancestors'
@@ -36,20 +36,21 @@ if (embedder !== window) {
       !originAllowed(event.origin, __CANVAS_PREVIEW_ANCESTORS__) ||
       data?.type !== 'canvas-site:init' ||
       typeof data.entry !== 'string' ||
+      typeof data.title !== 'string' ||
       !event.ports[0]
     )
       return
     port = event.ports[0]
     port.onmessage = ({ data }) => receive(data as SitePreviewPageMessage)
-    void start(data.entry)
+    void start(data.entry, data.title)
   })
   navigator.serviceWorker?.addEventListener('message', forward)
   navigator.serviceWorker?.startMessages()
   // Nothing in this message is private; the page answers only a shell it embeds itself.
-  embedder.postMessage({ type: sitePreviewReady }, '*')
+  embedder.postMessage({ type: 'canvas-site:ready' } satisfies SitePreviewReady, '*')
 }
 
-async function start(entry: string) {
+async function start(entry: string, title: string) {
   try {
     if (!navigator.serviceWorker) throw new Error('Service workers are unavailable')
     await navigator.serviceWorker.register(`${sitePreviewFolder}sw.js`, {
@@ -71,19 +72,17 @@ async function start(entry: string) {
   }
   connected = true
   send({ type: 'ready' })
+  site = document.createElement('iframe')
+  site.title = title
+  document.body.append(site)
   show(entry)
 }
 
 /** Opens a path of the site; anything that is not one is ignored. */
 function show(entry: string) {
   const url = new URL(entry, location.origin)
-  if (url.origin !== location.origin || url.pathname.startsWith(sitePreviewFolder)) return
-  if (!site) {
-    site = document.createElement('iframe')
-    site.title = 'Site'
-    document.body.append(site)
-  }
-  site.src = url.href
+  if (site && url.origin === location.origin && !url.pathname.startsWith(sitePreviewFolder))
+    site.src = url.href
 }
 
 /** A request from the service worker: to the page once connected, else passed on at once. */

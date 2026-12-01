@@ -18,7 +18,7 @@
     "start": "node dist/canvas.mjs serve",
     "prepack": "VITE_CANVAS_BUILTIN_SERVER=true npm run build",
     "typecheck": "vue-tsc --noEmit && tsc --noEmit -p preview",
-    "test": "node --import tsx --test \"{server,shared,web/src,cli}/**/*.test.ts\"",
+    "test": "node --import tsx --test \"{server,shared,web/src,cli,preview}/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

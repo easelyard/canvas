@@ -5,6 +5,7 @@ import { notify } from '../notify'
 import { downloadMedia } from './media'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 import type { AssetView } from '../../../../shared/assets'
+import { assetLabel } from './assets'
 
 export interface DownloadPreview {
   id: string
@@ -39,12 +40,20 @@ export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, do
 }
 
 /** An Asset's site, named as the Asset is. */
-export function presentSite(asset: AssetView, name: string) {
+export function presentSite(asset: AssetView) {
   const id = `site:${asset.id}`
   if (previews.value.some((item) => item.id === id)) return
   previews.value = [
     ...previews.value,
-    { id, filename: name, size: 0, mime: 'text/html', url: '', preview: 'site', asset },
+    {
+      id,
+      filename: assetLabel(asset),
+      size: 0,
+      mime: 'text/html',
+      url: '',
+      preview: 'site',
+      asset,
+    },
   ]
 }
 

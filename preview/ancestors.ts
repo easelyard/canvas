@@ -6,7 +6,10 @@
 // sites against the deployed origin. That admits any page the user's own machine serves, which is
 // acceptable because the preview origin holds nothing: no data, no credentials, no state of its own.
 // Browsers partition its storage and service worker by the embedding site, so a loopback page that
-// embeds it sees only what that page itself hands over, never what a Canvas page did.
+// embeds it sees only what that page itself hands over, never what a Canvas page did. A browser that
+// still allows third-party cookies shares the cookies a previewed site set for itself, but only on
+// that site's subdomain, named by a server address and an Asset ID the page does not know, and they
+// are the site's own cookies, never Canvas's.
 
 /** The production frontends, then loopback for development. */
 export const defaultAncestors = [

@@ -9,11 +9,15 @@ export const sitePreviewFolder = '/__canvas__/'
 export const sitePreviewShell = `${sitePreviewFolder}shell.html`
 
 /** Shell → page by `postMessage`, carrying nothing: loaded and waiting for its port. */
-export const sitePreviewReady = 'canvas-site:ready'
-/** Page → shell by `postMessage`, with the port every later message travels: show this path. */
+export interface SitePreviewReady {
+  type: 'canvas-site:ready'
+}
+/** Page → shell by `postMessage`, with the port every later message travels: show this path,
+ * under this title. */
 export interface SitePreviewInit {
   type: 'canvas-site:init'
   entry: string
+  title: string
 }
 
 /** Shell → page over the port. */
