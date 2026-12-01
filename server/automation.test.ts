@@ -496,6 +496,51 @@ test('automation: a takeover idles from its last input; a send waiting on its ou
   assert.equal(f.calls.filter((call) => call.op === 'send').length, 1)
 })
 
+test('automation: input is counted where it happens, and whatever stops it after says it went', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  // The runtime breaks once it has typed: the CLI must not think nothing went, and the log knows.
+  f.slow.fails = true
+  const broke = await f.canvas(['automation', 'send', 'Alpha/build', 'make'])
+  assert.equal(broke.code, 1)
+  assert.equal(
+    broke.stderr,
+    'canvas: sent, then interrupted: Canvas could not complete this request\n',
+  )
+  const writes = () =>
+    f.store.automation
+      .logRows()
+      .flatMap((row) => (row.kind === 'activity' ? row.terminals : []))
+      .reduce((sum, item) => sum + item.writes, 0)
+  assert.equal(writes(), 1)
+  f.slow.fails = false
+  // A take whose CLI went away while its target was looked up takes nothing. A take lists the
+  // connection three times: the bridge finds the pane, the session its terminal, and the target.
+  const other = (await f.canvas(['automation', 'start'], 'docs-pane')).stdout.trim()
+  f.automation.setTrust(other, 'readwrite')
+  let lists = 0,
+    listed!: () => void
+  const looking = new Promise<void>((resolve) => (listed = resolve))
+  let reached!: () => void
+  const atTarget = new Promise<void>((resolve) => (reached = resolve))
+  f.slow.listing = () => {
+    if (++lists !== 3) return
+    reached()
+    return looking
+  }
+  const stop = new AbortController()
+  const taking = f.canvas(['automation', 'take', 'Alpha/origin'], 'docs-pane', {}, stop.signal)
+  await atTarget
+  stop.abort()
+  await taking
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  listed()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(f.automation.locked(f.source.id, 'origin'), false)
+})
+
 test('automation: a wait holds no takeover, and stops when the session may no longer read', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
