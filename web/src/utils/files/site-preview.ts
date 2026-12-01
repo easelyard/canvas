@@ -8,6 +8,22 @@ import { isMarkdownFile } from '../notes/markdown'
 /** A folder's page, in order: a web page, then Markdown, then a repository's README. */
 export const siteEntries = ['index.html', 'index.md', 'README.md']
 
+/**
+ * The page of a folder of `paths` (`''` for the top): the first of `siteEntries` it holds, its name
+ * in any case, as GitHub finds a README; a name written exactly wins over another case of it.
+ */
+export function folderPage(paths: Iterable<string>, folder: string): string | undefined {
+  const prefix = folder ? `${folder}/` : ''
+  const names = new Map<string, string>()
+  for (const path of paths) {
+    const name = path.slice(prefix.length)
+    if (!path.startsWith(prefix) || name.includes('/')) continue
+    const key = name.toLowerCase()
+    if (!names.has(key) || siteEntries.includes(name)) names.set(key, path)
+  }
+  return siteEntries.map((name) => names.get(name.toLowerCase())).find((path) => path !== undefined)
+}
+
 /** Where a site's files are, as paths under `root`, and the path it opens at. */
 export interface SiteLayout {
   root: string
@@ -29,10 +45,7 @@ export function siteLayout(paths: readonly string[]): SiteLayout | undefined {
     root += `${top}/`
   }
   const names = paths.map((path) => path.slice(root.length))
-  const entry =
-    names.length === 1 && html.test(names[0]!)
-      ? names[0]
-      : siteEntries.find((name) => names.includes(name))
+  const entry = names.length === 1 && html.test(names[0]!) ? names[0] : folderPage(names, '')
   return entry === undefined ? undefined : { root: root.slice(0, -1), entry: `/${entry}` }
 }
 
@@ -62,7 +75,7 @@ export function sitePage(plan: SitePlan | undefined, path: string): string | und
  */
 export function resolveSitePath(
   pathname: string,
-  has: (path: string) => boolean,
+  files: { has(path: string): boolean; keys(): Iterable<string> },
 ): { path: string } | { redirect: string } | undefined {
   let parts: string[]
   try {
@@ -75,11 +88,10 @@ export function resolveSitePath(
   if (folder) parts.pop()
   if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))) return
   const base = parts.join('/'),
-    within = (name: string) => (base ? `${base}/${name}` : name)
-  const page = siteEntries.map(within).find(has)
+    page = folderPage(files.keys(), base)
   if (folder) return page === undefined ? undefined : { path: page }
-  if (has(base)) return { path: base }
-  if (has(`${base}.html`)) return { path: `${base}.html` }
+  if (files.has(base)) return { path: base }
+  if (files.has(`${base}.html`)) return { path: `${base}.html` }
   return page === undefined ? undefined : { redirect: `${pathname}/` }
 }
 

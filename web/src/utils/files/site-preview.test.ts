@@ -32,8 +32,10 @@ test('a site opens at index.html, then index.md, then README.md, under the folde
   assert.equal(siteLayout(['README.md', 'index.md', 'index.html'])?.entry, '/index.html')
   assert.equal(siteLayout(['README.md', 'index.md'])?.entry, '/index.md')
   assert.equal(siteLayout(['README.md', 'docs/a.md'])?.entry, '/README.md')
-  // A folder's page has one name, in the layout as in requests.
-  assert.equal(siteLayout(['readme.md', 'docs/a.md']), undefined)
+  // A folder's page is found in any case of its name, an exact name first.
+  assert.equal(siteLayout(['readme.md', 'docs/a.md'])?.entry, '/readme.md')
+  assert.equal(siteLayout(['Index.HTML', 'readme.md'])?.entry, '/Index.HTML')
+  assert.equal(siteLayout(['readme.md', 'README.md', 'a.css'])?.entry, '/README.md')
   // A page in a subfolder is not the site's own.
   assert.equal(siteLayout(['docs/index.html', 'style.css']), undefined)
   assert.deepEqual(siteLayout(['dist/site/index.html', 'dist/site/js/app.js']), {
@@ -63,14 +65,21 @@ test('a request reaches only a file the site has, as a static host finds it', ()
     'img/logo.png',
     'blog/README.md',
   ])
-  const has = (path: string) => files.has(path)
-  assert.deepEqual(resolveSitePath('/', has), { path: 'index.html' })
-  assert.deepEqual(resolveSitePath('/img/logo.png', has), { path: 'img/logo.png' })
-  assert.deepEqual(resolveSitePath('/about', has), { path: 'about.html' })
-  assert.deepEqual(resolveSitePath('/docs/', has), { path: 'docs/index.md' })
-  assert.deepEqual(resolveSitePath('/blog/', has), { path: 'blog/README.md' })
-  assert.deepEqual(resolveSitePath('/docs', has), { redirect: '/docs/' })
-  assert.deepEqual(resolveSitePath('/docs/a%20b.html', has), { path: 'docs/a b.html' })
+  assert.deepEqual(resolveSitePath('/', files), { path: 'index.html' })
+  assert.deepEqual(resolveSitePath('/img/logo.png', files), { path: 'img/logo.png' })
+  assert.deepEqual(resolveSitePath('/about', files), { path: 'about.html' })
+  assert.deepEqual(resolveSitePath('/docs/', files), { path: 'docs/index.md' })
+  assert.deepEqual(resolveSitePath('/blog/', files), { path: 'blog/README.md' })
+  assert.deepEqual(resolveSitePath('/docs', files), { redirect: '/docs/' })
+  assert.deepEqual(resolveSitePath('/docs/a%20b.html', files), { path: 'docs/a b.html' })
+  // A folder's page is matched as the site's own entry is, in any case of its name.
+  const mixed = new Set(['readme.md', 'guide/Index.Md', 'guide/x.md', 'deep/a/README.MD'])
+  assert.deepEqual(resolveSitePath('/', mixed), { path: 'readme.md' })
+  assert.deepEqual(resolveSitePath('/guide/', mixed), { path: 'guide/Index.Md' })
+  assert.deepEqual(resolveSitePath('/guide', mixed), { redirect: '/guide/' })
+  assert.deepEqual(resolveSitePath('/deep/a/', mixed), { path: 'deep/a/README.MD' })
+  // A folder's page is its own, never one of a subfolder.
+  assert.equal(resolveSitePath('/deep/', mixed), undefined)
   for (const refused of [
     '/../index.html',
     '/docs/../index.html',
@@ -85,7 +94,7 @@ test('a request reaches only a file the site has, as a static host finds it', ()
     '/index.html%00',
     `/${'a'.repeat(5000)}`,
   ])
-    assert.equal(resolveSitePath(refused, has), undefined, refused)
+    assert.equal(resolveSitePath(refused, files), undefined, refused)
 })
 
 test('a file is served with the type a static host gives it', () => {
