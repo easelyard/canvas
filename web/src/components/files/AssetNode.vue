@@ -55,7 +55,7 @@ import { editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import type { FilePreview } from '../../utils/files/file-preview'
 
-const { t, n } = useI18n()
+const { t, n, d } = useI18n()
 const props = withDefaults(
   defineProps<Pick<NodeProps<AssetData>, 'id' | 'data'> & { selected?: boolean }>(),
   { selected: false },
@@ -220,11 +220,13 @@ const menu = computed<DropdownMenuItem[]>(() => [
     onSelect: () => void deleteAsset(asset.value).catch(notify.error),
   },
 ])
+// Each version says when it was written; the one shown is checked, as a menu's choice is.
 const versionItems = computed<DropdownMenuItem[][]>(() => [
   (file.value?.versions ?? []).map((item, index) => ({
     label: t('assets.version', { version: item.version }),
-    suffix: new Date(item.createdAt).toLocaleString(),
-    icon: item.version === version.value?.version ? 'i-lucide-check' : undefined,
+    description: d(item.createdAt, { dateStyle: 'medium', timeStyle: 'short' }),
+    type: 'checkbox' as const,
+    checked: item.version === version.value?.version,
     onSelect: () => (versionShown.value = index ? item.version : undefined),
   })),
   ...(versionShown.value !== undefined
