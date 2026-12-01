@@ -6,8 +6,6 @@ import { randomUUID } from 'node:crypto'
 import type { Socket } from 'node:net'
 import { z } from 'zod'
 import {
-  AUTOMATION_TEXT_BYTES,
-  automationTextBytes,
   trustCovers,
   type AutomationAccess,
   type AutomationAnswer,
@@ -58,11 +56,8 @@ const requestSchema = z.object({
   lines: z.number().int().min(0).max(100_000).optional(),
   timeout: z.number().finite().min(0).max(86_400).optional(),
   output: z.string().min(1).max(4096).optional(),
-  // The whole request is one bridge line of at most 16 KiB.
-  text: z
-    .string()
-    .refine((text) => automationTextBytes(text) <= AUTOMATION_TEXT_BYTES)
-    .optional(),
+  // The bridge reads one line of at most 16 KiB, which bounds it.
+  text: z.string().optional(),
   keys: z.array(z.string().min(1).max(64)).min(1).max(256).optional(),
   wait: z.boolean().optional(),
   force: z.boolean().optional(),
@@ -124,7 +119,11 @@ export interface AutomationOptions {
  */
 interface InFlight {
   sessionId: string
+  /** The window it reads or drives; a session working on one it holds keeps its takeover. */
+  window?: AutomationWindow
   input?: AutomationWindow
+  /** Its input went to the runtime: what follows may not stop it being typed. */
+  sent?: boolean
   abort: AbortController
   why?: 'ended' | 'taken-back'
 }
@@ -207,7 +206,7 @@ export class AutomationService implements Disposable {
     // A session typing or waiting now is not idle, however long its request takes.
     for (const request of this.inFlight) {
       const session = this.records.session(request.sessionId)
-      if (session) this.records.active(session, request.input)
+      if (session) this.records.active(session, request.window)
     }
     const idleBefore = Date.now() - settings.sessionIdleHours * 3_600_000
     this.records.end((session) => session.activeAt <= idleBefore, 'idle')
@@ -325,12 +324,14 @@ export class AutomationService implements Disposable {
         stopped,
       )
     } catch (error) {
+      // Sent first, the input may have been typed: the runtime does not say how far it got.
+      const sent = inFlight.sent ? { sent: true } : {}
       if (inFlight.why === 'ended')
         throw new Refused('automation-session-ended', {
           because: this.records.endedBecause(session.id),
+          ...sent,
         })
-      // Sent before, it may have been typed: the runtime does not say how far it got.
-      if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back')
+      if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back', sent)
       throw error
     } finally {
       this.inFlight.delete(inFlight)
@@ -350,13 +351,14 @@ export class AutomationService implements Disposable {
       throw new Refused('automation-invalid')
     const resolved = await this.resolve(request.target)
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
+    inFlight.window = window
     this.records.active(this.current(session), window)
     const control = this.options.control(resolved.source)
     const caller = `canvas:${session.id}`
     switch (request.action) {
       case 'read': {
         await this.authorize(session, resolved, 'read', socket)
-        const result = await control.read(resolved.source, resolved.address, request.lines)
+        const result = await control.read(resolved.source, resolved.address, request.lines, signal)
         this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
@@ -389,6 +391,18 @@ export class AutomationService implements Disposable {
         held ? { by: held.name } : {},
       )
     inFlight.input = window
+    // The last check, as the runtime issues the input: the session still holds the window.
+    const input = {
+      signal,
+      ready: () => {
+        signal.throwIfAborted()
+        if (this.records.takeover(window)?.sessionId !== session.id) {
+          inFlight.why = 'taken-back'
+          throw new Refused('automation-taken-back')
+        }
+        inFlight.sent = true
+      },
+    }
     let result: object
     if (request.action === 'send') {
       if (request.text === undefined) throw new Refused('automation-invalid')
@@ -397,14 +411,14 @@ export class AutomationService implements Disposable {
         resolved.address,
         request.text,
         { caller, wait: request.wait, timeout: request.timeout, force: request.force },
-        signal,
+        input,
       )
     } else if (request.action === 'keys') {
       if (!request.keys) throw new Refused('automation-invalid')
-      await control.keys(resolved.source, resolved.address, request.keys, caller, signal)
+      await control.keys(resolved.source, resolved.address, request.keys, caller, input)
       result = {}
     } else
-      result = await control.interrupt(resolved.source, resolved.address, request.timeout, signal)
+      result = await control.interrupt(resolved.source, resolved.address, request.timeout, input)
     this.records.count(this.current(session), resolved.target, 'writes')
     return result
   }

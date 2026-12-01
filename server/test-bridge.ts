@@ -15,11 +15,19 @@ import type { SourceResource, TerminalControl, WindowResource } from './runtimes
 import { Store, type Source } from './state.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 
-const window = (id: string, name: string): WindowResource => ({
+const window = (id: string, name: string, more: string[] = []): WindowResource => ({
   id,
   name,
   status: 'idle',
-  panes: [{ id: `${id}-pane`, name: '1', active: true, status: 'idle' }],
+  panes: [
+    { id: `${id}-pane`, name: '1', active: true, status: 'idle' },
+    ...more.map((pane, index) => ({
+      id: pane,
+      name: String(index + 2),
+      active: false,
+      status: 'idle' as const,
+    })),
+  ],
 })
 
 /** One herdr connection with an origin terminal and two others, and a CLI in its panes. */
@@ -39,7 +47,12 @@ export async function bridgeFixture(t: TestContext) {
   const store = new Store(join(root, 'canvas.db'))
   store.put('source', source)
   const files = new AssetStore(root, store)
-  const windows = [window('origin', 'agent'), window('build', 'build'), window('docs', 'docs')]
+  // The origin window has a second pane, where another agent may run.
+  const windows = [
+    window('origin', 'agent', ['origin-second']),
+    window('build', 'build'),
+    window('docs', 'docs'),
+  ]
   const resources = async (): Promise<SourceResource> => ({
     id: source.id,
     name: source.name,
@@ -51,7 +64,12 @@ export async function bridgeFixture(t: TestContext) {
   /** What the terminals were asked to do, as their runtime would have been. */
   const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
   /** While set, a read or a send waits for it, as a slow runtime would, saying it arrived. */
-  const slow: { read?: Promise<void>; send?: Promise<void>; reached?: () => void } = {}
+  const slow: {
+    read?: Promise<void>
+    send?: Promise<void>
+    wait?: Promise<void>
+    reached?: () => void
+  } = {}
   const control: TerminalControl = {
     async read(_source, terminal, lines) {
       slow.reached?.()
@@ -59,22 +77,26 @@ export async function bridgeFixture(t: TestContext) {
       calls.push({ op: 'read', terminal, lines })
       return { text: `screen of ${terminal}`, complete: true }
     },
-    async send(_source, terminal, text, options, signal) {
+    // As a runtime does: it opens the input's gate as it types, and types nothing if it is shut.
+    async send(_source, terminal, text, options, input) {
       slow.reached?.()
       await slow.send
-      // A runtime asked to stop does not type.
-      signal.throwIfAborted()
+      input.ready()
       calls.push({ op: 'send', terminal, text, caller: options.caller })
+      // A send told to wait runs on until the program stops, or until it is stopped.
+      if (options.wait) await slow.wait
       return { status: 'idle' }
     },
-    async keys(_source, terminal, keys) {
+    async keys(_source, terminal, keys, _caller, input) {
+      input.ready()
       calls.push({ op: 'keys', terminal, keys })
     },
     async wait(_source, terminal, options) {
       calls.push({ op: 'wait', terminal, caller: options.caller })
       return { ended: true, reason: 'status', status: 'idle' }
     },
-    async interrupt(_source, terminal) {
+    async interrupt(_source, terminal, _timeout, input) {
+      input.ready()
       calls.push({ op: 'interrupt', terminal })
       return { key: 'ctrl+c', outcome: 'stopped' }
     },

@@ -274,7 +274,7 @@ test('automation: a person taking the window back stops a send the runtime has n
   assert.equal(sent.code, 1)
   assert.equal(
     sent.stderr,
-    'canvas: a person took this terminal back in Canvas; what was sent may not have been typed\n',
+    'canvas: a person took this terminal back in Canvas; nothing was typed\n',
   )
   assert.deepEqual(
     f.calls.filter((call) => call.op === 'send'),
@@ -348,4 +348,56 @@ test('automation: every way a takeover ends tells the browsers, a replaced sessi
   assert.equal((await f.canvas(['automation', 'start'])).code, 0)
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
   assert.equal(f.locks(), before + 1, 'the browsers on it may type again')
+})
+
+test('automation: two agents in two panes of one window keep their own sessions', async (t) => {
+  const f = await bridgeFixture(t)
+  const first = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
+  const second = (
+    await f.canvas(['automation', 'start', '--name', 'two'], 'origin-second')
+  ).stdout.trim()
+  assert.ok(f.store.automation.session(first) && f.store.automation.session(second))
+  assert.equal((await f.canvas(['automation', 'status'])).code, 0)
+  assert.equal((await f.canvas(['automation', 'status'], 'origin-second')).code, 0)
+  // Starting again in the first pane replaces that pane's session, and its CLI is told so.
+  const again = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
+  const old = await f.canvas(['automation', 'status', '--session', first])
+  assert.equal(
+    old.stderr,
+    'canvas: this automation session has ended: replaced by a new session started in its pane\n',
+  )
+  assert.ok(f.store.automation.session(second), 'the other pane keeps its session')
+  assert.ok(f.store.automation.session(again))
+})
+
+test('automation: a send still typing keeps its takeover, and one stopped after it went says so', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  let finish!: () => void
+  f.slow.wait = new Promise((resolve) => (finish = resolve))
+  const reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const sending = f.canvas(['automation', 'send', '--wait', 'Alpha/build', 'make'])
+  await reached
+  await new Promise((resolve) => setImmediate(resolve))
+  // Long past the idle time, the takeover stays while the send runs.
+  f.store.updateSettings({ automation: { takeoverIdleMinutes: 1, sessionIdleHours: 1 } })
+  f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 7_200_000)
+  f.store.db.prepare('UPDATE automation_sessions SET active_at=?').run(Date.now() - 7_200_000)
+  for (let i = 0; i < 100 && !f.calls.some((call) => call.op === 'send'); i++)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  f.automation.sweep()
+  assert.equal(f.automation.locked(f.source.id, 'build'), true)
+  assert.ok(f.store.automation.session(session))
+  // A person takes it back while the program still works on what was typed.
+  f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
+  finish()
+  const sent = await sending
+  assert.equal(sent.code, 1)
+  assert.equal(
+    sent.stderr,
+    'canvas: sent, then interrupted: a person took this terminal back in Canvas\n',
+  )
+  assert.equal(f.calls.filter((call) => call.op === 'send').length, 1)
 })

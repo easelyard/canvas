@@ -66,11 +66,11 @@ export default {
   },
   endReason: {
     end: 'by the session',
-    replaced: 'a new session started in its terminal',
+    replaced: 'replaced by a new session in its pane',
     revoked: 'ended in Canvas',
     disabled: 'automation turned off for its connection',
     connection: 'connection removed',
-    changed: 'connection pointed elsewhere',
+    changed: 'connection changed',
     terminal: 'its terminal closed',
     idle: 'idle',
   },

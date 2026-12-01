@@ -12,7 +12,6 @@ import {
   type AutomationRequest,
 } from './automation.ts'
 import { internal } from './internal.ts'
-import { AUTOMATION_TEXT_BYTES, automationTextBytes } from '../shared/automation.ts'
 import { openPath, openUrl } from './open.ts'
 import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
 
@@ -500,8 +499,6 @@ async function automationCommand(argv: string[]): Promise<number> {
     const session = values.session ?? (process.env.CANVAS_AUTOMATION_SESSION || undefined)
     if (session !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(session))
       throw new UsageError('--session needs the id canvas automation start printed')
-    if (command.rest === 'text' && automationTextBytes(rest[0]!) > AUTOMATION_TEXT_BYTES)
-      throw new UsageError(`TEXT is longer than ${AUTOMATION_TEXT_BYTES} bytes`)
     const request: AutomationRequest = {
       action: action as AutomationAction,
       ...(session !== undefined ? { session } : {}),

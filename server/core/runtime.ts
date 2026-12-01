@@ -96,26 +96,32 @@ const call = <T>(
   method: string,
   params: Record<string, unknown>,
   seconds: number,
-  signal?: AbortSignal,
+  signal: AbortSignal,
+  /** Input's last check: the call writes its request in the same turn. */
+  ready?: () => void,
 ) =>
   withCore(
     source,
-    (_layout, rpc) => rpc.call<T>(method, params, { timeoutMs: seconds * 1000, signal }),
+    (_layout, rpc) => {
+      ready?.()
+      return rpc.call<T>(method, params, { timeoutMs: seconds * 1000, signal })
+    },
     signal,
   )
 
 /** Core's own terminal methods, which `canvas automation` mirrors. */
 const control: TerminalControl = {
-  async read(source, terminal, lines) {
+  async read(source, terminal, lines, signal) {
     const result = await call<{ text: string; complete: boolean }>(
       source,
       'terminal.read',
       { terminal, ...(lines !== undefined ? { lines } : {}) },
       30,
+      signal,
     )
     return { text: String(result.text), complete: result.complete !== false }
   },
-  async send(source, terminal, text, { caller, wait, timeout, force }, signal) {
+  async send(source, terminal, text, { caller, wait, timeout, force }, { signal, ready }) {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS
     const result = await call<{ status?: string | null; wait?: WaitOutcome | null }>(
       source,
@@ -129,11 +135,12 @@ const control: TerminalControl = {
       },
       (wait ? seconds : 0) + MARGIN_SECONDS,
       signal,
+      ready,
     )
     return { status: result.status ?? null, ...(wait ? { wait: result.wait ?? null } : {}) }
   },
-  async keys(source, terminal, keys, caller, signal) {
-    await call(source, 'terminal.keys', { terminal, keys, caller }, MARGIN_SECONDS, signal)
+  async keys(source, terminal, keys, caller, { signal, ready }) {
+    await call(source, 'terminal.keys', { terminal, keys, caller }, MARGIN_SECONDS, signal, ready)
   },
   wait: (source, terminal, { caller, timeout, output }, signal) => {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS
@@ -145,13 +152,14 @@ const control: TerminalControl = {
       signal,
     )
   },
-  interrupt: (source, terminal, timeout, signal) =>
+  interrupt: (source, terminal, timeout, { signal, ready }) =>
     call<{ key: string; outcome: string }>(
       source,
       'terminal.interrupt',
       { terminal, ...(timeout !== undefined ? { timeout } : {}) },
       (timeout ?? 10) + MARGIN_SECONDS,
       signal,
+      ready,
     ),
 }
 

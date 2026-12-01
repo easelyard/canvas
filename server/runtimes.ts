@@ -68,6 +68,15 @@ export interface WaitOutcome {
   exit_code?: number | null
 }
 /**
+ * What input to a terminal is given: when to stop, and the last check before it is written. A
+ * runtime calls `ready` as it issues the request that types, and nothing before; when it throws,
+ * nothing is typed, and once it returned, the input may have been.
+ */
+export interface InputGate {
+  signal: AbortSignal
+  ready(): void
+}
+/**
  * Reads and drives one terminal, as `canvas automation` does, by the terminal's own address (a
  * Core terminal, a herdr pane). Core's `terminal.*` methods are the reference: `caller` pairs a
  * send with the wait that follows it. herdr types at once, and reports no turns (see below).
@@ -76,21 +85,22 @@ export interface TerminalControl {
   read(
     source: Source,
     terminal: string,
-    lines?: number,
+    lines: number | undefined,
+    signal: AbortSignal,
   ): Promise<{ text: string; complete: boolean }>
   send(
     source: Source,
     terminal: string,
     text: string,
     options: { caller: string; wait?: boolean; timeout?: number; force?: boolean },
-    signal: AbortSignal,
+    input: InputGate,
   ): Promise<{ status?: string | null; wait?: WaitOutcome | null }>
   keys(
     source: Source,
     terminal: string,
     keys: string[],
     caller: string,
-    signal: AbortSignal,
+    input: InputGate,
   ): Promise<void>
   wait(
     source: Source,
@@ -102,7 +112,7 @@ export interface TerminalControl {
     source: Source,
     terminal: string,
     timeout: number | undefined,
-    signal: AbortSignal,
+    input: InputGate,
   ): Promise<{ key: string; outcome: string }>
 }
 /** How long a wait waits when not told, as Core does without configuration. */

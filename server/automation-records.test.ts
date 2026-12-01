@@ -263,3 +263,24 @@ test('outside any pane, sessions of one connection run side by side', async (t) 
   assert.equal(records.endedBecause(one.id), 'revoked')
   assert.equal(records.endedBecause(two.id), undefined)
 })
+
+test('a pane starting session after session fills one row per event, under the latest session', async (t) => {
+  const { records, clock } = await fixture(t)
+  let replaced = records.start('agent', source.id, 'origin', 'origin-pane'),
+    latest = replaced
+  for (let index = 0; index < 20; index++) {
+    clock.now += 1000
+    replaced = latest
+    latest = records.start('agent', source.id, 'origin', 'origin-pane')
+  }
+  assert.deepEqual(
+    events(records).map((row) => [row.event, row.count, row.sessionId]),
+    [
+      ['end', 20, replaced.id],
+      ['start', 21, latest.id],
+    ],
+  )
+  // Another pane's starts are rows of their own.
+  records.start('agent', source.id, 'origin', 'other-pane')
+  assert.equal(events(records).length, 3)
+})
