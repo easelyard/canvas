@@ -6,6 +6,7 @@ import type { DownloadResponse } from '../media.ts'
 import type { SourceWatchers } from '../source-watchers.ts'
 import type { FileOrigin, Source, Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
+import type { RecordingService } from '../recording.ts'
 import type { UploadService } from '../uploads.ts'
 import type { WindowFileService } from '../window-files.ts'
 import type { WriteOrder } from '../write-order.ts'
@@ -35,6 +36,7 @@ export interface AppOptions {
   ) => Promise<{ id: string; url: string }>
   uploads?: UploadService
   windowFiles?: WindowFileService
+  recordings?: RecordingService
   openUrl?: (source: Source, url: string, sessionId: string) => { url: string; forwarded: boolean }
 }
 

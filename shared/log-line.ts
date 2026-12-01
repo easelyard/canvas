@@ -36,6 +36,7 @@ export type LogEvent =
   | 'stall'
   | 'resumed'
   | 'screen-held'
+  | 'recording'
 
 /** Every word a field may hold. */
 export type LogWord =

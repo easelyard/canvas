@@ -30,6 +30,7 @@ import { UrlForwardService } from './url-forward.ts'
 import { CaptureService, serveCaptureRequest } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
 import { SourcePreviewService } from './source-preview.ts'
+import { RecordingService } from './recording.ts'
 import { captureToolbarHeight } from '../shared/capture.ts'
 import { sendComposer } from './composer-send.ts'
 import { buildInfo } from './build-info.ts'
@@ -107,6 +108,13 @@ const downloads = new OpenDownloadService({
       : undefined
   },
 })
+const recordings = new RecordingService({
+  store,
+  assets,
+  terminals,
+  directory: join(dataDir, 'recordings'),
+})
+void recordings.resume()
 const windowFiles = new WindowFileService({
   store,
   assets,
@@ -138,6 +146,7 @@ const app = createApp(store, account, terminals, {
   assets,
   uploads,
   windowFiles,
+  recordings,
   stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
   previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
@@ -350,6 +359,8 @@ async function stop() {
   await sourcePreviews.close()
   await urlForwards.close()
   await uploads.closeAll()
+  // Before the windows close: a recording is saved while its window is still there to hold it.
+  await recordings.close()
   await terminals.closeAll()
   await downloads.closeAll()
   await assets.close()

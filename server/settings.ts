@@ -36,6 +36,31 @@ export const settingsSchema = z
       })
       .strict(),
     assetVersionLimit: z.number().int().min(0).max(1000),
+    // A minute and a mebibyte at least, so a recording always holds something worth keeping.
+    recording: z
+      .object({
+        maxSeconds: z
+          .number()
+          .int()
+          .min(60)
+          .max(7 * 24 * 60 * 60),
+        maxBytes: z
+          .number()
+          .int()
+          .min(1024 * 1024)
+          .max(64 * 1024 ** 3),
+        dashcamSeconds: z
+          .number()
+          .int()
+          .min(60)
+          .max(24 * 60 * 60),
+        dashcamBytes: z
+          .number()
+          .int()
+          .min(1024 * 1024)
+          .max(4 * 1024 ** 3),
+      })
+      .strict(),
   })
   .strict() satisfies z.ZodType<GlobalSettings>
 /** A settings change names only what it changes, so devices editing different settings never collide. */

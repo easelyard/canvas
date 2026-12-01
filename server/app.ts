@@ -17,6 +17,7 @@ import { WriteOrder } from './write-order.ts'
 import type { TerminalManager } from './terminals.ts'
 import { BackgroundError, backgroundContentType } from './backgrounds.ts'
 import { assetRoutes } from './routes/assets.ts'
+import { recordingRoutes } from './routes/recording.ts'
 export type { Account } from './account.ts'
 export function createApp(
   store: Store,
@@ -95,6 +96,7 @@ export function createApp(
     sourceRoutes,
     canvasRoutes,
     assetRoutes,
+    recordingRoutes,
   ])
     routes(context)
   app.onError((error, c) => {
