@@ -16,7 +16,7 @@ import { formatBytes } from '../../utils/files/bytes'
 import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
-import { placeNamesOf, useWindowPlace, type WindowPlace } from '../workspace/window-place'
+import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
 import { usePageSize, usePagedList } from '../paged-list'
 import { downloadMedia } from '../files/media'
 import { notify, toastAction } from '../notify'
@@ -64,9 +64,6 @@ export const useAssetPageSize = () => usePageSize('canvas:assets:page-size')
  * never had one (a browser upload) has no place, and shows only how it came in, its provenance.
  */
 export type AssetPlace = WindowPlace
-
-/** The names a place says, which provenance beside it need not say again. */
-export const placeNames = (place: AssetPlace | undefined) => placeNamesOf(place)
 
 export function useAssets() {
   const workspace = useWorkspaceStore()
