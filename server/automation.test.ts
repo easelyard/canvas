@@ -436,6 +436,38 @@ test('automation: two agents in two panes of one window keep their own sessions'
   )
 })
 
+test('automation: a broken watch on herdr ends its sessions with their rights; a person’s mark stays', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.store.automation.grant(
+    session,
+    { sourceId: f.source.id, windowId: 'docs', connection: 'Alpha', window: 'docs' },
+    'read',
+  )
+  f.automation.setExclusive({ sourceId: f.source.id, windowId: 'origin' }, true)
+  assert.equal(f.follows.length, 1, 'a herdr connection is followed while sessions run on it')
+  f.follows[0]!.listener.failed(new Error('herdr went away'))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(f.store.automation.session(session), undefined)
+  assert.equal(f.store.automation.endedBecause(session), 'lost')
+  assert.equal(f.automation.locked(f.source.id, 'build'), false)
+  assert.deepEqual(f.store.automation.grants(session), [])
+  assert.equal(f.store.automation.exclusive({ sourceId: f.source.id, windowId: 'origin' }), true)
+  assert.equal(f.follows[0]!.disposed, true, 'with no session left, nothing is followed')
+  assert.equal(
+    (await f.canvas(['automation', 'status', '--session', session])).stderr,
+    'canvas: this automation session has ended: Canvas lost its connection to the terminals\n',
+  )
+  // Nothing follows herdr while Canvas is stopped: a restart ends its sessions too.
+  const again = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const restarted = f.restart()
+  t.after(() => restarted[Symbol.dispose]())
+  assert.equal(f.store.automation.endedBecause(again), 'lost')
+  assert.equal(f.store.automation.exclusive({ sourceId: f.source.id, windowId: 'origin' }), true)
+})
+
 test('automation: the page has sessions a page at a time, the latest first, or the one asked for', async (t) => {
   const f = await bridgeFixture(t)
   const ids: string[] = []

@@ -83,6 +83,7 @@ const endings: Record<string, string> = {
   changed: 'its connection changed',
   terminal: 'its terminal closed',
   idle: 'it was idle too long',
+  lost: 'Canvas lost its connection to the terminals',
 }
 /** A word from a program or a runtime, with every control or format character escaped. */
 const word = (value: unknown) => String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)

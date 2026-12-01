@@ -73,20 +73,13 @@ const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
   validateSource(source)
   const rpc = await connectCore(source, signal)
   const layout = new CoreLayout(rpc)
-  return watchCore(
-    rpc,
-    async () => ({
-      spaces: layout.resources(await layout.snapshot()),
-      serverVersion: rpc.hello.version,
-    }),
-    {
-      snapshot: (value, read) => handlers.snapshot(value, read),
-      ended(error) {
-        forgetEndpoint(source)
-        handlers.ended(error)
-      },
+  return watchCore(rpc, () => listingOf(layout, rpc), {
+    snapshot: (value, read) => handlers.snapshot(value, read),
+    ended(error) {
+      forgetEndpoint(source)
+      handlers.ended(error)
     },
-  )
+  })
 }
 
 /** Seconds Core may take beyond a wait it was given: to deliver, and to answer. */
@@ -163,15 +156,21 @@ const control: TerminalControl = {
     ),
 }
 
+/** What Core lists: its windows, its version, and its boot, which a new start of Core changes. */
+async function listingOf(layout: CoreLayout, rpc: CoreRpc): Promise<RuntimeListing> {
+  const snapshot = await layout.snapshot()
+  return {
+    spaces: layout.resources(snapshot),
+    serverVersion: rpc.hello.version,
+    bootId: snapshot.coreId,
+  }
+}
+
 /** herdr-core, through one RPC connection per operation and per open window. */
 export const coreRuntime: Runtime = {
   control,
   version: (source, signal) => withCore(source, async (_layout, rpc) => rpc.hello.version, signal),
-  resources: (source) =>
-    withCore(source, async (layout, rpc) => ({
-      spaces: layout.resources(await layout.snapshot()),
-      serverVersion: rpc.hello.version,
-    })),
+  resources: (source) => withCore(source, listingOf),
   nativeSocket: (source) => rememberEndpoint(source, () => discoverCoreSocket(source)),
   watch,
   createSpace: (source, label, sourceSpaceId) =>

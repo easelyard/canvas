@@ -279,6 +279,31 @@ test('a session ends with its pane, while the window and its other panes stay', 
   assert.ok(records.session(outside.id), 'outside any pane, no pane can close')
 })
 
+test('a new boot of a terminal server leaves nothing of the old one, not even a person’s mark', async (t) => {
+  const { records } = await fixture(t)
+  const booted = (boot: string) => ({ ...listed('origin', 'build', 'docs'), boot })
+  records.observe(source.id, booted('first'), currentSequence())
+  const stale = currentSequence()
+  const session = records.start('agent', source.id, 'origin', 'origin-pane'),
+    outside = records.start('loose', source.id, undefined, '')
+  records.take(session, target('build'))
+  records.grant(outside.id, target('docs'), 'read')
+  records.setExclusive(window('docs'), true)
+  assert.equal(records.observe(source.id, booted('first'), currentSequence()), false)
+  assert.equal(records.observe(source.id, booted('second'), currentSequence()), true)
+  assert.equal(records.endedBecause(session.id), 'terminal')
+  assert.equal(records.takeover(window('build')), undefined)
+  assert.deepEqual(records.grants(outside.id), [])
+  assert.equal(records.exclusive(window('docs')), false)
+  assert.ok(records.session(outside.id), 'a session outside any pane is of no boot')
+  // A listing read before the new boot was seen still names the old one: it changes nothing,
+  // not even what the new boot's windows were given before that listing was read.
+  const kept = records.start('kept', source.id, 'origin', 'origin-pane')
+  assert.equal(records.observe(source.id, booted('first'), stale), false)
+  assert.ok(records.session(kept.id))
+  assert.equal(records.observe(source.id, booted('second'), currentSequence()), false)
+})
+
 test('a session name can neither break a line nor reorder the text around it', () => {
   assert.equal(sessionName('ops\u202ekcatta\u202c\nbot', 'x'), 'ops kcatta  bot')
   assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')

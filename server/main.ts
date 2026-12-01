@@ -92,6 +92,7 @@ const automation = new AutomationService({
   control: terminalControl,
   terminals,
   recordings,
+  follow: followResources,
 })
 watchers.changes.subscribe((resource) => automation.observe(resource))
 const uploads = new UploadService(terminals)

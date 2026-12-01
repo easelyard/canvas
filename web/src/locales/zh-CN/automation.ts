@@ -74,6 +74,7 @@ export default {
     changed: '连接已更改',
     terminal: '起始终端已关闭',
     idle: '闲置超时',
+    lost: '连接中断',
   },
   releaseReason: {
     release: '会话自行释放',

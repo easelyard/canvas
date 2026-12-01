@@ -52,10 +52,15 @@ export interface SourceResource {
   readAt: number
   /** The server's sequence when the read began: what is numbered later is newer than this. */
   readSequence: number
+  /**
+   * The terminal server's boot, where its runtime names one (Core's id): a new boot's terminals
+   * are others, whatever ids they reuse.
+   */
+  bootId?: string
   spaces: SpaceResource[]
 }
 /** What a runtime lists of a source. */
-export type RuntimeListing = Pick<SourceResource, 'spaces' | 'serverVersion'>
+export type RuntimeListing = Pick<SourceResource, 'spaces' | 'serverVersion' | 'bootId'>
 export interface TerminalHandle {
   connect(cols: number, rows: number): Promise<WindowTransport>
   cleanup(): Promise<void>

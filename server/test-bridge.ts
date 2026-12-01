@@ -8,10 +8,11 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
-import { AutomationService } from './automation.ts'
+import { AutomationService, type AutomationOptions } from './automation.ts'
 import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
-import type { SourceResource, TerminalControl, WindowResource } from './runtimes.ts'
+import type { RuntimeListing, SourceResource, TerminalControl, WindowResource } from './runtimes.ts'
+import type { FollowListener, Following } from './source-follow.ts'
 import { Store, type Source } from './state.ts'
 import { currentSequence } from './sequence.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
@@ -119,16 +120,28 @@ export async function bridgeFixture(t: TestContext) {
   /** What each window's viewers were told of its automation, and what its recording marked. */
   const published: Array<{ windowId: string; message: object }> = []
   const marks: Array<{ windowId: string; label: string }> = []
-  const automation = new AutomationService({
+  /** The watches automation holds on the connection, as `followResources` would give them. */
+  const follows: Array<{ listener: FollowListener<RuntimeListing>; disposed: boolean }> = []
+  const automationOptions = {
     store,
     resources,
     control: () => control,
+    follow: (_source: Source, listener: FollowListener<RuntimeListing>): Following => {
+      const follow = { listener, disposed: false }
+      follows.push(follow)
+      return {
+        refresh() {},
+        closed: false,
+        [Symbol.dispose]: () => void (follow.disposed = true),
+      }
+    },
     terminals: {
       windowState: () => {},
       publish: async (_sourceId, windowId, message) => void published.push({ windowId, message }),
     },
     recordings: { mark: (_sourceId, windowId, label) => void marks.push({ windowId, label }) },
-  })
+  } satisfies AutomationOptions
+  const automation = new AutomationService(automationOptions)
   const service = new OpenDownloadService({
     registryDirectory: registry,
     socketDirectory: sockets,
@@ -200,6 +213,9 @@ export async function bridgeFixture(t: TestContext) {
     slow,
     published,
     marks,
+    follows,
+    /** A new service over the same records, as after Canvas restarts. */
+    restart: () => new AutomationService(automationOptions),
     canvas,
     /** Keeps an Asset of one small file, belonging where `association` says. */
     async addAsset(description: string, association?: { sourceId: string; windowId?: string }) {
