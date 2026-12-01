@@ -154,7 +154,10 @@ async function fixture(
     captureLifecycle && store
       ? new CaptureService(store, {
           onChange: (sourceId, windowId) => {
-            void manager.captureChanged(sourceId, windowId)
+            void manager.publish(sourceId, windowId, {
+              type: 'capture',
+              capture: captures!.current(sourceId, windowId),
+            })
           },
         })
       : undefined
@@ -163,9 +166,13 @@ async function fixture(
     reads,
     (source, windowId) => store?.removeWindowReferences(source, [windowId]),
     () => normalSize,
-    (sourceId, windowId) => captures?.current(sourceId, windowId) ?? null,
     (source, windowId) => store?.markWindowRead(source, windowId),
   )
+  // As the server registers it: every viewer holds the window's capture, or that it has none.
+  manager.windowState((sourceId, windowId) => ({
+    type: 'capture',
+    capture: captures?.current(sourceId, windowId) ?? null,
+  }))
   const setNormalSize = (cols: number, rows: number) => {
     normalSize = { cols, rows }
     manager.refreshNormalSizes()
@@ -1738,6 +1745,8 @@ function fakeWindow(cols = 8, rows = 2) {
     proc,
     size: { cols, rows },
     onClose() {},
+    // As the server's states begin: the window has no capture.
+    states: () => [{ type: 'capture', capture: null }],
   })
   const grid = (text: string, width = cols, height = rows): FrameData => ({
     width,

@@ -81,7 +81,6 @@ import { isFrame } from '../shared/cell-wire.ts'
 import type { WindowMetadata, WindowProgress } from '../shared/window-metadata.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { bracketedPaste, type PasteSegment } from '../shared/paste.ts'
-import type { CaptureDescriptor, CaptureState } from '../shared/capture.ts'
 import { defaultTerminalCell } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 export type TerminalTarget = {
@@ -145,8 +144,7 @@ export interface LiveTerminalOptions {
   onClose(): void
   /** The window went away while a browser had it in front. */
   onFocusedRemove?(): void
-  capture?(): CaptureDescriptor | null
-  /** Window state every viewer holds besides capture, such as recording: sent on joining. */
+  /** Window state every viewer holds, such as its capture or recording: sent on joining. */
   states?(): object[]
   /** A browser started reading the window. */
   onReadFocus?(): void
@@ -399,14 +397,6 @@ export class LiveTerminal {
       (!this.maximized || (!this.maximized.releasing && this.maximized.owner === ws))
     )
   }
-  private get capture() {
-    return this.options.capture?.() ?? null
-  }
-  publishCapture() {
-    if (this.closed) return
-    const message: CaptureState = { type: 'capture', capture: this.capture }
-    for (const ws of this.clients.keys()) json(ws, message)
-  }
   downloadRecipient(): TerminalChannel | undefined {
     const ws = this.downloadController
     return ws &&
@@ -617,7 +607,6 @@ export class LiveTerminal {
     if (!this.controller) this.controller = ws
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
-    json(ws, { type: 'capture', capture: this.capture } satisfies CaptureState)
     for (const state of this.options.states?.() ?? []) json(ws, state)
     this.snapshot(ws)
     this.status()
@@ -877,10 +866,6 @@ export class TerminalManager {
     private readonly onFocusedWindowRemoved?: (source: Source, windowId: string) => void,
     private readonly normalSize: (sourceId: string, windowId: string) => Size = () =>
       normalTerminalGrid(defaultWindowSize, defaultTerminalCell()),
-    private readonly capture: (
-      sourceId: string,
-      windowId: string,
-    ) => CaptureDescriptor | null = () => null,
     private readonly onWindowRead?: (source: Source, windowId: string) => void,
   ) {
     this.intake = new NotificationIntake(
@@ -931,13 +916,22 @@ export class TerminalManager {
   /** Each window as it opens, whoever opened it. */
   readonly opened = new Events<LiveTerminal>()
   private readonly states: Array<(sourceId: string, windowId: string) => object> = []
-  /** Window state every viewer holds, sent to each browser as it joins the window. */
+  /**
+   * Window state every viewer holds, such as its capture or recording: the server's, and the same
+   * for every browser. Each is sent to a browser as it joins the window, in the order given here.
+   */
   windowState(state: (sourceId: string, windowId: string) => object) {
     this.states.push(state)
   }
-  /** A changed window state, for the browsers on the window now. */
+  /**
+   * A window's state changed: its normal size, which a state may change (a capture's toolbar),
+   * is read again, and every browser on it is told, later ones on joining.
+   */
   async publish(sourceId: string, windowId: string, message: object) {
-    ;(await this.entry(sourceId, windowId))?.broadcast(message)
+    const terminal = await this.entry(sourceId, windowId)
+    if (!terminal) return
+    terminal.setNormalSize(this.normalSize(sourceId, windowId))
+    terminal.broadcast(message)
   }
   /**
    * The window's live terminal, opened with no browser if it was not open. It closes once nothing
@@ -972,7 +966,6 @@ export class TerminalManager {
               this.listingChanges.emit(source.id)
             },
             onFocusedRemove: () => this.onFocusedWindowRemoved?.(source, target.windowId),
-            capture: () => this.capture(source.id, target.windowId),
             states: () => this.states.map((state) => state(source.id, target.windowId)),
             onReadFocus: () => this.onWindowRead?.(source, target.windowId),
           })
@@ -1024,14 +1017,6 @@ export class TerminalManager {
     const socket = terminal?.downloadRecipient()
     if (!terminal || !socket) return
     return { socket, isCurrent: () => terminal.downloadRecipient() === socket }
-  }
-  /** Captures follow the native window to all its viewers, including later ones. */
-  async captureChanged(sourceId: string, windowId: string) {
-    const terminal = await this.entry(sourceId, windowId)
-    if (terminal) {
-      terminal.setNormalSize(this.normalSize(sourceId, windowId))
-      terminal.publishCapture()
-    }
   }
   async paneMap(source: Source, spaceId: string, windowId: string) {
     return (await this.paneClient(source, spaceId, windowId)).paneMap()
