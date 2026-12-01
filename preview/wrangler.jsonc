@@ -1,0 +1,14 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The site preview origin: static files only (`npm run build:preview`), on every first-level
+  // subdomain of its zone, one subdomain per Asset. Nothing else of the zone is routed here.
+  "name": "canvas-preview",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "assets": {
+    "directory": "../dist/preview",
+    "html_handling": "none",
+    "not_found_handling": "none",
+  },
+  "routes": [{ "pattern": "*.fwd.qzz.io/*", "zone_name": "fwd.qzz.io" }],
+}

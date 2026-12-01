@@ -134,6 +134,14 @@ apps must support the forwarded subpath.
 - The frontend can be hosted separately: build it with
   `VITE_CANVAS_BUILTIN_SERVER=false npm run build:web` and add servers by URL.
   HTTPS enables installation as a PWA.
+- Static sites kept as Assets (a folder with `index.html`, `index.md` or
+  `README.md`, a `.zip`, or one HTML file) preview in the browser on an origin
+  of their own, one subdomain per Asset. Build the frontend with
+  `VITE_CANVAS_SITE_PREVIEW=https://{id}.example.net` and serve that wildcard
+  with the static files of `npm run build:preview` (a Cloudflare Worker:
+  `npm run deploy:preview`, configured in `preview/wrangler.jsonc`).
+  `CANVAS_PREVIEW_ANCESTORS` sets the frontends allowed to embed it, as CSP
+  sources. Without the variable, or without HTTPS, there is no site preview.
 
 ## Development
 

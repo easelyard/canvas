@@ -1,0 +1,10 @@
+{
+  // The service worker runs in a worker scope, whose library cannot share a program with the DOM.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "WebWorker"],
+    "types": []
+  },
+  "include": ["sw.ts"],
+  "exclude": []
+}

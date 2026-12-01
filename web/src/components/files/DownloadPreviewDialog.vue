@@ -14,6 +14,7 @@ import ImagePreview from './ImagePreview.vue'
 import MediaPreview from './MediaPreview.vue'
 import TextPreview from './TextPreview.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
+import SitePreview from './SitePreview.vue'
 import ToolTransition from '../ToolTransition.vue'
 import {
   downloadPreview,
@@ -27,6 +28,8 @@ import { apiFetch } from '../../api/api'
 import { useMobileViewport } from '../../composables/viewport'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
+import { assetSite, downloadSite } from '../../composables/files/site-preview'
+import { sitePage } from '../../utils/files/site-preview'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { api } from '../../api/api'
@@ -77,7 +80,19 @@ const { viewport } = useMobileViewport(ref(true))
 const mobileHeader = computed(() => mobile.value || viewport.value.width <= 600)
 function download() {
   const preview = downloadPreview.value
-  if (preview) void downloadMedia(preview.url, preview.filename).catch(reportDownloadError)
+  if (preview?.preview === 'site' && preview.asset) downloadSite(preview.asset)
+  else if (preview) void downloadMedia(preview.url, preview.filename).catch(reportDownloadError)
+}
+// An Asset's site shows in place of the file, from that page, or from where it opens.
+const site = ref<{ entry?: string }>()
+const sitePagePath = computed(() => {
+  const item = downloadPreview.value
+  return item?.asset && item.path && !item.sourcePreview
+    ? sitePage(assetSite(item.asset), item.path)
+    : undefined
+})
+function toggleSite() {
+  site.value = site.value ? undefined : { entry: sitePagePath.value }
 }
 const textActions = useTextPreviewActions(
   () => downloadPreview.value?.filename || '',
@@ -86,6 +101,8 @@ const textActions = useTextPreviewActions(
     sourcePreview: () => downloadPreview.value?.sourcePreview,
     busy: previewBusy,
     preview: previewSite,
+    site: () => (sitePagePath.value !== undefined ? !!site.value : undefined),
+    toggleSite,
   },
 )
 const textShortcuts = computed(() =>
@@ -204,6 +221,7 @@ watch(
     error.value = ''
     truncated.value = false
     expanded.value = false
+    site.value = preview?.preview === 'site' ? {} : undefined
     imageSize.value = undefined
     rendered.value = true
     wrap.value = false
@@ -284,7 +302,11 @@ onBeforeUnmount(() => request?.abort())
           />{{ t('common.loading') }}</span
         >
         <DialogTitle class="download-preview-title" :class="{ 'sr-only': preparing }"
-          ><FileIcon class="me-2" :name="downloadPreview.filename" :size="16" />{{
+          ><UIcon
+            v-if="downloadPreview.preview === 'site'"
+            name="i-lucide-globe"
+            class="me-2 inline-block size-4 align-middle text-dimmed"
+          /><FileIcon v-else class="me-2" :name="downloadPreview.filename" :size="16" />{{
             downloadPreview.filename
           }}<span
             v-if="downloadPreviewCount > 1"
@@ -323,7 +345,9 @@ onBeforeUnmount(() => request?.abort())
                     :filename="downloadPreview.filename"
                     :source-preview="downloadPreview.sourcePreview"
                     :preview-busy="previewBusy"
-                    @preview="previewSite" /></template
+                    :site="sitePagePath !== undefined ? !!site : undefined"
+                    @preview="previewSite"
+                    @site="toggleSite" /></template
               ></ToolTransition>
               <UButton
                 v-if="!preparing && showShortcut('download')"
@@ -382,9 +406,16 @@ onBeforeUnmount(() => request?.abort())
         :inert="preparing || undefined"
         :aria-hidden="preparing || undefined"
         :data-download-id="downloadPreview.id"
-        :data-preview-kind="downloadPreview.preview"
+        :data-preview-kind="site ? 'site' : downloadPreview.preview"
       >
-        <div v-if="ticketError && !previewUrl" class="download-preview-status" role="alert">
+        <SitePreview
+          v-if="site && downloadPreview.asset"
+          :asset="downloadPreview.asset"
+          :entry="site.entry"
+          :frame-key="`site:dialog:${downloadPreview.id}`"
+          focusable
+        />
+        <div v-else-if="ticketError && !previewUrl" class="download-preview-status" role="alert">
           <span>{{ t('panels.preview.unavailable') }}</span
           ><UButton color="primary" variant="link" size="xs" @click="retryTicket">{{
             t('common.retry')
@@ -402,7 +433,12 @@ onBeforeUnmount(() => request?.abort())
           {{ t('common.loading') }}
         </div>
         <div
-          v-if="error && downloadPreview.preview !== 'audio' && downloadPreview.preview !== 'video'"
+          v-if="
+            !site &&
+            error &&
+            downloadPreview.preview !== 'audio' &&
+            downloadPreview.preview !== 'video'
+          "
           class="download-preview-status"
           role="alert"
         >
@@ -448,7 +484,7 @@ onBeforeUnmount(() => request?.abort())
           />
           <div v-else class="download-preview-status">{{ t('panels.preview.pdfUnavailable') }}</div>
         </template>
-        <template v-else-if="downloadPreview.preview === 'text' && !loading && !error">
+        <template v-else-if="downloadPreview.preview === 'text' && !site && !loading && !error">
           <TextPreview
             v-model:formatted="formatted"
             v-model:highlighted="highlighted"

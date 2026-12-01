@@ -27,7 +27,12 @@ import {
   useAssets,
 } from '../../composables/files/assets'
 import { useAssetFolders } from '../../composables/files/asset-folders'
-import { presentDownload, reportDownloadError } from '../../composables/files/downloads'
+import {
+  presentDownload,
+  presentSite,
+  reportDownloadError,
+} from '../../composables/files/downloads'
+import { assetSite } from '../../composables/files/site-preview'
 import { notify } from '../../composables/notify'
 import { confirmAssetReplace, editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
@@ -190,6 +195,15 @@ const canvases = computed(() => workspace.canvases)
 function actions(asset: AssetView): DropdownMenuItem[][] {
   return [
     [
+      ...(assetSite(asset)
+        ? [
+            {
+              label: t('panels.site.preview'),
+              icon: 'i-lucide-globe',
+              onSelect: () => presentSite(asset, assetLabel(asset)),
+            },
+          ]
+        : []),
       ...(canvases.value.length
         ? [
             {
@@ -242,6 +256,8 @@ function preview(asset: AssetView, file: AssetFileView) {
     size: file.current.size,
     mime: file.mime,
     url: blobUrl({ hash: file.current.hash, filename }),
+    asset,
+    path: file.path,
   }).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
