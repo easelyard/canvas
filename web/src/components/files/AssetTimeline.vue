@@ -378,7 +378,7 @@ const when = (asset: AssetView) =>
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>
-          <template v-if="!window"
+          <template v-if="!window && places.get(asset.id)"
             ><span aria-hidden="true">·</span><AssetPlace :place="places.get(asset.id)!"
           /></template>
           <span aria-hidden="true">·</span

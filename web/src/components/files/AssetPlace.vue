@@ -18,7 +18,7 @@ const label = computed(() => {
   const { place } = props
   if (place.kind === 'terminal') return `${place.name} › ${place.window}`
   if (place.kind === 'connection') return place.name
-  return t(place.kind === 'removed' ? 'assets.removed' : 'assets.unlinked')
+  return t('assets.removed')
 })
 const go = computed(() => {
   const { place } = props

@@ -61,16 +61,16 @@ export const useAssetDisplay = () =>
 export const useAssetPageSize = () => usePageSize('canvas:assets:page-size')
 
 /**
- * Where an Asset belongs, as the four ways a timeline shows it: nowhere, a removed connection, a
- * connection, or a terminal. How it came in is its provenance, shown beside it.
+ * Where an Asset belongs: a terminal, a connection, or a connection since removed. An Asset that
+ * never had one (a browser upload) has no place, and shows only how it came in, its provenance.
  */
-export type AssetPlace = { kind: 'none' } | WindowPlace
+export type AssetPlace = WindowPlace
 
 /** The names a place says, which provenance beside it need not say again. */
-export const placeNames = (place: AssetPlace): PlaceNames | undefined =>
-  place.kind === 'terminal'
+export const placeNames = (place: AssetPlace | undefined): PlaceNames | undefined =>
+  place?.kind === 'terminal'
     ? { connection: place.name, window: place.window }
-    : place.kind === 'connection'
+    : place?.kind === 'connection'
       ? { connection: place.name }
       : undefined
 
@@ -80,10 +80,9 @@ export function useAssets() {
   const enabled = computed(() => view.features.includes('assets'))
   const windowPlace = useWindowPlace()
 
-  /** Each Asset's place: a terminal that is open now, its connection, or neither. */
-  function place(asset: Pick<AssetView, 'sourceId' | 'windowId'>): AssetPlace {
-    if (!asset.sourceId) return { kind: 'none' }
-    return windowPlace(asset.sourceId, asset.windowId)
+  /** Each Asset's place: a terminal that is open now, its connection, or none. */
+  function place(asset: Pick<AssetView, 'sourceId' | 'windowId'>): AssetPlace | undefined {
+    return asset.sourceId ? windowPlace(asset.sourceId, asset.windowId) : undefined
   }
 
   /** Whether a terminal received or changed an Asset since its list was last opened. */
@@ -244,7 +243,7 @@ export function useAssetNotices(open: (id: string) => void) {
         const place = assets.place(push)
         notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
           id: key,
-          description: `${assetLabel(push.name)}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
+          description: `${assetLabel(push.name)}${place?.kind === 'terminal' ? ` · ${place.window}` : ''}`,
           duration: 6000,
           actions: [
             {
