@@ -9,12 +9,10 @@ import { useI18n } from 'vue-i18n'
 import {
   automationTrusts,
   type AutomationEventRow,
-  type AutomationLogTarget,
   type AutomationLogRow,
   type AutomationPrompt,
   type AutomationSessionView,
   type AutomationTrust,
-  type AutomationWindow,
 } from '../../../../shared/automation'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useMobileLayout } from '../../composables/mobile-layout'
@@ -32,7 +30,7 @@ import {
 } from '../../composables/workspace/automation'
 import { usePageSize } from '../../composables/paged-list'
 import { pageSizes } from '../../../../shared/paging'
-import { useWindowPlace } from '../../composables/workspace/window-place'
+import { placeLabel, useWindowPlace } from '../../composables/workspace/window-place'
 import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
@@ -94,27 +92,25 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
   })),
 ]
 const log = computed(() => view.value?.log ?? [])
+/** A window as the log or a request names it, with the names its record kept once it is gone. */
+type NamedWindow = { sourceId: string; windowId?: string; connection?: string; window?: string }
 
-/** A window as lists name it: by its names now, a link while it is open; else as it was. */
-function place(window: AutomationWindow | AutomationLogTarget) {
+/**
+ * A window as lists name it: by its names now, a link while it is open; once it is gone, by the
+ * names its record kept, so a record still says where it happened.
+ */
+function place(window: NamedWindow) {
   const now = windowPlace(window.sourceId, window.windowId)
-  if (now.kind === 'terminal')
-    return {
-      icon: 'i-lucide-square-terminal',
-      label: `${now.name} › ${now.window}`,
-      go: () => scene.reveal.goToWindow({ sourceId: now.sourceId, windowId: now.windowId }),
-    }
-  const known = 'connection' in window ? `${window.connection} › ${window.window}` : undefined
-  return {
-    icon: now.kind === 'removed' ? 'i-lucide-unplug' : 'i-lucide-server',
-    label: known ?? (now.kind === 'removed' ? t('assets.removed') : now.name),
-  }
+  // A record of a window keeps the names it had; a session names only its window, as the state does.
+  const kept =
+    window.connection && window.window
+      ? { connection: window.connection, window: window.window }
+      : undefined
+  return placeLabel(scene.reveal, now, kept)
 }
 /** Where a session started: its terminal, else its connection alone. */
 function origin(session: AutomationSessionView) {
-  return session.windowId
-    ? place({ sourceId: session.sourceId, windowId: session.windowId })
-    : place({ sourceId: session.sourceId, windowId: '' })
+  return place({ sourceId: session.sourceId, windowId: session.windowId })
 }
 const trusts = computed(() =>
   automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
@@ -179,8 +175,7 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
           <time class="feature-row-time">{{ when(prompt.askedAt) }}</time
           ><span aria-hidden="true">·</span
           ><PlaceLink
-            :icon="prompt.access === 'take' ? 'i-lucide-hand' : 'i-lucide-bot'"
-            :label="t('automation.requests')"
+            v-bind="place({ sourceId: prompt.origin.sourceId, windowId: prompt.origin.windowId })"
           />
         </div>
         <p class="automation-event">{{ promptTitle(prompt) }}</p>

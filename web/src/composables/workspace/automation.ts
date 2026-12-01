@@ -3,7 +3,6 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import {
-  readableName,
   type AutomationAnswer,
   type AutomationGrant,
   type AutomationPrompt,
@@ -17,7 +16,7 @@ import { t } from '../../plugins/i18n'
 import { useViewStore } from '../../stores/view'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { notify, toastAction } from '../notify'
-import { useWindowPlace } from './window-place'
+import { placeText, sentenceName, useWindowPlace } from './window-place'
 import { windowAutomation } from '../terminal/window-automation'
 import { usePagedList } from '../paged-list'
 
@@ -135,22 +134,11 @@ export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
  */
 export function usePromptTitle() {
   const place = useWindowPlace()
-  // Window names come from programs: each is made readable as session names are, then isolated
-  // from the text around it, so no name can reorder the rest of the request.
-  const isolated = (text: string) => `\u2068${readableName(text)}\u2069`
-  const named = (sourceId: string, windowId?: string) => {
-    const where = place(sourceId, windowId)
-    return where.kind === 'terminal'
-      ? `${readableName(where.name)} › ${readableName(where.window)}`
-      : where.kind === 'connection'
-        ? readableName(where.name)
-        : t('assets.removed')
-  }
   return (prompt: AutomationPrompt) =>
     t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
-      name: isolated(prompt.name),
-      origin: isolated(named(prompt.origin.sourceId, prompt.origin.windowId)),
-      target: isolated(named(prompt.sourceId, prompt.windowId)),
+      name: sentenceName(prompt.name),
+      origin: placeText(place(prompt.origin.sourceId, prompt.origin.windowId)),
+      target: placeText(place(prompt.sourceId, prompt.windowId)),
     })
 }
 
