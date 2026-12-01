@@ -418,6 +418,26 @@ html {
   border-style: dashed;
   opacity: 0.65;
 }
+/* A notice over the terminal's top end, at its trailing corner: what is copying, what is recorded,
+   and the choice a recording's cap offers. One look for all of them; a notice that takes presses
+   pads itself for them, and a failure marks itself in the error colour. */
+.terminal-notice {
+  position: absolute;
+  z-index: 8;
+  top: 8px;
+  right: 9px;
+  padding: 4px 7px;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-toned);
+  font-size: var(--text-xs);
+}
+.terminal-notice.copy-failed {
+  border-color: color-mix(in oklab, var(--ui-error) 25%, transparent);
+  background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
+  color: var(--ui-error);
+}
 .terminal-disconnected {
   position: absolute;
   bottom: 0;

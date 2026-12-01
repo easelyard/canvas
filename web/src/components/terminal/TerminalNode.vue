@@ -1229,13 +1229,13 @@ async function resized(event: { params: { width: number; height: number; x: numb
               : noteDropLabel
         }}
       </div>
-      <span v-if="status.upload?.rejected" class="terminal-copy-notice copy-failed" role="alert">{{
+      <span v-if="status.upload?.rejected" class="terminal-notice copy-failed" role="alert">{{
         status.upload.rejected
       }}</span>
-      <span v-if="status.fileReading && !fileDrag" class="terminal-copy-notice" role="status">{{
+      <span v-if="status.fileReading && !fileDrag" class="terminal-notice" role="status">{{
         t('fileTransfer.preparing')
       }}</span>
-      <span v-if="status.clipboardError" class="terminal-copy-notice" role="status">{{
+      <span v-if="status.clipboardError" class="terminal-notice" role="status">{{
         t(`terminal.clipboard.${status.clipboardError}`)
       }}</span>
       <UploadProgress
@@ -1517,23 +1517,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
   outline-offset: -3px;
   background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
 }
-.terminal-copy-notice {
-  position: absolute;
-  z-index: 8;
-  top: 8px;
-  right: 9px;
-  padding: 4px 7px;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-toned);
-  font-size: var(--text-xs);
+/* A copy notice takes no press, so it never stands between the pointer and the terminal. */
+.terminal-notice {
   pointer-events: none;
-}
-.terminal-copy-notice.copy-failed {
-  border-color: color-mix(in oklab, var(--ui-error) 25%, transparent);
-  background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
-  color: var(--ui-error);
 }
 .terminal-note-drop {
   z-index: 5;
