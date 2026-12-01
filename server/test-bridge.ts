@@ -123,14 +123,14 @@ export async function bridgeFixture(t: TestContext) {
   const marks: Array<{ windowId: string; label: string }> = []
   /**
    * The watches automation holds on connections, as `followResources` would give them; while
-   * `broken`, a new one is told at once that its watch broke, as a shared watch retrying is. One
-   * `closed` was ended as a release ends it, without a word.
+   * `broken`, a new one is told at once that its watch broke, as a shared watch retrying is;
+   * `close` closes one for good, as releasing its connections does.
    */
   const follows: Array<{
     sourceId: string
     listener: FollowListener<RuntimeListing>
     disposed: boolean
-    closed: boolean
+    close(): void
   }> = []
   const watch = { broken: false, boot: undefined as string | undefined }
   const automationOptions = {
@@ -138,13 +138,22 @@ export async function bridgeFixture(t: TestContext) {
     resources,
     control: () => control,
     follow: (followed: Source, listener: FollowListener<RuntimeListing>): Following => {
-      const follow = { sourceId: followed.id, listener, disposed: false, closed: false }
+      let closed = false
+      const follow = {
+        sourceId: followed.id,
+        listener,
+        disposed: false,
+        close() {
+          closed = true
+          if (!follow.disposed) listener.closed?.()
+        },
+      }
       follows.push(follow)
       if (watch.broken) listener.failed(new Error('the watch broke before'))
       return {
         refresh() {},
         get closed() {
-          return follow.closed
+          return closed
         },
         [Symbol.dispose]: () => void (follow.disposed = true),
       }

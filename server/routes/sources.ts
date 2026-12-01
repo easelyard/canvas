@@ -69,7 +69,6 @@ export function sourceRoutes({ app, store, terminals, options, source }: RouteCo
       } finally {
         // Saved, the edit has the source watched anew; failed, its released watch opens again.
         options.watchers?.sync()
-        options.automation?.sync()
       }
     } else updated = store.put('source', s)
     return c.json(updated)

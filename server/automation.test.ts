@@ -458,25 +458,25 @@ test('automation: losing a herdr connection takes every right on its terminals, 
   assert.equal(f.store.automation.granted(session, there, 'read'), true)
 })
 
-test('automation: a herdr watch released without a word is lost as a broken one is', async (t) => {
+test('automation: a herdr watch closed for good, for any reason, is lost as a broken one is', async (t) => {
   const f = await bridgeFixture(t)
   const beta: Source = { id: randomUUID(), name: 'Beta', runtime: 'herdr', transport: 'local' }
   f.store.put('source', beta)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const there = { sourceId: beta.id, windowId: 'w1:t1', connection: 'Beta', window: 'one' }
   const watching = () => f.follows.filter((item) => item.sourceId === beta.id && !item.disposed)
-  // A connection edit released its connections and then failed: the connection is as it was.
+  // Its connections are released, as an edit that then fails releases them: nothing more is
+  // watched there, and the connection is otherwise as it was.
   f.store.automation.grant(session, there, 'read')
-  watching()[0]!.closed = true
-  f.automation.sync()
+  const first = watching()[0]!
+  first.close()
   assert.deepEqual(f.store.automation.grants(session), [], 'nothing watched it meanwhile')
-  assert.deepEqual(watching(), [])
   assert.ok(f.store.automation.session(session), 'its session runs elsewhere and goes on')
-  // Granted again, it is followed again; released again, any change notices.
+  // A right there again is followed again, by a new watch.
   f.store.automation.grant(session, there, 'read')
-  assert.equal(watching().length, 1)
-  watching()[0]!.closed = true
-  f.store.publish()
+  const [again] = watching().filter((item) => item !== first)
+  assert.ok(again, 'followed anew')
+  again.close()
   assert.deepEqual(f.store.automation.grants(session), [])
 })
 
