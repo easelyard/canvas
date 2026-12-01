@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
@@ -10,6 +9,7 @@ import TextPreview from './TextPreview.vue'
 import MediaPreview from './MediaPreview.vue'
 import ImagePreview from './ImagePreview.vue'
 import FileIcon from './FileIcon.vue'
+import PreviewStatus from './PreviewStatus.vue'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
@@ -150,26 +150,13 @@ onBeforeUnmount(() => {
     :read-only="readOnly"
     :layer="preview === 'pdf' && pdfPreview && !!url"
   >
-    <div
+    <PreviewStatus
       v-if="
         (['image', 'audio', 'video'].includes(preview) || (preview === 'pdf' && pdfPreview)) && !url
       "
-      class="file-text-status"
-      :role="ticketError ? 'alert' : 'status'"
-    >
-      <template v-if="ticketError"
-        ><span>{{ t('panels.preview.unavailable') }}</span
-        ><UButton variant="link" size="xs" @click="retryTicket">{{
-          t('common.retry')
-        }}</UButton></template
-      >
-      <template v-else
-        ><UIcon
-          name="i-lucide-loader-circle"
-          class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-        />{{ t('common.loading') }}</template
-      >
-    </div>
+      :retry="ticketError ? retryTicket : undefined"
+      :loading="!ticketError"
+    />
     <ImagePreview
       v-else-if="preview === 'image' && url && !imageFailed"
       :id="frameKey"
@@ -197,17 +184,12 @@ onBeforeUnmount(() => {
       @download="download"
     />
     <div v-else-if="preview === 'text'" class="file-text-body">
-      <div v-if="textLoading" class="file-text-status" role="status">
-        <UIcon
-          name="i-lucide-loader-circle"
-          class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-        />
-        {{ t('common.loading') }}
-      </div>
-      <div v-else-if="textError" class="file-text-status" role="alert">
-        <span>{{ textError instanceof Error ? textError.message : t(textError) }}</span
-        ><UButton variant="link" size="xs" @click="loadText">{{ t('common.retry') }}</UButton>
-      </div>
+      <PreviewStatus v-if="textLoading" loading />
+      <PreviewStatus
+        v-else-if="textError"
+        :message="textError instanceof Error ? textError.message : t(textError)"
+        :retry="loadText"
+      />
       <TextPreview
         v-else
         v-model:formatted="formatted"
@@ -271,16 +253,6 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   background: var(--ui-bg);
-}
-.file-text-status {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
 }
 .file-text-truncated {
   display: flex;

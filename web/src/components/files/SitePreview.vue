@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import UIcon from '@nuxt/ui/components/Icon.vue'
-import UButton from '@nuxt/ui/components/Button.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AssetView } from '../../../../shared/assets'
 import { downloadSite, useSitePreview } from '../../composables/files/site-preview'
 import { assetLabel } from '../../composables/files/assets'
+import PreviewStatus from './PreviewStatus.vue'
 
 // An Asset's site, running on its own origin. While the browser refuses the preview, it says why
 // and offers the files instead; it never opens the site in a tab of its own, where the site would
@@ -34,24 +33,17 @@ const single = computed(() => props.asset.files.length === 1)
 <template>
   <div class="site-preview" :data-site-state="state.status">
     <div ref="host" class="site-host" />
-    <div v-if="state.status === 'loading'" class="site-status" role="status">
-      <UIcon
-        name="i-lucide-loader-circle"
-        class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-      />{{ t('common.loading') }}
-    </div>
-    <div v-else-if="state.status === 'failed'" class="site-status" role="alert">
-      <span :title="state.detail">{{ t(`panels.site.${state.reason}`) }}</span
-      ><UButton
-        v-if="state.reason !== 'large' && state.reason !== 'empty'"
-        variant="link"
-        size="xs"
-        @click="retry"
-        >{{ t('common.retry') }}</UButton
-      ><UButton variant="link" size="xs" @click="downloadSite(asset)">{{
-        t(single ? 'panels.file.download' : 'assets.downloadAll')
-      }}</UButton>
-    </div>
+    <PreviewStatus v-if="state.status === 'loading'" overlay cover loading />
+    <PreviewStatus
+      v-else-if="state.status === 'failed'"
+      overlay
+      cover
+      :description="t(`panels.site.${state.reason}`)"
+      :description-title="state.detail"
+      :retry="state.reason !== 'large' && state.reason !== 'empty' ? retry : undefined"
+      :download="t(single ? 'panels.file.download' : 'assets.downloadAll')"
+      @download="downloadSite(asset)"
+    />
   </div>
 </template>
 
@@ -71,19 +63,5 @@ const single = computed(() => props.asset.files.length === 1)
   height: 100%;
   border: 0;
   background: var(--paper);
-}
-.site-status {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  background: var(--ui-bg);
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-  text-align: center;
 }
 </style>

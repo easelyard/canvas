@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import UButton from '@nuxt/ui/components/Button.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useDocumentVisibility, useIntersectionObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import PreviewStatus from './PreviewStatus.vue'
 
 const props = defineProps<{
   src: string
@@ -90,17 +90,12 @@ onBeforeUnmount(() => {
       @loadedmetadata="loaded"
       @error="loadFailed"
     />
-    <div v-else class="media-preview-error" role="status">
-      <span>{{ t('panels.preview.mediaUnavailable') }}</span
-      ><UButton
-        v-if="!readOnly"
-        color="primary"
-        variant="link"
-        size="xs"
-        @click="emit('download')"
-        >{{ t('panels.file.downloadOriginal') }}</UButton
-      >
-    </div>
+    <PreviewStatus
+      v-else
+      :message="t('panels.preview.mediaUnavailable')"
+      :download="readOnly ? undefined : t('panels.file.downloadOriginal')"
+      @download="emit('download')"
+    />
   </div>
 </template>
 
@@ -124,16 +119,5 @@ onBeforeUnmount(() => {
 .media-preview audio {
   width: min(100%, 560px);
   max-width: 100%;
-}
-
-.media-preview-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 20px;
-  text-align: center;
-  font-size: var(--text-sm);
-  color: var(--ui-text-muted);
 }
 </style>

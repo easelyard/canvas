@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { create, type Player } from 'asciinema-player'
@@ -8,6 +7,7 @@ import 'asciinema-player/dist/bundle/asciinema-player.css'
 import { apiFetch } from '../../api/api'
 import { cssColour, terminalTheme } from '../../../../shared/terminal-theme'
 import { formatBytes } from '../../utils/files/bytes'
+import PreviewStatus from './PreviewStatus.vue'
 
 // A terminal recording (asciicast) played where it is shown: in a card, or in the preview. It
 // reads through the signed-in API like any file, and plays in Canvas's terminal colours and
@@ -86,32 +86,22 @@ onBeforeUnmount(() => {
 <template>
   <div class="cast-preview" :style="theme" role="group" :aria-label="title">
     <div ref="host" class="cast-player" />
-    <div
-      v-if="status !== 'ready'"
-      class="cast-status"
-      :role="status === 'failed' ? 'alert' : 'status'"
-    >
-      <template v-if="status === 'failed'"
-        ><span>{{ t('panels.preview.unavailable') }}</span
-        ><UButton variant="link" size="xs" @click="show">{{ t('common.retry') }}</UButton
-        ><UButton variant="link" size="xs" @click="emit('download')">{{
-          t('panels.file.download')
-        }}</UButton></template
-      >
+    <PreviewStatus
+      v-if="status === 'failed'"
+      overlay
+      :retry="show"
+      :download="t('panels.file.download')"
+      @download="emit('download')"
+    />
+    <PreviewStatus v-else-if="status === 'loading'" overlay loading />
+    <div v-else-if="status === 'idle' && !readOnly" class="cast-status">
       <UButton
-        v-else-if="status === 'idle' && !readOnly"
         color="neutral"
         variant="outline"
         icon="i-lucide-play"
         :label="t('panels.file.play', { size: formatBytes(size, n) })"
         @click="load(true)"
       />
-      <template v-else-if="status === 'loading'"
-        ><UIcon
-          name="i-lucide-loader-circle"
-          class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-        />{{ t('common.loading') }}</template
-      >
     </div>
   </div>
 </template>
