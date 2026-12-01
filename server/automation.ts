@@ -361,6 +361,8 @@ export class AutomationService implements Disposable {
     socket.on('data', () => socket.destroy())
     socket.once('end', () => abort.abort())
     socket.once('close', () => abort.abort())
+    // A CLI may have gone while the bridge matched its pane: then nothing it asked is done.
+    if (socket.destroyed || socket.readableEnded) abort.abort()
     socket.resume()
     const reply = (value: object) => {
       if (!socket.destroyed && !socket.writableEnded) socket.end(line(value))
@@ -423,6 +425,11 @@ export class AutomationService implements Disposable {
         })
       if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back', sent)
       if (inFlight.why === 'unauthorized') throw new Refused('automation-unauthorized', sent)
+      // Whatever stops it after its input went, its CLI is told the input went: a retry can tell.
+      if (inFlight.sent) {
+        const { reason, ...extra } = refusal(error)
+        throw new Refused(String(reason), { ...extra, ...sent })
+      }
       throw error
     } finally {
       this.inFlight.delete(inFlight)
@@ -444,6 +451,12 @@ export class AutomationService implements Disposable {
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
     const control = this.options.control(resolved.source)
     const caller = `canvas:${session.id}`
+    // The last check before the request changes anything: its CLI still waits for it, and its
+    // session still runs. Everything the request did before was waiting or reading.
+    const gate = () => {
+      signal.throwIfAborted()
+      return this.current(session)
+    }
     switch (request.action) {
       case 'read': {
         inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket)
@@ -467,11 +480,12 @@ export class AutomationService implements Disposable {
       case 'take': {
         this.takeable(session, resolved)
         await this.authorize(session, resolved, 'take', socket)
-        const taken = this.records.take(this.current(session), resolved.target)
+        const taken = this.records.take(gate(), resolved.target)
         if (taken !== 'taken') this.takeable(session, resolved)
         return {}
       }
       case 'release':
+        gate()
         return { released: this.records.release(window, 'release', session.id) }
     }
     // Input: only from the session holding the window, which a person may take back meanwhile.
@@ -482,40 +496,39 @@ export class AutomationService implements Disposable {
         held ? { by: held.name } : {},
       )
     inFlight.input = window
-    // The last check, as the runtime issues the input: the session still holds the window. What
-    // follows the input, a wait for its outcome, reads by the session's rights, and holds nothing.
+    // The gate as the runtime issues the input, where input happens: the session must still hold
+    // the window, and once it passes, the write is counted and the request has sent, before
+    // anything can fail. What follows, a wait for the outcome, reads by the session's rights.
     const input = {
       signal,
       ready: () => {
-        signal.throwIfAborted()
-        const current = this.records.session(session.id)
-        if (!current || !this.holds(current, window)) {
+        const current = gate()
+        if (!this.holds(current, window)) {
           inFlight.why = 'taken-back'
           throw new Refused('automation-taken-back')
         }
-        this.records.active(current, window)
         inFlight.sent = true
         inFlight.reads = window
+        this.records.active(current, window)
+        this.records.count(current, resolved.target, 'writes')
       },
     }
-    let result: object
     if (request.action === 'send') {
       if (request.text === undefined) throw new Refused('automation-invalid')
-      result = await control.send(
+      return await control.send(
         resolved.source,
         resolved.address,
         request.text,
         { caller, wait: request.wait, timeout: request.timeout, force: request.force },
         input,
       )
-    } else if (request.action === 'keys') {
+    }
+    if (request.action === 'keys') {
       if (!request.keys) throw new Refused('automation-invalid')
       await control.keys(resolved.source, resolved.address, request.keys, caller, input)
-      result = {}
-    } else
-      result = await control.interrupt(resolved.source, resolved.address, request.timeout, input)
-    this.records.count(this.current(session), resolved.target, 'writes')
-    return result
+      return {}
+    }
+    return await control.interrupt(resolved.source, resolved.address, request.timeout, input)
   }
 
   /** The session as it is now; one that ended meanwhile refuses what was asked of it. */

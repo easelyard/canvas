@@ -54,24 +54,34 @@ export async function bridgeFixture(t: TestContext) {
     window('build', 'build'),
     window('docs', 'docs'),
   ]
-  const resources = async (): Promise<SourceResource> => ({
-    id: source.id,
-    name: source.name,
-    status: 'online',
-    // As a runtime's: when the read began, before the windows were looked at.
-    readAt: Date.now(),
-    readSequence: currentSequence(),
-    spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
-  })
-  /** What the terminals were asked to do, as their runtime would have been. */
-  const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
-  /** While set, a read or a send waits for it, as a slow runtime would, saying it arrived. */
+  /**
+   * While set, a read, a send or a wait waits for it, as a slow runtime would, saying it arrived;
+   * a listing waits for what `listing` returns; a runtime that `fails` breaks once it has typed.
+   */
   const slow: {
+    listing?: () => Promise<void> | void
     read?: Promise<void>
     send?: Promise<void>
     wait?: Promise<void>
     reached?: () => void
+    fails?: boolean
   } = {}
+  const resources = async (): Promise<SourceResource> => {
+    // As a runtime's: when the read began, before the windows were looked at.
+    const readAt = Date.now(),
+      readSequence = currentSequence()
+    await slow.listing?.()
+    return {
+      id: source.id,
+      name: source.name,
+      status: 'online',
+      readAt,
+      readSequence,
+      spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
+    }
+  }
+  /** What the terminals were asked to do, as their runtime would have been. */
+  const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
   const control: TerminalControl = {
     async read(_source, terminal, lines) {
       slow.reached?.()
@@ -85,6 +95,7 @@ export async function bridgeFixture(t: TestContext) {
       await slow.send
       input.ready()
       calls.push({ op: 'send', terminal, text, caller: options.caller })
+      if (slow.fails) throw new Error('the runtime broke')
       // A send told to wait runs on until the program stops, or until it is stopped.
       if (options.wait) await slow.wait
       return { status: 'idle' }
@@ -145,15 +156,20 @@ export async function bridgeFixture(t: TestContext) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  /** Runs `canvas …` in a pane (by default the origin's), or with `pane: null` outside any. */
+  /**
+   * Runs `canvas …` in a pane (by default the origin's), or with `pane: null` outside any; `stop`
+   * ends it as a person interrupting it would.
+   */
   const canvas = (
     args: string[],
     pane: string | null = 'origin-pane',
     env: NodeJS.ProcessEnv = {},
+    stop?: AbortSignal,
   ) =>
     new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, cliArgs(args), {
         cwd: work,
+        ...(stop ? { signal: stop } : {}),
         env: {
           PATH: process.env.PATH,
           HOME: home,
@@ -168,7 +184,9 @@ export async function bridgeFixture(t: TestContext) {
         stderr = ''
       child.stdout.on('data', (data) => (stdout += data))
       child.stderr.on('data', (data) => (stderr += data))
-      child.once('error', reject)
+      child.once('error', (error) => {
+        if (!stop?.aborted) reject(error)
+      })
       child.once('close', (code) => resolve({ code, stdout, stderr }))
     })
   return {
