@@ -64,6 +64,7 @@ export default {
       taken: '接管被拒：已被其他会话接管',
     },
   },
+  pageSize: '每页会话数',
   endReason: {
     end: '会话自行结束',
     replaced: '被同一窗格的新会话取代',

@@ -1,3 +1,5 @@
+import type { Page } from './paging.ts'
+
 /** The terminal an Asset belongs to: a connection, optionally one of its windows. */
 export interface AssetAssociation {
   sourceId: string
@@ -88,18 +90,8 @@ export const assetSize = (asset: Pick<AssetView, 'files'>) =>
 
 /** How a timeline orders Assets, newest first: by creation or by last change. */
 export type AssetOrder = 'created' | 'updated'
-/** How many Assets a timeline page holds; the first is too small to need a pager for most. */
-export const assetPageSizes = [15, 50, 100] as const
-export const maxAssetPageSize = assetPageSizes.at(-1)!
-export const defaultAssetPageSize = 50
-
 /** One page of a timeline. */
-export interface AssetPage {
-  items: AssetView[]
-  total: number
-  /** From 1; the page holding the focused Asset when one was asked for. */
-  page: number
-}
+export type AssetPage = Page<AssetView>
 
 /** A terminal sending files into an Asset, as a notice announces it. */
 export interface AssetPush {

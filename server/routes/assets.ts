@@ -5,12 +5,8 @@ import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
-import {
-  assetName,
-  defaultAssetPageSize,
-  maxAssetPageSize,
-  provenanceKinds,
-} from '../../shared/assets.ts'
+import { assetName, provenanceKinds } from '../../shared/assets.ts'
+import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
 import type { RouteContext } from './context.ts'
@@ -44,7 +40,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     .partial()
     .extend({
       order: z.enum(['created', 'updated']).default('created'),
-      size: z.coerce.number().int().min(1).max(maxAssetPageSize).default(defaultAssetPageSize),
+      size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
       page: z.coerce.number().int().min(1).optional(),
       focus: z.string().min(1).max(100).optional(),
       provenance: z.enum(provenanceKinds).optional(),

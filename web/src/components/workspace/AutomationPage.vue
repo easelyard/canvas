@@ -26,12 +26,16 @@ import {
   revokeGrant,
   setSessionTrust,
   useAutomation,
+  useAutomationSessions,
   useAutomationView,
   usePromptTitle,
 } from '../../composables/workspace/automation'
+import { usePageSize } from '../../composables/paged-list'
+import { pageSizes } from '../../../../shared/paging'
 import { useWindowPlace } from '../../composables/workspace/window-place'
 import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import FeaturePage from '../FeaturePage.vue'
+import FeaturePager from '../FeaturePager.vue'
 import PlaceLink from '../PlaceLink.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 
@@ -46,7 +50,39 @@ const view = useAutomationView()
 const windowPlace = useWindowPlace()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 
-const sessions = computed(() => [...(view.value?.sessions ?? [])].reverse())
+const page = ref(1)
+const size = usePageSize('canvas:automation:page-size')
+// A focus asks once for the page that holds its session, then the list pages freely.
+const seeking = ref(props.focus)
+const highlighted = ref(props.focus)
+watch(
+  () => props.focus,
+  (id) => (seeking.value = highlighted.value = id),
+)
+watch(size, () => (page.value = 1))
+const { result } = useAutomationSessions(() => ({
+  size: size.value,
+  page: page.value,
+  ...(seeking.value ? { focus: seeking.value } : {}),
+}))
+const sessions = computed(() => result.value?.items ?? [])
+const total = computed(() => result.value?.total ?? 0)
+watch(
+  result,
+  async (value) => {
+    if (!value) return
+    page.value = value.page
+    const id = seeking.value
+    if (!id) return
+    seeking.value = undefined
+    await nextTick()
+    frame.value?.scroller
+      ?.querySelector(`[data-session="${id}"]`)
+      ?.scrollIntoView({ block: 'center' })
+  },
+  { flush: 'post' },
+)
+watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))
 // Requests waiting for a person are answered here too, as in their notices.
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
 const promptTitle = usePromptTitle()
@@ -58,21 +94,6 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
   })),
 ]
 const log = computed(() => view.value?.log ?? [])
-
-// A focus is shown once its session is: scrolled to and outlined.
-const highlighted = ref(props.focus)
-watch(
-  () => [props.focus, sessions.value.some((session) => session.id === props.focus)] as const,
-  async ([id, shown]) => {
-    highlighted.value = id
-    if (!id || !shown) return
-    await nextTick()
-    frame.value?.scroller
-      ?.querySelector(`[data-session="${id}"]`)
-      ?.scrollIntoView({ block: 'center' })
-  },
-  { immediate: true },
-)
 
 /** A window as lists name it: by its names now, a link while it is open; else as it was. */
 function place(window: AutomationWindow | AutomationLogTarget) {
@@ -116,11 +137,10 @@ function span(row: AutomationLogRow) {
 }
 /** A session named in the log, a link to it while it lasts. */
 function actor(row: AutomationLogRow) {
-  const live = sessions.value.some((session) => session.id === row.sessionId)
   return {
     icon: 'i-lucide-bot',
     label: row.name,
-    go: live ? () => (highlighted.value = row.sessionId) : undefined,
+    go: row.live ? () => (seeking.value = highlighted.value = row.sessionId) : undefined,
   }
 }
 function eventText(row: AutomationEventRow) {
@@ -290,6 +310,15 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
       <p v-if="view?.dropped" class="automation-dropped">
         {{ t('automation.dropped', view.dropped) }}
       </p>
+    </template>
+    <template v-if="total > pageSizes[0]" #footer>
+      <FeaturePager
+        v-model:page="page"
+        v-model:size="size"
+        :total="total"
+        :compact="touch"
+        :size-label="t('automation.pageSize')"
+      />
     </template>
   </FeaturePage>
 </template>

@@ -42,7 +42,7 @@ const refreshed = computed(() =>
 const counts = computed(() => {
   if (page.value === 'assets') return t('app.assetCount', workspace.state?.assets.count ?? 0)
   if (page.value === 'automation')
-    return t('automation.sessionCount', workspace.state?.automation.sessions.length ?? 0)
+    return t('automation.sessionCount', workspace.state?.automation.count ?? 0)
   if (workspace.pending || workspace.undiscoveredSources.length) return ''
   const windows = workspace.allWindows.length
   if (scene.kind.value === 'overview')

@@ -17,6 +17,7 @@ export default {
   done: '完成',
   open: '打开',
   settings: '设置',
+  perPage: '每页 {count} 个',
   more: '更多',
   copy: '复制',
   undo: '撤销',

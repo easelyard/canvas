@@ -17,6 +17,7 @@ export default {
   done: 'Done',
   open: 'Open',
   settings: 'Settings',
+  perPage: '{count} per page',
   more: 'More',
   copy: 'Copy',
   undo: 'Undo',

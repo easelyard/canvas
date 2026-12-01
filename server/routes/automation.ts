@@ -2,6 +2,7 @@
 // prompts, and the windows a person keeps to themselves.
 import { z } from 'zod'
 import { automationTrusts } from '../../shared/automation.ts'
+import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import type { RouteContext } from './context.ts'
 
 const windowSchema = z.object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) })
@@ -10,6 +11,14 @@ export function automationRoutes({ app, options }: RouteContext) {
   const automation = options.automation
   if (!automation) return
   app.get('/api/automation', (c) => c.json(automation.view()))
+  const pageSchema = z.object({
+    size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
+    page: z.coerce.number().int().min(1).optional(),
+    focus: z.string().uuid().optional(),
+  })
+  app.get('/api/automation/sessions', (c) =>
+    c.json(automation.sessions(pageSchema.parse(c.req.query()))),
+  )
   app.post('/api/automation/prompts/:id', async (c) => {
     const { answer } = z
       .object({ answer: z.enum(['deny', 'once', 'session', 'trust-read', 'trust-readwrite']) })

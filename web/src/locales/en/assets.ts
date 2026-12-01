@@ -7,7 +7,6 @@ export default {
   showIcons: 'Show as icons',
   showTree: 'Show as tree',
   pageSize: 'Assets per page',
-  perPage: '{count} per page',
   unread: '{count} unread',
   order: 'Order',
   byCreated: 'Created',

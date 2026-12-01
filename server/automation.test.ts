@@ -20,8 +20,14 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   const started = await f.canvas(['automation', 'start', '--name', 'builder'])
   assert.equal(started.code, 0, started.stderr)
   const session = started.stdout.trim()
-  assert.deepEqual(f.store.snapshot().automation.sessions, [
-    { id: session, name: 'builder', sourceId: f.source.id, windowId: 'origin' },
+  // The terminal it started in names it to its viewers; the shared state holds no sessions.
+  assert.deepEqual(f.automation.windowState(f.source.id, 'origin').sessions, [
+    { id: session, name: 'builder' },
+  ])
+  assert.deepEqual(Object.keys(f.store.snapshot().automation).sort(), [
+    'count',
+    'prompts',
+    'revision',
   ])
   const ls = await f.canvas(['automation', 'ls'])
   assert.deepEqual(JSON.parse(ls.stdout), { windows: [] }, 'with no trust, ls lists nothing')
@@ -99,14 +105,15 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
         type: 'automation',
         takeover: { sessionId: session, name: f.store.automation.session(session)!.name },
         exclusive: false,
+        sessions: [],
       },
     },
     'every viewer of the window is told who holds it',
   )
   assert.deepEqual(
     f.automation
-      .view()
-      .sessions.find((item) => item.id === session)
+      .sessions({ size: 15 })
+      .items.find((item) => item.id === session)
       ?.takeovers.map((item) => item.windowId),
     ['build'],
   )
@@ -170,6 +177,7 @@ test('automation: a takeover is exclusive across sessions, and a kept window ref
     type: 'automation',
     takeover: null,
     exclusive: true,
+    sessions: [],
   })
   for (const pane of ['origin-pane', 'docs-pane']) {
     const again = await f.canvas(['automation', 'take', 'Alpha/build'], pane)
@@ -225,7 +233,7 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
 test('automation: a request outside any pane names its session; another connection’s is refused', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start'], null)).stdout.trim()
-  assert.deepEqual(f.store.snapshot().automation.sessions[0]?.windowId, undefined)
+  assert.equal(f.store.automation.session(session)?.windowId, undefined)
   f.automation.setTrust(session, 'read')
   const read = await f.canvas(['automation', 'read', `${f.source.id}/docs/1`], null, {
     CANVAS_AUTOMATION_SESSION: session,
@@ -364,8 +372,13 @@ test('automation: every way a takeover ends tells the browsers, a replaced sessi
   const next = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
   assert.deepEqual(
-    f.published.slice(before),
-    [{ windowId: 'build', message: { type: 'automation', takeover: null, exclusive: false } }],
+    f.published.slice(before).filter((item) => item.windowId === 'build'),
+    [
+      {
+        windowId: 'build',
+        message: { type: 'automation', takeover: null, exclusive: false, sessions: [] },
+      },
+    ],
     'the browsers on it may type again',
   )
   // A person taking it back is marked apart from a session letting it go.
@@ -374,7 +387,7 @@ test('automation: every way a takeover ends tells the browsers, a replaced sessi
   f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
   assert.deepEqual(f.published.at(-1), {
     windowId: 'build',
-    message: { type: 'automation', takeover: null, exclusive: true },
+    message: { type: 'automation', takeover: null, exclusive: true, sessions: [] },
   })
   assert.deepEqual(
     f.marks.map((mark) => mark.label),
@@ -401,6 +414,19 @@ test('automation: two agents in two panes of one window keep their own sessions'
   )
   assert.ok(f.store.automation.session(second), 'the other pane keeps its session')
   assert.ok(f.store.automation.session(again))
+})
+
+test('automation: the page has sessions a page at a time, the latest first, or the one asked for', async (t) => {
+  const f = await bridgeFixture(t)
+  const ids: string[] = []
+  for (let index = 0; index < 20; index++)
+    ids.push((await f.canvas(['automation', 'start'], null)).stdout.trim())
+  const first = f.automation.sessions({ size: 15 })
+  assert.deepEqual([first.total, first.page, first.items.length], [20, 1, 15])
+  assert.equal(first.items[0]!.id, ids.at(-1))
+  const focused = f.automation.sessions({ size: 15, focus: ids[0] })
+  assert.equal(focused.page, 2)
+  assert.ok(focused.items.some((item) => item.id === ids[0]))
 })
 
 test('automation: a session ends when its pane closes, and a pane nobody lists is outside any', async (t) => {

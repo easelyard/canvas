@@ -19,8 +19,10 @@ import {
   type AutomationSummary,
   type AutomationTakeover,
   type AutomationTrust,
+  type AutomationView,
   type AutomationWindow,
 } from '../shared/automation.ts'
+import type { Page } from '../shared/paging.ts'
 import type { AutomationSettings } from '../shared/settings.ts'
 import { continueSequence, nextSequence } from './sequence.ts'
 import type { Store } from './state.ts'
@@ -137,12 +139,7 @@ export class AutomationRecords {
   summary(): AutomationSummary {
     return {
       revision: this.revision,
-      sessions: this.sessions().map(({ id, name, sourceId, windowId }) => ({
-        id,
-        name,
-        sourceId,
-        ...(windowId ? { windowId } : {}),
-      })),
+      count: Number(this.db.prepare('SELECT COUNT(*) AS n FROM automation_sessions').get()!.n),
       prompts: this.prompts,
     }
   }
@@ -592,7 +589,9 @@ export class AutomationRecords {
   }
   logRows(): AutomationLogRow[] {
     return this.db
-      .prepare('SELECT * FROM automation_log ORDER BY ended_at DESC, id DESC')
+      .prepare(
+        'SELECT l.*, s.id IS NOT NULL AS live FROM automation_log l LEFT JOIN automation_sessions s ON s.id=l.session_id ORDER BY l.ended_at DESC, l.id DESC',
+      )
       .all()
       .map(
         (row) =>
@@ -603,16 +602,34 @@ export class AutomationRecords {
             kind: row.kind,
             from: Number(row.started_at),
             to: Number(row.ended_at),
+            live: !!row.live,
             ...JSON.parse(String(row.body)),
           }) as AutomationLogRow,
       )
   }
-  view(): { sessions: AutomationSessionView[]; log: AutomationLogRow[]; dropped: number } {
-    return {
-      sessions: this.sessions().map((session) => ({
+  view(): AutomationView {
+    return { log: this.logRows(), dropped: this.dropped() }
+  }
+  /** Sessions a page at a time, the latest first; with `focus`, the page that holds that one. */
+  sessionPage(query: { size: number; page?: number; focus?: string }): Page<AutomationSessionView> {
+    const total = Number(this.db.prepare('SELECT COUNT(*) AS n FROM automation_sessions').get()!.n)
+    let page = Math.min(Math.max(1, query.page ?? 1), Math.max(1, Math.ceil(total / query.size)))
+    const focused = query.focus && this.session(query.focus)
+    if (focused) {
+      const before = this.db
+        .prepare('SELECT COUNT(*) AS n FROM automation_sessions WHERE seq>?')
+        .get(focused.seq)!
+      page = Math.floor(Number(before.n) / query.size) + 1
+    }
+    const takeovers = this.takeovers()
+    const items = this.db
+      .prepare('SELECT * FROM automation_sessions ORDER BY seq DESC LIMIT ? OFFSET ?')
+      .all(query.size, (page - 1) * query.size)
+      .map(sessionOf)
+      .map(({ seq: _, ...session }) => ({
         ...session,
         grants: this.grants(session.id),
-        takeovers: this.takeovers()
+        takeovers: takeovers
           .filter((item) => item.sessionId === session.id)
           .map(({ sourceId, windowId, sessionId, name, takenAt }) => ({
             sourceId,
@@ -621,10 +638,8 @@ export class AutomationRecords {
             name,
             takenAt,
           })),
-      })),
-      log: this.logRows(),
-      dropped: this.dropped(),
-    }
+      }))
+    return { items, total, page }
   }
 }
 export type AutomationSession = SessionRow

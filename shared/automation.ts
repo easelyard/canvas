@@ -1,7 +1,7 @@
 // Automation: a session a terminal starts with `canvas automation`, through which it reads and
 // drives other terminals. Every viewer of a window holds its automation on the window's channel,
-// as its recording; the shared state holds sessions and prompts, and the Automation page fetches
-// the rest.
+// as its recording; the shared state holds only the prompts waiting, a count and a revision, and
+// the Automation page fetches its sessions a page at a time, and the log.
 
 /** What a session may do without asking: nothing, read every terminal, or also take any over. */
 export type AutomationTrust = 'none' | 'read' | 'readwrite'
@@ -50,11 +50,12 @@ export interface AutomationSessionSummary {
   windowId?: string
 }
 
-/** What every browser holds; the Automation page fetches the rest. */
+/** What every browser holds, however many sessions run; the Automation page fetches the rest. */
 export interface AutomationSummary {
   /** Changes with every change, so the page knows to fetch again. */
   revision: number
-  sessions: AutomationSessionSummary[]
+  /** How many sessions run, as the Assets summary counts Assets. */
+  count: number
   prompts: AutomationPrompt[]
 }
 
@@ -65,6 +66,8 @@ export interface AutomationWindowState {
   takeover: { sessionId: string; name: string } | null
   /** People keep the window to themselves: no session may take it over. */
   exclusive: boolean
+  /** The sessions started in the window's panes, at most one each. */
+  sessions: Array<{ id: string; name: string }>
 }
 
 /** A permission a person gave a session on one window for as long as the session lasts. */
@@ -112,6 +115,8 @@ interface LogRowBase {
   name: string
   from: number
   to: number
+  /** That session still runs: the row leads to it. */
+  live: boolean
 }
 /** What a session did in one time window: reads and writes per terminal, never their content. */
 export interface AutomationActivityRow extends LogRowBase {
@@ -125,9 +130,8 @@ export type AutomationEventRow = LogRowBase & {
 } & AutomationEvent
 export type AutomationLogRow = AutomationActivityRow | AutomationEventRow
 
-/** The Automation page. */
+/** The Automation page's log; its sessions come a page at a time (`Page<AutomationSessionView>`). */
 export interface AutomationView {
-  sessions: AutomationSessionView[]
   log: AutomationLogRow[]
   /** Rows the log no longer keeps, by count or by age. */
   dropped: number

@@ -7,7 +7,6 @@ export default {
   showIcons: '图标视图',
   showTree: '树状视图',
   pageSize: '每页资源数',
-  perPage: '每页 {count} 个',
   unread: '{count} 个未读',
   order: '排序',
   byCreated: '创建时间',
