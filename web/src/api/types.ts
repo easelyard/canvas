@@ -1,4 +1,5 @@
-import type { GlobalSettings } from '../../../shared/settings'
+import type { CliSettings, GlobalSettings } from '../../../shared/settings'
+import type { AutomationSummary } from '../../../shared/automation'
 import type { NavigationOrder } from '../../../shared/navigation-order'
 import type { ProgramStatus } from '../../../shared/status'
 import type { WindowProgress } from '../../../shared/window-metadata'
@@ -17,6 +18,8 @@ export interface Source {
   sshKnownHostsFile?: string
   herdrSession?: string
   herdrSocket?: string
+  /** The connection's own CLI answers; each absent one follows the global default. */
+  cli?: Partial<CliSettings>
 }
 export interface PaneResource {
   terminalId?: string
@@ -125,6 +128,8 @@ export interface SharedState {
   settings: GlobalSettings
   /** Assets are listed a page at a time; every viewer holds only this. */
   assets: AssetSummary
+  /** What every viewer must know of automation: takeovers, kept windows and prompts. */
+  automation: AutomationSummary
 }
 export interface TerminalData {
   preferenceKey: string

@@ -75,4 +75,21 @@ export default {
   reloadAction: '重新加载',
   reloadRequired: '重新加载后生效',
   finishFont: '先完成字体设置',
+  cli: 'CLI',
+  cliOn: '开启',
+  cliOff: '关闭',
+  cliFilePreview: '文件预览',
+  cliWebPreview: '网页预览',
+  cliAssets: {
+    none: '无',
+    connection: '此连接',
+    all: '全部',
+  },
+  automation: {
+    promptSeconds: '请求等待（秒）',
+    takeoverIdleMinutes: '接管闲置后释放（分钟）',
+    sessionIdleHours: '会话闲置后结束（小时）',
+    logRows: '活动记录保留条数',
+    logDays: '活动记录保留天数',
+  },
 }

@@ -121,6 +121,7 @@ export default {
       draftChanged: 'The draft changed on another device',
       draftEmpty: 'The draft is empty',
       fileMissing: 'An attachment no longer exists',
+      takenOver: 'An automation session has taken this window over',
     },
   },
   action: {

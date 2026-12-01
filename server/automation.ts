@@ -410,6 +410,7 @@ export class AutomationService implements Disposable {
           sourceId: resolved.source.id,
           windowId: resolved.window.id,
           access,
+          askedAt: Date.now(),
           expiresAt: Date.now() + seconds * 1000,
         },
         target: resolved.target,

@@ -143,7 +143,12 @@ export async function bridgeFixture(t: TestContext) {
     /** Keeps an Asset of one small file, belonging where `association` says. */
     async addAsset(description: string, association?: { sourceId: string; windowId?: string }) {
       const bytes = Buffer.from(description)
-      const { hash } = await files.receive([bytes], bytes.length)
+      const { hash } = await files.receive(
+        (async function* () {
+          yield bytes
+        })(),
+        bytes.length,
+      )
       return store.assets.create({
         origin: association ? 'terminal' : 'upload',
         description,
