@@ -26,8 +26,7 @@ import TextPreviewActions from './TextPreviewActions.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation } from '../../composables/canvas/card-activation'
-import { holdsCardMenu } from '../../composables/canvas/card-menu'
+import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -161,6 +160,7 @@ const filesContent = ref<InstanceType<typeof CardContent>>()
 // Whether the file or the list holds focus: the card is active while either does.
 const fileActive = ref(false),
   filesActive = ref(false)
+const popupFocus = usePopupFocus(layoutRoot)
 // A press anywhere on the card makes it active: the file shown, or the list of files.
 useCardActivation(layoutRoot, () => {
   if (mobilePreview.value || editing.value) return
@@ -292,7 +292,7 @@ const summary = computed(() =>
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': fileActive || filesActive || holdsCardMenu(layoutRoot),
+      'input-focused': fileActive || filesActive || popupFocus,
     }"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"

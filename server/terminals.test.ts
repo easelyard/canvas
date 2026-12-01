@@ -1601,10 +1601,16 @@ test('shared completion reads follow native frame fences and persist without con
   )
 })
 
-test('passive hover and browser focus reports leave the already-painted completion frame available for acknowledgement', async (t) => {
+// A read says the user saw a completion; input after it, which the browser may send before the
+// read arrives (typing on as the agent finishes), cannot undo that. The completion's own identity
+// (boot and turn) decides what is read, so any input leaves the painted frame readable.
+test('input leaves the painted completion frame available for acknowledgement', async (t) => {
   for (const [name, input] of [
     ['hover', '\x1b[<35;3;3M\x1b[<63;4;3M'],
     ['focus', '\x1b[O'],
+    ['key', 'z'],
+    ['enter', '\r'],
+    ['click', '\x1b[<0;3;3M\x1b[<0;3;3m'],
   ] as const)
     await t.test(name, async (t) => {
       const f = await fixture(t, false, false, true)
@@ -1816,47 +1822,6 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   await f.terminal.close()
 })
 
-test('a read that arrives after input is answered unread, so the browser reads again', async () => {
-  const f = fakeWindow(),
-    client = new Client()
-  f.show('zero')
-  f.paint('layout')
-  f.terminal.join(client.socket)
-  await tick()
-  const unread = () =>
-    messages(client).filter((message) => message.type === 'completion-unread').length
-  // The user typed after the frame the read names: the server holds no frame to take it against.
-  client.command({ type: 'input', data: 'z' })
-  client.command({
-    type: 'completion-read',
-    generation: 0,
-    paneId: 'pane',
-    bootId: 'b',
-    sequence: 1,
-  })
-  assert.equal(unread(), 1, 'the browser learns its read was not taken')
-  // A read of another generation is an old one, answered by nothing.
-  client.command({
-    type: 'completion-read',
-    generation: 7,
-    paneId: 'pane',
-    bootId: 'b',
-    sequence: 1,
-  })
-  assert.equal(unread(), 1)
-  // The browser fences again; its next read waits for that frame.
-  client.command({ type: 'completion-fence', generation: 1 })
-  client.command({
-    type: 'completion-read',
-    generation: 1,
-    paneId: 'pane',
-    bootId: 'b',
-    sequence: 1,
-  })
-  assert.equal(unread(), 1, 'a read while the fence is pending waits for it')
-  await f.terminal.close()
-})
-
 test('a redraw that changes nothing a completion frame says sends no frame again', async () => {
   const f = fakeWindow(),
     client = new Client()
@@ -1876,7 +1841,7 @@ test('a redraw that changes nothing a completion frame says sends no frame again
   f.show('wheel')
   f.paint('layout')
   await tick()
-  assert.equal(frames(), 1, 'nor after input, which only makes reads wait for the next paint')
+  assert.equal(frames(), 1, 'nor after input')
   // A grid of another size goes as a FRAME, after which the browser holds no completion frame.
   f.show('wide', 9, 2)
   f.paint('layout')
