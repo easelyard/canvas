@@ -70,6 +70,7 @@ export default {
     revoked: 'ended in Canvas',
     disabled: 'automation turned off for its connection',
     connection: 'connection removed',
+    changed: 'connection pointed elsewhere',
     terminal: 'its terminal closed',
     idle: 'idle',
   },

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { bridgeFixture } from './test-bridge.ts'
+import type { Source } from './state.ts'
 
 /** Waits for a prompt to show in the shared state, as a browser would see it. */
 async function prompted(f: Awaited<ReturnType<typeof bridgeFixture>>, count = 1) {
@@ -188,7 +189,7 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
   session = (await run(['start'])).stdout.trim()
   f.windows.splice(0, 1)
   const status = await run(['status', '--session', session], null)
-  assert.equal(status.code, 1)
+  assert.equal(status.stderr, 'canvas: this automation session has ended: its terminal closed\n')
   assert.equal(f.store.automation.session(session), undefined)
 
   // A takeover idle past the setting is released by the sweep.
@@ -216,7 +217,13 @@ test('automation: a request outside any pane names its session; another connecti
   assert.equal(read.code, 0, read.stderr)
   assert.deepEqual(f.calls.at(-1), { op: 'read', terminal: 'docs-pane', lines: undefined })
   // A session of another connection is not this connection's to use, whatever its trust.
-  const elsewhere = f.store.automation.start('elsewhere', randomUUID())
+  const other = f.store.put<Source>('source', {
+    id: randomUUID(),
+    name: 'Beta',
+    runtime: 'hc',
+    transport: 'local',
+  })
+  const elsewhere = f.store.automation.start('elsewhere', other.id, undefined, '')
   f.automation.setTrust(elsewhere.id, 'readwrite')
   for (const id of [elsewhere.id, randomUUID()]) {
     const forged = await f.canvas(['automation', 'read', '--session', id, 'Alpha/docs'])
@@ -265,7 +272,10 @@ test('automation: a person taking the window back stops a send the runtime has n
   resume()
   const sent = await sending
   assert.equal(sent.code, 1)
-  assert.equal(sent.stderr, 'canvas: take this terminal over first (canvas automation take)\n')
+  assert.equal(
+    sent.stderr,
+    'canvas: a person took this terminal back in Canvas; what was sent may not have been typed\n',
+  )
   assert.deepEqual(
     f.calls.filter((call) => call.op === 'send'),
     [],
@@ -288,4 +298,54 @@ test('automation: waiting requests never take the slots of the connection’s ot
   assert.equal(listed.code, 0, listed.stderr)
   for (const prompt of f.store.snapshot().automation.prompts) f.automation.answer(prompt.id, 'deny')
   await Promise.all(waiting)
+})
+
+test('automation: a request in flight stops when its session ends, and says why', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'read')
+  f.slow.read = new Promise(() => {})
+  const reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const reading = f.canvas(['automation', 'read', 'Alpha/build'])
+  // A person ends it while the read waits on the runtime.
+  await reached
+  f.automation.revoke(session)
+  const read = await reading
+  assert.equal(read.code, 1)
+  assert.equal(
+    read.stderr,
+    'canvas: this automation session has ended: a person ended it in Canvas\n',
+  )
+})
+
+test('automation: several sessions outside any pane are told apart by id', async (t) => {
+  const f = await bridgeFixture(t)
+  const one = (await f.canvas(['automation', 'start'], null)).stdout.trim()
+  const two = (await f.canvas(['automation', 'start'], null)).stdout.trim()
+  assert.notEqual(one, two)
+  const unnamed = await f.canvas(['automation', 'status'], null)
+  assert.equal(
+    unnamed.stderr,
+    'canvas: several automation sessions run outside any pane of this connection; pass --session\n',
+  )
+  assert.equal((await f.canvas(['automation', 'status', '--session', two], null)).code, 0)
+  // In a pane, starting again replaces that pane's session alone.
+  const pane = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const again = (await f.canvas(['automation', 'start'])).stdout.trim()
+  assert.equal(f.store.automation.session(pane), undefined)
+  assert.deepEqual(
+    [one, two, again].map((id) => !!f.store.automation.session(id)),
+    [true, true, true],
+  )
+})
+
+test('automation: every way a takeover ends tells the browsers, a replaced session’s included', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  const before = f.locks()
+  assert.equal((await f.canvas(['automation', 'start'])).code, 0)
+  assert.equal(f.automation.locked(f.source.id, 'build'), false)
+  assert.equal(f.locks(), before + 1, 'the browsers on it may type again')
 })

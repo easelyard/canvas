@@ -303,7 +303,8 @@ export class Store extends EventEmitter {
           item.sourceKey !== key,
       )
       // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
-      if (previous && sourceConnectionKey(previous) !== key) this.automation.removeSource(result.id)
+      if (previous && sourceConnectionKey(previous) !== key)
+        this.automation.removeSource(result.id, 'changed')
     }
     this.changed()
     return result

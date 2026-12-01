@@ -7,6 +7,7 @@ import type { Socket } from 'node:net'
 import { z } from 'zod'
 import {
   AUTOMATION_TEXT_BYTES,
+  automationTextBytes,
   trustCovers,
   type AutomationAccess,
   type AutomationAnswer,
@@ -16,12 +17,12 @@ import {
   type AutomationView,
   type AutomationWindow,
 } from '../shared/automation.ts'
+import { resolveCli } from '../shared/settings.ts'
 import {
   sessionName,
   type AutomationRecords,
   type AutomationSession,
 } from './automation-records.ts'
-import { cliSettingsOf } from './cli-permissions.ts'
 import { CoreRpcError } from './core/rpc.ts'
 import { HerdrApiError } from './herdr/api.ts'
 import {
@@ -60,7 +61,7 @@ const requestSchema = z.object({
   // The whole request is one bridge line of at most 16 KiB.
   text: z
     .string()
-    .refine((text) => Buffer.byteLength(text) <= AUTOMATION_TEXT_BYTES)
+    .refine((text) => automationTextBytes(text) <= AUTOMATION_TEXT_BYTES)
     .optional(),
   keys: z.array(z.string().min(1).max(64)).min(1).max(256).optional(),
   wait: z.boolean().optional(),
@@ -111,22 +112,26 @@ export interface AutomationOptions {
   store: Store
   resources(source: Source): Promise<SourceResource>
   control(source: Source): TerminalControl
-  /** Takeovers changed: browsers' input to some windows is locked or unlocked now. */
+  /** The windows sessions hold changed: browsers' input to some is locked or unlocked now. */
   locksChanged(): void
   /** How often idle sessions and takeovers are looked for. */
   sweepMs?: number
 }
 
-/** Input a session is typing now; it is cancelled when the session no longer holds the window. */
-interface Typing {
+/**
+ * A request a session is making now. It is cancelled when its session ends; input also when the
+ * session no longer holds its window, which a person taking it back does.
+ */
+interface InFlight {
   sessionId: string
-  window: AutomationWindow
+  input?: AutomationWindow
   abort: AbortController
+  why?: 'ended' | 'taken-back'
 }
 
 export class AutomationService implements Disposable {
   private readonly pending = new Map<string, Pending>()
-  private readonly typing = new Set<Typing>()
+  private readonly inFlight = new Set<InFlight>()
   /** The windows a session holds, as `sourceId/windowId`; every browser input asks this. */
   private held = new Set<string>()
   private readonly sweeper: ReturnType<typeof setInterval>
@@ -157,9 +162,7 @@ export class AutomationService implements Disposable {
   }
   /** Ends a session at once; its takeovers end with it. */
   revoke(sessionId: string): boolean {
-    const { ended } = this.records.end((session) => session.id === sessionId, 'revoked')
-    if (ended.length) this.options.locksChanged()
-    return ended.length > 0
+    return this.records.end((session) => session.id === sessionId, 'revoked').ended.length > 0
   }
   revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess) {
     return this.records.revokeGrant(sessionId, window, access)
@@ -167,7 +170,6 @@ export class AutomationService implements Disposable {
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
   setExclusive(window: AutomationWindow, on: boolean) {
     this.records.setExclusive(window, on)
-    if (on) this.options.locksChanged()
   }
   /** A person's answer to a prompt; false when it is gone or the answer cannot apply to it. */
   answer(id: string, answer: AutomationAnswer): boolean {
@@ -196,52 +198,65 @@ export class AutomationService implements Disposable {
   observe(resource: SourceResource) {
     if (resource.status !== 'online') return
     const windows = new Set(resource.spaces.flatMap((space) => space.windows.map((w) => w.id)))
-    if (this.records.observe(resource.id, windows)) this.options.locksChanged()
+    this.records.observe(resource.id, windows, resource.readAt)
   }
 
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
   sweep() {
     const settings = this.store.settings().automation
+    // A session typing or waiting now is not idle, however long its request takes.
+    for (const request of this.inFlight) {
+      const session = this.records.session(request.sessionId)
+      if (session) this.records.active(session, request.input)
+    }
     const idleBefore = Date.now() - settings.sessionIdleHours * 3_600_000
-    const { released } = this.records.end((session) => session.activeAt <= idleBefore, 'idle')
-    let changed = released.length > 0
+    this.records.end((session) => session.activeAt <= idleBefore, 'idle')
     for (const window of this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000))
-      changed = this.records.release(window, 'idle') || changed
+      this.records.release(window, 'idle')
     this.records.prune()
-    if (changed) this.options.locksChanged()
   }
 
   /**
-   * After every change: a session whose connection may no longer automate ends; a prompt whose
-   * session ended is denied; input a session no longer holds its window for is cancelled before
-   * it is typed; and the held windows are read again for the browsers' input.
+   * After every change, the one place that follows it: a session whose connection may no longer
+   * automate ends; a prompt or request of a session that ended is cancelled, and so is input
+   * whose session no longer holds its window; and when the held windows changed, every browser
+   * is told whether it may type.
    */
   private readonly reconcile = () => {
-    const disabled = this.records
-      .sessions()
-      .filter((session) => {
-        const source = this.store.get<Source>('source', session.sourceId)
-        return !source || !cliSettingsOf(this.store, source).automation
-      })
-      .map((session) => session.id)
+    const defaults = this.store.settings().cli
+    const disabled = new Set(
+      this.records
+        .sessions()
+        .filter((session) => {
+          const source = this.store.get<Source>('source', session.sourceId)
+          return !source || !resolveCli(source.cli, defaults).automation
+        })
+        .map((session) => session.id),
+    )
     // Ending publishes a change, which runs this again with them gone.
-    if (disabled.length) {
-      this.records.end((session) => disabled.includes(session.id), 'disabled')
-      this.options.locksChanged()
+    if (disabled.size) {
+      this.records.end((session) => disabled.has(session.id), 'disabled')
       return
     }
     for (const pending of this.pending.values())
       if (!this.records.session(pending.prompt.sessionId)) this.settle(pending, false)
     const takeovers = this.records.takeovers()
-    this.held = new Set(takeovers.map(windowKey))
-    for (const typing of this.typing)
-      if (
+    for (const request of this.inFlight) {
+      if (!this.records.session(request.sessionId)) request.why = 'ended'
+      else if (
+        request.input &&
         !takeovers.some(
           (item) =>
-            item.sessionId === typing.sessionId && windowKey(item) === windowKey(typing.window),
+            item.sessionId === request.sessionId && windowKey(item) === windowKey(request.input!),
         )
       )
-        typing.abort.abort()
+        request.why = 'taken-back'
+      if (request.why) request.abort.abort()
+    }
+    const held = new Set(takeovers.map(windowKey))
+    const changed = held.size !== this.held.size || [...held].some((key) => !this.held.has(key))
+    this.held = held
+    if (changed) this.options.locksChanged()
   }
 
   // A terminal's request, over its connection's bridge.
@@ -263,10 +278,12 @@ export class AutomationService implements Disposable {
     }
     const parsed = requestSchema.safeParse(header)
     if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
+    // The bridge matched the window to this pane; outside any pane it is ''.
+    const pane = typeof header.paneId === 'string' ? header.paneId : ''
     try {
       reply({
         ok: true,
-        ...(await this.handle(source, windowId, parsed.data, socket, abort.signal)),
+        ...(await this.handle(source, windowId, pane, parsed.data, socket, abort.signal)),
       })
     } catch (error) {
       if (abort.signal.aborted) return void socket.destroy()
@@ -277,6 +294,7 @@ export class AutomationService implements Disposable {
   private async handle(
     source: Source,
     windowId: string | undefined,
+    pane: string,
     request: Request,
     socket: Socket,
     signal: AbortSignal,
@@ -287,33 +305,59 @@ export class AutomationService implements Disposable {
         sessionName(request.name, origin ?? source.name),
         source.id,
         windowId,
+        pane,
       )
       return { session: session.id, name: session.name }
     }
-    const session = await this.session(source, windowId, request.session)
+    const session = await this.session(source, pane, request.session)
     this.records.active(session)
-    switch (request.action) {
-      case 'end':
-        this.records.end((item) => item.id === session.id, 'end')
-        this.options.locksChanged()
-        return {}
-      case 'status':
-        return { session: await this.status(session) }
-      case 'ls':
-        return { windows: await this.list(session) }
+    if (request.action === 'end') {
+      this.records.end((item) => item.id === session.id, 'end')
+      return {}
     }
+    // From here the request lasts as long as it must: it stops when its session ends.
+    const inFlight: InFlight = { sessionId: session.id, abort: new AbortController() }
+    this.inFlight.add(inFlight)
+    const stopped = AbortSignal.any([signal, inFlight.abort.signal])
+    try {
+      return await abortable(
+        this.serveSession(session, request, socket, stopped, inFlight),
+        stopped,
+      )
+    } catch (error) {
+      if (inFlight.why === 'ended')
+        throw new Refused('automation-session-ended', {
+          because: this.records.endedBecause(session.id),
+        })
+      // Sent before, it may have been typed: the runtime does not say how far it got.
+      if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back')
+      throw error
+    } finally {
+      this.inFlight.delete(inFlight)
+    }
+  }
+
+  private async serveSession(
+    session: AutomationSession,
+    request: Request,
+    socket: Socket,
+    signal: AbortSignal,
+    inFlight: InFlight,
+  ): Promise<object> {
+    if (request.action === 'status') return { session: await this.status(session) }
+    if (request.action === 'ls') return { windows: await this.list(session) }
     if (!targetActions.has(request.action) || !request.target)
       throw new Refused('automation-invalid')
     const resolved = await this.resolve(request.target)
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
-    this.records.active(session, window)
+    this.records.active(this.current(session), window)
     const control = this.options.control(resolved.source)
     const caller = `canvas:${session.id}`
     switch (request.action) {
       case 'read': {
         await this.authorize(session, resolved, 'read', socket)
         const result = await control.read(resolved.source, resolved.address, request.lines)
-        this.records.count(session, resolved.target, 'reads')
+        this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
       case 'wait': {
@@ -324,84 +368,77 @@ export class AutomationService implements Disposable {
           { caller, timeout: request.timeout, output: request.output },
           signal,
         )
-        this.records.count(session, resolved.target, 'reads')
+        this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
       case 'take': {
         this.takeable(session, resolved)
         await this.authorize(session, resolved, 'take', socket)
-        const taken = this.records.take(session, resolved.target)
+        const taken = this.records.take(this.current(session), resolved.target)
         if (taken !== 'taken') this.takeable(session, resolved)
-        this.options.locksChanged()
         return {}
       }
-      case 'release': {
-        const released = this.records.release(window, 'release', session.id)
-        if (released) this.options.locksChanged()
-        return { released }
-      }
+      case 'release':
+        return { released: this.records.release(window, 'release', session.id) }
     }
-    // Input: only from the session holding the window.
+    // Input: only from the session holding the window, which a person may take back meanwhile.
     const held = this.records.takeover(window)
     if (held?.sessionId !== session.id)
       throw new Refused(
         held ? 'automation-taken' : 'automation-not-taken',
         held ? { by: held.name } : {},
       )
-    // A person who takes the window back before the runtime is asked to type stops the input.
-    const typing: Typing = { sessionId: session.id, window, abort: new AbortController() }
-    this.typing.add(typing)
-    const typed = AbortSignal.any([signal, typing.abort.signal])
-    try {
-      let result: object
-      if (request.action === 'send') {
-        if (request.text === undefined) throw new Refused('automation-invalid')
-        result = await control.send(
-          resolved.source,
-          resolved.address,
-          request.text,
-          { caller, wait: request.wait, timeout: request.timeout, force: request.force },
-          typed,
-        )
-      } else if (request.action === 'keys') {
-        if (!request.keys) throw new Refused('automation-invalid')
-        await control.keys(resolved.source, resolved.address, request.keys, caller, typed)
-        result = {}
-      } else
-        result = await control.interrupt(resolved.source, resolved.address, request.timeout, typed)
-      this.records.count(session, resolved.target, 'writes')
-      return result
-    } catch (error) {
-      if (typing.abort.signal.aborted && !signal.aborted) {
-        const now = this.records.takeover(window)
-        throw new Refused(
-          now ? 'automation-taken' : 'automation-not-taken',
-          now ? { by: now.name } : {},
-        )
-      }
-      throw error
-    } finally {
-      this.typing.delete(typing)
-    }
+    inFlight.input = window
+    let result: object
+    if (request.action === 'send') {
+      if (request.text === undefined) throw new Refused('automation-invalid')
+      result = await control.send(
+        resolved.source,
+        resolved.address,
+        request.text,
+        { caller, wait: request.wait, timeout: request.timeout, force: request.force },
+        signal,
+      )
+    } else if (request.action === 'keys') {
+      if (!request.keys) throw new Refused('automation-invalid')
+      await control.keys(resolved.source, resolved.address, request.keys, caller, signal)
+      result = {}
+    } else
+      result = await control.interrupt(resolved.source, resolved.address, request.timeout, signal)
+    this.records.count(this.current(session), resolved.target, 'writes')
+    return result
+  }
+
+  /** The session as it is now; one that ended meanwhile refuses what was asked of it. */
+  private current(session: AutomationSession): AutomationSession {
+    const current = this.records.session(session.id)
+    if (!current)
+      throw new Refused('automation-session-ended', {
+        because: this.records.endedBecause(session.id),
+      })
+    return current
   }
 
   /**
-   * The session a request uses: the one it names, of this connection, else the only one its
-   * terminal started. A session whose terminal is gone has ended.
+   * The session a request uses: the one it names, of this connection, else the one its pane
+   * started. Outside any pane, where several may run, a request names its own.
    */
-  private async session(source: Source, windowId: string | undefined, id: string | undefined) {
-    const found = id
-      ? this.records.session(id)
-      : ((candidates) => (candidates.length === 1 ? candidates[0] : undefined))(
-          this.records.sessionsFrom(source.id, windowId),
-        )
-    if (!found || found.sourceId !== source.id) throw new Refused('automation-no-session')
+  private async session(source: Source, pane: string, id: string | undefined) {
+    const candidates = id ? [] : this.records.sessionsFrom(source.id, pane)
+    if (candidates.length > 1) throw new Refused('automation-session-ambiguous')
+    const found = id ? this.records.session(id) : candidates[0]
+    if (!found) {
+      const because = id ? this.records.endedBecause(id) : undefined
+      throw because
+        ? new Refused('automation-session-ended', { because })
+        : new Refused('automation-no-session')
+    }
+    if (found.sourceId !== source.id) throw new Refused('automation-no-session')
     if (found.windowId) {
       const listed = await this.options.resources(source).catch(() => undefined)
       if (listed) this.observe(listed)
-      if (!this.records.session(found.id)) throw new Refused('automation-no-session')
     }
-    return found
+    return this.current(found)
   }
 
   /** A takeover the session may ask for: not of a window a person keeps, nor one held by another. */
@@ -428,7 +465,7 @@ export class AutomationService implements Disposable {
     socket: Socket,
   ) {
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
-    const current = this.records.session(session.id) ?? session
+    const current = this.current(session)
     if (
       trustCovers(current.trust, access) ||
       this.records.granted(session.id, window, access) ||
@@ -583,7 +620,7 @@ export class AutomationService implements Disposable {
   }
 
   private async list(session: AutomationSession) {
-    const current = this.records.session(session.id) ?? session
+    const current = this.current(session)
     const takeovers = this.records.takeovers()
     const result = []
     for (const { source, resource } of await this.listings())
@@ -610,7 +647,7 @@ export class AutomationService implements Disposable {
   }
 
   private async status(session: AutomationSession) {
-    const current = this.records.session(session.id) ?? session
+    const current = this.current(session)
     const names = new Map<string, string>()
     for (const { source, resource } of await this.listings())
       for (const window of resource.spaces.flatMap((space) => space.windows))
@@ -636,7 +673,22 @@ export class AutomationService implements Disposable {
     clearInterval(this.sweeper)
     this.store.off('change', this.reconcile)
     for (const pending of [...this.pending.values()]) this.settle(pending, false)
+    for (const request of this.inFlight) request.abort.abort()
   }
+}
+
+/**
+ * The work's result, or the abort: a runtime that ignores its signal still lets the request end.
+ * What the work does after that is dropped.
+ */
+function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  work.catch(() => {})
+  return new Promise<T>((resolve, reject) => {
+    const aborted = () => reject(signal.reason)
+    if (signal.aborted) return aborted()
+    signal.addEventListener('abort', aborted, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted))
+  })
 }
 
 /** A pane by its id, name, Core address, or place in the window (1 is the first). */

@@ -80,7 +80,7 @@ export interface AutomationLogTarget extends AutomationWindow {
 
 /** Why a session ended, or a takeover was released. */
 export type AutomationEndReason =
-  'end' | 'replaced' | 'revoked' | 'disabled' | 'connection' | 'terminal' | 'idle'
+  'end' | 'replaced' | 'revoked' | 'disabled' | 'connection' | 'changed' | 'terminal' | 'idle'
 export type AutomationReleaseReason = 'release' | 'revoked' | 'closed' | 'idle' | 'ended'
 
 /**
@@ -125,8 +125,11 @@ export interface AutomationView {
   dropped: number
 }
 
-/** The most text one `send` types, in UTF-8 bytes: a request is one bridge line of 16 KiB. */
+/** The most text one `send` types, as JSON in UTF-8 bytes: a request is one bridge line of 16 KiB. */
 export const AUTOMATION_TEXT_BYTES = 12_000
+/** The size the bridge line gives the text. */
+export const automationTextBytes = (text: string) =>
+  new TextEncoder().encode(JSON.stringify(text)).length
 
 /** A row takes events while they come within 5 minutes of each other, for at most an hour. */
 export const AUTOMATION_ROW_QUIET_MS = 5 * 60_000

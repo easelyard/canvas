@@ -2312,7 +2312,7 @@ test('a takeover refuses a person’s pane actions on the window, as it does the
       () => true,
     )
   manager.inputLock = (sourceId, windowId) => sourceId === 'fake' && windowId === 'window'
-  await assert.rejects(act(), /automation session has taken this window over/u)
+  await assert.rejects(act(), /takenOver/u)
   manager.inputLock = () => false
   await assert.rejects(act(), /Open this window first/u)
   await manager.closeAll()

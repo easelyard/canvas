@@ -51,21 +51,35 @@ const reasons: Record<string, string> = {
   'automation-invalid': 'invalid automation request; update the Canvas CLI and server together',
   'automation-unavailable': 'automation is not enabled on this Canvas server',
   'automation-failed': 'Canvas could not complete this request',
+  'automation-session-ambiguous':
+    'several automation sessions run outside any pane of this connection; pass --session',
+  'automation-taken-back':
+    'a person took this terminal back in Canvas; what was sent may not have been typed',
   'automation-busy':
     'too many automation requests from this connection are waiting; retry when one ends',
 }
+/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
+const escape = (c: string) =>
+  Array.from(
+    { length: c.length },
+    (_, index) => '\\u' + c.charCodeAt(index).toString(16).padStart(4, '0'),
+  ).join('')
+/** Why a session ended, as Canvas records it. */
+const endings: Record<string, string> = {
+  end: 'it was ended',
+  replaced: 'its pane started another',
+  revoked: 'a person ended it in Canvas',
+  disabled: 'automation is off for its connection',
+  connection: 'its connection was removed',
+  changed: 'its connection now points elsewhere',
+  terminal: 'its terminal closed',
+  idle: 'it was idle too long',
+}
 /** A word from a program or a runtime, with every control or format character escaped. */
-const word = (value: unknown) =>
-  String(value).replace(
-    /[\p{Cc}\p{Cf}\u2028\u2029]/gu,
-    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
-  )
+const word = (value: unknown) => String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)
 /** JSON whose strings carry no C1 control or format character a terminal could act on. */
 const json = (value: unknown) =>
-  JSON.stringify(value).replace(
-    /[\u007f-\u009f\p{Cf}\u2028\u2029]/gu,
-    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
-  )
+  JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
 
 export interface AutomationRequest {
   action: AutomationAction
@@ -117,6 +131,14 @@ export async function automationRequest(
       if (reply.ok === true) return reply
       const refused = settingRefusal(reply)
       if (refused) throw refused
+      if (reply.reason === 'automation-session-ended')
+        throw new CanvasError(
+          `this automation session has ended${
+            typeof reply.because === 'string' && endings[reply.because]
+              ? `: ${endings[reply.because]}`
+              : ''
+          }`,
+        )
       if (reply.reason === 'automation-taken')
         throw new CanvasError(`taken over by ${quoted(String(reply.by))}`)
       if (reply.reason === 'pane-unavailable')

@@ -44,15 +44,18 @@ export async function bridgeFixture(t: TestContext) {
     id: source.id,
     name: source.name,
     status: 'online',
-    readAt: 0,
-    spaces: [{ id: 'space', name: 'Space', windows }],
+    // As a runtime's: when the read began, before the windows were looked at.
+    readAt: Date.now(),
+    spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
   })
   /** What the terminals were asked to do, as their runtime would have been. */
   const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
-  /** While set, a send waits for it before it types, as a slow runtime would, saying it arrived. */
-  const slow: { send?: Promise<void>; reached?: () => void } = {}
+  /** While set, a read or a send waits for it, as a slow runtime would, saying it arrived. */
+  const slow: { read?: Promise<void>; send?: Promise<void>; reached?: () => void } = {}
   const control: TerminalControl = {
     async read(_source, terminal, lines) {
+      slow.reached?.()
+      await slow.read
       calls.push({ op: 'read', terminal, lines })
       return { text: `screen of ${terminal}`, complete: true }
     },

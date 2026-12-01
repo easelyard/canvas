@@ -122,11 +122,13 @@ export function usePromptTitle() {
         ? where.name
         : t('assets.removed')
   }
+  // Each name is isolated from the text around it: no name a program chose can reorder the rest.
+  const isolated = (text: string) => `\u2068${text}\u2069`
   return (prompt: AutomationPrompt) =>
     t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
-      name: prompt.name,
-      origin: named(prompt.origin.sourceId, prompt.origin.windowId),
-      target: named(prompt.sourceId, prompt.windowId),
+      name: isolated(prompt.name),
+      origin: isolated(named(prompt.origin.sourceId, prompt.origin.windowId)),
+      target: isolated(named(prompt.sourceId, prompt.windowId)),
     })
 }
 
