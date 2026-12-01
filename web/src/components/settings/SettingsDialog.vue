@@ -578,15 +578,20 @@ defineExpose({ close })
             >
             <AssetVersionLimit :field="field" :shown="scope === 'global'" />
           </section>
-          <USeparator :label="t('settings.recording')" :ui="separator" />
-          <section class="settings-section" :aria-label="t('settings.recording')">
-            <RecordingLimits :field="field" />
-          </section>
-          <USeparator :label="t('settings.cli')" :ui="separator" />
-          <section class="settings-section" :aria-label="t('settings.cli')">
-            <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
-          </section>
-          <template v-if="view.features.includes('automation')">
+          <!-- Each group shows when the server has it: one before 0.7.0 has none of these. -->
+          <template v-if="settings.recording">
+            <USeparator :label="t('settings.recording')" :ui="separator" />
+            <section class="settings-section" :aria-label="t('settings.recording')">
+              <RecordingLimits :field="field" />
+            </section>
+          </template>
+          <template v-if="settings.cli">
+            <USeparator :label="t('settings.cli')" :ui="separator" />
+            <section class="settings-section" :aria-label="t('settings.cli')">
+              <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
+            </section>
+          </template>
+          <template v-if="settings.automation && view.features.includes('automation')">
             <USeparator :label="t('automation.title')" :ui="separator" />
             <section class="settings-section" :aria-label="t('automation.title')">
               <AutomationSettings :field="field" :settings="settings.automation" />
