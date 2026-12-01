@@ -59,8 +59,68 @@ export interface TerminalHandle {
   cleanup(): Promise<void>
 }
 
+/** What a terminal's program reported, in Core's words, after waiting on it. */
+export interface WaitOutcome {
+  /** False on a timeout: a check-in, the terminal is still running. */
+  ended: boolean
+  reason: string
+  status?: string | null
+  exit_code?: number | null
+}
+/**
+ * What input to a terminal is given: when to stop, and the last check before it is written. A
+ * runtime calls `ready` as it issues the request that types, and nothing before; when it throws,
+ * nothing is typed, and once it returned, the input may have been.
+ */
+export interface InputGate {
+  signal: AbortSignal
+  ready(): void
+}
+/**
+ * Reads and drives one terminal, as `canvas automation` does, by the terminal's own address (a
+ * Core terminal, a herdr pane). Core's `terminal.*` methods are the reference: `caller` pairs a
+ * send with the wait that follows it. herdr types at once, and reports no turns (see below).
+ */
+export interface TerminalControl {
+  read(
+    source: Source,
+    terminal: string,
+    lines: number | undefined,
+    signal: AbortSignal,
+  ): Promise<{ text: string; complete: boolean }>
+  send(
+    source: Source,
+    terminal: string,
+    text: string,
+    options: { caller: string; wait?: boolean; timeout?: number; force?: boolean },
+    input: InputGate,
+  ): Promise<{ status?: string | null; wait?: WaitOutcome | null }>
+  keys(
+    source: Source,
+    terminal: string,
+    keys: string[],
+    caller: string,
+    input: InputGate,
+  ): Promise<void>
+  wait(
+    source: Source,
+    terminal: string,
+    options: { caller: string; timeout?: number; output?: string },
+    signal: AbortSignal,
+  ): Promise<WaitOutcome>
+  interrupt(
+    source: Source,
+    terminal: string,
+    timeout: number | undefined,
+    input: InputGate,
+  ): Promise<{ key: string; outcome: string }>
+}
+/** How long a wait waits when not told, as Core does without configuration. */
+export const DEFAULT_WAIT_SECONDS = 180
+
 /** What Canvas does with a source's runtime. Core is the reference; herdr does what its API allows. */
 export interface Runtime {
+  control: TerminalControl
   /** The server's version, read through a connection of its own. */
   version(source: Source, signal?: AbortSignal): Promise<string>
   resources(source: Source): Promise<RuntimeListing>
@@ -153,6 +213,15 @@ async function requireResource(
     throw new Error('Window no longer belongs to this space; refresh the overview')
   return space
 }
+
+/** The runtime's control of its terminals; a pane is addressed as that runtime names it. */
+export function terminalControl(source: Source): TerminalControl {
+  validateSource(source)
+  return runtimeOf(source).control
+}
+/** The address a runtime gives a pane: Core's terminal, or herdr's pane. */
+export const paneAddress = (source: Source, pane: PaneResource) =>
+  source.runtime === 'hc' ? pane.terminalId : pane.id
 
 export async function nativeSocketForSource(source: Source): Promise<string> {
   validateSource(source)

@@ -16,7 +16,13 @@ import {
   trackTerminal,
   tunnelRequest,
 } from '../source-connections.ts'
-import type { Runtime, RuntimeListing } from '../runtimes.ts'
+import {
+  DEFAULT_WAIT_SECONDS,
+  type Runtime,
+  type RuntimeListing,
+  type TerminalControl,
+  type WaitOutcome,
+} from '../runtimes.ts'
 
 async function discoverCoreSocket(source: Source, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()
@@ -83,8 +89,83 @@ const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
   )
 }
 
+/** Seconds Core may take beyond a wait it was given: to deliver, and to answer. */
+const MARGIN_SECONDS = 90
+const call = <T>(
+  source: Source,
+  method: string,
+  params: Record<string, unknown>,
+  seconds: number,
+  signal: AbortSignal,
+  /** Input's last check: the call writes its request in the same turn. */
+  ready?: () => void,
+) =>
+  withCore(
+    source,
+    (_layout, rpc) => {
+      ready?.()
+      return rpc.call<T>(method, params, { timeoutMs: seconds * 1000, signal })
+    },
+    signal,
+  )
+
+/** Core's own terminal methods, which `canvas automation` mirrors. */
+const control: TerminalControl = {
+  async read(source, terminal, lines, signal) {
+    const result = await call<{ text: string; complete: boolean }>(
+      source,
+      'terminal.read',
+      { terminal, ...(lines !== undefined ? { lines } : {}) },
+      30,
+      signal,
+    )
+    return { text: String(result.text), complete: result.complete !== false }
+  },
+  async send(source, terminal, text, { caller, wait, timeout, force }, { signal, ready }) {
+    const seconds = timeout ?? DEFAULT_WAIT_SECONDS
+    const result = await call<{ status?: string | null; wait?: WaitOutcome | null }>(
+      source,
+      'terminal.send',
+      {
+        terminal,
+        text,
+        caller,
+        ...(force ? { force } : {}),
+        ...(wait ? { wait, timeout: seconds } : {}),
+      },
+      (wait ? seconds : 0) + MARGIN_SECONDS,
+      signal,
+      ready,
+    )
+    return { status: result.status ?? null, ...(wait ? { wait: result.wait ?? null } : {}) }
+  },
+  async keys(source, terminal, keys, caller, { signal, ready }) {
+    await call(source, 'terminal.keys', { terminal, keys, caller }, MARGIN_SECONDS, signal, ready)
+  },
+  wait: (source, terminal, { caller, timeout, output }, signal) => {
+    const seconds = timeout ?? DEFAULT_WAIT_SECONDS
+    return call<WaitOutcome>(
+      source,
+      'terminal.wait',
+      { terminal, caller, timeout: seconds, ...(output !== undefined ? { output } : {}) },
+      seconds + MARGIN_SECONDS,
+      signal,
+    )
+  },
+  interrupt: (source, terminal, timeout, { signal, ready }) =>
+    call<{ key: string; outcome: string }>(
+      source,
+      'terminal.interrupt',
+      { terminal, ...(timeout !== undefined ? { timeout } : {}) },
+      (timeout ?? 10) + MARGIN_SECONDS,
+      signal,
+      ready,
+    ),
+}
+
 /** herdr-core, through one RPC connection per operation and per open window. */
 export const coreRuntime: Runtime = {
+  control,
   version: (source, signal) => withCore(source, async (_layout, rpc) => rpc.hello.version, signal),
   resources: (source) =>
     withCore(source, async (layout, rpc) => ({

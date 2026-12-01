@@ -141,6 +141,7 @@ export default {
       draftChanged: '草稿已在其他设备更新',
       draftEmpty: '草稿为空',
       fileMissing: '附件已不存在',
+      takenOver: '该窗口已被自动化会话接管',
     },
   },
   action: {

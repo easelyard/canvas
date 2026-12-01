@@ -180,8 +180,8 @@ html {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The Assets page lies over the canvas, which stays mounted and keeps its place. */
-.assets-page {
+/* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
+.workspace-page {
   position: absolute;
   inset: 0;
   z-index: 8;

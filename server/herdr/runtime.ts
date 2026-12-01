@@ -25,7 +25,14 @@ import {
   trackTerminal,
   tunnelRequest,
 } from '../source-connections.ts'
-import type { PaneResource, Runtime, RuntimeListing } from '../runtimes.ts'
+import {
+  DEFAULT_WAIT_SECONDS,
+  type PaneResource,
+  type Runtime,
+  type RuntimeListing,
+  type TerminalControl,
+  type WaitOutcome,
+} from '../runtimes.ts'
 
 async function discoverHerdrSockets(source: Source, signal?: AbortSignal): Promise<HerdrSockets> {
   signal?.throwIfAborted()
@@ -96,12 +103,16 @@ async function requestHerdr(
   method: string,
   params: Record<string, unknown> = {},
   signal?: AbortSignal,
+  timeoutMs?: number,
+  /** Input's last check, as the request is issued. */
+  ready?: () => void,
 ) {
   validateSource(source)
   return holding(source, async () => {
     try {
       const { api } = await connectedHerdrSockets(source, signal)
-      return await herdrApiRequest(api, method, params, { signal })
+      ready?.()
+      return await herdrApiRequest(api, method, params, { signal, timeoutMs })
     } catch (error) {
       // Only a server that was not reached may listen elsewhere now.
       if (!(error instanceof HerdrApiError) && !signal?.aborted) forgetEndpoint(source)
@@ -215,8 +226,133 @@ async function requireSpace(source: Source, spaceId: string, windowId?: string) 
   return space
 }
 
+const STATUS_POLL_MS = 500
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(done, ms)
+    function done() {
+      signal.removeEventListener('abort', done)
+      clearTimeout(timer)
+      if (signal.aborted) reject(signal.reason)
+      else resolve()
+    }
+    signal.addEventListener('abort', done, { once: true })
+  })
+/** A pane's agent status, or undefined once herdr no longer has the pane. */
+async function paneStatus(source: Source, pane: string, signal?: AbortSignal) {
+  try {
+    const result = await requestHerdr(source, 'pane.get', { pane_id: pane }, signal)
+    return String((result.pane as { agent_status?: unknown }).agent_status ?? 'unknown')
+  } catch (error) {
+    if (error instanceof HerdrApiError && /not found/u.test(error.message)) return
+    throw error
+  }
+}
+/** Core's wait, as far as herdr can tell: its agent status, checked twice a second. */
+async function waitForStatus(
+  source: Source,
+  pane: string,
+  seconds: number,
+  signal: AbortSignal,
+): Promise<WaitOutcome> {
+  const deadline = Date.now() + seconds * 1000
+  for (;;) {
+    const status = await paneStatus(source, pane, signal)
+    if (status === undefined) return { ended: true, reason: 'exit', status: null }
+    // As in Core, a program that never reported a status is working until it exits.
+    if (status !== 'working' && status !== 'unknown')
+      return { ended: true, reason: 'status', status }
+    if (Date.now() >= deadline)
+      return { ended: false, reason: 'timeout', status: status === 'unknown' ? null : status }
+    await sleep(Math.min(STATUS_POLL_MS, deadline - Date.now()), signal)
+  }
+}
+/** herdr reports a wait that ran out as an error; Core as a check-in. */
+const timedOut = (error: unknown) =>
+  error instanceof HerdrApiError && /timed out/u.test(error.message)
+
+/**
+ * Core's terminal control on herdr's pane API. herdr is weaker: a send types the text and Enter at
+ * once, without waiting for quiet or for a person's draft, and reports no turn, so a wait does not
+ * follow a send; a wait for output also matches output printed before it began.
+ */
+const control: TerminalControl = {
+  async read(source, pane, lines, signal) {
+    const result = await requestHerdr(
+      source,
+      'pane.read',
+      {
+        pane_id: pane,
+        source: 'recent',
+        format: 'text',
+        ...(lines !== undefined ? { lines } : {}),
+      },
+      signal,
+    )
+    const read = result.read as { text?: unknown; truncated?: unknown }
+    return { text: String(read.text ?? ''), complete: read.truncated !== true }
+  },
+  async send(source, pane, text, { wait, timeout }, { signal, ready }) {
+    const status = await paneStatus(source, pane, signal)
+    await requestHerdr(
+      source,
+      'pane.send_input',
+      { pane_id: pane, text, keys: ['enter'] },
+      signal,
+      undefined,
+      ready,
+    )
+    return {
+      status: status === 'unknown' ? null : (status ?? null),
+      ...(wait
+        ? { wait: await waitForStatus(source, pane, timeout ?? DEFAULT_WAIT_SECONDS, signal) }
+        : {}),
+    }
+  },
+  async keys(source, pane, keys, _caller, { signal, ready }) {
+    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal, undefined, ready)
+  },
+  async wait(source, pane, { timeout, output }, signal) {
+    const seconds = timeout ?? DEFAULT_WAIT_SECONDS
+    if (output === undefined) return waitForStatus(source, pane, seconds, signal)
+    try {
+      await requestHerdr(
+        source,
+        'pane.wait_for_output',
+        {
+          pane_id: pane,
+          source: 'recent',
+          match: { type: 'substring', value: output },
+          timeout_ms: seconds * 1000,
+        },
+        signal,
+        seconds * 1000 + 15_000,
+      )
+      return { ended: true, reason: 'output' }
+    } catch (error) {
+      if (timedOut(error)) return { ended: false, reason: 'timeout' }
+      throw error
+    }
+  },
+  // Core's stop key: Escape for a program that reports its status, else Ctrl+C.
+  async interrupt(source, pane, _timeout, { signal, ready }) {
+    const status = await paneStatus(source, pane, signal)
+    const key = status && status !== 'unknown' ? 'esc' : 'ctrl+c'
+    await requestHerdr(
+      source,
+      'pane.send_keys',
+      { pane_id: pane, keys: [key] },
+      signal,
+      undefined,
+      ready,
+    )
+    return { key, outcome: 'unknown' }
+  },
+}
+
 /** herdr, through its API socket and its native client endpoint. */
 export const herdrRuntime: Runtime = {
+  control,
   async version(source, signal) {
     const { serverVersion } = await resources(source, signal)
     if (!serverVersion) throw new Error('Herdr did not report a server version')

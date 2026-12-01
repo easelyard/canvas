@@ -12,6 +12,7 @@ import {
   Lines,
   selfCommand,
   send,
+  settingRefusal,
   terminalBridge,
   terminalIdentity,
   UsageError,
@@ -63,7 +64,7 @@ function captureRejected(
   stage: string,
 ) {
   const reason = response.reason
-  if (reason === 'not-attached' || reason === 'pane-unavailable')
+  if (reason === 'not-attached' || reason === 'pane-unavailable' || settingRefusal(response))
     return rejectedResponse(identity, response, false)
   return new CanvasError(
     (typeof reason === 'string' && reasons[reason]) || `Canvas rejected capture ${stage}`,

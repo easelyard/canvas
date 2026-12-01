@@ -20,6 +20,7 @@ import type { PlaceNames } from '../../utils/files/provenance'
 import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
+import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
 import { downloadMedia } from '../files/media'
 import { notify, toastAction } from '../notify'
 
@@ -74,11 +75,7 @@ export function useAssetPageSize() {
  * Where an Asset belongs, as the four ways a timeline shows it: nowhere, a removed connection, a
  * connection, or a terminal. How it came in is its provenance, shown beside it.
  */
-export type AssetPlace =
-  | { kind: 'none' }
-  | { kind: 'removed'; sourceId: string }
-  | { kind: 'connection'; sourceId: string; name: string }
-  | { kind: 'terminal'; sourceId: string; windowId: string; name: string; window: string }
+export type AssetPlace = { kind: 'none' } | WindowPlace
 
 /** The names a place says, which provenance beside it need not say again. */
 export const placeNames = (place: AssetPlace): PlaceNames | undefined =>
@@ -92,27 +89,12 @@ export function useAssets() {
   const workspace = useWorkspaceStore()
   const view = useViewStore()
   const enabled = computed(() => view.features.includes('assets'))
+  const windowPlace = useWindowPlace()
 
   /** Each Asset's place: a terminal that is open now, its connection, or neither. */
   function place(asset: Pick<AssetView, 'sourceId' | 'windowId'>): AssetPlace {
     if (!asset.sourceId) return { kind: 'none' }
-    const source = workspace.state?.sources.find((item) => item.id === asset.sourceId)
-    if (!source) return { kind: 'removed', sourceId: asset.sourceId }
-    const window =
-      asset.windowId &&
-      workspace.resources
-        .find((item) => item.id === asset.sourceId)
-        ?.spaces.flatMap((space) => space.windows)
-        .find((item) => item.id === asset.windowId)
-    return window
-      ? {
-          kind: 'terminal',
-          sourceId: source.id,
-          windowId: window.id,
-          name: source.name,
-          window: window.name,
-        }
-      : { kind: 'connection', sourceId: source.id, name: source.name }
+    return windowPlace(asset.sourceId, asset.windowId)
   }
 
   /** Whether a terminal received or changed an Asset since its list was last opened. */

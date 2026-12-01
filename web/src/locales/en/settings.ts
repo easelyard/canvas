@@ -81,4 +81,21 @@ export default {
   reloadAction: 'Reload',
   reloadRequired: 'Reload required',
   finishFont: 'Finish font settings first',
+  cli: 'CLI',
+  cliOn: 'On',
+  cliOff: 'Off',
+  cliFilePreview: 'File preview',
+  cliWebPreview: 'Web preview',
+  cliAssets: {
+    none: 'None',
+    connection: 'This connection',
+    all: 'All',
+  },
+  automation: {
+    promptSeconds: 'Request wait (seconds)',
+    takeoverIdleMinutes: 'Release idle takeovers after (minutes)',
+    sessionIdleHours: 'End idle sessions after (hours)',
+    logRows: 'Activity entries kept',
+    logDays: 'Activity kept for (days)',
+  },
 }

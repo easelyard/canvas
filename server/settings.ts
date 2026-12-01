@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import type { ContentFontSettings, GlobalSettings } from '../shared/settings.ts'
+import type {
+  AutomationSettings,
+  CliSettings,
+  ContentFontSettings,
+  GlobalSettings,
+  RecordingLimits,
+} from '../shared/settings.ts'
 
 // Each entry is a family name, not an arbitrary CSS declaration or a URL.
 const familyName = z
@@ -26,6 +32,53 @@ export const contentFontSchema = z
       }),
   })
   .strict() satisfies z.ZodType<ContentFontSettings>
+// A minute and a mebibyte at least, so a recording always holds something worth keeping.
+export const recordingSchema = z
+  .object({
+    maxSeconds: z
+      .number()
+      .int()
+      .min(60)
+      .max(7 * 24 * 60 * 60),
+    maxBytes: z
+      .number()
+      .int()
+      .min(1024 * 1024)
+      .max(64 * 1024 ** 3),
+    dashcamSeconds: z
+      .number()
+      .int()
+      .min(60)
+      .max(24 * 60 * 60),
+    dashcamBytes: z
+      .number()
+      .int()
+      .min(1024 * 1024)
+      .max(4 * 1024 ** 3),
+  })
+  .strict() satisfies z.ZodType<RecordingLimits>
+export const cliSchema = z
+  .object({
+    filePreview: z.boolean(),
+    webPreview: z.boolean(),
+    assets: z.enum(['none', 'connection', 'all']),
+    automation: z.boolean(),
+  })
+  .strict() satisfies z.ZodType<CliSettings>
+/** Bounds keep a mistyped setting from making Canvas unusable; every unit is the one its name says. */
+export const automationSchema = z
+  .object({
+    promptSeconds: z.number().int().min(5).max(3600),
+    takeoverIdleMinutes: z.number().int().min(1).max(1440),
+    sessionIdleHours: z
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 365),
+    logRows: z.number().int().min(10).max(10_000),
+    logDays: z.number().int().min(1).max(3650),
+  })
+  .strict() satisfies z.ZodType<AutomationSettings>
 export const settingsSchema = z
   .object({
     contentFont: contentFontSchema,
@@ -36,33 +89,20 @@ export const settingsSchema = z
       })
       .strict(),
     assetVersionLimit: z.number().int().min(0).max(1000),
-    // A minute and a mebibyte at least, so a recording always holds something worth keeping.
-    recording: z
-      .object({
-        maxSeconds: z
-          .number()
-          .int()
-          .min(60)
-          .max(7 * 24 * 60 * 60),
-        maxBytes: z
-          .number()
-          .int()
-          .min(1024 * 1024)
-          .max(64 * 1024 ** 3),
-        dashcamSeconds: z
-          .number()
-          .int()
-          .min(60)
-          .max(24 * 60 * 60),
-        dashcamBytes: z
-          .number()
-          .int()
-          .min(1024 * 1024)
-          .max(4 * 1024 ** 3),
-      })
-      .strict(),
+    recording: recordingSchema,
+    cli: cliSchema,
+    automation: automationSchema,
   })
   .strict() satisfies z.ZodType<GlobalSettings>
-/** A settings change names only what it changes, so devices editing different settings never collide. */
-export const settingsPatchSchema = settingsSchema.partial()
+/**
+ * A settings change names only what it changes, so devices editing different settings never
+ * collide; a group of settings, too, names only the fields it changes.
+ */
+export const settingsPatchSchema = settingsSchema
+  .extend({
+    recording: recordingSchema.partial(),
+    cli: cliSchema.partial(),
+    automation: automationSchema.partial(),
+  })
+  .partial()
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>
