@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AssetProvenance } from '../../../../shared/assets'
-import { placeNames, type AssetPlace } from '../../composables/files/assets'
+import type { AssetPlace } from '../../composables/files/assets'
+import { placeNamesOf } from '../../composables/workspace/window-place'
 import { namesBeside, provenanceIcons, provenanceNames } from '../../utils/files/provenance'
 import PlaceLink from '../PlaceLink.vue'
 
@@ -21,7 +22,7 @@ const label = computed(() =>
   [
     kind.value,
     restored.value,
-    namesBeside(props.provenance, props.place && placeNames(props.place)),
+    namesBeside(props.provenance, props.place && placeNamesOf(props.place)),
   ]
     .filter(Boolean)
     .join(' · '),
