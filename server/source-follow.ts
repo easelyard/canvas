@@ -22,6 +22,11 @@ export interface FollowListener<T> {
   snapshot(value: T, read: ReadMark): void
   /** Nothing is known of the source until its next snapshot. */
   failed(error: Error): void
+  /**
+   * The watch was closed for good while this followed it, its connections released: nothing is
+   * followed from now on, and whatever changed meanwhile goes unannounced.
+   */
+  closed?(): void
 }
 export interface Following extends Disposable {
   refresh(): void
@@ -120,8 +125,11 @@ class Follower<T> {
   }
   close() {
     if (this.closed) return
+    const left = [...this.listeners]
     this.listeners.clear()
     this.stopping.abort()
+    // A follower that disposed of its following has left already; those still on it are told.
+    for (const listener of left) listener.closed?.()
     log('source', 'watch', { source: this.name, state: 'close' })
   }
 }
