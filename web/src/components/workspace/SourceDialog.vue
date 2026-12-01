@@ -10,7 +10,10 @@ import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
+import USeparator from '@nuxt/ui/components/Separator.vue'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
+import CliSettingsFields from '../settings/CliSettingsFields.vue'
+import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
 import { api, apiContext, isCurrentApi, segment, write } from '../../api/api'
 import { errorMessage, notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
@@ -35,7 +38,10 @@ const draft = reactive<Source>({
   sshIdentityFile: '',
   sshKnownHostsFile: '',
   ...props.source,
+  // The connection's own CLI answers; an absent one follows the global default.
+  cli: { ...props.source?.cli },
 })
+provideSegmentedFit()
 const { busy, error, run } = useSubmit()
 
 const PROBE_DELAY_MS = 500
@@ -212,6 +218,12 @@ const probeText = computed(() =>
             </div>
           </template>
         </UCollapsible>
+        <template v-if="workspace.settings">
+          <USeparator label="CLI" :ui="{ root: 'my-1', label: 'text-xs text-muted font-normal' }" />
+          <div class="grid gap-3">
+            <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
+          </div>
+        </template>
         <UAlert
           v-if="error"
           color="error"

@@ -27,7 +27,8 @@ export interface AutomationPrompt extends AutomationWindow {
   sessionId: string
   name: string
   access: AutomationAccess
-  /** When no answer denies it, on the server's clock. */
+  /** When it was asked, and when no answer denies it, on the server's clock. */
+  askedAt: number
   expiresAt: number
 }
 

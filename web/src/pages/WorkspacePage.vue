@@ -12,6 +12,8 @@ import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue
 import AssetNode from '../components/files/AssetNode.vue'
 import AssetTimeline from '../components/files/AssetTimeline.vue'
 import { useAssetNotices } from '../composables/files/assets'
+import AutomationPage from '../components/workspace/AutomationPage.vue'
+import { useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
@@ -42,7 +44,8 @@ const { t } = useI18n()
 const scene = createCanvasScene()
 const { workspace, session, shell, focus, layout, morph, graph, view } = scene
 // A new Asset from a terminal opens the Assets page on it.
-useAssetNotices((id) => (shell.assetsPage = { focus: id }))
+useAssetNotices((id) => (shell.featurePage = { feature: 'assets', focus: id }))
+useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
 watch(
@@ -95,11 +98,14 @@ watch(
       :aria-hidden="(contentFontReady && shell.cardMaximized) || undefined"
     >
       <CanvasStage ref="stage" />
-      <AssetTimeline
-        v-if="shell.assetsPage && view.features.includes('assets')"
-        class="assets-page"
-        :focus="shell.assetsPage.focus"
-      />
+      <template v-if="shell.featurePage && view.features.includes(shell.featurePage.feature)">
+        <AssetTimeline
+          v-if="shell.featurePage.feature === 'assets'"
+          class="workspace-page"
+          :focus="shell.featurePage.focus"
+        />
+        <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
+      </template>
     </main>
     <ConnectionsPanel />
     <div

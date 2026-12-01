@@ -8,6 +8,12 @@ import USlider from '@nuxt/ui/components/Slider.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import FeaturesDialog from './FeaturesDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
+import AutomationSettings from './AutomationSettings.vue'
+import CliSettingsFields from './CliSettingsFields.vue'
+import { api } from '../../api/api'
+import { notify } from '../../composables/notify'
+import { useViewStore } from '../../stores/view'
+import type { CliSettings } from '../../../../shared/settings'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
@@ -199,6 +205,10 @@ function reloadPage() {
 const subdialog = ref<'terminal' | 'font' | 'features'>()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
+const view = useViewStore()
+// What every connection's CLI may do unless it says otherwise; the shared state brings it back.
+const saveCli = (cli: Partial<CliSettings>) =>
+  void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ cli }) }).catch(notify.error)
 provideSegmentedFit()
 const separator = { root: 'my-1', label: 'text-xs text-muted font-normal' }
 // The switch shows on, off and waiting; text says only why the screen is not kept awake.
@@ -558,6 +568,16 @@ defineExpose({ close })
             >
             <AssetVersionLimit :field="field" :shown="scope === 'global'" />
           </section>
+          <USeparator :label="t('settings.cli')" :ui="separator" />
+          <section class="settings-section" :aria-label="t('settings.cli')">
+            <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
+          </section>
+          <template v-if="view.features.includes('automation')">
+            <USeparator :label="t('automation.title')" :ui="separator" />
+            <section class="settings-section" :aria-label="t('automation.title')">
+              <AutomationSettings :field="field" :settings="settings.automation" />
+            </section>
+          </template>
         </div>
       </div>
     </template>

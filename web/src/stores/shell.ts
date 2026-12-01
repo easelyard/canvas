@@ -14,6 +14,12 @@ import { downloadPreview } from '../composables/files/downloads'
 import { trustedPreviewRequest } from '../composables/files/trusted-preview'
 import type { Canvas } from '../api/types'
 
+/** The Features that have a page of their own over the workspace. */
+export interface FeaturePage {
+  feature: 'assets' | 'automation'
+  focus?: string
+}
+
 export interface ScanTarget {
   sourceId: string
   spaceId: string
@@ -41,8 +47,8 @@ export const useShellStore = defineStore('shell', () => {
   const accountOpen = ref(false)
   /** The window whose screen is being scanned for files and links. */
   const scanTarget = shallowRef<ScanTarget | null>(null)
-  /** The Assets page is shown over the workspace; with an id, that Asset is shown first. */
-  const assetsPage = shallowRef<{ focus?: string } | null>(null)
+  /** A Feature's page shown over the workspace; with an id, that Asset or session is shown first. */
+  const featurePage = shallowRef<FeaturePage | null>(null)
   /** The canvas whose background is being edited. */
   const backgroundCanvas = shallowRef<Canvas | null>(null)
   /** Where Nuxt UI portals overlays: the mounted view's last child, so one layer stacks them. */
@@ -97,7 +103,7 @@ export const useShellStore = defineStore('shell', () => {
     settingsOpen.value = false
     accountOpen.value = false
     scanTarget.value = null
-    assetsPage.value = null
+    featurePage.value = null
     backgroundCanvas.value = null
     accountMenuOpen.value = false
     fullscreen.value = false
@@ -117,7 +123,7 @@ export const useShellStore = defineStore('shell', () => {
     settingsOpen,
     accountOpen,
     scanTarget,
-    assetsPage,
+    featurePage,
     backgroundCanvas,
     pinnedToasts,
     overlayRoot,

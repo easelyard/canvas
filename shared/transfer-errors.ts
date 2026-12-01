@@ -25,4 +25,5 @@ export const transferErrors = [
   'draftChanged',
   'draftEmpty',
   'fileMissing',
+  'takenOver',
 ] as const

@@ -184,8 +184,8 @@ export function createCanvasScene(): CanvasScene {
   })
 
   scene.visit = async (canvasId, target) => {
-    // Going to any canvas leaves the Assets page.
-    shell.assetsPage = null
+    // Going to any canvas leaves a Feature's page.
+    shell.featurePage = null
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()
     scene.focus.clearContent()
     scene.windows.cancelReveal()
@@ -262,17 +262,18 @@ export function createCanvasScene(): CanvasScene {
     { immediate: true },
   )
 
-  // The Assets page covers its canvas: moving to another canvas (Back included) leaves it, and
-  // switching Assets off closes it and any maximized Asset card.
+  // A Feature's page covers its canvas: moving to another canvas (Back included) leaves it, and
+  // switching its Feature off closes it; switching Assets off also closes a maximized Asset card.
   watch(route.canvasId, () => {
-    shell.assetsPage = null
+    shell.featurePage = null
   })
   watch(
-    () => scene.view.features.includes('assets'),
-    (on) => {
-      if (on) return
-      shell.assetsPage = null
-      if (scene.focus.card.value?.type === 'asset') void scene.focus.closeCard()
+    () => scene.view.features,
+    (features) => {
+      const page = shell.featurePage
+      if (page && !features.includes(page.feature)) shell.featurePage = null
+      if (!features.includes('assets') && scene.focus.card.value?.type === 'asset')
+        void scene.focus.closeCard()
     },
   )
 
@@ -302,7 +303,7 @@ export function createCanvasScene(): CanvasScene {
       return
     if (
       scene.paging.active.value &&
-      !shell.assetsPage &&
+      !shell.featurePage &&
       !scene.focus.terminal.value &&
       !panelOpen &&
       !scene.menus.display.value &&

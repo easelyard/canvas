@@ -165,8 +165,8 @@ html {
   --asset-row-gap: 0.375rem;
   --asset-twistie: 1rem;
 }
-/* The Assets page lies over the canvas, which stays mounted and keeps its place. */
-.assets-page {
+/* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
+.workspace-page {
   position: absolute;
   inset: 0;
   z-index: 8;

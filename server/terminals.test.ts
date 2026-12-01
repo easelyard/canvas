@@ -2274,7 +2274,11 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
   client.command({ type: 'focus' })
   client.command({ type: 'input', data: 'c' })
   assert.throws(() => f.terminal.captureFilePaste(client.socket), /takenOver/u)
-  await assert.rejects(paste([{ text: 'pasted' }]), /takenOver/u, 'a paste begun before it waits')
+  await assert.rejects(
+    paste([{ text: 'pasted', file: false }]),
+    /takenOver/u,
+    'a paste begun before it waits',
+  )
   locked = false
   f.terminal.status()
   assert.equal(readOnly(), false)
