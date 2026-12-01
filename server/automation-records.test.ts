@@ -233,6 +233,24 @@ test('a connection pointed elsewhere keeps nothing of its sessions or windows', 
   assert.equal(records.exclusive(window('w1')), false)
 })
 
+test('a pane of a connection pointed elsewhere joins no row from before', async (t) => {
+  const { store } = await fixture(t)
+  const start = () => store.automation.start('agent', source.id, 'origin', 'origin-pane')
+  store.automation.count(start(), target('w1'), 'reads')
+  store.put('source', { ...source, transport: 'ssh', target: 'elsewhere' })
+  store.automation.count(start(), target('w1'), 'reads')
+  assert.deepEqual(
+    activity(store.automation).map((row) => row.terminals[0]!.reads),
+    [1, 1],
+  )
+  assert.deepEqual(
+    events(store.automation)
+      .filter((row) => row.event === 'start')
+      .map((row) => row.count),
+    [1, 1],
+  )
+})
+
 test('a session name can neither break a line nor reorder the text around it', () => {
   assert.equal(sessionName('ops\u202ekcatta\u202c\nbot', 'x'), 'ops kcatta  bot')
   assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')
@@ -266,21 +284,68 @@ test('outside any pane, sessions of one connection run side by side', async (t) 
 
 test('a pane starting session after session fills one row per event, under the latest session', async (t) => {
   const { records, clock } = await fixture(t)
-  let replaced = records.start('agent', source.id, 'origin', 'origin-pane'),
-    latest = replaced
-  for (let index = 0; index < 20; index++) {
+  const started = []
+  for (let index = 0; index < 50; index++) {
     clock.now += 1000
-    replaced = latest
-    latest = records.start('agent', source.id, 'origin', 'origin-pane')
+    started.push(records.start('agent', source.id, 'origin', 'origin-pane'))
   }
+  const latest = started.at(-1)!
+  records.count(latest, target('w1'), 'reads')
   assert.deepEqual(
     events(records).map((row) => [row.event, row.count, row.sessionId]),
     [
-      ['end', 20, replaced.id],
-      ['start', 21, latest.id],
+      ['end', 49, started.at(-2)!.id],
+      ['start', 50, latest.id],
     ],
   )
-  // Another pane's starts are rows of their own.
+  assert.equal(records.endedBecause(started[0]!.id), 'replaced', 'each session still says why')
+  // What the pane's sessions do continues their rows too; another pane, or another name, has its own.
+  clock.now += 1000
+  records.count(records.start('agent', source.id, 'origin', 'origin-pane'), target('w1'), 'reads')
+  assert.deepEqual(
+    activity(records).map((row) => row.terminals[0]!.reads),
+    [2],
+  )
   records.start('agent', source.id, 'origin', 'other-pane')
-  assert.equal(events(records).length, 3)
+  records.start('other', source.id, 'origin', 'origin-pane')
+  assert.deepEqual(
+    events(records).map((row) => [row.name, row.event, row.count]),
+    [
+      ['other', 'start', 1],
+      ['agent', 'start', 1],
+      ['agent', 'end', 51],
+      ['agent', 'start', 51],
+    ],
+  )
+})
+
+test('every event a pane causes joins its row, whichever session caused it', async (t) => {
+  const { records, clock } = await fixture(t)
+  for (let index = 0; index < 50; index++) {
+    clock.now += 1000
+    const session = records.start('agent', source.id, 'origin', 'origin-pane')
+    records.take(session, target('w1'))
+    records.log(session, target('w1'), { event: 'refused', access: 'take', because: 'taken' })
+  }
+  assert.deepEqual(Object.fromEntries(events(records).map((row) => [row.event, row.count])), {
+    start: 50,
+    take: 50,
+    refused: 50,
+    release: 49,
+    end: 49,
+  })
+  assert.equal(events(records).length, 5)
+})
+
+test('only so many ended sessions are remembered, the latest', async (t) => {
+  const { records } = await fixture(t)
+  const first = records.start('agent', source.id, 'origin', 'origin-pane')
+  let replaced = first,
+    latest = first
+  for (let index = 0; index < 1001; index++) {
+    replaced = latest
+    latest = records.start('agent', source.id, 'origin', 'origin-pane')
+  }
+  assert.equal(records.endedBecause(first.id), undefined)
+  assert.equal(records.endedBecause(replaced.id), 'replaced')
 })
