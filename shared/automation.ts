@@ -125,11 +125,12 @@ export interface AutomationView {
   dropped: number
 }
 
-/** The most text one `send` types, as JSON in UTF-8 bytes: a request is one bridge line of 16 KiB. */
-export const AUTOMATION_TEXT_BYTES = 12_000
-/** The size the bridge line gives the text. */
-export const automationTextBytes = (text: string) =>
-  new TextEncoder().encode(JSON.stringify(text)).length
+/**
+ * A name as automation says it, whoever chose it (a session, a program titling its window): one
+ * line, with controls, format characters (which reorder text) and line breaks made spaces.
+ */
+export const readableName = (text: string) =>
+  text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim()
 
 /** A row takes events while they come within 5 minutes of each other, for at most an hour. */
 export const AUTOMATION_ROW_QUIET_MS = 5 * 60_000

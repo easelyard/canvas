@@ -6,7 +6,9 @@ import {
   Lines,
   machineBridge,
   routingError,
+  BRIDGE_LINE_BYTES,
   quoted,
+  requestLine,
   send,
   settingRefusal,
   type Runtime,
@@ -53,8 +55,6 @@ const reasons: Record<string, string> = {
   'automation-failed': 'Canvas could not complete this request',
   'automation-session-ambiguous':
     'several automation sessions run outside any pane of this connection; pass --session',
-  'automation-taken-back':
-    'a person took this terminal back in Canvas; what was sent may not have been typed',
   'automation-busy':
     'too many automation requests from this connection are waiting; retry when one ends',
 }
@@ -67,11 +67,11 @@ const escape = (c: string) =>
 /** Why a session ended, as Canvas records it. */
 const endings: Record<string, string> = {
   end: 'it was ended',
-  replaced: 'its pane started another',
+  replaced: 'replaced by a new session started in its pane',
   revoked: 'a person ended it in Canvas',
   disabled: 'automation is off for its connection',
   connection: 'its connection was removed',
-  changed: 'its connection now points elsewhere',
+  changed: 'its connection changed',
   terminal: 'its terminal closed',
   idle: 'it was idle too long',
 }
@@ -109,17 +109,24 @@ export async function automationRequest(
         ? 'no Canvas bridge for this herdr socket'
         : 'no Canvas connection serves this machine',
     )
+  const header = {
+    version: 1,
+    secret: bridge.secret,
+    nativeSocket: identity.nativeSocket,
+    paneId: identity.pane,
+    kind: 'automation',
+    ...request,
+  }
+  // What a send types travels in its one request line, escaped as JSON.
+  const size = requestLine(header).length
+  if (size > BRIDGE_LINE_BYTES)
+    throw new CanvasError(
+      `this request is ${size} bytes and Canvas reads at most ${BRIDGE_LINE_BYTES}; send the text in parts`,
+    )
   const socket = await connectBridge(bridge)
   try {
     const lines = new Lines(socket, 16 * 1024 * 1024)
-    await send(socket, {
-      version: 1,
-      secret: bridge.secret,
-      nativeSocket: identity.nativeSocket,
-      paneId: identity.pane,
-      kind: 'automation',
-      ...request,
-    })
+    await send(socket, header)
     // A wait lasts as long as it was asked to, and a prompt as long as Canvas gives people.
     for (;;) {
       const reply = await lines.next(7 * 24 * 3600_000, messages)
@@ -131,13 +138,21 @@ export async function automationRequest(
       if (reply.ok === true) return reply
       const refused = settingRefusal(reply)
       if (refused) throw refused
+      // Input the runtime was given may have been typed before it stopped: say so, not "not sent".
+      const interrupted = reply.sent === true ? 'sent, then interrupted: ' : ''
       if (reply.reason === 'automation-session-ended')
         throw new CanvasError(
-          `this automation session has ended${
+          `${interrupted}this automation session has ended${
             typeof reply.because === 'string' && endings[reply.because]
               ? `: ${endings[reply.because]}`
               : ''
           }`,
+        )
+      if (reply.reason === 'automation-taken-back')
+        throw new CanvasError(
+          interrupted
+            ? `${interrupted}a person took this terminal back in Canvas`
+            : 'a person took this terminal back in Canvas; nothing was typed',
         )
       if (reply.reason === 'automation-taken')
         throw new CanvasError(`taken over by ${quoted(String(reply.by))}`)

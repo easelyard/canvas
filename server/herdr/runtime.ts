@@ -104,11 +104,14 @@ async function requestHerdr(
   params: Record<string, unknown> = {},
   signal?: AbortSignal,
   timeoutMs?: number,
+  /** Input's last check, as the request is issued. */
+  ready?: () => void,
 ) {
   validateSource(source)
   return holding(source, async () => {
     try {
       const { api } = await connectedHerdrSockets(source, signal)
+      ready?.()
       return await herdrApiRequest(api, method, params, { signal, timeoutMs })
     } catch (error) {
       // Only a server that was not reached may listen elsewhere now.
@@ -274,19 +277,31 @@ const timedOut = (error: unknown) =>
  * follow a send; a wait for output also matches output printed before it began.
  */
 const control: TerminalControl = {
-  async read(source, pane, lines) {
-    const result = await requestHerdr(source, 'pane.read', {
-      pane_id: pane,
-      source: 'recent',
-      format: 'text',
-      ...(lines !== undefined ? { lines } : {}),
-    })
+  async read(source, pane, lines, signal) {
+    const result = await requestHerdr(
+      source,
+      'pane.read',
+      {
+        pane_id: pane,
+        source: 'recent',
+        format: 'text',
+        ...(lines !== undefined ? { lines } : {}),
+      },
+      signal,
+    )
     const read = result.read as { text?: unknown; truncated?: unknown }
     return { text: String(read.text ?? ''), complete: read.truncated !== true }
   },
-  async send(source, pane, text, { wait, timeout }, signal) {
+  async send(source, pane, text, { wait, timeout }, { signal, ready }) {
     const status = await paneStatus(source, pane, signal)
-    await requestHerdr(source, 'pane.send_input', { pane_id: pane, text, keys: ['enter'] }, signal)
+    await requestHerdr(
+      source,
+      'pane.send_input',
+      { pane_id: pane, text, keys: ['enter'] },
+      signal,
+      undefined,
+      ready,
+    )
     return {
       status: status === 'unknown' ? null : (status ?? null),
       ...(wait
@@ -294,8 +309,8 @@ const control: TerminalControl = {
         : {}),
     }
   },
-  async keys(source, pane, keys, _caller, signal) {
-    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal)
+  async keys(source, pane, keys, _caller, { signal, ready }) {
+    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal, undefined, ready)
   },
   async wait(source, pane, { timeout, output }, signal) {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS
@@ -320,10 +335,17 @@ const control: TerminalControl = {
     }
   },
   // Core's stop key: Escape for a program that reports its status, else Ctrl+C.
-  async interrupt(source, pane, _timeout, signal) {
+  async interrupt(source, pane, _timeout, { signal, ready }) {
     const status = await paneStatus(source, pane, signal)
     const key = status && status !== 'unknown' ? 'esc' : 'ctrl+c'
-    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys: [key] }, signal)
+    await requestHerdr(
+      source,
+      'pane.send_keys',
+      { pane_id: pane, keys: [key] },
+      signal,
+      undefined,
+      ready,
+    )
     return { key, outcome: 'unknown' }
   },
 }

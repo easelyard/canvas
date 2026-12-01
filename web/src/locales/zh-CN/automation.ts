@@ -66,11 +66,11 @@ export default {
   },
   endReason: {
     end: '会话自行结束',
-    replaced: '其终端开始了新会话',
+    replaced: '被同一窗格的新会话取代',
     revoked: '在 Canvas 中结束',
     disabled: '其连接已关闭自动化',
     connection: '连接已移除',
-    changed: '连接已指向别处',
+    changed: '连接已更改',
     terminal: '起始终端已关闭',
     idle: '闲置超时',
   },

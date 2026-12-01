@@ -341,9 +341,14 @@ export function connectBridge(bridge: Bridge, timeoutMs = 30_000): Promise<Socke
   })
 }
 
+/** The longest request line a Canvas bridge reads. */
+export const BRIDGE_LINE_BYTES = 16384
+/** A request's line, as `send` writes it. */
+export const requestLine = (value: object) => Buffer.from(JSON.stringify(value) + '\n')
+
 /** Writes one request line, refusing one that is too long for the bridge to read. */
-export function send(socket: Socket, value: object, limit = 16384): Promise<void> {
-  const payload = Buffer.from(JSON.stringify(value) + '\n')
+export function send(socket: Socket, value: object, limit = BRIDGE_LINE_BYTES): Promise<void> {
+  const payload = requestLine(value)
   if (payload.length > limit) throw new CanvasError('Canvas request is too long')
   return new Promise((resolve, reject) =>
     socket.write(payload, (error) => (error ? reject(error) : resolve())),

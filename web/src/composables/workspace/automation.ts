@@ -2,13 +2,14 @@
 // can change, and the requests that wait for a person's answer.
 import { computed, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import type {
-  AutomationAnswer,
-  AutomationGrant,
-  AutomationPrompt,
-  AutomationTrust,
-  AutomationView,
-  AutomationWindow,
+import {
+  readableName,
+  type AutomationAnswer,
+  type AutomationGrant,
+  type AutomationPrompt,
+  type AutomationTrust,
+  type AutomationView,
+  type AutomationWindow,
 } from '../../../../shared/automation'
 import { api, apiContext, isCurrentApi, segment } from '../../api/api'
 import { t } from '../../plugins/i18n'
@@ -114,16 +115,17 @@ export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
  */
 export function usePromptTitle() {
   const place = useWindowPlace()
+  // Window names come from programs: each is made readable as session names are, then isolated
+  // from the text around it, so no name can reorder the rest of the request.
+  const isolated = (text: string) => `\u2068${readableName(text)}\u2069`
   const named = (sourceId: string, windowId?: string) => {
     const where = place(sourceId, windowId)
     return where.kind === 'terminal'
-      ? `${where.name} › ${where.window}`
+      ? `${readableName(where.name)} › ${readableName(where.window)}`
       : where.kind === 'connection'
-        ? where.name
+        ? readableName(where.name)
         : t('assets.removed')
   }
-  // Each name is isolated from the text around it: no name a program chose can reorder the rest.
-  const isolated = (text: string) => `\u2068${text}\u2069`
   return (prompt: AutomationPrompt) =>
     t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
       name: isolated(prompt.name),

@@ -83,10 +83,13 @@ test(
     rpc.close()
     const control = terminalControl(source)
     const signal = new AbortController().signal
+    // Input goes through a gate the runtime opens as it writes; this one always lets it.
+    let gated = 0
+    const input = { signal, ready: () => void gated++ }
     const caller = 'canvas:test-session'
-    await control.send(source, address, 'echo core-$((40+2))', { caller }, signal)
+    await control.send(source, address, 'echo core-$((40+2))', { caller }, input)
     await until(
-      () => control.read(source, address, 10),
+      () => control.read(source, address, 10, signal),
       (read) => read.text.includes('core-42'),
       'the sent command ran',
     )
@@ -101,20 +104,36 @@ test(
       [false, 'timeout'],
       'a wait that runs out checks in',
     )
-    await control.send(source, address, 'sleep 30', { caller }, signal)
-    await control.keys(source, address, ['ctrl+c'], caller, signal)
-    await control.send(source, address, 'echo after-$((1+1))', { caller }, signal)
+    await control.send(source, address, 'sleep 30', { caller }, input)
+    await control.keys(source, address, ['ctrl+c'], caller, input)
+    await control.send(source, address, 'echo after-$((1+1))', { caller }, input)
     await until(
-      () => control.read(source, address),
+      () => control.read(source, address, undefined, signal),
       (read) => read.text.includes('after-2'),
       'ctrl+c stopped the sleep and the shell took the next line',
     )
-    const stopped = await control.interrupt(source, address, 1, signal)
+    const stopped = await control.interrupt(source, address, 1, input)
     assert.equal(stopped.key, 'ctrl+c', 'a program without status is stopped with ctrl+c')
-    await assert.rejects(control.read(source, 'tnone'), (error: Error & { kind?: string }) => {
-      assert.equal(error.kind, 'not_found')
-      return true
-    })
+    assert.equal(gated, 5, 'every input passed the gate once')
+    const shut = {
+      signal,
+      ready: () => {
+        throw new Error('taken back')
+      },
+    }
+    await assert.rejects(
+      control.send(source, address, 'echo never-typed', { caller }, shut),
+      /taken back/u,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    assert.doesNotMatch((await control.read(source, address, 20, signal)).text, /never-typed/u)
+    await assert.rejects(
+      control.read(source, 'tnone', undefined, signal),
+      (error: Error & { kind?: string }) => {
+        assert.equal(error.kind, 'not_found')
+        return true
+      },
+    )
   },
 )
 
@@ -174,8 +193,11 @@ test(
     const pane = snapshot.panes[0]!.pane_id
     const control = terminalControl(source)
     const signal = new AbortController().signal
+    // Input goes through a gate the runtime opens as it writes; this one always lets it.
+    let gated = 0
+    const input = { signal, ready: () => void gated++ }
     const caller = 'canvas:test-session'
-    const sent = await control.send(source, pane, 'echo herdr-$((40+2))', { caller }, signal)
+    const sent = await control.send(source, pane, 'echo herdr-$((40+2))', { caller }, input)
     assert.equal(sent.status, null, 'a shell reports no agent status')
     const matched = await control.wait(
       source,
@@ -184,14 +206,50 @@ test(
       signal,
     )
     assert.deepEqual([matched.ended, matched.reason], [true, 'output'])
-    assert.match((await control.read(source, pane, 10)).text, /herdr-42/u)
+    assert.match((await control.read(source, pane, 10, signal)).text, /herdr-42/u)
     const missed = await control.wait(source, pane, { caller, timeout: 1, output: 'never' }, signal)
     assert.deepEqual([missed.ended, missed.reason], [false, 'timeout'])
     // A pane with no agent status counts as working, as in Core, until the wait runs out.
     const working = await control.wait(source, pane, { caller, timeout: 1 }, signal)
     assert.deepEqual([working.ended, working.reason], [false, 'timeout'])
-    await control.keys(source, pane, ['ctrl+c'], caller, signal)
-    assert.equal((await control.interrupt(source, pane, undefined, signal)).key, 'ctrl+c')
-    await assert.rejects(control.read(source, 'w9:p9'), /not found/u)
+    await control.keys(source, pane, ['ctrl+c'], caller, input)
+    assert.equal((await control.interrupt(source, pane, undefined, input)).key, 'ctrl+c')
+    await assert.rejects(control.read(source, 'w9:p9', undefined, signal), /not found/u)
+    const shut = {
+      signal,
+      ready: () => {
+        throw new Error('taken back')
+      },
+    }
+    await assert.rejects(
+      control.send(source, pane, 'echo never-typed', { caller }, shut),
+      /taken back/u,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    assert.doesNotMatch((await control.read(source, pane, 20, signal)).text, /never-typed/u)
+    // A window id names one window for good: one closed is never given to another, which is why a
+    // person's mark on a window may outlive what a listing shows.
+    const tabs = async () =>
+      ((await api('session.snapshot')).snapshot as { tabs: Array<{ tab_id: string }> }).tabs.map(
+        (tab) => tab.tab_id,
+      )
+    const [workspace] = (
+      (await api('session.snapshot')).snapshot as {
+        workspaces: Array<{ workspace_id: string }>
+      }
+    ).workspaces
+    const closed = (
+      (await api('tab.create', { workspace_id: workspace!.workspace_id, focus: false })).tab as {
+        tab_id: string
+      }
+    ).tab_id
+    await api('tab.close', { tab_id: closed })
+    const next = (
+      (await api('tab.create', { workspace_id: workspace!.workspace_id, focus: false })).tab as {
+        tab_id: string
+      }
+    ).tab_id
+    assert.notEqual(next, closed)
+    assert.ok(!(await tabs()).includes(closed))
   },
 )

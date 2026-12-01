@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import {
   AUTOMATION_ROW_CAP_MS,
   AUTOMATION_ROW_QUIET_MS,
+  readableName,
   type AutomationAccess,
   type AutomationActivityRow,
   type AutomationEndReason,
@@ -66,8 +67,7 @@ const sameTarget = (a?: AutomationWindow, b?: AutomationWindow) =>
  * reorder text) and line breaks become spaces, so a name cannot pass for another in a prompt.
  */
 export function sessionName(value: string | undefined, fallback: string) {
-  const clean = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim()
-  return (clean(value ?? '') || clean(fallback)).slice(0, 100)
+  return (readableName(value ?? '') || readableName(fallback)).slice(0, 100)
 }
 /** A takeover with the names its window had when it was taken. */
 type HeldWindow = AutomationTakeover & AutomationLogTarget
@@ -444,13 +444,19 @@ export class AutomationRecords {
   private settings(): AutomationSettings {
     return this.store.settings().automation
   }
-  /** The session's rows of this kind that events may still join now, newest first. */
-  private openRows(sessionId: string, kind: 'activity' | 'event', now: number) {
+  /** Rows of this kind events may still join now, newest first: a session's, or with none, any. */
+  private openRows(sessionId: string | undefined, kind: 'activity' | 'event', now: number) {
     return this.db
       .prepare(
-        'SELECT id, body FROM automation_log WHERE session_id=? AND kind=? AND ended_at>=? AND started_at>? ORDER BY ended_at DESC, id DESC',
+        'SELECT id, body FROM automation_log WHERE (? IS NULL OR session_id=?) AND kind=? AND ended_at>=? AND started_at>? ORDER BY ended_at DESC, id DESC',
       )
-      .all(sessionId, kind, now - AUTOMATION_ROW_QUIET_MS, now - AUTOMATION_ROW_CAP_MS)
+      .all(
+        sessionId ?? null,
+        sessionId ?? null,
+        kind,
+        now - AUTOMATION_ROW_QUIET_MS,
+        now - AUTOMATION_ROW_CAP_MS,
+      )
       .map((row) => ({ id: Number(row.id), body: JSON.parse(String(row.body)) }))
   }
   private insertRow(session: SessionRow, kind: 'activity' | 'event', now: number, body: object) {
@@ -468,8 +474,13 @@ export class AutomationRecords {
   log(session: SessionRow, target: AutomationLogTarget | undefined, event: AutomationEvent) {
     const now = this.now()
     const key = (value: object) => JSON.stringify({ ...value, target: undefined, count: undefined })
+    // A pane starting session after session is one row too: starts and replacements of the same
+    // name from the same place join, under the latest session they are about.
+    const lifecycle =
+      event.event === 'start' || (event.event === 'end' && event.reason === 'replaced')
     const body = {
       ...event,
+      ...(lifecycle ? { origin: `${session.sourceId}/${session.pane}`, as: session.name } : {}),
       ...(target
         ? {
             target: {
@@ -481,13 +492,13 @@ export class AutomationRecords {
           }
         : {}),
     }
-    const same = this.openRows(session.id, 'event', now).find(
+    const same = this.openRows(lifecycle ? undefined : session.id, 'event', now).find(
       (row) => key(row.body) === key(body) && sameTarget(row.body.target, target),
     )
     if (same)
       this.db
-        .prepare('UPDATE automation_log SET ended_at=?, body=? WHERE id=?')
-        .run(now, JSON.stringify({ ...body, count: same.body.count + 1 }), same.id)
+        .prepare('UPDATE automation_log SET session_id=?, ended_at=?, body=? WHERE id=?')
+        .run(session.id, now, JSON.stringify({ ...body, count: same.body.count + 1 }), same.id)
     else this.insertRow(session, 'event', now, { ...body, count: 1 })
   }
   /** A read or a write on a terminal: counted in the session's current row, never its content. */
