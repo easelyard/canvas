@@ -10,8 +10,11 @@ import { Store, type Canvas, type Source } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict } from './asset-records.ts'
-import { assetName } from '../shared/assets.ts'
+import { assetName, type AssetView } from '../shared/assets.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
+
+const upload = { kind: 'upload' } as const,
+  cli = { kind: 'cli' } as const
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-asset-records-'))
@@ -61,7 +64,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
   const f = await fixture(t)
   const [a, b] = [await f.blob('alpha'), await f.blob('beta')]
   const asset = f.records.create({
-    origin: 'terminal',
+    provenance: cli,
     association: { sourceId: f.source.id, windowId: 'w1' },
     files: [
       { path: 'site/index.html', hash: a },
@@ -82,11 +85,11 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
   )
   assert.equal(asset.windowId, 'w1')
   for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
-    assert.throws(() => f.records.create({ origin: 'upload', files: [{ path, hash: a }] }))
+    assert.throws(() => f.records.create({ provenance: upload, files: [{ path, hash: a }] }))
   assert.throws(
     () =>
       f.records.create({
-        origin: 'upload',
+        provenance: upload,
         files: [
           { path: 'x', hash: a },
           { path: 'x', hash: b },
@@ -95,31 +98,38 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
     AssetConflict,
   )
   assert.throws(
-    () => f.records.addFiles(asset.id, [{ path: 'site', hash: a }]),
+    () => f.records.addFiles(asset.id, [{ path: 'site', hash: a }], { provenance: upload }),
     AssetConflict,
     'a path is a file or a folder, never both',
   )
   assert.throws(() =>
-    f.records.create({ origin: 'upload', files: [{ path: 'gone.txt', hash: 'ab'.repeat(32) }] }),
+    f.records.create({ provenance: upload, files: [{ path: 'gone.txt', hash: 'ab'.repeat(32) }] }),
   )
 })
 
 test('replacing a path needs consent, makes a version, and identical content changes nothing', async (t) => {
   const f = await fixture(t)
   const [one, two, three] = [await f.blob('v1'), await f.blob('v2'), await f.blob('v3')]
-  const asset = f.records.create({ origin: 'upload', files: [{ path: 'report.md', hash: one }] })
+  const asset = f.records.create({ provenance: upload, files: [{ path: 'report.md', hash: one }] })
   assert.throws(
-    () => f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }]),
+    () => f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }], { provenance: upload }),
     (error: unknown) => error instanceof AssetConflict && error.paths[0] === 'report.md',
   )
   const before = f.records.get(asset.id)!.updatedAt
-  const same = f.records.addFiles(asset.id, [{ path: 'report.md', hash: one }], { replace: true })
+  const same = f.records.addFiles(asset.id, [{ path: 'report.md', hash: one }], {
+    replace: true,
+    provenance: upload,
+  })
   assert.deepEqual([same.changed, same.unchanged], [[], ['report.md']])
   assert.equal(same.asset.updatedAt, before, 'no change keeps the update time')
-  f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }], { replace: true })
+  f.records.addFiles(asset.id, [{ path: 'report.md', hash: two }], {
+    replace: true,
+    provenance: upload,
+  })
   const third = f.records.addFiles(asset.id, [{ path: 'report.md', hash: three }], {
     replace: true,
     description: 'Third draft',
+    provenance: upload,
   }).asset
   const file = third.files[0]!
   assert.deepEqual(
@@ -144,9 +154,9 @@ test('the version cap keeps the newest versions, never reuses numbers, and 0 kee
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = await fixture(t)
   const hashes = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((text) => f.blob(text)))
-  const asset = f.records.create({ origin: 'upload', files: [{ path: 'x', hash: hashes[0]! }] })
+  const asset = f.records.create({ provenance: upload, files: [{ path: 'x', hash: hashes[0]! }] })
   for (const hash of hashes.slice(1))
-    f.records.addFiles(asset.id, [{ path: 'x', hash }], { replace: true })
+    f.records.addFiles(asset.id, [{ path: 'x', hash }], { replace: true, provenance: upload })
   assert.equal(f.records.get(asset.id)!.files[0]!.versions.length, 5)
   assert.deepEqual(f.records.prunePreview(0), { versions: 0, bytes: 0 })
   assert.deepEqual(f.records.prunePreview(2), { versions: 3, bytes: 3 })
@@ -160,13 +170,16 @@ test('the version cap keeps the newest versions, never reuses numbers, and 0 kee
   await f.files.collect()
   assert.deepEqual(await storedBlobs(f.root), [hashes[3]!, hashes[4]!].sort())
   const next = await f.blob('f')
-  f.records.addFiles(asset.id, [{ path: 'x', hash: next }], { replace: true })
+  f.records.addFiles(asset.id, [{ path: 'x', hash: next }], { replace: true, provenance: upload })
   assert.deepEqual(
     f.records.get(asset.id)!.files[0]!.versions.map((version) => version.version),
     [6, 5],
   )
   f.store.updateSettings({ assetVersionLimit: 0 })
-  f.records.addFiles(asset.id, [{ path: 'x', hash: await f.blob('g') }], { replace: true })
+  f.records.addFiles(asset.id, [{ path: 'x', hash: await f.blob('g') }], {
+    replace: true,
+    provenance: upload,
+  })
   assert.equal(f.records.get(asset.id)!.files[0]!.versions.length, 3)
 })
 
@@ -174,7 +187,7 @@ test('an Asset outlives its cards; deleting it removes every card and undo resto
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = await fixture(t)
   const hash = await f.blob('kept bytes')
-  const asset = f.records.create({ origin: 'upload', files: [{ path: 'kept.txt', hash }] })
+  const asset = f.records.create({ provenance: upload, files: [{ path: 'kept.txt', hash }] })
   const other = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Two', nodes: [] })
   f.store.addAssetCard(f.canvas.id, asset.id, { x: 10, y: 20 })
   f.store.addAssetCard(f.canvas.id, asset.id, { x: 99, y: 99 })
@@ -212,7 +225,7 @@ test('removing paths takes whole folders, an emptied Asset is deleted, and unkno
   const f = await fixture(t)
   const hash = await f.blob('x')
   const asset = f.records.create({
-    origin: 'upload',
+    provenance: upload,
     files: ['a/1', 'a/2', 'b'].map((path) => ({ path, hash })),
   })
   assert.throws(() => f.records.removeFiles(asset.id, ['missing']), /Not in this Asset/u)
@@ -314,16 +327,20 @@ test('a path that leaves and returns continues its numbers, and a trailing slash
   const f = await fixture(t)
   const [one, two, three] = [await f.blob('1'), await f.blob('2'), await f.blob('3')]
   const asset = f.records.create({
-    origin: 'upload',
+    provenance: upload,
     files: ['x', 'kept', 'dir/y'].map((path) => ({ path, hash: one })),
   })
-  f.records.addFiles(asset.id, [{ path: 'x', hash: two }], { replace: true })
+  f.records.addFiles(asset.id, [{ path: 'x', hash: two }], { replace: true, provenance: upload })
   assert.deepEqual(f.records.removeFiles(asset.id, ['dir/']).removed, ['dir/y'])
   f.records.removeFiles(asset.id, ['x'])
-  const back = f.records.addFiles(asset.id, [
-    { path: 'x', hash: three },
-    { path: 'dir/y', hash: three },
-  ]).asset
+  const back = f.records.addFiles(
+    asset.id,
+    [
+      { path: 'x', hash: three },
+      { path: 'dir/y', hash: three },
+    ],
+    { provenance: upload },
+  ).asset
   assert.deepEqual(
     back.files.map((file) => [file.path, file.current.version]),
     [
@@ -347,7 +364,7 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   const fromA = { sourceId: f.source.id, sourceKey: 'key-a', path: '/a/site/page.html' },
     fromB = { sourceId: other.id, sourceKey: 'key-b', path: '/b/page.html' }
   const asset = f.records.create({
-    origin: 'terminal',
+    provenance: cli,
     pushed: true,
     files: [{ path: 'page.html', hash: a, origin: fromA }],
   })
@@ -355,13 +372,15 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   assert(pushed)
   assert.equal(f.records.update(asset.id, { description: 'Edited' }).pushedAt, pushed)
   assert.equal(
-    f.records.addFiles(asset.id, [{ path: 'notes.txt', hash: c }]).asset.pushedAt,
+    f.records.addFiles(asset.id, [{ path: 'notes.txt', hash: c }], { provenance: upload }).asset
+      .pushedAt,
     pushed,
     'a browser adding files is not a push',
   )
   const later = f.records.addFiles(asset.id, [{ path: 'page.html', hash: b, origin: fromB }], {
     replace: true,
     pushed: true,
+    provenance: cli,
   }).asset
   assert(later.pushedAt! >= pushed)
   assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromB)
@@ -371,8 +390,8 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromA, 'its origin comes back')
   assert.equal(restored.files[0]!.current.sourcePreview, true)
   assert.equal(restored.files[1]!.current.sourcePreview, undefined)
-  const upload = f.records.create({ origin: 'upload', files: [{ path: 'x', hash: c }] })
-  assert.equal(upload.pushedAt, undefined)
+  const uploaded = f.records.create({ provenance: upload, files: [{ path: 'x', hash: c }] })
+  assert.equal(uploaded.pushedAt, undefined)
 })
 
 test('an Asset made with its card is made whole or not at all', async (t) => {
@@ -396,7 +415,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   assert.throws(
     () =>
       f.records.create({
-        origin: 'upload',
+        provenance: upload,
         files: [{ path: 'x', hash }],
         card: { canvasId: full.id, x: 0, y: 0 },
       }),
@@ -404,7 +423,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   )
   assert.deepEqual(f.records.views(), [], 'no Asset is left without the card it was made with')
   const made = f.records.create({
-    origin: 'upload',
+    provenance: upload,
     files: [{ path: 'x', hash }],
     card: { canvasId: f.canvas.id, x: 5, y: 6 },
   })
@@ -417,7 +436,7 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
   const f = await fixture(t)
   const hash = await f.blob('x')
   const asset = f.records.create({
-    origin: 'upload',
+    provenance: upload,
     files: [{ path: 'x', hash }],
     card: { canvasId: f.canvas.id, x: 0, y: 0 },
   })
@@ -446,7 +465,7 @@ test('timelines come a page at a time, newest first, for everything or one termi
   // Created one after another: the clock may not move between them, the row order still does.
   const made = Array.from({ length: 7 }, (_, index) =>
     f.records.create({
-      origin: index % 2 ? 'terminal' : 'upload',
+      provenance: { kind: index % 2 ? 'cli' : 'upload' },
       ...(index % 2 ? { association: terminal } : {}),
       files: [{ path: `file-${index}.txt`, hash }],
     }),
@@ -487,6 +506,106 @@ test('timelines come a page at a time, newest first, for everything or one termi
   assert.deepEqual([body.total, body.page, body.items.length], [3, 2, 1])
   assert.equal((await f.request('/api/assets?windowId=w1')).status, 400)
   assert.equal((await f.request('/api/assets?size=500')).status, 400)
+  // Only what one kind of write created, alone or with a terminal.
+  const cli = f.records.page({ order: 'created', size: 50, provenance: 'cli' })
+  assert.deepEqual(
+    cli.items.map((asset) => asset.id),
+    newest.filter((id) => made.find((asset) => asset.id === id)!.provenance.kind === 'cli'),
+  )
+  assert.equal(f.records.page({ order: 'created', size: 50, provenance: 'scan' }).total, 0)
+  const filtered = (await (
+    await f.request(`/api/assets?provenance=upload&sourceId=${f.source.id}&windowId=w1`)
+  ).json()) as { total: number }
+  assert.equal(filtered.total, 0, 'filters combine')
+  assert.equal(
+    ((await (await f.request('/api/assets?provenance=upload')).json()) as { total: number }).total,
+    4,
+  )
+  assert.equal((await f.request('/api/assets?provenance=terminal')).status, 400)
+})
+
+test('provenance records each write with its names then, and nothing can change it', async (t) => {
+  const f = await fixture(t)
+  const [a, b] = [await f.blob('a'), await f.blob('b')]
+  const asset = f.records.create({
+    provenance: { kind: 'cli', sourceId: f.source.id, window: 'Build' },
+    association: { sourceId: f.source.id, windowId: 'w1' },
+    files: [{ path: 'notes.md', hash: a, sourcePath: '/home/u/notes.md' }],
+  })
+  const pushed = { kind: 'cli', connection: 'Fixture', window: 'Build', path: '/home/u/notes.md' }
+  assert.deepEqual(asset.provenance, pushed)
+  assert.deepEqual(asset.files[0]!.current.provenance, pushed)
+  // Names are what they were: a renamed connection, a later write, a restore and a new place all
+  // leave the record of the first write alone.
+  f.store.put<Source>('source', { ...f.source, name: 'Renamed' })
+  f.records.addFiles(asset.id, [{ path: 'notes.md', hash: b }], {
+    replace: true,
+    provenance: upload,
+  })
+  f.records.update(asset.id, { association: null, description: 'Moved' })
+  const restored = f.records.restoreVersion(asset.id, 'notes.md', 1)
+  assert.deepEqual(restored.provenance, pushed)
+  assert.deepEqual(
+    restored.files[0]!.versions.map((version) => [version.version, version.provenance]),
+    [
+      [3, { kind: 'upload', restoredFrom: 1 }],
+      [2, { kind: 'upload' }],
+      [1, pushed],
+    ],
+  )
+  assert.equal(restored.files[0]!.current.hash, a)
+  // An Asset made of several files records the write, and each version its own path.
+  const several = f.records.create({
+    provenance: { kind: 'scan', sourceId: f.source.id },
+    files: [
+      { path: 'one.txt', hash: a, sourcePath: '/srv/one.txt' },
+      { path: 'two.txt', hash: b, sourcePath: '/srv/two.txt' },
+    ],
+  })
+  assert.deepEqual(several.provenance, { kind: 'scan', connection: 'Renamed' })
+  assert.equal(several.files[1]!.current.provenance.path, '/srv/two.txt')
+  // The database itself refuses to change a record, column by column, in either table.
+  for (const [table, key] of [
+    ['assets', 'id=?'],
+    ['asset_versions', 'asset_id=?'],
+  ] as const)
+    for (const [column, value] of [
+      ['provenance_kind', 'upload'],
+      ['provenance_connection', 'Other'],
+      ['provenance_window', null],
+      ['provenance_path', '/elsewhere'],
+      ['provenance_restored_from', 2],
+    ] as const)
+      assert.throws(
+        () =>
+          f.store.db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${key}`).run(value, asset.id),
+        /Asset provenance cannot change/,
+        `${table}.${column}`,
+      )
+  // Writing the same value is no change, so other edits of the row go on.
+  f.store.db
+    .prepare("UPDATE assets SET provenance_kind='cli', description='x' WHERE id=?")
+    .run(asset.id)
+  assert.equal(f.records.get(asset.id)!.description, 'x')
+})
+
+test("a browser upload is the user's, with no names, whatever terminal it belongs to", async (t) => {
+  const f = await fixture(t)
+  const hash = await f.blob('uploaded')
+  const created = (await (
+    await f.request('/api/assets', 'POST', {
+      files: [{ path: 'a.txt', hash }],
+      association: { sourceId: f.source.id, windowId: 'w1' },
+    })
+  ).json()) as { id: string; provenance: unknown }
+  assert.deepEqual(created.provenance, { kind: 'upload' })
+  const other = await f.blob('more')
+  const added = (await (
+    await f.request(`/api/assets/${created.id}/files`, 'POST', {
+      files: [{ path: 'b.txt', hash: other }],
+    })
+  ).json()) as { asset: AssetView }
+  assert.deepEqual(added.asset.files[1]!.current.provenance, { kind: 'upload' })
 })
 
 test('the shared state holds a summary of Assets, not the Assets themselves', async (t) => {
@@ -505,12 +624,12 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
   await tick()
   const pushed = f.records.create({
-    origin: 'terminal',
+    provenance: cli,
     pushed: true,
     association: terminal,
     files: [{ path: 'report.md', hash }],
   })
-  f.records.create({ origin: 'upload', files: [{ path: 'notes.txt', hash }] })
+  f.records.create({ provenance: upload, files: [{ path: 'notes.txt', hash }] })
   const after = f.store.snapshot()
   assert(after.assets.revision > before.revision, 'every change moves the revision on')
   assert.equal(after.assets.count, 2)
@@ -531,7 +650,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 1])
   await tick()
   const again = f.records.create({
-    origin: 'terminal',
+    provenance: cli,
     association: terminal,
     files: [{ path: 'again.md', hash }],
   })

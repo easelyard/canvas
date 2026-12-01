@@ -68,7 +68,7 @@ export interface OpenDownloadOptions {
   /** Serves `canvas assets` requests of a source's terminals. */
   assets?(
     source: Source,
-    windowId: string | undefined,
+    window: { id: string; name: string } | undefined,
     header: Record<string, unknown>,
     socket: Socket,
   ): Promise<void>
@@ -118,6 +118,8 @@ interface DownloadTicket {
   socket: Socket
   sourceId: string
   windowId: string
+  /** The window's name when the file was read, which an Asset made from it records. */
+  windowName: string
   filename: string
   size: number
   state: DownloadState
@@ -455,7 +457,7 @@ export class OpenDownloadService {
       socket.once('close', this.retainSource(source.id))
       return this.options.assets(
         source,
-        matches.length === 1 ? matches[0]!.id : undefined,
+        matches.length === 1 ? matches[0] : undefined,
         header as Record<string, unknown>,
         socket,
       )
@@ -493,6 +495,7 @@ export class OpenDownloadService {
       socket,
       sourceId: source.id,
       windowId,
+      windowName: window.name,
       ...(path
         ? { origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path } }
         : {}),
@@ -712,7 +715,12 @@ export class OpenDownloadService {
         }
         const complete = async () => {
           const asset = await upload.complete({
-            staged: { sourceId: ticket.sourceId, windowId: ticket.windowId },
+            staged: {
+              kind: 'cli',
+              sourceId: ticket.sourceId,
+              windowId: ticket.windowId,
+              window: ticket.windowName,
+            },
             ...(ticket.origin ? { origin: ticket.origin } : {}),
           })
           if (this.tickets.get(ticket.id) !== ticket) {

@@ -18,6 +18,7 @@ import AssetFileGrid from './AssetFileGrid.vue'
 import AssetPathBar from './AssetPathBar.vue'
 import FileView from './FileView.vue'
 import AssetPlace from './AssetPlace.vue'
+import AssetProvenance from './AssetProvenance.vue'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import CardPreview from '../canvas/CardPreview.vue'
 import CardHeader from '../canvas/CardHeader.vue'
@@ -46,6 +47,7 @@ import {
   downloadAsset,
   removeAssetFiles,
   restoreAssetVersion,
+  useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
 import { useFolderView } from '../../composables/files/asset-folders'
@@ -85,6 +87,8 @@ const folder = useLocalStorage<string>(
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const name = computed(() => assetName(asset.value))
+const assets = useAssets()
+const place = computed(() => assets.place(asset.value))
 const rows = computed(() => cardRows(asset.value, false))
 const folderView = useFolderView(() => rows.value, folder)
 const single = computed(() => asset.value.files.length === 1)
@@ -220,11 +224,13 @@ const menu = computed<DropdownMenuItem[]>(() => [
     onSelect: () => void deleteAsset(asset.value).catch(notify.error),
   },
 ])
-// Each version says when it was written; the one shown is checked, as a menu's choice is.
-const versionItems = computed<DropdownMenuItem[][]>(() => [
+// Each version says when it was written and how; the one shown is checked.
+const versionItems = computed(() => [
   (file.value?.versions ?? []).map((item, index) => ({
+    slot: 'version' as const,
     label: t('assets.version', { version: item.version }),
     description: d(item.createdAt, { dateStyle: 'medium', timeStyle: 'short' }),
+    provenance: item.provenance,
     type: 'checkbox' as const,
     checked: item.version === version.value?.version,
     onSelect: () => (versionShown.value = index ? item.version : undefined),
@@ -363,7 +369,11 @@ const summary = computed(() =>
                 variant="ghost"
                 size="xs"
                 :label="t('assets.version', { version: version?.version ?? 0 })"
-                :title="t('assets.versions')" /></UDropdownMenu
+                :title="t('assets.versions')" /><template #version-description="{ item }"
+                >{{ item.description }}<span aria-hidden="true"> · </span
+                ><AssetProvenance
+                  :provenance="item.provenance"
+                  :place="place" /></template></UDropdownMenu
           ></template>
           <template #copy
             ><UButton
@@ -454,7 +464,8 @@ const summary = computed(() =>
       />
     </nav>
     <footer v-if="!file || single" class="asset-place">
-      <AssetPlace :asset="asset" />
+      <AssetPlace :place="place" /><span aria-hidden="true">·</span
+      ><AssetProvenance :provenance="asset.provenance" :place="place" />
     </footer>
     <CardPreview
       v-if="mobilePreview && !editing"

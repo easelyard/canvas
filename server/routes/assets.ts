@@ -5,7 +5,12 @@ import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
-import { assetName, defaultAssetPageSize, maxAssetPageSize } from '../../shared/assets.ts'
+import {
+  assetName,
+  defaultAssetPageSize,
+  maxAssetPageSize,
+  provenanceKinds,
+} from '../../shared/assets.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
 import type { RouteContext } from './context.ts'
@@ -34,7 +39,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       ? { error: error.message, code: 'asset-conflict', paths: error.paths }
       : undefined
 
-  // Timelines, a page at a time: every Asset, or one terminal's.
+  // Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.
   const pageSchema = associationSchema
     .partial()
     .extend({
@@ -42,6 +47,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       size: z.coerce.number().int().min(1).max(maxAssetPageSize).default(defaultAssetPageSize),
       page: z.coerce.number().int().min(1).optional(),
       focus: z.string().min(1).max(100).optional(),
+      provenance: z.enum(provenanceKinds).optional(),
     })
     .refine((query) => !query.windowId || query.sourceId, 'A terminal needs its connection')
   app.get('/api/assets', (c) => c.json(records.page(pageSchema.parse(c.req.query()))))
@@ -95,7 +101,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       return c.json({ error: 'Canvas not found' }, 404)
     try {
       const asset = records.create({
-        origin: 'upload',
+        provenance: { kind: 'upload' },
         description: input.description,
         association: association(input.association),
         files: input.files,
@@ -119,7 +125,12 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       .strict()
       .parse(await c.req.json())
     try {
-      return c.json(records.addFiles(c.req.param('id'), input.files, input))
+      return c.json(
+        records.addFiles(c.req.param('id'), input.files, {
+          ...input,
+          provenance: { kind: 'upload' },
+        }),
+      )
     } catch (error) {
       const body = conflict(error)
       if (body) return c.json(body, 409)
@@ -225,30 +236,23 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     const id = options.stagedAssetId?.(c.req.param('ticket'), session)
     const staged = id ? options.assets?.temporaryAsset(id) : undefined
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
-    // Its origin counts only while its connection still has the address it was read at.
+    // Its origin counts only while its connection still has the address it was read at; the
+    // provenance records where it was read whatever became of that.
     const source = staged.origin && store.get<Source>('source', staged.origin.sourceId)
     const file: NewFile = {
       path: assetPath(staged.asset.filename),
       hash: staged.asset.hash,
+      ...(staged.origin ? { sourcePath: staged.origin.path } : {}),
       ...(source && sourceConnectionKey(source) === staged.origin!.sourceKey
         ? { origin: staged.origin }
         : {}),
     }
+    const { kind, sourceId, windowId, window } = staged.from
+    const provenance = { kind, sourceId, ...(window ? { window } : {}) }
     try {
-      if (to) return c.json(records.addFiles(to, [file], { replace }).asset)
+      if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
       return c.json(
-        records.create({
-          origin: 'terminal',
-          files: [file],
-          ...(staged.association?.sourceId
-            ? {
-                association: {
-                  sourceId: staged.association.sourceId,
-                  ...(staged.association.windowId ? { windowId: staged.association.windowId } : {}),
-                },
-              }
-            : {}),
-        }),
+        records.create({ provenance, association: { sourceId, windowId }, files: [file] }),
         201,
       )
     } catch (error) {

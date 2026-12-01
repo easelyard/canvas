@@ -13,6 +13,8 @@ interface Access {
 export interface WindowFileOptions {
   store: Store
   assets: AssetStore
+  /** The name a window has now, while it is open; a scan's provenance records it. */
+  windowName(sourceId: string, windowId: string): string | undefined
   registerStaged(assetId: string, sessionId: string): string
   readFile?(source: Source, path: string, signal: AbortSignal): Promise<SourceFile>
   regularFiles?(source: Source, paths: string[], signal: AbortSignal): Promise<Map<string, string>>
@@ -104,7 +106,12 @@ export class WindowFileService {
         current()
         const asset = await upload.complete(
           {
-            staged: { sourceId: source.id, windowId },
+            staged: {
+              kind: 'scan',
+              sourceId: source.id,
+              windowId,
+              window: this.options.windowName(source.id, windowId),
+            },
             origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
           },
           signal,
@@ -149,6 +156,7 @@ export class WindowFileService {
           files.push({
             path: assetPath(file.filename),
             hash,
+            sourcePath: path,
             origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
           })
         } finally {
@@ -156,10 +164,14 @@ export class WindowFileService {
         }
       }
       current()
-      const records = this.options.store.assets
-      if (options.to) return records.addFiles(options.to, files, { replace: options.replace }).asset
+      // A scan's save records the window it was read in, as that window is called now.
+      const records = this.options.store.assets,
+        window = this.options.windowName(source.id, windowId),
+        provenance = { kind: 'scan' as const, sourceId: source.id, ...(window ? { window } : {}) }
+      if (options.to)
+        return records.addFiles(options.to, files, { replace: options.replace, provenance }).asset
       return records.create({
-        origin: 'terminal',
+        provenance,
         association: { sourceId: source.id, windowId },
         files,
       })
