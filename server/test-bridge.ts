@@ -101,12 +101,18 @@ export async function bridgeFixture(t: TestContext) {
       return { key: 'ctrl+c', outcome: 'stopped' }
     },
   }
-  let locks = 0
+  /** What each window's viewers were told of its automation, and what its recording marked. */
+  const published: Array<{ windowId: string; message: object }> = []
+  const marks: Array<{ windowId: string; label: string }> = []
   const automation = new AutomationService({
     store,
     resources,
     control: () => control,
-    locksChanged: () => void locks++,
+    terminals: {
+      windowState: () => {},
+      publish: async (_sourceId, windowId, message) => void published.push({ windowId, message }),
+    },
+    recordings: { mark: (_sourceId, windowId, label) => void marks.push({ windowId, label }) },
   })
   const service = new OpenDownloadService({
     registryDirectory: registry,
@@ -170,7 +176,8 @@ export async function bridgeFixture(t: TestContext) {
     automation,
     calls,
     slow,
-    locks: () => locks,
+    published,
+    marks,
     canvas,
     /** Keeps an Asset of one small file, belonging where `association` says. */
     async addAsset(description: string, association?: { sourceId: string; windowId?: string }) {

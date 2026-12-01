@@ -17,9 +17,7 @@ import { useViewStore } from '../../stores/view'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { notify, toastAction } from '../notify'
 import { useWindowPlace } from './window-place'
-
-const same = (a: AutomationWindow, sourceId: string, windowId: string) =>
-  a.sourceId === sourceId && a.windowId === windowId
+import { windowAutomation } from '../terminal/window-automation'
 
 export function useAutomation() {
   const workspace = useWorkspaceStore()
@@ -31,10 +29,10 @@ export function useAutomation() {
     summary,
     /** The session holding the window, which every browser shows whatever its Features. */
     takeover: (sourceId: string, windowId: string) =>
-      summary.value?.takeovers.find((item) => same(item, sourceId, windowId)),
+      windowAutomation(sourceId, windowId)?.takeover ?? undefined,
     /** Whether a person keeps the window to themselves, also shown in every browser. */
     exclusive: (sourceId: string, windowId: string) =>
-      !!summary.value?.exclusive.some((item) => same(item, sourceId, windowId)),
+      !!windowAutomation(sourceId, windowId)?.exclusive,
     /** The session a terminal started, if it has one. */
     startedIn: (sourceId: string, windowId: string) =>
       summary.value?.sessions.find(

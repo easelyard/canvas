@@ -11,7 +11,12 @@ import { Events, Latest } from './channels.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { RecordingService, type RecordingTerminals } from './recording.ts'
 import { Store, type Source } from './state.ts'
-import { LiveTerminal, type TerminalManager, type TerminalTarget } from './terminals.ts'
+import {
+  LiveTerminal,
+  type TerminalManager,
+  type TerminalTarget,
+  type WindowState,
+} from './terminals.ts'
 import type { Screen, TransportExit, WindowTransport } from './transport.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
@@ -154,7 +159,7 @@ async function fixture(t: TestContext, options: { free?: () => number; quiet?: b
   const windows: ReturnType<typeof fakeWindow>[] = []
   let current: ReturnType<typeof fakeWindow> | undefined
   const published: RecordingState[] = []
-  const states: Array<(sourceId: string, windowId: string) => object> = []
+  const states: WindowState[] = []
   let failOpen = false
   // While set, an open waits for it, as one over a slow connection does.
   let gate: Promise<void> | undefined

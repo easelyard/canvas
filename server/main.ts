@@ -65,7 +65,7 @@ const terminals = new TerminalManager(
     ),
   (source, windowId) => store.markWindowRead(source, windowId),
 )
-terminals.windowState(captureState)
+terminals.windowState({ message: captureState })
 const watchers = new SourceWatchers({
   sources: () => store.list<Source>('source'),
   follow: followResources,
@@ -78,14 +78,21 @@ store.on('change', (normalGeometryChanged: boolean) => {
   if (normalGeometryChanged) terminals.refreshNormalSizes()
   watchers.sync()
 })
-// A session holding a window locks every browser's input to it.
+const recordings = new RecordingService({
+  store,
+  assets,
+  terminals,
+  directory: join(dataDir, 'recordings'),
+})
+void recordings.resume()
+// A session holding a window locks every browser's input to it, and its recording marks that.
 const automation = new AutomationService({
   store,
   resources: listResources,
   control: terminalControl,
-  locksChanged: () => terminals.inputLocksChanged(),
+  terminals,
+  recordings,
 })
-terminals.inputLock = (sourceId, windowId) => automation.locked(sourceId, windowId)
 watchers.changes.subscribe((resource) => automation.observe(resource))
 const uploads = new UploadService(terminals)
 const sourcePreviews = new SourcePreviewService(store, captures)
@@ -125,13 +132,6 @@ const downloads = new OpenDownloadService({
       : undefined
   },
 })
-const recordings = new RecordingService({
-  store,
-  assets,
-  terminals,
-  directory: join(dataDir, 'recordings'),
-})
-void recordings.resume()
 const windowFiles = new WindowFileService({
   store,
   assets,

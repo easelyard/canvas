@@ -6,8 +6,7 @@ import { t } from '../../plugins/i18n'
 import { sameTerminalGrid } from '../../utils/terminal/terminal-geometry'
 import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect'
 import { disconnectDownloads, receiveDownload } from '../files/downloads'
-import { receiveCapture, removeCaptures } from './capture'
-import { receiveRecording, removeRecordings } from './recording'
+import { receiveWindowState, removeWindowStates } from './window-states'
 import { receiveDirectory } from './directories'
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
 import { log, logging } from '../../utils/diagnostics/log'
@@ -133,8 +132,7 @@ export function connectionFailed(
 /** The native window is gone: every view of it closes for good. */
 export function windowRemoved(session: Session, at?: unknown) {
   const { sourceId, windowId } = session.resource
-  removeCaptures(sourceId, windowId)
-  removeRecordings(sourceId, windowId)
+  removeWindowStates(sourceId, windowId)
   for (const view of windowSessions(sourceId, windowId)) {
     if (view.state.status === 'closed') continue
     view.selectionRevision = (view.selectionRevision || 0) + 1
@@ -305,8 +303,7 @@ function receive(
     refreshUploads(session)
   } else if (
     receiveDownload(connection, message) ||
-    receiveCapture(sourceId, windowId, message) ||
-    receiveRecording(sourceId, windowId, message) ||
+    receiveWindowState(sourceId, windowId, message) ||
     receiveDirectory(connection, message) ||
     receiveUrl(connection, message) ||
     session.uploads.receive(message)

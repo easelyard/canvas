@@ -144,12 +144,20 @@ export interface LiveTerminalOptions {
   onClose(): void
   /** The window went away while a browser had it in front. */
   onFocusedRemove?(): void
-  /** Window state every viewer holds, such as its capture or recording: sent on joining. */
-  states?(): object[]
+  /** Window state every viewer holds, such as its capture, recording or takeover. */
+  states?: readonly WindowState[]
   /** A browser started reading the window. */
   onReadFocus?(): void
-  /** An automation session took the window over: every browser may only read it meanwhile. */
-  inputLocked?(): boolean
+}
+/**
+ * State of a window every viewer holds, the server's and the same for every browser, such as its
+ * capture, recording or takeover.
+ */
+export interface WindowState {
+  /** What a browser holds of it, sent to each as it joins the window. */
+  message(sourceId: string, windowId: string): object
+  /** Whether people may only read the window while it holds, as during a session's takeover. */
+  locksInput?(sourceId: string, windowId: string): boolean
 }
 /** How long a window no browser shows stays open, as its source's watch does. */
 const IDLE_MS = 20_000
@@ -613,7 +621,8 @@ export class LiveTerminal {
     if (!this.controller) this.controller = ws
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
-    for (const state of this.options.states?.() ?? []) json(ws, state)
+    for (const state of this.options.states ?? [])
+      json(ws, state.message(this.sourceId, this.windowId))
     this.snapshot(ws)
     this.status()
     json(ws, this.geometry.state(record))
@@ -777,6 +786,11 @@ export class LiveTerminal {
     if (this.closed) return
     for (const ws of this.clients.keys()) json(ws, message)
   }
+  /** A window state changed: every browser is told, and told again whether it may type. */
+  publishState(message: object) {
+    this.broadcast(message)
+    if (this.locked !== this.lockedSent) this.status()
+  }
   /** Keeps the window open with no browser on it until disposed; `closed` hears when it closes. */
   hold(closed: (removed: boolean) => void): Disposable {
     this.holders.add(closed)
@@ -810,11 +824,14 @@ export class LiveTerminal {
     // takes input ownership or replaces an active temporary viewport.
     this.geometry.persistent(size)
   }
+  /** A window state leaves people only reading the window. */
   private get locked() {
-    return !!this.options.inputLocked?.()
+    return !!this.options.states?.some((state) => state.locksInput?.(this.sourceId, this.windowId))
   }
+  /** Whether browsers were last told the window is locked. */
+  private lockedSent = false
   status() {
-    const locked = this.locked
+    const locked = (this.lockedSent = this.locked)
     for (const ws of this.clients.keys())
       json(ws, {
         type: 'status',
@@ -873,8 +890,6 @@ export class TerminalManager {
   private readonly intake: NotificationIntake
   /** Sources whose open windows changed what Canvas adds to their listing. */
   readonly listingChanges = new Events<string>()
-  /** Whether an automation session holds the window, which locks every browser's input. */
-  inputLock?: (sourceId: string, windowId: string) => boolean
   constructor(
     private readonly reads?: CompletionReads,
     private readonly onFocusedWindowRemoved?: (source: Source, windowId: string) => void,
@@ -916,10 +931,6 @@ export class TerminalManager {
         terminal.connectionKey === connection,
     )
   }
-  /** Takeovers changed: every open window tells its browsers whether they may type. */
-  inputLocksChanged() {
-    for (const terminal of this.live) if (!terminal.closed) terminal.status()
-  }
   refreshNormalSizes() {
     if (this.stopped) return
     for (const terminal of this.live)
@@ -933,23 +944,28 @@ export class TerminalManager {
   }
   /** Each window as it opens, whoever opened it. */
   readonly opened = new Events<LiveTerminal>()
-  private readonly states: Array<(sourceId: string, windowId: string) => object> = []
+  private readonly states: WindowState[] = []
   /**
-   * Window state every viewer holds, such as its capture or recording: the server's, and the same
-   * for every browser. Each is sent to a browser as it joins the window, in the order given here.
+   * Window state every viewer holds, such as its capture, recording or takeover. Each is sent to a
+   * browser as it joins the window, in the order given here.
    */
-  windowState(state: (sourceId: string, windowId: string) => object) {
+  windowState(state: WindowState) {
     this.states.push(state)
+  }
+  /** Whether a window state leaves people only reading the window. */
+  private inputLocked(sourceId: string, windowId: string) {
+    return this.states.some((state) => state.locksInput?.(sourceId, windowId))
   }
   /**
    * A window's state changed: its normal size, which a state may change (a capture's toolbar),
-   * is read again, and every browser on it is told, later ones on joining.
+   * is read again, and every browser on it is told, later ones on joining, with whether they may
+   * type when that changed.
    */
   async publish(sourceId: string, windowId: string, message: object) {
     const terminal = await this.entry(sourceId, windowId)
     if (!terminal) return
     terminal.setNormalSize(this.normalSize(sourceId, windowId))
-    terminal.broadcast(message)
+    terminal.publishState(message)
   }
   /**
    * The window's live terminal, opened with no browser if it was not open. It closes once nothing
@@ -984,9 +1000,8 @@ export class TerminalManager {
               this.listingChanges.emit(source.id)
             },
             onFocusedRemove: () => this.onFocusedWindowRemoved?.(source, target.windowId),
-            states: () => this.states.map((state) => state(source.id, target.windowId)),
+            states: this.states,
             onReadFocus: () => this.onWindowRead?.(source, target.windowId),
-            inputLocked: () => !!this.inputLock?.(source.id, target.windowId),
           })
           this.live.add(terminal)
           this.opened.emit(terminal)
@@ -1064,7 +1079,7 @@ export class TerminalManager {
     authorized: () => boolean,
   ) {
     // A person changes the window's panes only while no session holds it, like its input.
-    const allowed = () => authorized() && !this.inputLock?.(source.id, windowId)
+    const allowed = () => authorized() && !this.inputLocked(source.id, windowId)
     if (!allowed()) throw new Error('takenOver')
     return (await this.paneClient(source, spaceId, windowId)).paneAction(context, action, allowed)
   }

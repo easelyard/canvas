@@ -58,8 +58,6 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
   })),
 ]
 const log = computed(() => view.value?.log ?? [])
-const takeovers = (session: AutomationSessionView) =>
-  automation.summary.value?.takeovers.filter((item) => item.sessionId === session.id) ?? []
 
 // A focus is shown once its session is: scrolled to and outlined.
 const highlighted = ref(props.focus)
@@ -222,8 +220,8 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
             @update:model-value="(trust) => setTrust(session, trust)"
           />
         </UFormField>
-        <ul v-if="takeovers(session).length || session.grants.length" class="automation-holds">
-          <li v-for="item in takeovers(session)" :key="`take:${item.sourceId}/${item.windowId}`">
+        <ul v-if="session.takeovers.length || session.grants.length" class="automation-holds">
+          <li v-for="item in session.takeovers" :key="`take:${item.sourceId}/${item.windowId}`">
             <UIcon name="i-lucide-hand" class="size-3.5 shrink-0 text-warning" /><span>{{
               t('automation.holding')
             }}</span

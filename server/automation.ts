@@ -4,6 +4,7 @@
 // input to it and refuses every other session's; a window a person keeps refuses takeovers.
 import { randomUUID } from 'node:crypto'
 import type { Socket } from 'node:net'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
   trustCovers,
@@ -11,9 +12,11 @@ import {
   type AutomationAnswer,
   type AutomationLogTarget,
   type AutomationPrompt,
+  type AutomationTakeover,
   type AutomationTrust,
   type AutomationView,
   type AutomationWindow,
+  type AutomationWindowState,
 } from '../shared/automation.ts'
 import { resolveCli } from '../shared/settings.ts'
 import {
@@ -31,9 +34,13 @@ import {
   type WindowResource,
 } from './runtimes.ts'
 import type { Source, Store } from './state.ts'
+import type { TerminalManager } from './terminals.ts'
+import type { RecordingService } from './recording.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 const windowKey = (window: AutomationWindow) => `${window.sourceId}/${window.windowId}`
+/** A window no session holds and people do not keep. */
+const nothingShown: AutomationWindowState = { type: 'automation', takeover: null, exclusive: false }
 
 /** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
 const requestSchema = z.object({
@@ -107,8 +114,10 @@ export interface AutomationOptions {
   store: Store
   resources(source: Source): Promise<SourceResource>
   control(source: Source): TerminalControl
-  /** The windows sessions hold changed: browsers' input to some is locked or unlocked now. */
-  locksChanged(): void
+  /** Where a window's automation reaches its viewers, as its other window state does. */
+  terminals: Pick<TerminalManager, 'windowState' | 'publish'>
+  /** A window's recording marks who took it over and how it was let go. */
+  recordings?: Pick<RecordingService, 'mark'>
   /** How often idle sessions and takeovers are looked for. */
   sweepMs?: number
 }
@@ -131,8 +140,11 @@ interface InFlight {
 export class AutomationService implements Disposable {
   private readonly pending = new Map<string, Pending>()
   private readonly inFlight = new Set<InFlight>()
-  /** The windows a session holds, as `sourceId/windowId`; every browser input asks this. */
-  private held = new Set<string>()
+  /**
+   * Each window's automation as its viewers were last told, by `sourceId/windowId`, for windows a
+   * session holds or people keep; every browser input asks it.
+   */
+  private shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
   private readonly sweeper: ReturnType<typeof setInterval>
   private readonly records: AutomationRecords
   private readonly store: Store
@@ -142,6 +154,10 @@ export class AutomationService implements Disposable {
     this.records = options.store.automation
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
+    options.terminals.windowState({
+      message: (sourceId, windowId) => this.windowState(sourceId, windowId),
+      locksInput: (sourceId, windowId) => this.locked(sourceId, windowId),
+    })
     this.store.on('change', this.reconcile)
     this.reconcile()
     this.sweep()
@@ -149,7 +165,11 @@ export class AutomationService implements Disposable {
 
   /** Whether a session holds the window: every browser may only read it. */
   locked(sourceId: string, windowId: string): boolean {
-    return this.held.has(windowKey({ sourceId, windowId }))
+    return !!this.shown.get(windowKey({ sourceId, windowId }))?.state.takeover
+  }
+  /** The window's automation, as every viewer of it holds it. */
+  windowState(sourceId: string, windowId: string): AutomationWindowState {
+    return this.shown.get(windowKey({ sourceId, windowId }))?.state ?? nothingShown
   }
 
   // What a person does in a browser.
@@ -252,10 +272,54 @@ export class AutomationService implements Disposable {
         request.why = 'taken-back'
       if (request.why) request.abort.abort()
     }
-    const held = new Set(takeovers.map(windowKey))
-    const changed = held.size !== this.held.size || [...held].some((key) => !this.held.has(key))
-    this.held = held
-    if (changed) this.options.locksChanged()
+    this.show(takeovers)
+  }
+
+  /**
+   * Tells each window's viewers of a change in who holds it or whether people keep it, which a
+   * recording of the window marks: who took it over, and whether they let it go or a person took
+   * it back.
+   */
+  private show(takeovers: AutomationTakeover[]) {
+    const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
+    const entry = (window: AutomationWindow) => {
+      const key = windowKey(window)
+      let found = shown.get(key)
+      if (!found)
+        shown.set(
+          key,
+          (found = {
+            window: { sourceId: window.sourceId, windowId: window.windowId },
+            state: { ...nothingShown },
+          }),
+        )
+      return found.state
+    }
+    for (const item of takeovers)
+      entry(item).takeover = { sessionId: item.sessionId, name: item.name }
+    for (const item of this.records.exclusiveWindows()) entry(item).exclusive = true
+    const previous = this.shown
+    this.shown = shown
+    for (const key of new Set([...previous.keys(), ...shown.keys()])) {
+      const { window } = (shown.get(key) ?? previous.get(key))!
+      const before = previous.get(key)?.state ?? nothingShown,
+        after = shown.get(key)?.state ?? nothingShown
+      if (isDeepStrictEqual(before, after)) continue
+      const { sourceId, windowId } = window
+      if (before.takeover?.sessionId !== after.takeover?.sessionId) {
+        if (before.takeover)
+          this.options.recordings?.mark(
+            sourceId,
+            windowId,
+            after.exclusive && !before.exclusive
+              ? `taken back from ${before.takeover.name}`
+              : `released by ${before.takeover.name}`,
+          )
+        if (after.takeover)
+          this.options.recordings?.mark(sourceId, windowId, `taken over by ${after.takeover.name}`)
+      }
+      void this.options.terminals.publish(sourceId, windowId, after)
+    }
   }
 
   // A terminal's request, over its connection's bridge.
