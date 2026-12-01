@@ -459,34 +459,75 @@ test('automation: a session ends when its pane closes, and a pane nobody lists i
   )
 })
 
-test('automation: a send still typing keeps its takeover, and one stopped after it went says so', async (t) => {
+test('automation: a takeover idles from its last input; a send waiting on its outcome reads on', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.store.updateSettings({ automation: { takeoverIdleMinutes: 1, sessionIdleHours: 1 } })
+  const longAgo = () => {
+    f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 7_200_000)
+    f.store.db.prepare('UPDATE automation_sessions SET active_at=?').run(Date.now() - 7_200_000)
+  }
+  // Input on its way keeps the takeover, however long the runtime takes to type it.
+  let typed!: () => void
+  f.slow.send = new Promise((resolve) => (typed = resolve))
+  let reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   let finish!: () => void
   f.slow.wait = new Promise((resolve) => (finish = resolve))
-  const reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   const sending = f.canvas(['automation', 'send', '--wait', 'Alpha/build', 'make'])
   await reached
-  await new Promise((resolve) => setImmediate(resolve))
-  // Long past the idle time, the takeover stays while the send runs.
-  f.store.updateSettings({ automation: { takeoverIdleMinutes: 1, sessionIdleHours: 1 } })
-  f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 7_200_000)
-  f.store.db.prepare('UPDATE automation_sessions SET active_at=?').run(Date.now() - 7_200_000)
-  for (let i = 0; i < 100 && !f.calls.some((call) => call.op === 'send'); i++)
-    await new Promise((resolve) => setTimeout(resolve, 10))
+  longAgo()
   f.automation.sweep()
   assert.equal(f.automation.locked(f.source.id, 'build'), true)
-  assert.ok(f.store.automation.session(session))
-  // A person takes it back while the program still works on what was typed.
-  f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
+  // Typed, what remains is a wait, which holds nothing: idle, the takeover goes.
+  reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  typed()
+  for (let i = 0; i < 100 && !f.calls.some((call) => call.op === 'send'); i++)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  longAgo()
+  f.automation.sweep()
+  assert.equal(f.automation.locked(f.source.id, 'build'), false)
+  assert.ok(f.store.automation.session(session), 'a session at work is not idle')
+  // Its trust lets it read, so its wait goes on.
   finish()
   const sent = await sending
-  assert.equal(sent.code, 1)
-  assert.equal(
-    sent.stderr,
-    'canvas: sent, then interrupted: a person took this terminal back in Canvas\n',
-  )
+  assert.equal(sent.code, 0, sent.stderr)
   assert.equal(f.calls.filter((call) => call.op === 'send').length, 1)
+})
+
+test('automation: a wait holds no takeover, and stops when the session may no longer read', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setTrust(session, 'readwrite')
+  assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
+  f.store.updateSettings({ automation: { takeoverIdleMinutes: 1 } })
+  let finish!: () => void
+  f.slow.wait = new Promise((resolve) => (finish = resolve))
+  let reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const waiting = f.canvas(['automation', 'wait', 'Alpha/build', '--timeout', '86400'])
+  await reached
+  f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 7_200_000)
+  f.automation.sweep()
+  assert.equal(f.automation.locked(f.source.id, 'build'), false, 'waiting is not input')
+  // The session's trust goes down while it waits: it may no longer read, and the wait ends.
+  f.automation.setTrust(session, 'none')
+  const stopped = await waiting
+  assert.equal(stopped.code, 1)
+  assert.equal(
+    stopped.stderr,
+    'canvas: it may no longer read this terminal; its rights changed in Canvas\n',
+  )
+  // A read a person allowed once stays allowed, whatever its session's rights do meanwhile.
+  f.store.updateSettings({ automation: { promptSeconds: 30 } })
+  reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
+  const once = f.canvas(['automation', 'wait', 'Alpha/docs'])
+  for (let i = 0; i < 100 && !f.store.snapshot().automation.prompts.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  f.automation.answer(f.store.snapshot().automation.prompts[0]!.id, 'once')
+  await reached
+  f.automation.setTrust(session, 'read')
+  f.automation.setTrust(session, 'none')
+  finish()
+  assert.equal((await once).code, 0)
 })

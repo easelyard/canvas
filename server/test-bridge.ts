@@ -94,6 +94,8 @@ export async function bridgeFixture(t: TestContext) {
       calls.push({ op: 'keys', terminal, keys })
     },
     async wait(_source, terminal, options) {
+      slow.reached?.()
+      await slow.wait
       calls.push({ op: 'wait', terminal, caller: options.caller })
       return { ended: true, reason: 'status', status: 'idle' }
     },
