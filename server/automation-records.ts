@@ -415,16 +415,22 @@ export class AutomationRecords {
   }
 
   /**
-   * What a connection listed, read from the server's sequence `read`: a session whose terminal it
-   * no longer has ends, and a takeover or grant of a window it no longer has goes, for a window
-   * number a runtime gives again names another window. What was made after the read began has a
-   * higher number, is newer than the listing, and stays. A person's own mark on a window ends only
-   * when they end it.
+   * What a connection listed, read from the server's sequence `read`: a session whose pane or
+   * window it no longer has ends, and a takeover or grant of a window it no longer has goes, for a
+   * number a runtime gives again names another. What was made after the read began has a higher
+   * number, is newer than the listing, and stays. A person's own mark on a window ends only when
+   * they end it.
    */
-  observe(sourceId: string, listed: ReadonlySet<string>, read: number): boolean {
-    const gone = (windowId: string | undefined) => !!windowId && !listed.has(windowId)
+  observe(
+    sourceId: string,
+    listed: { windows: ReadonlySet<string>; panes: ReadonlySet<string> },
+    read: number,
+  ): boolean {
+    const gone = (windowId: string | undefined) => !!windowId && !listed.windows.has(windowId)
+    const closed = (session: SessionRow) =>
+      gone(session.windowId) || (!!session.pane && !listed.panes.has(session.pane))
     let changed = !!this.end(
-      (session) => session.sourceId === sourceId && gone(session.windowId) && session.seq <= read,
+      (session) => session.sourceId === sourceId && closed(session) && session.seq <= read,
       'terminal',
       false,
     ).ended.length

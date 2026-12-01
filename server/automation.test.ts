@@ -403,6 +403,36 @@ test('automation: two agents in two panes of one window keep their own sessions'
   assert.ok(f.store.automation.session(again))
 })
 
+test('automation: a session ends when its pane closes, and a pane nobody lists is outside any', async (t) => {
+  const f = await bridgeFixture(t)
+  const second = (
+    await f.canvas(['automation', 'start', '--name', 'two'], 'origin-second')
+  ).stdout.trim()
+  assert.equal(f.store.automation.session(second)?.windowId, 'origin')
+  // The pane closes; its window stays.
+  const origin = f.windows[0]!
+  origin.panes = origin.panes.filter((pane) => pane.id !== 'origin-second')
+  const old = await f.canvas(['automation', 'status', '--session', second])
+  assert.equal(old.stderr, 'canvas: this automation session has ended: its terminal closed\n')
+  // A pane the connection does not list says nothing of where a session starts.
+  const ghosts = await Promise.all(
+    ['one', 'two'].map(async (name) =>
+      (await f.canvas(['automation', 'start', '--name', name], 'ghost-pane')).stdout.trim(),
+    ),
+  )
+  assert.deepEqual(
+    ghosts.map((id) => {
+      const session = f.store.automation.session(id)!
+      return [session.pane, session.windowId]
+    }),
+    [
+      ['', undefined],
+      ['', undefined],
+    ],
+    'both start outside any pane, neither replacing the other',
+  )
+})
+
 test('automation: a send still typing keeps its takeover, and one stopped after it went says so', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
