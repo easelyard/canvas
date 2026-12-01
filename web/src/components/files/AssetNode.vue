@@ -534,7 +534,8 @@ const summary = computed(() =>
       />
     </nav>
     <footer v-if="!showingFile || single" class="asset-place">
-      <AssetPlace :place="place" /><span aria-hidden="true">·</span
+      <template v-if="place"
+        ><AssetPlace :place="place" /><span aria-hidden="true">·</span></template
       ><AssetProvenance :provenance="asset.provenance" :place="place" />
     </footer>
     <CardPreview
