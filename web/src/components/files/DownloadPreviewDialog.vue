@@ -15,6 +15,7 @@ import MediaPreview from './MediaPreview.vue'
 import TextPreview from './TextPreview.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import SitePreview from './SitePreview.vue'
+import PreviewStatus from './PreviewStatus.vue'
 import ToolTransition from '../ToolTransition.vue'
 import {
   downloadPreview,
@@ -420,45 +421,25 @@ onBeforeUnmount(() => request?.abort())
           :frame-key="`site:dialog:${downloadPreview.id}`"
           focusable
         />
-        <div v-else-if="ticketError && !previewUrl" class="download-preview-status" role="alert">
-          <span>{{ t('panels.preview.unavailable') }}</span
-          ><UButton color="primary" variant="link" size="xs" @click="retryTicket">{{
-            t('common.retry')
-          }}</UButton>
-        </div>
-        <div
+        <PreviewStatus v-if="ticketError && !previewUrl" overlay :retry="retryTicket" />
+        <PreviewStatus
           v-else-if="
             loading || (!['text', 'cast'].includes(downloadPreview.preview) && !previewUrl)
           "
-          class="download-preview-status"
-          role="status"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-          />
-          {{ t('common.loading') }}
-        </div>
-        <div
+          overlay
+          loading
+        />
+        <PreviewStatus
           v-if="
             !site &&
             error &&
             downloadPreview.preview !== 'audio' &&
             downloadPreview.preview !== 'video'
           "
-          class="download-preview-status"
-          role="alert"
-        >
-          <span>{{ error instanceof Error ? error.message : t(error) }}</span
-          ><UButton
-            v-if="downloadPreview.preview === 'text'"
-            color="primary"
-            variant="link"
-            size="xs"
-            @click="loadText"
-            >{{ t('common.retry') }}</UButton
-          >
-        </div>
+          overlay
+          :message="error instanceof Error ? error.message : t(error)"
+          :retry="downloadPreview.preview === 'text' ? loadText : undefined"
+        />
         <ImagePreview
           v-if="downloadPreview.preview === 'image' && previewUrl && !error"
           :id="downloadPreview.id"
@@ -497,7 +478,7 @@ onBeforeUnmount(() => request?.abort())
             :title="downloadPreview.filename"
             referrerpolicy="no-referrer"
           />
-          <div v-else class="download-preview-status">{{ t('panels.preview.pdfUnavailable') }}</div>
+          <PreviewStatus v-else overlay :message="t('panels.preview.pdfUnavailable')" />
         </template>
         <template v-else-if="downloadPreview.preview === 'text' && !site && !loading && !error">
           <TextPreview
@@ -670,20 +651,6 @@ onBeforeUnmount(() => request?.abort())
   min-height: 0;
   background: var(--ui-bg);
 }
-.download-preview-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  position: absolute;
-  inset: 0;
-  padding: 16px;
-  color: var(--ui-text-muted);
-  font-size: var(--text-sm);
-  text-align: center;
-  z-index: 1;
-}
-
 .download-preview-pdf {
   display: block;
   flex: 1;
