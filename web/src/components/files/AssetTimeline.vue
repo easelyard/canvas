@@ -12,7 +12,6 @@ import type {
   ProvenanceKind,
 } from '../../../../shared/assets'
 import { assetFileName, provenanceKinds } from '../../../../shared/assets'
-import { pageSizes } from '../../../../shared/paging'
 import { blobUrl } from '../../../../shared/blob-url'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
@@ -404,7 +403,7 @@ const when = (asset: AssetView) =>
         />
       </li>
     </ol>
-    <template v-if="total > pageSizes[0]" #footer>
+    <template #footer>
       <FeaturePager
         v-model:page="page"
         v-model:size="size"
