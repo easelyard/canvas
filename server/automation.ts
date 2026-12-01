@@ -198,6 +198,11 @@ export class AutomationService implements Disposable {
     this.sweep()
   }
 
+  /** The connections were edited, saved or not: a watch the edit released is taken up again. */
+  sync() {
+    this.follow(new Map(this.store.list<Source>('source').map((source) => [source.id, source])))
+  }
+
   /** Whether a session holds the window: every browser may only read it. */
   locked(sourceId: string, windowId: string): boolean {
     return !!this.shown.get(windowKey({ sourceId, windowId }))?.state.takeover
@@ -357,9 +362,13 @@ export class AutomationService implements Disposable {
     }
     for (const [id, entry] of this.followed) {
       const source = wanted.get(id)
-      if (source && sourceConnectionKey(source) === entry.key) continue
+      const same = !!source && sourceConnectionKey(source) === entry.key
+      if (same && !entry.following.closed) continue
       this.followed.delete(id)
       entry.following[Symbol.dispose]()
+      // Its connections were released, which closes a watch without a word: nothing watched it
+      // since, so it was lost as a broken watch is. Losing it is a change, which follows again.
+      if (same && this.records.lose(id)) return
     }
     for (const [id, source] of wanted) {
       if (this.followed.has(id)) continue
@@ -559,14 +568,14 @@ export class AutomationService implements Disposable {
     }
     switch (request.action) {
       case 'read': {
-        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket)
+        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
         inFlight.reads = window
         const result = await control.read(resolved.source, resolved.address, request.lines, signal)
         this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
       case 'wait': {
-        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket)
+        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
         inFlight.reads = window
         const result = await control.wait(
           resolved.source,
@@ -579,7 +588,7 @@ export class AutomationService implements Disposable {
       }
       case 'take': {
         this.takeable(session, resolved)
-        const once = await this.authorize(session, resolved, 'take', socket)
+        const once = await this.authorize(session, resolved, 'take', socket, signal)
         const taken = this.records.take(gate(), resolved.target, once)
         if (taken !== 'taken') this.takeable(session, resolved)
         return {}
@@ -701,6 +710,7 @@ export class AutomationService implements Disposable {
     resolved: Resolved,
     access: AutomationAccess,
     socket: Socket,
+    signal: AbortSignal,
   ): Promise<boolean> {
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
     const current = this.current(session)
@@ -709,7 +719,8 @@ export class AutomationService implements Disposable {
         ? this.mayRead(by, window)
         : trustCovers(by.trust, access) || this.records.granted(by.id, window, access)
     if (allowed(current)) return false
-    if (!(await this.ask(current, resolved, access, socket))) throw new Refused('automation-denied')
+    if (!(await this.ask(current, resolved, access, socket, signal)))
+      throw new Refused('automation-denied')
     return !allowed(this.current(session))
   }
 
@@ -722,6 +733,7 @@ export class AutomationService implements Disposable {
     resolved: Resolved,
     access: AutomationAccess,
     socket: Socket,
+    signal: AbortSignal,
   ): Promise<boolean> {
     const key = `${session.id}\n${resolved.source.id}\n${resolved.window.id}\n${access}`
     let pending = this.pending.get(key)
@@ -769,18 +781,20 @@ export class AutomationService implements Disposable {
     const leave = () => {
       if (--asked.waiters === 0 && this.pending.get(key) === asked) this.settle(asked, 'deny')
     }
-    // A CLI that has gone already waits for nothing.
-    if (socket.destroyed) {
+    // A request nobody waits for any more (its CLI gone, its session ended) leaves the question,
+    // and takes no answer from those still waiting.
+    if (signal.aborted) {
       leave()
       return false
     }
     socket.write(line({ state: 'asking', expiresAt: asked.prompt.expiresAt }))
-    socket.once('close', leave)
-    const answer = await asked.answered.finally(() => socket.off('close', leave))
+    signal.addEventListener('abort', leave, { once: true })
+    const answer = await asked.answered.finally(() => signal.removeEventListener('abort', leave))
+    if (signal.aborted) return false
     if (answer !== 'once') return answer !== 'deny'
     // "Only this time" allows one request; any other that waited on the same question asks again.
     if (!asked.onceTaken) return (asked.onceTaken = true)
-    return this.ask(this.current(session), resolved, access, socket)
+    return this.ask(this.current(session), resolved, access, socket, signal)
   }
   private settle(pending: Pending, answer: AutomationAnswer) {
     if (this.pending.get(pending.key) !== pending) return
