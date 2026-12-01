@@ -458,6 +458,28 @@ test('automation: losing a herdr connection takes every right on its terminals, 
   assert.equal(f.store.automation.granted(session, there, 'read'), true)
 })
 
+test('automation: a herdr watch released without a word is lost as a broken one is', async (t) => {
+  const f = await bridgeFixture(t)
+  const beta: Source = { id: randomUUID(), name: 'Beta', runtime: 'herdr', transport: 'local' }
+  f.store.put('source', beta)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const there = { sourceId: beta.id, windowId: 'w1:t1', connection: 'Beta', window: 'one' }
+  const watching = () => f.follows.filter((item) => item.sourceId === beta.id && !item.disposed)
+  // A connection edit released its connections and then failed: the connection is as it was.
+  f.store.automation.grant(session, there, 'read')
+  watching()[0]!.closed = true
+  f.automation.sync()
+  assert.deepEqual(f.store.automation.grants(session), [], 'nothing watched it meanwhile')
+  assert.deepEqual(watching(), [])
+  assert.ok(f.store.automation.session(session), 'its session runs elsewhere and goes on')
+  // Granted again, it is followed again; released again, any change notices.
+  f.store.automation.grant(session, there, 'read')
+  assert.equal(watching().length, 1)
+  watching()[0]!.closed = true
+  f.store.publish()
+  assert.deepEqual(f.store.automation.grants(session), [])
+})
+
 test('automation: “only this time” allows one of the requests waiting on it; the rest ask again', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
@@ -473,6 +495,33 @@ test('automation: “only this time” allows one of the requests waiting on it;
   const codes = (await Promise.all(reads)).map((result) => result.code).sort()
   assert.deepEqual(codes, [0, 1])
   assert.ok(f.store.automation.session(session))
+})
+
+test('automation: a request whose CLI has gone takes no “only this time” from one still waiting', async (t) => {
+  const f = await bridgeFixture(t)
+  f.store.updateSettings({ automation: { promptSeconds: 5 } })
+  await f.canvas(['automation', 'start'])
+  const stop = new AbortController()
+  const gone = f.canvas(['automation', 'read', 'Alpha/docs'], 'origin-pane', {}, stop.signal)
+  const [prompt] = await prompted(f)
+  // A read lists the connection three times (its pane, its session's terminal, its target), then
+  // joins the question at once.
+  let lists = 0,
+    listed!: () => void
+  const joined = new Promise<void>((resolve) => (listed = resolve))
+  f.slow.listing = () => {
+    if (++lists === 3) listed()
+  }
+  const live = f.canvas(['automation', 'read', 'Alpha/docs'])
+  await joined
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  f.slow.listing = undefined
+  stop.abort()
+  await gone
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  f.automation.answer(prompt!.id, 'once')
+  assert.equal((await live).code, 0, 'the one still waiting is the one allowed')
+  assert.deepEqual(f.store.snapshot().automation.prompts, [], 'and nobody is asked again')
 })
 
 test('automation: a start is of the boot listed, and one whose CLI has gone replaces nothing', async (t) => {
