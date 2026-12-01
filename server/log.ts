@@ -9,7 +9,8 @@ import { debuglog } from 'node:util'
 import { logLine, type LogEvent, type LogFields } from '../shared/log-line.ts'
 
 export type LogCategory = 'link' | 'source'
-export type WarningCode = 'CANVAS_EVENT_LOOP' | 'CANVAS_TUNNEL' | 'CANVAS_STALL'
+export type WarningCode =
+  'CANVAS_EVENT_LOOP' | 'CANVAS_TUNNEL' | 'CANVAS_STALL' | 'CANVAS_RECORDING'
 
 const session = randomBytes(3).toString('hex')
 const line = (event: LogEvent, fields?: LogFields) =>
