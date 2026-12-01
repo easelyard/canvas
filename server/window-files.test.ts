@@ -72,6 +72,8 @@ async function fixture(
     store,
     assets,
     regularFiles,
+    windowName: (sourceId, windowId) =>
+      sourceId === source.id && windowId === 'window' ? 'Build' : undefined,
     registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
     readFile: (source, path, signal) => {
       reads++
@@ -497,7 +499,7 @@ test('a pending pane map is refused after logout or a changed connection', async
     })
 })
 
-test('scanned files saved as one Asset belong to their window and keep their origin', async (t) => {
+test('scanned files saved as one Asset belong to their window and keep their origin and provenance', async (t) => {
   const f = await fixture(t)
   await writeFile(join(f.root, 'report.txt'), 'first report')
   await writeFile(join(f.root, 'chart.svg'), '<svg/>')
@@ -510,10 +512,15 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     asset.files.map((file) => file.path),
     ['report.txt', 'chart.svg'],
   )
-  assert.deepEqual(
-    [asset.origin, asset.sourceId, asset.windowId],
-    ['terminal', f.source.id, 'window'],
-  )
+  assert.deepEqual([asset.sourceId, asset.windowId], [f.source.id, 'window'])
+  // A save of several files records the scan and its names; each version keeps its own path.
+  assert.deepEqual(asset.provenance, { kind: 'scan', connection: f.source.name, window: 'Build' })
+  assert.deepEqual(asset.files[0]!.current.provenance, {
+    kind: 'scan',
+    connection: f.source.name,
+    window: 'Build',
+    path: join(f.root, 'report.txt'),
+  })
   assert(
     asset.files.every((file) => file.current.sourcePreview),
     'each file keeps its origin',
@@ -551,6 +558,13 @@ test('a staged preview becomes an Asset of its terminal, or joins an existing on
     [asset.sourceId, asset.windowId, asset.files[0]!.path],
     [f.source.id, 'window', 'report.txt'],
   )
+  // A file a scan opened is a scan's, wherever it is kept from.
+  assert.deepEqual(asset.provenance, {
+    kind: 'scan',
+    connection: f.source.name,
+    window: 'Build',
+    path: join(f.root, 'report.txt'),
+  })
   assert.equal((await keep({ to: asset.id })).status, 409)
   assert.equal(
     (await keep({ to: asset.id, replace: true })).status,
@@ -787,7 +801,10 @@ test('cancellation before asset commit also removes the partial file', async (t)
   const controller = new AbortController()
   controller.abort()
   await assert.rejects(
-    upload.complete({ staged: { sourceId: f.source.id, windowId: 'window' } }, controller.signal),
+    upload.complete(
+      { staged: { kind: 'scan', sourceId: f.source.id, windowId: 'window' } },
+      controller.signal,
+    ),
   )
   assert.deepEqual(await partials(f.root), [])
 })

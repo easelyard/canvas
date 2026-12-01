@@ -14,7 +14,13 @@ import {
 } from './asset-tree.ts'
 
 const file = (path: string): AssetFileView => {
-  const current = { version: 1, hash: path, size: 1, createdAt: 0 }
+  const current = {
+    version: 1,
+    hash: path,
+    size: 1,
+    createdAt: 0,
+    provenance: { kind: 'upload' as const },
+  }
   return { path, mime: 'text/plain', current, versions: [current] }
 }
 const outline = (nodes: AssetTreeNode[]): unknown[] =>

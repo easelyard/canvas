@@ -7,12 +7,18 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileDialog } from '@vueuse/core'
-import type { AssetAssociation, AssetFileView, AssetView } from '../../../../shared/assets'
-import { assetFileName, assetPageSizes } from '../../../../shared/assets'
+import type {
+  AssetAssociation,
+  AssetFileView,
+  AssetView,
+  ProvenanceKind,
+} from '../../../../shared/assets'
+import { assetFileName, assetPageSizes, provenanceKinds } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
 import AssetPlace from './AssetPlace.vue'
+import AssetProvenance from './AssetProvenance.vue'
 import { iconRoot, listRows } from '../../utils/files/asset-tree'
 import {
   addAssetCard,
@@ -33,6 +39,7 @@ import { confirmAssetReplace, editAssetOwner } from '../../composables/workspace
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import { readAssetSources } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'
+import { provenanceIcons } from '../../utils/files/provenance'
 import { apiContext } from '../../api/api'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -68,15 +75,20 @@ watch(
     seeking.value = highlighted.value = id
   },
 )
-watch([order, size], () => (page.value = 1))
+// Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
+// question of one look at the list, so it is not kept for the next.
+const provenance = ref<ProvenanceKind>()
+watch([order, size, provenance], () => (page.value = 1))
 const { result } = useAssetPage(() => ({
   order: order.value,
   size: size.value,
   page: page.value,
   ...(seeking.value ? { focus: seeking.value } : {}),
   ...(props.window ? { window: props.window } : {}),
+  ...(provenance.value ? { provenance: provenance.value } : {}),
 }))
 const list = computed(() => result.value?.items ?? [])
+const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
 const total = computed(() => result.value?.total ?? 0)
 watch(
   result,
@@ -126,6 +138,23 @@ const orderItems = computed<DropdownMenuItem[]>(() =>
     onUpdateChecked: () => (order.value = value),
   })),
 )
+const provenanceItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: t('assets.provenance.all'),
+      type: 'checkbox' as const,
+      checked: !provenance.value,
+      onUpdateChecked: () => (provenance.value = undefined),
+    },
+  ],
+  provenanceKinds.map((kind) => ({
+    label: t(`assets.provenance.${kind}`),
+    icon: provenanceIcons[kind],
+    type: 'checkbox' as const,
+    checked: provenance.value === kind,
+    onUpdateChecked: () => (provenance.value = kind),
+  })),
+])
 const sizes = computed(() =>
   assetPageSizes.map((value) => ({
     value: value as number,
@@ -266,6 +295,18 @@ const when = (asset: AssetView) =>
           :aria-label="t('common.more')"
           :title="t('common.more')"
       /></UDropdownMenu>
+      <UDropdownMenu :items="provenanceItems" :content="{ align: 'end' }"
+        ><UButton
+          icon="i-lucide-list-filter"
+          color="neutral"
+          variant="ghost"
+          active-color="primary"
+          active-variant="soft"
+          :active="!!provenance"
+          :size="buttonSize"
+          :aria-label="t('assets.provenance.title')"
+          :title="t('assets.provenance.title')"
+      /></UDropdownMenu>
       <UDropdownMenu :items="orderItems" :content="{ align: 'end' }"
         ><UButton
           icon="i-lucide-arrow-down-wide-narrow"
@@ -319,8 +360,10 @@ const when = (asset: AssetView) =>
         <div class="asset-line">
           <time class="asset-time">{{ when(asset) }}</time>
           <template v-if="!window"
-            ><span aria-hidden="true">·</span><AssetPlace :asset="asset"
+            ><span aria-hidden="true">·</span><AssetPlace :place="places.get(asset.id)!"
           /></template>
+          <span aria-hidden="true">·</span
+          ><AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
           <UDropdownMenu :items="actions(asset)" :content="{ align: 'end' }"
             ><UButton
               class="asset-menu"

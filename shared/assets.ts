@@ -4,11 +4,37 @@ export interface AssetAssociation {
   windowId?: string
 }
 
+/** How content came into Canvas: a browser upload, the CLI, a recording, or a scan's save. */
+export type ProvenanceKind = 'upload' | 'cli' | 'recording' | 'scan'
+export const provenanceKinds = [
+  'upload',
+  'cli',
+  'recording',
+  'scan',
+] as const satisfies readonly ProvenanceKind[]
+
+/**
+ * Where one write came from, recorded when it is made and never changed. It is independent of the
+ * Asset's association, which can move: the names are those of the terminal the content came from,
+ * as they were then. A browser upload comes from no terminal and names none.
+ */
+export interface AssetProvenance {
+  kind: ProvenanceKind
+  /** Names when written, kept after renames and removal. */
+  connection?: string
+  window?: string
+  /** The path on the connection it was read from (cli, scan). */
+  path?: string
+  /** "Make current" wrote this version from an older one. */
+  restoredFrom?: number
+}
+
 export interface AssetVersionView {
   version: number
   hash: string
   size: number
   createdAt: number
+  provenance: AssetProvenance
   /** Read from a connection, so HTML can be previewed from its original directory. */
   sourcePreview?: true
 }
@@ -29,8 +55,8 @@ export interface AssetView {
   updatedAt: number
   /** When a terminal last sent files into it; browsers announce each such change. */
   pushedAt?: number
-  /** Uploaded by the user, or pushed from a terminal. */
-  origin: 'upload' | 'terminal'
+  /** The write that created it: its first files' provenance, with a path when it was one file. */
+  provenance: AssetProvenance
   description: string
   sourceId?: string
   windowId?: string

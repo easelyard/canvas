@@ -60,7 +60,7 @@ export interface AssetBridgeContext {
   files: AssetStore
   source: Source
   /** The window of the pane that asked; none when its pane is not one Canvas can name. */
-  windowId?: string
+  window?: { id: string; name: string }
 }
 
 function summary(asset: AssetView) {
@@ -117,13 +117,14 @@ export async function serveAssetRequest(
     switch (header.action) {
       case 'list': {
         const all = header.all === true
+        const windowId = context.window?.id
         const assets = records
           .views()
           .filter(
             (item) =>
               all ||
               (item.sourceId === source.id &&
-                (context.windowId ? item.windowId === context.windowId : !item.windowId)),
+                (windowId ? item.windowId === windowId : !item.windowId)),
           )
         return void socket.end(line({ ok: true, assets: assets.map(summary) }))
       }
@@ -247,15 +248,20 @@ export async function serveAssetRequest(
           list as Array<{ path: string; size: number; originPath?: unknown }>
         ).entries()) {
           const { hash } = await context.files.receive(reader.take(file.size), file.size)
+          const sourcePath =
+            typeof file.originPath === 'string' && file.originPath.startsWith('/')
+              ? file.originPath.slice(0, 8192)
+              : undefined
           files.push({
             path: paths[index]!,
             hash,
-            ...(typeof file.originPath === 'string' && file.originPath.startsWith('/')
+            ...(sourcePath
               ? {
+                  sourcePath,
                   origin: {
                     sourceId: source.id,
                     sourceKey: sourceConnectionKey(source),
-                    path: file.originPath.slice(0, 8192),
+                    path: sourcePath,
                   },
                 }
               : {}),
@@ -265,22 +271,31 @@ export async function serveAssetRequest(
         if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
           return fail('connection-changed')
         try {
+          // Everything the CLI sends is a CLI upload, of this connection and the window its pane
+          // belongs to; an update records that on the versions it writes.
+          const { window } = context
+          const provenance = {
+            kind: 'cli' as const,
+            sourceId: source.id,
+            ...(window ? { window: window.name } : {}),
+          }
           const result =
             header.to !== undefined
               ? records.addFiles(header.to as string, files, {
                   replace: header.replace === true,
                   pushed: true,
+                  provenance,
                   ...(header.description !== undefined
                     ? { description: header.description as string }
                     : {}),
                 })
               : {
                   asset: records.create({
-                    origin: 'terminal',
+                    provenance,
                     description: (header.description as string | undefined) ?? '',
                     association: {
                       sourceId: source.id,
-                      ...(context.windowId ? { windowId: context.windowId } : {}),
+                      ...(window ? { windowId: window.id } : {}),
                     },
                     pushed: true,
                     files,

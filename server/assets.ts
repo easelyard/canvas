@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:f
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { getMimeType } from 'hono/utils/mime'
-import type { Store, FileAsset, FileAssetContext, FileOrigin } from './state.ts'
+import type { Store, FileAsset, FileAssetContext, FileOrigin, StagedFrom } from './state.ts'
 
 function safeFilename(value: string): string {
   if (
@@ -36,8 +36,6 @@ async function syncDirectory(path: string) {
     await directory.close()
   }
 }
-
-type StagedAssociation = { sourceId?: string; windowId?: string }
 
 export const isBlobHash = (value: string) => /^[0-9a-f]{64}$/u.test(value)
 
@@ -84,8 +82,8 @@ export class AssetStore {
     {
       asset: FileAsset
       origin?: FileOrigin
-      /** The terminal it came from, which an Asset made from it belongs to. */
-      association?: StagedAssociation
+      /** The terminal it came from and how, which an Asset made from it belongs to and records. */
+      from: StagedFrom
       expiresAt: number
       timer: ReturnType<typeof setTimeout>
     }
@@ -289,14 +287,14 @@ export class AssetStore {
     }
   }
 
-  private stage(asset: FileAsset, origin?: FileOrigin, association?: StagedAssociation) {
+  private stage(asset: FileAsset, origin: FileOrigin | undefined, from: StagedFrom) {
     const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
     const timer = setTimeout(() => this.discardTemporary(asset.id), ttl)
     timer.unref()
     this.stagedFiles.set(asset.id, {
       asset,
       origin,
-      association,
+      from,
       expiresAt: Date.now() + ttl,
       timer,
     })
@@ -363,7 +361,7 @@ export class AssetStore {
   temporaryAsset(id: string) {
     const staged = this.stagedFiles.get(id)
     return staged && staged.expiresAt > Date.now()
-      ? { asset: staged.asset, origin: staged.origin, association: staged.association }
+      ? { asset: staged.asset, origin: staged.origin, from: staged.from }
       : undefined
   }
 

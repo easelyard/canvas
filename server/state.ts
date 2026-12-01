@@ -132,11 +132,18 @@ export interface FileOrigin {
 }
 export type AssetNodeView = AssetNode & { asset: AssetView }
 export type NoteNodeView = NoteNode & { attachments: FileAsset[] }
+/**
+ * A staged download's terminal, and how its file was read there: by `canvas open` (the CLI) or a
+ * scan's open. An Asset made from it belongs to that terminal and records it as its provenance.
+ */
+export interface StagedFrom extends ComposerTarget {
+  kind: 'cli' | 'scan'
+  /** The window's name when the file was read. */
+  window?: string
+}
 /** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
 export type FileAssetContext = { origin?: FileOrigin } & (
-  | { canvasId: string; noteId: string }
-  | { composer: ComposerTarget }
-  | { staged: { sourceId?: string; windowId?: string } }
+  { canvasId: string; noteId: string } | { composer: ComposerTarget } | { staged: StagedFrom }
 )
 /** Stored content under a filename, as a pasted file names it. */
 export interface StoredFile {

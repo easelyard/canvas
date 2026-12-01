@@ -382,6 +382,9 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
   const stagedId = f.service.stagedAssetId(String(notice.id), 'authenticated-session')
   assert(stagedId)
   assert.equal(f.assets.temporaryAsset(stagedId)?.origin?.path, join(f.root, '风景 文件.bin'))
+  // Kept as an Asset, it is a CLI upload of the pane's window, named as it was when read.
+  const { kind, window } = f.assets.temporaryAsset(stagedId)!.from
+  assert.deepEqual([kind, window], ['cli', 'Window'])
   assert.equal(f.service.stagedAssetId(String(notice.id), 'other-session'), undefined)
   assert.equal('path' in notice, false, 'browser messages never expose source provenance')
   assert.deepEqual(

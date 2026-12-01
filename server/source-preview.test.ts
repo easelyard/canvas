@@ -85,13 +85,16 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     if (temporary) {
       const upload = await assets.begin({ filename: name, size: 4 })
       await upload.write(Buffer.from('copy'))
-      const staged = await upload.complete({ staged: {}, ...(includeOrigin ? { origin } : {}) })
+      const staged = await upload.complete({
+        staged: { kind: 'cli', sourceId: origin.sourceId, windowId: 'window' },
+        ...(includeOrigin ? { origin } : {}),
+      })
       const id = downloads.registerStaged(staged.id, 'owner')
       return { id, sourcePreview: !!staged.sourcePreview, endpoint: `/api/downloads/${id}/preview` }
     }
     const { hash } = await assets.receive(Readable.from([Buffer.from('copy')]), 4)
     const kept = store.assets.create({
-      origin: 'terminal',
+      provenance: { kind: 'cli' },
       files: [
         {
           path: name,

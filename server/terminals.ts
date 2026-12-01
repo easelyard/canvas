@@ -298,6 +298,10 @@ export class LiveTerminal {
   get progress() {
     return this.rawMetadata?.progress
   }
+  /** The window's name, as its terminal last published it. */
+  get name() {
+    return this.rawMetadata?.name
+  }
   /** Whether an agent reports its state in the pane, or in any pane when none is named. */
   agentReports(paneId?: string) {
     return !!this.metadata?.panes.some(
@@ -861,6 +865,12 @@ export class TerminalManager {
       if (!terminal.closed && terminal.sourceId === sourceId && terminal.progress)
         result.set(terminal.windowId, terminal.progress)
     return result
+  }
+  /** An open window's name now; a write's provenance records it. */
+  windowName(sourceId: string, windowId: string): string | undefined {
+    for (const terminal of this.live)
+      if (!terminal.closed && terminal.sourceId === sourceId && terminal.windowId === windowId)
+        return terminal.name
   }
   /** The source's open window that takes in its notices and completion state. */
   private owner(source: Source) {

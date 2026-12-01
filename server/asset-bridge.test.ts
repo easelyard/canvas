@@ -61,8 +61,8 @@ async function fixture(t: TestContext) {
     }),
     resources: async () => resources as never,
     recipient: async () => undefined,
-    assets: (connection, windowId, header, socket) =>
-      serveAssetRequest({ store, files, source: connection, windowId }, header, socket),
+    assets: (connection, window, header, socket) =>
+      serveAssetRequest({ store, files, source: connection, window }, header, socket),
   })
   await service.ensureSource(source)
   t.after(async () => {
@@ -109,10 +109,15 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     asset.files.map((file) => file.path),
     ['site/img/logo.svg', 'site/index.html', 'notes.md'],
   )
-  assert.deepEqual(
-    [asset.origin, asset.sourceId, asset.windowId],
-    ['terminal', source.id, 'window'],
-  )
+  assert.deepEqual([asset.sourceId, asset.windowId], [source.id, 'window'])
+  // A push is a CLI upload of the pane's window, named as it was; each file keeps its path.
+  assert.deepEqual(asset.provenance, { kind: 'cli', connection: 'Fixture', window: 'Window' })
+  assert.deepEqual(asset.files.find((file) => file.path === 'notes.md')!.current.provenance, {
+    kind: 'cli',
+    connection: 'Fixture',
+    window: 'Window',
+    path: join(f.work, 'notes.md'),
+  })
   assert.equal(asset.description, 'Landing page')
   assert.equal(
     f.store.assets.file(id, 'notes.md')?.origin?.path,

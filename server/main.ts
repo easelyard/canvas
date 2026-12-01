@@ -85,8 +85,8 @@ const downloads = new OpenDownloadService({
       publicBase: channels.get(recipient.socket)?.captureBase,
     }),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
-  assets: (source, windowId, header, socket) =>
-    serveAssetRequest({ store, files: assets, source, windowId }, header, socket),
+  assets: (source, window, header, socket) =>
+    serveAssetRequest({ store, files: assets, source, window }, header, socket),
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
@@ -110,6 +110,7 @@ const downloads = new OpenDownloadService({
 const windowFiles = new WindowFileService({
   store,
   assets,
+  windowName: (sourceId, windowId) => terminals.windowName(sourceId, windowId),
   registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
 })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)

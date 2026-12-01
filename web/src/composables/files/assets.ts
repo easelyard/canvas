@@ -16,6 +16,8 @@ import {
 import { api, apiContext, isCurrentApi, segment } from '../../api/api'
 import { i18n, t } from '../../plugins/i18n'
 import { formatBytes } from '../../utils/files/bytes'
+import type { PlaceNames } from '../../utils/files/provenance'
+import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useViewStore } from '../../stores/view'
 import { downloadMedia } from '../files/media'
@@ -69,14 +71,22 @@ export function useAssetPageSize() {
 }
 
 /**
- * Where an Asset belongs, as the four ways a timeline shows it: nowhere (said as an upload when it
- * was one), a removed connection, a connection, or a terminal.
+ * Where an Asset belongs, as the four ways a timeline shows it: nowhere, a removed connection, a
+ * connection, or a terminal. How it came in is its provenance, shown beside it.
  */
 export type AssetPlace =
-  | { kind: 'none'; upload: boolean }
+  | { kind: 'none' }
   | { kind: 'removed'; sourceId: string }
   | { kind: 'connection'; sourceId: string; name: string }
   | { kind: 'terminal'; sourceId: string; windowId: string; name: string; window: string }
+
+/** The names a place says, which provenance beside it need not say again. */
+export const placeNames = (place: AssetPlace): PlaceNames | undefined =>
+  place.kind === 'terminal'
+    ? { connection: place.name, window: place.window }
+    : place.kind === 'connection'
+      ? { connection: place.name }
+      : undefined
 
 export function useAssets() {
   const workspace = useWorkspaceStore()
@@ -84,8 +94,8 @@ export function useAssets() {
   const enabled = computed(() => view.features.includes('assets'))
 
   /** Each Asset's place: a terminal that is open now, its connection, or neither. */
-  function place(asset: Pick<AssetView, 'sourceId' | 'windowId' | 'origin'>): AssetPlace {
-    if (!asset.sourceId) return { kind: 'none', upload: asset.origin === 'upload' }
+  function place(asset: Pick<AssetView, 'sourceId' | 'windowId'>): AssetPlace {
+    if (!asset.sourceId) return { kind: 'none' }
     const source = workspace.state?.sources.find((item) => item.id === asset.sourceId)
     if (!source) return { kind: 'removed', sourceId: asset.sourceId }
     const window =
@@ -151,16 +161,6 @@ function markSeen(terminal: AssetWindow | undefined) {
     })
 }
 
-export interface AssetPageQuery {
-  order: AssetOrder
-  size: number
-  page: number
-  /** Ask for the page that holds this Asset. */
-  focus?: string
-  /** Only this terminal's Assets. */
-  window?: { sourceId: string; windowId: string }
-}
-
 /**
  * One timeline page from the server, fetched again when the query changes or any Asset does; no
  * query, no page. The answer names its page, which differs from the one asked for when a focus
@@ -172,11 +172,7 @@ export function useAssetPage(query: () => AssetPageQuery | undefined) {
   const result = shallowRef<AssetPage>()
   const key = (asked: AssetPageQuery) =>
     JSON.stringify([
-      asked.order,
-      asked.size,
-      asked.page,
-      asked.focus,
-      asked.window,
+      assetPageParams(asked).toString(),
       workspace.state?.instanceId,
       workspace.state?.assets.revision,
     ])
@@ -196,17 +192,12 @@ export function useAssetPage(query: () => AssetPageQuery | undefined) {
       }
       if (!workspace.state || !asked || current === answered) return
       const context = apiContext()
-      const params = new URLSearchParams({
-        order: asked.order,
-        size: String(asked.size),
-        page: String(asked.page),
-        ...(asked.focus ? { focus: asked.focus } : {}),
-        ...(asked.window ? asked.window : {}),
-      })
       // A page that cannot be read keeps the last one shown; the next change asks again.
-      const page = await api<AssetPage>(`/api/assets?${params}`, undefined, context).catch(
-        () => undefined,
-      )
+      const page = await api<AssetPage>(
+        `/api/assets?${assetPageParams(asked)}`,
+        undefined,
+        context,
+      ).catch(() => undefined)
       if (!page || request !== latest || !isCurrentApi(context)) return
       result.value = page
       answered = key({ ...asked, page: page.page, focus: undefined })
@@ -307,7 +298,7 @@ export function useAssetNotices(open: (id: string) => void) {
         const ids = counted.get(key) ?? new Set<string>()
         counted.set(key, ids.add(push.id))
         const count = ids.size
-        const place = assets.place({ ...push, origin: 'terminal' })
+        const place = assets.place(push)
         notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
           id: key,
           description: `${assetLabel(push.name)}${place.kind === 'terminal' ? ` · ${place.window}` : ''}`,
