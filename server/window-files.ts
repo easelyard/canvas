@@ -110,6 +110,7 @@ export class WindowFileService {
               kind: 'scan',
               sourceId: source.id,
               windowId,
+              connection: source.name,
               window: this.options.windowName(source.id, windowId),
             },
             origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
@@ -167,7 +168,11 @@ export class WindowFileService {
       // A scan's save records the window it was read in, as that window is called now.
       const records = this.options.store.assets,
         window = this.options.windowName(source.id, windowId),
-        provenance = { kind: 'scan' as const, sourceId: source.id, ...(window ? { window } : {}) }
+        provenance = {
+          kind: 'scan' as const,
+          connection: source.name,
+          ...(window ? { window } : {}),
+        }
       if (options.to)
         return records.addFiles(options.to, files, { replace: options.replace, provenance }).asset
       return records.create({

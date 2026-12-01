@@ -138,7 +138,8 @@ export type NoteNodeView = NoteNode & { attachments: FileAsset[] }
  */
 export interface StagedFrom extends ComposerTarget {
   kind: 'cli' | 'scan'
-  /** The window's name when the file was read. */
+  /** The connection's and window's names when the file was read. */
+  connection: string
   window?: string
 }
 /** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */

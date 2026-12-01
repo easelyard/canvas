@@ -64,6 +64,7 @@ export default {
     adding: '正在添加文件',
     download: '下载文件',
     remove: '移除文件',
+    play: '播放 · {size}',
     downloadNamed: '下载 {name}',
     downloadOriginal: '下载原文件',
     unreadable: '无法读取文本',

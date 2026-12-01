@@ -21,6 +21,7 @@ export default {
   assetVersions: 'Versions kept per file',
   oldVersions: 'Old versions: {size}',
   recording: 'Recording',
+  minutes: 'min',
   recordingDuration: 'Longest recording',
   recordingSize: 'Largest recording',
   dashcamDuration: 'Dashcam keeps',

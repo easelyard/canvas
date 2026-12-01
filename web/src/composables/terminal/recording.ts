@@ -77,10 +77,14 @@ export async function recordWindow(
     ).catch(reportDownloadError)
 }
 
+/** Why the server refused, by its code, in this browser's language. */
+const refusals: Record<string, string> = {
+  'recording-active': 'terminal.recording.active',
+  'recording-disk-full': 'terminal.recording.diskFull',
+  'recording-unavailable': 'terminal.recording.unavailable',
+}
 /** A refused request, said in this browser's language where the server names why. */
 export function recordingFailure(reason: unknown) {
-  return reason instanceof ApiError &&
-    (reason.body as { code?: string } | undefined)?.code === 'recording-disk-full'
-    ? new Error(t('terminal.recording.diskFull'))
-    : reason
+  const code = reason instanceof ApiError && (reason.body as { code?: string } | undefined)?.code
+  return code && refusals[code] ? new Error(t(refusals[code])) : reason
 }

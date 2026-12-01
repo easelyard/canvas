@@ -470,11 +470,13 @@ const composerDraft = computed(
   () => !composerOpen.value && !composerSending.value && composerHasContent(composer.value.content),
 )
 // A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
-// each is read only while its shortcut is offered. A recording marks them as something live.
+// each is read only while its shortcut is offered. A recording marks them as live, a dashcam as on.
 const attention = computed(() => ({
   ...(canCompose.value && composerDraft.value ? { composer: 'unseen' as const } : {}),
   ...(showAssets.value && assetsUnseen.value ? { assets: 'unseen' as const } : {}),
-  ...(canRecord.value && recording.state.value ? { record: 'live' as const } : {}),
+  ...(canRecord.value && recording.state.value
+    ? { record: recording.mode.value === 'normal' ? ('live' as const) : ('on' as const) }
+    : {}),
 }))
 // Recording is built in, for every viewer: any card of a window that is there can record it.
 const recording = useRecordingControl(
@@ -937,6 +939,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :pane-id="status.focusedPaneId"
         :description="data.subtitle"
       />
+      <RecordingStatus v-if="!closed" :control="recording" place="header" />
       <template #actions
         ><CardHeaderActions
           class="terminal-actions"
@@ -1168,7 +1171,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
         @close="settingsOpen = false"
       />
 
-      <RecordingStatus v-if="!closed" :control="recording" :read-only="mobilePreview" />
+      <RecordingStatus
+        v-if="!closed"
+        :control="recording"
+        place="body"
+        :read-only="mobilePreview"
+      />
       <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">
         {{ t('terminal.upload.drop') }}
       </div>

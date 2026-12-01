@@ -7,16 +7,23 @@ import { create, type Player } from 'asciinema-player'
 import 'asciinema-player/dist/bundle/asciinema-player.css'
 import { apiFetch } from '../../api/api'
 import { cssColour, terminalTheme } from '../../../../shared/terminal-theme'
+import { formatBytes } from '../../utils/files/bytes'
 
 // A terminal recording (asciicast) played where it is shown: in a card, or in the preview. It
 // reads through the signed-in API like any file, and plays in Canvas's terminal colours and
 // content font, with the app's own type around it. This module, and the player with it, loads only
 // when a recording is first shown.
-const props = defineProps<{ path: string; title: string }>()
+const props = defineProps<{ path: string; title: string; size: number; readOnly?: boolean }>()
 const emit = defineEmits<{ download: [] }>()
-const { t } = useI18n()
+const { t, n } = useI18n()
 const host = ref<HTMLElement>()
-const status = ref<'loading' | 'ready' | 'failed'>('loading')
+/** Waiting to be played (`idle`), being read, playable, or not a recording this player can play. */
+const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+/**
+ * A recording the player holds whole, as it must to seek. One up to this size opens on a still of
+ * its first second as soon as it is shown; a larger one is read only when it is played.
+ */
+const PRELOAD_BYTES = 8 * 1024 * 1024
 /** The terminal theme, as the variables the player's `canvas` theme reads (style below). */
 const theme = {
   '--cast-foreground': cssColour(terminalTheme.foreground),
@@ -36,7 +43,7 @@ function playable(text: string) {
     return false
   }
 }
-async function load() {
+async function load(play: boolean) {
   player?.dispose()
   player = undefined
   request?.abort()
@@ -48,22 +55,28 @@ async function load() {
     const text = await response.text()
     if (current !== request || !host.value) return
     if (!playable(text)) throw new Error('Not a recording')
-    // It opens on its first second, at its own size, paused with its controls in view: a still
-    // of the terminal that plays where it is pressed, like any card's media.
+    // Paused on its first second with its controls in view, it is a still of the terminal that
+    // plays where it is pressed; a card that is only a preview shows the still alone.
     player = create({ data: text }, host.value, {
       theme: 'canvas',
       fit: 'both',
       terminalFontFamily: 'var(--content-font-family)',
-      preload: true,
-      poster: 'npt:0:01',
-      controls: true,
+      controls: !props.readOnly,
+      ...(play ? { autoPlay: true } : { preload: true, poster: 'npt:0:01' }),
     })
     status.value = 'ready'
   } catch {
     if (current === request && !current.signal.aborted) status.value = 'failed'
   }
 }
-watch([host, () => props.path], ([element]) => element && void load(), { flush: 'post' })
+function show() {
+  player?.dispose()
+  player = undefined
+  request?.abort()
+  status.value = 'idle'
+  if (props.size <= PRELOAD_BYTES) void load(false)
+}
+watch([host, () => props.path], ([element]) => element && show(), { flush: 'post' })
 onBeforeUnmount(() => {
   request?.abort()
   player?.dispose()
@@ -71,7 +84,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="cast-preview" :style="theme" :aria-label="title">
+  <div class="cast-preview" :style="theme" role="group" :aria-label="title">
     <div ref="host" class="cast-player" />
     <div
       v-if="status !== 'ready'"
@@ -80,12 +93,20 @@ onBeforeUnmount(() => {
     >
       <template v-if="status === 'failed'"
         ><span>{{ t('panels.preview.unavailable') }}</span
-        ><UButton variant="link" size="xs" @click="load">{{ t('common.retry') }}</UButton
+        ><UButton variant="link" size="xs" @click="show">{{ t('common.retry') }}</UButton
         ><UButton variant="link" size="xs" @click="emit('download')">{{
           t('panels.file.download')
         }}</UButton></template
       >
-      <template v-else
+      <UButton
+        v-else-if="status === 'idle' && !readOnly"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-play"
+        :label="t('panels.file.play', { size: formatBytes(size, n) })"
+        @click="load(true)"
+      />
+      <template v-else-if="status === 'loading'"
         ><UIcon
           name="i-lucide-loader-circle"
           class="spinner size-3.5 shrink-0 motion-safe:animate-spin"

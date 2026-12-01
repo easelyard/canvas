@@ -802,7 +802,9 @@ test('cancellation before asset commit also removes the partial file', async (t)
   controller.abort()
   await assert.rejects(
     upload.complete(
-      { staged: { kind: 'scan', sourceId: f.source.id, windowId: 'window' } },
+      {
+        staged: { kind: 'scan', sourceId: f.source.id, windowId: 'window', connection: 'Fixture' },
+      },
       controller.signal,
     ),
   )

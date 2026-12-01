@@ -64,6 +64,7 @@ export default {
     adding: 'Adding file',
     download: 'Download file',
     remove: 'Remove file',
+    play: 'Play · {size}',
     downloadNamed: 'Download {name}',
     downloadOriginal: 'Download original',
     unreadable: 'Unable to read this text file',

@@ -4,7 +4,6 @@ import { GhosttyTerminal } from './ghostty/terminal.ts'
 import type { CellData, FrameData } from './herdr/wire.ts'
 import {
   CastClock,
-  InputText,
   capState,
   castHeader,
   castLine,
@@ -113,12 +112,8 @@ test('intervals are whole milliseconds that never drift, however many events', (
   assert.equal(steps.interval(2), 0, 'an earlier time is no step back')
 })
 
-test('lines are valid JSON and UTF-8, and a character split between writes is kept whole', () => {
-  const input = new InputText()
-  const bytes = Buffer.from('中a')
-  assert.equal(input.read(bytes.subarray(0, 2)), '')
-  assert.equal(input.read(bytes.subarray(2)), '中a')
-  assert.equal(input.read('\ud800x'), '�x', 'a lone surrogate is replaced')
+test('lines are valid JSON and UTF-8 whatever text they carry', () => {
+  // Text reaches the recorder as strings; one may hold a lone surrogate, which UTF-8 cannot.
   const line = castLine(0.25, 'o', 'é\ud800\x1b[0m')
   assert.equal(Buffer.from(line).toString('utf8'), line)
   assert.deepEqual(JSON.parse(line), [0.25, 'o', 'é�\x1b[0m'])

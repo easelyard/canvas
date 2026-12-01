@@ -450,6 +450,7 @@ onBeforeUnmount(() => request?.abort())
           :key="downloadPreview.id"
           :path="downloadPreview.url"
           :title="downloadPreview.filename"
+          :size="downloadPreview.size"
           @download="download"
         />
         <template v-else-if="downloadPreview.preview === 'pdf'">

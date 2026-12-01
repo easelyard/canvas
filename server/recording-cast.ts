@@ -203,19 +203,6 @@ export const withInterval = (line: string, interval: number) => {
   return event ? `[${interval},${event.rest}` : line
 }
 
-/**
- * Input as a window received it, decoded as it arrives: bytes may split a character between two
- * writes, and only whole characters are recorded.
- */
-export class InputText {
-  private readonly decoder = new TextDecoder('utf-8')
-  read(data: string | Uint8Array): string {
-    return typeof data === 'string'
-      ? data.toWellFormed()
-      : this.decoder.decode(data, { stream: true })
-  }
-}
-
 /** A recorded stretch: when it began in recording time, and how many bytes it holds. */
 export interface RingSegment {
   at: number

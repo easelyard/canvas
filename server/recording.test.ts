@@ -68,8 +68,22 @@ function fakeWindow(source: Source, target: TerminalTarget, cols = 20, rows = 3)
     cursor: null,
     graphics: Buffer.alloc(0),
   })
+  // How many hold the window open now, as a recorder does.
+  let held = 0
+  const hold = terminal.hold.bind(terminal)
+  terminal.hold = (closed) => {
+    held++
+    const holding = hold(closed)
+    return {
+      [Symbol.dispose]: () => {
+        held--
+        holding[Symbol.dispose]()
+      },
+    }
+  }
   return {
     terminal,
+    held: () => held,
     onClose: (listener: () => void) => (closed = listener),
     show: (text: string, width?: number, height?: number) =>
       channels.screen.set({ grid: grid(text, width, height), mouse: [] }),
@@ -125,7 +139,7 @@ class Viewer extends EventEmitter {
   }
 }
 
-async function fixture(t: TestContext, options: { free?: () => number } = {}) {
+async function fixture(t: TestContext, options: { free?: () => number; quiet?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-recording-'))
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
@@ -142,12 +156,15 @@ async function fixture(t: TestContext, options: { free?: () => number } = {}) {
   const published: RecordingState[] = []
   const states: Array<(sourceId: string, windowId: string) => object> = []
   let failOpen = false
+  // While set, an open waits for it, as one over a slow connection does.
+  let gate: Promise<void> | undefined
   const terminals: RecordingTerminals = {
     opened: new Events<LiveTerminal>(),
     windowState: (state) => void states.push(state),
     publish: async (_sourceId, _windowId, message) =>
       void published.push(message as RecordingState),
     async open() {
+      await gate
       if (failOpen) throw new Error('unreachable')
       if (!current || current.terminal.closed) {
         const window = fakeWindow(source, target)
@@ -158,7 +175,7 @@ async function fixture(t: TestContext, options: { free?: () => number } = {}) {
         current = window
         terminals.opened.emit(window.terminal)
         window.describe('Build', 'idle')
-        window.show('ready')
+        if (!options.quiet) window.show('ready')
       }
       return current.terminal
     },
@@ -173,6 +190,7 @@ async function fixture(t: TestContext, options: { free?: () => number } = {}) {
       resources: (listing ?? (async () => ({ status: 'offline', spaces: [] }))) as never,
       segmentMs: 150,
       tickMs: 25,
+      reopenMs: [20],
     })
   const recordings = make()
   const app = createApp(
@@ -203,7 +221,10 @@ async function fixture(t: TestContext, options: { free?: () => number } = {}) {
   /** The saved recording: its header, and its events with their absolute times. */
   const cast = async (id: string) => {
     const asset = store.assets.get(id)!
-    const text = await readFile(blobFile(root, asset.files[0]!.current.hash), 'utf8')
+    // Every saved recording is valid UTF-8, its segments joined wherever they were cut.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(
+      await readFile(blobFile(root, asset.files[0]!.current.hash)),
+    )
     const [header, ...lines] = text.trimEnd().split('\n')
     let time = 0
     return {
@@ -233,6 +254,15 @@ async function fixture(t: TestContext, options: { free?: () => number } = {}) {
     published,
     states,
     failOpen: (value: boolean) => (failOpen = value),
+    /** Holds every open until the returned release. */
+    hold: () => {
+      let release!: () => void
+      gate = new Promise((resolve) => (release = resolve))
+      return () => {
+        gate = undefined
+        release()
+      }
+    },
   }
 }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -300,15 +330,15 @@ test('input is recorded only when asked, and each segment starts with a full fra
   await f.request({ action: 'start', mode: 'normal', input: false })
   const window = f.window()
   window.type('secret\r')
-  for (let frame = 0; frame < 8; frame++) {
-    window.show(`frame ${frame}`)
-    await wait(60)
-  }
   const [directory] = await directories(f.root)
-  const segments = (await readdir(join(f.root, 'recordings', directory!))).filter((name) =>
-    name.endsWith('.seg'),
-  )
-  assert(segments.length >= 3, 'segments are written while it records')
+  const segmentFiles = async () =>
+    (await readdir(join(f.root, 'recordings', directory!))).filter((name) => name.endsWith('.seg'))
+  let frame = 0
+  await until(async () => {
+    window.show(`中文 frame ${frame++}`)
+    return (await segmentFiles()).length >= 3
+  }, 'segments are written while it records')
+  const segments = await segmentFiles()
   // Every segment after the first begins with a full frame; the newest may not be written yet.
   for (const name of segments.slice(1, -1)) {
     const [, first] = (await readFile(join(f.root, 'recordings', directory!, name), 'utf8')).split(
@@ -422,7 +452,7 @@ test('a recorded window stays open with no browser, and comes back after it is l
   await wait(50)
   // The connection is lost, not the window: the recorder opens it again and goes on.
   first.exit()
-  await until(() => f.windows.length === 2 && !!f.window()?.terminal, 'opened again')
+  await until(() => f.windows.length === 2 && f.window()?.held() === 1, 'opened again')
   f.window().show('after')
   await wait(50)
   const stopped = await (await f.request({ action: 'stop', save: true })).json()
@@ -514,4 +544,46 @@ test('a held window stays open with nobody watching until it is let go', async (
   again.terminal.hold((value) => (removed = value))
   again.exit('removed')
   assert.equal(removed, true)
+})
+
+test('a recording stopped while its window opens again lets the window go', async (t) => {
+  const f = await fixture(t)
+  await f.request({ action: 'start', mode: 'normal', input: false })
+  await wait(40)
+  const release = f.hold()
+  f.window().exit()
+  await wait(60)
+  const stopped = await (await f.request({ action: 'stop', save: true })).json()
+  assert.equal(stopped.ok, true)
+  release()
+  await until(() => f.windows.length === 2, 'the open finishes')
+  await wait(30)
+  assert.equal(f.windows[1]!.held(), 0, 'nothing holds the window it opened')
+  assert.equal(f.recordings.current(f.source.id, 'window'), null)
+})
+
+test("a recording saved after its connection is removed keeps the connection's name", async (t) => {
+  const f = await fixture(t)
+  await f.request({ action: 'start', mode: 'normal', input: false })
+  f.window().show('before removal')
+  await wait(50)
+  f.store.remove('source', f.source.id)
+  f.window().exit()
+  await until(() => f.store.assets.views().length === 1, 'saved')
+  assert.deepEqual(f.store.assets.views()[0]!.provenance, {
+    kind: 'recording',
+    connection: 'Server',
+    window: 'Build',
+  })
+})
+
+test('a recording of nothing is saved as nothing', async (t) => {
+  const f = await fixture(t, { quiet: true })
+  await f.request({ action: 'start', mode: 'normal', input: false })
+  assert.deepEqual(await (await f.request({ action: 'stop', save: true })).json(), {
+    ok: true,
+    discarded: true,
+  })
+  assert.equal(f.store.assets.views().length, 0)
+  assert.deepEqual(await directories(f.root), [])
 })

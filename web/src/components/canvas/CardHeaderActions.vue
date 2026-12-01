@@ -12,15 +12,19 @@ import ToolTransition from '../ToolTransition.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 
-/** What a shortcut marks: something the reader has not seen, or something going on now. */
-export type HeaderAttention = 'unseen' | 'live'
+/**
+ * What a shortcut marks: something the reader has not seen, something live now (a recording), or
+ * something on that only watches (a dashcam).
+ */
+export type HeaderAttention = 'unseen' | 'live' | 'on'
 
 // A card's actions: its shortcuts, Add, the menu with everything else, maximize or restore, and,
 // on a card that is not maximized, remove. A maximized card is all of the screen, where a cross
 // reads as closing the view: there it is the menu's Remove. On a touch header (mobile) shortcuts
 // show by the one capacity rule (useHeaderCapacity); a shortcut that marks something (attention)
 // marks its menu and its menu item while it is there: something unseen with the card's dot at the
-// top, something live, such as a recording, with a red breathing dot at the bottom.
+// top, something going on, such as a recording, with a red dot at the bottom, which breathes while
+// it is live.
 const props = defineProps<{
   items: DropdownMenuItem[]
   expanded: boolean
@@ -51,9 +55,12 @@ const visible = useHeaderCapacity(root, {
 /** A shortcut that is in the menu, not on the header. */
 const folded = (key: string) => !!props.shortcuts?.includes(key) && !visible(key)
 const attention = (key: string | undefined) => (key ? props.attention?.[key] : undefined)
-const menuAttention = (tone: HeaderAttention) =>
-  Object.entries(props.attention ?? {}).some(([key, value]) => value === tone && folded(key))
-const attentionClass = { unseen: 'has-draft', live: 'has-live' } as const
+const menuAttention = (...tones: HeaderAttention[]) =>
+  Object.entries(props.attention ?? {}).some(
+    ([key, value]) => !!value && tones.includes(value) && folded(key),
+  )
+// A menu item marks it with its dot alone: only the dot of a live one breathes.
+const attentionClass = { unseen: 'has-draft', live: 'has-on has-live', on: 'has-on' } as const
 const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
@@ -206,9 +213,9 @@ useEventListener(
           @pointerdown="pointerOpen"
           @keydown="preserveInput = false"
           ><span
-            v-if="menuAttention('live')"
-            class="card-live-dot"
-            data-status-pulse="true"
+            v-if="menuAttention('live', 'on')"
+            class="card-on-dot"
+            :class="{ 'live-pulse': menuAttention('live') }"
             aria-hidden="true"
         /></UButton>
       </UDropdownMenu>
@@ -289,7 +296,7 @@ useEventListener(
 .card-header-touch :is(.has-draft, .card-more) {
   --dot-icon: 1.5rem;
 }
-.card-live-dot {
+.card-on-dot {
   position: absolute;
   top: calc(50% + var(--dot-icon) / 2 - 3px);
   left: calc(50% + var(--dot-icon) / 2 - 3px);
@@ -317,7 +324,7 @@ useEventListener(
   border-radius: 50%;
   background: var(--ui-primary);
 }
-.card-action-menu .has-live::after {
+.card-action-menu .has-on::after {
   content: '';
   flex: none;
   width: 5px;

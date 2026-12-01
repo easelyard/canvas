@@ -38,6 +38,8 @@ export default {
     discard: 'Discard',
     nearCap: 'Recording nearly at its limit',
     unlimited: 'No limit',
+    active: 'This window is already being recorded',
+    unavailable: 'This window cannot be recorded now',
     diskFull: 'Not enough disk space to record',
   },
   progress: 'Progress',

@@ -528,16 +528,15 @@ test('provenance records each write with its names then, and nothing can change 
   const f = await fixture(t)
   const [a, b] = [await f.blob('a'), await f.blob('b')]
   const asset = f.records.create({
-    provenance: { kind: 'cli', sourceId: f.source.id, window: 'Build' },
+    provenance: { kind: 'cli', connection: 'Fixture', window: 'Build' },
     association: { sourceId: f.source.id, windowId: 'w1' },
     files: [{ path: 'notes.md', hash: a, sourcePath: '/home/u/notes.md' }],
   })
   const pushed = { kind: 'cli', connection: 'Fixture', window: 'Build', path: '/home/u/notes.md' }
   assert.deepEqual(asset.provenance, pushed)
   assert.deepEqual(asset.files[0]!.current.provenance, pushed)
-  // Names are what they were: a renamed connection, a later write, a restore and a new place all
-  // leave the record of the first write alone.
-  f.store.put<Source>('source', { ...f.source, name: 'Renamed' })
+  // Names are what they were: a later write, a restore and a new place all leave the record of
+  // the first write alone.
   f.records.addFiles(asset.id, [{ path: 'notes.md', hash: b }], {
     replace: true,
     provenance: upload,
@@ -556,7 +555,7 @@ test('provenance records each write with its names then, and nothing can change 
   assert.equal(restored.files[0]!.current.hash, a)
   // An Asset made of several files records the write, and each version its own path.
   const several = f.records.create({
-    provenance: { kind: 'scan', sourceId: f.source.id },
+    provenance: { kind: 'scan', connection: 'Renamed' },
     files: [
       { path: 'one.txt', hash: a, sourcePath: '/srv/one.txt' },
       { path: 'two.txt', hash: b, sourcePath: '/srv/two.txt' },

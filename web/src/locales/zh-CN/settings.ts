@@ -21,6 +21,7 @@ export default {
   assetVersions: '每个文件保留的版本数',
   oldVersions: '旧版本占用 {size}',
   recording: '录屏',
+  minutes: '分钟',
   recordingDuration: '录屏时长上限',
   recordingSize: '录屏大小上限',
   dashcamDuration: '行车记录保留时长',
