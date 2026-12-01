@@ -1,0 +1,55 @@
+// Which Canvas pages may embed the preview origin. One list, read when the origin is built, makes
+// both its `frame-ancestors` header and the origin check its shell applies to every message, so the
+// two cannot disagree.
+//
+// Loopback is allowed so a frontend under development (`npm run dev`, `canvas serve`) can preview
+// sites against the deployed origin. That admits any page the user's own machine serves, which is
+// acceptable because the preview origin holds nothing: no data, no credentials, no state of its own.
+// Browsers partition its storage and service worker by the embedding site, so a loopback page that
+// embeds it sees only what that page itself hands over, never what a Canvas page did.
+
+/** The production frontends, then loopback for development. */
+export const defaultAncestors = [
+  'https://c.zzs1.cn',
+  'https://c.zzi.su',
+  'https://canvas-c0k.pages.dev',
+  'https://*.canvas-c0k.pages.dev',
+  'https://127.0.0.1:*',
+  'http://127.0.0.1:*',
+  'http://localhost:*',
+]
+
+const source = /^(https?):\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\*|\d{1,5}))?$/u
+
+/**
+ * The list given at build time as space-separated CSP host sources (`CANVAS_PREVIEW_ANCESTORS`),
+ * else the default. Each must name a scheme and a host, with a `*.` subdomain wildcard and a port
+ * or `*` for any port allowed.
+ */
+export function frameAncestors(value = ''): string[] {
+  const list = value.trim() ? value.trim().split(/\s+/u) : defaultAncestors
+  for (const item of list)
+    if (!source.test(item)) throw new Error(`Invalid frame ancestor: ${item}`)
+  return list
+}
+
+/**
+ * Whether a message's origin is one of the sources, matched as the browser matches
+ * `frame-ancestors`, except that a scheme must match exactly: a wildcard host needs at least one
+ * label before its suffix, and a source without a port admits only the scheme's default port.
+ */
+export function originAllowed(origin: string, sources: readonly string[]): boolean {
+  let url: URL
+  try {
+    url = new URL(origin)
+  } catch {
+    return false
+  }
+  if (url.origin !== origin) return false
+  return sources.some((item) => {
+    const [, scheme, wildcard, host, port] = source.exec(item) || []
+    if (!scheme || `${scheme}:` !== url.protocol) return false
+    if (wildcard ? !url.hostname.endsWith(`.${host}`) : url.hostname !== host) return false
+    return port === '*' || url.port === (port ?? '')
+  })
+}

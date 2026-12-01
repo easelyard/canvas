@@ -9,11 +9,15 @@ export interface RetainedFrame {
   key: string
   src: string
   attributes: Record<string, string>
+  /** Runs once, when the frame is made, for what lives as long as it does; what it returns runs
+   * when the frame is dropped. */
+  attach?(frame: HTMLIFrameElement): () => void
 }
 interface Entry {
   frame: HTMLIFrameElement
   owner?: symbol
   timer?: ReturnType<typeof setTimeout>
+  detach?: () => void
 }
 const frames = new Map<string, Entry>()
 const PARKED_MS = 5 * 60_000
@@ -41,6 +45,7 @@ function destroy(key: string) {
   clearTimeout(entry.timer)
   entry.frame.remove()
   frames.delete(key)
+  entry.detach?.()
 }
 
 export function useRetainedFrame(
@@ -80,8 +85,8 @@ export function useRetainedFrame(
       let entry = frames.get(value.key)
       if (!entry) {
         const frame = document.createElement('iframe')
+        entry = { frame, detach: value.attach?.(frame) }
         frame.src = value.src
-        entry = { frame }
         frames.set(value.key, entry)
       }
       clearTimeout(entry.timer)

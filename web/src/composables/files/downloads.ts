@@ -4,6 +4,7 @@ import { apiUrl } from '../../api/api'
 import { notify } from '../notify'
 import { downloadMedia } from './media'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
+import type { AssetView } from '../../../../shared/assets'
 
 export interface DownloadPreview {
   id: string
@@ -11,8 +12,12 @@ export interface DownloadPreview {
   size: number
   mime: string
   sourcePreview?: boolean
-  preview: Exclude<FilePreview, 'file'>
+  /** An Asset's site shows in place of a file. */
+  preview: Exclude<FilePreview, 'file'> | 'site'
   url: string
+  /** The Asset the file is of, at `path`, so a page of its site can show the site. */
+  asset?: AssetView
+  path?: string
 }
 
 const previews = shallowRef<DownloadPreview[]>([])
@@ -31,6 +36,16 @@ export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, do
     return
   }
   await downloadMedia(file.url, file.filename)
+}
+
+/** An Asset's site, named as the Asset is. */
+export function presentSite(asset: AssetView, name: string) {
+  const id = `site:${asset.id}`
+  if (previews.value.some((item) => item.id === id)) return
+  previews.value = [
+    ...previews.value,
+    { id, filename: name, size: 0, mime: 'text/html', url: '', preview: 'site', asset },
+  ]
 }
 
 let received = new WeakMap<TerminalConnection, Set<string>>()

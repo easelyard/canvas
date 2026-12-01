@@ -20,7 +20,9 @@
     "cli/**/*.ts",
     "web/**/*.ts",
     "web/**/*.vue",
+    "preview/**/*.ts",
     "*.config.ts",
     "*.test.ts"
-  ]
+  ],
+  "exclude": ["preview/sw.ts"]
 }
