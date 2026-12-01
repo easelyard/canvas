@@ -35,7 +35,8 @@ export const AUTOMATION_SCHEMA = [
   // Grants and takeovers keep the names their window had, which the log says when they end.
   "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, granted_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
   // One session at most holds a window; the session's end releases it.
-  'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
+  // `once`: a person allowed this one take, which no later change of the session's rights undoes.
+  'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, seq INTEGER NOT NULL, once INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
   'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
   // The boot of each connection's terminal server, where its runtime names one, as the newest
   // listing (by the sequence its read began at) said: records of another boot are of other windows.
@@ -95,7 +96,7 @@ const actorsOf = (sourceId: string) => JSON.stringify([sourceId]).slice(0, -1) +
 /** How many ended sessions are remembered: a pane may start one after another without end. */
 const ENDED_KEPT = 1000
 /** A takeover with the names its window had when it was taken, and the sequence it was taken at. */
-type HeldWindow = AutomationTakeover & AutomationLogTarget & { seq: number }
+type HeldWindow = AutomationTakeover & AutomationLogTarget & { seq: number; once: boolean }
 const targetOf = (row: Record<string, unknown>): AutomationLogTarget => ({
   sourceId: String(row.source_id),
   windowId: String(row.window_id),
@@ -314,6 +315,7 @@ export class AutomationRecords {
         name: String(row.name),
         takenAt: Number(row.taken_at),
         seq: Number(row.seq),
+        once: !!row.once,
       }))
   }
   takeover(window: AutomationWindow): HeldWindow | undefined {
@@ -325,8 +327,15 @@ export class AutomationRecords {
     this.released = new Map()
     return released
   }
-  /** Takes the window for the session, unless another session or a person holds it. */
-  take(session: SessionRow, target: AutomationLogTarget): 'taken' | 'exclusive' | HeldWindow {
+  /**
+   * Takes the window for the session, unless another session or a person holds it; `once` when
+   * a person allowed only this take.
+   */
+  take(
+    session: SessionRow,
+    target: AutomationLogTarget,
+    once = false,
+  ): 'taken' | 'exclusive' | HeldWindow {
     if (this.exclusive(target)) return 'exclusive'
     const held = this.takeover(target)
     if (held && held.sessionId !== session.id) return held
@@ -334,7 +343,7 @@ export class AutomationRecords {
       const now = this.now()
       this.db
         .prepare(
-          'INSERT INTO automation_takeovers(source_id,window_id,session_id,taken_at,active_at,connection,window,seq) VALUES(?,?,?,?,?,?,?,?)',
+          'INSERT INTO automation_takeovers(source_id,window_id,session_id,taken_at,active_at,connection,window,seq,once) VALUES(?,?,?,?,?,?,?,?,?)',
         )
         .run(
           target.sourceId,
@@ -345,6 +354,7 @@ export class AutomationRecords {
           target.connection,
           target.window,
           nextSequence(),
+          once ? 1 : 0,
         )
       this.log(session, target, { event: 'take' })
       this.changed()
@@ -353,9 +363,44 @@ export class AutomationRecords {
   }
   /** Releases the window; with a session, only that session's takeover. */
   release(window: AutomationWindow, reason: AutomationReleaseReason, sessionId?: string): boolean {
-    const released = this.releaseRow(window, reason, sessionId)
+    return this.releaseAll([window], reason, sessionId)
+  }
+  /** Releases these windows as one change. */
+  releaseAll(
+    windows: readonly AutomationWindow[],
+    reason: AutomationReleaseReason,
+    sessionId?: string,
+  ): boolean {
+    let released = false
+    for (const window of windows) released = this.releaseRow(window, reason, sessionId) || released
     if (released) this.changed()
     return released
+  }
+  /**
+   * Canvas lost what it knew of a connection's terminals, which may now be others with the same
+   * ids: its sessions end, and every right on its windows goes, whichever session held it. A
+   * person's marks stay: at worst they keep automation from a window that reuses an id.
+   */
+  lose(sourceId: string): boolean {
+    let changed = !!this.end((session) => session.sourceId === sourceId, 'lost', false).ended.length
+    for (const takeover of this.takeovers())
+      if (takeover.sourceId === sourceId) changed = this.releaseRow(takeover, 'lost') || changed
+    changed =
+      this.db.prepare('DELETE FROM automation_grants WHERE source_id=?').run(sourceId).changes >
+        0 || changed
+    if (changed) this.changed()
+    return changed
+  }
+  /** The connections any session, grant or takeover refers to. */
+  referenced(): Set<string> {
+    return new Set(
+      this.db
+        .prepare(
+          'SELECT source_id FROM automation_sessions UNION SELECT source_id FROM automation_grants UNION SELECT source_id FROM automation_takeovers',
+        )
+        .all()
+        .map((row) => String(row.source_id)),
+    )
   }
   private releaseRow(
     window: AutomationWindow,

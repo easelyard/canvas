@@ -82,5 +82,7 @@ export default {
     closed: '窗口已关闭',
     idle: '闲置超时',
     ended: '会话已结束',
+    lost: '连接中断',
+    rights: '权限已变更',
   },
 }

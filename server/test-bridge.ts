@@ -78,6 +78,7 @@ export async function bridgeFixture(t: TestContext) {
       status: 'online',
       readAt,
       readSequence,
+      ...(watch.boot ? { bootId: watch.boot } : {}),
       spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
     }
   }
@@ -120,15 +121,24 @@ export async function bridgeFixture(t: TestContext) {
   /** What each window's viewers were told of its automation, and what its recording marked. */
   const published: Array<{ windowId: string; message: object }> = []
   const marks: Array<{ windowId: string; label: string }> = []
-  /** The watches automation holds on the connection, as `followResources` would give them. */
-  const follows: Array<{ listener: FollowListener<RuntimeListing>; disposed: boolean }> = []
+  /**
+   * The watches automation holds on connections, as `followResources` would give them; while
+   * `broken`, a new one is told at once that its watch broke, as a shared watch retrying is.
+   */
+  const follows: Array<{
+    sourceId: string
+    listener: FollowListener<RuntimeListing>
+    disposed: boolean
+  }> = []
+  const watch = { broken: false, boot: undefined as string | undefined }
   const automationOptions = {
     store,
     resources,
     control: () => control,
-    follow: (_source: Source, listener: FollowListener<RuntimeListing>): Following => {
-      const follow = { listener, disposed: false }
+    follow: (followed: Source, listener: FollowListener<RuntimeListing>): Following => {
+      const follow = { sourceId: followed.id, listener, disposed: false }
       follows.push(follow)
+      if (watch.broken) listener.failed(new Error('the watch broke before'))
       return {
         refresh() {},
         closed: false,
@@ -207,6 +217,7 @@ export async function bridgeFixture(t: TestContext) {
     work,
     source,
     store,
+    files,
     windows,
     automation,
     calls,
@@ -214,6 +225,7 @@ export async function bridgeFixture(t: TestContext) {
     published,
     marks,
     follows,
+    watch,
     /** A new service over the same records, as after Canvas restarts. */
     restart: () => new AutomationService(automationOptions),
     canvas,

@@ -79,7 +79,8 @@ export interface AutomationSessionView extends AutomationSessionSummary {
   trust: AutomationTrust
   createdAt: number
   activeAt: number
-  grants: AutomationGrant[]
+  /** With the names their terminals had when granted, which the page shows once they are gone. */
+  grants: Array<AutomationGrant & AutomationLogTarget>
   takeovers: AutomationTakeover[]
 }
 
@@ -100,7 +101,8 @@ export type AutomationEndReason =
   | 'terminal'
   | 'idle'
   | 'lost'
-export type AutomationReleaseReason = 'release' | 'revoked' | 'closed' | 'idle' | 'ended'
+export type AutomationReleaseReason =
+  'release' | 'revoked' | 'closed' | 'idle' | 'ended' | 'lost' | 'rights'
 
 /**
  * One authorization event. Repeats of the same event on the same terminal within a row's time
@@ -147,10 +149,12 @@ export interface AutomationView {
 
 /**
  * A name as automation says it, whoever chose it (a session, a program titling its window): one
- * line, with controls, format characters (which reorder text) and line breaks made spaces.
+ * line, with controls, format characters (which reorder text), line breaks and the double
+ * quotation marks sentences put around names made spaces: a name can neither reorder a sentence
+ * nor close its quotes.
  */
 export const readableName = (text: string) =>
-  text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim()
+  text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}"“”„‟«»「」『』＂]/gu, ' ').trim()
 
 /** A row takes events while they come within 5 minutes of each other, for at most an hour. */
 export const AUTOMATION_ROW_QUIET_MS = 5 * 60_000

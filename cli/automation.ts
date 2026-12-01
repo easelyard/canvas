@@ -66,6 +66,8 @@ const releases: Record<string, string> = {
   idle: 'the takeover of this terminal was idle too long',
   closed: 'this terminal closed',
   ended: 'this automation session has ended',
+  lost: 'Canvas lost its connection to this terminal',
+  rights: 'its rights to type here changed in Canvas',
 }
 /** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
 const escape = (c: string) =>
@@ -158,7 +160,9 @@ export async function automationRequest(
                 : ''
             }`
           : reply.reason === 'automation-taken'
-            ? `taken over by ${quoted(String(reply.by))}`
+            ? typeof reply.by === 'string'
+              ? `taken over by ${quoted(reply.by)}`
+              : 'another automation session has taken this terminal over'
             : reply.reason === 'automation-released'
               ? (typeof reply.because === 'string' && releases[reply.because]) ||
                 'this session no longer holds this terminal'
