@@ -128,18 +128,22 @@ export interface AutomationOptions {
 }
 
 /**
- * A request a session is making now. It is cancelled when its session ends; input also when the
- * session no longer holds its window, which a person taking it back does.
+ * A request a session is making now. It is cancelled when its session ends; input not yet written
+ * when the session no longer holds its window, which a person taking it back does; and reading,
+ * which is a read or a wait or what a send does once written, when the session may no longer read.
  */
 interface InFlight {
   sessionId: string
-  /** The window it reads or drives; a session working on one it holds keeps its takeover. */
-  window?: AutomationWindow
+  /** The window it reads, by the session's rights; none until those are checked. */
+  reads?: AutomationWindow
+  /** A person allowed this one read when asked: no later change of rights takes it back. */
+  allowedOnce?: boolean
+  /** The window its input goes to, which the session must hold until it is written. */
   input?: AutomationWindow
   /** Its input went to the runtime: what follows may not stop it being typed. */
   sent?: boolean
   abort: AbortController
-  why?: 'ended' | 'taken-back'
+  why?: 'ended' | 'taken-back' | 'unauthorized'
 }
 
 export class AutomationService implements Disposable {
@@ -241,10 +245,11 @@ export class AutomationService implements Disposable {
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
   sweep() {
     const settings = this.store.settings().automation
-    // A session typing or waiting now is not idle, however long its request takes.
+    // A session at work now is not idle, however long its request takes; a takeover is idle from
+    // its last input, so only input not yet written keeps it, never a wait.
     for (const request of this.inFlight) {
       const session = this.records.session(request.sessionId)
-      if (session) this.records.active(session, request.window)
+      if (session) this.records.active(session, request.sent ? undefined : request.input)
     }
     const idleBefore = Date.now() - settings.sessionIdleHours * 3_600_000
     this.records.end((session) => session.activeAt <= idleBefore, 'idle')
@@ -279,15 +284,12 @@ export class AutomationService implements Disposable {
       if (!this.records.session(pending.prompt.sessionId)) this.settle(pending, false)
     const takeovers = this.records.takeovers()
     for (const request of this.inFlight) {
-      if (!this.records.session(request.sessionId)) request.why = 'ended'
-      else if (
-        request.input &&
-        !takeovers.some(
-          (item) =>
-            item.sessionId === request.sessionId && windowKey(item) === windowKey(request.input!),
-        )
-      )
+      const session = this.records.session(request.sessionId)
+      if (!session) request.why = 'ended'
+      else if (request.input && !request.sent && !this.holds(session, request.input))
         request.why = 'taken-back'
+      else if (request.reads && !request.allowedOnce && !this.mayRead(session, request.reads))
+        request.why = 'unauthorized'
       if (request.why) request.abort.abort()
     }
     this.show(takeovers)
@@ -420,6 +422,7 @@ export class AutomationService implements Disposable {
           ...sent,
         })
       if (inFlight.why === 'taken-back') throw new Refused('automation-taken-back', sent)
+      if (inFlight.why === 'unauthorized') throw new Refused('automation-unauthorized', sent)
       throw error
     } finally {
       this.inFlight.delete(inFlight)
@@ -439,19 +442,19 @@ export class AutomationService implements Disposable {
       throw new Refused('automation-invalid')
     const resolved = await this.resolve(request.target)
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
-    inFlight.window = window
-    this.records.active(this.current(session), window)
     const control = this.options.control(resolved.source)
     const caller = `canvas:${session.id}`
     switch (request.action) {
       case 'read': {
-        await this.authorize(session, resolved, 'read', socket)
+        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket)
+        inFlight.reads = window
         const result = await control.read(resolved.source, resolved.address, request.lines, signal)
         this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
       case 'wait': {
-        await this.authorize(session, resolved, 'read', socket)
+        inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket)
+        inFlight.reads = window
         const result = await control.wait(
           resolved.source,
           resolved.address,
@@ -479,16 +482,20 @@ export class AutomationService implements Disposable {
         held ? { by: held.name } : {},
       )
     inFlight.input = window
-    // The last check, as the runtime issues the input: the session still holds the window.
+    // The last check, as the runtime issues the input: the session still holds the window. What
+    // follows the input, a wait for its outcome, reads by the session's rights, and holds nothing.
     const input = {
       signal,
       ready: () => {
         signal.throwIfAborted()
-        if (this.records.takeover(window)?.sessionId !== session.id) {
+        const current = this.records.session(session.id)
+        if (!current || !this.holds(current, window)) {
           inFlight.why = 'taken-back'
           throw new Refused('automation-taken-back')
         }
+        this.records.active(current, window)
         inFlight.sent = true
+        inFlight.reads = window
       },
     }
     let result: object
@@ -559,22 +566,37 @@ export class AutomationService implements Disposable {
     throw new Refused(`automation-${because}`, because === 'taken' ? { by: held!.name } : {})
   }
 
-  /** Allowed by the session's trust, a grant or its takeover; else a person decides. */
+  /** Whether the session holds the window. */
+  private holds(session: AutomationSession, window: AutomationWindow) {
+    return this.records.takeover(window)?.sessionId === session.id
+  }
+  /** Whether the session may read the window by its rights: its trust, a grant or its takeover. */
+  private mayRead(session: AutomationSession, window: AutomationWindow) {
+    return (
+      trustCovers(session.trust, 'read') ||
+      this.records.granted(session.id, window, 'read') ||
+      this.holds(session, window)
+    )
+  }
+  /**
+   * Allowed by the session's rights (its trust, a grant, or for reading its takeover); else a
+   * person decides. True when a person allowed this one request and left no right behind.
+   */
   private async authorize(
     session: AutomationSession,
     resolved: Resolved,
     access: AutomationAccess,
     socket: Socket,
-  ) {
+  ): Promise<boolean> {
     const window = { sourceId: resolved.source.id, windowId: resolved.window.id }
     const current = this.current(session)
-    if (
-      trustCovers(current.trust, access) ||
-      this.records.granted(session.id, window, access) ||
-      (access === 'read' && this.records.takeover(window)?.sessionId === session.id)
-    )
-      return
+    const allowed = (by: AutomationSession) =>
+      access === 'read'
+        ? this.mayRead(by, window)
+        : trustCovers(by.trust, access) || this.records.granted(by.id, window, access)
+    if (allowed(current)) return false
     if (!(await this.ask(current, resolved, access, socket))) throw new Refused('automation-denied')
+    return !allowed(this.current(session))
   }
 
   /**

@@ -57,6 +57,8 @@ const reasons: Record<string, string> = {
     'several automation sessions run outside any pane of this connection; pass --session',
   'automation-busy':
     'too many automation requests from this connection are waiting; retry when one ends',
+  'automation-unauthorized': 'it may no longer read this terminal; its rights changed in Canvas',
+  'automation-taken-back': 'a person took this terminal back in Canvas',
 }
 /** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
 const escape = (c: string) =>
@@ -138,29 +140,24 @@ export async function automationRequest(
       if (reply.ok === true) return reply
       const refused = settingRefusal(reply)
       if (refused) throw refused
-      // Input the runtime was given may have been typed before it stopped: say so, not "not sent".
-      const interrupted = reply.sent === true ? 'sent, then interrupted: ' : ''
-      if (reply.reason === 'automation-session-ended')
-        throw new CanvasError(
-          `${interrupted}this automation session has ended${
-            typeof reply.because === 'string' && endings[reply.because]
-              ? `: ${endings[reply.because]}`
-              : ''
-          }`,
-        )
-      if (reply.reason === 'automation-taken-back')
-        throw new CanvasError(
-          interrupted
-            ? `${interrupted}a person took this terminal back in Canvas`
-            : 'a person took this terminal back in Canvas; nothing was typed',
-        )
-      if (reply.reason === 'automation-taken')
-        throw new CanvasError(`taken over by ${quoted(String(reply.by))}`)
       if (reply.reason === 'pane-unavailable')
         throw routingError(identity, 'herdr pane is unavailable')
+      const said =
+        reply.reason === 'automation-session-ended'
+          ? `this automation session has ended${
+              typeof reply.because === 'string' && endings[reply.because]
+                ? `: ${endings[reply.because]}`
+                : ''
+            }`
+          : reply.reason === 'automation-taken'
+            ? `taken over by ${quoted(String(reply.by))}`
+            : (typeof reply.reason === 'string' && reasons[reply.reason]) ||
+              'Canvas rejected this request'
+      // Input the runtime was given may have been typed before it stopped: say so, so that a
+      // retry knows; input stopped before it went says nothing was typed.
+      if (reply.sent === true) throw new CanvasError(`sent, then interrupted: ${said}`)
       throw new CanvasError(
-        (typeof reply.reason === 'string' && reasons[reply.reason]) ||
-          'Canvas rejected this request',
+        reply.reason === 'automation-taken-back' ? `${said}; nothing was typed` : said,
       )
     }
   } finally {
