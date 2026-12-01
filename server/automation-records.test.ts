@@ -355,15 +355,34 @@ test('a pane starting session after session fills one row per event, under the l
     activity(records).map((row) => row.terminals[0]!.reads),
     [2],
   )
+  // A new name changes nothing of where rows go, only what they show; another pane has its own.
   records.start('agent', source.id, 'origin', 'other-pane')
   records.start('other', source.id, 'origin', 'origin-pane')
   assert.deepEqual(
     events(records).map((row) => [row.name, row.event, row.count]),
     [
-      ['other', 'start', 1],
       ['agent', 'start', 1],
       ['agent', 'end', 51],
-      ['agent', 'start', 51],
+      ['other', 'start', 52],
+    ],
+  )
+})
+
+test('a place starting sessions under ever new names, or outside any pane, fills one row each', async (t) => {
+  const { records, clock } = await fixture(t)
+  for (let index = 0; index < 20; index++) {
+    clock.now += 1000
+    records.start(`agent ${index}`, source.id, 'origin', 'origin-pane')
+    records.start(`loose ${index}`, source.id, undefined, '')
+  }
+  assert.deepEqual(
+    events(records)
+      .map((row) => [row.name, row.event, row.count])
+      .sort(),
+    [
+      ['agent 18', 'end', 19],
+      ['agent 19', 'start', 20],
+      ['loose 19', 'start', 20],
     ],
   )
 })
