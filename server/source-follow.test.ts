@@ -23,11 +23,12 @@ function fixture(t: TestContext) {
     watches.push(watch)
     return { refresh: () => watch.refreshed++, close: () => (watch.closed = true) }
   }
-  const follow = () => {
+  const follow = (more: { closed?(): void } = {}) => {
     const seen: (number | string)[] = []
     const following = followSource(source, start, {
       snapshot: (value) => seen.push(value),
       failed: (error) => seen.push(error.message),
+      ...more,
     })
     return { seen, following }
   }
@@ -80,12 +81,19 @@ test('while a source keeps failing, refreshes wait for its retries', async (t) =
   assert.equal(f.watches.length, 1)
 })
 
-test("releasing a source's connections closes its watch for good", async (t) => {
+test("releasing a source's connections closes its watch for good, and says so", async (t) => {
   const f = fixture(t)
   const { seen } = f.follow()
+  let closed = 0
+  const told = f.follow({ closed: () => void closed++ })
+  // One that left before has nothing to be told.
+  const left = f.follow({ closed: () => assert.fail('a follower that left is told nothing') })
+  left.following[Symbol.dispose]()
   await sleep(1)
   await closeRuntimeConnections(f.source.id)
   assert.equal(f.watches[0]!.closed, true)
+  assert.equal(closed, 1, 'those still following hear it ended for good')
+  assert.equal(told.following.closed && seen, seen)
   f.watches[0]!.ended(new Error('late'))
   await sleep(300)
   assert.deepEqual(seen, [])
