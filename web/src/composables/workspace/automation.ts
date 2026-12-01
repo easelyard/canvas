@@ -58,8 +58,13 @@ export const setSessionTrust = (id: string, trust: AutomationTrust) =>
   }).catch(notify.error)
 export const endSession = (id: string) =>
   post(`/api/automation/sessions/${segment(id)}/end`).catch(notify.error)
-export const revokeGrant = (id: string, grant: AutomationGrant) =>
-  post(`/api/automation/sessions/${segment(id)}/revoke-grant`, grant).catch(notify.error)
+/** Takes back what a person allowed a session on one terminal; the page's grants carry names too. */
+export const revokeGrant = (id: string, { sourceId, windowId, access }: AutomationGrant) =>
+  post(`/api/automation/sessions/${segment(id)}/revoke-grant`, {
+    sourceId,
+    windowId,
+    access,
+  }).catch(notify.error)
 
 /** The Automation page's log, fetched again whenever automation changes. */
 export function useAutomationView() {
