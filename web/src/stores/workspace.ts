@@ -36,6 +36,7 @@ import {
 import { closeTrustedPreview } from '../composables/files/trusted-preview'
 import { applyContentFont, resetContentFont } from '../composables/settings/content-font'
 import { defaultWindowSize } from '../../../shared/window-size'
+import { noAutomation } from '../../../shared/automation'
 import {
   isTerminalNode,
   type Canvas,
@@ -236,8 +237,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases)
-    state.value = snapshot
-    // A snapshot without drafts (a server before 0.4.0, which had no composer) has none.
+    // A hosted frontend also opens servers older than itself. What a snapshot lacks because its
+    // server predates it is filled in here, once, so readers need no guard of their own: no
+    // automation (before 0.7.0), no drafts (before 0.4.0, which had no composer).
+    state.value = { ...snapshot, automation: snapshot.automation ?? noAutomation() }
     applyComposers(snapshot.composers ?? {})
     retainBackgrounds(
       [

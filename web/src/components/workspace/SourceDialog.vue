@@ -219,7 +219,8 @@ const probeText = computed(() =>
             </div>
           </template>
         </UCollapsible>
-        <template v-if="workspace.settings">
+        <!-- A server before 0.7.0 has no CLI settings to enforce, so it offers none. -->
+        <template v-if="workspace.settings?.cli">
           <USeparator :label="t('settings.cli')" :ui="settingsSeparator" />
           <div class="grid gap-3">
             <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
