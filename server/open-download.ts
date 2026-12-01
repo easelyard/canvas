@@ -12,7 +12,7 @@ import {
   type FileOrigin,
   type Source,
 } from './state.ts'
-import type { SourceResource } from './runtimes.ts'
+import { paneAddress, type SourceResource } from './runtimes.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
@@ -20,6 +20,8 @@ import { LineSplitter } from './lines.ts'
 
 const MAX_HEADER = 16 * 1024
 const MAX_TRANSFERS_PER_SOURCE = 4
+/** Automation requests wait on people and programs, in slots of their own. */
+const MAX_AUTOMATION_PER_SOURCE = 32
 const HANDSHAKE_TIMEOUT = 30_000
 const CONTEXT_TIMEOUT = 10_000
 const STAGED_LIFETIME = 60 * 60_000
@@ -72,6 +74,15 @@ export interface OpenDownloadOptions {
     header: Record<string, unknown>,
     socket: Socket,
   ): Promise<void>
+  /** Serves `canvas automation` requests of a source's terminals. */
+  automation?(
+    source: Source,
+    window: { id: string; name: string } | undefined,
+    header: Record<string, unknown>,
+    socket: Socket,
+  ): Promise<void>
+  /** Why the connection's CLI settings refuse this kind of request, if they do. */
+  refusal?(source: Source, kind: HelperRequest['kind']): string | undefined
   prepare(source: Source, localSocket: string): Promise<PreparedOpenBridge>
   publishRemote?(source: Source, record: RegistryRecord): Promise<() => Promise<void>>
   /** Deploys the CLI on the source; the bridge record names it so any `canvas` can hand off. */
@@ -95,6 +106,8 @@ interface Bridge {
   root: string
   server: Server
   sockets: Set<Socket>
+  /** The sockets of automation requests, which the transfer limit leaves out. */
+  automation: Set<Socket>
   cleanupRuntime: () => Promise<void>
   cleanupRegistry: () => Promise<void>
   signature: string
@@ -160,6 +173,7 @@ function safeFilename(value: unknown): string | undefined {
 type HelperRequest = { paneId: string } & (
   | { kind: 'capture' }
   | { kind: 'asset' }
+  | { kind: 'automation' }
   | { kind: 'directory' | 'url'; path: string }
   | { kind: 'file'; filename: string; size: number; path?: string }
 )
@@ -173,12 +187,12 @@ function helperRequest(
     expected = Buffer.from(secret)
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return
   const { paneId } = header
-  // Only an Asset request may come from outside any pane: it then belongs to the connection alone.
+  // Assets and automation may come from outside any pane: they then belong to the connection alone.
   if (
     header.version !== 1 ||
     header.nativeSocket !== nativeSocket ||
     typeof paneId !== 'string' ||
-    (!paneId && header.kind !== 'asset') ||
+    (!paneId && header.kind !== 'asset' && header.kind !== 'automation') ||
     paneId.length > 256
   )
     return
@@ -188,6 +202,8 @@ function helperRequest(
         return { kind: 'capture', paneId }
       case 'asset':
         return { kind: 'asset', paneId }
+      case 'automation':
+        return { kind: 'automation', paneId }
       case 'directory':
       case 'url':
         if (header.size !== undefined || header.filename !== undefined) return
@@ -330,6 +346,7 @@ export class OpenDownloadService {
         root,
         server,
         sockets,
+        automation: new Set(),
         cleanupRuntime: prepared.cleanup,
         cleanupRegistry: async () => {},
         signature,
@@ -433,8 +450,16 @@ export class OpenDownloadService {
         : undefined
     if (!request) return refuse()
     const bridge = this.sources.get(source.id)?.bridge
-    if (!bridge || bridge.source !== source || bridge.sockets.size > MAX_TRANSFERS_PER_SOURCE)
+    if (!bridge || bridge.source !== source) return refuse()
+    // A session waiting on its workers never takes the slots of the connection's other commands.
+    if (request.kind === 'automation') {
+      if (bridge.automation.size >= MAX_AUTOMATION_PER_SOURCE) return refuse('automation-busy')
+      bridge.automation.add(socket)
+      socket.once('close', () => bridge.automation.delete(socket))
+    } else if (bridge.sockets.size - bridge.automation.size > MAX_TRANSFERS_PER_SOURCE)
       return refuse()
+    const refused = this.options.refusal?.(source, request.kind)
+    if (refused) return refuse(refused)
     // Only a pane is looked for among the windows: a request from outside any pane names none.
     let matches: SourceResource['spaces'][number]['windows'] = []
     if (request.paneId) {
@@ -447,16 +472,15 @@ export class OpenDownloadService {
       matches = resources.spaces
         .flatMap((space) => space.windows)
         .filter((window) =>
-          window.panes.some(
-            (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
-          ),
+          window.panes.some((pane) => paneAddress(source, pane) === request.paneId),
         )
     }
-    // Assets need no browser; a pane Canvas cannot name leaves only its connection.
-    if (request.kind === 'asset') {
-      if (!this.options.assets) return refuse('asset-unavailable')
+    // Assets and automation need no browser; a pane Canvas cannot name leaves only its connection.
+    if (request.kind === 'asset' || request.kind === 'automation') {
+      const serve = this.options[request.kind === 'asset' ? 'assets' : 'automation']
+      if (!serve) return refuse(`${request.kind}-unavailable`)
       socket.once('close', this.retainSource(source.id))
-      return this.options.assets(
+      return serve(
         source,
         matches.length === 1 ? matches[0] : undefined,
         header as Record<string, unknown>,

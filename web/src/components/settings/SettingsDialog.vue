@@ -9,17 +9,22 @@ import USwitch from '@nuxt/ui/components/Switch.vue'
 import FeaturesDialog from './FeaturesDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
 import RecordingLimits from './RecordingLimits.vue'
+import AutomationSettings from './AutomationSettings.vue'
+import CliSettingsFields from './CliSettingsFields.vue'
+import { api } from '../../api/api'
+import { notify } from '../../composables/notify'
+import { useViewStore } from '../../stores/view'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
-import { settingsField } from '../../utils/settings/settings-field'
+import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
 import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
 import ContentFontSettings from './ContentFontSettings.vue'
 import { useContentFontEditor } from '../../composables/settings/content-font-editor'
-import type { GlobalSettings } from '../../../../shared/settings'
+import type { CliSettings, GlobalSettings } from '../../../../shared/settings'
 import { inputMode, useMobileLayout } from '../../composables/mobile-layout'
 import { uiScale, uiScaleLimits, uiZoom } from '../../composables/ui-scale'
 import { cutoutPosition, cutoutWidth, type CutoutPosition } from '../../composables/display-cutout'
@@ -200,8 +205,22 @@ function reloadPage() {
 const subdialog = ref<'terminal' | 'font' | 'features'>()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
+const view = useViewStore()
+// What every connection's CLI may do unless it says otherwise. Only the field changed is sent, so
+// devices changing different ones never undo each other; the shared state brings it back.
+function saveCli(cli: Partial<CliSettings>) {
+  const changed = Object.fromEntries(
+    Object.entries(cli).filter(
+      ([key, value]) => props.settings.cli[key as keyof CliSettings] !== value,
+    ),
+  )
+  if (Object.keys(changed).length)
+    void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ cli: changed }) }).catch(
+      notify.error,
+    )
+}
 provideSegmentedFit()
-const separator = { root: 'my-1', label: 'text-xs text-muted font-normal' }
+const separator = settingsSeparator
 // The switch shows on, off and waiting; text says only why the screen is not kept awake.
 const wakeStatus = computed(
   () =>
@@ -563,6 +582,16 @@ defineExpose({ close })
           <section class="settings-section" :aria-label="t('settings.recording')">
             <RecordingLimits :field="field" />
           </section>
+          <USeparator :label="t('settings.cli')" :ui="separator" />
+          <section class="settings-section" :aria-label="t('settings.cli')">
+            <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
+          </section>
+          <template v-if="view.features.includes('automation')">
+            <USeparator :label="t('automation.title')" :ui="separator" />
+            <section class="settings-section" :aria-label="t('automation.title')">
+              <AutomationSettings :field="field" :settings="settings.automation" />
+            </section>
+          </template>
         </div>
       </div>
     </template>

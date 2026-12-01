@@ -13,6 +13,7 @@ import {
   routingError,
   send,
   machineBridge,
+  settingRefusal,
   UsageError,
   writable,
   type Runtime,
@@ -37,6 +38,8 @@ const reasons: Record<string, string> = {
 }
 
 function rejection(identity: TerminalIdentity, reply: Record<string, unknown>): CanvasError {
+  const refused = settingRefusal(reply)
+  if (refused) return refused
   if (reply.reason === 'asset-conflict' && Array.isArray(reply.paths))
     return new CanvasError(
       `already in this Asset: ${reply.paths.map((path) => JSON.stringify(path)).join(', ')}; use --replace to keep them as new versions`,

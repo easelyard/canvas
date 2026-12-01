@@ -1,0 +1,351 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { AutomationRecords, sessionName } from './automation-records.ts'
+import { Store, type Source } from './state.ts'
+import type { AutomationActivityRow, AutomationEventRow } from '../shared/automation.ts'
+
+const minute = 60_000
+const source: Source = { id: randomUUID(), name: 'Alpha', runtime: 'hc', transport: 'local' }
+const window = (windowId: string) => ({ sourceId: source.id, windowId })
+const target = (windowId: string) => ({
+  ...window(windowId),
+  connection: 'Alpha',
+  window: windowId,
+})
+
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-automation-records-'))
+  const store = new Store(join(root, 'canvas.db'))
+  store.put('source', source)
+  t.after(async () => {
+    store.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const clock = { now: 1_000_000 }
+  const records = new AutomationRecords(store, () => clock.now)
+  return { store, records, clock }
+}
+const activity = (records: AutomationRecords) =>
+  records.logRows().filter((row): row is AutomationActivityRow => row.kind === 'activity')
+const events = (records: AutomationRecords) =>
+  records.logRows().filter((row): row is AutomationEventRow => row.kind === 'event')
+
+test('activity rows gather a session’s reads and writes per terminal: 5 minutes quiet or 1 hour ends one', async (t) => {
+  const { records, clock } = await fixture(t)
+  const session = records.start('agent', source.id, 'origin', 'origin-pane')
+  records.count(session, target('w1'), 'reads')
+  clock.now += 4 * minute
+  records.count(session, target('w1'), 'writes')
+  records.count(session, target('w2'), 'reads')
+  assert.equal(activity(records).length, 1)
+  assert.deepEqual(
+    activity(records)[0]!.terminals.map(({ windowId, reads, writes }) => [windowId, reads, writes]),
+    [
+      ['w1', 1, 1],
+      ['w2', 1, 0],
+    ],
+  )
+  // A gap of more than five minutes starts a row.
+  clock.now += 5 * minute + 1
+  records.count(session, target('w1'), 'reads')
+  assert.equal(activity(records).length, 2)
+  // A steady stream still ends its row after an hour.
+  for (let elapsed = 0; elapsed < 61; elapsed += 4) {
+    clock.now += 4 * minute
+    records.count(session, target('w1'), 'reads')
+  }
+  assert.equal(activity(records).length, 3)
+  const [latest, full] = activity(records)
+  assert.ok(full!.to - full!.from < 60 * minute)
+  assert.ok(latest!.from > full!.to)
+  // No key content, ever: only counts and names.
+  assert.deepEqual(Object.keys(full!.terminals[0]!).sort(), [
+    'connection',
+    'reads',
+    'sourceId',
+    'window',
+    'windowId',
+    'writes',
+  ])
+})
+
+test('repeated authorization events merge into one row with a count, apart from the activity', async (t) => {
+  const { records, clock } = await fixture(t)
+  const session = records.start('agent', source.id, undefined, '')
+  for (let index = 0; index < 3; index++) {
+    records.log(session, target('w1'), { event: 'answer', access: 'read', answer: 'once' })
+    clock.now += minute
+  }
+  records.log(session, target('w2'), { event: 'answer', access: 'read', answer: 'once' })
+  records.log(session, target('w2'), { event: 'answer', access: 'read', answer: 'deny' })
+  records.count(session, target('w1'), 'reads')
+  const rows = events(records).filter((row) => row.event === 'answer')
+  assert.deepEqual(
+    rows.map((row) => [row.target?.windowId, 'answer' in row && row.answer, row.count]),
+    [
+      ['w2', 'deny', 1],
+      ['w2', 'once', 1],
+      ['w1', 'once', 3],
+    ],
+  )
+  assert.equal(activity(records).length, 1, 'counts never join an event row')
+})
+
+test('the log keeps its newest rows within the row and day limits and counts what it drops', async (t) => {
+  const { store, records, clock } = await fixture(t)
+  store.updateSettings({ automation: { logRows: 10, logDays: 1 } })
+  const session = records.start('agent', source.id, undefined, '')
+  for (let index = 0; index < 14; index++) {
+    clock.now += 6 * minute
+    records.count(session, target(`w${index}`), 'reads')
+  }
+  // The start event and four activity rows went over the limit of ten.
+  assert.equal(records.logRows().length, 10)
+  assert.equal(records.dropped(), 5)
+  clock.now += 2 * 86_400_000
+  records.prune()
+  assert.equal(records.logRows().length, 0)
+  assert.equal(records.dropped(), 15)
+  assert.equal(store.settings().automation.logRows, 10, 'a partial change keeps the other fields')
+})
+
+test('a takeover is exclusive, a kept window refuses it, and keeping one ends the takeover', async (t) => {
+  const { records } = await fixture(t)
+  const one = records.start('one', source.id, 'o1', 'o1-pane'),
+    two = records.start('two', source.id, 'o2', 'o2-pane')
+  assert.equal(records.take(one, target('w1')), 'taken')
+  assert.equal(records.take(one, target('w1')), 'taken', 'again is no change')
+  const held = records.take(two, target('w1'))
+  assert.equal(typeof held === 'object' && held.name, 'one')
+  assert.equal(
+    records.release(window('w1'), 'release', two.id),
+    false,
+    'only its holder releases it',
+  )
+  records.grant(one.id, target('w1'), 'take')
+  assert.equal(records.setExclusive(window('w1'), true), true)
+  assert.equal(records.takeover(window('w1')), undefined)
+  assert.equal(records.granted(one.id, window('w1'), 'take'), false, '收回 takes the grant back')
+  assert.equal(records.take(one, target('w1')), 'exclusive')
+  records.setExclusive(window('w1'), false)
+  assert.equal(records.take(two, target('w1')), 'taken')
+})
+
+test('grants last for the session; a take grant also reads', async (t) => {
+  const { records } = await fixture(t)
+  const session = records.start('agent', source.id, undefined, '')
+  records.grant(session.id, target('w1'), 'take')
+  records.grant(session.id, target('w2'), 'read')
+  assert.equal(records.granted(session.id, window('w1'), 'read'), true)
+  assert.equal(records.granted(session.id, window('w2'), 'take'), false)
+  assert.equal(records.revokeGrant(session.id, window('w1'), 'take'), true)
+  assert.equal(records.granted(session.id, window('w1'), 'read'), false)
+  records.end((item) => item.id === session.id, 'end')
+  assert.deepEqual(records.grants(session.id), [], 'grants end with their session')
+})
+
+test('closing a window ends the sessions it started and every takeover, grant and mark on it', async (t) => {
+  const { store, records } = await fixture(t)
+  const started = store.automation.start('from w1', source.id, 'w1', 'w1-pane'),
+    other = store.automation.start('from w2', source.id, 'w2', 'w2-pane')
+  store.automation.take(other, target('w1'))
+  store.automation.grant(other.id, target('w1'), 'read')
+  store.automation.setExclusive(window('w3'), true)
+  store.removeWindowReferences(source, ['w1', 'w3'])
+  assert.equal(records.session(started.id), undefined)
+  assert.ok(records.session(other.id))
+  assert.equal(records.takeover(window('w1')), undefined)
+  assert.equal(records.granted(other.id, window('w1'), 'read'), false)
+  assert.equal(records.exclusive(window('w3')), false)
+  const ended = events(records).find((row) => row.event === 'end')
+  assert.equal(ended && 'reason' in ended && ended.reason, 'terminal')
+  store.remove('source', source.id)
+  assert.deepEqual(records.sessions(), [], 'a removed connection ends every session from it')
+})
+
+test('a pane has one session: starting another there ends the one before, with its grants', async (t) => {
+  const { records } = await fixture(t)
+  const first = records.start('agent', source.id, 'origin', 'origin-pane')
+  records.grant(first.id, target('w1'), 'read')
+  records.setTrust(first.id, 'readwrite')
+  const second = records.start('agent', source.id, 'origin', 'origin-pane')
+  assert.deepEqual(
+    records.sessions().map((item) => [item.id, item.trust]),
+    [[second.id, 'none']],
+  )
+  assert.equal(records.granted(second.id, window('w1'), 'read'), false)
+  const ended = events(records).find((row) => row.event === 'end')
+  assert.equal(ended && 'reason' in ended && ended.reason, 'replaced')
+})
+
+test('a session repeating itself fills one row per event and terminal, whatever came between', async (t) => {
+  const { records, clock } = await fixture(t)
+  const session = records.start('agent', source.id, undefined, '')
+  records.take(session, target('w1'))
+  for (let index = 0; index < 5; index++) {
+    clock.now += 1000
+    records.release(window('w1'), 'release', session.id)
+    records.take(session, target('w1'))
+  }
+  assert.deepEqual(Object.fromEntries(events(records).map((row) => [row.event, row.count])), {
+    take: 6,
+    release: 5,
+    start: 1,
+  })
+  assert.equal(events(records).length, 3)
+})
+
+test('what a connection lists replaces what automation knew of its windows', async (t) => {
+  // These records are written through the store's own, on the real clock.
+  const { store, records } = await fixture(t)
+  const session = store.automation.start('agent', source.id, 'gone-origin', 'gone-origin-pane'),
+    other = store.automation.start('other', source.id, 'kept', 'kept-pane')
+  store.automation.take(other, target('gone'))
+  store.automation.grant(other.id, target('gone'), 'read')
+  store.automation.grant(other.id, target('kept'), 'read')
+  store.automation.setExclusive(window('gone-too'), true)
+  assert.equal(records.observe(source.id, new Set(['kept']), Date.now()), true)
+  assert.equal(records.session(session.id), undefined, 'its terminal is gone')
+  assert.equal(records.takeover(window('gone')), undefined)
+  assert.deepEqual(
+    records.grants(other.id).map((grant) => grant.windowId),
+    ['kept'],
+    'a window id given again names another window',
+  )
+  assert.equal(records.exclusive(window('gone-too')), true, 'a person’s mark ends only by them')
+  const released = events(records).find((row) => row.event === 'release')
+  assert.deepEqual(released?.target, target('gone'), 'the log keeps the names it had')
+  assert.equal(records.observe(source.id, new Set(['kept']), Date.now()), false)
+})
+
+test('a connection pointed elsewhere keeps nothing of its sessions or windows', async (t) => {
+  const { store, records } = await fixture(t)
+  const session = store.automation.start('agent', source.id, undefined, '')
+  store.automation.setExclusive(window('w1'), true)
+  store.put('source', { ...source, name: 'Renamed' })
+  assert.ok(records.session(session.id), 'a new name is the same connection')
+  store.put('source', { ...source, transport: 'ssh', target: 'elsewhere' })
+  assert.equal(records.session(session.id), undefined)
+  assert.equal(records.exclusive(window('w1')), false)
+})
+
+test('a pane of a connection pointed elsewhere joins no row from before', async (t) => {
+  const { store } = await fixture(t)
+  const start = () => store.automation.start('agent', source.id, 'origin', 'origin-pane')
+  store.automation.count(start(), target('w1'), 'reads')
+  store.put('source', { ...source, transport: 'ssh', target: 'elsewhere' })
+  store.automation.count(start(), target('w1'), 'reads')
+  assert.deepEqual(
+    activity(store.automation).map((row) => row.terminals[0]!.reads),
+    [1, 1],
+  )
+  assert.deepEqual(
+    events(store.automation)
+      .filter((row) => row.event === 'start')
+      .map((row) => row.count),
+    [1, 1],
+  )
+})
+
+test('a session name can neither break a line nor reorder the text around it', () => {
+  assert.equal(sessionName('ops\u202ekcatta\u202c\nbot', 'x'), 'ops kcatta  bot')
+  assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')
+})
+
+test('a listing read before a window or a session began leaves them alone', async (t) => {
+  const { store, records, clock } = await fixture(t)
+  const readAt = clock.now
+  clock.now += 1000
+  const session = store.automation.start('new', source.id, 'fresh', 'fresh-pane')
+  store.automation.grant(session.id, target('fresher'), 'read')
+  store.automation.take(session, target('fresher'))
+  assert.equal(records.observe(source.id, new Set(), readAt), false)
+  assert.ok(records.session(session.id))
+  assert.ok(records.takeover(window('fresher')))
+  assert.equal(records.granted(session.id, window('fresher'), 'read'), true)
+})
+
+test('outside any pane, sessions of one connection run side by side', async (t) => {
+  const { records } = await fixture(t)
+  const one = records.start('one', source.id, undefined, ''),
+    two = records.start('two', source.id, undefined, '')
+  assert.deepEqual(
+    records.sessionsFrom(source.id, '').map((session) => session.id),
+    [one.id, two.id],
+  )
+  records.end((session) => session.id === one.id, 'revoked')
+  assert.equal(records.endedBecause(one.id), 'revoked')
+  assert.equal(records.endedBecause(two.id), undefined)
+})
+
+test('a pane starting session after session fills one row per event, under the latest session', async (t) => {
+  const { records, clock } = await fixture(t)
+  const started = []
+  for (let index = 0; index < 50; index++) {
+    clock.now += 1000
+    started.push(records.start('agent', source.id, 'origin', 'origin-pane'))
+  }
+  const latest = started.at(-1)!
+  records.count(latest, target('w1'), 'reads')
+  assert.deepEqual(
+    events(records).map((row) => [row.event, row.count, row.sessionId]),
+    [
+      ['end', 49, started.at(-2)!.id],
+      ['start', 50, latest.id],
+    ],
+  )
+  assert.equal(records.endedBecause(started[0]!.id), 'replaced', 'each session still says why')
+  // What the pane's sessions do continues their rows too; another pane, or another name, has its own.
+  clock.now += 1000
+  records.count(records.start('agent', source.id, 'origin', 'origin-pane'), target('w1'), 'reads')
+  assert.deepEqual(
+    activity(records).map((row) => row.terminals[0]!.reads),
+    [2],
+  )
+  records.start('agent', source.id, 'origin', 'other-pane')
+  records.start('other', source.id, 'origin', 'origin-pane')
+  assert.deepEqual(
+    events(records).map((row) => [row.name, row.event, row.count]),
+    [
+      ['other', 'start', 1],
+      ['agent', 'start', 1],
+      ['agent', 'end', 51],
+      ['agent', 'start', 51],
+    ],
+  )
+})
+
+test('every event a pane causes joins its row, whichever session caused it', async (t) => {
+  const { records, clock } = await fixture(t)
+  for (let index = 0; index < 50; index++) {
+    clock.now += 1000
+    const session = records.start('agent', source.id, 'origin', 'origin-pane')
+    records.take(session, target('w1'))
+    records.log(session, target('w1'), { event: 'refused', access: 'take', because: 'taken' })
+  }
+  assert.deepEqual(Object.fromEntries(events(records).map((row) => [row.event, row.count])), {
+    start: 50,
+    take: 50,
+    refused: 50,
+    release: 49,
+    end: 49,
+  })
+  assert.equal(events(records).length, 5)
+})
+
+test('only so many ended sessions are remembered, the latest', async (t) => {
+  const { records } = await fixture(t)
+  const first = records.start('agent', source.id, 'origin', 'origin-pane')
+  let replaced = first,
+    latest = first
+  for (let index = 0; index < 1001; index++) {
+    replaced = latest
+    latest = records.start('agent', source.id, 'origin', 'origin-pane')
+  }
+  assert.equal(records.endedBecause(first.id), undefined)
+  assert.equal(records.endedBecause(replaced.id), 'replaced')
+})

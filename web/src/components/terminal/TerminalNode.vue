@@ -73,6 +73,8 @@ import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { terminalHeaderOrder, terminalHeaderTrailing } from './terminal-header'
 import PaneContextMenu from './PaneContextMenu.vue'
+import TerminalAutomation from './TerminalAutomation.vue'
+import { keepWindow, useAutomation } from '../../composables/workspace/automation'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
@@ -747,6 +749,9 @@ function action(name: string) {
     props.data.onAction(name, props.id)
   }
 }
+// People keep a window to themselves from its menu, with Automation on; every viewer sees the mark.
+const automation = useAutomation()
+const kept = computed(() => automation.exclusive(props.data.sourceId, props.data.windowId))
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(!showApp.value && mobileFocus.value
     ? [
@@ -812,6 +817,22 @@ const menu = computed<DropdownMenuItem[]>(() => [
           label: recording.label.value,
           icon: recording.icon.value,
           children: recording.items.value,
+        },
+      ]
+    : []),
+  ...(automation.enabled.value
+    ? [
+        {
+          type: 'checkbox' as const,
+          label: t('automation.keepExclusive'),
+          icon: 'i-lucide-lock',
+          checked: kept.value,
+          disabled: closed.value,
+          onUpdateChecked: (checked: boolean) =>
+            void keepWindow(
+              { sourceId: props.data.sourceId, windowId: props.data.windowId },
+              checked,
+            ),
         },
       ]
     : []),
@@ -940,6 +961,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :description="data.subtitle"
       />
       <RecordingStatus v-if="!closed" :control="recording" place="header" />
+      <TerminalAutomation :source-id="data.sourceId" :window-id="data.windowId" />
       <template #actions
         ><CardHeaderActions
           class="terminal-actions"

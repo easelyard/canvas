@@ -1,0 +1,235 @@
+// `canvas automation`: start a session, then read and drive other terminals through Canvas, by
+// the names Core gives the same operations. Canvas decides every request: a person may be asked.
+import {
+  CanvasError,
+  connectBridge,
+  Lines,
+  machineBridge,
+  routingError,
+  BRIDGE_LINE_BYTES,
+  quoted,
+  requestLine,
+  send,
+  settingRefusal,
+  type Runtime,
+} from './terminal.ts'
+
+export const automationActions = [
+  'start',
+  'end',
+  'status',
+  'ls',
+  'read',
+  'wait',
+  'take',
+  'release',
+  'send',
+  'keys',
+  'interrupt',
+] as const
+export type AutomationAction = (typeof automationActions)[number]
+
+const messages = {
+  timeout: 'Canvas did not answer in time',
+  closed: 'Canvas connection closed',
+  invalid: 'invalid Canvas response',
+  tooLarge: 'Canvas response is too large',
+}
+const reasons: Record<string, string> = {
+  'automation-no-session':
+    'no automation session here; run canvas automation start, or pass --session',
+  'automation-denied': 'denied in Canvas',
+  'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
+  'automation-not-taken': 'take this terminal over first (canvas automation take)',
+  'automation-offline': 'that connection is offline',
+  'automation-target-not-found': 'no such terminal; canvas automation ls lists them',
+  'automation-target-ambiguous':
+    'more than one terminal has that name; use the ids canvas automation ls --json shows',
+  'automation-terminal-not-found': 'that terminal is gone',
+  'automation-terminal-finished': 'that terminal has finished',
+  'automation-terminal-blocked': 'the program is blocked; use --force to type anyway',
+  'automation-terminal-status-mismatch': 'the program is not in the expected state',
+  'automation-terminal-unavailable': 'that terminal cannot do this now',
+  'automation-invalid': 'invalid automation request; update the Canvas CLI and server together',
+  'automation-unavailable': 'automation is not enabled on this Canvas server',
+  'automation-failed': 'Canvas could not complete this request',
+  'automation-session-ambiguous':
+    'several automation sessions run outside any pane of this connection; pass --session',
+  'automation-busy':
+    'too many automation requests from this connection are waiting; retry when one ends',
+}
+/** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
+const escape = (c: string) =>
+  Array.from(
+    { length: c.length },
+    (_, index) => '\\u' + c.charCodeAt(index).toString(16).padStart(4, '0'),
+  ).join('')
+/** Why a session ended, as Canvas records it. */
+const endings: Record<string, string> = {
+  end: 'it was ended',
+  replaced: 'replaced by a new session started in its pane',
+  revoked: 'a person ended it in Canvas',
+  disabled: 'automation is off for its connection',
+  connection: 'its connection was removed',
+  changed: 'its connection changed',
+  terminal: 'its terminal closed',
+  idle: 'it was idle too long',
+}
+/** A word from a program or a runtime, with every control or format character escaped. */
+const word = (value: unknown) => String(value).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, escape)
+/** JSON whose strings carry no C1 control or format character a terminal could act on. */
+const json = (value: unknown) =>
+  JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
+
+export interface AutomationRequest {
+  action: AutomationAction
+  session?: string
+  name?: string
+  target?: string
+  lines?: number
+  timeout?: number
+  output?: string
+  text?: string
+  keys?: string[]
+  wait?: boolean
+  force?: boolean
+}
+
+/** Sends one request and returns its answer; a person may be asked first, and that is waited for. */
+export async function automationRequest(
+  request: AutomationRequest,
+  runtime?: Runtime,
+): Promise<Record<string, unknown>> {
+  // Like Assets, a session may be started and used outside any pane, for the connection alone.
+  const { identity, bridge } = await machineBridge(runtime)
+  if (!bridge)
+    throw routingError(
+      identity,
+      identity.pane
+        ? 'no Canvas bridge for this herdr socket'
+        : 'no Canvas connection serves this machine',
+    )
+  const header = {
+    version: 1,
+    secret: bridge.secret,
+    nativeSocket: identity.nativeSocket,
+    paneId: identity.pane,
+    kind: 'automation',
+    ...request,
+  }
+  // What a send types travels in its one request line, escaped as JSON.
+  const size = requestLine(header).length
+  if (size > BRIDGE_LINE_BYTES)
+    throw new CanvasError(
+      `this request is ${size} bytes and Canvas reads at most ${BRIDGE_LINE_BYTES}; send the text in parts`,
+    )
+  const socket = await connectBridge(bridge)
+  try {
+    const lines = new Lines(socket, 16 * 1024 * 1024)
+    await send(socket, header)
+    // A wait lasts as long as it was asked to, and a prompt as long as Canvas gives people.
+    for (;;) {
+      const reply = await lines.next(7 * 24 * 3600_000, messages)
+      if (reply.state === 'asking') {
+        if (process.stderr.isTTY)
+          process.stderr.write('canvas: waiting for a person to answer in Canvas…\n')
+        continue
+      }
+      if (reply.ok === true) return reply
+      const refused = settingRefusal(reply)
+      if (refused) throw refused
+      // Input the runtime was given may have been typed before it stopped: say so, not "not sent".
+      const interrupted = reply.sent === true ? 'sent, then interrupted: ' : ''
+      if (reply.reason === 'automation-session-ended')
+        throw new CanvasError(
+          `${interrupted}this automation session has ended${
+            typeof reply.because === 'string' && endings[reply.because]
+              ? `: ${endings[reply.because]}`
+              : ''
+          }`,
+        )
+      if (reply.reason === 'automation-taken-back')
+        throw new CanvasError(
+          interrupted
+            ? `${interrupted}a person took this terminal back in Canvas`
+            : 'a person took this terminal back in Canvas; nothing was typed',
+        )
+      if (reply.reason === 'automation-taken')
+        throw new CanvasError(`taken over by ${quoted(String(reply.by))}`)
+      if (reply.reason === 'pane-unavailable')
+        throw routingError(identity, 'herdr pane is unavailable')
+      throw new CanvasError(
+        (typeof reply.reason === 'string' && reasons[reply.reason]) ||
+          'Canvas rejected this request',
+      )
+    }
+  } finally {
+    socket.destroy()
+  }
+}
+
+/**
+ * What a command prints: JSON for programs (or with --json), plain lines for a person. Names come
+ * from other terminals and their programs, so none reaches this terminal unescaped.
+ */
+export function printResult(
+  action: AutomationAction,
+  reply: Record<string, unknown>,
+  asJson: boolean,
+) {
+  const { ok: _ok, ...result } = reply
+  const out = (text: string) => process.stdout.write(text.endsWith('\n') ? text : text + '\n')
+  if (action === 'start') return out(word(reply.session))
+  // A screen is what `hc read` prints: text the runtime has already stripped of controls.
+  if (action === 'read') return out(String(reply.text ?? ''))
+  if (action === 'end' || action === 'take') return
+  if (asJson) return out(json(result))
+  const name = (value: unknown) => quoted(String(value))
+  if (action === 'release') return reply.released ? undefined : out('not taken over')
+  if (action === 'ls') {
+    const windows = (reply.windows as Array<Record<string, unknown>>) ?? []
+    return out(
+      windows
+        .map((item) =>
+          [
+            name(item.target),
+            word(item.status),
+            item.taken === true
+              ? 'taken by this session'
+              : item.taken
+                ? `taken by ${name(item.taken)}`
+                : '',
+            item.exclusive ? 'kept by a person' : '',
+          ]
+            .filter(Boolean)
+            .join('\t'),
+        )
+        .join('\n'),
+    )
+  }
+  if (action === 'status') {
+    const session = reply.session as Record<string, unknown>
+    return out(
+      [
+        `session ${name(session.name)} ${word(session.id)}`,
+        `trust ${word(session.trust)}`,
+        ...(session.origin ? [`started in ${name(session.origin)}`] : []),
+        ...((session.grants as Array<{ target: string; access: string }>) ?? []).map(
+          (grant) => `may ${word(grant.access)} ${name(grant.target)}`,
+        ),
+        ...((session.takeovers as string[]) ?? []).map((target) => `holds ${name(target)}`),
+      ].join('\n'),
+    )
+  }
+  if (action === 'wait' || action === 'send') {
+    const wait = (action === 'wait' ? result : result.wait) as Record<string, unknown> | undefined
+    if (!wait) return
+    return out(
+      [wait.ended ? 'ended' : 'still working', wait.reason, wait.status, wait.exit_code]
+        .filter((part) => part !== undefined && part !== null && part !== '')
+        .map(word)
+        .join(' · '),
+    )
+  }
+  if (action === 'interrupt') return out(`${word(result.key)} · ${word(result.outcome)}`)
+}

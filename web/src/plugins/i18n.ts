@@ -28,6 +28,8 @@ import zhNotifications from '../locales/zh-CN/notifications'
 import enNotifications from '../locales/en/notifications'
 import zhAssets from '../locales/zh-CN/assets'
 import enAssets from '../locales/en/assets'
+import zhAutomation from '../locales/zh-CN/automation'
+import enAutomation from '../locales/en/automation'
 
 export type AppLocale = 'zh-CN' | 'en'
 export const languagePreference = useLocalStorage<'system' | AppLocale>('canvas:language', 'system')
@@ -55,6 +57,7 @@ const zh = {
   account: zhAccount,
   notifications: zhNotifications,
   assets: zhAssets,
+  automation: zhAutomation,
 }
 const en: typeof zh = {
   common: enCommon,
@@ -70,6 +73,7 @@ const en: typeof zh = {
   account: enAccount,
   notifications: enNotifications,
   assets: enAssets,
+  automation: enAutomation,
 }
 export const i18n = createI18n({
   legacy: false,

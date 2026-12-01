@@ -15,6 +15,21 @@ export class UsageError extends Error {}
 
 export const BRIDGE_PERMISSION_DENIED = 'cannot access Canvas bridge: permission denied'
 
+/** Where in Canvas a person changes what a connection's CLI may do. */
+const SETTINGS = 'Canvas: Edit connection › CLI'
+const settingRefusals: Record<string, string> = {
+  'cli-file-preview': `file preview is off for this connection (${SETTINGS} › File preview)`,
+  'cli-web-preview': `web preview is off for this connection (${SETTINGS} › Web preview)`,
+  'cli-assets': `Assets are off for this connection (${SETTINGS} › Assets)`,
+  'cli-assets-scope': `that Asset is not one of this connection's (${SETTINGS} › Assets)`,
+  'cli-automation': `automation is off for this connection (${SETTINGS} › Automation)`,
+}
+/** A refusal by the connection's CLI settings, naming the setting a person can change. */
+export function settingRefusal(reply: Record<string, unknown>): CanvasError | undefined {
+  const message = typeof reply.reason === 'string' ? settingRefusals[reply.reason] : undefined
+  return message ? new CanvasError(message) : undefined
+}
+
 export type Runtime = 'hc' | 'herdr'
 
 /**
@@ -123,7 +138,7 @@ export async function machineBridge(
 }
 
 /** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */
-const quoted = (value: string) =>
+export const quoted = (value: string) =>
   JSON.stringify(value).replace(
     /[\u007f-\uffff]/gu,
     (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
@@ -326,9 +341,14 @@ export function connectBridge(bridge: Bridge, timeoutMs = 30_000): Promise<Socke
   })
 }
 
+/** The longest request line a Canvas bridge reads. */
+export const BRIDGE_LINE_BYTES = 16384
+/** A request's line, as `send` writes it. */
+export const requestLine = (value: object) => Buffer.from(JSON.stringify(value) + '\n')
+
 /** Writes one request line, refusing one that is too long for the bridge to read. */
-export function send(socket: Socket, value: object, limit = 16384): Promise<void> {
-  const payload = Buffer.from(JSON.stringify(value) + '\n')
+export function send(socket: Socket, value: object, limit = BRIDGE_LINE_BYTES): Promise<void> {
+  const payload = requestLine(value)
   if (payload.length > limit) throw new CanvasError('Canvas request is too long')
   return new Promise((resolve, reject) =>
     socket.write(payload, (error) => (error ? reject(error) : resolve())),

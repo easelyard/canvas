@@ -18,11 +18,13 @@ import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './t
 import { closeRuntimeConnections } from './source-connections.ts'
 import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
 import { readySourceCli } from './source-cli.ts'
-import { followResources, listResources, withProgress } from './runtimes.ts'
+import { followResources, listResources, terminalControl, withProgress } from './runtimes.ts'
 import { SourceWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
+import { AutomationService } from './automation.ts'
+import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { AssetStore } from './assets.ts'
 import { UploadService } from './uploads.ts'
 import { WindowFileService } from './window-files.ts'
@@ -76,6 +78,15 @@ store.on('change', (normalGeometryChanged: boolean) => {
   if (normalGeometryChanged) terminals.refreshNormalSizes()
   watchers.sync()
 })
+// A session holding a window locks every browser's input to it.
+const automation = new AutomationService({
+  store,
+  resources: listResources,
+  control: terminalControl,
+  locksChanged: () => terminals.inputLocksChanged(),
+})
+terminals.inputLock = (sourceId, windowId) => automation.locked(sourceId, windowId)
+watchers.changes.subscribe((resource) => automation.observe(resource))
 const uploads = new UploadService(terminals)
 const sourcePreviews = new SourcePreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
@@ -92,6 +103,8 @@ const downloads = new OpenDownloadService({
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
   assets: (source, window, header, socket) =>
     serveAssetRequest({ store, files: assets, source, window }, header, socket),
+  automation: (source, window, header, socket) => automation.serve(source, window, header, socket),
+  refusal: (source, kind) => bridgeRefusal(cliSettingsOf(store, source), kind),
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
@@ -154,6 +167,7 @@ const app = createApp(store, account, terminals, {
   stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
   previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
+  automation,
 })
 app.post('/api/captured-apps/:id/stop', (c) => {
   const session = bearerToken(c.req.header('authorization'))
@@ -358,6 +372,7 @@ async function stop() {
   clearInterval(heartbeat)
   eventLoop[Symbol.dispose]()
   watchers[Symbol.dispose]()
+  automation[Symbol.dispose]()
   windowFiles.close()
   await captures.close()
   await sourcePreviews.close()

@@ -11,6 +11,48 @@ export interface TerminalCell {
   height: number
 }
 export const defaultTerminalCell = (): TerminalCell => ({ width: 7.2, height: 16 })
+/** What this connection's terminals may do through the Canvas CLI, each overridable per connection. */
+export interface CliSettings {
+  /** `canvas open` of files, links and directories. */
+  filePreview: boolean
+  /** `canvas preview`, `canvas capture` and `canvas open --preview`. */
+  webPreview: boolean
+  /** Which Assets a terminal may list, read and write; `none` includes upload. */
+  assets: 'none' | 'connection' | 'all'
+  /** `canvas automation`: whether a terminal may drive other terminals. */
+  automation: boolean
+}
+export const defaultCliSettings = (): CliSettings => ({
+  filePreview: true,
+  webPreview: true,
+  assets: 'all',
+  automation: true,
+})
+/** How automation behaves for the whole instance. */
+export interface AutomationSettings {
+  /** How long an approval prompt waits; no answer denies. */
+  promptSeconds: number
+  /** A takeover that takes no input for this long is released. */
+  takeoverIdleMinutes: number
+  /** A session idle for this long ends. */
+  sessionIdleHours: number
+  /** Activity rows kept, and also shown; the oldest go first. */
+  logRows: number
+  /** Activity rows older than this are dropped. */
+  logDays: number
+}
+export const defaultAutomationSettings = (): AutomationSettings => ({
+  promptSeconds: 120,
+  takeoverIdleMinutes: 10,
+  sessionIdleHours: 24,
+  logRows: 200,
+  logDays: 7,
+})
+/** A connection's answers, with every field it does not name taken from the default. */
+export const resolveCli = (
+  override: Partial<CliSettings> | undefined,
+  defaults: CliSettings,
+): CliSettings => ({ ...defaults, ...override })
 export interface GlobalSettings {
   contentFont: ContentFontSettings
   terminalCell: TerminalCell
@@ -18,6 +60,8 @@ export interface GlobalSettings {
   assetVersionLimit: number
   /** Where a recording stops and what a dashcam keeps. */
   recording: RecordingLimits
+  cli: CliSettings
+  automation: AutomationSettings
 }
 /** Recording caps: a normal recording stops and is saved at either; a dashcam keeps no more. */
 export interface RecordingLimits {
@@ -43,4 +87,6 @@ export const defaultSettings = (): GlobalSettings => ({
   terminalCell: defaultTerminalCell(),
   assetVersionLimit: 0,
   recording: defaultRecordingLimits(),
+  cli: defaultCliSettings(),
+  automation: defaultAutomationSettings(),
 })

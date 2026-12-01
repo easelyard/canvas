@@ -148,6 +148,8 @@ export interface LiveTerminalOptions {
   states?(): object[]
   /** A browser started reading the window. */
   onReadFocus?(): void
+  /** An automation session took the window over: every browser may only read it meanwhile. */
+  inputLocked?(): boolean
 }
 /** How long a window no browser shows stays open, as its source's watch does. */
 const IDLE_MS = 20_000
@@ -410,6 +412,7 @@ export class LiveTerminal {
   captureFilePaste(
     ws: TerminalChannel,
   ): ((segments: readonly PasteSegment[]) => Promise<void>) | undefined {
+    if (this.locked) throw new Error('takenOver')
     if (
       this.closed ||
       this.controller !== ws ||
@@ -421,6 +424,7 @@ export class LiveTerminal {
     // A file drop authorizes this window at its start. Canvas navigation and
     // native pane selection do not redirect its eventual paste.
     return (segments) => {
+      if (this.locked) return Promise.reject(new Error('takenOver'))
       const paste = this.writePaste(segments)
       this.holdInput(paste)
       return paste
@@ -439,6 +443,8 @@ export class LiveTerminal {
     const deadline = Date.now() + PASTE_TOTAL_LIMIT_MS
     for (const [index, segment] of segments.entries()) {
       if (this.closed) throw new Error('windowClosed')
+      // A session may take the window over between two segments: the rest is not typed.
+      if (this.locked) throw new Error('takenOver')
       const pace =
         segment.file && index < segments.length - 1
           ? Math.min(PASTE_SETTLE_LIMIT_MS, deadline - Date.now())
@@ -751,11 +757,12 @@ export class LiveTerminal {
    * cannot undo, and the completion names itself (boot and turn), which the read must match.
    */
   private input(ws: TerminalChannel, data: string) {
-    if (this.controller !== ws || (this.maximized && this.maximized.owner !== ws)) return
+    if (this.locked || this.controller !== ws || (this.maximized && this.maximized.owner !== ws))
+      return
     if (this.pasting)
       this.holdInput(
         this.pasting.then(() => {
-          if (!this.closed) this.write(data)
+          if (!this.closed && !this.locked) this.write(data)
         }),
       )
     else this.write(data)
@@ -803,12 +810,17 @@ export class LiveTerminal {
     // takes input ownership or replaces an active temporary viewport.
     this.geometry.persistent(size)
   }
+  private get locked() {
+    return !!this.options.inputLocked?.()
+  }
   status() {
+    const locked = this.locked
     for (const ws of this.clients.keys())
       json(ws, {
         type: 'status',
         status: 'connected',
-        readOnly: this.controller !== ws || (!!this.maximized && this.maximized.owner !== ws),
+        readOnly:
+          locked || this.controller !== ws || (!!this.maximized && this.maximized.owner !== ws),
       })
   }
   close(reason?: 'removed'): Promise<void> {
@@ -861,6 +873,8 @@ export class TerminalManager {
   private readonly intake: NotificationIntake
   /** Sources whose open windows changed what Canvas adds to their listing. */
   readonly listingChanges = new Events<string>()
+  /** Whether an automation session holds the window, which locks every browser's input. */
+  inputLock?: (sourceId: string, windowId: string) => boolean
   constructor(
     private readonly reads?: CompletionReads,
     private readonly onFocusedWindowRemoved?: (source: Source, windowId: string) => void,
@@ -901,6 +915,10 @@ export class TerminalManager {
         terminal.sourceId === source.id &&
         terminal.connectionKey === connection,
     )
+  }
+  /** Takeovers changed: every open window tells its browsers whether they may type. */
+  inputLocksChanged() {
+    for (const terminal of this.live) if (!terminal.closed) terminal.status()
   }
   refreshNormalSizes() {
     if (this.stopped) return
@@ -968,6 +986,7 @@ export class TerminalManager {
             onFocusedRemove: () => this.onFocusedWindowRemoved?.(source, target.windowId),
             states: () => this.states.map((state) => state(source.id, target.windowId)),
             onReadFocus: () => this.onWindowRead?.(source, target.windowId),
+            inputLocked: () => !!this.inputLock?.(source.id, target.windowId),
           })
           this.live.add(terminal)
           this.opened.emit(terminal)
@@ -1044,11 +1063,10 @@ export class TerminalManager {
     action: PaneAction,
     authorized: () => boolean,
   ) {
-    return (await this.paneClient(source, spaceId, windowId)).paneAction(
-      context,
-      action,
-      authorized,
-    )
+    // A person changes the window's panes only while no session holds it, like its input.
+    const allowed = () => authorized() && !this.inputLock?.(source.id, windowId)
+    if (!allowed()) throw new Error('takenOver')
+    return (await this.paneClient(source, spaceId, windowId)).paneAction(context, action, allowed)
   }
   async captureFilePaste(sourceId: string, windowId: string, ws: TerminalChannel) {
     return (await this.entry(sourceId, windowId))?.captureFilePaste(ws)

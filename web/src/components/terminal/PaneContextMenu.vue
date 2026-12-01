@@ -10,6 +10,7 @@ import { notify } from '../../composables/notify'
 import UModal from '../CanvasModal.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { apiContext, isCurrentApi } from '../../api/api'
+import { transferError } from '../../api/transfer-error'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 
 const props = defineProps<{
@@ -103,7 +104,9 @@ async function perform(target: PaneContext, command: PaneAction) {
     if (current()) dialog.value = undefined
   } catch (reason) {
     if (!current()) return
-    const message = reason instanceof Error ? reason.message : t('terminal.paneMenu.failed')
+    // A refusal the server names by its code is said in the reader's language.
+    const message =
+      reason instanceof Error ? transferError(reason.message) : t('terminal.paneMenu.failed')
     if (dialog.value) error.value = message
     else notify.error(message)
   } finally {

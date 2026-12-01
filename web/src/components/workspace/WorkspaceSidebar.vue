@@ -15,6 +15,8 @@ import type { Source } from '../../api/types'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
 import { connectionIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
 import { useAssets } from '../../composables/files/assets'
+import { useAutomation } from '../../composables/workspace/automation'
+import type { FeaturePage } from '../../stores/shell'
 import CanvasNavItem from './CanvasNavItem.vue'
 import { editCanvasName, editSource } from '../../composables/workspace/dialogs'
 import SidebarList from './SidebarList.vue'
@@ -25,15 +27,21 @@ const { t } = useI18n()
 const [DefineNavigation, ReuseNavigation] = createReusableTemplate()
 const scene = useCanvasScene()
 const { workspace, session, shell, view } = scene
-const current = computed(() => (shell.assetsPage ? undefined : scene.route.canvasId.value))
-function openAssets() {
+const current = computed(() => (shell.featurePage ? undefined : scene.route.canvasId.value))
+function openPage(feature: FeaturePage['feature']) {
   shell.sidebarOpen = false
-  shell.assetsPage = {}
+  shell.featurePage = { feature }
 }
 // Unread Assets count on their row, with the breathing dot of a finished agent.
 const assets = useAssets()
 const assetsIndicator = computed<CanvasIndicator | undefined>(() =>
   assets.unread.value ? { count: assets.unread.value, status: 'done' } : undefined,
+)
+// Requests waiting for a person count on Automation's row, with the dot of an agent that asks.
+const automation = useAutomation()
+const prompts = computed(() => automation.summary.value?.prompts.length ?? 0)
+const automationIndicator = computed<CanvasIndicator | undefined>(() =>
+  prompts.value ? { count: prompts.value, status: 'attention' } : undefined,
 )
 const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
 
@@ -109,12 +117,24 @@ function addConnection() {
             class="feature-nav-item"
             icon="i-lucide-package"
             :name="t('assets.title')"
-            :active="!!shell.assetsPage"
+            :active="shell.featurePage?.feature === 'assets'"
             :indicator="assetsIndicator"
             :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
             :fresh="workspace.freshStatuses"
             :agents="() => []"
-            @select="openAssets"
+            @select="openPage('assets')"
+          />
+          <CanvasNavItem
+            v-if="view.features.includes('automation')"
+            class="feature-nav-item"
+            icon="i-lucide-bot"
+            :name="t('automation.title')"
+            :active="shell.featurePage?.feature === 'automation'"
+            :indicator="automationIndicator"
+            :detail="prompts ? t('automation.waiting', prompts) : undefined"
+            :fresh="workspace.freshStatuses"
+            :agents="() => []"
+            @select="openPage('automation')"
           />
         </nav>
         <div class="sidebar-divider" role="separator" />

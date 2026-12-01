@@ -15,6 +15,7 @@ import type {
 } from '../../../../shared/assets'
 import { assetFileName, assetPageSizes, provenanceKinds } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
+import FeaturePage from '../FeaturePage.vue'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
 import AssetPlace from './AssetPlace.vue'
@@ -67,8 +68,7 @@ const order = useAssetOrder()
 const display = useAssetDisplay()
 const size = useAssetPageSize()
 const folders = useAssetFolders()
-const root = ref<HTMLElement>()
-const timeline = ref<HTMLElement>()
+const frame = ref<InstanceType<typeof FeaturePage>>()
 
 const page = ref(1)
 // Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
@@ -106,11 +106,13 @@ watch(
     if (!id) return
     seeking.value = undefined
     await nextTick()
-    root.value?.querySelector(`[data-asset="${id}"]`)?.scrollIntoView({ block: 'center' })
+    frame.value?.scroller
+      ?.querySelector(`[data-asset="${id}"]`)
+      ?.scrollIntoView({ block: 'center' })
   },
   { flush: 'post' },
 )
-watch(page, () => timeline.value?.scrollTo({ top: 0 }))
+watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))
 // What the list shows is read: a terminal's Assets, or on the page all of them.
 assets.keepSeen(() => props.window)
 
@@ -299,11 +301,14 @@ const when = (asset: AssetView) =>
 </script>
 
 <template>
-  <section ref="root" class="assets" :class="{ compact }" @dragover.prevent @drop="drop">
-    <header class="assets-bar">
-      <h2 class="assets-title">{{ window ? t('assets.associated') : t('assets.global') }}</h2>
-      <span class="grow" />
-      <!-- Toolbar buttons as everywhere in the app (the composer, card headers): ghost, neutral. -->
+  <FeaturePage
+    ref="frame"
+    :title="window ? t('assets.associated') : t('assets.global')"
+    :compact="compact"
+    @dragover.prevent
+    @drop="drop"
+  >
+    <template #tools>
       <UDropdownMenu :items="viewItems" :content="{ align: 'end' }"
         ><UButton
           icon="i-lucide-ellipsis"
@@ -356,27 +361,29 @@ const when = (asset: AssetView) =>
         :disabled="!!progress"
         @click="choose('folder')"
       />
-    </header>
-    <UploadProgress
-      v-if="progress || failure"
-      :name="progress?.name || ''"
-      :status="failure || t('assets.uploading')"
-      :transferred="progress?.transferred"
-      :total="progress?.total"
-      :active="!!progress"
-      :failed="!!failure"
-      @cancel="progress ? current?.abort() : (failure = '')"
-    />
-    <ol ref="timeline" class="assets-timeline">
+    </template>
+    <template #status>
+      <UploadProgress
+        v-if="progress || failure"
+        :name="progress?.name || ''"
+        :status="failure || t('assets.uploading')"
+        :transferred="progress?.transferred"
+        :total="progress?.total"
+        :active="!!progress"
+        :failed="!!failure"
+        @cancel="progress ? current?.abort() : (failure = '')"
+      />
+    </template>
+    <ol class="feature-list">
       <li
         v-for="asset in list"
         :key="asset.id"
         :data-asset="asset.id"
-        class="asset-row"
+        class="feature-row"
         :class="{ highlighted: highlighted === asset.id }"
       >
-        <div class="asset-line">
-          <time class="asset-time">{{ when(asset) }}</time>
+        <div class="feature-row-line">
+          <time class="feature-row-time">{{ when(asset) }}</time>
           <template v-if="!window"
             ><span aria-hidden="true">·</span><AssetPlace :place="places.get(asset.id)!"
           /></template>
@@ -384,7 +391,7 @@ const when = (asset: AssetView) =>
           ><AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
           <UDropdownMenu :items="actions(asset)" :content="{ align: 'end' }"
             ><UButton
-              class="asset-menu"
+              class="feature-row-menu"
               icon="i-lucide-ellipsis"
               color="neutral"
               variant="ghost"
@@ -403,7 +410,7 @@ const when = (asset: AssetView) =>
         />
       </li>
     </ol>
-    <footer v-if="total > assetPageSizes[0]" class="assets-pager">
+    <template v-if="total > assetPageSizes[0]" #footer>
       <UPagination
         v-model:page="page"
         :total="total"
@@ -423,110 +430,12 @@ const when = (asset: AssetView) =>
         :aria-label="t('assets.pageSize')"
         class="assets-page-size"
       />
-    </footer>
-  </section>
+    </template>
+  </FeaturePage>
 </template>
 
 <style scoped>
-/* One gutter for the whole list: the heading, each Asset's time line and the names in its rows
-   start at it, and the row hover backgrounds reach out by their own padding around it. */
-.assets {
-  --assets-gutter: 16px;
-  container: assets / inline-size;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-}
-.assets.compact {
-  --assets-gutter: 12px;
-}
-.assets-bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 10px var(--assets-gutter);
-  border-bottom: 1px solid var(--ui-border);
-}
-.compact .assets-bar {
-  padding-block: 6px;
-}
-/* A narrow bar keeps the heading whole: its buttons drop their words, keeping their names. */
-@container assets (width < 36rem) {
-  .assets-bar :deep([data-slot='label']) {
-    display: none;
-  }
-}
-.assets-title {
-  min-width: 0;
-  margin-inline-end: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.assets-pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px 16px;
-  padding: 8px var(--assets-gutter);
-  border-top: 1px solid var(--ui-border);
-}
-.compact .assets-pager {
-  padding-block: 6px;
-}
 .assets-page-size {
   width: 8rem;
-}
-/* The page reads as one column, its bar lined up with it; a terminal's list keeps its width. */
-.assets:not(.compact) .assets-bar {
-  padding-inline: max(var(--assets-gutter), calc((100% - 60rem) / 2 + var(--assets-gutter)));
-}
-.assets:not(.compact) .asset-row {
-  width: min(100%, 60rem);
-  margin-inline: auto;
-}
-.assets-timeline {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-}
-/* A row is exactly as wide as the list: its tree wraps or narrows inside it, never past it. */
-.asset-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding: 6px calc(var(--assets-gutter) - var(--asset-row-pad));
-}
-.compact .asset-row {
-  padding-block: 4px;
-}
-/* The focused Asset is marked inside the row, taking none of its width. */
-.asset-row.highlighted {
-  background: var(--ui-bg-elevated);
-  box-shadow: inset 2px 0 var(--ui-primary);
-}
-/* The time and where the Asset belongs, at the names' column; its menu at the details' end. */
-.asset-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding-inline: var(--asset-row-pad);
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-}
-.asset-time {
-  flex: none;
-}
-.asset-menu {
-  margin-block: -4px;
-  margin-inline: auto -4px;
 }
 </style>

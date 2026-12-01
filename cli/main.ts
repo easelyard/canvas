@@ -4,6 +4,13 @@ import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { buildInfo } from '../server/build-info.ts'
 import { captureApplication, previewApplication, type CaptureOptions } from './capture.ts'
 import * as assets from './assets.ts'
+import {
+  automationActions,
+  automationRequest,
+  printResult,
+  type AutomationAction,
+  type AutomationRequest,
+} from './automation.ts'
 import { internal } from './internal.ts'
 import { openPath, openUrl } from './open.ts'
 import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
@@ -11,11 +18,12 @@ import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
 const routing = `Routing uses HERDR_SOCKET_PATH and HERDR_PANE_ID, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID,
 from this process. A daemon must receive the originating pane's values for each invocation.`
 
-const help = `Usage: canvas [serve | open [--preview] <path-or-url> | assets <command> | preview [directory] | capture [options] <command> | version]
+const help = `Usage: canvas [serve | open [--preview] <path-or-url> | assets <command> | automation <command> | preview [directory] | capture [options] <command> | version]
 
   serve       Start Canvas (default)
   open        Preview a file, open a directory or URL from a connected herdr pane
   assets      Keep files in Canvas and take them back (canvas assets --help)
+  automation  Read and drive other terminals through Canvas (canvas automation --help)
   preview     Serve a directory and preview its static website in this terminal
   capture     Run a command and show its loopback Web UI in this terminal
   version     Print the installed version
@@ -44,6 +52,38 @@ const assetsHelp = `Usage: canvas assets <command> [options]
   show ID                                   an Asset's files and kept versions
   pull ID [<path…>] [--version N] [-o DIR]  copy files here (default: a new folder in the inbox)
   rm --from ID [<path…>]                    remove files, or the whole Asset
+
+Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
+`
+
+const automationHelp = `Usage: canvas automation <command> [options]
+
+  start [--name NAME]                      start a session, ending this terminal's earlier one;
+                                           prints its id
+  end                                      end the session
+  status                                   the session's trust, grants and takeovers
+  ls                                       the terminals the session may read
+  read TARGET [--lines N]                  the screen and N lines of history above it
+  wait TARGET [--timeout S] [--output TEXT]
+                                           until the program stops working, or prints TEXT
+  take TARGET                              take a terminal over: needed to type into it
+  release TARGET                           give a terminal back
+  send TARGET TEXT [--wait] [--timeout S] [--force]
+                                           paste TEXT and press Enter
+  keys TARGET KEY...                       press keys: enter, esc, tab, up, ctrl+c, ...
+  interrupt TARGET [--timeout S]           press the stop key and report what happened
+
+TARGET is connection/window[/pane], each a name or an id; a pane may also be its place (1 is the
+first), and a window alone means its active pane. A session is --session ID or
+$CANVAS_AUTOMATION_SESSION, else the one session this terminal started. Reads need the session's
+trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse or take
+back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
+
+The operations are Core's (hc send, keys, wait, interrupt). On herdr: send types the text and
+Enter at once, without waiting for quiet or for a person's draft, and a wait does not follow it;
+wait --output also matches output from before the wait; a wait without --output follows the
+pane's agent status (a pane without one counts as working until it exits); interrupt presses the
+key and reports no outcome.
 
 Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 `
@@ -367,6 +407,131 @@ async function assetsCommand(argv: string[]): Promise<number> {
   }
 }
 
+const automationOptions = {
+  help: { type: 'boolean', short: 'h' },
+  runtime: { type: 'string' },
+  session: { type: 'string' },
+  name: { type: 'string' },
+  lines: { type: 'string' },
+  timeout: { type: 'string' },
+  output: { type: 'string' },
+  wait: { type: 'boolean' },
+  force: { type: 'boolean' },
+  json: { type: 'boolean' },
+} as const
+/** The options each command takes, and how many arguments: a target, then text or keys. */
+const automationArguments: Record<
+  AutomationAction,
+  { options: string[]; target?: true; rest?: 'text' | 'keys' }
+> = {
+  start: { options: ['name'] },
+  end: { options: [] },
+  status: { options: ['json'] },
+  ls: { options: ['json'] },
+  read: { options: ['lines'], target: true },
+  wait: { options: ['timeout', 'output', 'json'], target: true },
+  take: { options: [], target: true },
+  release: { options: ['json'], target: true },
+  send: { options: ['wait', 'timeout', 'force', 'json'], target: true, rest: 'text' },
+  keys: { options: ['json'], target: true, rest: 'keys' },
+  interrupt: { options: ['timeout', 'json'], target: true },
+}
+
+async function automationCommand(argv: string[]): Promise<number> {
+  const [action, ...args] = argv
+  if (!action || ['--help', '-h', 'help'].includes(action)) {
+    ;(action ? process.stdout : process.stderr).write(automationHelp)
+    return action ? 0 : 2
+  }
+  try {
+    if (!(automationActions as readonly string[]).includes(action))
+      throw new UsageError(`unknown automation command: ${action}`)
+    const command = automationArguments[action as AutomationAction]
+    let parsed
+    try {
+      parsed = parseArgs({ args, allowPositionals: true, strict: true, options: automationOptions })
+    } catch (error) {
+      throw new UsageError((error as Error).message.split('\n')[0]!)
+    }
+    const { values, positionals } = parsed
+    if (values.help) {
+      process.stdout.write(automationHelp)
+      return 0
+    }
+    const extra = Object.keys(values).filter(
+      (key) => !['runtime', 'session', ...command.options].includes(key),
+    )
+    if (extra.length) throw new UsageError(`--${extra[0]} does not apply to automation ${action}`)
+    const number = (name: 'lines' | 'timeout', integer: boolean) => {
+      const value = values[name]
+      if (value === undefined) return undefined
+      const parsed = Number(value)
+      if (
+        !value.trim() ||
+        !Number.isFinite(parsed) ||
+        parsed < 0 ||
+        (integer && !Number.isInteger(parsed))
+      )
+        throw new UsageError(`--${name} needs a ${integer ? 'whole ' : ''}number`)
+      return parsed
+    }
+    const [target, ...rest] = positionals
+    if (command.target ? !target : positionals.length)
+      throw new UsageError(
+        command.target
+          ? `automation ${action} needs a TARGET`
+          : `automation ${action} takes no arguments`,
+      )
+    if (
+      command.rest === 'text'
+        ? rest.length !== 1
+        : command.rest === 'keys'
+          ? !rest.length
+          : rest.length
+    )
+      throw new UsageError(
+        command.rest === 'text'
+          ? 'automation send takes TARGET and one TEXT'
+          : command.rest === 'keys'
+            ? 'automation keys needs at least one KEY'
+            : `unrecognized arguments: ${rest.join(' ')}`,
+      )
+    const session = values.session ?? (process.env.CANVAS_AUTOMATION_SESSION || undefined)
+    if (session !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(session))
+      throw new UsageError('--session needs the id canvas automation start printed')
+    const request: AutomationRequest = {
+      action: action as AutomationAction,
+      ...(session !== undefined ? { session } : {}),
+      ...(values.name !== undefined ? { name: values.name } : {}),
+      ...(target !== undefined ? { target } : {}),
+      ...(values.lines !== undefined ? { lines: number('lines', true) } : {}),
+      ...(values.timeout !== undefined ? { timeout: number('timeout', false) } : {}),
+      ...(values.output !== undefined ? { output: values.output } : {}),
+      ...(command.rest === 'text' ? { text: rest[0] } : {}),
+      ...(command.rest === 'keys' ? { keys: rest } : {}),
+      ...(values.wait ? { wait: true } : {}),
+      ...(values.force ? { force: true } : {}),
+    }
+    const runtime = runtimeOf(values.runtime)
+    await handOff(runtime, true)
+    printResult(
+      request.action,
+      await automationRequest(request, runtime),
+      !!values.json || !process.stdout.isTTY,
+    )
+    return 0
+  } catch (error) {
+    if (error instanceof UsageError) {
+      process.stderr.write(`${automationHelp}canvas automation: error: ${error.message}\n`)
+      return 2
+    }
+    process.stderr.write(
+      `canvas: ${error instanceof CanvasError ? error.message : 'automation request failed'}\n`,
+    )
+    return 1
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const [command = 'serve', ...args] = argv
   if (
@@ -386,6 +551,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (command === 'internal') return internal(args)
   if (command === 'assets') return assetsCommand(args)
+  if (command === 'automation') return automationCommand(args)
   if (
     (command !== 'open' && command !== 'preview' && command !== 'capture') ||
     (command === 'open' && !args.length)
