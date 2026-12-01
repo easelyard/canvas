@@ -32,10 +32,13 @@ export const AUTOMATION_SCHEMA = [
   // One session at most holds a window; the session's end releases it.
   'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, PRIMARY KEY(source_id,window_id))',
   'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
-  // A row's body holds its counts or its event; names are those of when it was written.
-  "CREATE TABLE IF NOT EXISTS automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
-  'CREATE INDEX IF NOT EXISTS automation_log_session ON automation_log(session_id, kind, ended_at)',
+  // A row's body holds its counts or its event; names are those of when it was written. Its actor
+  // is who it is about (see `actorOf`), its session the latest of them, which the page links to.
+  "CREATE TABLE IF NOT EXISTS automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, session_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
+  'CREATE INDEX IF NOT EXISTS automation_log_actor ON automation_log(actor, kind, ended_at)',
   'CREATE INDEX IF NOT EXISTS automation_log_ended ON automation_log(ended_at)',
+  // Why the latest sessions to end did, which their CLIs are told.
+  'CREATE TABLE IF NOT EXISTS automation_ended (session_id TEXT PRIMARY KEY, reason TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS automation_dropped (id INTEGER PRIMARY KEY CHECK(id = 0), count INTEGER NOT NULL)',
 ]
 
@@ -69,6 +72,17 @@ const sameTarget = (a?: AutomationWindow, b?: AutomationWindow) =>
 export function sessionName(value: string | undefined, fallback: string) {
   return (readableName(value ?? '') || readableName(fallback)).slice(0, 100)
 }
+/**
+ * Who a log row is about. A pane runs one session at a time and starts another as it pleases, so
+ * there the actor is the pane and the name it gives, whichever session it runs now; outside any
+ * pane, it is the session.
+ */
+const actorOf = (session: SessionRow) =>
+  session.pane ? JSON.stringify([session.sourceId, session.pane, session.name]) : session.id
+/** How every pane actor of a connection begins. */
+const paneActorsOf = (sourceId: string) => JSON.stringify([sourceId]).slice(0, -1) + ','
+/** How many ended sessions are remembered: a pane may start one after another without end. */
+const ENDED_KEPT = 1000
 /** A takeover with the names its window had when it was taken. */
 type HeldWindow = AutomationTakeover & AutomationLogTarget
 const targetOf = (row: Record<string, unknown>): AutomationLogTarget => ({
@@ -144,16 +158,12 @@ export class AutomationRecords {
       (session) => session.sourceId === sourceId && session.pane === pane,
     )
   }
-  /** Why a session ended, while the log still says. */
+  /** Why a session ended, of the latest that did. */
   endedBecause(sessionId: string): AutomationEndReason | undefined {
-    for (const row of this.db
-      .prepare(
-        "SELECT body FROM automation_log WHERE session_id=? AND kind='event' ORDER BY id DESC",
-      )
-      .all(sessionId)) {
-      const event = JSON.parse(String(row.body)) as AutomationEvent
-      if (event.event === 'end') return event.reason
-    }
+    const row = this.db
+      .prepare('SELECT reason FROM automation_ended WHERE session_id=?')
+      .get(sessionId)
+    return row ? (row.reason as AutomationEndReason) : undefined
   }
   /**
    * A pane has one session: starting another there ends the one before, and nothing a person
@@ -221,6 +231,14 @@ export class AutomationRecords {
       }
       this.log(session, undefined, { event: 'end', reason })
       this.db.prepare('DELETE FROM automation_sessions WHERE id=?').run(session.id)
+      this.db
+        .prepare('INSERT INTO automation_ended(session_id,reason) VALUES(?,?)')
+        .run(session.id, reason)
+      this.db
+        .prepare(
+          'DELETE FROM automation_ended WHERE rowid IN (SELECT rowid FROM automation_ended ORDER BY rowid DESC LIMIT -1 OFFSET ?)',
+        )
+        .run(ENDED_KEPT)
     }
     if (publish) this.changed()
     else this.touched()
@@ -437,6 +455,11 @@ export class AutomationRecords {
     this.end((session) => session.sourceId === sourceId, reason, false)
     for (const table of ['automation_takeovers', 'automation_grants', 'automation_exclusive'])
       this.db.prepare(`DELETE FROM ${table} WHERE source_id=?`).run(sourceId)
+    // Its pane ids may name other panes now: rows of the panes it had are joined no more.
+    const panes = paneActorsOf(sourceId)
+    this.db
+      .prepare('UPDATE automation_log SET actor=session_id WHERE substr(actor,1,length(?))=?')
+      .run(panes, panes)
     this.touched()
   }
 
@@ -444,43 +467,39 @@ export class AutomationRecords {
   private settings(): AutomationSettings {
     return this.store.settings().automation
   }
-  /** Rows of this kind events may still join now, newest first: a session's, or with none, any. */
-  private openRows(sessionId: string | undefined, kind: 'activity' | 'event', now: number) {
+  /** The actor's rows of this kind that what it does now may still join, newest first. */
+  private openRows(session: SessionRow, kind: 'activity' | 'event', now: number) {
     return this.db
       .prepare(
-        'SELECT id, body FROM automation_log WHERE (? IS NULL OR session_id=?) AND kind=? AND ended_at>=? AND started_at>? ORDER BY ended_at DESC, id DESC',
+        'SELECT id, body FROM automation_log WHERE actor=? AND kind=? AND ended_at>=? AND started_at>? ORDER BY ended_at DESC, id DESC',
       )
-      .all(
-        sessionId ?? null,
-        sessionId ?? null,
-        kind,
-        now - AUTOMATION_ROW_QUIET_MS,
-        now - AUTOMATION_ROW_CAP_MS,
-      )
+      .all(actorOf(session), kind, now - AUTOMATION_ROW_QUIET_MS, now - AUTOMATION_ROW_CAP_MS)
       .map((row) => ({ id: Number(row.id), body: JSON.parse(String(row.body)) }))
   }
   private insertRow(session: SessionRow, kind: 'activity' | 'event', now: number, body: object) {
     this.db
       .prepare(
-        'INSERT INTO automation_log(session_id,name,kind,started_at,ended_at,body) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO automation_log(actor,session_id,name,kind,started_at,ended_at,body) VALUES(?,?,?,?,?,?,?)',
       )
-      .run(session.id, session.name, kind, now, now, JSON.stringify(body))
+      .run(actorOf(session), session.id, session.name, kind, now, now, JSON.stringify(body))
     this.prune()
   }
+  /** A row joined by what the session did now: it follows the session, the latest it is about. */
+  private updateRow(session: SessionRow, id: number, now: number, body: object) {
+    this.db
+      .prepare('UPDATE automation_log SET session_id=?, ended_at=?, body=? WHERE id=?')
+      .run(session.id, now, JSON.stringify(body), id)
+  }
   /**
-   * An authorization event. The same one on the same terminal within a row's time window adds to
-   * that row's count, whatever came between: a session repeating itself fills one row.
+   * An authorization event. The same one from the same actor on the same terminal within a row's
+   * time window adds to that row's count, whatever came between: an actor repeating itself, as a
+   * pane starting session after session, fills one row.
    */
   log(session: SessionRow, target: AutomationLogTarget | undefined, event: AutomationEvent) {
     const now = this.now()
     const key = (value: object) => JSON.stringify({ ...value, target: undefined, count: undefined })
-    // A pane starting session after session is one row too: starts and replacements of the same
-    // name from the same place join, under the latest session they are about.
-    const lifecycle =
-      event.event === 'start' || (event.event === 'end' && event.reason === 'replaced')
     const body = {
       ...event,
-      ...(lifecycle ? { origin: `${session.sourceId}/${session.pane}`, as: session.name } : {}),
       ...(target
         ? {
             target: {
@@ -492,19 +511,16 @@ export class AutomationRecords {
           }
         : {}),
     }
-    const same = this.openRows(lifecycle ? undefined : session.id, 'event', now).find(
+    const same = this.openRows(session, 'event', now).find(
       (row) => key(row.body) === key(body) && sameTarget(row.body.target, target),
     )
-    if (same)
-      this.db
-        .prepare('UPDATE automation_log SET session_id=?, ended_at=?, body=? WHERE id=?')
-        .run(session.id, now, JSON.stringify({ ...body, count: same.body.count + 1 }), same.id)
+    if (same) this.updateRow(session, same.id, now, { ...body, count: same.body.count + 1 })
     else this.insertRow(session, 'event', now, { ...body, count: 1 })
   }
-  /** A read or a write on a terminal: counted in the session's current row, never its content. */
+  /** A read or a write on a terminal: counted in the actor's current row, never its content. */
   count(session: SessionRow, target: AutomationLogTarget, kind: 'reads' | 'writes') {
     const now = this.now()
-    const [open] = this.openRows(session.id, 'activity', now)
+    const [open] = this.openRows(session, 'activity', now)
     const terminals: AutomationActivityRow['terminals'] = open?.body.terminals ?? []
     let entry = terminals.find((item) => sameTarget(item, target))
     if (!entry)
@@ -520,10 +536,7 @@ export class AutomationRecords {
       )
     else Object.assign(entry, { connection: target.connection, window: target.window })
     entry[kind]++
-    if (open)
-      this.db
-        .prepare('UPDATE automation_log SET ended_at=?, body=? WHERE id=?')
-        .run(now, JSON.stringify({ terminals }), open.id)
+    if (open) this.updateRow(session, open.id, now, { terminals })
     else this.insertRow(session, 'activity', now, { terminals })
     this.revision++
     // A busy session counts many times a second; the page hears of them once a second at most.
