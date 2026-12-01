@@ -76,6 +76,9 @@ import PaneContextMenu from './PaneContextMenu.vue'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
+import RecordButton from './RecordButton.vue'
+import RecordingStatus from './RecordingStatus.vue'
+import { useRecordingControl } from '../../composables/terminal/recording-control'
 // The editor stays out of the terminal bundle until a composer opens or a mobile terminal is focused.
 const loadComposer = () => import('./TerminalComposer.vue')
 const AssetTimeline = defineAsyncComponent(() => import('../files/AssetTimeline.vue'))
@@ -160,6 +163,7 @@ const shortcuts = computed(() => [
   ...(props.data.focus && !showApp.value ? ['zoom'] : []),
   ...(canCompose.value ? ['composer'] : []),
   ...(showAssets.value ? ['assets'] : []),
+  ...(canRecord.value ? ['record'] : []),
 ])
 const {
   effective: settings,
@@ -466,11 +470,22 @@ const composerDraft = computed(
   () => !composerOpen.value && !composerSending.value && composerHasContent(composer.value.content),
 )
 // A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
-// each is read only while its shortcut is offered.
-const attention = computed(() => [
-  ...(canCompose.value && composerDraft.value ? ['composer'] : []),
-  ...(showAssets.value && assetsUnseen.value ? ['assets'] : []),
-])
+// each is read only while its shortcut is offered. A recording marks them as something live.
+const attention = computed(() => ({
+  ...(canCompose.value && composerDraft.value ? { composer: 'unseen' as const } : {}),
+  ...(showAssets.value && assetsUnseen.value ? { assets: 'unseen' as const } : {}),
+  ...(canRecord.value && recording.state.value ? { record: 'live' as const } : {}),
+}))
+// Recording is built in, for every viewer: any card of a window that is there can record it.
+const recording = useRecordingControl(
+  () => ({
+    sourceId: props.data.sourceId,
+    spaceId: props.data.spaceId,
+    windowId: props.data.windowId,
+  }),
+  () => status.value.status === 'connected' && !!props.data.available,
+)
+const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
   composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
 )
@@ -788,6 +803,16 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
+  ...(canRecord.value
+    ? [
+        {
+          slot: 'record',
+          label: recording.label.value,
+          icon: recording.icon.value,
+          children: recording.items.value,
+        },
+      ]
+    : []),
   {
     label: t('app.renameWindow'),
     icon: 'i-lucide-pencil',
@@ -845,6 +870,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       {
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
+        recorded: canRecord && !!recording.state.value,
         focused: data.focus,
         'input-focused': inputFocused || captureActive || popupFocus,
         'terminal-mobile': data.mobile,
@@ -986,6 +1012,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @pointerdown.prevent
               @click="toggleAssets"
           /></template>
+          <template #record><RecordButton :control="recording" /></template>
           <template #zoom
             ><ContentZoom
               v-model="zoom"
@@ -1141,6 +1168,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         @close="settingsOpen = false"
       />
 
+      <RecordingStatus v-if="!closed" :control="recording" :read-only="mobilePreview" />
       <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">
         {{ t('terminal.upload.drop') }}
       </div>

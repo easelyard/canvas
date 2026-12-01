@@ -2,7 +2,7 @@
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 import type { ReadingPosition } from '../../composables/files/file-view'
@@ -15,6 +15,8 @@ import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import CardContent from '../canvas/CardContent.vue'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
+// The recording player loads with the first recording shown.
+const CastPreview = defineAsyncComponent(() => import('./CastPreview.vue'))
 
 // One stored file shown in place: media, PDF, text or a download button.
 const props = defineProps<{
@@ -184,6 +186,12 @@ onBeforeUnmount(() => {
       :src="url"
       :title="filename"
       :read-only="readOnly"
+      @download="download"
+    />
+    <CastPreview
+      v-else-if="preview === 'cast'"
+      :path="path"
+      :title="filename"
       @download="download"
     />
     <div v-else-if="preview === 'text'" class="file-text-body">

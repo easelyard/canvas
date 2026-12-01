@@ -8,6 +8,7 @@ import USlider from '@nuxt/ui/components/Slider.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import FeaturesDialog from './FeaturesDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
+import RecordingLimits from './RecordingLimits.vue'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
@@ -557,6 +558,10 @@ defineExpose({ close })
               }}</UButton></UFormField
             >
             <AssetVersionLimit :field="field" :shown="scope === 'global'" />
+          </section>
+          <USeparator :label="t('settings.recording')" :ui="separator" />
+          <section class="settings-section" :aria-label="t('settings.recording')">
+            <RecordingLimits :field="field" />
           </section>
         </div>
       </div>

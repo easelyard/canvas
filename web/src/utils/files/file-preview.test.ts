@@ -27,6 +27,12 @@ test('the browser selects native image, audio, video and PDF viewers from file m
     assert.equal(filePreview({ filename: `download.${extension}` }), 'file', extension)
   for (const filename of ['README', 'notes.md', 'page.html', 'data.json', 'script.js'])
     assert.equal(filePreview({ filename }), 'text', filename)
+  // A terminal recording plays, whatever it was sent as.
+  for (const file of [
+    { filename: 'Build 2026-12-01 14.05.33.cast' },
+    { filename: 'demo.CAST', mime: 'application/octet-stream' },
+  ])
+    assert.equal(filePreview(file), 'cast', file.filename)
 })
 
 test('text probing rejects binary data in the browser and always releases its stream', async () => {

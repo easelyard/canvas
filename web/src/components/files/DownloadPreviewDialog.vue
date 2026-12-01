@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import CardHeader from '../canvas/CardHeader.vue'
 import UModal from '../CanvasModal.vue'
@@ -34,6 +34,8 @@ import type { AssetView } from '../../../../shared/assets'
 import { assetLabel } from '../../composables/files/assets'
 import { notify } from '../../composables/notify'
 import { useViewStore } from '../../stores/view'
+// The recording player loads with the first recording shown.
+const CastPreview = defineAsyncComponent(() => import('./CastPreview.vue'))
 
 const { t, n } = useI18n()
 
@@ -43,7 +45,10 @@ const {
   error: ticketError,
   retry: retryTicket,
 } = useMediaUrl(() =>
-  downloadPreview.value?.preview === 'text' ? undefined : downloadPreview.value?.url,
+  // Text and recordings are read through the API, not a media ticket.
+  ['text', 'cast'].includes(downloadPreview.value?.preview || '')
+    ? undefined
+    : downloadPreview.value?.url,
 )
 const text = ref('')
 const loading = ref(false)
@@ -391,7 +396,9 @@ onBeforeUnmount(() => request?.abort())
           }}</UButton>
         </div>
         <div
-          v-else-if="loading || (downloadPreview.preview !== 'text' && !previewUrl)"
+          v-else-if="
+            loading || (!['text', 'cast'].includes(downloadPreview.preview) && !previewUrl)
+          "
           class="download-preview-status"
           role="status"
         >
@@ -437,6 +444,13 @@ onBeforeUnmount(() => request?.abort())
           @download="download"
           @loaded="mediaLoaded"
           @failed="mediaFailed"
+        />
+        <CastPreview
+          v-else-if="downloadPreview.preview === 'cast'"
+          :key="downloadPreview.id"
+          :path="downloadPreview.url"
+          :title="downloadPreview.filename"
+          @download="download"
         />
         <template v-else-if="downloadPreview.preview === 'pdf'">
           <iframe
