@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import type { Account } from '../account.ts'
 import type { AssetStore } from '../assets.ts'
+import type { AutomationService } from '../automation.ts'
 import type { CompletionReads } from '../completion-reads.ts'
 import type { DownloadResponse } from '../media.ts'
 import type { SourceWatchers } from '../source-watchers.ts'
@@ -36,6 +37,7 @@ export interface AppOptions {
   uploads?: UploadService
   windowFiles?: WindowFileService
   openUrl?: (source: Source, url: string, sessionId: string) => { url: string; forwarded: boolean }
+  automation?: AutomationService
 }
 
 /** What every group of routes is given. */

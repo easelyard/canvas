@@ -9,6 +9,7 @@ import {
   Lines,
   routingError,
   send,
+  settingRefusal,
   terminalBridge,
   terminalIdentity,
   type Runtime,
@@ -22,6 +23,8 @@ export function rejectedResponse(
   started: boolean,
 ): CanvasError {
   const reason = typeof result.reason === 'string' ? result.reason : undefined
+  const refused = settingRefusal(result)
+  if (refused) return refused
   if (reason === 'not-attached')
     return routingError(identity, 'no Canvas browser is showing this terminal')
   if (reason === 'pane-unavailable') return routingError(identity, 'herdr pane is unavailable')

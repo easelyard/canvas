@@ -12,7 +12,7 @@ import {
   type FileOrigin,
   type Source,
 } from './state.ts'
-import type { SourceResource } from './runtimes.ts'
+import { paneAddress, type SourceResource } from './runtimes.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
@@ -72,6 +72,15 @@ export interface OpenDownloadOptions {
     header: Record<string, unknown>,
     socket: Socket,
   ): Promise<void>
+  /** Serves `canvas automation` requests of a source's terminals. */
+  automation?(
+    source: Source,
+    windowId: string | undefined,
+    header: Record<string, unknown>,
+    socket: Socket,
+  ): Promise<void>
+  /** Why the connection's CLI settings refuse this kind of request, if they do. */
+  refusal?(source: Source, kind: HelperRequest['kind']): string | undefined
   prepare(source: Source, localSocket: string): Promise<PreparedOpenBridge>
   publishRemote?(source: Source, record: RegistryRecord): Promise<() => Promise<void>>
   /** Deploys the CLI on the source; the bridge record names it so any `canvas` can hand off. */
@@ -157,6 +166,7 @@ function safeFilename(value: unknown): string | undefined {
 type HelperRequest = { paneId: string } & (
   | { kind: 'capture' }
   | { kind: 'asset' }
+  | { kind: 'automation' }
   | { kind: 'directory' | 'url'; path: string }
   | { kind: 'file'; filename: string; size: number; path?: string }
 )
@@ -170,12 +180,12 @@ function helperRequest(
     expected = Buffer.from(secret)
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return
   const { paneId } = header
-  // Only an Asset request may come from outside any pane: it then belongs to the connection alone.
+  // Assets and automation may come from outside any pane: they then belong to the connection alone.
   if (
     header.version !== 1 ||
     header.nativeSocket !== nativeSocket ||
     typeof paneId !== 'string' ||
-    (!paneId && header.kind !== 'asset') ||
+    (!paneId && header.kind !== 'asset' && header.kind !== 'automation') ||
     paneId.length > 256
   )
     return
@@ -185,6 +195,8 @@ function helperRequest(
         return { kind: 'capture', paneId }
       case 'asset':
         return { kind: 'asset', paneId }
+      case 'automation':
+        return { kind: 'automation', paneId }
       case 'directory':
       case 'url':
         if (header.size !== undefined || header.filename !== undefined) return
@@ -432,6 +444,8 @@ export class OpenDownloadService {
     const bridge = this.sources.get(source.id)?.bridge
     if (!bridge || bridge.source !== source || bridge.sockets.size > MAX_TRANSFERS_PER_SOURCE)
       return refuse()
+    const refused = this.options.refusal?.(source, request.kind)
+    if (refused) return refuse(refused)
     // Only a pane is looked for among the windows: a request from outside any pane names none.
     let matches: SourceResource['spaces'][number]['windows'] = []
     if (request.paneId) {
@@ -444,16 +458,15 @@ export class OpenDownloadService {
       matches = resources.spaces
         .flatMap((space) => space.windows)
         .filter((window) =>
-          window.panes.some(
-            (pane) => (source.runtime === 'hc' ? pane.terminalId : pane.id) === request.paneId,
-          ),
+          window.panes.some((pane) => paneAddress(source, pane) === request.paneId),
         )
     }
-    // Assets need no browser; a pane Canvas cannot name leaves only its connection.
-    if (request.kind === 'asset') {
-      if (!this.options.assets) return refuse('asset-unavailable')
+    // Assets and automation need no browser; a pane Canvas cannot name leaves only its connection.
+    if (request.kind === 'asset' || request.kind === 'automation') {
+      const serve = this.options[request.kind === 'asset' ? 'assets' : 'automation']
+      if (!serve) return refuse(`${request.kind}-unavailable`)
       socket.once('close', this.retainSource(source.id))
-      return this.options.assets(
+      return serve(
         source,
         matches.length === 1 ? matches[0]!.id : undefined,
         header as Record<string, unknown>,

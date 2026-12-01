@@ -1,0 +1,126 @@
+// Automation: a session a terminal starts with `canvas automation`, through which it reads and
+// drives other terminals. The browser shows what every viewer must see in the shared state; the
+// Automation page fetches the rest.
+
+/** What a session may do without asking: nothing, read every terminal, or also take any over. */
+export type AutomationTrust = 'none' | 'read' | 'readwrite'
+export const automationTrusts = ['none', 'read', 'readwrite'] as const satisfies AutomationTrust[]
+/** What a session asks for on one terminal: to read it, or to take it over and type into it. */
+export type AutomationAccess = 'read' | 'take'
+
+/** Whether a trust covers an access without a grant. */
+export const trustCovers = (trust: AutomationTrust, access: AutomationAccess) =>
+  trust === 'readwrite' || (trust === 'read' && access === 'read')
+
+/** One terminal window, as the shared state names it. */
+export interface AutomationWindow {
+  sourceId: string
+  windowId: string
+}
+
+/** A person's answer to a prompt; the trust answers change the whole session. */
+export type AutomationAnswer = 'deny' | 'once' | 'session' | 'trust-read' | 'trust-readwrite'
+
+/** A request waiting for a person, shown in every browser that has Automation on. */
+export interface AutomationPrompt extends AutomationWindow {
+  id: string
+  sessionId: string
+  name: string
+  access: AutomationAccess
+  /** When no answer denies it, on the server's clock. */
+  expiresAt: number
+}
+
+/** A window a session has taken over: everyone else may only read it meanwhile. */
+export interface AutomationTakeover extends AutomationWindow {
+  sessionId: string
+  name: string
+  takenAt: number
+}
+
+/** A session as every viewer knows it: enough to mark the terminal it started from. */
+export interface AutomationSessionSummary {
+  id: string
+  name: string
+  sourceId: string
+  windowId?: string
+}
+
+/** What every browser holds; the Automation page fetches the rest. */
+export interface AutomationSummary {
+  /** Changes with every change, so the page knows to fetch again. */
+  revision: number
+  sessions: AutomationSessionSummary[]
+  takeovers: AutomationTakeover[]
+  /** Windows a person keeps to themselves: no session may take them over. */
+  exclusive: AutomationWindow[]
+  prompts: AutomationPrompt[]
+}
+
+/** A permission a person gave a session on one window for as long as the session lasts. */
+export interface AutomationGrant extends AutomationWindow {
+  access: AutomationAccess
+}
+
+export interface AutomationSessionView extends AutomationSessionSummary {
+  trust: AutomationTrust
+  createdAt: number
+  activeAt: number
+  grants: AutomationGrant[]
+}
+
+/** A terminal named in the log as it was called then, kept after renames and removal. */
+export interface AutomationLogTarget extends AutomationWindow {
+  connection: string
+  window: string
+}
+
+/** Why a session ended, or a takeover was released. */
+export type AutomationEndReason = 'end' | 'revoked' | 'connection' | 'terminal' | 'idle'
+export type AutomationReleaseReason = 'release' | 'revoked' | 'closed' | 'idle' | 'ended'
+
+/**
+ * One authorization event. Repeats of the same event on the same terminal within a row's time
+ * window are one row with a count.
+ */
+export type AutomationEvent =
+  | { event: 'start' }
+  | { event: 'end'; reason: AutomationEndReason }
+  | { event: 'answer'; access: AutomationAccess; answer: AutomationAnswer | 'expired' }
+  | { event: 'trust'; trust: AutomationTrust }
+  | { event: 'grant-revoked'; access: AutomationAccess }
+  | { event: 'take' }
+  | { event: 'release'; reason: AutomationReleaseReason }
+  | { event: 'refused'; access: AutomationAccess; because: 'exclusive' | 'taken' }
+
+interface LogRowBase {
+  id: number
+  sessionId: string
+  /** The session's name when the row was written. */
+  name: string
+  from: number
+  to: number
+}
+/** What a session did in one time window: reads and writes per terminal, never their content. */
+export interface AutomationActivityRow extends LogRowBase {
+  kind: 'activity'
+  terminals: Array<AutomationLogTarget & { reads: number; writes: number }>
+}
+export type AutomationEventRow = LogRowBase & {
+  kind: 'event'
+  count: number
+  target?: AutomationLogTarget
+} & AutomationEvent
+export type AutomationLogRow = AutomationActivityRow | AutomationEventRow
+
+/** The Automation page. */
+export interface AutomationView {
+  sessions: AutomationSessionView[]
+  log: AutomationLogRow[]
+  /** Rows the log no longer keeps, by count or by age. */
+  dropped: number
+}
+
+/** A row takes events while they come within 5 minutes of each other, for at most an hour. */
+export const AUTOMATION_ROW_QUIET_MS = 5 * 60_000
+export const AUTOMATION_ROW_CAP_MS = 60 * 60_000

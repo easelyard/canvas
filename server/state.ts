@@ -8,8 +8,10 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
-import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
+import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
 import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
+import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
 import type { AssetSummary, AssetView } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
@@ -53,6 +55,8 @@ export const sourceSchema = z
         )
         .optional(),
     ),
+    // The connection's own CLI answers; each absent field follows the global default.
+    cli: cliSchema.partial().strict().optional(),
   })
   .strict()
   .refine((s) => s.transport !== 'ssh' || !!s.target?.trim(), 'SSH target is required')
@@ -195,6 +199,8 @@ export type SharedState = {
   windowReads: Record<string, number>
   /** Assets are listed a page at a time; every viewer holds only this. */
   assets: AssetSummary
+  /** What every viewer must know of automation: takeovers, kept windows and prompts. */
+  automation: AutomationSummary
 }
 export class LayoutConflict extends Error {}
 
@@ -204,6 +210,7 @@ export class Store extends EventEmitter {
   revision = 0
   private removals = new Map<string, RemovedCard>()
   readonly assets: AssetRecords
+  readonly automation: AutomationRecords
   /** Windows recently closed through Canvas; late draft or read writes must not recreate their records. */
   private closedWindows = new Map<string, number>()
   private lastRead = 0
@@ -225,6 +232,7 @@ export class Store extends EventEmitter {
         'CREATE TABLE IF NOT EXISTS note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
         'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
         ...ASSET_SCHEMA,
+        ...AUTOMATION_SCHEMA,
       ].join('; '),
     )
     // A system canvas only owns its background. Its name and generated window
@@ -234,6 +242,7 @@ export class Store extends EventEmitter {
     )
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
     this.assets = new AssetRecords(this)
+    this.automation = new AutomationRecords(this)
     this.lastRead =
       Number(
         this.db
@@ -302,6 +311,7 @@ export class Store extends EventEmitter {
         )
         .run(id.length + 1, `${id}/`)
       this.removeComposers((composer) => composer.sourceId === id)
+      this.automation.removeSource(id)
       for (const key of this.closedWindows.keys())
         if (key.startsWith(`${id}/`)) this.closedWindows.delete(key)
     }
@@ -340,6 +350,7 @@ export class Store extends EventEmitter {
       this.removeComposers(
         (composer) => composer.sourceId === source.id && closed.has(composer.windowId),
       ) || changed
+    changed = this.automation.removeWindows(source.id, [...closed]) || changed
     // Native IDs may be reused later; the guard only outlives in-flight browser writes.
     const until = Date.now() + 120_000
     for (const windowId of closed)
@@ -515,6 +526,7 @@ export class Store extends EventEmitter {
         this.list<{ id: string; at: number }>('window-read').map(({ id, at }) => [id, at]),
       ),
       assets: this.assets.summary(),
+      automation: this.automation.summary(),
     }
   }
   settings(): GlobalSettings {
@@ -546,7 +558,14 @@ export class Store extends EventEmitter {
   /** Applies only the given settings; lowering the version cap removes the excess at once. */
   updateSettings(patch: SettingsPatch): GlobalSettings {
     const previous = this.settings()
-    const settings = settingsSchema.parse({ ...previous, ...settingsPatchSchema.parse(patch) })
+    const { cli, automation, ...rest } = settingsPatchSchema.parse(patch)
+    const settings = settingsSchema.parse({
+      ...previous,
+      ...rest,
+      // A group names only the fields it changes, like the settings themselves.
+      cli: { ...previous.cli, ...cli },
+      automation: { ...previous.automation, ...automation },
+    })
     if (isDeepStrictEqual(settings, previous)) return settings
     using transaction = this.begin()
     this.upsert('settings', 'global', settings)

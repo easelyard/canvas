@@ -1,0 +1,53 @@
+// Automation as people control it: the page's sessions and log, trust, grants, the answers to
+// prompts, and the windows a person keeps to themselves.
+import { z } from 'zod'
+import { automationTrusts } from '../../shared/automation.ts'
+import type { RouteContext } from './context.ts'
+
+const windowSchema = z.object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) })
+
+export function automationRoutes({ app, options }: RouteContext) {
+  const automation = options.automation
+  if (!automation) return
+  app.get('/api/automation', (c) => c.json(automation.view()))
+  app.post('/api/automation/prompts/:id', async (c) => {
+    const { answer } = z
+      .object({ answer: z.enum(['deny', 'once', 'session', 'trust-read', 'trust-readwrite']) })
+      .strict()
+      .parse(await c.req.json())
+    return automation.answer(c.req.param('id'), answer)
+      ? c.json({ ok: true })
+      : c.json({ error: 'The request is no longer waiting' }, 404)
+  })
+  app.patch('/api/automation/sessions/:id', async (c) => {
+    const { trust } = z
+      .object({ trust: z.enum(automationTrusts) })
+      .strict()
+      .parse(await c.req.json())
+    return automation.setTrust(c.req.param('id'), trust)
+      ? c.json({ ok: true })
+      : c.json({ error: 'Session not found' }, 404)
+  })
+  app.post('/api/automation/sessions/:id/end', (c) =>
+    automation.revoke(c.req.param('id'))
+      ? c.json({ ok: true })
+      : c.json({ error: 'Session not found' }, 404),
+  )
+  app.post('/api/automation/sessions/:id/revoke-grant', async (c) => {
+    const { access, ...window } = windowSchema
+      .extend({ access: z.enum(['read', 'take']) })
+      .strict()
+      .parse(await c.req.json())
+    automation.revokeGrant(c.req.param('id'), window, access)
+    return c.json({ ok: true })
+  })
+  // 收回 enters it too: a person keeps the window, and any takeover of it ends.
+  app.post('/api/automation/exclusive', async (c) => {
+    const { exclusive, ...window } = windowSchema
+      .extend({ exclusive: z.boolean() })
+      .strict()
+      .parse(await c.req.json())
+    automation.setExclusive(window, exclusive)
+    return c.json({ ok: true })
+  })
+}

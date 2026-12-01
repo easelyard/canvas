@@ -24,6 +24,7 @@ test('global font defaults do not write data; generic chains persist and publish
   assert.equal(changes, 0)
   assert.equal(store.get('settings', 'global'), undefined)
   const settings = {
+    ...defaultSettings(),
     contentFont: {
       stack: [
         { family: 'Future Bundled Font Compact' },

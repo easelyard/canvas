@@ -15,6 +15,21 @@ export class UsageError extends Error {}
 
 export const BRIDGE_PERMISSION_DENIED = 'cannot access Canvas bridge: permission denied'
 
+/** Where in Canvas a person changes what a connection's CLI may do. */
+const SETTINGS = 'Canvas: Edit connection › CLI'
+const settingRefusals: Record<string, string> = {
+  'cli-file-preview': `file preview is off for this connection (${SETTINGS} › File preview)`,
+  'cli-web-preview': `web preview is off for this connection (${SETTINGS} › Web preview)`,
+  'cli-assets': `Assets are off for this connection (${SETTINGS} › Assets)`,
+  'cli-assets-scope': `that Asset is not one of this connection's (${SETTINGS} › Assets)`,
+  'cli-automation': `automation is off for this connection (${SETTINGS} › Automation)`,
+}
+/** A refusal by the connection's CLI settings, naming the setting a person can change. */
+export function settingRefusal(reply: Record<string, unknown>): CanvasError | undefined {
+  const message = typeof reply.reason === 'string' ? settingRefusals[reply.reason] : undefined
+  return message ? new CanvasError(message) : undefined
+}
+
 export type Runtime = 'hc' | 'herdr'
 
 /**
