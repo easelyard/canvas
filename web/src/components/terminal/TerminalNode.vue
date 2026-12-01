@@ -960,8 +960,21 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :pane-id="status.focusedPaneId"
         :description="data.subtitle"
       />
-      <RecordingStatus v-if="!closed" :control="recording" place="header" />
-      <TerminalAutomation :source-id="data.sourceId" :window-id="data.windowId" />
+      <TerminalAutomation :source-id="data.sourceId" :window-id="data.windowId" place="origin" />
+      <!-- What every viewer must know of the window now, in one place after its title. -->
+      <span class="terminal-chips">
+        <RecordingStatus
+          v-if="!closed"
+          :control="recording"
+          place="header"
+          :compact="mobileFocus"
+        /><TerminalAutomation
+          :source-id="data.sourceId"
+          :window-id="data.windowId"
+          place="chip"
+          :compact="mobileFocus"
+        />
+      </span>
       <template #actions
         ><CardHeaderActions
           class="terminal-actions"
@@ -1442,6 +1455,18 @@ async function resized(event: { params: { width: number; height: number; x: numb
 }
 .terminal-card.input-focused .terminal-header {
   background: color-mix(in srgb, var(--program-color) 27%, var(--ui-bg-elevated));
+}
+/* The chips give way before the title does, and neither reaches the actions beside them. */
+.terminal-chips {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+}
+.terminal-chips:empty {
+  display: none;
 }
 .terminal-card.input-focused .terminal-name {
   color: var(--ui-text-highlighted);
