@@ -53,14 +53,18 @@ export function useRecordingControl(
   }
   /** A dashcam is saved or discarded as it stops; asked in a dialog, which shows a failure. */
   function stopDashcam() {
+    const stop = (save: boolean) =>
+      recordWindow(window(), { action: 'stop', save }).catch((reason) => {
+        throw recordingFailure(reason)
+      })
     void confirmAction({
       title: t('terminal.recording.stopDashcam'),
       button: t('terminal.recording.save'),
-      submit: () => recordWindow(window(), { action: 'stop', save: true }),
+      submit: () => stop(true),
       alternative: {
         button: t('terminal.recording.discard'),
         danger: true,
-        submit: () => recordWindow(window(), { action: 'stop', save: false }),
+        submit: () => stop(false),
       },
     })
   }

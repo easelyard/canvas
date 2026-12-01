@@ -86,7 +86,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       const upload = await assets.begin({ filename: name, size: 4 })
       await upload.write(Buffer.from('copy'))
       const staged = await upload.complete({
-        staged: { kind: 'cli', sourceId: origin.sourceId, windowId: 'window' },
+        staged: { kind: 'cli', sourceId: origin.sourceId, windowId: 'window', connection: 'S' },
         ...(includeOrigin ? { origin } : {}),
       })
       const id = downloads.registerStaged(staged.id, 'owner')

@@ -91,7 +91,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   /** A note on the canvas owns persistent uploads; Overview's downloads are staged. */
   const context = (canvasId: string = canvas.id) =>
     canvasId === 'overview'
-      ? ({ staged: { kind: 'cli', sourceId, windowId } } as const)
+      ? ({ staged: { kind: 'cli', sourceId, windowId, connection: 'Fixture' } } as const)
       : { canvasId, noteId: 'note' }
   return { dir, store, assets, request, canvas, sourceId, windowId, begin, context }
 }

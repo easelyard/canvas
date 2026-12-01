@@ -247,8 +247,13 @@ export function assetRoutes({ app, store, options }: RouteContext) {
         ? { origin: staged.origin }
         : {}),
     }
+    // Kept now, it records the connection as it is called now, or as it was when the file was read.
     const { kind, sourceId, windowId, window } = staged.from
-    const provenance = { kind, sourceId, ...(window ? { window } : {}) }
+    const provenance = {
+      kind,
+      connection: store.get<Source>('source', sourceId)?.name ?? staged.from.connection,
+      ...(window ? { window } : {}),
+    }
     try {
       if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
       return c.json(

@@ -118,7 +118,8 @@ interface DownloadTicket {
   socket: Socket
   sourceId: string
   windowId: string
-  /** The window's name when the file was read, which an Asset made from it records. */
+  /** The connection's and window's names when the file was read, which its Asset records. */
+  connectionName: string
   windowName: string
   filename: string
   size: number
@@ -495,6 +496,7 @@ export class OpenDownloadService {
       socket,
       sourceId: source.id,
       windowId,
+      connectionName: source.name,
       windowName: window.name,
       ...(path
         ? { origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path } }
@@ -719,6 +721,7 @@ export class OpenDownloadService {
               kind: 'cli',
               sourceId: ticket.sourceId,
               windowId: ticket.windowId,
+              connection: ticket.connectionName,
               window: ticket.windowName,
             },
             ...(ticket.origin ? { origin: ticket.origin } : {}),

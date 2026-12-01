@@ -66,18 +66,20 @@ const root = ref<HTMLElement>()
 const timeline = ref<HTMLElement>()
 
 const page = ref(1)
-// A focus asks once for the page that holds it, then the timeline pages freely.
+// Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
+// question of one look at the list, so it is not kept for the next.
+const provenance = ref<ProvenanceKind>()
+// A focus asks once for the page that holds it, then the timeline pages freely. An Asset asked
+// for is shown whatever the filter, which it clears.
 const seeking = ref(props.focus)
 const highlighted = ref(props.focus)
 watch(
   () => props.focus,
   (id) => {
     seeking.value = highlighted.value = id
+    if (id) provenance.value = undefined
   },
 )
-// Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
-// question of one look at the list, so it is not kept for the next.
-const provenance = ref<ProvenanceKind>()
 watch([order, size, provenance], () => (page.value = 1))
 const { result } = useAssetPage(() => ({
   order: order.value,

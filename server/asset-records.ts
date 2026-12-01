@@ -16,7 +16,7 @@ import {
   provenanceKinds,
 } from '../shared/assets.ts'
 import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
-import type { Canvas, FileOrigin, Source, Store } from './state.ts'
+import type { Canvas, FileOrigin, Store } from './state.ts'
 
 // Provenance is a record of a write: its kind, and the connection and window names as they were
 // when it was made. Each table's trigger refuses to change one afterwards, whatever writes over the
@@ -98,14 +98,11 @@ export interface NewFile {
 }
 
 /**
- * A write as its caller names it: its kind, the connection it came from, and that window's name
- * as the caller read it. The connection's name is read here, when the write is recorded.
+ * A write as its caller names it: its kind, and the names of the connection and window it came
+ * from as they are when it is made (as last seen, when one is gone by then). A path is each
+ * file's own (`NewFile.sourcePath`).
  */
-export interface ProvenanceWrite {
-  kind: ProvenanceKind
-  sourceId?: string
-  window?: string
-}
+export type ProvenanceWrite = Omit<AssetProvenance, 'path' | 'restoredFrom'>
 
 const UNDO_MS = 10_000
 
@@ -430,15 +427,14 @@ export class AssetRecords {
   }
 
   /**
-   * A write's provenance, its connection named as it is called now. Names are snapshots because
-   * they are the lasting record of where content came from: a connection can be renamed or
-   * removed, and a window closed, while the versions stay.
+   * A write's provenance as recorded. Names are snapshots because they are the lasting record of
+   * where content came from: a connection can be renamed or removed, and a window closed, while
+   * the versions stay.
    */
   private provenance(write: ProvenanceWrite): AssetProvenance {
-    const source = write.sourceId && this.store.get<Source>('source', write.sourceId)
     return {
       kind: write.kind,
-      ...(source ? { connection: source.name } : {}),
+      ...(write.connection ? { connection: write.connection } : {}),
       ...(write.window ? { window: write.window } : {}),
     }
   }

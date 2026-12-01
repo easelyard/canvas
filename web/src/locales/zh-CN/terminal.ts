@@ -38,6 +38,8 @@ export default {
     discard: '丢弃',
     nearCap: '录屏即将达到上限',
     unlimited: '不限制',
+    active: '此窗口已在录屏',
+    unavailable: '此窗口暂时无法录屏',
     diskFull: '磁盘空间不足，无法录屏',
   },
   progress: '进度',

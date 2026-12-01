@@ -5,13 +5,8 @@ export interface AssetAssociation {
 }
 
 /** How content came into Canvas: a browser upload, the CLI, a recording, or a scan's save. */
-export type ProvenanceKind = 'upload' | 'cli' | 'recording' | 'scan'
-export const provenanceKinds = [
-  'upload',
-  'cli',
-  'recording',
-  'scan',
-] as const satisfies readonly ProvenanceKind[]
+export const provenanceKinds = ['upload', 'cli', 'recording', 'scan'] as const
+export type ProvenanceKind = (typeof provenanceKinds)[number]
 
 /**
  * Where one write came from, recorded when it is made and never changed. It is independent of the

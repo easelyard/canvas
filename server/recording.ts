@@ -47,7 +47,6 @@ import { logType, logWindow } from '../shared/log-line.ts'
 import { warn } from './log.ts'
 import {
   CastClock,
-  InputText,
   capState,
   castHeader,
   castLine,
@@ -69,13 +68,15 @@ const DISK_RESERVE = 256 * 1024 * 1024
 /** How long a recorder waits to open its window again, doubling up to the last. */
 const REOPEN_MS = [2_000, 4_000, 8_000, 15_000, 30_000, 60_000]
 
+const refusals = {
+  'recording-active': 'This window is already being recorded',
+  'recording-disk-full': 'Not enough disk space to record',
+  'recording-unavailable': 'This window cannot be recorded now',
+} as const
+/** A recording refused, by a code each browser says in its own language. */
 export class RecordingError extends Error {
-  constructor(readonly reason: 'recording-active' | 'recording-disk-full') {
-    super(
-      reason === 'recording-active'
-        ? 'This window is already being recorded'
-        : 'Not enough disk space to record',
-    )
+  constructor(readonly reason: keyof typeof refusals) {
+    super(refusals[reason])
   }
 }
 
@@ -86,7 +87,8 @@ interface Meta {
   sourceId: string
   spaceId: string
   windowId: string
-  /** The window's name when last seen, for a save after it is gone. */
+  /** The connection's and window's names when last seen, for a save after either is gone. */
+  connection: string
   window: string
   startedAt: number
   unlimited?: boolean
@@ -138,7 +140,6 @@ class Recorder {
   private size: { cols: number; rows: number }
   private frameTimer?: ReturnType<typeof setTimeout>
   private lastFrame = -Infinity
-  private readonly typed = new InputText()
   /** What each agent was last doing, for markers when it changes. */
   private statuses?: Map<string, string>
   nearCap = false
@@ -238,10 +239,7 @@ class Recorder {
   }
   /** What was written into the window, kept only when the recording keeps input. */
   input(data: string) {
-    if (this.meta.input) {
-      const text = this.typed.read(data)
-      if (text) this.event('i', text)
-    }
+    if (this.meta.input && data) this.event('i', data)
   }
   marker(label: string) {
     this.event('m', label)
@@ -360,6 +358,8 @@ class Recorder {
  */
 export class RecordingService {
   private readonly recorders = new Map<string, Recorder>()
+  /** Saves under way, which the server waits for before it stops. */
+  private readonly saving = new Set<Promise<unknown>>()
   private stopping = false
   constructor(
     private readonly options: {
@@ -373,6 +373,7 @@ export class RecordingService {
       resources?(source: Source): Promise<SourceResource>
       segmentMs?: number
       tickMs?: number
+      reopenMs?: readonly number[]
     },
   ) {
     options.terminals.windowState((sourceId, windowId) => this.state(sourceId, windowId))
@@ -409,13 +410,14 @@ export class RecordingService {
 
   async start(source: Source, target: TerminalTarget, mode: RecordingMode, input: boolean) {
     const key = windowKey(source.id, target.windowId)
-    if (this.stopping) throw new Error('Canvas is stopping')
+    if (this.stopping) throw new RecordingError('recording-unavailable')
     if (this.recorders.has(key)) throw new RecordingError('recording-active')
     await mkdir(this.options.directory, { recursive: true, mode: 0o700 })
     if ((await this.free()) < DISK_RESERVE) throw new RecordingError('recording-disk-full')
     const terminal = await this.options.terminals.open(source, target)
     // From here on nothing waits until the recorder is the window's, so two starts make one.
-    if (this.recorders.has(key) || this.stopping) throw new RecordingError('recording-active')
+    if (this.stopping) throw new RecordingError('recording-unavailable')
+    if (this.recorders.has(key)) throw new RecordingError('recording-active')
     const recorder = new Recorder(
       join(this.options.directory, randomUUID()),
       {
@@ -424,6 +426,7 @@ export class RecordingService {
         sourceId: source.id,
         spaceId: target.spaceId,
         windowId: target.windowId,
+        connection: source.name,
         window: terminal.name ?? target.windowId,
         startedAt: Date.now(),
       },
@@ -441,29 +444,42 @@ export class RecordingService {
       await recorder.close()
       await rm(recorder.directory, { recursive: true, force: true })
       this.publish(source.id, target.windowId)
-      throw new Error('Could not write the recording')
+      throw new RecordingError('recording-unavailable')
     }
   }
+  /** Runs a save the server waits for if it stops meanwhile. */
+  private track<T>(save: Promise<T>): Promise<T> {
+    this.saving.add(save)
+    void save.finally(() => this.saving.delete(save)).catch(() => {})
+    return save
+  }
 
-  /** Stops a recording: saved as an Asset of its window, or, for a dashcam, discarded if asked. */
-  async stop(sourceId: string, windowId: string, save = true): Promise<RecordingStop> {
+  /**
+   * Stops a recording: saved as an Asset of its window, or, for a dashcam, discarded if asked. One
+   * that recorded nothing at all is discarded either way.
+   */
+  stop(sourceId: string, windowId: string, save = true): Promise<RecordingStop> {
     const recorder = this.recorders.get(windowKey(sourceId, windowId))
-    if (!recorder) return { ok: false, reason: 'refused' }
+    if (!recorder) return Promise.resolve({ ok: false, reason: 'refused' })
     this.recorders.delete(recorder.key)
-    await recorder.close()
-    this.publish(sourceId, windowId)
-    if (!save && recorder.meta.mode === 'dashcam') {
-      await rm(recorder.directory, { recursive: true, force: true })
-      return { ok: true, discarded: true }
-    }
-    return { ok: true, asset: await this.save(recorder, true) }
+    return this.track(
+      (async (): Promise<RecordingStop> => {
+        await recorder.close()
+        this.publish(sourceId, windowId)
+        const asset =
+          save || recorder.meta.mode === 'normal' ? await this.save(recorder) : undefined
+        await rm(recorder.directory, { recursive: true, force: true })
+        return asset ? { ok: true, asset } : { ok: true, discarded: true }
+      })(),
+    )
   }
   /** A dashcam's latest stretch, saved as an Asset while it goes on. */
   async clip(sourceId: string, windowId: string): Promise<RecordingStop> {
     const recorder = this.recorders.get(windowKey(sourceId, windowId))
     if (recorder?.meta.mode !== 'dashcam') return { ok: false, reason: 'refused' }
     await recorder.flush()
-    return { ok: true, asset: await this.save(recorder, false) }
+    const asset = await this.track(this.save(recorder))
+    return asset ? { ok: true, asset } : { ok: false, reason: 'refused' }
   }
   /** A dashcam goes on as a normal recording, its latest stretch the recording's beginning. */
   async convert(sourceId: string, windowId: string) {
@@ -486,7 +502,14 @@ export class RecordingService {
   }
 
   private attach(recorder: Recorder, terminal: LiveTerminal) {
-    if (recorder.terminal === terminal || terminal.closed || this.stopping) return
+    // A recorder stopped while its window opened again does not take the window up.
+    if (
+      recorder.terminal === terminal ||
+      terminal.closed ||
+      this.stopping ||
+      this.recorders.get(recorder.key) !== recorder
+    )
+      return
     recorder.detach()
     clearTimeout(recorder.reopening?.timer)
     recorder.reopening = undefined
@@ -507,9 +530,10 @@ export class RecordingService {
   }
   private reopen(recorder: Recorder) {
     const attempt = recorder.reopening ? recorder.reopening.attempt + 1 : 0
+    const delays = this.options.reopenMs ?? REOPEN_MS
     const timer = setTimeout(
       () => void this.tryOpen(recorder),
-      REOPEN_MS[Math.min(attempt, REOPEN_MS.length - 1)],
+      delays[Math.min(attempt, delays.length - 1)],
     )
     timer.unref()
     recorder.reopening = { timer, attempt }
@@ -518,6 +542,7 @@ export class RecordingService {
     if (this.stopping || this.recorders.get(recorder.key) !== recorder || recorder.terminal) return
     const source = this.options.store.get<Source>('source', recorder.meta.sourceId)
     if (!source) return void (await this.end(recorder, true))
+    this.named(recorder, source.name)
     try {
       this.attach(recorder, await this.options.terminals.open(source, recorder.target))
     } catch {
@@ -534,21 +559,31 @@ export class RecordingService {
     }
   }
 
+  /** The connection's name as last seen, kept for a save after it is gone. */
+  private named(recorder: Recorder, connection: string) {
+    if (recorder.meta.connection === connection) return
+    recorder.meta.connection = connection
+    void recorder.persist()
+  }
+
   /**
    * A recording that ends without being asked: a normal one is saved, a dashcam is dropped with
    * its window, as there is nothing left to save it from.
    */
-  private async end(recorder: Recorder, removed: boolean) {
-    if (this.recorders.get(recorder.key) !== recorder) return
+  private end(recorder: Recorder, removed: boolean) {
+    if (this.recorders.get(recorder.key) !== recorder) return Promise.resolve()
     this.recorders.delete(recorder.key)
     if (removed && recorder.meta.mode === 'normal') recorder.exit()
-    await recorder.close()
-    this.publish(recorder.meta.sourceId, recorder.meta.windowId)
-    if (recorder.meta.mode === 'dashcam')
-      return void (await rm(recorder.directory, { recursive: true, force: true }))
-    // A save that fails leaves the recording on disk: the next start saves it.
-    await this.save(recorder, true).catch(() =>
-      warn('CANVAS_RECORDING', 'recording', { w: logWindow(recorder.meta), state: 'failed' }),
+    return this.track(
+      (async () => {
+        await recorder.close()
+        this.publish(recorder.meta.sourceId, recorder.meta.windowId)
+        if (recorder.meta.mode === 'normal') await this.save(recorder)
+        await rm(recorder.directory, { recursive: true, force: true })
+      })().catch(() =>
+        // A save that failed leaves the recording on disk: the next start saves it.
+        warn('CANVAS_RECORDING', 'recording', { w: logWindow(recorder.meta), state: 'failed' }),
+      ),
     )
   }
 
@@ -571,11 +606,11 @@ export class RecordingService {
     const settings = this.options.store.settings().recording
     const rotating = recorder.now() - recorder.segments.at(-1)!.at >= segmentMs
     await (rotating ? recorder.rotate() : recorder.flush())
-    if (recorder.meta.mode === 'dashcam') {
-      if (rotating)
-        await recorder.trim({ seconds: settings.dashcamSeconds, bytes: settings.dashcamBytes })
-      return
-    }
+    if (rotating && recorder.meta.mode === 'dashcam')
+      await recorder.trim({ seconds: settings.dashcamSeconds, bytes: settings.dashcamBytes })
+    // Its viewers are told its size, and a dashcam's start, as each segment begins.
+    if (rotating) this.publish(recorder.meta.sourceId, recorder.meta.windowId)
+    if (recorder.meta.mode === 'dashcam') return
     // A save copies the recording once more, so it stops while the disk still holds that copy.
     if (rotating && (await this.free()) < recorder.bytes + DISK_RESERVE)
       return void (await this.end(recorder, false))
@@ -593,17 +628,16 @@ export class RecordingService {
   }
 
   /**
-   * Saves the segments as one `.cast` Asset of the window and, when `whole`, removes them. The
-   * file is streamed into storage, so a long recording is never held in memory.
+   * Saves the segments as one `.cast` Asset of the window, streamed into storage so a long
+   * recording is never held in memory. A recording with no event at all is not saved.
    */
   private async save(
     recorder: Recorder,
-    whole: boolean,
-  ): Promise<{ id: string; name: string; hash: string }> {
+  ): Promise<{ id: string; name: string; hash: string } | undefined> {
     const { meta } = recorder
     const segments = [...recorder.segments]
     const blob = await this.options.assets.beginBlob()
-    // The header gives the terminal the first event finds; with no event at all, the first one's.
+    // The header gives the terminal the first event finds.
     const header = (at: { cols: number; rows: number; startedAt: number }) =>
       blob.write(
         Buffer.from(
@@ -641,7 +675,7 @@ export class RecordingService {
         }
         await blob.write(Buffer.from(events.join('\n') + '\n'))
       }
-      if (!started) await header(segments[0] ?? { cols: 80, rows: 24, startedAt: meta.startedAt })
+      if (!started) return void (await blob.abort())
       await blob.finish()
     } catch (error) {
       await blob.abort()
@@ -650,27 +684,41 @@ export class RecordingService {
     const name = recordingName(meta.window, segments[0]?.startedAt ?? meta.startedAt)
     const asset = await blob.commit((hash) =>
       this.options.store.assets.create({
-        provenance: { kind: 'recording', sourceId: meta.sourceId, window: meta.window },
+        provenance: {
+          kind: 'recording',
+          connection:
+            this.options.store.get<Source>('source', meta.sourceId)?.name ?? meta.connection,
+          window: meta.window,
+        },
         association: { sourceId: meta.sourceId, windowId: meta.windowId },
         pushed: true,
         files: [{ path: name, hash }],
       }),
     )
-    if (whole) await rm(recorder.directory, { recursive: true, force: true })
     return { id: asset.id, name, hash: asset.files[0]!.current.hash }
   }
 
   /**
    * Takes up what the last run left: a normal recording it could not save is saved now, and every
-   * dashcam goes on, from where it was, once its window is open again.
+   * dashcam goes on, from where it was, once its window is open again. It never fails: what it
+   * cannot take up stays on disk for the next start.
    */
   async resume() {
-    await mkdir(this.options.directory, { recursive: true, mode: 0o700 })
-    for (const entry of await readdir(this.options.directory, { withFileTypes: true })) {
+    const entries = await mkdir(this.options.directory, { recursive: true, mode: 0o700 })
+      .then(() => readdir(this.options.directory, { withFileTypes: true }))
+      .catch(() => [])
+    for (const entry of entries) {
       if (!entry.isDirectory()) continue
       const directory = join(this.options.directory, entry.name)
+      // A recording that never wrote what it is cannot be saved or resumed; nothing else is here.
+      const meta = await readFile(join(directory, 'recording.json'), 'utf8')
+        .then((text) => JSON.parse(text) as Meta)
+        .catch(() => undefined)
+      if (!meta) {
+        await rm(directory, { recursive: true, force: true }).catch(() => {})
+        continue
+      }
       try {
-        const meta = JSON.parse(await readFile(join(directory, 'recording.json'), 'utf8')) as Meta
         const segments = await readSegments(directory)
         const last = segments.at(-1)
         const recorder = new Recorder(
@@ -682,8 +730,8 @@ export class RecordingService {
         recorder.segments.push(...segments)
         const key = recorder.key
         if (meta.mode === 'normal' || this.recorders.has(key)) {
-          if (segments.length) await this.save(recorder, true)
-          else await rm(directory, { recursive: true, force: true })
+          await this.save(recorder)
+          await rm(directory, { recursive: true, force: true })
           continue
         }
         if (!this.options.store.get<Source>('source', meta.sourceId)) {
@@ -695,20 +743,28 @@ export class RecordingService {
         this.run(recorder)
         void this.tryOpen(recorder)
       } catch {
-        warn('CANVAS_RECORDING', 'recording', { state: 'failed' })
+        // It stays on disk for the next start to try again.
+        warn('CANVAS_RECORDING', 'recording', { w: logWindow(meta), state: 'failed' })
       }
     }
   }
 
-  /** Before the server stops: a normal recording is saved, and a dashcam kept for the next run. */
+  /**
+   * Before the server stops: a normal recording is saved, a dashcam kept for the next run, and
+   * every save under way finishes.
+   */
   async close() {
     this.stopping = true
     const recorders = [...this.recorders.values()]
     this.recorders.clear()
     for (const recorder of recorders) {
       await recorder.close()
-      if (recorder.meta.mode === 'normal') await this.save(recorder, true).catch(() => {})
+      if (recorder.meta.mode === 'normal')
+        await this.save(recorder)
+          .then(() => rm(recorder.directory, { recursive: true, force: true }))
+          .catch(() => {})
     }
+    await Promise.allSettled(this.saving)
   }
 }
 
@@ -744,10 +800,14 @@ export function recordingName(window: string, at: number): string {
   const time = new Date(at)
   const two = (value: number) => String(value).padStart(2, '0')
   const stamp = `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())} ${two(time.getHours())}.${two(time.getMinutes())}.${two(time.getSeconds())}`
-  let base = window
-    .replace(/[\\/:*?"<>|\x00-\x1f\x7f]/gu, ' ')
-    .replace(/\s+/gu, ' ')
-    .trim()
-  while (Buffer.byteLength(base) > 200) base = base.slice(0, -1)
+  const characters = [
+    ...window
+      .replace(/[\\/:*?"<>|\x00-\x1f\x7f]/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim(),
+  ]
+  // Whole characters come off the end until the name fits a file name with its time.
+  while (Buffer.byteLength(characters.join('')) > 200) characters.pop()
+  const base = characters.join('')
   return assetPath(`${base || 'Recording'} ${stamp}.cast`)
 }

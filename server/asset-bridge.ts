@@ -276,7 +276,7 @@ export async function serveAssetRequest(
           const { window } = context
           const provenance = {
             kind: 'cli' as const,
-            sourceId: source.id,
+            connection: current.name,
             ...(window ? { window: window.name } : {}),
           }
           const result =

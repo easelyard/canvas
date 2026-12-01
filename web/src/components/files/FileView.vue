@@ -192,6 +192,8 @@ onBeforeUnmount(() => {
       v-else-if="preview === 'cast'"
       :path="path"
       :title="filename"
+      :size="size"
+      :read-only="readOnly"
       @download="download"
     />
     <div v-else-if="preview === 'text'" class="file-text-body">

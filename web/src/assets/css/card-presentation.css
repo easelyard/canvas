@@ -6,6 +6,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .minimap-pulse,
   [data-status-pulse='true'],
+  .live-pulse,
   .card-action-menu .has-live::after {
     --attention-low-opacity: 0.25;
     animation: status-breathe 2.4s ease-in-out infinite;
