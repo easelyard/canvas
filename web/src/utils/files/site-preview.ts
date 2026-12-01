@@ -29,13 +29,10 @@ export function siteLayout(paths: readonly string[]): SiteLayout | undefined {
     root += `${top}/`
   }
   const names = paths.map((path) => path.slice(root.length))
-  // A repository's README may be named in any case, as GitHub finds it.
   const entry =
     names.length === 1 && html.test(names[0]!)
       ? names[0]
-      : siteEntries
-          .map((entry) => names.find((name) => name.toLowerCase() === entry.toLowerCase()))
-          .find((name) => name !== undefined)
+      : siteEntries.find((name) => names.includes(name))
   return entry === undefined ? undefined : { root: root.slice(0, -1), entry: `/${entry}` }
 }
 

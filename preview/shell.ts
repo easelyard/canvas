@@ -20,6 +20,8 @@ const embedder = window.parent
 let port: MessagePort | undefined
 let connected = false
 let site: HTMLIFrameElement | undefined
+/** The page asked for last, shown once the service worker runs. */
+let wanted = ''
 let next = 0
 const pending = new Map<number, MessagePort>()
 
@@ -42,7 +44,8 @@ if (embedder !== window) {
       return
     port = event.ports[0]
     port.onmessage = ({ data }) => receive(data as SitePreviewPageMessage)
-    void start(data.entry, data.title)
+    wanted = data.entry
+    void start(data.title)
   })
   navigator.serviceWorker?.addEventListener('message', forward)
   navigator.serviceWorker?.startMessages()
@@ -50,7 +53,7 @@ if (embedder !== window) {
   embedder.postMessage({ type: 'canvas-site:ready' } satisfies SitePreviewReady, '*')
 }
 
-async function start(entry: string, title: string) {
+async function start(title: string) {
   try {
     if (!navigator.serviceWorker) throw new Error('Service workers are unavailable')
     await navigator.serviceWorker.register(`${sitePreviewFolder}sw.js`, {
@@ -75,14 +78,15 @@ async function start(entry: string, title: string) {
   site = document.createElement('iframe')
   site.title = title
   document.body.append(site)
-  show(entry)
+  show(wanted)
 }
 
-/** Opens a path of the site; anything that is not one is ignored. */
+/** Opens a path of the site, or keeps it for when the site starts; anything else is ignored. */
 function show(entry: string) {
   const url = new URL(entry, location.origin)
-  if (site && url.origin === location.origin && !url.pathname.startsWith(sitePreviewFolder))
-    site.src = url.href
+  if (url.origin !== location.origin || url.pathname.startsWith(sitePreviewFolder)) return
+  wanted = entry
+  if (site) site.src = url.href
 }
 
 /** A request from the service worker: to the page once connected, else passed on at once. */
