@@ -54,6 +54,14 @@ export default {
     pdfUnavailable: 'This browser cannot preview PDFs',
     truncated: 'Showing the first 1 MiB',
   },
+  site: {
+    preview: 'Preview site',
+    blocked: 'This browser does not allow the site preview here',
+    timeout: 'The site preview did not start',
+    large: 'This archive is too large to preview',
+    unreadable: 'This site could not be read',
+    empty: 'This archive has no page to open',
+  },
   file: {
     singleOnly: 'Choose one file at a time',
     uploadBusy: 'An upload is already in progress',

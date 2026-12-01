@@ -5,7 +5,7 @@ import skipFormatting from '@vue/eslint-config-prettier/skip-formatting'
 
 export default defineConfigWithVueTs(
   { name: 'canvas/files', files: ['**/*.{ts,mts,mjs,vue}'] },
-  globalIgnores(['dist/**', 'web/public/**']),
+  globalIgnores(['dist/**', 'web/public/**', '.wrangler/**']),
   pluginVue.configs['flat/recommended'],
   vueTsConfigs.recommended,
   {

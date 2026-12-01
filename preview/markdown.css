@@ -1,0 +1,49 @@
+/* The page around GitHub's Markdown body, as github-markdown-css lays it out, in the reader's scheme. */
+html {
+  color-scheme: light dark;
+  background: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  html {
+    background: #0d1117;
+  }
+}
+.markdown-body {
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 45px;
+}
+@media (max-width: 767px) {
+  .markdown-body {
+    padding: 15px;
+  }
+}
+.markdown-body .markdown-alert-title svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+}
+/* Shiki colours each token for both schemes; the scheme picks one. */
+.markdown-body .shiki span {
+  color: var(--shiki-light);
+}
+@media (prefers-color-scheme: dark) {
+  .markdown-body .shiki span {
+    color: var(--shiki-dark);
+  }
+}
+.markdown-body .math.block {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* GitHub names the footnotes for assistive technology only; its border sets them apart. */
+.markdown-body .footnotes > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
