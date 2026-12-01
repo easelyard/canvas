@@ -198,11 +198,6 @@ export class AutomationService implements Disposable {
     this.sweep()
   }
 
-  /** The connections were edited, saved or not: a watch the edit released is taken up again. */
-  sync() {
-    this.follow(new Map(this.store.list<Source>('source').map((source) => [source.id, source])))
-  }
-
   /** Whether a session holds the window: every browser may only read it. */
   locked(sourceId: string, windowId: string): boolean {
     return !!this.shown.get(windowKey({ sourceId, windowId }))?.state.takeover
@@ -362,13 +357,9 @@ export class AutomationService implements Disposable {
     }
     for (const [id, entry] of this.followed) {
       const source = wanted.get(id)
-      const same = !!source && sourceConnectionKey(source) === entry.key
-      if (same && !entry.following.closed) continue
+      if (source && sourceConnectionKey(source) === entry.key) continue
       this.followed.delete(id)
       entry.following[Symbol.dispose]()
-      // Its connections were released, which closes a watch without a word: nothing watched it
-      // since, so it was lost as a broken watch is. Losing it is a change, which follows again.
-      if (same && this.records.lose(id)) return
     }
     for (const [id, source] of wanted) {
       if (this.followed.has(id)) continue
@@ -388,6 +379,14 @@ export class AutomationService implements Disposable {
         // A herdr restart always breaks our watch: a broken watch ends every right on its terminals.
         failed: () => {
           if (!joining) this.records.lose(id)
+        },
+        // The watch ended for good, for whatever reason: its connections were released, as an edit
+        // saved or not releases them. Nothing watched that connection since, so it is lost as a
+        // broken watch's is; losing it is a change, after which any right on it is followed anew.
+        closed: () => {
+          if (this.followed.get(id)?.following !== following) return
+          this.followed.delete(id)
+          this.records.lose(id)
         },
       })
       joining = false
