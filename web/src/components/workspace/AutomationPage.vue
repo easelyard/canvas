@@ -29,7 +29,6 @@ import {
   usePromptTitle,
 } from '../../composables/workspace/automation'
 import { usePageSize } from '../../composables/paged-list'
-import { pageSizes } from '../../../../shared/paging'
 import { placeLabel, useWindowPlace } from '../../composables/workspace/window-place'
 import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
 import FeaturePage from '../FeaturePage.vue'
@@ -306,7 +305,7 @@ const setTrust = (session: AutomationSessionView, trust: AutomationTrust) =>
         {{ t('automation.dropped', view.dropped) }}
       </p>
     </template>
-    <template v-if="total > pageSizes[0]" #footer>
+    <template #footer>
       <FeaturePager
         v-model:page="page"
         v-model:size="size"

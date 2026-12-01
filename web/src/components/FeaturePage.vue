@@ -81,6 +81,11 @@ defineExpose({ scroller })
   padding: 8px var(--feature-page-gutter);
   border-top: 1px solid var(--ui-border);
 }
+/* Its pager hides itself under a short list (FeaturePager), and a footer with nothing in it would
+   still draw its line: it shows only while it holds something. */
+.feature-page-footer:not(:has(> *)) {
+  display: none;
+}
 .compact .feature-page-footer {
   padding-block: 6px;
 }
