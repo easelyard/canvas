@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
-import { terminalControl } from './runtimes.ts'
+import { listResources, terminalControl } from './runtimes.ts'
 import type { Source } from './state.ts'
 
 const delay = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -80,7 +80,10 @@ test(
       argv: ['/bin/sh'],
       env: { PS1: 'P> ' },
     })
+    // Its listing names its boot, as its status does: automation's records are of this boot.
+    const status = await rpc.call<{ core: { id: string } }>('server.status', {})
     rpc.close()
+    assert.equal((await listResources(source)).bootId, status.core.id)
     const control = terminalControl(source)
     const signal = new AbortController().signal
     // Input goes through a gate the runtime opens as it writes; this one always lets it.
@@ -227,8 +230,9 @@ test(
     )
     await new Promise((resolve) => setTimeout(resolve, 500))
     assert.doesNotMatch((await control.read(source, pane, 20, signal)).text, /never-typed/u)
-    // A window id names one window for good: one closed is never given to another, which is why a
-    // person's mark on a window may outlive what a listing shows.
+    // While herdr runs, a window id closed is not given to another. A restart after a crash may
+    // give the ids of its last run again, and herdr names no boot: so automation ends a herdr
+    // connection's sessions whenever its watch breaks, and keeps only a person's marks.
     const tabs = async () =>
       ((await api('session.snapshot')).snapshot as { tabs: Array<{ tab_id: string }> }).tabs.map(
         (tab) => tab.tab_id,

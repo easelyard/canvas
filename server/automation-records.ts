@@ -36,7 +36,10 @@ export const AUTOMATION_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS automation_grants (session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, source_id TEXT NOT NULL, window_id TEXT NOT NULL, access TEXT NOT NULL CHECK(access IN ('read','take')), connection TEXT NOT NULL, window TEXT NOT NULL, granted_at INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(session_id,source_id,window_id,access))",
   // One session at most holds a window; the session's end releases it.
   'CREATE TABLE IF NOT EXISTS automation_takeovers (source_id TEXT NOT NULL, window_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
-  'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
+  'CREATE TABLE IF NOT EXISTS automation_exclusive (source_id TEXT NOT NULL, window_id TEXT NOT NULL, since INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
+  // The boot of each connection's terminal server, where its runtime names one, as the newest
+  // listing (by the sequence its read began at) said: records of another boot are of other windows.
+  'CREATE TABLE IF NOT EXISTS automation_boots (source_id TEXT PRIMARY KEY, boot TEXT NOT NULL, read INTEGER NOT NULL)',
   // A row's body holds its counts or its event; names are those of when it was written. Its actor
   // is who it is about (see `actorOf`), its session the latest of them, which the page links to.
   "CREATE TABLE IF NOT EXISTS automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, session_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
@@ -119,7 +122,7 @@ export class AutomationRecords {
       Number(
         this.db
           .prepare(
-            'SELECT MAX(seq) AS seq FROM (SELECT seq FROM automation_sessions UNION ALL SELECT seq FROM automation_grants UNION ALL SELECT seq FROM automation_takeovers)',
+            'SELECT MAX(seq) AS seq FROM (SELECT seq FROM automation_sessions UNION ALL SELECT seq FROM automation_grants UNION ALL SELECT seq FROM automation_takeovers UNION ALL SELECT seq FROM automation_exclusive UNION ALL SELECT read AS seq FROM automation_boots)',
           )
           .get()?.seq ?? 0,
       ),
@@ -414,9 +417,9 @@ export class AutomationRecords {
     }
     this.db
       .prepare(
-        'INSERT OR IGNORE INTO automation_exclusive(source_id,window_id,since) VALUES(?,?,?)',
+        'INSERT OR IGNORE INTO automation_exclusive(source_id,window_id,since,seq) VALUES(?,?,?,?)',
       )
-      .run(window.sourceId, window.windowId, this.now())
+      .run(window.sourceId, window.windowId, this.now(), nextSequence())
     this.changed()
     return held !== undefined
   }
@@ -430,12 +433,16 @@ export class AutomationRecords {
    */
   observe(
     sourceId: string,
-    listed: { windows: ReadonlySet<string>; panes: ReadonlySet<string> },
+    listed: { windows: ReadonlySet<string>; panes: ReadonlySet<string>; boot?: string },
     read: number,
   ): boolean {
-    const gone = (windowId: string | undefined) => !!windowId && !listed.windows.has(windowId)
+    // A new boot's windows are others, whatever ids it gives again: nothing made under the old
+    // one applies, not even a person's mark, which was on a window that is gone.
+    const rebooted = this.rebooted(sourceId, listed.boot, read)
+    const gone = (windowId: string | undefined) =>
+      !!windowId && (rebooted || !listed.windows.has(windowId))
     const closed = (session: SessionRow) =>
-      gone(session.windowId) || (!!session.pane && !listed.panes.has(session.pane))
+      gone(session.windowId) || (!!session.pane && (rebooted || !listed.panes.has(session.pane)))
     let changed = !!this.end(
       (session) => session.sourceId === sourceId && closed(session) && session.seq <= read,
       'terminal',
@@ -452,8 +459,28 @@ export class AutomationRecords {
           this.db
             .prepare('DELETE FROM automation_grants WHERE source_id=? AND window_id=? AND seq<=?')
             .run(sourceId, String(row.window_id), read).changes > 0 || changed
+    if (rebooted)
+      changed =
+        this.db
+          .prepare('DELETE FROM automation_exclusive WHERE source_id=? AND seq<=?')
+          .run(sourceId, read).changes > 0 || changed
     if (changed) this.changed()
     return changed
+  }
+  /** Notes the boot a listing read at `read` names; true when it follows another. */
+  private rebooted(sourceId: string, boot: string | undefined, read: number): boolean {
+    if (!boot) return false
+    const known = this.db
+      .prepare('SELECT boot, read FROM automation_boots WHERE source_id=?')
+      .get(sourceId)
+    // A listing read before the one that named the boot known says nothing newer of it.
+    if (known && (known.boot === boot || Number(known.read) > read)) return false
+    this.db
+      .prepare(
+        'INSERT INTO automation_boots(source_id,boot,read) VALUES(?,?,?) ON CONFLICT(source_id) DO UPDATE SET boot=excluded.boot, read=excluded.read',
+      )
+      .run(sourceId, boot, read)
+    return !!known
   }
   /** The windows closed through Canvas: their sessions end, and nothing of them stays. */
   removeWindows(sourceId: string, windowIds: readonly string[]): boolean {
@@ -482,7 +509,7 @@ export class AutomationRecords {
     this.end((session) => session.sourceId === sourceId, reason, false)
     for (const takeover of this.takeovers())
       if (takeover.sourceId === sourceId) this.releaseRow(takeover, 'closed')
-    for (const table of ['automation_grants', 'automation_exclusive'])
+    for (const table of ['automation_grants', 'automation_exclusive', 'automation_boots'])
       this.db.prepare(`DELETE FROM ${table} WHERE source_id=?`).run(sourceId)
     // Its pane ids may name other panes now: rows of the places it had are joined no more.
     const places = actorsOf(sourceId)

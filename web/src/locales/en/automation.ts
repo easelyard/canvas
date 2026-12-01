@@ -74,6 +74,7 @@ export default {
     changed: 'connection changed',
     terminal: 'its terminal closed',
     idle: 'idle',
+    lost: 'connection lost',
   },
   releaseReason: {
     release: 'by the session',

@@ -30,11 +30,13 @@ import { HerdrApiError } from './herdr/api.ts'
 import {
   paneAddress,
   type PaneResource,
+  type RuntimeListing,
   type SourceResource,
   type TerminalControl,
   type WindowResource,
 } from './runtimes.ts'
-import type { Source, Store } from './state.ts'
+import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import type { FollowListener, Following } from './source-follow.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { RecordingService } from './recording.ts'
 
@@ -132,6 +134,8 @@ export interface AutomationOptions {
   terminals: Pick<TerminalManager, 'windowState' | 'publish'>
   /** A window's recording marks who took it over and how it was let go. */
   recordings?: Pick<RecordingService, 'mark'>
+  /** Follows a connection's listing, as the browsers' watches do (followResources). */
+  follow?(source: Source, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
   sweepMs?: number
 }
@@ -168,6 +172,8 @@ export class AutomationService implements Disposable {
   private readonly sweeper: ReturnType<typeof setInterval>
   private readonly records: AutomationRecords
   private readonly store: Store
+  /** The herdr connections followed while sessions run on them, by source id. */
+  private readonly followed = new Map<string, { key: string; following: Following }>()
 
   constructor(private readonly options: AutomationOptions) {
     this.store = options.store
@@ -178,6 +184,9 @@ export class AutomationService implements Disposable {
       message: (sourceId, windowId) => this.windowState(sourceId, windowId),
       locksInput: (sourceId, windowId) => this.locked(sourceId, windowId),
     })
+    // Nothing followed herdr while Canvas was not running: its sessions may be of another start of
+    // herdr, whose window ids are the old ones again.
+    this.records.end((session) => this.followsHerdr(session.sourceId), 'lost')
     this.store.on('change', this.reconcile)
     this.reconcile()
     this.sweep()
@@ -248,6 +257,7 @@ export class AutomationService implements Disposable {
         panes: new Set(
           windows.flatMap((window) => window.panes.flatMap((p) => paneAddress(source, p) ?? [])),
         ),
+        ...(resource.bootId ? { boot: resource.bootId } : {}),
       },
       resource.readSequence,
     )
@@ -307,6 +317,52 @@ export class AutomationService implements Disposable {
       if (request.why) request.abort.abort()
     }
     this.show(this.records.takeovers(), released)
+    this.follow()
+  }
+
+  /** Whether the connection runs herdr, whose listing names no boot. */
+  private followsHerdr(sourceId: string) {
+    return this.store.get<Source>('source', sourceId)?.runtime === 'herdr'
+  }
+  /**
+   * Follows each herdr connection sessions run on. herdr names no boot, and a restart of herdr
+   * always breaks the watch on it, socket or SSH: so a watch that breaks ends that connection's
+   * sessions, their grants and takeovers with them, as the conservative reading. A person's mark
+   * on a window stays; at worst it keeps automation from a new window that reuses the id.
+   */
+  private follow() {
+    const { follow } = this.options
+    if (!follow) return
+    const wanted = new Map<string, Source>()
+    for (const session of this.records.sessions()) {
+      const source = this.store.get<Source>('source', session.sourceId)
+      if (source?.runtime === 'herdr') wanted.set(source.id, source)
+    }
+    for (const [id, entry] of this.followed) {
+      const source = wanted.get(id)
+      if (source && sourceConnectionKey(source) === entry.key) continue
+      this.followed.delete(id)
+      entry.following[Symbol.dispose]()
+    }
+    for (const [id, source] of wanted) {
+      if (this.followed.has(id)) continue
+      const following = follow(source, {
+        snapshot: (listing, read) =>
+          this.observe({
+            id,
+            name: source.name,
+            status: 'online',
+            readAt: read.at,
+            readSequence: read.sequence,
+            ...listing,
+          }),
+        // A herdr restart always breaks our watch: a broken watch ends the connection's sessions.
+        // Told at once when it is already broken: that follows after this change is done.
+        failed: () =>
+          queueMicrotask(() => this.records.end((session) => session.sourceId === id, 'lost')),
+      })
+      this.followed.set(id, { key: sourceConnectionKey(source), following })
+    }
   }
 
   /**
@@ -819,6 +875,8 @@ export class AutomationService implements Disposable {
   [Symbol.dispose]() {
     clearInterval(this.sweeper)
     this.store.off('change', this.reconcile)
+    for (const { following } of this.followed.values()) following[Symbol.dispose]()
+    this.followed.clear()
     for (const pending of [...this.pending.values()]) this.settle(pending, false)
     for (const request of this.inFlight) request.abort.abort()
   }

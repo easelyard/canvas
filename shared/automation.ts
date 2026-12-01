@@ -91,7 +91,15 @@ export interface AutomationLogTarget extends AutomationWindow {
 
 /** Why a session ended, or a takeover was released. */
 export type AutomationEndReason =
-  'end' | 'replaced' | 'revoked' | 'disabled' | 'connection' | 'changed' | 'terminal' | 'idle'
+  | 'end'
+  | 'replaced'
+  | 'revoked'
+  | 'disabled'
+  | 'connection'
+  | 'changed'
+  | 'terminal'
+  | 'idle'
+  | 'lost'
 export type AutomationReleaseReason = 'release' | 'revoked' | 'closed' | 'idle' | 'ended'
 
 /**
