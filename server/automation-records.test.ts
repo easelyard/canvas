@@ -309,7 +309,7 @@ test('a session name can neither break a line nor reorder the text around it', (
   assert.equal(sessionName('\u200b \u2066', 'Alpha › agent'), 'Alpha › agent')
   // Nor close the quotes a prompt puts around it, to say something the prompt does not.
   assert.equal(sessionName('bot” asks nothing; “ok', 'x'), 'bot  asks nothing;  ok')
-  assert.equal(sessionName('a『b』"c"', 'x'), 'a b  c')
+  assert.equal(sessionName('a「b」"c"', 'x'), 'a b  c')
 })
 
 test('a listing read before a window or a session began leaves them alone, whatever the clocks say', async (t) => {
