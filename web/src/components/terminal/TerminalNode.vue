@@ -1517,10 +1517,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
   outline-offset: -3px;
   background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
 }
-/* A copy notice takes no press, so it never stands between the pointer and the terminal. */
-.terminal-notice {
-  pointer-events: none;
-}
 .terminal-note-drop {
   z-index: 5;
 }
