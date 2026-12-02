@@ -90,16 +90,26 @@ const open = useCardMenu(),
   menuElement = ref<HTMLElement>()
 const trigger = computed(() => triggerButton.value?.$el)
 let preserveInput = false
-// Where focus was when a pointer opened the menu, in the card's content. A menu dismissed with
-// Escape gives focus back there, as a window's own menu does. An item keeps what its action did
-// with focus (a rename field, a dialog, a native file chooser that focus would close), a press
-// elsewhere puts focus where it lands, and a keyboard-opened menu returns to its trigger (native).
+// Where focus was when a pointer opened the menu, in the card's content. A menu dismissed without
+// a choice, with Escape or by pressing its button again, gives focus back there, as a window's own
+// menu does. An item keeps what its action did with focus (a rename field, a dialog, a native file
+// chooser that focus would close), a press elsewhere puts focus where it lands, and a
+// keyboard-opened menu returns to its trigger (native).
 let opener: HTMLElement | undefined
+/** The menu closes without a choice: Escape, or its button pressed again. */
+let dismissed = false
 const dismiss = usePointerDismiss(open, trigger)
 function pointerOpen(event: PointerEvent) {
+  // A press on the open menu's button dismisses it. The button's own state says so, whichever of
+  // its press handlers runs first: the menu's own one toggles `open` at once, its render later.
+  if (trigger.value?.getAttribute('aria-expanded') === 'true') {
+    dismissed = true
+    if (preserveInput) event.preventDefault()
+    return
+  }
   const active = document.activeElement
   const inContent = active instanceof HTMLElement && !!active.closest('.card-content')
-  opener = !open.value && inContent ? active : undefined
+  opener = inContent ? active : undefined
   preserveInput =
     event.pointerType === 'touch' &&
     !!props.mobile &&
@@ -107,13 +117,12 @@ function pointerOpen(event: PointerEvent) {
     (active.isContentEditable || active.matches('input,textarea'))
   if (preserveInput) event.preventDefault()
 }
-let escaped = false
 const content = {
   side: 'bottom' as const,
   align: 'end' as const,
   ...dismiss,
   onEscapeKeyDown() {
-    escaped = true
+    dismissed = true
   },
   onOpenAutoFocus(event: Event) {
     if (event.target instanceof HTMLElement) menuElement.value = event.target
@@ -123,12 +132,12 @@ const content = {
     menuElement.value = undefined
     dismiss.onCloseAutoFocus(event)
     if (preserveInput) event.preventDefault()
-    else if (escaped && opener?.isConnected && !event.defaultPrevented) {
+    else if (dismissed && opener?.isConnected && !event.defaultPrevented) {
       event.preventDefault()
       opener.focus({ preventScroll: true })
     }
     opener = undefined
-    escaped = false
+    dismissed = false
   },
 }
 // Keep pointer selection on native menu items from blurring the mobile editor.
@@ -260,11 +269,10 @@ useEventListener(
   pointer-events: none;
   transition: opacity var(--duration);
 }
-/* A card shows its actions while anything in it holds focus (a popup it opened counts: see
-   usePopupFocus), maximized, under the pointer, or on a touch layout; one card is not active in one
-   way and selected in another. A recorded window's card shows them always: its record button says
-   so to everyone who sees it. */
-:is(.terminal-card, .note-card, .file-card):is(:focus-within, .input-focused) .card-header-actions,
+/* A card shows its actions while it is active (useCardActive), maximized, under the pointer, or on
+   a touch layout; one card is not active in one way and selected in another. A recorded window's
+   card shows them always: its record button says so to everyone who sees it. */
+:is(.terminal-card, .note-card, .file-card).card-active .card-header-actions,
 .terminal-card:is(.focused, .recorded) .card-header-actions,
 .card-focused .card-header-actions,
 .mobile-layout .card-header-actions {

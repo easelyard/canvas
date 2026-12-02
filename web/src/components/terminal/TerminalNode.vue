@@ -51,7 +51,7 @@ import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
+import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
@@ -202,7 +202,7 @@ const maximizedElsewhere = computed(
 // Whether the captured app holds focus, as its CardContent body reports it.
 const captureActive = ref(false)
 // A menu or popover the card opened keeps it active while it holds focus.
-const popupFocus = usePopupFocus(layoutRoot)
+const cardActive = useCardActive(layoutRoot)
 const captureContent = ref<InstanceType<typeof CardContent>>()
 // A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
 useCardActivation(layoutRoot, () => {
@@ -895,7 +895,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         unavailable: !closed && !keepTerminal,
         recorded: canRecord && !!recording.state.value,
         focused: data.focus,
-        'input-focused': inputFocused || captureActive || popupFocus,
+        'card-active': cardActive,
         'terminal-mobile': data.mobile,
         'terminal-mobile-preview': mobilePreview,
         closed,
@@ -1444,16 +1444,16 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .terminal-transition :deep(.terminal-grid) {
   opacity: 0;
 }
-.terminal-card:not(.input-focused) .terminal-host :deep(.terminal-grid) {
+.terminal-card:not(.card-active) .terminal-host :deep(.terminal-grid) {
   cursor: inherit;
 }
-.terminal-card.input-focused {
+.terminal-card.card-active {
   --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--ui-border-inverted));
 }
-.terminal-card.input-focused.program-unknown {
+.terminal-card.card-active.program-unknown {
   --frame-rest: var(--ui-color-neutral-300);
 }
-.terminal-card.input-focused .terminal-header {
+.terminal-card.card-active .terminal-header {
   background: color-mix(in srgb, var(--program-color) 27%, var(--ui-bg-elevated));
 }
 /* The chips give way before the title does, and neither reaches the actions beside them. */
@@ -1468,7 +1468,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .terminal-chips:empty {
   display: none;
 }
-.terminal-card.input-focused .terminal-name {
+.terminal-card.card-active .terminal-name {
   color: var(--ui-text-highlighted);
   --window-title-color: var(--ui-text-toned);
 }

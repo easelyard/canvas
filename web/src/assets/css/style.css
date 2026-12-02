@@ -919,19 +919,19 @@ html {
   color: var(--ui-text-dimmed);
 }
 
-.app-shell .note-card.input-focused {
+.app-shell .note-card.card-active {
   border-color: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
 }
-.note-card.input-focused .note-header {
+.note-card.card-active .note-header {
   background: color-mix(in srgb, var(--note-color) 27%, var(--ui-bg-elevated));
 }
-.app-shell .file-card.input-focused {
+.app-shell .file-card.card-active {
   border-color: var(--ui-color-neutral-300);
 }
-.file-card.input-focused .file-header {
+.file-card.card-active .file-header {
   background: var(--ui-bg-accented);
 }
-:is(.note-card, .file-card).input-focused :is(.note-title, .file-title) {
+:is(.note-card, .file-card).card-active :is(.note-title, .file-title) {
   color: var(--ui-text-highlighted);
 }
 .file-body.card-content {
