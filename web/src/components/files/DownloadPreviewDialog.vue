@@ -50,17 +50,16 @@ const CastPreview = defineAsyncComponent(() => import('./CastPreview.vue'))
 const { t, n } = useI18n()
 
 const pdfPreview = navigator.pdfViewerEnabled
+/** What shows without a media ticket: text and recordings are read through the API, a site
+ * through its own frame, and a file without a preview is only offered. */
+const ticketless = computed(() =>
+  ['text', 'cast', 'file', 'site'].includes(downloadPreview.value?.preview || ''),
+)
 const {
   url: previewUrl,
   error: ticketError,
   retry: retryTicket,
-} = useMediaUrl(() =>
-  // Text and recordings are read through the API, not a media ticket; a file without a preview
-  // is only offered.
-  ['text', 'cast', 'file'].includes(downloadPreview.value?.preview || '')
-    ? undefined
-    : downloadPreview.value?.url,
-)
+} = useMediaUrl(() => (ticketless.value ? undefined : downloadPreview.value?.url))
 const text = ref('')
 const loading = ref(false)
 const error = ref<string | Error>('')
@@ -490,13 +489,7 @@ onBeforeUnmount(() => request?.abort())
           focusable
         />
         <PreviewStatus v-if="ticketError && !previewUrl" overlay :retry="retryTicket" />
-        <PreviewStatus
-          v-else-if="
-            loading || (!['text', 'cast', 'file'].includes(downloadPreview.preview) && !previewUrl)
-          "
-          overlay
-          loading
-        />
+        <PreviewStatus v-else-if="loading || (!ticketless && !previewUrl)" overlay loading />
         <PreviewStatus
           v-if="
             !site &&
