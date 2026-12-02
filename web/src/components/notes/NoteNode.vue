@@ -49,7 +49,6 @@ const editingRow = computed(() => !!props.data.mobile && !!props.data.focus)
 const owner = computed(() => canvasNoteOwner(props.data.canvasId, props.id))
 const copyContent = computed(() => noteText(content.value, props.data.attachments))
 // Whether the note's content holds focus, as its CardContent body reports it.
-const contentActive = ref(false)
 const cardActive = useCardActive(layoutRoot)
 const shortcuts = computed(() => [...(props.data.focus ? ['zoom'] : []), 'copy'])
 const menu = computed<DropdownMenuItem[]>(() => [
@@ -311,12 +310,7 @@ function dragNote(event: DragEvent) {
       ></template>
     </CardHeader>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
-    <CardContent
-      v-model:active="contentActive"
-      class="note-content"
-      :tabindex="null"
-      :read-only="mobilePreview"
-    >
+    <CardContent class="note-content" :tabindex="null" :read-only="mobilePreview">
       <NoteEditor
         ref="noteEditor"
         :content="content"

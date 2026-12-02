@@ -191,8 +191,6 @@ const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value
 const view = ref<InstanceType<typeof FileView>>()
 const filesContent = ref<InstanceType<typeof CardContent>>()
 // Whether the file or the list holds focus: the card is active while either does.
-const fileActive = ref(false),
-  filesActive = ref(false)
 const cardActive = useCardActive(layoutRoot)
 // A press anywhere on the card makes it active: the file shown, or the list of files.
 useCardActivation(layoutRoot, () => {
@@ -421,7 +419,6 @@ const summary = computed(() =>
     <FileView
       v-if="file && version"
       ref="view"
-      v-model:active="fileActive"
       v-model:formatted="formatted"
       v-model:highlighted="highlighted"
       :path="path"
@@ -441,7 +438,6 @@ const summary = computed(() =>
     <CardContent
       v-else
       ref="filesContent"
-      v-model:active="filesActive"
       class="asset-files-frame"
       layer
       :label="title"
