@@ -53,6 +53,7 @@ export default {
   unreadable: '有拖入的文件无法读取',
   otherInstance: '此资源属于另一个 Canvas',
   back: '返回文件列表',
+  previewSite: '作为站点预览',
   previous: '上一个文件',
   next: '下一个文件',
 }

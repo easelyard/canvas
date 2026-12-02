@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { arrowControls, stepOffset, type StepKey } from './preview-step.ts'
+
+const press = (key: string, extra: Partial<StepKey> = {}): StepKey => ({
+  key,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey: false,
+  defaultPrevented: false,
+  isComposing: false,
+  target: null,
+  ...extra,
+})
+/** An element that is, or is inside, a control matching `inside`, and that scrolls `sideways`. */
+const element = (inside: boolean, sideways = false): EventTarget => {
+  const closest = (selector: string) => (inside && selector === arrowControls ? {} : null)
+  return { closest, sideways } as unknown as EventTarget
+}
+const scrolls = (target: Element) => (target as unknown as { sideways: boolean }).sideways
+const none = () => false
+
+test('← and → step back and forth when nothing else takes them', () => {
+  assert.equal(stepOffset(press('ArrowLeft'), scrolls, none), -1)
+  assert.equal(stepOffset(press('ArrowRight'), scrolls, none), 1)
+  assert.equal(stepOffset(press('ArrowRight', { target: element(false) }), scrolls, none), 1)
+  assert.equal(stepOffset(press('ArrowUp'), scrolls, none), undefined)
+  assert.equal(stepOffset(press('a'), scrolls, none), undefined)
+})
+
+test("a key with a modifier, already handled, or composing text is someone else's", () => {
+  for (const extra of [
+    { shiftKey: true },
+    { altKey: true },
+    { ctrlKey: true },
+    { metaKey: true },
+    { defaultPrevented: true },
+    { isComposing: true },
+  ])
+    assert.equal(stepOffset(press('ArrowRight', extra), scrolls, none), undefined)
+})
+
+test('a field, player, menu or slider keeps its arrows, as do sideways scrolling and a selection', () => {
+  assert.equal(stepOffset(press('ArrowRight', { target: element(true) }), scrolls, none), undefined)
+  assert.equal(
+    stepOffset(press('ArrowLeft', { target: element(false, true) }), scrolls, none),
+    undefined,
+  )
+  assert.equal(
+    stepOffset(press('ArrowLeft', { target: element(false) }), scrolls, () => true),
+    undefined,
+  )
+  for (const selector of ['input', 'textarea', 'video', '[role="slider"]', '[role="menuitem"]'])
+    assert.ok(arrowControls.split(', ').includes(selector), selector)
+})

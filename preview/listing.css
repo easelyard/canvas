@@ -1,0 +1,135 @@
+/* A folder's listing in Canvas's look: its palette (canvas neutrals, peach for links), its dense
+   type, rows that light under the pointer, and the reader's own scheme, as the Markdown page. */
+:root {
+  color-scheme: light dark;
+  --bg: oklch(97.6% 0.004 258);
+  --text: oklch(21% 0.011 258);
+  --muted: oklch(46% 0.026 258);
+  --line: oklch(88.6% 0.012 258);
+  --hover: oklch(94.8% 0.007 258);
+  --link: oklch(46% 0.09 57);
+  --icon: oklch(58.5% 0.028 258);
+  --folder: oklch(54.5% 0.105 57);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(17.2% 0.009 258);
+    --text: oklch(94.8% 0.007 258);
+    --muted: oklch(70.3% 0.024 258);
+    --line: oklch(27% 0.0165 258);
+    --hover: oklch(21% 0.011 258);
+    --link: oklch(80.2% 0.0853 57);
+    --icon: oklch(58.5% 0.028 258);
+    --folder: oklch(72% 0.105 57);
+  }
+}
+html {
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'Noto Sans SC',
+    sans-serif;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+h1 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+h1 a,
+h1 span {
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+h1 span {
+  color: var(--muted);
+  padding-inline: 0;
+}
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+h1 a:hover {
+  background: var(--hover);
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+li:hover {
+  background: var(--hover);
+}
+li a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--text);
+}
+li a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+li a:hover span {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Lucide's strokes are drawn in currentColor. */
+svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--icon);
+}
+.folder svg {
+  color: var(--folder);
+}
+.size,
+.time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.size {
+  min-width: 7em;
+}
+.time {
+  min-width: 11em;
+}
+@media (max-width: 600px) {
+  main {
+    padding: 16px 12px;
+  }
+  .time {
+    display: none;
+  }
+}

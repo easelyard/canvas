@@ -60,7 +60,7 @@ export default {
     timeout: '站点预览未能启动',
     large: '压缩包过大，无法预览',
     unreadable: '无法读取此站点',
-    empty: '压缩包中没有可打开的页面',
+    empty: '压缩包中没有文件',
   },
   file: {
     singleOnly: '一次只能上传一个文件',

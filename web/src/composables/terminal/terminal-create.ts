@@ -15,7 +15,7 @@ import { pendingWrites } from '../pending-writes'
 import { CellPainter } from './cell-painter'
 import { openTerminalLink } from './terminal-files'
 import { focusTerminal, operable, sendInput } from './terminal-keys'
-import { schedulePresentation, terminalFont } from './terminal-presentation'
+import { schedulePresentation, terminalFont, terminalTextSize } from './terminal-presentation'
 import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-focus'
 import {
   contentFocusable,
@@ -48,7 +48,7 @@ export function createSession(
   surface.className = 'terminal-surface'
   Object.assign(surface.style, { transformOrigin: 'top left', width: '100%', height: '100%' })
   const painter = new CellPainter(surface, mirror, {
-    font: terminalFont(12),
+    font: terminalFont(terminalTextSize),
     theme,
     onPaint: (revision) => painted(session, revision),
     onMetrics: () => schedulePresentation(session),
@@ -95,7 +95,7 @@ export function createSession(
     mirror,
     painter,
     surface,
-    fontSize: 12,
+    fontSize: terminalTextSize,
     shown: -1,
     awaitingPaint: [],
     resuming: false,

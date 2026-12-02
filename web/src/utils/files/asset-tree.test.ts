@@ -7,6 +7,7 @@ import {
   cardRows,
   folderTrail,
   iconRoot,
+  levelFiles,
   listRows,
   treeFiles,
   treeFolders,
@@ -157,4 +158,22 @@ test('icon views enter one folder at a time, as a file manager does', () => {
     { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
     'index.html',
   ])
+})
+
+test('a preview steps through the files of its own folder only, in the order the tree shows', () => {
+  const files = [
+    'b.txt',
+    'file10.png',
+    'docs/a.md',
+    'file2.png',
+    'docs/deep/c.md',
+    'docs/b.md',
+  ].map(file)
+  const paths = (path: string) => levelFiles(files, path).map((item) => item.path)
+  assert.deepEqual(paths('file10.png'), ['b.txt', 'file2.png', 'file10.png'])
+  assert.deepEqual(paths('docs/b.md'), ['docs/a.md', 'docs/b.md'])
+  assert.deepEqual(paths('docs/deep/c.md'), ['docs/deep/c.md'])
+  // A folder that holds only one folder still steps by its own level, merged or not in a tree.
+  assert.deepEqual(levelFiles(['x/y/one.md', 'x/y/two.md'].map(file), 'x/y/two.md').length, 2)
+  assert.deepEqual(paths('missing.txt'), [])
 })
