@@ -7,23 +7,30 @@ import 'asciinema-player/dist/bundle/asciinema-player.css'
 import { apiFetch } from '../../api/api'
 import { cssColour, terminalTheme } from '../../../../shared/terminal-theme'
 import { formatBytes } from '../../utils/files/bytes'
+import {
+  castControlBar,
+  castHeader,
+  castLineHeight,
+  castPreloadBytes,
+} from '../../utils/files/cast'
+import { terminalTextSize } from '../../composables/terminal/terminal-presentation'
 import PreviewStatus from './PreviewStatus.vue'
 
 // A terminal recording (asciicast) played where it is shown: in a card, or in the preview. It
 // reads through the signed-in API like any file, and plays in Canvas's terminal colours and
 // content font, with the app's own type around it. This module, and the player with it, loads only
-// when a recording is first shown.
+// when a recording is first shown. Read, it says its own size (`loaded`): its terminal at the size
+// terminal text has, with the controls under it, which a preview takes as an image's.
 const props = defineProps<{ path: string; title: string; size: number; readOnly?: boolean }>()
-const emit = defineEmits<{ download: [] }>()
+const emit = defineEmits<{
+  download: []
+  loaded: [width: number, height: number]
+  failed: []
+}>()
 const { t, n } = useI18n()
 const host = ref<HTMLElement>()
 /** Waiting to be played (`idle`), being read, playable, or not a recording this player can play. */
 const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
-/**
- * A recording the player holds whole, as it must to seek. One up to this size opens on a still of
- * its first second as soon as it is shown; a larger one is read only when it is played.
- */
-const PRELOAD_BYTES = 8 * 1024 * 1024
 /** The terminal theme, as the variables the player's `canvas` theme reads (style below). */
 const theme = {
   '--cast-foreground': cssColour(terminalTheme.foreground),
@@ -34,14 +41,32 @@ const theme = {
 }
 let player: Player | undefined, request: AbortController | undefined
 
-/** A recording's first line names its format; anything else is not one the player can play. */
-function playable(text: string) {
-  try {
-    const header = JSON.parse(text.slice(0, text.indexOf('\n')))
-    return header?.version === 2 || header?.version === 3
-  } catch {
-    return false
-  }
+/**
+ * The player's frame for `cols`×`rows` at terminal text size: its terminal measured as the player
+ * measures one, in the content font and its line height, and its controls under it.
+ */
+function frameSize(cols: number, rows: number) {
+  const probe = document.createElement('div')
+  probe.className = 'ap-default-term-ff'
+  Object.assign(probe.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    fontSize: `${terminalTextSize}px`,
+  })
+  probe.style.setProperty('--term-font-family', 'var(--content-font-family)')
+  const term = document.createElement('div')
+  term.className = 'ap-term'
+  Object.assign(term.style, {
+    width: `${cols}ch`,
+    height: `${rows * castLineHeight}em`,
+    fontSize: '100%',
+  })
+  probe.append(term)
+  document.body.append(probe)
+  const width = term.offsetWidth,
+    height = term.offsetHeight
+  probe.remove()
+  return { width, height: height + (props.readOnly ? 0 : castControlBar) }
 }
 async function load(play: boolean) {
   player?.dispose()
@@ -54,7 +79,12 @@ async function load(play: boolean) {
     if (!response.ok) throw new Error(String(response.status))
     const text = await response.text()
     if (current !== request || !host.value) return
-    if (!playable(text)) throw new Error('Not a recording')
+    const header = castHeader(text)
+    if (!header) throw new Error('Not a recording')
+    if (header.cols && header.rows) {
+      const { width, height } = frameSize(header.cols, header.rows)
+      emit('loaded', width, height)
+    }
     // Paused on its first second with its controls in view, it is a still of the terminal that
     // plays where it is pressed; a card that is only a preview shows the still alone.
     player = create({ data: text }, host.value, {
@@ -66,7 +96,10 @@ async function load(play: boolean) {
     })
     status.value = 'ready'
   } catch {
-    if (current === request && !current.signal.aborted) status.value = 'failed'
+    if (current === request && !current.signal.aborted) {
+      status.value = 'failed'
+      emit('failed')
+    }
   }
 }
 function show() {
@@ -74,7 +107,7 @@ function show() {
   player = undefined
   request?.abort()
   status.value = 'idle'
-  if (props.size <= PRELOAD_BYTES) void load(false)
+  if (props.size <= castPreloadBytes) void load(false)
 }
 watch([host, () => props.path], ([element]) => element && show(), { flush: 'post' })
 onBeforeUnmount(() => {

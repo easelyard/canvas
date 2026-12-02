@@ -2,6 +2,7 @@
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import CardHeader from '../canvas/CardHeader.vue'
 import UModal from '../CanvasModal.vue'
@@ -16,12 +17,17 @@ import TextPreview from './TextPreview.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import SitePreview from './SitePreview.vue'
 import PreviewStatus from './PreviewStatus.vue'
+import FileStepper from './FileStepper.vue'
 import ToolTransition from '../ToolTransition.vue'
 import {
   downloadPreview,
   downloadPreviewCount,
   dismissDownloadPreview,
+  stepDownloadPreview,
 } from '../../composables/files/downloads'
+import { levelFiles } from '../../utils/files/asset-tree'
+import { castControlBar, castPreloadBytes } from '../../utils/files/cast'
+import { stepOffset } from '../../utils/files/preview-step'
 import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { reportDownloadError } from '../../composables/files/downloads'
@@ -49,8 +55,9 @@ const {
   error: ticketError,
   retry: retryTicket,
 } = useMediaUrl(() =>
-  // Text and recordings are read through the API, not a media ticket.
-  ['text', 'cast'].includes(downloadPreview.value?.preview || '')
+  // Text and recordings are read through the API, not a media ticket; a file without a preview
+  // is only offered.
+  ['text', 'cast', 'file'].includes(downloadPreview.value?.preview || '')
     ? undefined
     : downloadPreview.value?.url,
 )
@@ -74,14 +81,25 @@ const menuOpen = ref(false),
   menuTrigger = ref<InstanceType<typeof UButton>>()
 const menuDismiss = usePointerDismiss(menuOpen, menuTrigger)
 const mobile = useMobileLayout()
+/** The size an image, a video or a recording has of its own, which the dialog takes. */
 const imageSize = ref<{ width: number; height: number }>()
-const preparing = computed(
-  () =>
-    ['image', 'video'].includes(downloadPreview.value?.preview || '') &&
+/** Waiting for that size: a recording knows it once read, which a large one is only when played. */
+const sizing = computed(() => {
+  const preview = downloadPreview.value
+  return (
+    (['image', 'video'].includes(preview?.preview || '') ||
+      (preview?.preview === 'cast' && preview.size <= castPreloadBytes)) &&
     !imageSize.value &&
     !error.value &&
-    !ticketError.value,
-)
+    !ticketError.value
+  )
+})
+/**
+ * The dialog's size before a step, which it keeps while the next file finds its own: a step changes
+ * what the dialog shows, not the dialog, so it neither hides nor jumps meanwhile.
+ */
+const held = ref<{ width: number; height: number }>()
+const preparing = computed(() => sizing.value && !held.value)
 const { viewport } = useMobileViewport(ref(true))
 const mobileHeader = computed(() => mobile.value || viewport.value.width <= 600)
 function download() {
@@ -121,6 +139,28 @@ const showShortcut = useHeaderCapacity(actions, {
   touch: () => mobileHeader.value,
   shortcuts: () => ['download', ...textShortcuts.value],
 })
+// A file of an Asset steps through the files beside it, in its folder, as its tree lists them.
+const siblings = computed(() => {
+  const item = downloadPreview.value
+  return item?.asset && item.path && item.preview !== 'site'
+    ? levelFiles(item.asset.files, item.path)
+    : []
+})
+const position = computed(() =>
+  siblings.value.findIndex((file) => file.path === downloadPreview.value?.path),
+)
+function step(offset: -1 | 1) {
+  const file = siblings.value[position.value + offset]
+  if (!file) return
+  held.value = size.value
+  stepDownloadPreview(file)
+}
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  const offset = siblings.value.length > 1 && !preparing.value ? stepOffset(event) : undefined
+  if (!offset || !siblings.value[position.value + offset]) return
+  event.preventDefault()
+  step(offset)
+})
 /** A staged preview (`canvas open`, a scanned file) can be kept as an Asset of its terminal. */
 const staged = computed(() => downloadPreview.value?.url.startsWith('/api/downloads/'))
 const keeping = ref(false)
@@ -154,34 +194,48 @@ const menu = computed<DropdownMenuItem[]>(() => [
     ? [{ label: t('panels.preview.close'), icon: 'i-lucide-x', onSelect: dismissDownloadPreview }]
     : []),
 ])
-const modalStyle = computed(() => {
+/**
+ * The dialog's size: a file with a size of its own (an image, a video, a recording) takes it,
+ * scaled down to fit; what holds only a sentence is small; anything else fills what it may.
+ */
+const size = computed(() => {
   const visible = viewport.value,
-    narrow = visible.width <= 600
+    narrow = visible.width <= 600,
+    kind = downloadPreview.value?.preview || ''
   let width = Math.min(1000, visible.width - (narrow ? 12 : 32))
   let height = Math.min(800, visible.height - (narrow ? 24 : 48))
-  if (['image', 'video'].includes(downloadPreview.value?.preview || '') && imageSize.value) {
+  if (['image', 'video', 'cast'].includes(kind) && imageSize.value) {
     const image = imageSize.value
-    const chrome = downloadPreview.value?.preview === 'image' ? 86 : 46
+    // The header and border; an image adds its zoom bar, a recording its controls, which do not
+    // scale with it.
+    const chrome = kind === 'image' ? 86 : 46,
+      fixed = kind === 'cast' && !error.value ? castControlBar : 0
     const scale = Math.min(
       1,
       Math.max(1, width - 2) / image.width,
-      Math.max(1, height - chrome) / image.height,
+      Math.max(1, height - chrome - fixed) / Math.max(1, image.height - fixed),
     )
     width = Math.min(width, Math.max(300, image.width * scale + 2))
-    height = Math.min(height, Math.max(126, image.height * scale + chrome))
-  } else if (
-    ['image', 'video'].includes(downloadPreview.value?.preview || '') &&
-    (error.value || ticketError.value)
+    height = Math.min(height, Math.max(126, (image.height - fixed) * scale + fixed + chrome))
+  } else if (sizing.value && held.value) return held.value
+  else if (
+    (['image', 'video', 'cast'].includes(kind) && (error.value || ticketError.value)) ||
+    kind === 'file'
   ) {
     width = Math.min(width, 480)
     height = Math.min(height, 200)
-  } else if (downloadPreview.value?.preview === 'audio') {
+  } else if (kind === 'audio') {
     width = Math.min(width, 560)
     height = Math.min(height, 160)
   }
+  return { width: Math.max(1, width), height: Math.max(1, height) }
+})
+const modalStyle = computed(() => {
+  const visible = viewport.value,
+    { width, height } = size.value
   return {
-    '--preview-width': `${Math.max(1, width)}px`,
-    '--preview-height': `${Math.max(1, height)}px`,
+    '--preview-width': `${width}px`,
+    '--preview-height': `${height}px`,
     '--preview-viewport-width': `${visible.width}px`,
     '--preview-viewport-height': `${visible.height}px`,
     '--preview-left': `${visible.left}px`,
@@ -220,14 +274,18 @@ async function loadText() {
 }
 watch(
   downloadPreview,
-  (preview) => {
+  (preview, before) => {
+    // A step keeps the dialog's size until the next file has its own; anything else starts afresh.
+    if (!preview || !before || (preview.group ?? preview.id) !== (before.group ?? before.id))
+      held.value = undefined
     request?.abort()
     request = undefined
     text.value = ''
     error.value = ''
     truncated.value = false
     expanded.value = false
-    site.value = preview?.preview === 'site' ? {} : undefined
+    site.value =
+      preview?.preview === 'site' ? (preview.entry ? { entry: preview.entry } : {}) : undefined
     imageSize.value = undefined
     rendered.value = true
     wrap.value = false
@@ -238,22 +296,25 @@ watch(
   },
   { immediate: true },
 )
-function imageLoaded(id: string, width: number, height: number) {
-  if (id !== downloadPreview.value?.id) return
+/** The file shown has its own size, or will not get one: the dialog no longer holds the last. */
+function sized(size?: { width: number; height: number }) {
   loading.value = false
-  imageSize.value = { width, height }
+  imageSize.value = size
+  held.value = undefined
+}
+function imageLoaded(id: string, width: number, height: number) {
+  if (id === downloadPreview.value?.id) sized({ width, height })
 }
 function mediaFailed() {
-  loading.value = false
+  sized()
   error.value = 'panels.preview.mediaUnavailable'
 }
 function mediaLoaded(width: number, height: number) {
-  loading.value = false
-  imageSize.value = { width, height }
+  sized({ width, height })
 }
 function imageFailed(id: string) {
   if (id !== downloadPreview.value?.id) return
-  loading.value = false
+  sized()
   error.value = 'panels.preview.unavailable'
 }
 function openChanged(open: boolean) {
@@ -281,7 +342,7 @@ onBeforeUnmount(() => request?.abort())
 <template>
   <UModal
     v-if="downloadPreview"
-    :key="downloadPreview.id"
+    :key="downloadPreview.group ?? downloadPreview.id"
     :open="true"
     :title="downloadPreview.filename"
     :fullscreen="expanded"
@@ -355,6 +416,13 @@ onBeforeUnmount(() => request?.abort())
                     @preview="previewSite"
                     @site="toggleSite" /></template
               ></ToolTransition>
+              <FileStepper
+                v-if="siblings.length > 1 && !preparing"
+                :position="position"
+                :count="siblings.length"
+                :mobile="mobileHeader"
+                @step="step"
+              />
               <UButton
                 v-if="!preparing && showShortcut('download')"
                 class="download-preview-download"
@@ -424,7 +492,7 @@ onBeforeUnmount(() => request?.abort())
         <PreviewStatus v-if="ticketError && !previewUrl" overlay :retry="retryTicket" />
         <PreviewStatus
           v-else-if="
-            loading || (!['text', 'cast'].includes(downloadPreview.preview) && !previewUrl)
+            loading || (!['text', 'cast', 'file'].includes(downloadPreview.preview) && !previewUrl)
           "
           overlay
           loading
@@ -468,6 +536,15 @@ onBeforeUnmount(() => request?.abort())
           :path="downloadPreview.url"
           :title="downloadPreview.filename"
           :size="downloadPreview.size"
+          @download="download"
+          @loaded="mediaLoaded"
+          @failed="sized()"
+        />
+        <PreviewStatus
+          v-else-if="downloadPreview.preview === 'file'"
+          overlay
+          :message="t('panels.preview.unavailable')"
+          :download="t('panels.file.download')"
           @download="download"
         />
         <template v-else-if="downloadPreview.preview === 'pdf'">

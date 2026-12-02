@@ -83,6 +83,21 @@ export const assetTree = (files: readonly AssetFileView[], compact = true): Asse
 export const treeFiles = (nodes: readonly AssetTreeNode[]): AssetFileView[] =>
   nodes.flatMap((node) => (node.file ? [node.file] : treeFiles(node.children ?? [])))
 
+/**
+ * The files beside `path`, in its own folder and none deeper, in the order the tree shows them:
+ * what a preview steps through. Empty when no file is at `path`.
+ */
+export function levelFiles(files: readonly AssetFileView[], path: string): AssetFileView[] {
+  let level = assetTree(files, false)
+  for (const part of path.split('/').slice(0, -1)) {
+    const folder = level.find((node) => node.children && node.label === part)
+    if (!folder) return []
+    level = folder.children!
+  }
+  const siblings = level.flatMap((node) => (node.file ? [node.file] : []))
+  return siblings.some((file) => file.path === path) ? siblings : []
+}
+
 /** Every folder's key, outermost first. */
 export const treeFolders = (nodes: readonly AssetTreeNode[]): string[] =>
   nodes.flatMap((node) => (node.children ? [node.key, ...treeFolders(node.children)] : []))

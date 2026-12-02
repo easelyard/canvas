@@ -53,6 +53,7 @@ export default {
   unreadable: 'Could not read every dropped file',
   otherInstance: 'This Asset is on another Canvas',
   back: 'Back to the files',
+  previewSite: 'Preview as site',
   previous: 'Previous file',
   next: 'Next file',
 }
