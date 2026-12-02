@@ -785,23 +785,27 @@ export class AutomationRecords {
       log: this.timeline(session.id, rows),
     }
   }
-  /** Sessions a page at a time: those that run, the newest first, then the latest to end. */
+  /**
+   * Sessions a page at a time. Those that run are live state, so all of them are shown, newest
+   * first, on every page; only the ended ones — history, and unbounded — are paged, the latest to
+   * end first. `total` is what the pager counts: the ended sessions.
+   */
   sessionPage(query: { size: number; page?: number }): Page<AutomationSessionView> {
-    const running = Number(
-      this.db.prepare('SELECT COUNT(*) AS n FROM automation_sessions').get()!.n,
+    const total = Number(
+      this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n,
     )
-    const total =
-      running +
-      Number(this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n)
     const page = Math.min(Math.max(1, query.page ?? 1), Math.max(1, Math.ceil(total / query.size)))
-    const from = (page - 1) * query.size
     const live = this.db
-      .prepare('SELECT * FROM automation_sessions ORDER BY seq DESC LIMIT ? OFFSET ?')
-      .all(query.size, from)
+      .prepare('SELECT * FROM automation_sessions ORDER BY seq DESC')
+      .all()
       .map(sessionOf)
     const ended = this.db
-      .prepare('SELECT * FROM automation_ended_sessions ORDER BY ended_at DESC LIMIT ? OFFSET ?')
-      .all(query.size - live.length, Math.max(0, from - running))
+      // A tie on the millisecond is broken by the session's own id, so a page never shifts under
+      // a reader; `rowid` would follow an insertion order nobody chose.
+      .prepare(
+        'SELECT * FROM automation_ended_sessions ORDER BY ended_at DESC, id DESC LIMIT ? OFFSET ?',
+      )
+      .all(query.size, (page - 1) * query.size)
       .map(endedOf)
     return { items: [...live, ...ended].map((item) => this.view(item, CARD_ROWS)), total, page }
   }

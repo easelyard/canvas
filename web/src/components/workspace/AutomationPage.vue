@@ -37,6 +37,9 @@ const size = usePageSize('canvas:automation:page-size')
 watch(size, () => (page.value = 1))
 const { result } = useAutomationSessions(() => ({ size: size.value, page: page.value }))
 const sessions = computed(() => result.value?.items ?? [])
+// Sessions that run are live state, shown whole above the history; only ended ones are paged.
+const running = computed(() => sessions.value.filter((session) => !session.ended))
+const ended = computed(() => sessions.value.filter((session) => session.ended))
 const total = computed(() => result.value?.total ?? 0)
 watch(
   result,
@@ -113,10 +116,23 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
         </div>
       </li>
     </ol>
-    <div v-if="sessions.length" class="automation-cards" :aria-label="t('automation.sessions')">
-      <AutomationSessionCard v-for="item in sessions" :key="item.id" :session="item" />
-    </div>
-    <template #footer>
+    <section v-if="running.length" class="automation-group" :aria-label="t('automation.running')">
+      <h2 class="automation-group-title">{{ t('automation.running') }}</h2>
+      <div class="automation-cards">
+        <AutomationSessionCard v-for="item in running" :key="item.id" :session="item" />
+      </div>
+    </section>
+    <!-- What ran is history: below a rule that sets it apart from what runs now, and a page at a
+         time, while every session that runs stays in view above. -->
+    <section
+      v-if="ended.length"
+      class="automation-group automation-history"
+      :aria-label="t('automation.history')"
+    >
+      <h2 class="automation-group-title">{{ t('automation.history') }}</h2>
+      <div class="automation-cards">
+        <AutomationSessionCard v-for="item in ended" :key="item.id" :session="item" />
+      </div>
       <FeaturePager
         v-model:page="page"
         v-model:size="size"
@@ -124,17 +140,38 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
         :compact="touch"
         :size-label="t('automation.pageSize')"
       />
-    </template>
+    </section>
   </FeaturePage>
 </template>
 
 <style scoped>
 /* Session cards fill the page's column, as many across as fit, each at least a phone's width. */
+/* Two groups, top to bottom: what runs now, then what ran. Cards share equal columns, as many
+   across as the window holds at a comfortable width; each group's cards are as tall as its tallest,
+   so a row's edges line up. */
+.automation-group {
+  padding: 4px var(--feature-page-gutter) 8px;
+}
+.automation-group-title {
+  margin: 0;
+  padding: 8px var(--asset-row-pad) 6px;
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
 .automation-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  align-items: stretch;
   gap: 12px;
-  padding: 8px var(--feature-page-gutter) 12px;
+}
+/* History is set apart by a rule across the page, then its own ground's cards. */
+.automation-history {
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border);
+}
+.automation-history .automation-cards {
+  margin-bottom: 8px;
 }
 .automation-timeline-frame {
   padding: 8px var(--feature-page-gutter) 16px calc(var(--feature-page-gutter) + 3px);

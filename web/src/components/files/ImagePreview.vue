@@ -15,6 +15,9 @@ const emit = defineEmits<{
   failed: [id: string]
 }>()
 const viewport = ref<HTMLElement>()
+/** Whether the controls show: with the pointer over the picture, and a while after it leaves,
+ *  so it can be reached; on a touch screen, until a tap outside them. As a video's own controls. */
+const controlsShown = ref(true)
 const natural = ref({ width: 0, height: 0 })
 const bounds = ref({ width: 0, height: 0 })
 const scale = ref(1)
@@ -58,6 +61,18 @@ let observer: ResizeObserver | undefined
 let disposed = false
 let suppressDoubleClickUntil = 0
 let lastTouchTap: { at: number; point: Point } | undefined
+let hiding: ReturnType<typeof setTimeout> | undefined
+/** A short rest before the bar goes, as a player waits before hiding its controls. */
+const HIDE_AFTER = 1500
+function showControls() {
+  clearTimeout(hiding)
+  controlsShown.value = true
+}
+function hideControlsSoon() {
+  if (touch.value) return
+  clearTimeout(hiding)
+  hiding = setTimeout(() => (controlsShown.value = false), HIDE_AFTER)
+}
 let touchStart: { id: number; at: number; point: Point; moved: boolean } | undefined
 
 function clampPan(value: Point, zoom = scale.value): Point {
@@ -270,6 +285,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  clearTimeout(hiding)
   clearPointers()
   observer?.disconnect()
   window.removeEventListener('blur', clearPointers)
@@ -294,6 +310,8 @@ onBeforeUnmount(() => {
       @pointercancel="pointerEnd($event, true)"
       @lostpointercapture="pointerEnd($event, true)"
       @dblclick="doubleClick"
+      @pointerenter="showControls"
+      @pointerleave="hideControlsSoon"
       @dragstart.prevent
       @contextmenu.stop
     >
@@ -312,9 +330,13 @@ onBeforeUnmount(() => {
       v-if="ready && !readOnly"
       v-card-control
       class="image-preview-tools"
+      :class="{ hidden: !controlsShown }"
       role="toolbar"
       :aria-label="t('panels.image.zoom')"
       @mousedown.prevent
+      @pointerenter="showControls"
+      @pointerleave="hideControlsSoon"
+      @focusin="showControls"
     >
       <UTheme
         :props="{
@@ -399,15 +421,38 @@ onBeforeUnmount(() => {
   -webkit-user-drag: none;
   transform-origin: 0 0;
 }
+/* The bar floats over the picture's bottom edge, as a video's controls do: the picture fills the
+   whole content, and the bar takes no height from it. It rests on a ground of its own so the
+   controls read over any picture, and goes when the pointer does. */
 .image-preview-tools {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 1;
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 3px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
+  padding: 2px;
+  translate: -50% 0;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 2);
+  background: color-mix(in oklab, var(--ui-bg-muted) 88%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
   touch-action: manipulation;
+  transition:
+    opacity var(--duration) ease,
+    translate var(--duration) ease;
+}
+.image-preview-tools.hidden {
+  opacity: 0;
+  translate: -50% 4px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-preview-tools {
+    transition: none;
+  }
 }
 </style>

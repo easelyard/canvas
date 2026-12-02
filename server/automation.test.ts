@@ -700,19 +700,29 @@ test('automation: a broken watch on herdr ends its sessions with their rights; a
   assert.equal(f.store.automation.exclusive({ sourceId: f.source.id, windowId: 'origin' }), true)
 })
 
-test('automation: the page has sessions a page at a time, running first, and each on its own', async (t) => {
+test('automation: every running session shows, only ended ones page, and each session has its own page', async (t) => {
   const f = await bridgeFixture(t)
   f.store.updateSettings({ automation: { sessionLimit: 32 } })
   const ids: string[] = []
   for (let index = 0; index < 20; index++)
     ids.push((await f.canvas(['automation', 'start'], null)).stdout.trim())
+  // Two ended, so the history needs more than one page of one.
   f.automation.revoke(ids.at(-1)!)
-  const first = f.automation.sessions({ size: 15 })
-  assert.deepEqual([first.total, first.page, first.items.length], [20, 1, 15])
-  assert.equal(first.items[0]!.id, ids.at(-2), 'the newest that runs leads')
-  const last = f.automation.sessions({ size: 15, page: 2 }).items
-  assert.equal(last.at(-1)!.id, ids.at(-1), 'an ended one follows those that run')
-  assert.equal(last.at(-1)!.ended?.reason, 'revoked')
+  f.automation.revoke(ids.at(-2)!)
+  const first = f.automation.sessions({ size: 1 })
+  // Live state never pages: all 18 that run are here, above this page's one ended session.
+  assert.deepEqual([first.total, first.page, first.items.length], [2, 1, 19])
+  assert.equal(first.items[0]!.id, ids.at(-3), 'the newest that runs leads')
+  assert(first.items.at(-1)!.ended, 'the ended one follows those that run')
+  const last = f.automation.sessions({ size: 1, page: 2 }).items
+  assert.equal(last.length, 19, 'the running sessions are on every page')
+  assert(last.at(-1)!.ended, 'and the next page ends with the other ended session')
+  // Both ended sessions are between the pages, each once, both revoked.
+  const shown = [...first.items, ...last].filter((item) => item.ended)
+  assert.deepEqual(
+    shown.map((item) => [item.id, item.ended?.reason]).sort(),
+    [ids.at(-1)!, ids.at(-2)!].map((id) => [id, 'revoked']).sort(),
+  )
   const alone = f.automation.sessionView(ids[0]!)
   assert.deepEqual(
     alone?.log.map((row) => row.kind === 'event' && row.event),

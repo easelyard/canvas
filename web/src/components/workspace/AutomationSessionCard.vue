@@ -40,20 +40,28 @@ const status = computed<ProgramStatus>(() => {
   return state === 'active' ? 'working' : 'idle'
 })
 const time = (value: number) => d(value, { dateStyle: 'medium', timeStyle: 'short' })
-/** What it holds and did lately, in one line; an ended session says when and why it ended. */
-const summary = computed(() => {
+/**
+ * What the session did lately: what it holds, then reads and writes in the last hour. A session
+ * that did nothing lately has nothing here, not a line saying so.
+ */
+const activity = computed(() => {
+  const { session } = props
+  if (session.ended) return []
+  return [
+    session.takeovers.length && t('automation.holdingCount', session.takeovers.length),
+    session.recent.reads && t('automation.recentReads', session.recent.reads),
+    session.recent.writes && t('automation.writes', session.recent.writes),
+  ].filter((part): part is string => !!part)
+})
+/** When it was last at work; a session that ended says when, and why. */
+const moment = computed(() => {
   const { session } = props
   if (session.ended)
     return [
       t('automation.endedAt', { time: time(session.ended.at) }),
       t(`automation.endReason.${session.ended.reason}`),
     ]
-  return [
-    session.takeovers.length && t('automation.holdingCount', session.takeovers.length),
-    session.recent.reads && t('automation.recentReads', session.recent.reads),
-    session.recent.writes && t('automation.writes', session.recent.writes),
-    t('automation.activeAt', { time: time(session.activeAt) }),
-  ].filter((part): part is string => !!part)
+  return [t('automation.activeAt', { time: time(session.activeAt) })]
 })
 const trusts = computed(() =>
   automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
@@ -92,8 +100,13 @@ const origin = computed(() =>
       <PlaceLink v-bind="origin" /><span aria-hidden="true">·</span
       ><time>{{ time(session.createdAt) }}</time>
     </p>
-    <p class="automation-card-line automation-card-summary">
-      <template v-for="(part, index) in summary" :key="index"
+    <p v-if="activity.length" class="automation-card-line automation-card-activity">
+      <template v-for="(part, index) in activity" :key="index"
+        ><span v-if="index" aria-hidden="true">·</span><span>{{ part }}</span></template
+      >
+    </p>
+    <p class="automation-card-line automation-card-moment">
+      <template v-for="(part, index) in moment" :key="index"
         ><span v-if="index" aria-hidden="true">·</span><span>{{ part }}</span></template
       >
     </p>
@@ -237,8 +250,13 @@ const origin = computed(() =>
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }
-.automation-card-summary {
+/* The card's own structure, top to bottom: who it is, where it began, what it did lately, when it
+   was last at work (or ended, and why), its latest rows, its controls. Numbers line up in a column. */
+.automation-card-activity {
   color: var(--ui-text-toned);
+  font-variant-numeric: tabular-nums;
+}
+.automation-card-moment {
   font-variant-numeric: tabular-nums;
 }
 .automation-holds {

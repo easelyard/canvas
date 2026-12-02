@@ -205,9 +205,9 @@ const size = computed(() => {
   let height = Math.min(800, visible.height - (narrow ? 24 : 48))
   if (['image', 'video', 'cast'].includes(kind) && imageSize.value) {
     const image = imageSize.value
-    // The header and border; an image adds its zoom bar, a recording its controls, which do not
-    // scale with it.
-    const chrome = kind === 'image' ? 86 : 46,
+    // The header and border. An image's zoom bar and a recording's controls float over the
+    // picture, so neither adds height.
+    const chrome = 46,
       fixed = kind === 'cast' && !error.value ? castControlBar : 0
     const scale = Math.min(
       1,
@@ -711,6 +711,9 @@ onBeforeUnmount(() => request?.abort())
   padding: 0;
   overflow: hidden;
 }
+/* The picture or the recording sits on a stage of its own: inset from the dialog's edge, rounded,
+   on a ground a step away from the dialog's, so the area it plays in reads as a region even where
+   its own background matches. What asks for no stage (text, a site, a PDF) fills the dialog. */
 .download-preview-content {
   position: relative;
   display: flex;
@@ -719,7 +722,26 @@ onBeforeUnmount(() => request?.abort())
   width: 100%;
   min-width: 0;
   min-height: 0;
+  padding: 8px;
   background: var(--ui-bg);
+}
+.download-preview-content:is(
+  [data-preview-kind='text'],
+  [data-preview-kind='site'],
+  [data-preview-kind='pdf']
+) {
+  padding: 0;
+}
+.download-preview-content .cast-preview {
+  --preview-stage: var(--terminal-bg);
+}
+.download-preview-content .image-preview-viewer,
+.download-preview-content .media-preview,
+.download-preview-content .cast-preview {
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 2);
+  background: var(--preview-stage, var(--ui-bg-elevated));
 }
 .download-preview-pdf {
   display: block;
