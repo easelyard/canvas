@@ -61,6 +61,9 @@ interface Notice {
   /** The toast showing it, if one was shown. */
   toast?: string
 }
+/** Each notice shown again gets a toast of its own: a toast being dismissed still takes an add of
+ *  its id, which merges into it while it closes instead of showing again (useToast). */
+let shown = 0
 const seen = new Set<string>(),
   active = new Map<string, Notice>()
 const pending = new Map<
@@ -186,7 +189,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
   const target = notificationTarget(event, props.resources)
   const heading = title(event),
     body = description(event),
-    id = notificationToastId(toastPrefix, event, heading, focus ? '' : body)
+    id = `${notificationToastId(toastPrefix, event, heading, focus ? '' : body)}\n#${++shown}`
   // A pane's next notice replaces its last, a program's as an agent's; the same one again is the
   // same toast, which pulses.
   if (previous?.toast && previous.toast !== id) toast.remove(previous.toast)
