@@ -1886,3 +1886,36 @@ test('a window shows its error first, then its furthest percentage, then progres
     { state: 'error', value: 10 },
   )
 })
+
+// Going to an agent named in a list makes its pane the window's focused one, as a press on it does:
+// a completion is read only in the focused pane.
+test('a focus pane action makes the named pane the focused one', async () => {
+  const f = fixture(true)
+  const opening = createCoreClient({
+    rpc: f.rpc,
+    layout: f.layout,
+    spaceId: 'space',
+    tabId: 'tab',
+    cols: 40,
+    rows: 6,
+  })
+  await tick()
+  for (const [index, stream] of f.streams.entries())
+    stream.receive({ kind: 'data', data: Buffer.from(`PANE${index}\x1b[?9001l`) })
+  const client = await opening
+  const focused: (string | undefined)[] = []
+  client.paneFocus.subscribe((paneId) => focused.push(paneId))
+  try {
+    const bootId = client.completionSnapshot()!.state.bootId
+    await client.paneAction({ bootId, paneId: 'second', name: '' }, { action: 'focus' })
+    assert.equal(focused.at(-1), 'second')
+    await client.paneAction({ bootId, paneId: 'pane', name: '' }, { action: 'focus' })
+    assert.equal(focused.at(-1), 'pane')
+    await assert.rejects(
+      client.paneAction({ bootId: 'another', paneId: 'second', name: '' }, { action: 'focus' }),
+      /Pane changed/u,
+    )
+  } finally {
+    client.kill()
+  }
+})

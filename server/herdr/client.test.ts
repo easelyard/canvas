@@ -660,6 +660,8 @@ test('pane menu targets the rendered pane and maps only current native actions',
   await client.paneAction(context, { action: 'split-right' })
   await client.paneAction(context, { action: 'split-down' })
   await client.paneAction(context, { action: 'zoom' })
+  // Focusing a pane from elsewhere (an agent named in a list) is the request a press on it sends.
+  await client.paneAction(context, { action: 'focus' })
   assert.deepEqual(
     f.requests.slice(initial).map(({ method, params }) => ({ method, params })),
     [
@@ -668,6 +670,7 @@ test('pane menu targets the rendered pane and maps only current native actions',
       { method: 'pane.split', params: { target_pane_id: 'pane', direction: 'right', focus: true } },
       { method: 'pane.split', params: { target_pane_id: 'pane', direction: 'down', focus: true } },
       { method: 'pane.zoom', params: { pane_id: 'pane', mode: 'toggle' } },
+      { method: 'pane.focus', params: { pane_id: 'pane' } },
     ],
   )
   await assert.rejects(
