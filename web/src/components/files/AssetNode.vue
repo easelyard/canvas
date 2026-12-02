@@ -28,7 +28,7 @@ import SitePreview from './SitePreview.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation, usePopupFocus } from '../../composables/canvas/card-activation'
+import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { assetSite, useShownSite } from '../../composables/files/site-preview'
@@ -204,7 +204,7 @@ const fileActive = ref(false),
   filesActive = ref(false),
   siteActive = ref(false)
 const siteContent = ref<InstanceType<typeof CardContent>>()
-const popupFocus = usePopupFocus(layoutRoot)
+const cardActive = useCardActive(layoutRoot)
 // A press anywhere on the card makes it active: the file shown, or the list of files.
 useCardActivation(layoutRoot, () => {
   if (mobilePreview.value || editing.value) return
@@ -342,7 +342,7 @@ const summary = computed(() =>
     :class="{
       'mobile-card-preview': mobilePreview,
       'card-focused': data.focus,
-      'input-focused': fileActive || filesActive || siteActive || popupFocus,
+      'card-active': cardActive,
     }"
     :data-asset-id="asset.id"
     :data-preview-kind="siteShown ? 'site' : file ? kind : undefined"
