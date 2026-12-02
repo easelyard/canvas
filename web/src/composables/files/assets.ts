@@ -76,50 +76,22 @@ export function useAssets() {
     return asset.sourceId ? windowPlace(asset.sourceId, asset.windowId) : undefined
   }
 
-  /** Whether a terminal received or changed an Asset since its list was last opened. */
+  /** Whether one of a terminal's Assets came or changed since a person last opened it. */
   const unseen = (sourceId: string, windowId: string) =>
     !!workspace.state?.assets.unseen.includes(`${sourceId}/${windowId}`)
-  /** Assets changed since the Assets page or their terminal's list was last opened. */
+  /** Assets that came or changed since a person last opened them. */
   const unread = computed(() => workspace.state?.assets.unread ?? 0)
   /** Moves on with every change to an Asset. */
   const revision = computed(() => workspace.state?.assets.revision ?? 0)
-  /**
-   * A list on screen keeps what it shows read: a terminal's, or with none the Assets page. Each
-   * change that leaves it unread marks it again, so a quick run of arrivals cannot outpace it.
-   */
-  function keepSeen(window: () => AssetWindow | undefined) {
-    watch(
-      () => {
-        const terminal = window()
-        return [
-          terminal ? unseen(terminal.sourceId, terminal.windowId) : unread.value > 0,
-          revision.value,
-        ] as const
-      },
-      ([due]) => {
-        if (due) markSeen(window())
-      },
-      { immediate: true },
-    )
-  }
-  return { enabled, place, unseen, unread, revision, keepSeen }
+  return { enabled, place, unseen, unread, revision }
 }
 
-type AssetWindow = { sourceId: string; windowId: string }
-// One mark of each list on its way at a time; a change meanwhile sends one more after it, as the
-// mark may have reached the server before that change did.
-const marking = new Map<string, boolean>()
-function markSeen(terminal: AssetWindow | undefined) {
-  const key = terminal ? `${terminal.sourceId}/${terminal.windowId}` : ''
-  if (marking.has(key)) return void marking.set(key, true)
-  marking.set(key, false)
-  void api('/api/asset-seen', { method: 'POST', body: JSON.stringify(terminal ?? {}) })
-    .catch(() => {})
-    .finally(() => {
-      const again = marking.get(key)
-      marking.delete(key)
-      if (again) markSeen(terminal)
-    })
+/**
+ * A person opened the Asset, in any way: a list stops marking it unread. Opening it again after a
+ * change marks it read then, which is the change that made it unread.
+ */
+export function readAsset(id: string) {
+  void api(`/api/assets/${segment(id)}/read`, { method: 'POST' }).catch(() => {})
 }
 
 /**
@@ -189,13 +161,16 @@ export const restoreAssetVersion = (asset: AssetView, path: string, version: num
     body: JSON.stringify({ path, version }),
   })
 
-export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number; y: number }) =>
-  api(`/api/canvases/${segment(canvasId)}/assets`, {
+export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number; y: number }) => {
+  readAsset(asset.id)
+  return api(`/api/canvases/${segment(canvasId)}/assets`, {
     method: 'POST',
     body: JSON.stringify({ assetId: asset.id, ...at }),
   })
+}
 
 export function downloadAsset(asset: AssetView) {
+  readAsset(asset.id)
   return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${assetLabel(asset)}.zip`)
 }
 

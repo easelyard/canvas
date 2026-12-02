@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
@@ -18,7 +18,7 @@ import {
   type AssetTreeNode,
 } from '../../utils/files/asset-tree'
 import { useAssetFolders, useFolderView } from '../../composables/files/asset-folders'
-import { assetHolding } from '../../composables/files/assets'
+import { assetHolding, readAsset } from '../../composables/files/assets'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
 // An Asset's files as VSCode's explorer shows a folder: chevron and folder open together, a guide
@@ -64,6 +64,8 @@ const expanded = computed({
     ),
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
+// Opening the tree opens the Asset: it is read from then on.
+watch(open, (opened) => opened && readAsset(props.id))
 const view = useFolderView(
   () => root.value.children ?? [],
   computed({

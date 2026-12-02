@@ -2,6 +2,7 @@ import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
 import { computed, shallowRef } from 'vue'
 import { apiUrl } from '../../api/api'
 import { notify } from '../notify'
+import { readAsset } from './assets'
 import { downloadMedia } from './media'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 import { assetFileName, type AssetFileView, type AssetView } from '../../../../shared/assets'
@@ -75,6 +76,7 @@ export function stepDownloadPreview(file: AssetFileView) {
 
 /** An Asset's site, named as the Asset is, from `entry` or the page it opens at. */
 export function presentSite(asset: AssetView, entry?: string) {
+  readAsset(asset.id)
   const id = `site:${asset.id}`
   if (previews.value.some((item) => item.id === id)) return
   previews.value = [

@@ -50,6 +50,8 @@ export interface AssetView {
   createdAt: number
   /** Changed files, description or association move this. */
   updatedAt: number
+  /** It came or changed since a person last opened it, in any way. */
+  unread: boolean
   /** When a terminal last sent files into it; browsers announce each such change. */
   pushedAt?: number
   /** The write that created it: its first files' provenance, with a path when it was one file. */
@@ -107,9 +109,9 @@ export interface AssetSummary {
   /** Changes with every change to an Asset: a timeline fetches its page again. */
   revision: number
   count: number
-  /** Assets changed since the Assets page or their terminal's list was last opened. */
+  /** Assets that came or changed since a person last opened them. */
   unread: number
-  /** Terminals, as `sourceId/windowId`, whose Assets changed since either was last opened. */
+  /** Terminals, as `sourceId/windowId`, holding an unread Asset. */
   unseen: string[]
   /** The latest pushes from terminals, newest first. */
   pushes: AssetPush[]
