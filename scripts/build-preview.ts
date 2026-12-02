@@ -1,5 +1,6 @@
-// The preview origin's static files, in `dist/preview`: its shell, the shell's service worker and
-// the Markdown page, with the headers that keep the shell to the Canvas pages allowed to embed it.
+// The preview origin's static files, in `dist/preview`: its shell, the shell's service worker, the
+// Markdown page and a folder's listing, with the headers that keep the shell to the Canvas pages
+// allowed to embed it.
 // They are deployed on their own (`npm run deploy:preview`) and are no part of the npm package.
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -55,12 +56,20 @@ await build({
   ...common,
   entryPoints: { shell: 'preview/shell.ts', sw: 'preview/sw.ts' },
   format: 'iife',
-  define: { __CANVAS_PREVIEW_ANCESTORS__: JSON.stringify(ancestors) },
+  define: {
+    __CANVAS_PREVIEW_ANCESTORS__: JSON.stringify(ancestors),
+    __CANVAS_LISTING_ICONS__: JSON.stringify({
+      folder: icon('folder'),
+      file: icon('file'),
+      up: icon('corner-left-up'),
+    }),
+  },
 })
 await build({
   ...common,
   entryPoints: {
     markdown: 'preview/markdown.ts',
+    listing: 'preview/listing.css',
     katex: require.resolve('katex/dist/katex.min.css'),
   },
   format: 'esm',

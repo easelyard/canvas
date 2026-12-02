@@ -60,7 +60,7 @@ export default {
     timeout: 'The site preview did not start',
     large: 'This archive is too large to preview',
     unreadable: 'This site could not be read',
-    empty: 'This archive has no page to open',
+    empty: 'This archive holds no files',
   },
   file: {
     singleOnly: 'Choose one file at a time',

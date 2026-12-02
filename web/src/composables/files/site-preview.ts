@@ -53,7 +53,14 @@ async function readSite(asset: AssetView, context = apiContext()): Promise<SiteI
       files: new Map(
         asset.files
           .filter((file) => file.path.startsWith(prefix))
-          .map((file) => [file.path.slice(prefix.length), () => read(file)]),
+          .map((file) => [
+            file.path.slice(prefix.length),
+            {
+              size: file.current.size,
+              modified: file.current.createdAt,
+              read: () => read(file),
+            },
+          ]),
       ),
     }
   }
@@ -70,8 +77,12 @@ async function readSite(asset: AssetView, context = apiContext()): Promise<SiteI
     files: new Map(
       [...unpacked]
         .filter(([path]) => path.startsWith(prefix))
-        // Each answer transfers its copy; the unpacked bytes stay for the next request.
-        .map(([path, bytes]) => [path.slice(prefix.length), async () => bytes.slice().buffer]),
+        // Each answer transfers its copy; the unpacked bytes stay for the next request. An archive's
+        // entries keep no time a listing could trust, so it shows their sizes alone.
+        .map(([path, bytes]) => [
+          path.slice(prefix.length),
+          { size: bytes.length, read: async () => bytes.slice().buffer },
+        ]),
     ),
   }
 }

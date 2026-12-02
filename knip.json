@@ -6,6 +6,7 @@
     "cli/source.mjs",
     "scripts/*.ts",
     "preview/{shell,sw,markdown}.ts",
+    "preview/listing.css",
     "**/*.test.ts"
   ],
   "project": [
