@@ -232,10 +232,10 @@ function limitMessage(reply: Record<string, unknown>) {
     ? (reply.sessions as Array<Record<string, unknown>>)
     : []
   return [
-    `this connection already runs ${word(reply.limit)} automation sessions, its limit in Canvas; end one first with canvas automation end --session ID:`,
+    `this connection already runs ${word(reply.limit)} automation sessions, its limit in Canvas; end one first, with canvas automation end --session ID for those started here, or in Canvas:`,
     ...sessions.map((item) =>
       [
-        `  ${word(item.id)}`,
+        `  ${item.id ? word(item.id) : '(another terminal’s)'}`,
         quoted(String(item.name)),
         ...(item.origin ? [`started in ${quoted(String(item.origin))}`] : []),
       ].join(' '),

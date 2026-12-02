@@ -496,7 +496,8 @@ export class AutomationService implements Disposable {
       // A CLI gone meanwhile starts nothing.
       signal.throwIfAborted()
       // A connection runs a few sessions at once; one more is refused, and its CLI is told which
-      // run, so that one can be ended: nothing ends on its own to make room.
+      // run, so that one can be ended: nothing ends on its own to make room. It learns the ids of
+      // those its own pane started alone: another pane's are that pane's to use, ended in Canvas.
       const running = this.records.sessionsOf(source.id)
       const limit = this.store.settings().automation.sessionLimit
       if (running.length >= limit) {
@@ -504,7 +505,7 @@ export class AutomationService implements Disposable {
         throw new Refused('automation-limit', {
           limit,
           sessions: running.map((item) => ({
-            id: item.id,
+            ...(item.pane === pane ? { id: item.id } : {}),
             name: item.name,
             ...(item.windowId ? { origin: named(item as AutomationWindow) } : {}),
           })),

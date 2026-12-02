@@ -386,16 +386,21 @@ test('automation: a connection runs a few sessions at once; one more is refused 
   f.store.updateSettings({ automation: { sessionLimit: 2 } })
   const one = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
   const two = (await f.canvas(['automation', 'start', '--name', 'two'], null)).stdout.trim()
-  const refused = await f.canvas(['automation', 'start', '--name', 'three'], 'docs-pane')
+  // Its pane learns the ids it started alone: another terminal's are that terminal's to use.
+  const refused = await f.canvas(['automation', 'start', '--name', 'three'])
   assert.equal(refused.code, 1)
   assert.equal(
     refused.stderr,
     [
-      'canvas: this connection already runs 2 automation sessions, its limit in Canvas; end one first with canvas automation end --session ID:',
+      'canvas: this connection already runs 2 automation sessions, its limit in Canvas; end one first, with canvas automation end --session ID for those started here, or in Canvas:',
       `  ${one} "one" started in "Alpha/agent"`,
-      `  ${two} "two"`,
+      '  (another terminal’s) "two"',
       '',
     ].join('\n'),
+  )
+  assert.doesNotMatch(
+    (await f.canvas(['automation', 'start'], 'docs-pane')).stderr,
+    new RegExp(`${one}|${two}`),
   )
   assert.deepEqual(
     f.store.automation.sessionsOf(f.source.id).map((item) => item.id),
