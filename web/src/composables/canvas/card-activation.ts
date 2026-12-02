@@ -1,14 +1,16 @@
 import { computed, onBeforeUnmount, watch, type Ref } from 'vue'
 import { useDocumentFocus } from '../document-focus'
 
-// A card is active or not, nothing in between: active while its content holds focus, as a window
-// is while its contents do. On a desktop layout any press on a card makes it active: on its
-// content (CardContent picks it), its header, a header button, its edge; dragging or resizing the
-// card does too. Controls that open something (a menu, a popover) or keep focus where it is on
-// purpose leave focus to what they do, and a press that pans the canvas is not a press on a card.
-// A press elsewhere makes the card inactive (Escape belongs to the content: a terminal's program
-// gets it). Touch layouts open a card by a tap. A popup the card opened (its menu, a popover) holds
-// focus for the card: the card stays active until the popup closes (usePopupFocus).
+// A card is active or not, nothing in between: active while focus is anywhere in it, as a window
+// is while anything in it holds focus: its content, its header and its buttons, a panel it opened
+// (a composer, its Assets) or a popup it opened (its menu, a popover), which is drawn outside the
+// card but holds focus for it (useCardActive). That is the one rule; no card lists the parts that
+// count, since every part added later would be one that does not. On a desktop layout any press
+// on a card makes it active: on its content (CardContent picks it), its header, a header button,
+// its edge; dragging or resizing the card does too. Controls that open something (a menu, a
+// popover) or keep focus where it is on purpose leave focus to what they do, and a press that
+// pans the canvas is not a press on a card. A press elsewhere makes the card inactive (Escape
+// belongs to the content: a terminal's program gets it). Touch layouts open a card by a tap.
 //
 // Each card says how its content takes focus, since that differs: a terminal focuses its input,
 // a note its editor at the caret, an Asset its file or its list.
@@ -35,15 +37,16 @@ export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: 
 }
 
 /**
- * Whether a popup opened from inside `root` holds focus. A popup is drawn above the page, outside
- * the card, so its focus stands at the control that opened it (useDocumentFocus).
+ * Whether the card at `root` is active: focus stands in it, where a popup's focus stands at the
+ * control that opened it (useDocumentFocus), while this page has focus. A frame in the card (a
+ * captured app, a site) holds focus for this page: the page's window is blurred meanwhile.
  */
-export function usePopupFocus(root: Ref<HTMLElement | undefined>) {
-  const { activeElement, focusedElement } = useDocumentFocus()
+export function useCardActive(root: Ref<HTMLElement | undefined>) {
+  const { activeElement, focusedElement, windowFocused } = useDocumentFocus()
   return computed(
     () =>
+      (windowFocused.value || activeElement.value instanceof HTMLIFrameElement) &&
       !!focusedElement.value &&
-      focusedElement.value !== activeElement.value &&
       !!root.value?.contains(focusedElement.value),
   )
 }
