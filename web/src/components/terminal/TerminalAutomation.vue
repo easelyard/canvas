@@ -1,74 +1,58 @@
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vCardControl } from '../../composables/canvas/card-control'
 import { keepWindow, useAutomation } from '../../composables/workspace/automation'
-import { useShellStore } from '../../stores/shell'
-import HeaderChip from '../canvas/HeaderChip.vue'
-import PlaceLink from '../PlaceLink.vue'
+import { useMobileLayout } from '../../composables/mobile-layout'
 
-// What automation does to a terminal, in its header. Every viewer sees a takeover, with 收回, and a
-// window people keep to themselves, with 结束, whatever their Features: a chip among the header's
-// chips. With Automation on, the terminal that started a session also names it, beside its title.
-const props = defineProps<{
-  sourceId: string
-  windowId: string
-  place: 'origin' | 'chip'
-  /** A touch header: the chip shows its icon alone. */
-  compact?: boolean
-}>()
+// What automation does to a terminal, over its top edge where every viewer sees it, as a browser
+// shows a page paused in its debugger: a session controls it, with 收回, or people keep it to
+// themselves, quieter, with 结束. It is the terminal's only mark of automation, whatever the
+// viewer's Features; a preview that only shows says it without the action.
+const props = defineProps<{ sourceId: string; windowId: string; readOnly?: boolean }>()
 const { t } = useI18n()
 const automation = useAutomation()
-const shell = useShellStore()
+const touch = useMobileLayout()
 const window = computed(() => ({ sourceId: props.sourceId, windowId: props.windowId }))
-const chip = computed(() => {
+const banner = computed(() => {
   const takeover = automation.takeover(props.sourceId, props.windowId)
   if (takeover)
     return {
-      color: 'warning' as const,
+      tone: 'warning' as const,
       icon: 'i-lucide-hand',
-      label: t('automation.takenBy', { name: takeover.name }),
-      action: { label: t('automation.takeBack'), onSelect: () => keepWindow(window.value, true) },
+      label: t('automation.controlling', { name: takeover.name }),
+      action: { label: t('automation.takeBack'), keep: true },
     }
   if (automation.exclusive(props.sourceId, props.windowId))
     return {
-      color: 'neutral' as const,
+      tone: 'neutral' as const,
       icon: 'i-lucide-lock',
       label: t('automation.exclusive'),
-      action: {
-        label: t('automation.exclusiveEnd'),
-        onSelect: () => keepWindow(window.value, false),
-      },
+      action: { label: t('automation.exclusiveEnd'), keep: false },
     }
   return undefined
 })
-// Each pane starts at most one session; with Automation on, the card names them, links to them.
-const origins = computed(() =>
-  automation.enabled.value
-    ? automation.startedIn(props.sourceId, props.windowId).map((session) => ({
-        id: session.id,
-        icon: 'i-lucide-bot',
-        label: session.name,
-        go: () => (shell.featurePage = { feature: 'automation', focus: session.id }),
-      }))
-    : [],
-)
 </script>
 
 <template>
-  <template v-if="place === 'origin'">
-    <PlaceLink
-      v-for="{ id, ...origin } in origins"
-      :key="id"
-      class="terminal-automation-origin"
-      v-bind="origin"
+  <div
+    v-if="banner"
+    v-card-control
+    class="terminal-notice terminal-banner"
+    :class="`terminal-banner-${banner.tone}`"
+    role="status"
+  >
+    <UIcon :name="banner.icon" class="size-3.5 shrink-0" />
+    <span class="terminal-banner-label">{{ banner.label }}</span>
+    <UButton
+      v-if="!readOnly"
+      :color="banner.tone"
+      variant="soft"
+      :size="touch ? 'md' : 'xs'"
+      :label="banner.action.label"
+      @click="keepWindow(window, banner.action.keep)"
     />
-  </template>
-  <HeaderChip v-else-if="chip" v-bind="chip" :compact="compact" />
+  </div>
 </template>
-
-<style scoped>
-.terminal-automation-origin {
-  flex: 0 1 auto;
-  max-width: 30%;
-}
-</style>

@@ -93,6 +93,7 @@ export default {
     all: '全部',
   },
   automation: {
+    sessionLimit: '每个连接的会话上限',
     promptSeconds: '请求等待（秒）',
     takeoverIdleMinutes: '接管闲置后释放（分钟）',
     sessionIdleHours: '会话闲置后结束（小时）',

@@ -93,6 +93,7 @@ export default {
     all: 'All',
   },
   automation: {
+    sessionLimit: 'Sessions per connection',
     promptSeconds: 'Request wait (seconds)',
     takeoverIdleMinutes: 'Release idle takeovers after (minutes)',
     sessionIdleHours: 'End idle sessions after (hours)',

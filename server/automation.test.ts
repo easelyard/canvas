@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { automationSessionId } from '../shared/automation.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { bridgeFixture } from './test-bridge.ts'
@@ -22,15 +25,18 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   const started = await f.canvas(['automation', 'start', '--name', 'builder'])
   assert.equal(started.code, 0, started.stderr)
   const session = started.stdout.trim()
-  // The terminal it started in names it to its viewers; the shared state holds no sessions.
-  assert.deepEqual(f.automation.windowState(f.source.id, 'origin').sessions, [
-    { id: session, name: 'builder' },
+  assert.match(session, automationSessionId)
+  assert.match(started.stderr, new RegExp(`CANVAS_AUTOMATION_SESSION=${session} `))
+  // Every browser knows the sessions that run, and whether each is at work; its terminal does not
+  // show it.
+  assert.deepEqual(f.store.snapshot().automation.sessions, [
+    { id: session, name: 'builder', state: 'active' },
   ])
-  assert.deepEqual(Object.keys(f.store.snapshot().automation).sort(), [
-    'count',
-    'prompts',
-    'revision',
-  ])
+  assert.deepEqual(f.automation.windowState(f.source.id, 'origin'), {
+    type: 'automation',
+    takeover: null,
+    exclusive: false,
+  })
   const ls = await f.canvas(['automation', 'ls'])
   assert.deepEqual(JSON.parse(ls.stdout), { windows: [] }, 'with no trust, ls lists nothing')
 
@@ -75,9 +81,9 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   assert.equal(read.stderr, 'canvas: denied in Canvas\n')
   assert.deepEqual(f.store.snapshot().automation.prompts, [])
   const expired = f.store.automation
-    .logRows()
+    .timeline(session)
     .find((row) => row.kind === 'event' && row.event === 'answer' && row.answer === 'expired')
-  assert.ok(expired, 'the log says it expired')
+  assert.ok(expired, 'its timeline says it expired')
 })
 
 test('automation: trust from a prompt covers every terminal; only a takeover lets a session type', async (t) => {
@@ -107,7 +113,6 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
         type: 'automation',
         takeover: { sessionId: session, name: f.store.automation.session(session)!.name },
         exclusive: false,
-        sessions: [],
       },
     },
     'every viewer of the window is told who holds it',
@@ -138,7 +143,7 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
   const waited = await f.canvas(['automation', 'wait', 'Alpha/build'])
   assert.deepEqual(JSON.parse(waited.stdout), { ended: true, reason: 'status', status: 'idle' })
 
-  const activity = f.store.automation.logRows().find((row) => row.kind === 'activity')
+  const activity = f.store.automation.timeline(session).find((row) => row.kind === 'activity')
   assert.deepEqual(
     activity?.kind === 'activity' &&
       activity.terminals.map(({ windowId, reads, writes }) => [windowId, reads, writes]),
@@ -179,7 +184,6 @@ test('automation: a takeover is exclusive across sessions, and a kept window ref
     type: 'automation',
     takeover: null,
     exclusive: true,
-    sessions: [],
   })
   for (const pane of ['origin-pane', 'docs-pane']) {
     const again = await f.canvas(['automation', 'take', 'Alpha/build'], pane)
@@ -202,8 +206,14 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
   assert.equal(f.store.automation.session(session), undefined)
   assert.equal(
     (await run(['status'])).stderr,
-    'canvas: no automation session here; run canvas automation start, or pass --session\n',
+    'canvas: this automation session has ended: it was ended\n',
   )
+  // A command that names no session is refused before it reaches Canvas: none is guessed.
+  const unnamed = await f.canvas(['automation', 'status'], 'origin-pane', {
+    CANVAS_AUTOMATION_SESSION: '',
+  })
+  assert.equal(unnamed.code, 2)
+  assert.match(unnamed.stderr, /automation status needs a session: --session ID/u)
 
   session = (await run(['start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
@@ -251,11 +261,14 @@ test('automation: a request outside any pane names its session; another connecti
   })
   const elsewhere = f.store.automation.start('elsewhere', other.id, undefined, '')
   f.automation.setTrust(elsewhere.id, 'readwrite')
-  for (const id of [elsewhere.id, randomUUID()]) {
+  for (const id of [elsewhere.id, 'as_0000000000']) {
     const forged = await f.canvas(['automation', 'read', '--session', id, 'Alpha/docs'])
     assert.equal(forged.code, 1)
-    assert.match(forged.stderr, /^canvas: no automation session here/u)
+    assert.match(forged.stderr, /^canvas: no such automation session on this connection/u)
   }
+  const malformed = await f.canvas(['automation', 'read', '--session', randomUUID(), 'Alpha/docs'])
+  assert.equal(malformed.code, 2)
+  assert.match(malformed.stderr, /--session is not a session id/u)
   const missing = await f.canvas(['automation', 'read', 'Alpha/nowhere'], null, {
     CANVAS_AUTOMATION_SESSION: session,
   })
@@ -353,43 +366,73 @@ test('automation: a request in flight stops when its session ends, and says why'
   )
 })
 
-test('automation: several sessions outside any pane are told apart by id', async (t) => {
+test('automation: sessions in one pane or outside any run side by side, each named by its id', async (t) => {
   const f = await bridgeFixture(t)
   const one = (await f.canvas(['automation', 'start'], null)).stdout.trim()
   const two = (await f.canvas(['automation', 'start'], null)).stdout.trim()
-  assert.notEqual(one, two)
-  const unnamed = await f.canvas(['automation', 'status'], null)
-  assert.equal(
-    unnamed.stderr,
-    'canvas: several automation sessions run outside any pane of this connection; pass --session\n',
-  )
-  assert.equal((await f.canvas(['automation', 'status', '--session', two], null)).code, 0)
-  // In a pane, starting again replaces that pane's session alone.
   const pane = (await f.canvas(['automation', 'start'])).stdout.trim()
   const again = (await f.canvas(['automation', 'start'])).stdout.trim()
-  assert.equal(f.store.automation.session(pane), undefined)
-  assert.deepEqual(
-    [one, two, again].map((id) => !!f.store.automation.session(id)),
-    [true, true, true],
-  )
+  assert.equal(new Set([one, two, pane, again]).size, 4)
+  for (const id of [one, two, pane, again]) {
+    assert.ok(f.store.automation.session(id), 'starting ends no other session')
+    const status = await f.canvas(['automation', 'status', '--session', id.toUpperCase()])
+    assert.equal(status.code, 0, 'an id is read in any case')
+    assert.equal(JSON.parse(status.stdout).session.id, id)
+  }
 })
 
-test('automation: every way a takeover ends tells the browsers, a replaced session’s included', async (t) => {
+test('automation: a connection runs a few sessions at once; one more is refused and told which', async (t) => {
+  const f = await bridgeFixture(t)
+  f.store.updateSettings({ automation: { sessionLimit: 2 } })
+  const one = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
+  const two = (await f.canvas(['automation', 'start', '--name', 'two'], null)).stdout.trim()
+  const refused = await f.canvas(['automation', 'start', '--name', 'three'], 'docs-pane')
+  assert.equal(refused.code, 1)
+  assert.equal(
+    refused.stderr,
+    [
+      'canvas: this connection already runs 2 automation sessions, its limit in Canvas; end one first with canvas automation end --session ID:',
+      `  ${one} "one" started in "Alpha/agent"`,
+      `  ${two} "two"`,
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(
+    f.store.automation.sessionsOf(f.source.id).map((item) => item.id),
+    [one, two],
+    'nothing ends to make room',
+  )
+  assert.equal((await f.canvas(['automation', 'end', '--session', one])).code, 0)
+  assert.equal((await f.canvas(['automation', 'start'], 'docs-pane')).code, 0)
+})
+
+test('automation: a session named in a .env here or above is the one later commands use', async (t) => {
+  const f = await bridgeFixture(t)
+  const session = (await f.canvas(['automation', 'start', '--name', 'kept'])).stdout.trim()
+  await writeFile(
+    join(f.work, '.env'),
+    `# an agent's\nexport CANVAS_AUTOMATION_SESSION="${session}"\n`,
+  )
+  await mkdir(join(f.work, 'deeper', 'still'), { recursive: true })
+  const status = await f.canvas(['automation', 'status', '--json'], 'origin-pane', {
+    CANVAS_AUTOMATION_SESSION: '',
+  })
+  assert.equal(status.code, 0, status.stderr)
+  assert.equal(JSON.parse(status.stdout).session.name, 'kept')
+})
+
+test('automation: every way a takeover ends tells the browsers, an ended session’s included', async (t) => {
   const f = await bridgeFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', 'Alpha/build'])).code, 0)
   const before = f.published.length
+  assert.equal((await f.canvas(['automation', 'end'])).code, 0)
   const next = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
   assert.deepEqual(
     f.published.slice(before).filter((item) => item.windowId === 'build'),
-    [
-      {
-        windowId: 'build',
-        message: { type: 'automation', takeover: null, exclusive: false, sessions: [] },
-      },
-    ],
+    [{ windowId: 'build', message: { type: 'automation', takeover: null, exclusive: false } }],
     'the browsers on it may type again',
   )
   // A person taking it back is marked apart from a session letting it go.
@@ -398,7 +441,7 @@ test('automation: every way a takeover ends tells the browsers, a replaced sessi
   f.automation.setExclusive({ sourceId: f.source.id, windowId: 'build' }, true)
   assert.deepEqual(f.published.at(-1), {
     windowId: 'build',
-    message: { type: 'automation', takeover: null, exclusive: true, sessions: [] },
+    message: { type: 'automation', takeover: null, exclusive: true },
   })
   assert.deepEqual(
     f.marks.map((mark) => mark.label),
@@ -421,20 +464,16 @@ test('automation: two agents in two panes of one window keep their own sessions'
   assert.ok(f.store.automation.session(first) && f.store.automation.session(second))
   assert.equal((await f.canvas(['automation', 'status'])).code, 0)
   assert.equal((await f.canvas(['automation', 'status'], 'origin-second')).code, 0)
-  // Starting again in the first pane replaces that pane's session, and its CLI is told so.
+  // Starting again in the first pane starts one more: the first goes on.
   const again = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
-  const old = await f.canvas(['automation', 'status', '--session', first])
-  assert.equal(
-    old.stderr,
-    'canvas: this automation session has ended: replaced by a new session started in its pane\n',
-  )
+  assert.equal((await f.canvas(['automation', 'status', '--session', first])).code, 0)
   assert.ok(f.store.automation.session(second), 'the other pane keeps its session')
   assert.ok(f.store.automation.session(again))
-  // Replaced again, the first session's CLI still hears why it ended.
-  assert.equal((await f.canvas(['automation', 'start', '--name', 'one'])).code, 0)
+  // Ended, the first session's CLI hears why, as long as the page keeps it.
+  f.automation.revoke(first)
   assert.equal(
     (await f.canvas(['automation', 'status', '--session', first])).stderr,
-    'canvas: this automation session has ended: replaced by a new session started in its pane\n',
+    'canvas: this automation session has ended: a person ended it in Canvas\n',
   )
 })
 
@@ -554,7 +593,11 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
   listed()
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.ok(f.store.automation.session(kept), 'the pane keeps its session')
-  assert.equal(f.store.automation.sessionsFrom(f.source.id, 'origin-pane').length, 1)
+  assert.deepEqual(
+    f.store.automation.sessionsOf(f.source.id).map((item) => item.id),
+    [kept],
+    'and no other starts',
+  )
 })
 
 test('automation: a takeover goes with the rights that allowed it, unless a person allowed that take', async (t) => {
@@ -652,17 +695,25 @@ test('automation: a broken watch on herdr ends its sessions with their rights; a
   assert.equal(f.store.automation.exclusive({ sourceId: f.source.id, windowId: 'origin' }), true)
 })
 
-test('automation: the page has sessions a page at a time, the latest first, or the one asked for', async (t) => {
+test('automation: the page has sessions a page at a time, running first, and each on its own', async (t) => {
   const f = await bridgeFixture(t)
+  f.store.updateSettings({ automation: { sessionLimit: 32 } })
   const ids: string[] = []
   for (let index = 0; index < 20; index++)
     ids.push((await f.canvas(['automation', 'start'], null)).stdout.trim())
+  f.automation.revoke(ids.at(-1)!)
   const first = f.automation.sessions({ size: 15 })
   assert.deepEqual([first.total, first.page, first.items.length], [20, 1, 15])
-  assert.equal(first.items[0]!.id, ids.at(-1))
-  const focused = f.automation.sessions({ size: 15, focus: ids[0] })
-  assert.equal(focused.page, 2)
-  assert.ok(focused.items.some((item) => item.id === ids[0]))
+  assert.equal(first.items[0]!.id, ids.at(-2), 'the newest that runs leads')
+  const last = f.automation.sessions({ size: 15, page: 2 }).items
+  assert.equal(last.at(-1)!.id, ids.at(-1), 'an ended one follows those that run')
+  assert.equal(last.at(-1)!.ended?.reason, 'revoked')
+  const alone = f.automation.sessionView(ids[0]!)
+  assert.deepEqual(
+    alone?.log.map((row) => row.kind === 'event' && row.event),
+    ['start'],
+  )
+  assert.equal(f.automation.sessionView('as_0000000000'), undefined)
 })
 
 test('automation: a session ends when its pane closes, and a pane nobody lists is outside any', async (t) => {
@@ -747,7 +798,7 @@ test('automation: input is counted where it happens, and whatever stops it after
   )
   const writes = () =>
     f.store.automation
-      .logRows()
+      .timeline(session)
       .flatMap((row) => (row.kind === 'activity' ? row.terminals : []))
       .reduce((sum, item) => sum + item.writes, 0)
   assert.equal(writes(), 1)

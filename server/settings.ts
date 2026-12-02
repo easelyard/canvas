@@ -68,6 +68,7 @@ export const cliSchema = z
 /** Bounds keep a mistyped setting from making Canvas unusable; every unit is the one its name says. */
 export const automationSchema = z
   .object({
+    sessionLimit: z.number().int().min(1).max(32),
     promptSeconds: z.number().int().min(5).max(3600),
     takeoverIdleMinutes: z.number().int().min(1).max(1440),
     sessionIdleHours: z

@@ -4,10 +4,13 @@ import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { buildInfo } from '../server/build-info.ts'
 import { captureApplication, previewApplication, type CaptureOptions } from './capture.ts'
 import * as assets from './assets.ts'
+import { parseAutomationSessionId } from '../shared/automation.ts'
 import {
   automationActions,
   automationRequest,
+  automationSession,
   printResult,
+  sessionVariable,
   type AutomationAction,
   type AutomationRequest,
 } from './automation.ts'
@@ -58,8 +61,7 @@ Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 
 const automationHelp = `Usage: canvas automation <command> [options]
 
-  start [--name NAME]                      start a session, ending this terminal's earlier one;
-                                           prints its id
+  start [--name NAME]                      start a session; prints its id
   end                                      end the session
   status                                   the session's trust, grants and takeovers
   ls                                       the terminals the session may read
@@ -74,8 +76,10 @@ const automationHelp = `Usage: canvas automation <command> [options]
   interrupt TARGET [--timeout S]           press the stop key and report what happened
 
 TARGET is connection/window[/pane], each a name or an id; a pane may also be its place (1 is the
-first), and a window alone means its active pane. A session is --session ID or
-$CANVAS_AUTOMATION_SESSION, else the one session this terminal started. Reads need the session's
+first), and a window alone means its active pane. Every command after start names its session:
+--session ID, else $CANVAS_AUTOMATION_SESSION, else CANVAS_AUTOMATION_SESSION=ID in the nearest
+.env from here up; an agent whose commands each run in a new shell keeps it there. A connection
+runs a few sessions at once (a Canvas setting); start refuses one more. Reads need the session's
 trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse or take
 back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
 
@@ -458,9 +462,9 @@ async function automationCommand(argv: string[]): Promise<number> {
       process.stdout.write(automationHelp)
       return 0
     }
-    const extra = Object.keys(values).filter(
-      (key) => !['runtime', 'session', ...command.options].includes(key),
-    )
+    // A session starts without one; every other command names its own.
+    const accepted = ['runtime', ...(action === 'start' ? [] : ['session']), ...command.options]
+    const extra = Object.keys(values).filter((key) => !accepted.includes(key))
     if (extra.length) throw new UsageError(`--${extra[0]} does not apply to automation ${action}`)
     const number = (name: 'lines' | 'timeout', integer: boolean) => {
       const value = values[name]
@@ -496,9 +500,18 @@ async function automationCommand(argv: string[]): Promise<number> {
             ? 'automation keys needs at least one KEY'
             : `unrecognized arguments: ${rest.join(' ')}`,
       )
-    const session = values.session ?? (process.env.CANVAS_AUTOMATION_SESSION || undefined)
-    if (session !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(session))
-      throw new UsageError('--session needs the id canvas automation start printed')
+    // Every command after start names its session: none is guessed from where it runs.
+    let session: string | undefined
+    if (action !== 'start') {
+      const named = automationSession(values.session)
+      if (!named)
+        throw new UsageError(
+          `automation ${action} needs a session: --session ID, $${sessionVariable}, or ${sessionVariable}=ID in a .env here or above (canvas automation start prints the ID)`,
+        )
+      session = parseAutomationSessionId(named.value)
+      if (!session)
+        throw new UsageError(`${named.from} is not a session id canvas automation start printed`)
+    }
     const request: AutomationRequest = {
       action: action as AutomationAction,
       ...(session !== undefined ? { session } : {}),
@@ -514,11 +527,13 @@ async function automationCommand(argv: string[]): Promise<number> {
     }
     const runtime = runtimeOf(values.runtime)
     await handOff(runtime, true)
-    printResult(
-      request.action,
-      await automationRequest(request, runtime),
-      !!values.json || !process.stdout.isTTY,
-    )
+    const reply = await automationRequest(request, runtime)
+    printResult(request.action, reply, !!values.json || !process.stdout.isTTY)
+    // The id alone goes to standard output, for a script to keep; how to keep it, to a person.
+    if (action === 'start')
+      process.stderr.write(
+        `canvas: later commands need this session: --session ${String(reply.session)}, or ${sessionVariable}=${String(reply.session)} in the environment or in a .env here or above\n`,
+      )
     return 0
   } catch (error) {
     if (error instanceof UsageError) {

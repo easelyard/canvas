@@ -13,7 +13,7 @@ import AssetNode from '../components/files/AssetNode.vue'
 import AssetTimeline from '../components/files/AssetTimeline.vue'
 import { useAssetNotices } from '../composables/files/assets'
 import AutomationPage from '../components/workspace/AutomationPage.vue'
-import { useAutomationPrompts } from '../composables/workspace/automation'
+import { useAutomationPrompts, useAutomationStarts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
@@ -46,6 +46,7 @@ const { workspace, session, shell, focus, layout, morph, graph, view } = scene
 // A new Asset from a terminal opens the Assets page on it.
 useAssetNotices((id) => (shell.featurePage = { feature: 'assets', focus: id }))
 useAutomationPrompts()
+useAutomationStarts()
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
 watch(

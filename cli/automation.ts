@@ -1,5 +1,7 @@
 // `canvas automation`: start a session, then read and drive other terminals through Canvas, by
 // the names Core gives the same operations. Canvas decides every request: a person may be asked.
+import { readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
 import {
   CanvasError,
   connectBridge,
@@ -37,7 +39,7 @@ const messages = {
 }
 const reasons: Record<string, string> = {
   'automation-no-session':
-    'no automation session here; run canvas automation start, or pass --session',
+    'no such automation session on this connection; canvas automation start begins one',
   'automation-denied': 'denied in Canvas',
   'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
   'automation-not-taken': 'take this terminal over first (canvas automation take)',
@@ -53,8 +55,6 @@ const reasons: Record<string, string> = {
   'automation-invalid': 'invalid automation request; update the Canvas CLI and server together',
   'automation-unavailable': 'automation is not enabled on this Canvas server',
   'automation-failed': 'Canvas could not complete this request',
-  'automation-session-ambiguous':
-    'several automation sessions run outside any pane of this connection; pass --session',
   'automation-busy':
     'too many automation requests from this connection are waiting; retry when one ends',
   'automation-unauthorized': 'it may no longer read this terminal; its rights changed in Canvas',
@@ -78,7 +78,6 @@ const escape = (c: string) =>
 /** Why a session ended, as Canvas records it. */
 const endings: Record<string, string> = {
   end: 'it was ended',
-  replaced: 'replaced by a new session started in its pane',
   revoked: 'a person ended it in Canvas',
   disabled: 'automation is off for its connection',
   connection: 'its connection was removed',
@@ -105,6 +104,52 @@ export interface AutomationRequest {
   keys?: string[]
   wait?: boolean
   force?: boolean
+}
+
+/** The variable, in the environment or a .env file, that names the session a command uses. */
+export const sessionVariable = 'CANVAS_AUTOMATION_SESSION'
+
+/**
+ * The session a command names, and where it was named: `--session`, else the environment's
+ * CANVAS_AUTOMATION_SESSION, else the nearest .env from `cwd` up that sets it, as an agent may keep
+ * it between commands that each start in a new shell.
+ */
+export function automationSession(
+  flag: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  cwd = process.cwd(),
+): { value: string; from: string } | undefined {
+  if (flag !== undefined) return { value: flag, from: '--session' }
+  const set = env[sessionVariable]
+  if (set) return { value: set, from: `$${sessionVariable}` }
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    const file = path.join(dir, '.env')
+    const value = envFileValue(file, sessionVariable)
+    if (value) return { value, from: `${sessionVariable} in ${file}` }
+    if (path.dirname(dir) === dir) return undefined
+  }
+}
+/** One variable of a dotenv file: `KEY=value`, `export KEY=value`, quoted or with a # comment. */
+export function envFileValue(file: string, key: string): string | undefined {
+  let text: string
+  try {
+    // A .env is a few lines; anything else by that name is not one to read.
+    const stat = statSync(file)
+    if (!stat.isFile() || stat.size > 1024 * 1024) return undefined
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  let found: string | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line)
+    if (match?.[1] !== key) continue
+    const raw = match[2]!
+    const quote = raw[0] === '"' || raw[0] === "'" ? raw[0] : undefined
+    const end = quote ? raw.indexOf(quote, 1) : -1
+    found = quote && end > 0 ? raw.slice(1, end) : raw.replace(/\s+#.*$/, '').trim()
+  }
+  return found || undefined
 }
 
 /** Sends one request and returns its answer; a person may be asked first, and that is waited for. */
@@ -152,6 +197,7 @@ export async function automationRequest(
       if (refused) throw refused
       if (reply.reason === 'pane-unavailable')
         throw routingError(identity, 'herdr pane is unavailable')
+      if (reply.reason === 'automation-limit') throw new CanvasError(limitMessage(reply))
       const said =
         reply.reason === 'automation-session-ended'
           ? `this automation session has ended${
@@ -178,6 +224,23 @@ export async function automationRequest(
   } finally {
     socket.destroy()
   }
+}
+
+/** A start refused at the connection's limit: which sessions run, and how one ends. */
+function limitMessage(reply: Record<string, unknown>) {
+  const sessions = Array.isArray(reply.sessions)
+    ? (reply.sessions as Array<Record<string, unknown>>)
+    : []
+  return [
+    `this connection already runs ${word(reply.limit)} automation sessions, its limit in Canvas; end one first with canvas automation end --session ID:`,
+    ...sessions.map((item) =>
+      [
+        `  ${word(item.id)}`,
+        quoted(String(item.name)),
+        ...(item.origin ? [`started in ${quoted(String(item.origin))}`] : []),
+      ].join(' '),
+    ),
+  ].join('\n')
 }
 
 /**

@@ -1,5 +1,6 @@
-// Automation as the browser shows it: who holds or keeps a window, the page's records, what people
-// can change, and the requests that wait for a person's answer.
+// Automation as the browser shows it: who holds or keeps a window, the sessions and whether they
+// are at work, the page's records, what people can change, and the requests that wait for a
+// person's answer.
 import { computed, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import {
@@ -8,15 +9,17 @@ import {
   type AutomationPrompt,
   type AutomationSessionView,
   type AutomationTrust,
-  type AutomationView,
   type AutomationWindow,
 } from '../../../../shared/automation'
 import { api, apiContext, isCurrentApi, segment } from '../../api/api'
 import { t } from '../../plugins/i18n'
+import { useShellStore } from '../../stores/shell'
 import { useViewStore } from '../../stores/view'
 import { useWorkspaceStore } from '../../stores/workspace'
+import type { CanvasIndicator } from '../../utils/workspace/canvas-status'
 import { notify, toastAction } from '../notify'
-import { placeText, sentenceName, useWindowPlace } from './window-place'
+import { useCanvasScene } from '../canvas/scene/scene'
+import { placeLabel, placeText, sentenceName, useWindowPlace } from './window-place'
 import { windowAutomation } from '../terminal/window-automation'
 import { usePagedList } from '../paged-list'
 
@@ -25,19 +28,55 @@ export function useAutomation() {
   const view = useViewStore()
   const enabled = computed(() => view.features.includes('automation'))
   const summary = computed(() => workspace.state?.automation)
+  const sessions = computed(() => summary.value?.sessions ?? [])
   return {
     enabled,
     summary,
+    /** The sessions that run, with whether each is at work. */
+    sessions,
+    /**
+     * Automation's row in the sidebar, as an agent's: a question waiting asks for attention; else
+     * at work while any session is, idle while some run, and the dot alone when none does.
+     */
+    indicator: computed<CanvasIndicator>(() => ({
+      count: sessions.value.length,
+      status: summary.value?.prompts.length
+        ? 'attention'
+        : sessions.value.some((session) => session.state === 'active')
+          ? 'working'
+          : sessions.value.length
+            ? 'idle'
+            : 'unknown',
+    })),
     /** The session holding the window, which every browser shows whatever its Features. */
     takeover: (sourceId: string, windowId: string) =>
       windowAutomation(sourceId, windowId)?.takeover ?? undefined,
     /** Whether a person keeps the window to themselves, also shown in every browser. */
     exclusive: (sourceId: string, windowId: string) =>
       !!windowAutomation(sourceId, windowId)?.exclusive,
-    /** The sessions started in a terminal's panes. */
-    startedIn: (sourceId: string, windowId: string) =>
-      windowAutomation(sourceId, windowId)?.sessions ?? [],
   }
+}
+/** A window as automation's records name it, with the names they kept once it is gone. */
+type NamedWindow = { sourceId: string; windowId?: string; connection?: string; window?: string }
+/**
+ * A window as automation's lists name it: by its names now, a link while it is open; once it is
+ * gone, by the names its record kept, so a record still says where it happened.
+ */
+export function useAutomationPlace() {
+  const scene = useCanvasScene()
+  const windowPlace = useWindowPlace()
+  return (window: NamedWindow) =>
+    placeLabel(
+      scene.reveal,
+      windowPlace(window.sourceId, window.windowId),
+      window.connection && window.window
+        ? { connection: window.connection, window: window.window }
+        : undefined,
+    )
+}
+/** Opens a session on the Automation page, or the page's list of them. */
+export function showSession(id?: string) {
+  useShellStore().featurePage = { feature: 'automation', ...(id ? { focus: id } : {}) }
 }
 
 const post = (path: string, body: object = {}) =>
@@ -57,6 +96,9 @@ export const setSessionTrust = (id: string, trust: AutomationTrust) =>
   }).catch(notify.error)
 export const endSession = (id: string) =>
   post(`/api/automation/sessions/${segment(id)}/end`).catch(notify.error)
+/** 收回 every terminal a session holds: each is then kept for people, as one 收回 keeps it. */
+export const takeBackAll = (session: AutomationSessionView) =>
+  Promise.all(session.takeovers.map((item) => keepWindow(item, true)))
 /** Takes back what a person allowed a session on one terminal; the page's grants carry names too. */
 export const revokeGrant = (id: string, { sourceId, windowId, access }: AutomationGrant) =>
   post(`/api/automation/sessions/${segment(id)}/revoke-grant`, {
@@ -65,22 +107,28 @@ export const revokeGrant = (id: string, { sourceId, windowId, access }: Automati
     access,
   }).catch(notify.error)
 
-/** The Automation page's log, fetched again whenever automation changes. */
-export function useAutomationView() {
+/**
+ * One session with its whole timeline, read again whenever automation changes; null once the page
+ * no longer keeps it.
+ */
+export function useAutomationSession(id: () => string) {
   const workspace = useWorkspaceStore()
-  const result = shallowRef<AutomationView>()
+  const result = shallowRef<AutomationSessionView | null>()
   let latest = 0
   watch(
-    () => [workspace.state?.instanceId, workspace.state?.automation.revision],
-    async () => {
+    () => [workspace.state?.instanceId, workspace.state?.automation.revision, id()],
+    async ([, , current], previous) => {
       if (!workspace.state) return
+      if (current !== previous?.[2]) result.value = undefined
       const request = ++latest,
         context = apiContext()
-      // A view that cannot be read keeps the last one shown; the next change asks again.
-      const value = await api<AutomationView>('/api/automation', undefined, context).catch(
-        () => undefined,
-      )
-      if (value && request === latest && isCurrentApi(context)) result.value = value
+      // A session that cannot be read keeps the last one shown; the next change asks again.
+      const value = await api<AutomationSessionView>(
+        `/api/automation/sessions/${segment(String(current))}`,
+        undefined,
+        context,
+      ).catch((reason) => (reason?.status === 404 ? null : undefined))
+      if (value !== undefined && request === latest && isCurrentApi(context)) result.value = value
     },
     { immediate: true },
   )
@@ -88,17 +136,13 @@ export function useAutomationView() {
 }
 
 /** The Automation page's sessions, a page at a time, read again whenever automation changes. */
-export function useAutomationSessions(query: () => { size: number; page: number; focus?: string }) {
+export function useAutomationSessions(query: () => { size: number; page: number }) {
   const workspace = useWorkspaceStore()
   return usePagedList<AutomationSessionView>(
     '/api/automation/sessions',
     () => {
-      const { size, page, focus } = query()
-      return new URLSearchParams({
-        size: String(size),
-        page: String(page),
-        ...(focus ? { focus } : {}),
-      })
+      const { size, page } = query()
+      return new URLSearchParams({ size: String(size), page: String(page) })
     },
     () => workspace.state?.automation.revision,
   )
@@ -219,6 +263,39 @@ export function useAutomationPrompts() {
           toast.update(id(prompt), notice(entry))
         }
       }
+    },
+    { immediate: true },
+  )
+}
+
+/**
+ * A session that starts is a notice in every browser with Automation on, which leads to it. The
+ * sessions already running when this browser first hears of an instance started before it looked.
+ */
+export function useAutomationStarts() {
+  const workspace = useWorkspaceStore()
+  const automation = useAutomation()
+  let known: { instance: string; ids: Set<string> } | undefined
+  watch(
+    () => [workspace.state?.instanceId, automation.sessions.value] as const,
+    ([instance, sessions]) => {
+      if (!instance) return
+      const ids = new Set(sessions.map((session) => session.id))
+      const before = known?.instance === instance ? known.ids : undefined
+      known = { instance, ids }
+      if (!before || !automation.enabled.value) return
+      for (const session of sessions)
+        if (!before.has(session.id))
+          notify.info(t('automation.started', { name: sentenceName(session.name) }), {
+            icon: 'i-lucide-bot',
+            actions: [
+              {
+                ...toastAction,
+                label: t('automation.open'),
+                onClick: () => showSession(session.id),
+              },
+            ],
+          })
     },
     { immediate: true },
   )

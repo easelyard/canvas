@@ -1,14 +1,22 @@
 <script setup lang="ts">
+import UButton from '@nuxt/ui/components/Button.vue'
 import { ref } from 'vue'
 
 // A Feature's list: a bar with its title and tools, then one scrolling column, and a footer when
 // it pages. The Assets and Automation pages are both this, and so is a terminal's Assets list,
-// compact. One gutter for all of it: the title, and each row's content, start at it.
+// compact; a page one level down (one Automation session) leads its title with the way back. One
+// gutter for all of it: the title, and each row's content, start at it.
 //
 // Its lists are `.feature-list`s of `.feature-row`s, each led by a `.feature-row-line`: the time,
 // where it belongs, and its menu (`.feature-row-menu`) at the end. A highlighted row is marked
 // inside itself, taking none of its width.
-defineProps<{ title: string; compact?: boolean }>()
+defineProps<{
+  title: string
+  compact?: boolean
+  /** The level above, which a button before the title returns to. */
+  back?: string
+}>()
+const emit = defineEmits<{ back: [] }>()
 const scroller = ref<HTMLElement>()
 defineExpose({ scroller })
 </script>
@@ -16,6 +24,17 @@ defineExpose({ scroller })
 <template>
   <section class="feature-page" :class="{ compact }">
     <header class="feature-page-bar">
+      <UButton
+        v-if="back"
+        class="feature-page-back"
+        icon="i-lucide-arrow-left"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        :aria-label="back"
+        :title="back"
+        @click="emit('back')"
+      />
       <h2 class="feature-page-title">{{ title }}</h2>
       <!-- Toolbar buttons as everywhere in the app (the composer, card headers): ghost, neutral. -->
       <slot name="tools" />
