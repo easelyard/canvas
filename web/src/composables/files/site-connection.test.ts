@@ -82,3 +82,39 @@ test('the latest load reports its own failure, and a reload during a read keeps 
   session.dispose()
   sent[0]!.ports[0]!.close()
 })
+
+test("a folder's page or listing answers as the request asks, and a file its bytes", async () => {
+  const bytes = (text: string) => async () => new TextEncoder().encode(text).buffer as ArrayBuffer
+  const site: SiteIndex = {
+    entry: '/index.html',
+    files: new Map([
+      ['index.html', { size: 5, modified: 10, read: bytes('<p>a') }],
+      ['docs/a.md', { size: 3, modified: 20, read: bytes('# a') }],
+    ]),
+  }
+  const { session, sent, announce } = fixture([Promise.resolve(site)])
+  announce()
+  await settle()
+  const port = sent[0]!.ports[0]!
+  const ask = (path: string, dirView: boolean) =>
+    new Promise<Record<string, unknown>>((resolve) => {
+      port.onmessage = ({ data }) => resolve(data as Record<string, unknown>)
+      port.postMessage({ type: 'fetch', id: 1, path, dirView })
+    })
+  const page = await ask('/', false)
+  assert.equal(page.contentType, 'text/html; charset=utf-8')
+  assert.equal(new TextDecoder().decode(page.body as ArrayBuffer), '<p>a')
+  const listed = await ask('/', true)
+  assert.equal(listed.status, 200)
+  assert.deepEqual(listed.listing, {
+    path: '',
+    entries: [
+      { name: 'docs', folder: true, modified: 20 },
+      { name: 'index.html', folder: false, size: 5, modified: 10 },
+    ],
+  })
+  assert.deepEqual((await ask('/docs', true)).location, '/docs/?force_dir_view=1')
+  assert.equal((await ask('/missing/', false)).status, 404)
+  session.dispose()
+  port.close()
+})
