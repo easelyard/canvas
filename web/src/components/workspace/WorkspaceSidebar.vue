@@ -37,12 +37,10 @@ const assets = useAssets()
 const assetsIndicator = computed<CanvasIndicator | undefined>(() =>
   assets.unread.value ? { count: assets.unread.value, status: 'done' } : undefined,
 )
-// Requests waiting for a person count on Automation's row, with the dot of an agent that asks.
+// Automation's row counts the sessions that run, with an agent's dot: asking while a request waits
+// for a person, at work, idle, or none.
 const automation = useAutomation()
 const prompts = computed(() => automation.summary.value?.prompts.length ?? 0)
-const automationIndicator = computed<CanvasIndicator | undefined>(() =>
-  prompts.value ? { count: prompts.value, status: 'attention' } : undefined,
-)
 const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
 
 /** One agent list is open at a time. */
@@ -130,7 +128,7 @@ function addConnection() {
             icon="i-lucide-bot"
             :name="t('automation.title')"
             :active="shell.featurePage?.feature === 'automation'"
-            :indicator="automationIndicator"
+            :indicator="automation.indicator.value"
             :detail="prompts ? t('automation.waiting', prompts) : undefined"
             :fresh="workspace.freshStatuses"
             :agents="() => []"

@@ -20,6 +20,7 @@ watch(
 const rows = computed(() =>
   (
     [
+      ['sessionLimit', 1, 32],
       ['promptSeconds', 5, 3600],
       ['takeoverIdleMinutes', 1, 1440],
       ['sessionIdleHours', 1, 24 * 365],

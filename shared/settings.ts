@@ -30,18 +30,22 @@ export const defaultCliSettings = (): CliSettings => ({
 })
 /** How automation behaves for the whole instance. */
 export interface AutomationSettings {
+  /** Sessions one connection may run at once; one more is refused, nothing ends for it. */
+  sessionLimit: number
   /** How long an approval prompt waits; no answer denies. */
   promptSeconds: number
   /** A takeover that takes no input for this long is released. */
   takeoverIdleMinutes: number
   /** A session idle for this long ends. */
   sessionIdleHours: number
-  /** Activity rows kept, and also shown; the oldest go first. */
+  /** Timeline rows kept, of every session together; the oldest go first. An ended session stays
+   * on the Automation page while any of its rows does. */
   logRows: number
-  /** Activity rows older than this are dropped. */
+  /** Timeline rows older than this are dropped. */
   logDays: number
 }
 export const defaultAutomationSettings = (): AutomationSettings => ({
+  sessionLimit: 4,
   promptSeconds: 120,
   takeoverIdleMinutes: 10,
   sessionIdleHours: 24,

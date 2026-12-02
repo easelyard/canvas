@@ -193,14 +193,40 @@ export async function bridgeFixture(t: TestContext) {
     await rm(root, { recursive: true, force: true })
   })
   /**
+   * The session each pane (or '' outside any) started last, as an agent keeps what `canvas
+   * automation start` printed in its environment: later commands there name it, unless a command
+   * names its own (`--session`, or CANVAS_AUTOMATION_SESSION in `env`, '' for none).
+   */
+  const kept = new Map<string, string>()
+  /**
    * Runs `canvas …` in a pane (by default the origin's), or with `pane: null` outside any; `stop`
    * ends it as a person interrupting it would.
    */
-  const canvas = (
+  const canvas = async (
     args: string[],
     pane: string | null = 'origin-pane',
     env: NodeJS.ProcessEnv = {},
     stop?: AbortSignal,
+  ) => {
+    const place = pane ?? ''
+    const automationCommand = args[0] === 'automation' && args[1] !== 'start'
+    const keeps =
+      automationCommand && !args.includes('--session') && !('CANVAS_AUTOMATION_SESSION' in env)
+    const result = await run(
+      args,
+      pane,
+      keeps && kept.has(place) ? { CANVAS_AUTOMATION_SESSION: kept.get(place), ...env } : env,
+      stop,
+    )
+    if (args[0] === 'automation' && args[1] === 'start' && result.code === 0)
+      kept.set(place, result.stdout.trim())
+    return result
+  }
+  const run = (
+    args: string[],
+    pane: string | null,
+    env: NodeJS.ProcessEnv,
+    stop: AbortSignal | undefined,
   ) =>
     new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, cliArgs(args), {

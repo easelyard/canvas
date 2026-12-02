@@ -51,10 +51,10 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await rm(root, { recursive: true, force: true })
   })
-  const canvas = (args: string[], env: NodeJS.ProcessEnv = {}) =>
+  const canvas = (args: string[], env: NodeJS.ProcessEnv = {}, cwd = root) =>
     new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, cliArgs(['automation', ...args]), {
-        cwd: root,
+        cwd,
         env: {
           PATH: process.env.PATH,
           LANG: 'C.UTF-8',
@@ -75,10 +75,11 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
 }
 
 test('canvas automation sends one request per command, as the options name it', async (t) => {
-  const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e'
+  const STARTED = 'as_7k3q9m2xfd',
+    SESSION = 'as_0f8fad5bd9'
   const f = await fixture(t, (header) =>
     header.action === 'start'
-      ? [{ ok: true, session: 'S-1', name: 'builder' }]
+      ? [{ ok: true, session: STARTED, name: 'builder' }]
       : header.action === 'read'
         ? [
             { state: 'asking', expiresAt: 1 },
@@ -88,20 +89,41 @@ test('canvas automation sends one request per command, as the options name it', 
           ? [{ ok: true, status: null, wait: { ended: true, reason: 'status', status: 'idle' } }]
           : [{ ok: true }],
   )
+  // The id alone on standard output, for a script; how to keep it, for a person.
   const started = await f.canvas(['start', '--name', 'builder'])
-  assert.deepEqual([started.code, started.stdout, started.stderr], [0, 'S-1\n', ''])
-  const read = await f.canvas(['read', 'Alpha/build', '--lines', '20'])
+  assert.deepEqual(
+    [started.code, started.stdout, started.stderr],
+    [
+      0,
+      `${STARTED}\n`,
+      `canvas: later commands need this session: --session ${STARTED}, or CANVAS_AUTOMATION_SESSION=${STARTED} in the environment or in a .env here or above\n`,
+    ],
+  )
+  // A flag beats the environment, and an id reads in any case, I and L as 1, O as 0.
+  const read = await f.canvas(
+    ['read', '--session', 'AS_7K3Q9M2XFD', 'Alpha/build', '--lines', '20'],
+    {
+      CANVAS_AUTOMATION_SESSION: SESSION,
+    },
+  )
   assert.deepEqual([read.code, read.stdout], [0, 'screen\n'], 'a person was asked, then it read')
   const sent = await f.canvas(['send', 'Alpha/build/2', 'make test', '--wait', '--timeout', '30'], {
     CANVAS_AUTOMATION_SESSION: SESSION,
   })
   assert.equal(sent.code, 0, sent.stderr)
   assert.deepEqual(JSON.parse(sent.stdout).wait, { ended: true, reason: 'status', status: 'idle' })
-  assert.equal((await f.canvas(['keys', 'Alpha/build', 'ctrl+c', 'enter'])).code, 0)
+  assert.equal(
+    (
+      await f.canvas(['keys', 'Alpha/build', 'ctrl+c', 'enter'], {
+        CANVAS_AUTOMATION_SESSION: 'as_0f8fad5bdl',
+      })
+    ).code,
+    0,
+  )
   const frame = { version: 1, nativeSocket: f.nativeSocket, paneId: 'w1:p1', kind: 'automation' }
   assert.deepEqual(f.headers, [
     { ...frame, action: 'start', name: 'builder' },
-    { ...frame, action: 'read', target: 'Alpha/build', lines: 20 },
+    { ...frame, action: 'read', session: STARTED, target: 'Alpha/build', lines: 20 },
     {
       ...frame,
       action: 'send',
@@ -111,8 +133,43 @@ test('canvas automation sends one request per command, as the options name it', 
       text: 'make test',
       wait: true,
     },
-    { ...frame, action: 'keys', target: 'Alpha/build', keys: ['ctrl+c', 'enter'] },
+    {
+      ...frame,
+      action: 'keys',
+      session: 'as_0f8fad5bd1',
+      target: 'Alpha/build',
+      keys: ['ctrl+c', 'enter'],
+    },
   ])
+})
+
+test('canvas automation reads its session from the nearest .env up, after the environment', async (t) => {
+  const f = await fixture(t, () => [{ ok: true }])
+  const top = await mkdtemp(join(tmpdir(), 'canvas-dotenv-'))
+  t.after(() => rm(top, { recursive: true, force: true }))
+  const deeper = join(top, 'project', 'src')
+  await mkdir(deeper, { recursive: true })
+  await writeFile(join(top, '.env'), 'CANVAS_AUTOMATION_SESSION=as_aaaaaaaaaa\n')
+  await writeFile(
+    join(top, 'project', '.env'),
+    "OTHER=1\nexport CANVAS_AUTOMATION_SESSION='as_bbbbbbbbbb' # this project's\n",
+  )
+  assert.equal((await f.canvas(['status'], {}, deeper)).code, 0)
+  assert.equal(
+    (await f.canvas(['status'], { CANVAS_AUTOMATION_SESSION: 'as_cccccccccc' }, deeper)).code,
+    0,
+  )
+  assert.equal((await f.canvas(['status'], {}, top)).code, 0)
+  assert.deepEqual(
+    f.headers.map((header) => header.session),
+    ['as_bbbbbbbbbb', 'as_cccccccccc', 'as_aaaaaaaaaa'],
+    'the nearest .env, the environment before any file',
+  )
+  const empty = await mkdtemp(join(tmpdir(), 'canvas-dotenv-none-'))
+  t.after(() => rm(empty, { recursive: true, force: true }))
+  const none = await f.canvas(['status'], {}, empty)
+  assert.equal(none.code, 2)
+  assert.match(none.stderr, /automation status needs a session: --session ID/u)
 })
 
 test('canvas automation says each refusal in its own words, never the server’s', async (t) => {
@@ -127,7 +184,10 @@ test('canvas automation says each refusal in its own words, never the server’s
   const f = await fixture(t, () => [{ ok: false, ...(reasons[next++] as object) }])
   const said = []
   for (let index = 0; index < reasons.length; index++)
-    said.push((await f.canvas(['take', 'Alpha/build'])).stderr)
+    said.push(
+      (await f.canvas(['take', 'Alpha/build'], { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' }))
+        .stderr,
+    )
   assert.deepEqual(said, [
     'canvas: denied in Canvas\n',
     'canvas: taken over by "agent\\u001b]52;c;x\\u0007"\n',
@@ -142,13 +202,18 @@ test('canvas automation usage errors name what is wrong and send nothing', async
   for (const [args, error] of [
     [['read'], 'automation read needs a TARGET'],
     [['start', 'extra'], 'automation start takes no arguments'],
+    [['start', '--session', 'as_aaaaaaaaaa'], '--session does not apply to automation start'],
+    [
+      ['status', '--session', 'as_short'],
+      '--session is not a session id canvas automation start printed',
+    ],
     [['send', 'Alpha/build'], 'automation send takes TARGET and one TEXT'],
     [['keys', 'Alpha/build'], 'automation keys needs at least one KEY'],
     [['read', 'Alpha/build', '--wait'], '--wait does not apply to automation read'],
     [['wait', 'Alpha/build', '--timeout', 'soon'], '--timeout needs a number'],
     [['fly'], 'unknown automation command: fly'],
   ] as const) {
-    const result = await f.canvas([...args])
+    const result = await f.canvas([...args], { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' })
     assert.equal(result.code, 2, args.join(' '))
     assert.ok(result.stderr.endsWith(`canvas automation: error: ${error}\n`), result.stderr)
   }
@@ -179,7 +244,7 @@ test('canvas automation escapes what other terminals named, in every line it pri
         ],
   )
   for (const args of [['ls'], ['status'], ['ls', '--json']]) {
-    const { stdout } = await f.canvas(args)
+    const { stdout } = await f.canvas(args, { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' })
     assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/u, args.join(' '))
   }
 })

@@ -960,18 +960,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :pane-id="status.focusedPaneId"
         :description="data.subtitle"
       />
-      <TerminalAutomation :source-id="data.sourceId" :window-id="data.windowId" place="origin" />
       <!-- What every viewer must know of the window now, in one place after its title. -->
       <span class="terminal-chips">
         <RecordingStatus
           v-if="!closed"
           :control="recording"
           place="header"
-          :compact="data.mobile"
-        /><TerminalAutomation
-          :source-id="data.sourceId"
-          :window-id="data.windowId"
-          place="chip"
           :compact="data.mobile"
         />
       </span>
@@ -1210,6 +1204,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
         v-if="!closed"
         :control="recording"
         place="body"
+        :read-only="mobilePreview"
+      />
+      <TerminalAutomation
+        v-if="!closed"
+        :source-id="data.sourceId"
+        :window-id="data.windowId"
         :read-only="mobilePreview"
       />
       <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">

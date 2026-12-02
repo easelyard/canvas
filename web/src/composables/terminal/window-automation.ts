@@ -1,5 +1,5 @@
-// A window's automation as this browser sees it: the session holding it, whether people keep it to
-// themselves, and the sessions started in it. Every viewer of the window holds it, whatever its
+// A window's automation as this browser sees it: the session holding it, and whether people keep it
+// to themselves. Every viewer of the window holds it, whatever its
 // Features; like the window's recording, it arrives on the window's channel and is kept here by
 // window, for every card of it.
 import { shallowReactive } from 'vue'
@@ -9,7 +9,7 @@ type WindowAutomation = Omit<AutomationWindowState, 'type'>
 const windows = shallowReactive(new Map<string, WindowAutomation>())
 const key = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
 
-/** The window's automation, when a session holds it, people keep it or a session started in it. */
+/** The window's automation, when a session holds it or people keep it. */
 export const windowAutomation = (sourceId: string, windowId: string) =>
   windows.get(key(sourceId, windowId))
 
@@ -24,23 +24,15 @@ const isTakeover = (value: unknown): value is WindowAutomation['takeover'] => {
   )
 }
 
-const isSessions = (value: unknown): value is WindowAutomation['sessions'] =>
-  Array.isArray(value) &&
-  value.every(
-    (session: WindowAutomation['sessions'][number]) =>
-      !!session && typeof session.id === 'string' && typeof session.name === 'string',
-  )
-
 export function receiveAutomation(
   sourceId: string,
   windowId: string,
   message: Record<string, unknown>,
 ): boolean {
   if (message.type !== 'automation') return false
-  const { takeover, exclusive, sessions } = message
-  if (!isTakeover(takeover) || typeof exclusive !== 'boolean' || !isSessions(sessions)) return true
-  if (takeover || exclusive || sessions.length)
-    windows.set(key(sourceId, windowId), { takeover, exclusive, sessions })
+  const { takeover, exclusive } = message
+  if (!isTakeover(takeover) || typeof exclusive !== 'boolean') return true
+  if (takeover || exclusive) windows.set(key(sourceId, windowId), { takeover, exclusive })
   else windows.delete(key(sourceId, windowId))
   return true
 }

@@ -7,6 +7,7 @@ import type { Socket } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
+  automationSessionId,
   trustCovers,
   type AutomationAccess,
   type AutomationAnswer,
@@ -15,7 +16,6 @@ import {
   type AutomationReleaseReason,
   type AutomationTakeover,
   type AutomationTrust,
-  type AutomationView,
   type AutomationWindow,
   type AutomationWindowState,
 } from '../shared/automation.ts'
@@ -57,7 +57,6 @@ const nothingShown: AutomationWindowState = {
   type: 'automation',
   takeover: null,
   exclusive: false,
-  sessions: [],
 }
 
 /** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
@@ -75,7 +74,7 @@ const requestSchema = z.object({
     'keys',
     'interrupt',
   ]),
-  session: z.string().uuid().optional(),
+  session: z.string().regex(automationSessionId).optional(),
   name: z.string().max(200).optional(),
   target: z.string().min(1).max(1000).optional(),
   lines: z.number().int().min(0).max(100_000).optional(),
@@ -183,6 +182,10 @@ export class AutomationService implements Disposable {
   constructor(private readonly options: AutomationOptions) {
     this.store = options.store
     this.records = options.store.automation
+    // A session is at work while a request of it is in flight or a question of it waits.
+    this.records.busy = (id) =>
+      [...this.inFlight].some((request) => request.sessionId === id) ||
+      [...this.pending.values()].some((pending) => pending.prompt.sessionId === id)
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -208,11 +211,11 @@ export class AutomationService implements Disposable {
   }
 
   // What a person does in a browser.
-  view(): AutomationView {
-    return this.records.view()
-  }
-  sessions(query: { size: number; page?: number; focus?: string }) {
+  sessions(query: { size: number; page?: number }) {
     return this.records.sessionPage(query)
+  }
+  sessionView(id: string) {
+    return this.records.sessionView(id)
   }
   setTrust(sessionId: string, trust: AutomationTrust): boolean {
     return this.records.setTrust(sessionId, trust)
@@ -336,7 +339,7 @@ export class AutomationService implements Disposable {
         request.why = 'unauthorized'
       if (request.why) request.abort.abort()
     }
-    this.show(takeovers, [...sessions.values()], released)
+    this.show(takeovers, released)
     this.follow(sources)
   }
 
@@ -395,13 +398,12 @@ export class AutomationService implements Disposable {
   }
 
   /**
-   * Tells each window's viewers of a change in who holds it, whether people keep it or which
-   * sessions started in it; a recording of the window marks who took it over, and whether they
-   * let it go or a person took it back.
+   * Tells each window's viewers of a change in who holds it, or whether people keep it; a
+   * recording of the window marks who took it over, and whether they let it go or a person took
+   * it back.
    */
   private show(
     takeovers: AutomationTakeover[],
-    sessions: readonly AutomationSession[],
     released: ReadonlyMap<string, AutomationReleaseReason>,
   ) {
     const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
@@ -413,7 +415,7 @@ export class AutomationService implements Disposable {
           key,
           (found = {
             window: { sourceId: window.sourceId, windowId: window.windowId },
-            state: { ...nothingShown, sessions: [] },
+            state: { ...nothingShown },
           }),
         )
       return found.state
@@ -421,12 +423,6 @@ export class AutomationService implements Disposable {
     for (const item of takeovers)
       entry(item).takeover = { sessionId: item.sessionId, name: item.name }
     for (const item of this.records.exclusiveWindows()) entry(item).exclusive = true
-    for (const session of sessions)
-      if (session.windowId)
-        entry({ sourceId: session.sourceId, windowId: session.windowId }).sessions.push({
-          id: session.id,
-          name: session.name,
-        })
     const previous = this.shown
     this.shown = shown
     for (const key of new Set([...previous.keys(), ...shown.keys()])) {
@@ -497,8 +493,23 @@ export class AutomationService implements Disposable {
       // boot is known before a session of it starts, so that a new boot ends it.
       const listed = await this.options.resources(source).catch(() => undefined)
       if (listed) this.observe(listed)
-      // A CLI gone meanwhile starts nothing, and replaces nothing.
+      // A CLI gone meanwhile starts nothing.
       signal.throwIfAborted()
+      // A connection runs a few sessions at once; one more is refused, and its CLI is told which
+      // run, so that one can be ended: nothing ends on its own to make room.
+      const running = this.records.sessionsOf(source.id)
+      const limit = this.store.settings().automation.sessionLimit
+      if (running.length >= limit) {
+        const named = await this.windowNames()
+        throw new Refused('automation-limit', {
+          limit,
+          sessions: running.map((item) => ({
+            id: item.id,
+            name: item.name,
+            ...(item.windowId ? { origin: named(item as AutomationWindow) } : {}),
+          })),
+        })
+      }
       const session = this.records.start(
         sessionName(request.name, window?.name ?? source.name),
         source.id,
@@ -507,7 +518,7 @@ export class AutomationService implements Disposable {
       )
       return { session: session.id, name: session.name }
     }
-    const session = await this.session(source, pane, request.session)
+    const session = await this.session(source, request.session)
     this.records.active(session)
     if (request.action === 'end') {
       this.records.end((item) => item.id === session.id, 'end')
@@ -516,6 +527,7 @@ export class AutomationService implements Disposable {
     // From here the request lasts as long as it must: it stops when its session ends.
     const inFlight: InFlight = { sessionId: session.id, abort: new AbortController() }
     this.inFlight.add(inFlight)
+    this.statesChanged()
     const stopped = AbortSignal.any([signal, inFlight.abort.signal])
     try {
       return await abortable(
@@ -541,6 +553,9 @@ export class AutomationService implements Disposable {
       throw error
     } finally {
       this.inFlight.delete(inFlight)
+      // Its last request ends now: a minute from now, with nothing else under way, it is idle.
+      this.records.active(session)
+      this.statesChanged()
     }
   }
 
@@ -647,20 +662,18 @@ export class AutomationService implements Disposable {
   }
 
   /**
-   * The session a request uses: the one it names, of this connection, else the one its pane
-   * started. Outside any pane, where several may run, a request names its own.
+   * The session a request names, by the id its start gave: a connection may run several, from one
+   * pane or from many, and none is ever guessed. It is of this connection, or it is none.
    */
-  private async session(source: Source, pane: string, id: string | undefined) {
-    const candidates = id ? [] : this.records.sessionsFrom(source.id, pane)
-    if (candidates.length > 1) throw new Refused('automation-session-ambiguous')
-    const found = id ? this.records.session(id) : candidates[0]
-    if (!found) {
-      const because = id ? this.records.endedBecause(id) : undefined
+  private async session(source: Source, id: string | undefined) {
+    if (!id) throw new Refused('automation-no-session')
+    const found = this.records.session(id)
+    if (!found || found.sourceId !== source.id) {
+      const because = found ? undefined : this.records.endedBecause(id)
       throw because
         ? new Refused('automation-session-ended', { because })
         : new Refused('automation-no-session')
     }
-    if (found.sourceId !== source.id) throw new Refused('automation-no-session')
     if (found.windowId) {
       const listed = await this.options.resources(source).catch(() => undefined)
       if (listed) this.observe(listed)
@@ -898,14 +911,27 @@ export class AutomationService implements Disposable {
     return result
   }
 
-  private async status(session: AutomationSession) {
-    const current = this.current(session)
+  /** How a CLI names windows: `connection/window`, by what every connection lists now. */
+  private async windowNames() {
     const names = new Map<string, string>()
     for (const { source, resource } of await this.listings())
       for (const window of resource.spaces.flatMap((space) => space.windows))
         names.set(`${source.id}/${window.id}`, `${source.name}/${window.name}`)
-    const named = (window: AutomationWindow) =>
+    return (window: AutomationWindow) =>
       names.get(`${window.sourceId}/${window.windowId}`) ?? `${window.sourceId}/${window.windowId}`
+  }
+  /** Publishes when a session went to work or stopped, which only the shared state says. */
+  private statesKey = ''
+  private statesChanged() {
+    const key = JSON.stringify(this.records.states())
+    if (key === this.statesKey) return
+    this.statesKey = key
+    this.store.publish()
+  }
+
+  private async status(session: AutomationSession) {
+    const current = this.current(session)
+    const named = await this.windowNames()
     return {
       id: current.id,
       name: current.name,

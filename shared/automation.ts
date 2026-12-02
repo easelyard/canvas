@@ -1,7 +1,29 @@
 // Automation: a session a terminal starts with `canvas automation`, through which it reads and
 // drives other terminals. Every viewer of a window holds its automation on the window's channel,
-// as its recording; the shared state holds only the prompts waiting, a count and a revision, and
-// the Automation page fetches its sessions a page at a time, and the log.
+// as its recording; the shared state holds the prompts waiting, the sessions that run and whether
+// each is at work, and a revision; the Automation page fetches the sessions, ended ones too, a page
+// at a time, and one session's timeline.
+
+/**
+ * A session's id: `as_` and ten Crockford base32 digits (50 random bits), as a typed API key is
+ * written, recognisable in a .env or a log and one selection to copy. It is what every command
+ * after `start` names, so it is short; it is no secret: only the connection that started it uses it.
+ */
+export const automationSessionId = /^as_[0-9a-hjkmnp-tv-z]{10}$/
+const crockford = '0123456789abcdefghjkmnpqrstvwxyz'
+/** A new session id, from 10 random bytes (5 bits each, so every digit is equally likely). */
+export const newAutomationSessionId = (random: Uint8Array) =>
+  'as_' + Array.from(random.subarray(0, 10), (byte) => crockford[byte & 31]).join('')
+/**
+ * An id as a person or a program may write it: any case, I and L for 1, O for 0, as Crockford
+ * reads them; undefined when it is no session id.
+ */
+export function parseAutomationSessionId(text: string): string | undefined {
+  const value = text.trim().toLowerCase()
+  if (!value.startsWith('as_')) return
+  const id = 'as_' + value.slice(3).replace(/[il]/g, '1').replace(/o/g, '0')
+  return automationSessionId.test(id) ? id : undefined
+}
 
 /** What a session may do without asking: nothing, read every terminal, or also take any over. */
 export type AutomationTrust = 'none' | 'read' | 'readwrite'
@@ -42,7 +64,7 @@ export interface AutomationTakeover extends AutomationWindow {
   takenAt: number
 }
 
-/** A session as every viewer knows it: enough to mark the terminal it started from. */
+/** A session: its id, the name it gave itself, and where it started. */
 export interface AutomationSessionSummary {
   id: string
   name: string
@@ -50,16 +72,24 @@ export interface AutomationSessionSummary {
   windowId?: string
 }
 
-/** What every browser holds, however many sessions run; the Automation page fetches the rest. */
+/**
+ * Whether a session is at work, as an agent is: it holds a terminal, has a request in flight or a
+ * question waiting for a person, or made a request within the last minute. Else it is idle.
+ */
+export type AutomationSessionState = 'active' | 'idle'
+/** How long after its last request a session still counts as at work. */
+export const AUTOMATION_ACTIVE_MS = 60_000
+
+/** What every browser holds: the sessions that run, a few per connection, and what waits. */
 export interface AutomationSummary {
   /** Changes with every change, so the page knows to fetch again. */
   revision: number
-  /** How many sessions run, as the Assets summary counts Assets. */
-  count: number
+  /** The sessions that run, the newest first. */
+  sessions: Array<{ id: string; name: string; state: AutomationSessionState }>
   prompts: AutomationPrompt[]
 }
 /** The summary of no automation: no sessions, nothing waiting. */
-export const noAutomation = (): AutomationSummary => ({ revision: 0, count: 0, prompts: [] })
+export const noAutomation = (): AutomationSummary => ({ revision: 0, sessions: [], prompts: [] })
 
 /** A window's automation, as every viewer of it holds it: a window state, like its recording. */
 export interface AutomationWindowState {
@@ -68,8 +98,6 @@ export interface AutomationWindowState {
   takeover: { sessionId: string; name: string } | null
   /** People keep the window to themselves: no session may take it over. */
   exclusive: boolean
-  /** The sessions started in the window's panes, at most one each. */
-  sessions: Array<{ id: string; name: string }>
 }
 
 /** A permission a person gave a session on one window for as long as the session lasts. */
@@ -77,13 +105,20 @@ export interface AutomationGrant extends AutomationWindow {
   access: AutomationAccess
 }
 
+/** A session as the Automation page shows it, running or ended. */
 export interface AutomationSessionView extends AutomationSessionSummary {
   trust: AutomationTrust
   createdAt: number
   activeAt: number
+  /** When it ended, and why; a session that runs has not. */
+  ended?: { at: number; reason: AutomationEndReason }
   /** With the names their terminals had when granted, which the page shows once they are gone. */
   grants: Array<AutomationGrant & AutomationLogTarget>
   takeovers: AutomationTakeover[]
+  /** Reads and writes in the last hour, of every terminal together. */
+  recent: { reads: number; writes: number }
+  /** Its timeline, newest first: the few latest rows in a list, every row it keeps on its own. */
+  log: AutomationLogRow[]
 }
 
 /** A terminal named in the log as it was called then, kept after renames and removal. */
@@ -94,15 +129,7 @@ export interface AutomationLogTarget extends AutomationWindow {
 
 /** Why a session ended, or a takeover was released. */
 export type AutomationEndReason =
-  | 'end'
-  | 'replaced'
-  | 'revoked'
-  | 'disabled'
-  | 'connection'
-  | 'changed'
-  | 'terminal'
-  | 'idle'
-  | 'lost'
+  'end' | 'revoked' | 'disabled' | 'connection' | 'changed' | 'terminal' | 'idle' | 'lost'
 export type AutomationReleaseReason =
   'release' | 'revoked' | 'closed' | 'idle' | 'ended' | 'lost' | 'rights'
 
@@ -122,13 +149,8 @@ export type AutomationEvent =
 
 interface LogRowBase {
   id: number
-  sessionId: string
-  /** The session's name when the row was written. */
-  name: string
   from: number
   to: number
-  /** That session still runs: the row leads to it. */
-  live: boolean
 }
 /** What a session did in one time window: reads and writes per terminal, never their content. */
 export interface AutomationActivityRow extends LogRowBase {
@@ -141,13 +163,6 @@ export type AutomationEventRow = LogRowBase & {
   target?: AutomationLogTarget
 } & AutomationEvent
 export type AutomationLogRow = AutomationActivityRow | AutomationEventRow
-
-/** The Automation page's log; its sessions come a page at a time (`Page<AutomationSessionView>`). */
-export interface AutomationView {
-  log: AutomationLogRow[]
-  /** Rows the log no longer keeps, by count or by age. */
-  dropped: number
-}
 
 /**
  * A name as automation says it, whoever chose it (a session, a program titling its window): one
