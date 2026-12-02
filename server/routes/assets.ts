@@ -173,13 +173,9 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     return asset ? c.json(asset) : c.json({ error: 'Undo expired' }, 404)
   })
 
-  app.post('/api/asset-seen', async (c) => {
-    // A terminal's list, or with neither the Assets page.
-    const seen = associationSchema
-      .partial()
-      .refine((value) => !value.sourceId === !value.windowId, 'A list is a terminal or the page')
-      .parse(await c.req.json())
-    records.markSeen(seen.sourceId, seen.windowId)
+  // A person opened this Asset: any of its files, its download, its site, a card that shows it.
+  app.post('/api/assets/:id/read', (c) => {
+    records.markRead(c.req.param('id'))
     return c.body(null, 204)
   })
 

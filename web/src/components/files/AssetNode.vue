@@ -48,6 +48,7 @@ import {
   deleteAsset,
   displayItem,
   downloadAsset,
+  readAsset,
   removeAssetFiles,
   restoreAssetVersion,
   useAssets,
@@ -73,6 +74,11 @@ const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
 
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
+/** A file of the Asset, shown in the card: the Asset is opened, so it is read. */
+function open(path: string) {
+  readAsset(asset.value.id)
+  shown.value = path
+}
 const shown = useLocalStorage<string | null>(
   () => assetFileKey(props.data.instanceId, props.id),
   null,
@@ -455,7 +461,7 @@ const summary = computed(() =>
           />
           <AssetFileGrid
             :nodes="folderView.shown.value"
-            @open="(item) => (shown = item.path)"
+            @open="(item) => open(item.path)"
             @enter="folderView.go"
             @up="folderView.up"
           />
@@ -467,7 +473,7 @@ const summary = computed(() =>
           :description="asset.description"
           card
           :aria-label="title"
-          @open="(item) => (shown = item.path)"
+          @open="(item) => open(item.path)"
         />
       </div>
     </CardContent>

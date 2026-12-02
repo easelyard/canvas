@@ -643,25 +643,52 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   ])
   assert.equal('assetSeen' in after, false)
   assert.equal(after.assets.unread, 2)
-  // Opening the terminal's list reads its Assets; the page reads the rest, and clears terminals too.
+  assert.equal(f.records.get(pushed.id)!.unread, true, 'a card sees it too')
+  // Opening one Asset reads that one; a terminal's dot stays while it holds another unread.
   await tick()
-  f.records.markSeen(terminal.sourceId, terminal.windowId)
-  assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 1])
+  assert.equal((await f.request(`/api/assets/${pushed.id}/read`, 'POST')).status, 204)
+  const read = f.store.snapshot().assets
+  assert.deepEqual([read.unseen, read.unread], [[], 1], 'the browser upload is still unread')
+  // A timeline's rows carry each Asset's own flag, so the revision moves and they are read again.
+  assert(read.revision > after.assets.revision, 'a read moves the revision on')
   await tick()
   const again = f.records.create({
     provenance: cli,
     association: terminal,
     files: [{ path: 'again.md', hash }],
   })
-  assert.deepEqual(f.store.snapshot().assets.unseen, [`${f.source.id}/w1`])
+  assert.deepEqual(f.store.snapshot().assets.unseen, [`${f.source.id}/w1`], 'the new one is unread')
   await tick()
-  assert.equal((await f.request('/api/asset-seen', 'POST', {})).status, 204)
+  for (const asset of f.records.views()) f.records.markRead(asset.id)
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])
   assert(again.id)
-  // Every open list marks again with each change; one that reads nothing new tells no browser.
+  // Reading one already read tells no browser.
   let published = 0
+  const quiet = f.store.snapshot().assets.revision
   f.store.on('change', () => published++)
-  f.records.markSeen()
-  f.records.markSeen(terminal.sourceId, terminal.windowId)
+  f.records.markRead(again.id)
   assert.equal(published, 0)
+  assert.equal(f.store.snapshot().assets.revision, quiet, 'nor does its revision')
+})
+
+test('an Asset nobody opened is still unread when the server starts again', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-unread-'))
+  const path = join(root, 'canvas.db')
+  const first = new Store(path)
+  first.db.prepare("INSERT INTO blobs(hash,size,created_at) VALUES('kept',2,1)").run()
+  const created = first.assets.create({
+    provenance: upload,
+    files: [{ path: 'a.txt', hash: 'kept' }],
+  })
+  assert.equal(first.assets.get(created.id)!.unread, true)
+  first.close()
+  // Starting again is not opening: only a person reads an Asset.
+  const second = new Store(path)
+  t.after(async () => {
+    second.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  assert.equal(second.assets.get(created.id)!.unread, true)
+  second.assets.markRead(created.id)
+  assert.equal(second.assets.get(created.id)!.unread, false)
 })

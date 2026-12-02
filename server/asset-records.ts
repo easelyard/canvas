@@ -33,7 +33,9 @@ const immutable = (table: string) =>
   `CREATE TRIGGER IF NOT EXISTS ${table}_provenance_immutable BEFORE UPDATE OF ${PROVENANCE.join(', ')} ON ${table} WHEN ${PROVENANCE.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(' OR ')} BEGIN SELECT RAISE(ABORT, 'Asset provenance cannot change'); END`
 
 export const ASSET_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, pushed_at INTEGER, ${provenanceColumnsSql}, description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))`,
+  // `seen_at`: when a person last opened this Asset, in any way: its file, its download, its site,
+  // a card that shows it. An Asset changed since then is unread.
+  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))`,
   'CREATE INDEX IF NOT EXISTS assets_window ON assets(source_id, window_id)',
   // A timeline can show only the Assets one kind of write created.
   'CREATE INDEX IF NOT EXISTS assets_provenance ON assets(provenance_kind) WHERE deleted_at IS NULL',
@@ -46,7 +48,8 @@ export const ASSET_SCHEMA = [
   'CREATE INDEX IF NOT EXISTS asset_versions_blob ON asset_versions(blob_hash)',
   // The last number each path was given, kept when the path is removed: numbers are never reused.
   'CREATE TABLE IF NOT EXISTS asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
-  'CREATE TABLE IF NOT EXISTS asset_seen (source_id TEXT NOT NULL, window_id TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY(source_id,window_id))',
+  // Lists marked everything they showed read until 0.7.0; an Asset is read by opening it now.
+  'DROP TABLE IF EXISTS asset_seen',
   // Timelines page through live Assets newest first, by creation or by last change.
   'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
   'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
@@ -124,10 +127,6 @@ export class AssetRecords {
   constructor(private readonly store: Store) {
     // An undo window does not outlive the process that offered it.
     this.store.db.exec('DELETE FROM assets WHERE deleted_at IS NOT NULL')
-    // The Assets page is read from when Canvas first keeps this record: earlier Assets are read.
-    this.store.db
-      .prepare("INSERT OR IGNORE INTO asset_seen(source_id,window_id,seen_at) VALUES('','',?)")
-      .run(Date.now())
   }
 
   private get db() {
@@ -216,19 +215,15 @@ export class AssetRecords {
   }
 
   private count(): AssetSummary {
-    // An Asset is read once seen on the Assets page or in its terminal's list after its last change.
-    const page = Number(
-      this.db.prepare("SELECT seen_at FROM asset_seen WHERE source_id='' AND window_id=''").get()
-        ?.seen_at ?? 0,
-    )
+    // An Asset is read once a person opens it, in any way, after its last change.
     let count = 0,
       unread = 0
     const unseen: string[] = []
     for (const row of this.db
       .prepare(
-        'SELECT a.source_id, a.window_id, COUNT(*) AS total, SUM(a.updated_at > MAX(COALESCE(s.seen_at, 0), ?)) AS unread FROM assets a LEFT JOIN asset_seen s ON s.source_id=a.source_id AND s.window_id=a.window_id WHERE a.deleted_at IS NULL GROUP BY a.source_id, a.window_id',
+        'SELECT a.source_id, a.window_id, COUNT(*) AS total, SUM(a.updated_at > a.seen_at) AS unread FROM assets a WHERE a.deleted_at IS NULL GROUP BY a.source_id, a.window_id',
       )
-      .all(page)) {
+      .all()) {
       count += Number(row.total)
       unread += Number(row.unread)
       if (row.window_id !== null && Number(row.unread))
@@ -311,6 +306,7 @@ export class AssetRecords {
       id: String(row.id),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
+      unread: Number(row.updated_at) > Number(row.seen_at),
       ...(row.pushed_at ? { pushedAt: Number(row.pushed_at) } : {}),
       provenance: provenanceOf(row),
       description: String(row.description),
@@ -320,21 +316,18 @@ export class AssetRecords {
     }
   }
 
-  /**
-   * A terminal's list, or with no terminal the Assets page, shows what is there now. Browsers hear
-   * of it only when that read something: every open list marks again with each change.
-   */
-  markSeen(sourceId = '', windowId = '') {
+  /** A person opened the Asset: it is read, whatever it was before. */
+  markRead(id: string) {
     const before = this.summary()
     this.db
-      .prepare(
-        'INSERT INTO asset_seen(source_id,window_id,seen_at) VALUES(?,?,?) ON CONFLICT(source_id,window_id) DO UPDATE SET seen_at=excluded.seen_at',
-      )
-      .run(sourceId, windowId, Date.now())
+      .prepare('UPDATE assets SET seen_at=? WHERE id=? AND deleted_at IS NULL')
+      .run(Date.now(), id)
     this.kept = undefined
     const after = this.summary()
+    // Whichever browser opened it, every timeline fetches its rows again: the Asset's own row
+    // carries whether it is unread, and that summary alone does not reach it.
     if (after.unread !== before.unread || after.unseen.join() !== before.unseen.join())
-      this.store.publish()
+      this.changed()
   }
 
   private transaction<T>(task: () => T): T {

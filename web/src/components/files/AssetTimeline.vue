@@ -29,6 +29,7 @@ import {
   useAssetOrder,
   useAssetPage,
   useAssetPageSize,
+  readAsset,
   useAssets,
 } from '../../composables/files/assets'
 import { useAssetFolders } from '../../composables/files/asset-folders'
@@ -112,8 +113,6 @@ watch(
   { flush: 'post' },
 )
 watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))
-// What the list shows is read: a terminal's Assets, or on the page all of them.
-assets.keepSeen(() => props.window)
 
 const count = (files: number) => t('assets.files', files)
 // The rows that fold, as the view in use draws them; the trees are the ones the rows are drawn from.
@@ -126,6 +125,10 @@ const roots = computed(() =>
     return row.children ? [{ asset: asset.id, root: row.key }] : []
   }),
 )
+// An Asset's row arrives folded, so a person opens one to see its files, which also reads it.
+watch(roots, (rows) => rows.forEach(({ asset, root }) => folders.arrive(asset, root)), {
+  immediate: true,
+})
 const anyOpen = computed(() => roots.value.some(({ asset, root }) => folders.isOpen(asset, root)))
 const viewItems = computed<DropdownMenuItem[][]>(() => [
   [
@@ -275,6 +278,7 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
+  readAsset(asset.id)
   void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
@@ -364,7 +368,7 @@ const when = (asset: AssetView) =>
         :key="asset.id"
         :data-asset="asset.id"
         class="feature-row"
-        :class="{ highlighted: highlighted === asset.id }"
+        :class="{ highlighted: highlighted === asset.id, unread: asset.unread }"
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>
@@ -406,4 +410,10 @@ const when = (asset: AssetView) =>
   </FeaturePage>
 </template>
 
-<style scoped></style>
+<style scoped>
+/* An Asset that came or changed since it was last opened: a bar, quieter than a focus. Every list
+   of Assets shows it, the page's and a terminal's. */
+.feature-row.unread:not(.highlighted) {
+  box-shadow: inset 2px 0 var(--ui-primary);
+}
+</style>
