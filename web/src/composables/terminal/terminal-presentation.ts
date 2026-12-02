@@ -167,8 +167,10 @@ export function endFocusSize(session: Session) {
 
 // The content font every terminal shows; the app loads it before any terminal mounts.
 let contentFont = { family: 'monospace', ligatures: false }
+/** The size terminal text has wherever it is shown unzoomed: a card, and a recording played back. */
+export const terminalTextSize = 12
 const fontSize = (session: Session, zoom: number) =>
-  (12 * (session.magnified ? normalizeContentZoom(zoom) : 100)) / 100
+  (terminalTextSize * (session.magnified ? normalizeContentZoom(zoom) : 100)) / 100
 export const terminalFont = (size: number): CellFontOptions => ({
   ...contentFont,
   size,
