@@ -1,6 +1,8 @@
 export default {
   title: '自动化',
   sessions: '自动化会话',
+  running: '正在运行',
+  history: '历史会话',
   sessionCount: '无会话 | {count} 个会话 | {count} 个会话',
   waiting: '{count} 个请求待答复',
   requests: '待答复的请求',

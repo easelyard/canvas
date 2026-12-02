@@ -52,7 +52,13 @@ const counts = (item: { reads: number; writes: number }) =>
 
 <template>
   <ol class="automation-timeline" :class="{ compact }">
-    <li v-for="row in rows" :key="row.id" class="automation-entry">
+    <li
+      v-for="(row, index) in rows"
+      :key="row.id"
+      class="automation-entry"
+      :class="{ first: index === 0, last: index === rows.length - 1 }"
+    >
+      <span class="automation-entry-dot" aria-hidden="true" />
       <time class="automation-entry-time">{{ span(row) }}</time>
       <ul v-if="row.kind === 'activity'" class="automation-entry-body">
         <li v-for="item in row.terminals" :key="`${item.sourceId}/${item.windowId}`">
@@ -74,49 +80,71 @@ const counts = (item: { reads: number; writes: number }) =>
 </template>
 
 <style scoped>
-/* One rail down the left, a dot at each row's time: the newest at the top. */
+/* One rail down the left, a dot at each row's time: the newest at the top. A row is a dot column,
+   then its time and its body. The dot sits on the rail, centred on the time's line; the rail runs
+   from the first dot's centre to the last one's, drawn per row between its own dot and the one
+   below, so it never passes an end. A list of one row has no rail. */
+/* --timeline-gap is this list's row gap, which the rail crosses to reach the next dot. */
 .automation-timeline {
+  --timeline-gap: 10px;
   display: grid;
-  gap: 10px;
+  gap: var(--timeline-gap);
   margin: 0;
-  padding: 0 0 0 14px;
+  padding: 0;
   list-style: none;
-  border-left: 1px solid var(--ui-border);
 }
 .automation-timeline.compact {
-  gap: 6px;
+  --timeline-gap: 6px;
 }
 .automation-entry {
   position: relative;
   display: grid;
-  gap: 2px;
+  grid-template-columns: 7px minmax(0, 1fr);
+  column-gap: 7px;
   min-width: 0;
 }
-.automation-entry::before {
-  content: '';
-  position: absolute;
-  top: 6px;
-  left: -17.5px;
-  width: 6px;
-  height: 6px;
+/* The dot starts on the time's first line and is half its size above that line's middle. */
+.automation-entry-dot {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  width: 7px;
+  height: 7px;
+  margin-top: calc(var(--text-xs) * 0.6 - 3px);
   border-radius: 50%;
   background: var(--ui-border-accented);
 }
-.automation-entry:first-child::before {
+.automation-entry.first .automation-entry-dot {
   background: var(--ui-text-muted);
 }
+/* The rail runs from this dot's centre to the next row's dot, across the row gap. */
+.automation-entry:not(.last) .automation-entry-dot::after {
+  content: '';
+  position: absolute;
+  /* From this dot's bottom edge to the top edge of the next row's dot. */
+  top: calc(var(--text-xs) * 0.6 + 3.5px);
+  bottom: calc(-1 * var(--timeline-gap) - var(--text-xs) * 0.6 + 3.5px);
+  left: 3px;
+  width: 1px;
+  background: var(--ui-border);
+}
+
 .automation-entry-time {
+  grid-column: 2;
+  grid-row: 1;
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 .automation-entry-body {
+  grid-column: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
   min-width: 0;
-  margin: 0;
+  margin: 2px 0 0;
   padding: 0;
   list-style: none;
   color: var(--ui-text);

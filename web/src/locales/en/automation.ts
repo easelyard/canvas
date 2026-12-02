@@ -1,6 +1,8 @@
 export default {
   title: 'Automation',
   sessions: 'Automation sessions',
+  running: 'Running',
+  history: 'History',
   sessionCount: 'No sessions | {count} session | {count} sessions',
   waiting: '{count} waiting',
   requests: 'Waiting for an answer',

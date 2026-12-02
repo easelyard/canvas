@@ -363,7 +363,7 @@ test('an ended session stays on the page while its timeline keeps a row, and goe
   assert.ok(records.sessionView(busy.id))
 })
 
-test('the page lists running sessions first, newest first, then ended ones, latest ended first', async (t) => {
+test('running sessions are all shown, and only ended ones are paged', async (t) => {
   const { records, clock } = await fixture(t)
   const names = ['a', 'b', 'c', 'd'].map((name) => {
     clock.now += minute
@@ -374,10 +374,19 @@ test('the page lists running sessions first, newest first, then ended ones, late
   clock.now += minute
   records.end((session) => session.id === names[2]!.id, 'revoked')
   const page = (number: number) =>
-    records.sessionPage({ size: 3, page: number }).items.map((item) => item.name)
+    records.sessionPage({ size: 1, page: number }).items.map((item) => item.name)
+  // Live state never pages: b and d run on every page, above that page's ended session.
   assert.deepEqual(page(1), ['d', 'b', 'c'])
-  assert.deepEqual(page(2), ['a'])
-  assert.equal(records.sessionPage({ size: 3 }).total, 4)
+  assert.deepEqual(page(2), ['d', 'b', 'a'])
+  // The pager counts the ended sessions alone.
+  assert.equal(records.sessionPage({ size: 1 }).total, 2)
+  // More running sessions than a page holds still all show.
+  for (const name of ['e', 'f']) {
+    clock.now += minute
+    records.start(name, source.id, undefined, '')
+  }
+  assert.deepEqual(page(2), ['f', 'e', 'd', 'b', 'a'])
+  assert.equal(records.sessionPage({ size: 1 }).total, 2)
 })
 
 test('a card shows a session’s three newest rows, and what it read and wrote in the last hour', async (t) => {

@@ -2,8 +2,8 @@
  * The canvas controls at the bottom left (the minimap standing on the toolbar) are one zone for
  * the pointer: the controls and the gap between them. What the zone does is decided by where the
  * pointer came from when it entered, not by time:
- * - from a focused terminal's content, the zone yields: faint, and pointer events pass to the
- *   terminal underneath;
+ * - from a focused terminal's content, the zone yields: gone entirely, so the terminal is never
+ *   covered by controls that came from the terminal itself; pointer events pass to it;
  * - from anywhere else (the canvas, the sidebar, another card, outside the window), the zone is
  *   engaged: opaque and usable, across the gap from one control to the other.
  * The decision holds while the pointer stays in the zone. It leaves only once the pointer is a
@@ -110,7 +110,7 @@ export const leftZone = (memory: ZoneMemory): ZoneMemory => ({ ...memory, fromTe
 export type ControlsLook = 'engaged' | 'yielding' | 'covering' | undefined
 /**
  * `covering`: at rest with the pointer on the focused terminal under the zone, so the controls
- * dim and let the pointer through.
+ * dim and let the pointer through. `yielding` shows them at no opacity at all.
  */
 export const zoneLook = (memory: ZoneMemory, covering: boolean): ControlsLook =>
   memory.state !== 'idle' ? memory.state : covering ? 'covering' : undefined
