@@ -10,7 +10,13 @@ import type {
   SitePreviewReady,
   SitePreviewShellMessage,
 } from '../../../../shared/site-preview'
-import { resolveSitePath, SiteArchiveError, siteContentType } from '../../utils/files/site-preview'
+import {
+  resolveSitePath,
+  SiteArchiveError,
+  siteContentType,
+  siteListing,
+  type SiteFileFacts,
+} from '../../utils/files/site-preview'
 
 export type SiteFailure = 'blocked' | 'timeout' | 'large' | 'unreadable' | 'empty'
 export type SiteState =
@@ -19,10 +25,14 @@ export type SiteState =
 /** How long the shell may take to load and to start its service worker. */
 const SHELL_MS = 20_000
 
-/** The files a site has, each under its path in the site, and the page it opens at. */
+/** One file of a site: its bytes when asked for, and what a listing says of it. */
+export interface SiteFile extends SiteFileFacts {
+  read(): Promise<ArrayBuffer>
+}
+/** The files a site has, each under its path in the site, and the path it opens at. */
 export interface SiteIndex {
   entry: string
-  files: Map<string, () => Promise<ArrayBuffer>>
+  files: Map<string, SiteFile>
 }
 
 /** A path as an address: each segment encoded, so any file name survives as one. */
@@ -74,15 +84,17 @@ export function connectSite(
   const send = (message: SitePreviewPageMessage, transfer: Transferable[] = []) =>
     port?.postMessage(message, transfer)
 
-  async function answer(id: number, path: string) {
+  async function answer(id: number, path: string, dirView: boolean) {
     let reply: SitePreviewAnswer
     try {
       const { files } = await index()
-      const found = resolveSitePath(path, files)
+      const found = resolveSitePath(path, files, dirView)
       if (!found) reply = { status: 404 }
       else if ('redirect' in found) reply = { status: 302, location: found.redirect }
+      else if ('listing' in found)
+        reply = { status: 200, listing: siteListing(files, found.listing) }
       else {
-        const body = await files.get(found.path)!()
+        const body = await files.get(found.path)!.read()
         reply = { status: 200, contentType: siteContentType(found.path), body }
       }
     } catch {
@@ -102,7 +114,7 @@ export function connectSite(
       Number.isSafeInteger(message.id) &&
       typeof message.path === 'string'
     )
-      void answer(message.id, message.path)
+      void answer(message.id, message.path, message.dirView === true)
   }
   // Only this frame's shell, on its own origin, gets a port. A frame that loads again gets a new one,
   // and only the latest load is answered, so a reload during the first read keeps its port.

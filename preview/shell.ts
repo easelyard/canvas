@@ -97,7 +97,7 @@ function forward(event: MessageEvent) {
   if (!connected) return reply.postMessage(null)
   const id = ++next
   pending.set(id, reply)
-  send({ type: 'fetch', id, path: data.path })
+  send({ type: 'fetch', id, path: data.path, dirView: data.dirView === true })
 }
 
 function receive(data: SitePreviewPageMessage) {
@@ -106,6 +106,6 @@ function receive(data: SitePreviewPageMessage) {
   const reply = pending.get(data.id)
   if (!reply) return
   pending.delete(data.id)
-  const { status, contentType, location, body } = data
-  reply.postMessage({ status, contentType, location, body }, body ? [body] : [])
+  const { status, contentType, location, body, listing } = data
+  reply.postMessage({ status, contentType, location, body, listing }, body ? [body] : [])
 }

@@ -1,9 +1,12 @@
 import mimeTypes from 'mime'
 import { unzip } from 'fflate'
+import { forceDirView, type SiteListing } from '../../../../shared/site-preview'
 import { isMarkdownFile } from '../notes/markdown'
+import { byName } from './asset-tree'
 
-// A site in an Asset: which Assets hold one, where it starts, which of its files a request names,
-// and how a `.zip` of one unpacks. The site preview answers only from what these rules select.
+// An Asset as a site: where it starts, which of its files a request names, what a folder without a
+// page lists, and how a `.zip` of one unpacks. The site preview answers only from what these rules
+// select.
 
 /** A folder's page, in order: a web page, then Markdown, then a repository's README. */
 export const siteEntries = ['index.html', 'index.md', 'README.md']
@@ -27,6 +30,7 @@ export function folderPage(paths: Iterable<string>, folder: string): string | un
 /** Where a site's files are, as paths under `root`, and the path it opens at. */
 export interface SiteLayout {
   root: string
+  /** Its one web page, else its top folder's page, else its top folder, which lists its files. */
   entry: string
 }
 export type SitePlan = ({ kind: 'files' } & SiteLayout) | { kind: 'archive'; path: string }
@@ -35,9 +39,11 @@ const html = /\.html?$/iu
 
 /**
  * A site's files sit under the folders every one of them shares, so a folder kept as it was
- * previews as the site it holds. Its entry is its one web page, or the first of `siteEntries`.
+ * previews as the site it holds. Its entry is its one web page, or the first of `siteEntries`, or
+ * its top folder, listed as a static host lists a folder without a page.
  */
 export function siteLayout(paths: readonly string[]): SiteLayout | undefined {
+  if (!paths.length) return
   let root = ''
   for (;;) {
     const top = paths[0]?.slice(root.length).split('/')[0]
@@ -46,16 +52,12 @@ export function siteLayout(paths: readonly string[]): SiteLayout | undefined {
   }
   const names = paths.map((path) => path.slice(root.length))
   const entry = names.length === 1 && html.test(names[0]!) ? names[0] : folderPage(names, '')
-  return entry === undefined ? undefined : { root: root.slice(0, -1), entry: `/${entry}` }
+  return { root: root.slice(0, -1), entry: `/${entry ?? ''}` }
 }
 
-/**
- * What the preview shows of an Asset: one web page, one `.zip`, or several files with an entry. A
- * single Markdown file is no site; the card renders it in place.
- */
+/** What the preview shows of an Asset, any Asset: the site of its one `.zip`, or of its files. */
 export function sitePlan(paths: readonly string[]): SitePlan | undefined {
   if (paths.length === 1 && /\.zip$/iu.test(paths[0]!)) return { kind: 'archive', path: paths[0]! }
-  if (paths.length === 1 && !html.test(paths[0]!)) return
   const layout = siteLayout(paths)
   return layout && { kind: 'files', ...layout }
 }
@@ -68,15 +70,16 @@ export function sitePage(plan: SitePlan | undefined, path: string): string | und
 }
 
 /**
- * The file a request names, as a path under the site's root, as a static host finds it: a folder
- * is its page, a page may be named without `.html`, and a folder named without its slash moves to
- * it, so its relative links resolve. Anything that climbs, repeats a separator or names nothing
- * the site has gets no answer.
+ * What a request names, under the site's root, as a static host finds it: a folder is its page, or
+ * its listing when it has none or the listing is asked for (`dirView`); a page may be named without
+ * `.html`; and a folder named without its slash moves to it, so its relative links resolve.
+ * Anything that climbs, repeats a separator or names nothing the site has gets no answer.
  */
 export function resolveSitePath(
   pathname: string,
   files: { has(path: string): boolean; keys(): Iterable<string> },
-): { path: string } | { redirect: string } | undefined {
+  dirView = false,
+): { path: string } | { redirect: string } | { listing: string } | undefined {
   let parts: string[]
   try {
     parts = decodeURIComponent(pathname).split('/')
@@ -87,12 +90,69 @@ export function resolveSitePath(
   const folder = parts.at(-1) === ''
   if (folder) parts.pop()
   if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))) return
-  const base = parts.join('/'),
-    page = folderPage(files.keys(), base)
-  if (folder) return page === undefined ? undefined : { path: page }
+  const base = parts.join('/')
+  // The top folder always is; any other is while a file is in it.
+  const exists = !base || [...files.keys()].some((path) => path.startsWith(`${base}/`))
+  if (folder) {
+    const page = dirView ? undefined : folderPage(files.keys(), base)
+    return page !== undefined ? { path: page } : exists ? { listing: base } : undefined
+  }
   if (files.has(base)) return { path: base }
   if (files.has(`${base}.html`)) return { path: `${base}.html` }
-  return page === undefined ? undefined : { redirect: `${pathname}/` }
+  return exists ? { redirect: `${pathname}/${dirView ? `?${forceDirView}=1` : ''}` } : undefined
+}
+
+/** What a listing knows of a file: its size and when it was written, where the site has them. */
+export interface SiteFileFacts {
+  size?: number
+  modified?: number
+}
+
+/**
+ * A folder's listing: its folders, then its files, each in the tree's name order. A folder's time
+ * is its newest file's; a size or time the site does not have is left out rather than guessed.
+ */
+export function siteListing(
+  files: ReadonlyMap<string, SiteFileFacts>,
+  folder: string,
+): SiteListing {
+  const prefix = folder ? `${folder}/` : ''
+  const folders = new Map<string, number | undefined>()
+  const entries: SiteListing['entries'] = []
+  for (const [path, facts] of files) {
+    if (!path.startsWith(prefix)) continue
+    const rest = path.slice(prefix.length),
+      slash = rest.indexOf('/')
+    // Only the facts: a file's entry is copied to the preview, which its reader cannot be.
+    if (slash < 0) {
+      entries.push({
+        name: rest,
+        folder: false,
+        ...(facts.size === undefined ? {} : { size: facts.size }),
+        ...(facts.modified === undefined ? {} : { modified: facts.modified }),
+      })
+      continue
+    }
+    const name = rest.slice(0, slash),
+      known = folders.get(name)
+    folders.set(
+      name,
+      facts.modified === undefined ? known : Math.max(known ?? facts.modified, facts.modified),
+    )
+  }
+  return {
+    path: folder,
+    entries: [
+      ...[...folders]
+        .sort(([a], [b]) => byName(a, b))
+        .map(([name, modified]) => ({
+          name,
+          folder: true,
+          ...(modified === undefined ? {} : { modified }),
+        })),
+      ...entries.sort((a, b) => byName(a.name, b.name)),
+    ],
+  }
 }
 
 /** The type a static host gives a file by its name; text is UTF-8, as the files are written. */

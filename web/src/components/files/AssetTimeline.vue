@@ -11,8 +11,7 @@ import type {
   AssetView,
   ProvenanceKind,
 } from '../../../../shared/assets'
-import { assetFileName, provenanceKinds } from '../../../../shared/assets'
-import { blobUrl } from '../../../../shared/blob-url'
+import { provenanceKinds } from '../../../../shared/assets'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
 import UploadProgress from '../UploadProgress.vue'
@@ -34,11 +33,12 @@ import {
 } from '../../composables/files/assets'
 import { useAssetFolders } from '../../composables/files/asset-folders'
 import {
+  assetFilePreview,
   presentDownload,
   presentSite,
   reportDownloadError,
 } from '../../composables/files/downloads'
-import { assetSite } from '../../composables/files/site-preview'
+import { sitePreviewAvailable } from '../../composables/files/site-preview'
 import { notify } from '../../composables/notify'
 import { confirmAssetReplace, editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
@@ -221,10 +221,10 @@ const canvases = computed(() => workspace.canvases)
 function actions(asset: AssetView): DropdownMenuItem[][] {
   return [
     [
-      ...(assetSite(asset)
+      ...(sitePreviewAvailable
         ? [
             {
-              label: t('panels.site.preview'),
+              label: t('assets.previewSite'),
               icon: 'i-lucide-globe',
               onSelect: () => presentSite(asset),
             },
@@ -275,16 +275,7 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
-  const filename = assetFileName(file.path)
-  void presentDownload({
-    id: `${asset.id}:${file.path}:${file.current.version}`,
-    filename,
-    size: file.current.size,
-    mime: file.mime,
-    url: blobUrl({ hash: file.current.hash, filename }),
-    asset,
-    path: file.path,
-  }).catch(reportDownloadError)
+  void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
   d(order.value === 'updated' ? asset.updatedAt : asset.createdAt, {

@@ -7,24 +7,26 @@ import {
   siteContentType,
   siteLabel,
   siteLayout,
+  siteListing,
   siteOrigin,
   sitePage,
   sitePlan,
   unpackSite,
 } from './site-preview.ts'
 
-test('an Asset is a site when it is one page, one archive, or files with a page to open', () => {
+test('every Asset previews as a site: its one archive, else its files, at a page or a listing', () => {
   assert.deepEqual(sitePlan(['report.html']), { kind: 'files', root: '', entry: '/report.html' })
   assert.deepEqual(sitePlan(['site.ZIP']), { kind: 'archive', path: 'site.ZIP' })
-  // A single Markdown file stays in the card's own renderer.
-  assert.equal(sitePlan(['README.md']), undefined)
-  assert.equal(sitePlan(['photo.png']), undefined)
+  assert.deepEqual(sitePlan(['README.md']), { kind: 'files', root: '', entry: '/README.md' })
   assert.deepEqual(sitePlan(['index.html', 'style.css']), {
     kind: 'files',
     root: '',
     entry: '/index.html',
   })
-  assert.equal(sitePlan(['a.css', 'b.js']), undefined)
+  // Without a page, the site opens at its top folder, which lists what it holds.
+  assert.deepEqual(sitePlan(['photo.png']), { kind: 'files', root: '', entry: '/' })
+  assert.deepEqual(sitePlan(['a.css', 'b.js']), { kind: 'files', root: '', entry: '/' })
+  assert.deepEqual(sitePlan(['out/a.css', 'out/b.js']), { kind: 'files', root: 'out', entry: '/' })
   assert.equal(sitePlan([]), undefined)
 })
 
@@ -36,14 +38,15 @@ test('a site opens at index.html, then index.md, then README.md, under the folde
   assert.equal(siteLayout(['readme.md', 'docs/a.md'])?.entry, '/readme.md')
   assert.equal(siteLayout(['Index.HTML', 'readme.md'])?.entry, '/Index.HTML')
   assert.equal(siteLayout(['readme.md', 'README.md', 'a.css'])?.entry, '/README.md')
-  // A page in a subfolder is not the site's own.
-  assert.equal(siteLayout(['docs/index.html', 'style.css']), undefined)
+  // A page in a subfolder is not the site's own: the top folder lists it.
+  assert.deepEqual(siteLayout(['docs/index.html', 'style.css']), { root: '', entry: '/' })
   assert.deepEqual(siteLayout(['dist/site/index.html', 'dist/site/js/app.js']), {
     root: 'dist/site',
     entry: '/index.html',
   })
   // A prefix of a name is no folder.
-  assert.deepEqual(siteLayout(['site/index.html', 'site2/x.css']), undefined)
+  assert.deepEqual(siteLayout(['site/index.html', 'site2/x.css']), { root: '', entry: '/' })
+  assert.equal(siteLayout([]), undefined)
   assert.deepEqual(siteLayout(['only/page.html']), { root: 'only', entry: '/page.html' })
 })
 
@@ -78,8 +81,10 @@ test('a request reaches only a file the site has, as a static host finds it', ()
   assert.deepEqual(resolveSitePath('/guide/', mixed), { path: 'guide/Index.Md' })
   assert.deepEqual(resolveSitePath('/guide', mixed), { redirect: '/guide/' })
   assert.deepEqual(resolveSitePath('/deep/a/', mixed), { path: 'deep/a/README.MD' })
-  // A folder's page is its own, never one of a subfolder.
-  assert.equal(resolveSitePath('/deep/', mixed), undefined)
+  // A folder's page is its own, never one of a subfolder: one without a page is listed.
+  assert.deepEqual(resolveSitePath('/deep/', mixed), { listing: 'deep' })
+  assert.deepEqual(resolveSitePath('/img', files), { redirect: '/img/' })
+  assert.deepEqual(resolveSitePath('/img/', files), { listing: 'img' })
   for (const refused of [
     '/../index.html',
     '/docs/../index.html',
@@ -88,13 +93,51 @@ test('a request reaches only a file the site has, as a static host finds it', ()
     '/docs//index.md',
     '/./index.html',
     '/missing.html',
-    '/img',
+    '/missing/',
+    '/index.html/',
     '/%E0%A4%A',
     'index.html',
     '/index.html%00',
     `/${'a'.repeat(5000)}`,
   ])
     assert.equal(resolveSitePath(refused, files), undefined, refused)
+})
+
+test('force_dir_view lists a folder even when it has a page, and keeps asking on the way there', () => {
+  const files = new Set(['index.html', 'docs/index.md', 'docs/a.md'])
+  assert.deepEqual(resolveSitePath('/', files, true), { listing: '' })
+  assert.deepEqual(resolveSitePath('/docs/', files, true), { listing: 'docs' })
+  assert.deepEqual(resolveSitePath('/docs', files, true), { redirect: '/docs/?force_dir_view=1' })
+  // A file is still the file.
+  assert.deepEqual(resolveSitePath('/docs/a.md', files, true), { path: 'docs/a.md' })
+})
+
+test("a listing holds a folder's folders, then its files, in the tree's order, with what is known", () => {
+  const files = new Map([
+    ['b.txt', { size: 2, modified: 5 }],
+    ['file10.png', { size: 10 }],
+    ['file2.png', { size: 3, modified: 1 }],
+    ['docs/a.md', { size: 1, modified: 7 }],
+    ['docs/deep/c.md', { size: 1, modified: 9 }],
+    ['Assets/x.css', {}],
+  ])
+  assert.deepEqual(siteListing(files, ''), {
+    path: '',
+    entries: [
+      { name: 'Assets', folder: true },
+      { name: 'docs', folder: true, modified: 9 },
+      { name: 'b.txt', folder: false, size: 2, modified: 5 },
+      { name: 'file2.png', folder: false, size: 3, modified: 1 },
+      { name: 'file10.png', folder: false, size: 10 },
+    ],
+  })
+  assert.deepEqual(siteListing(files, 'docs'), {
+    path: 'docs',
+    entries: [
+      { name: 'deep', folder: true, modified: 9 },
+      { name: 'a.md', folder: false, size: 1, modified: 7 },
+    ],
+  })
 })
 
 test('a file is served with the type a static host gives it', () => {
