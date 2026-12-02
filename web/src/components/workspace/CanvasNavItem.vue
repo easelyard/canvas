@@ -11,6 +11,7 @@ import { windowLabel } from '../../utils/workspace/window-title'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { needsAttention, type CanvasIndicator } from '../../utils/workspace/canvas-status'
 import type { CanvasAgent } from '../../utils/workspace/canvas-agents'
+import type { WindowTarget } from '../../utils/workspace/completion-focus'
 
 defineOptions({ inheritAttrs: false })
 // One sidebar row: a counted item whose status dot lists its agents when it has any, or an
@@ -31,7 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: []
   'update:open': [open: boolean]
-  go: [target: Pick<CanvasAgent, 'sourceId' | 'windowId'>]
+  go: [target: WindowTarget]
 }>()
 const { t, n } = useI18n()
 const detail = computed(
@@ -115,7 +116,7 @@ function toggle(event: MouseEvent) {
 function go(agent: CanvasAgent) {
   if (!agent.available || props.actionsAvailable === false) return
   close()
-  emit('go', { sourceId: agent.sourceId, windowId: agent.windowId })
+  emit('go', { sourceId: agent.sourceId, windowId: agent.windowId, paneId: agent.pane.id })
 }
 watch(
   () => currentAgents.value.length,

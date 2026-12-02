@@ -596,6 +596,7 @@ class HerdrClient implements WindowTransport {
       )
     if (!valid()) return Promise.reject(new Error('Pane changed; open its menu again'))
     const pane_id = context.paneId
+    if (action.action === 'focus') return this.request('pane.focus', { pane_id }, valid)
     if (action.action === 'rename')
       return this.request('pane.rename', { pane_id, label: action.name.trim() || null }, valid)
     if (action.action === 'split-right' || action.action === 'split-down')

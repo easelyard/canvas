@@ -897,6 +897,7 @@ class CoreWindowClient implements WindowTransport {
       !!this.tab &&
       panes(this.tab).some((pane) => pane.id === context.paneId)
     if (!valid()) throw new Error('Pane changed; open its menu again')
+    if (action.action === 'focus') return this.request('pane.focus', { pane_id: context.paneId })
     if (action.action === 'zoom') {
       await this.replace(await this.options.layout.snapshot(this.state?.terminals))
       if (!valid()) throw new Error('Pane changed; open its menu again')

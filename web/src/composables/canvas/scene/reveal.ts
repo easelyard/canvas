@@ -5,10 +5,10 @@ import { activeInstance } from '../../instances/instances'
 import { notificationSurface } from '../../notifications/notification-surface'
 import { notificationTarget } from '../../../utils/notifications/notification-model'
 import { terminalReadFocus } from '../../terminal/terminal-read-focus'
-import { focusWindow } from '../../terminal/terminals'
+import { focusPane, focusWindow } from '../../terminal/terminals'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas'
-import type { WindowFocus } from '../../../utils/workspace/completion-focus'
+import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus'
 import type { CanvasNotification } from '../../../../../shared/notification'
 import {
   adjacentCanvas,
@@ -28,7 +28,7 @@ export function useWindowReveal(scene: CanvasScene) {
   const { workspace, shell, flow } = scene
   const { nodes, getViewport, getNodesInitialized } = flow
   /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
-  const reveal = shallowRef<{ canvasId: string; target: WindowFocus; pending: boolean }>()
+  const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
   /** A desktop terminal that takes keyboard focus as soon as it is connected and visible. */
   const focus = shallowRef<{
     canvasId: string
@@ -92,7 +92,7 @@ export function useWindowReveal(scene: CanvasScene) {
       )
 
   /** Open a window's card on a canvas that holds it, then focus its terminal. */
-  async function goTo(canvasId: string, target: WindowFocus) {
+  async function goTo(canvasId: string, target: WindowTarget) {
     const context = apiContext()
     if (!(await scene.layout.leave()) || !isCurrentApi(context) || !prepare()) return
     cancel()
@@ -147,10 +147,15 @@ export function useWindowReveal(scene: CanvasScene) {
     if (shell.mobile) await scene.camera.centre(card)
     else await scene.camera.show(card)
     if (reveal.value !== settled) return
-    scene.focus.selected.value = request.target
+    const { paneId, ...window } = request.target
+    scene.focus.selected.value = window
+    // A pane named by the place the user came from (an agent in a list) becomes the window's
+    // focused pane first, as a press on it would: reading follows the focused pane.
+    if (paneId) await focusPane({ ...window, spaceId: card.data.spaceId }, paneId)
+    if (reveal.value !== settled) return
     // A touch terminal is used maximized, and takes focus itself when that view opens.
     if (shell.mobile) scene.cards.terminalAction('focus', card.id)
-    else focus.value = { canvasId: request.canvasId, ...request.target, spaceId: card.data.spaceId }
+    else focus.value = { canvasId: request.canvasId, ...window, spaceId: card.data.spaceId }
   }
   /** Open the notification's window maximized where the user is, without changing canvas. */
   async function open(event: CanvasNotification) {

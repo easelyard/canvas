@@ -27,7 +27,7 @@ export const paneContextSchema = z
   .strict()
 export const paneActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rename'), name: z.string().trim().max(200) }).strict(),
-  z.object({ action: z.enum(['split-right', 'split-down', 'zoom', 'close']) }).strict(),
+  z.object({ action: z.enum(['split-right', 'split-down', 'zoom', 'close', 'focus']) }).strict(),
 ])
 export const opacitySchema = z.number().finite().min(0).max(1)
 export const backgroundOpacitySchema = z.object({ opacity: opacitySchema }).strict()

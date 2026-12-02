@@ -28,6 +28,8 @@ import {
 } from './terminal-session'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream'
 import { clearUrls } from './urls'
+import { windowPath } from './terminal-files'
+import { api, apiContext } from '../../api/api'
 
 // Every terminal of the signed-in workspace: what the rest of the app asks of them together.
 
@@ -68,6 +70,25 @@ export function focusWindow(
   if (!session?.host?.isConnected || !interactive(session)) return false
   focusTerminal(session, keyboard)
   return session.surface.contains(document.activeElement)
+}
+/**
+ * Makes `paneId` its window's focused pane, as a press on that pane does, so that reading follows
+ * it: a completion is read only in the window's focused pane. Going to an agent from elsewhere (the
+ * sidebar's lists) names the pane the agent runs in, which need not be the one focused now.
+ */
+export async function focusPane(resource: Session['resource'], paneId: string) {
+  const session = sessions.get(sessionKey(resource))
+  const bootId = session?.metadata?.bootId
+  if (!session || !bootId || session.state.focusedPaneId === paneId) return
+  if (!session.metadata?.panes.some((pane) => pane.id === paneId)) return
+  await api(
+    `${windowPath(resource)}/pane-action`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pane: { paneId, bootId }, command: { action: 'focus' } }),
+    },
+    apiContext(),
+  ).catch(() => {})
 }
 /** The authenticated app loads bundled fonts before applying this presentation. */
 export function setContentFont(settings: ContentFontSettings, presentation: FontPresentation) {
