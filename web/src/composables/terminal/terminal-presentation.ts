@@ -84,29 +84,19 @@ export function schedulePresentation(session: Session) {
   })
 }
 
-// The answer is a frame from the window's backend. One that is slow, or holds the frame back,
-// must not leave the terminal covered: after this long the frame on screen is shown as it is.
-const answerLimit = 500
-/** The frame on screen is about to be replaced: it is covered until the next one is painted. */
+/**
+ * The frame on screen is about to be replaced: it is covered until the next one is painted. The
+ * server answers every request with that frame, so the cover waits for it however slow the link,
+ * and lifts on its own only when the link says no answer can come: it is in doubt (the channel's
+ * link watch, judged by the measured round trip) or closed. A fixed time cannot tell a slow link
+ * from a lost answer; lifting early shows the very frame the cover is over, scaled to the view.
+ */
 function awaitFrame(session: Session) {
   session.awaitingFrame = true
-  boundAnswer(session)
-}
-/**
- * Starts the wait for the answer, or stops it. A view the server holds hidden is sent no frame,
- * so its wait starts when it shows again.
- */
-export function boundAnswer(session: Session) {
-  clearTimeout(session.answerLimit)
-  session.answerLimit =
-    session.awaitingFrame && session.reportedVisible
-      ? setTimeout(() => frameSettled(session), answerLimit)
-      : undefined
 }
 export function frameSettled(session: Session) {
   if (!session.awaitingFrame) return
   session.awaitingFrame = false
-  boundAnswer(session)
   present(session)
 }
 

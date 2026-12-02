@@ -1,5 +1,4 @@
 import { shallowRef, watch } from 'vue'
-import { boundAnswer } from './terminal-presentation'
 import { log } from '../../utils/diagnostics/log'
 import { sameCompletion } from '../../../../shared/completion'
 import type { PaneFocus, WindowFocus } from '../../utils/workspace/completion-focus'
@@ -147,7 +146,6 @@ export function reportViewState(session: Session) {
   session.reportedFocused = focused
   session.connection!.send({ type: 'view-visible', visible, focused })
   log('view', { w: session.logId, visible, focused })
-  boundAnswer(session)
 }
 export function syncViewVisibility(session: Session) {
   refreshReadFocus()
