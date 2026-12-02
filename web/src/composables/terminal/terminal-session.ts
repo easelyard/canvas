@@ -99,6 +99,8 @@ export interface Session {
   resizing?: boolean
   /** The server is about to replace the frame on screen, which stays covered until then. */
   awaitingFrame: boolean
+  /** Ends that wait if no answer comes; see `boundAnswer`. */
+  answerLimit?: ReturnType<typeof setTimeout>
   focusResize?: { token: string; suspended: boolean; requested?: TerminalGrid }
   /**
    * The lease the server passed to this connection from the view's last one, while the view has

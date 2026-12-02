@@ -16,6 +16,11 @@ export const RETIRE_MS = 12_000
  */
 export interface TerminalConnection {
   readonly open: boolean
+  /**
+   * How long an answer to what is sent now may take on this link before its lateness means
+   * something: the link watch's retransmission timeout, from the measured round trip (RFC 6298).
+   */
+  readonly answerTime: number
   /** False when the link is not open or has not resumed the view; the message is dropped. */
   send(message: object): boolean
   /** Ends the link. Nothing is reported after it. */
@@ -151,9 +156,13 @@ export class TerminalChannels {
     this.channels.set(channel, target)
     const live = () => this.channels.has(channel) && this.socket.readyState === this.socket.OPEN
     if (live()) this.announce(channel, target)
+    const watch = this.watch
     return {
       get open() {
         return live()
+      },
+      get answerTime() {
+        return watch.rtt.timeout
       },
       send: (message) => {
         // Before the handshake a new number would overtake the input to send again.

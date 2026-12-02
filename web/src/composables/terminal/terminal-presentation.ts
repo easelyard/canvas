@@ -86,17 +86,33 @@ export function schedulePresentation(session: Session) {
 
 /**
  * The frame on screen is about to be replaced: it is covered until the next one is painted. The
- * server answers every request with that frame, so the cover waits for it however slow the link,
- * and lifts on its own only when the link says no answer can come: it is in doubt (the channel's
- * link watch, judged by the measured round trip) or closed. A fixed time cannot tell a slow link
- * from a lost answer; lifting early shows the very frame the cover is over, scaled to the view.
+ * answer is a frame from the window's backend, which may hold one back (herdr holds a screen until
+ * it is consistent), so the cover is bounded: after `answerLimit`, the frame on screen is shown as
+ * it is. A fixed bound cannot tell a slow link from a held frame: on a remote link the answer
+ * itself takes longer, and lifting first shows the very frame the cover is over, scaled to the
+ * view. The bound is therefore the link's own answer time on top of the backend's allowance; a
+ * link in doubt, which cannot answer at all, lifts it at once.
  */
+const answerLimit = 500
 function awaitFrame(session: Session) {
   session.awaitingFrame = true
+  boundAnswer(session)
+}
+/**
+ * Starts the wait for the answer, or stops it. A view the server holds hidden is sent no frame,
+ * so its wait starts when it shows again.
+ */
+export function boundAnswer(session: Session) {
+  clearTimeout(session.answerLimit)
+  session.answerLimit =
+    session.awaitingFrame && session.reportedVisible
+      ? setTimeout(() => frameSettled(session), answerLimit + (session.connection?.answerTime ?? 0))
+      : undefined
 }
 export function frameSettled(session: Session) {
   if (!session.awaitingFrame) return
   session.awaitingFrame = false
+  boundAnswer(session)
   present(session)
 }
 
