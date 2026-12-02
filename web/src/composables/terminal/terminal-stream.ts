@@ -19,7 +19,6 @@ import {
   updateMetadata,
 } from './terminal-metadata'
 import {
-  boundAnswer,
   endFocusSize,
   frameSettled,
   present,
@@ -109,7 +108,6 @@ export function disconnect(session: Session) {
   }
   session.uploads.disconnected()
   session.awaitingFrame = false
-  boundAnswer(session)
   session.presentationRevision = (session.presentationRevision || 0) + 1
   setState(session, {
     ...session.state,
@@ -459,6 +457,8 @@ export async function connect(session: Session, probe: boolean) {
         if (session.connection !== connection || session.state.linkDoubt === on) return
         log('channel', { w: session.logId, state: on ? 'doubt' : 'clear' })
         setState(session, { ...session.state, linkDoubt: on })
+        // No answer can come on a link in doubt: the frame on screen is shown, under its notice.
+        if (on) frameSettled(session)
       },
     },
   )
