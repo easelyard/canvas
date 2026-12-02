@@ -421,6 +421,14 @@ html {
 /* A notice over the terminal's top end, at its trailing corner: what is copying, what is recorded,
    and the choice a recording's cap offers. One look for all of them; a notice that takes presses
    pads itself for them, and a failure marks itself in the error colour. */
+/* A notice over a terminal never stands between the pointer and the terminal: its words let presses
+   through, and only the actions it offers take them. */
+.terminal-notice {
+  pointer-events: none;
+}
+.terminal-notice :is(button, a) {
+  pointer-events: auto;
+}
 .terminal-notice {
   position: absolute;
   z-index: 8;
