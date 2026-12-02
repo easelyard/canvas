@@ -4,7 +4,8 @@ import { apiUrl } from '../../api/api'
 import { notify } from '../notify'
 import { downloadMedia } from './media'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
-import type { AssetView } from '../../../../shared/assets'
+import { assetFileName, type AssetFileView, type AssetView } from '../../../../shared/assets'
+import { blobUrl } from '../../../../shared/blob-url'
 import { assetLabel } from './assets'
 
 export interface DownloadPreview {
@@ -13,12 +14,17 @@ export interface DownloadPreview {
   size: number
   mime: string
   sourcePreview?: boolean
-  /** An Asset's site shows in place of a file. */
-  preview: Exclude<FilePreview, 'file'> | 'site'
+  /** An Asset's site shows in place of a file; a file with no preview shows only after a step. */
+  preview: FilePreview | 'site'
   url: string
-  /** The Asset the file is of, at `path`, so a page of its site can show the site. */
+  /** The Asset the file is of, at `path`, so a page of its site can show the site, and a step
+   * can reach the files beside it. */
   asset?: AssetView
   path?: string
+  /** The page an Asset's site opens at, else its own entry. */
+  entry?: string
+  /** The preview it stepped from, so the dialog stays the same one. */
+  group?: string
 }
 
 const previews = shallowRef<DownloadPreview[]>([])
@@ -39,8 +45,36 @@ export async function presentDownload(file: Omit<DownloadPreview, 'preview'>, do
   await downloadMedia(file.url, file.filename)
 }
 
-/** An Asset's site, named as the Asset is. */
-export function presentSite(asset: AssetView) {
+/** A file of an Asset as a preview shows it, wherever it is opened from. */
+export function assetFilePreview(
+  asset: AssetView,
+  file: AssetFileView,
+): Omit<DownloadPreview, 'preview'> {
+  const filename = assetFileName(file.path)
+  return {
+    id: `${asset.id}:${file.path}:${file.current.version}`,
+    filename,
+    size: file.current.size,
+    mime: file.mime,
+    url: blobUrl({ hash: file.current.hash, filename }),
+    asset,
+    path: file.path,
+  }
+}
+
+/** The preview shown steps to another file of its Asset, in the same dialog, whatever it is. */
+export function stepDownloadPreview(file: AssetFileView) {
+  const [current, ...rest] = previews.value
+  if (!current?.asset) return
+  const next = assetFilePreview(current.asset, file)
+  previews.value = [
+    { ...next, preview: filePreview(next), group: current.group ?? current.id },
+    ...rest,
+  ]
+}
+
+/** An Asset's site, named as the Asset is, from `entry` or the page it opens at. */
+export function presentSite(asset: AssetView, entry?: string) {
   const id = `site:${asset.id}`
   if (previews.value.some((item) => item.id === id)) return
   previews.value = [
@@ -53,6 +87,7 @@ export function presentSite(asset: AssetView) {
       url: '',
       preview: 'site',
       asset,
+      ...(entry ? { entry } : {}),
     },
   ]
 }

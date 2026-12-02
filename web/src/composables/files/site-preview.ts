@@ -160,15 +160,6 @@ export function useSitePreview(
   }
 }
 
-/** Which cards show their site, and from which page, for as long as this page lives. */
-const shownSites = shallowReactive(new Map<string, { entry?: string }>())
-export function useShownSite(key: () => string) {
-  return computed({
-    get: () => shownSites.get(key()),
-    set: (value) => void (value ? shownSites.set(key(), value) : shownSites.delete(key())),
-  })
-}
-
 /** What a site preview offers when it cannot show: the one file, or every file as an archive. */
 export function downloadSite(asset: AssetView) {
   const [file, ...rest] = asset.files
