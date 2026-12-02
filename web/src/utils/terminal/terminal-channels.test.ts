@@ -532,3 +532,16 @@ test('the log names every message and ack, with times, and never what was typed'
   assert.deepEqual(a.log.at(-1), [42], 'the times are not the cells')
   assert(!JSON.stringify(lines).includes('secret'))
 })
+
+// A view covered for a frame the server is about to send waits as long as an answer may take on
+// this link: the retransmission timeout from the measured round trip, which grows on a slow link.
+test("a connection's answer time is its link's timeout, from the measured round trip", () => {
+  const f = linked()
+  assert.equal(f.connection.answerTime, TIMEOUT, 'before any round trip is measured')
+  for (let i = 0; i < 20; i++) {
+    f.connection.send({ type: 'input', data: 'x' })
+    f.pass(900)
+    f.socket.json({ type: 'status', channel: 0, ack: i + 1 })
+  }
+  assert(f.connection.answerTime > 900, 'a slow link waits past its own round trip')
+})

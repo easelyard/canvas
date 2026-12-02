@@ -19,6 +19,7 @@ import {
   updateMetadata,
 } from './terminal-metadata'
 import {
+  boundAnswer,
   endFocusSize,
   frameSettled,
   present,
@@ -108,6 +109,7 @@ export function disconnect(session: Session) {
   }
   session.uploads.disconnected()
   session.awaitingFrame = false
+  boundAnswer(session)
   session.presentationRevision = (session.presentationRevision || 0) + 1
   setState(session, {
     ...session.state,
