@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { frameAncestors } from '../preview/ancestors.ts'
-import { katexStylesheet, woff2Only } from '../katex.config.ts'
+import { katexStylesheet, woff2Only } from './katex.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const out = `${root}dist/preview/`

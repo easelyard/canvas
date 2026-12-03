@@ -1,10 +1,10 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { cachedCodePreview, cachedFont, shellNavigation } from './web/src/utils/pwa-routes.ts'
+import { cachedCodePreview, cachedFont, shellNavigation } from '../web/src/utils/pwa-routes.ts'
 
 const notificationSource = readFileSync(
-  new URL('./web/notification-worker.js', import.meta.url),
+  new URL('../web/notification-worker.js', import.meta.url),
   'utf8',
 )
 export const notificationWorker = {

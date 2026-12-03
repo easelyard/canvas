@@ -4,7 +4,7 @@
     "web/notification-worker.js",
     "cli/main.ts",
     "cli/source.mjs",
-    "scripts/*.ts",
+    "scripts/build-*.ts",
     "preview/{shell,sw,markdown}.ts",
     "preview/listing.css",
     "**/*.test.ts"
