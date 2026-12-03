@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import manifest from 'material-icon-theme/dist/material-icons.json' with { type: 'json' }
-import { fileIconResolver } from './file-icon.ts'
+import { fileIconAliases, fileIconResolver } from './file-icon.ts'
 
 const resolve = fileIconResolver(manifest)
 
@@ -22,6 +22,14 @@ test('the longest matching extension wins before shorter ones', () => {
   assert.equal(resolve('grammar.yaml-tmlanguage'), manifest.fileExtensions['YAML-tmLanguage'])
 })
 
+test('a recording shows the console icon, as it has none of its own', () => {
+  const aliased = fileIconResolver({ ...manifest, aliases: fileIconAliases })
+  assert.equal(aliased('demo.cast'), 'console')
+  assert.equal(aliased('Build 2026-12-01 14.05.33.CAST'), 'console')
+  // Nothing else changes: an unaliased extension still falls through.
+  assert.equal(aliased('archive.unknownext'), manifest.file)
+})
+
 test('unknown and extensionless names fall back to the default file icon', () => {
   for (const name of ['', 'README-notes', 'archive.unknownext', 'trailing.'])
     assert.equal(resolve(name), manifest.file)
@@ -32,6 +40,7 @@ test('every resolvable icon ships an SVG outside the excluded folder and light v
     manifest.file,
     ...Object.values(manifest.fileNames),
     ...Object.values(manifest.fileExtensions),
+    ...Object.values(fileIconAliases),
   ])) {
     const file = (manifest.iconDefinitions as Record<string, { iconPath: string }>)[icon].iconPath
       .split('/')

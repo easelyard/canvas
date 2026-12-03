@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
-import { onBeforeUnmount, ref, watch } from 'vue'
+import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { create, type Player } from 'asciinema-player'
 import 'asciinema-player/dist/bundle/asciinema-player.css'
@@ -40,6 +41,19 @@ const theme = {
   ),
 }
 let player: Player | undefined, request: AbortController | undefined
+/** The recording's text, kept: a speed change plays the same bytes at another rate. */
+let listed = ''
+/** How fast it plays: the player takes it when it is made, so a change makes it again here. */
+const speed = ref(1)
+const speeds = [0.5, 1, 2, 4]
+const speedItems = computed(() => [
+  speeds.map((value) => ({
+    label: `${value}×`,
+    type: 'checkbox' as const,
+    checked: speed.value === value,
+    onSelect: () => void setSpeed(value),
+  })),
+])
 
 /**
  * The player's frame for `cols`×`rows` at terminal text size: its terminal measured as the player
@@ -81,19 +95,16 @@ async function load(play: boolean) {
     if (current !== request || !host.value) return
     const header = castHeader(text)
     if (!header) throw new Error('Not a recording')
+    listed = text
     if (header.cols && header.rows) {
       const { width, height } = frameSize(header.cols, header.rows)
       emit('loaded', width, height)
+      // The preview takes that size before the player is drawn in it; made while it is still the
+      // placeholder's size, the player would fit itself small and then grow into place.
+      await nextTick()
+      if (current !== request || !host.value) return
     }
-    // Paused on its first second with its controls in view, it is a still of the terminal that
-    // plays where it is pressed; a card that is only a preview shows the still alone.
-    player = create({ data: text }, host.value, {
-      theme: 'canvas',
-      fit: 'both',
-      terminalFontFamily: 'var(--content-font-family)',
-      controls: !props.readOnly,
-      ...(play ? { autoPlay: true } : { preload: true, poster: 'npt:0:01' }),
-    })
+    mount(play)
     status.value = 'ready'
   } catch {
     if (current === request && !current.signal.aborted) {
@@ -102,10 +113,39 @@ async function load(play: boolean) {
     }
   }
 }
+/** The player in place, at the current speed, from `at` when it plays on into the same run. */
+function mount(play: boolean, at?: number) {
+  if (!host.value) return
+  // Paused on its first second with its controls in view, it is a still of the terminal that
+  // plays where it is pressed; a card that is only a preview shows the still alone.
+  player = create({ data: listed }, host.value, {
+    theme: 'canvas',
+    fit: 'both',
+    terminalFontFamily: 'var(--content-font-family)',
+    controls: !props.readOnly,
+    speed: speed.value,
+    ...(at ? { startAt: at } : {}),
+    ...(play ? { autoPlay: true } : { preload: true, poster: 'npt:0:01' }),
+  })
+}
+/**
+ * Another speed is another player: the one Canvas has takes its rate when it is made. It goes on
+ * from where it was, playing, as changing the rate of a recording should.
+ */
+async function setSpeed(value: number) {
+  if (speed.value === value) return
+  speed.value = value
+  if (!player) return
+  const at = player.getCurrentTime()
+  player.dispose()
+  player = undefined
+  mount(true, Math.max(at, 0.01))
+}
 function show() {
   player?.dispose()
   player = undefined
   request?.abort()
+  listed = ''
   status.value = 'idle'
   if (props.size <= castPreloadBytes) void load(false)
 }
@@ -119,6 +159,22 @@ onBeforeUnmount(() => {
 <template>
   <div class="cast-preview" :style="theme" role="group" :aria-label="title">
     <div ref="host" class="cast-player" />
+    <!-- How fast it plays, where the recording is: the player has no control of its own for it. -->
+    <UDropdownMenu
+      v-if="!readOnly && status === 'ready'"
+      :items="speedItems"
+      :content="{ align: 'end' }"
+    >
+      <UButton
+        class="cast-speed"
+        color="neutral"
+        variant="outline"
+        size="xs"
+        :label="`${speed}×`"
+        :aria-label="t('panels.file.speed', { speed })"
+        :title="t('panels.file.speed', { speed })"
+      />
+    </UDropdownMenu>
     <PreviewStatus
       v-if="status === 'failed'"
       overlay
@@ -140,6 +196,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The rate control sits over the recording's top right corner, the picture under it as ever. */
+.cast-speed {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  inset-inline-end: 8px;
+  background: color-mix(in oklab, var(--terminal-bg) 78%, transparent);
+  backdrop-filter: blur(8px);
+  font-variant-numeric: tabular-nums;
+}
 /* The player sits in the terminal's own surface, edge to edge, as a terminal card's grid does. */
 .cast-preview {
   position: relative;
