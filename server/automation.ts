@@ -227,6 +227,15 @@ export class AutomationService implements Disposable {
   revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess) {
     return this.records.revokeGrant(sessionId, window, access)
   }
+  /**
+   * What a session may do on a window, set by a person from the session's page: nothing, reading
+   * it, or taking it over. The session did not have to ask first; a take grant reads too.
+   */
+  async setGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess | null) {
+    const session = this.records.session(sessionId)
+    if (!session) return false
+    return this.records.setGrant(session.id, await this.targetNames(window), access)
+  }
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
   setExclusive(window: AutomationWindow, on: boolean) {
     this.records.setExclusive(window, on)
@@ -890,28 +899,46 @@ export class AutomationService implements Disposable {
     const takeovers = this.records.takeovers()
     const result = []
     for (const { source, resource } of await this.listings())
-      for (const window of resource.spaces.flatMap((space) => space.windows)) {
-        const key = { sourceId: source.id, windowId: window.id }
-        const held = takeovers.find(
-          (item) => item.sourceId === source.id && item.windowId === window.id,
-        )
-        const readable =
-          current.trust !== 'none' ||
-          this.records.granted(session.id, key, 'read') ||
-          held?.sessionId === session.id
-        if (!readable) continue
-        result.push({
-          target: `${source.name}/${window.name}`,
-          id: `${source.id}/${window.id}`,
-          status: window.status,
-          panes: window.panes.length,
-          ...(held ? { taken: held.sessionId === session.id ? true : held.name } : {}),
-          ...(this.records.exclusive(key) ? { exclusive: true } : {}),
-        })
-      }
+      for (const space of resource.spaces)
+        for (const window of space.windows) {
+          const key = { sourceId: source.id, windowId: window.id }
+          const held = takeovers.find(
+            (item) => item.sourceId === source.id && item.windowId === window.id,
+          )
+          const readable =
+            current.trust !== 'none' ||
+            this.records.granted(session.id, key, 'read') ||
+            held?.sessionId === session.id
+          if (!readable) continue
+          // A window's own name and where it lives, and the title its active pane reports: what a
+          // person reads in Canvas and an agent needs to pick the one it means.
+          const pane = window.panes.find((item) => item.active) ?? window.panes[0]
+          result.push({
+            target: `${source.name}/${window.name}`,
+            id: `${source.id}/${window.id}`,
+            space: space.name,
+            title: pane?.terminalTitle || window.name,
+            ...(pane?.agent ? { agent: pane.agent } : {}),
+            status: window.status,
+            panes: window.panes.length,
+            ...(held ? { taken: held.sessionId === session.id ? true : held.name } : {}),
+            ...(this.records.exclusive(key) ? { exclusive: true } : {}),
+          })
+        }
     return result
   }
 
+  /** A window's names as every connection lists them now, else its ids. */
+  private async targetNames(window: AutomationWindow): Promise<AutomationLogTarget> {
+    for (const { source, resource } of await this.listings())
+      if (source.id === window.sourceId) {
+        const found = resource.spaces
+          .flatMap((space) => space.windows)
+          .find((item) => item.id === window.windowId)
+        if (found) return { ...window, connection: source.name, window: found.name }
+      }
+    return { ...window, connection: window.sourceId, window: window.windowId }
+  }
   /** How a CLI names windows: `connection/window`, by what every connection lists now. */
   private async windowNames() {
     const names = new Map<string, string>()

@@ -16,11 +16,14 @@ import {
   usePromptTitle,
 } from '../../composables/workspace/automation'
 import { usePageSize } from '../../composables/paged-list'
+import { useWorkspaceStore } from '../../stores/workspace'
 import FeatureEmpty from '../FeatureEmpty.vue'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
 import PlaceLink from '../PlaceLink.vue'
+import AutomationGrantDialog from './AutomationGrantDialog.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
+import AutomationTerminalCard from './AutomationTerminalCard.vue'
 import AutomationTimeline from './AutomationTimeline.vue'
 
 // Automation in two levels. The page: requests waiting for a person, then every session as a card,
@@ -30,6 +33,7 @@ const props = defineProps<{ focus?: string }>()
 const { t, d } = useI18n()
 const touch = useMobileLayout()
 const automation = useAutomation()
+const workspace = useWorkspaceStore()
 const place = useAutomationPlace()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 
@@ -56,6 +60,24 @@ const session = useAutomationSession(() => props.focus ?? '')
 watch(session, (value) => {
   if (props.focus && value === null) showSession()
 })
+// The session's page is its terminals: those it may touch now, then those it once visited. Each
+// carries what it may do there and its own timeline; the session's own timeline keeps what
+// happened outside any terminal — its start and end, and its trust.
+const authorized = computed(() =>
+  (session.value?.terminals ?? []).filter((terminal) => terminal.access || terminal.taken),
+)
+const visited = computed(() =>
+  (session.value?.terminals ?? []).filter((terminal) => !terminal.access && !terminal.taken),
+)
+const sessionDots = computed(() =>
+  (session.value?.timeline ?? [])
+    .map((dot) => ({
+      ...dot,
+      rows: dot.rows.filter((row) => row.kind === 'event' && !row.target),
+    }))
+    .filter((dot) => dot.rows.length),
+)
+const granting = ref(false)
 
 // Requests waiting for a person are answered here too, as in their notices.
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
@@ -78,11 +100,47 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
     :back="t('automation.sessions')"
     @back="showSession()"
   >
+    <template #tools>
+      <UButton
+        v-if="session && !session.ended"
+        icon="i-lucide-plus"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        :label="t('automation.terminalAdd')"
+        :disabled="!workspace.resourcesLoaded"
+        @click="granting = true"
+      />
+    </template>
     <template v-if="session">
       <AutomationSessionCard :session="session" detail />
-      <div class="automation-timeline-frame">
-        <AutomationTimeline :rows="session.log" />
+      <section v-if="authorized.length" class="automation-group">
+        <h2 class="automation-group-title">{{ t('automation.terminalsAuthorized') }}</h2>
+        <div class="automation-cards">
+          <AutomationTerminalCard
+            v-for="terminal in authorized"
+            :key="`${terminal.sourceId}/${terminal.windowId}`"
+            :session="session"
+            :terminal="terminal"
+          />
+        </div>
+      </section>
+      <section v-if="visited.length" class="automation-group automation-history">
+        <h2 class="automation-group-title">{{ t('automation.terminalsVisited') }}</h2>
+        <div class="automation-cards">
+          <AutomationTerminalCard
+            v-for="terminal in visited"
+            :key="`${terminal.sourceId}/${terminal.windowId}`"
+            :session="session"
+            :terminal="terminal"
+          />
+        </div>
+      </section>
+      <!-- What happened on a terminal is on its card; the session's own timeline keeps the rest. -->
+      <div v-if="sessionDots.length" class="automation-timeline-frame">
+        <AutomationTimeline :dots="sessionDots" />
       </div>
+      <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
     </template>
   </FeaturePage>
   <FeaturePage v-else ref="frame" :title="t('automation.sessions')">

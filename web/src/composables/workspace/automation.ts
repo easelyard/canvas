@@ -106,6 +106,19 @@ export const revokeGrant = (id: string, { sourceId, windowId, access }: Automati
     windowId,
     access,
   }).catch(notify.error)
+/**
+ * What a session may do on one terminal, set from its page: nothing, read it, or take it over.
+ * One level at a time, so changing it replaces the other.
+ */
+export const setTerminalAccess = (
+  id: string,
+  window: AutomationWindow,
+  access: 'read' | 'take' | null,
+) =>
+  api(`/api/automation/sessions/${segment(id)}/grant`, {
+    method: 'PUT',
+    body: JSON.stringify({ sourceId: window.sourceId, windowId: window.windowId, access }),
+  }).catch(notify.error)
 
 /**
  * One session with its whole timeline, read again whenever automation changes; null once the page

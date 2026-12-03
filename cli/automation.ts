@@ -267,7 +267,13 @@ export function printResult(
       windows
         .map((item) =>
           [
+            // What a person reads in Canvas, the id an agent can name it by, and where it lives:
+            // its space, the title its program reports, and the agent that runs there.
             name(item.target),
+            item.id ? word(item.id) : '',
+            item.space ? `space ${quoted(String(item.space))}` : '',
+            item.title ? `title ${quoted(String(item.title))}` : '',
+            item.agent ? `agent ${quoted(String(item.agent))}` : '',
             word(item.status),
             item.taken === true
               ? 'taken by this session'
