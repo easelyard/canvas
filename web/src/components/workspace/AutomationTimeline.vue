@@ -5,6 +5,7 @@ import { useAutomationPlace } from '../../composables/workspace/automation'
 import {
   entriesOf,
   entryLabel,
+  summaryOfRows,
   type AutomationEntry,
 } from '../../utils/workspace/automation-entries'
 import PlaceLink from '../PlaceLink.vue'
@@ -28,10 +29,10 @@ function span(dot: AutomationDot) {
 const label = (entry: AutomationEntry) => entryLabel(entry, t)
 const counted = (entry: AutomationEntry) =>
   entry.count > 1 && entry.kind !== 'read' && entry.kind !== 'write'
-/** A card's line: every action of the window, counted, most telling first. */
+/** A card's line: the window's actions folded into their kinds, counted, most telling first. */
 const summary = (dot: AutomationDot) =>
-  entriesOf(dot.rows)
-    .map((entry) => `${label(entry)}${counted(entry) ? ` ×${entry.count}` : ''}`)
+  summaryOfRows(dot.rows)
+    .map(({ kind, count }) => t(`automation.summary.${kind}`, { count }))
     .join(' · ')
 const entryKey = (entry: AutomationEntry, index: number) =>
   `${entry.kind}:${entry.target?.sourceId ?? ''}/${entry.target?.windowId ?? ''}:${index}`

@@ -36,6 +36,15 @@ export default {
   keepExclusive: '人工独占',
   reads: '读 {count} 次',
   writes: '写 {count} 次',
+  summary: {
+    refused: '拒绝 {count} 次',
+    rights: '授权调整 {count} 次',
+    takeover: '接管 {count} 次',
+    answer: '答复 {count} 次',
+    lifecycle: '会话变动 {count} 次',
+    read: '终端读 {count} 次',
+    write: '终端写 {count} 次',
+  },
   times: '×{count}',
   terminals: '终端',
   terminalsAuthorized: '已授权终端',
@@ -52,7 +61,6 @@ export default {
   grantDialog: {
     title: '加入终端',
     search: '搜索终端',
-    description: '选中的终端会获得读取权限；需要输入时，可在终端卡片上改为可接管。',
     add: '加入',
     none: '没有选中的终端',
   },

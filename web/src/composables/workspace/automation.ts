@@ -5,7 +5,6 @@ import { computed, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import {
   type AutomationAnswer,
-  type AutomationGrant,
   type AutomationPrompt,
   type AutomationSessionView,
   type AutomationTrust,
@@ -99,13 +98,6 @@ export const endSession = (id: string) =>
 /** 收回 every terminal a session holds: each is then kept for people, as one 收回 keeps it. */
 export const takeBackAll = (session: AutomationSessionView) =>
   Promise.all(session.takeovers.map((item) => keepWindow(item, true)))
-/** Takes back what a person allowed a session on one terminal; the page's grants carry names too. */
-export const revokeGrant = (id: string, { sourceId, windowId, access }: AutomationGrant) =>
-  post(`/api/automation/sessions/${segment(id)}/revoke-grant`, {
-    sourceId,
-    windowId,
-    access,
-  }).catch(notify.error)
 /**
  * What a session may do on one terminal, set from its page: nothing, read it, or take it over.
  * One level at a time, so changing it replaces the other.

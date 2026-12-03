@@ -3,7 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AutomationPrompt } from '../../../../shared/automation'
+import type { AutomationPrompt, AutomationTerminalView } from '../../../../shared/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import {
   answerPrompt,
@@ -78,6 +78,21 @@ const sessionDots = computed(() =>
     .filter((dot) => dot.rows.length),
 )
 const granting = ref(false)
+/** The terminal whose own page is open, under its session's. */
+const terminal = ref<AutomationTerminalView>()
+const activeTerminal = computed(() => {
+  const picked = terminal.value
+  if (!picked) return
+  return (
+    session.value?.terminals.find(
+      (item) => item.sourceId === picked.sourceId && item.windowId === picked.windowId,
+    ) ?? picked
+  )
+})
+watch(
+  () => props.focus,
+  () => (terminal.value = undefined),
+)
 
 // Requests waiting for a person are answered here too, as in their notices.
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
@@ -94,7 +109,16 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
 
 <template>
   <FeaturePage
-    v-if="focus"
+    v-if="focus && activeTerminal"
+    ref="frame"
+    :title="activeTerminal.window"
+    :back="session?.name ?? ''"
+    @back="terminal = undefined"
+  >
+    <AutomationTerminalCard v-if="session" :session="session" :terminal="activeTerminal" detail />
+  </FeaturePage>
+  <FeaturePage
+    v-else-if="focus"
     ref="frame"
     :title="session?.name ?? ''"
     :back="t('automation.sessions')"
@@ -118,10 +142,11 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
         <h2 class="automation-group-title">{{ t('automation.terminalsAuthorized') }}</h2>
         <div class="automation-cards">
           <AutomationTerminalCard
-            v-for="terminal in authorized"
-            :key="`${terminal.sourceId}/${terminal.windowId}`"
+            v-for="item in authorized"
+            :key="`${item.sourceId}/${item.windowId}`"
             :session="session"
-            :terminal="terminal"
+            :terminal="item"
+            @open="terminal = item"
           />
         </div>
       </section>
@@ -129,10 +154,11 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
         <h2 class="automation-group-title">{{ t('automation.terminalsVisited') }}</h2>
         <div class="automation-cards">
           <AutomationTerminalCard
-            v-for="terminal in visited"
-            :key="`${terminal.sourceId}/${terminal.windowId}`"
+            v-for="item in visited"
+            :key="`${item.sourceId}/${item.windowId}`"
             :session="session"
-            :terminal="terminal"
+            :terminal="item"
+            @open="terminal = item"
           />
         </div>
       </section>

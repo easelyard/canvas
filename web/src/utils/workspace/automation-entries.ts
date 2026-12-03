@@ -46,8 +46,6 @@ const importance: Record<AutomationEntryKind, number> = {
   write: 3,
 }
 
-export const rowImportance = (kind: AutomationEntryKind) => importance[kind]
-
 const sameTarget = (a?: AutomationLogTarget, b?: AutomationLogTarget) =>
   a?.sourceId === b?.sourceId && a?.windowId === b?.windowId
 const targetKey = (target?: AutomationLogTarget) =>
@@ -152,3 +150,47 @@ export const rowsOf = (rows: readonly AutomationLogRow[], target: AutomationLogT
       ? row.terminals.some((item) => sameTarget(item, target))
       : sameTarget(row.target, target),
   )
+
+/** What a card's one line counts: the kinds of action, folded together, most telling first. */
+export type AutomationSummaryKind =
+  'refused' | 'rights' | 'takeover' | 'answer' | 'lifecycle' | 'read' | 'write'
+const summaryOf: Record<AutomationEntryKind, AutomationSummaryKind> = {
+  refused: 'refused',
+  trust: 'rights',
+  grant: 'rights',
+  'grant-revoked': 'rights',
+  answer: 'answer',
+  take: 'takeover',
+  release: 'takeover',
+  start: 'lifecycle',
+  end: 'lifecycle',
+  read: 'read',
+  write: 'write',
+}
+const summaryOrder: Record<AutomationSummaryKind, number> = {
+  refused: 0,
+  rights: 1,
+  takeover: 2,
+  answer: 3,
+  read: 4,
+  write: 5,
+  lifecycle: 6,
+}
+
+/**
+ * A window's actions folded into the kinds a card counts: two grants and a revocation are three
+ * rights changes, five writes are five writes. A page lists the actions themselves; this is the
+ * card's line.
+ */
+export function summaryOfRows(
+  rows: readonly AutomationLogRow[],
+): Array<{ kind: AutomationSummaryKind; count: number }> {
+  const counts = new Map<AutomationSummaryKind, number>()
+  for (const entry of entriesOf(rows)) {
+    const kind = summaryOf[entry.kind]
+    counts.set(kind, (counts.get(kind) ?? 0) + entry.count)
+  }
+  return [...counts]
+    .map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => summaryOrder[a.kind] - summaryOrder[b.kind])
+}

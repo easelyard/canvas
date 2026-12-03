@@ -36,6 +36,15 @@ export default {
   keepExclusive: 'Human only',
   reads: '{count} read | {count} reads',
   writes: '{count} write | {count} writes',
+  summary: {
+    refused: 'Refused {count}',
+    rights: 'Rights changes {count}',
+    takeover: 'Takeovers {count}',
+    answer: 'Answers {count}',
+    lifecycle: 'Session changes {count}',
+    read: 'Terminal reads {count}',
+    write: 'Terminal writes {count}',
+  },
   times: '×{count}',
   terminals: 'Terminals',
   terminalsAuthorized: 'Authorized terminals',
@@ -52,7 +61,6 @@ export default {
   grantDialog: {
     title: 'Add terminals',
     search: 'Search terminals',
-    description: 'Selected terminals may be read; change one to take over on its card when it must type.',
     add: 'Add',
     none: 'Nothing selected',
   },
