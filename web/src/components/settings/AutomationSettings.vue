@@ -2,7 +2,7 @@
 import { computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
+import SettingNumber from './SettingNumber.vue'
 import type { AutomationSettings, GlobalSettings } from '../../../../shared/settings'
 import { api } from '../../api/api'
 import { notify } from '../../composables/notify'
@@ -50,15 +50,13 @@ function save(key: Key) {
     orientation="horizontal"
     :ui="field"
   >
-    <UInputNumber
+    <SettingNumber
       v-model="draft[row.key]"
       :min="row.min"
       :max="row.max"
-      size="sm"
-      class="w-28"
-      :aria-label="row.label"
+      :label="row.label"
       @blur="save(row.key)"
-      @keydown.enter="save(row.key)"
+      @enter="save(row.key)"
     />
   </UFormField>
 </template>

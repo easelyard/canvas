@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
+import SettingNumber from './SettingNumber.vue'
 import { DEFAULT_ASSET_VERSION_LIMIT, type GlobalSettings } from '../../../../shared/settings'
 import { api } from '../../api/api'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -76,16 +76,14 @@ async function save(limit: number) {
       }}</span></template
     >
     <div class="flex items-center gap-2">
-      <UInputNumber
+      <SettingNumber
         v-if="saved"
         v-model="draft"
         :min="1"
         :max="1000"
-        size="sm"
-        class="w-28"
-        :aria-label="t('settings.assetVersions')"
+        :label="t('settings.assetVersions')"
         @blur="save(draft)"
-        @keydown.enter="save(draft)"
+        @enter="save(draft)"
       />
       <USwitch
         :model-value="saved > 0"

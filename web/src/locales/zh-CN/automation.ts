@@ -1,6 +1,8 @@
 export default {
   title: '自动化',
   sessions: '自动化会话',
+  emptyTitle: '无自动化会话',
+  emptyDescription: '连接上开始的自动化会话会显示在这里。',
   running: '正在运行',
   history: '历史会话',
   sessionCount: '无会话 | {count} 个会话 | {count} 个会话',

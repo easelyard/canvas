@@ -1,6 +1,8 @@
 export default {
   title: 'Automation',
   sessions: 'Automation sessions',
+  emptyTitle: 'No automation sessions',
+  emptyDescription: 'Automation sessions started on a connection show up here.',
   running: 'Running',
   history: 'History',
   sessionCount: 'No sessions | {count} session | {count} sessions',
