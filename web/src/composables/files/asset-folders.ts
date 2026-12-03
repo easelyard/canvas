@@ -19,11 +19,16 @@ export function useAssetFolders() {
         if (open) closed.delete(key(asset, folder))
         else closed.add(key(asset, folder))
     },
-    /** An Asset's row, shown by a list for the first time, starts folded: its files open on a click. */
-    arrive(asset: string, root: string) {
+    /**
+     * An Asset's row, shown by a list for the first time, starts folded so its files open on a
+     * click — unless it is the list's only row, which starts open as a lone folder does in an
+     * explorer: a window's Assets open to its one Asset at once. Opening it here reads nothing;
+     * only a fold the person opens does.
+     */
+    arrive(asset: string, root: string, sole = false) {
       if (arrived.has(key(asset, root))) return
       arrived.add(key(asset, root))
-      closed.add(key(asset, root))
+      if (!sole) closed.add(key(asset, root))
     },
     /** Folds whole Assets to their one row, or opens every folder in them. */
     setAll(roots: ReadonlyArray<{ asset: string; root: string }>, open: boolean) {

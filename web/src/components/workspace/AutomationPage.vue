@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import UEmpty from '@nuxt/ui/components/Empty.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationPrompt } from '../../../../shared/automation'
@@ -17,6 +16,7 @@ import {
   usePromptTitle,
 } from '../../composables/workspace/automation'
 import { usePageSize } from '../../composables/paged-list'
+import FeatureEmpty from '../FeatureEmpty.vue'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
 import PlaceLink from '../PlaceLink.vue'
@@ -118,9 +118,8 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
       </li>
     </ol>
     <!-- Nothing to show and nothing waiting: the page says so, rather than an empty sheet. -->
-    <UEmpty
+    <FeatureEmpty
       v-if="result && !prompts.length && !sessions.length"
-      class="automation-empty"
       icon="i-lucide-bot"
       :title="t('automation.emptyTitle')"
       :description="t('automation.emptyDescription')"
@@ -163,9 +162,6 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
 }
 .automation-group:first-child {
   padding-top: 4px;
-}
-.automation-empty {
-  padding: 48px var(--feature-page-gutter);
 }
 .automation-group-title {
   margin: 0 0 8px;
