@@ -7,6 +7,7 @@ import type { AutomationSessionView } from '../../../../shared/automation'
 import { setTerminalAccess } from '../../composables/workspace/automation'
 import { useWorkspaceStore } from '../../stores/workspace'
 import UModal from '../CanvasModal.vue'
+import SegmentedControl from '../SegmentedControl.vue'
 import WindowPickerTree from './WindowPickerTree.vue'
 
 // Add a terminal to a session: the window picker as everywhere, and reading granted to what is
@@ -18,6 +19,12 @@ const workspace = useWorkspaceStore()
 const search = ref('')
 const selected = ref<string[]>([])
 const adding = ref(false)
+/** What the chosen terminals are granted; taking one over stays a level a card changes. */
+const level = ref<'read' | 'take'>('read')
+const levels = computed(() => [
+  { value: 'read', label: t('automation.terminalAccessRead') },
+  { value: 'take', label: t('automation.terminalAccessTake') },
+])
 /** What the session already has, whichever level: picking it again changes nothing. */
 const existing = computed(
   () =>
@@ -34,7 +41,7 @@ async function add() {
     for (const key of selected.value) {
       const [sourceId, , windowId] = key.split('/')
       if (sourceId && windowId)
-        await setTerminalAccess(props.session.id, { sourceId, windowId }, 'read')
+        await setTerminalAccess(props.session.id, { sourceId, windowId }, level.value)
     }
     emit('close')
   } finally {
@@ -73,10 +80,15 @@ async function add() {
           :query="search"
           :existing="existing"
         />
-        <p class="automation-grant-note">{{ t('automation.grantDialog.description') }}</p>
       </div>
     </template>
     <template #footer>
+      <SegmentedControl
+        v-model="level"
+        :items="levels"
+        :label="t('automation.terminalAccess')"
+        class="me-auto"
+      />
       <UButton color="neutral" variant="outline" @click="emit('close')">{{
         t('common.cancel')
       }}</UButton>
@@ -95,10 +107,5 @@ async function add() {
   display: grid;
   gap: 10px;
   min-height: 0;
-}
-.automation-grant-note {
-  margin: 0;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
 }
 </style>
