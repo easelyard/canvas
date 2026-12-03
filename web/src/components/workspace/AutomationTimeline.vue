@@ -103,20 +103,25 @@ const counts = (item: { reads: number; writes: number }) =>
 .automation-timeline.compact {
   --timeline-gap: 4px;
 }
+/* The row carries the time's own type, so its first line box is the row's first line box: the dot
+   centres on that line, not on a strut its parent's type would add above it. */
 .automation-entry {
   position: relative;
   display: grid;
   grid-template-columns: 7px minmax(0, 1fr);
   column-gap: 8px;
   min-width: 0;
+  font-size: var(--text-xs);
+  line-height: 1.2;
 }
 /* From this row's dot centre to the next row's: the dot's centre lies on the time's first line. */
 .automation-entry:not(.last)::before {
   content: '';
   position: absolute;
   left: 3px;
-  top: calc(var(--text-xs) * 0.6);
-  bottom: calc(-1 * var(--timeline-gap) - var(--text-xs) * 0.6);
+  /* The line box's middle, and the same point in the row below. */
+  top: calc(1lh / 2);
+  bottom: calc(-1 * var(--timeline-gap) - 1lh / 2);
   width: 1px;
   background: var(--ui-border);
 }
@@ -128,7 +133,8 @@ const counts = (item: { reads: number; writes: number }) =>
   grid-row: 1;
   width: 7px;
   height: 7px;
-  margin-top: calc(var(--text-xs) * 0.6 - 3.5px);
+  /* One line box, less the dot: half of what is left above it centres the dot on the line. */
+  margin-top: calc((1lh - 7px) / 2);
   border-radius: 50%;
   background: var(--ui-border-accented);
 }
