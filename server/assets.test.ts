@@ -10,6 +10,7 @@ import { Store, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
 import { blobFile, blobUrl, partials, storedBlobs } from './test-blobs.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 async function streamText(stream: Readable) {
   const chunks: Buffer[] = []
@@ -57,10 +58,10 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
       headers: authenticated ? headers : { Host: 'localhost' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const sourceId = randomUUID(),
+  const sourceId = testSourceId(),
     windowId = 'w1'
   const canvas = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Files',
     nodes: [
       {

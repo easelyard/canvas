@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type SharedState } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { defaultSettings } from '../shared/settings.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -35,7 +35,7 @@ test('terminal presentation dimensions are shared across canvases while position
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const sourceId = randomUUID(),
+  const sourceId = testSourceId(),
     windowId = 'generation:@1',
     key = `${sourceId}/${windowId}`
   store.put('source', { id: sourceId, name: 'Source', runtime: 'herdr', transport: 'local' })
@@ -110,13 +110,13 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
   const dir = mkdtempSync(join(tmpdir(), 'canvas-size-persistence-')),
     path = join(dir, 'state.db')
   let store = new Store(path)
-  const sourceId = randomUUID(),
+  const sourceId = testSourceId(),
     windowId = 'tab',
     key = `${sourceId}/${windowId}`
   try {
     assert.deepEqual(store.windowSize(sourceId, windowId), { width: 1082, height: 672 })
     for (const [index, width] of [640, 800].entries()) {
-      const id = randomUUID()
+      const id = testCanvasId()
       store.put<Canvas>('canvas', {
         id,
         name: `Canvas ${index}`,
@@ -222,8 +222,8 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const id = randomUUID(),
-    sourceId = randomUUID(),
+  const id = testCanvasId(),
+    sourceId = testSourceId(),
     windowId = 'tab'
   store.put('source', { id: sourceId, name: 'Fixture', runtime: 'herdr', transport: 'local' })
   store.put<Canvas>('canvas', {
@@ -265,7 +265,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     { id: 'note', width: 400 },
     { id: 'terminal', x: 100, y: 200 },
   ])
-  const otherId = randomUUID()
+  const otherId = testCanvasId()
   store.put<Canvas>('canvas', { id: otherId, name: 'Other', nodes: [] })
   store.updateNavigationOrder('canvases', [otherId, id])
   store.applyLayout(id, [{ id: 'terminal', width: 1082, height: 672 }])

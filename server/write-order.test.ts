@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type ComposerView, type NoteNode, type Source } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
@@ -23,13 +23,13 @@ function fixture(t: TestContext) {
     rmSync(dir, { recursive: true, force: true })
   })
   const source = store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Fixture',
     runtime: 'herdr',
     transport: 'local',
   })
   const canvas = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Canvas',
     nodes: [
       {
@@ -129,7 +129,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
   const card = {
     id: 'terminal',
     type: 'terminal' as const,
-    sourceId: randomUUID(),
+    sourceId: testSourceId(),
     spaceId: 'space',
     windowId: 'window',
     x: 0,
@@ -138,7 +138,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
     height: 300,
   }
   const [a, b] = ['A', 'B'].map((name) =>
-    f.store.put<Canvas>('canvas', { id: randomUUID(), name, nodes: [{ ...card }] }),
+    f.store.put<Canvas>('canvas', { id: testCanvasId(), name, nodes: [{ ...card }] }),
   )
   await f.patch(
     `/api/canvases/${b!.id}/layout`,

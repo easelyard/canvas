@@ -7,7 +7,6 @@ import type { Socket } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
-  automationSessionId,
   trustCovers,
   type AutomationAccess,
   type AutomationAnswer,
@@ -19,6 +18,7 @@ import {
   type AutomationWindow,
   type AutomationWindowState,
 } from '../shared/automation.ts'
+import { idPattern, parseId } from '../shared/ids.ts'
 import { resolveCli } from '../shared/settings.ts'
 import {
   sessionName,
@@ -74,7 +74,7 @@ const requestSchema = z.object({
     'keys',
     'interrupt',
   ]),
-  session: z.string().regex(automationSessionId).optional(),
+  session: z.string().regex(idPattern('session')).optional(),
   name: z.string().max(200).optional(),
   target: z.string().min(1).max(1000).optional(),
   lines: z.number().int().min(0).max(100_000).optional(),
@@ -850,81 +850,82 @@ export class AutomationService implements Disposable {
   }
 
   /**
-   * The terminal a target names: `connection/window[/pane]`, each part a name or an id, a pane
-   * also by its place (1 is the first). A window alone means its active pane.
+   * The terminal a target names: the id `ls` prints, and nothing else. A name would be read as
+   * another window's after a rename or a reboot; an id is issued once and retired with its window.
    */
   private async resolve(target: string): Promise<Resolved> {
-    const matches: Resolved[] = []
-    for (const source of this.store.list<Source>('source')) {
-      const rest = [source.name, source.id]
-        .filter((name) => target.startsWith(`${name}/`))
-        .map((name) => target.slice(name.length + 1))
-      if (!rest.length) continue
-      const resource = await this.options.resources(source)
-      if (resource.status !== 'online') throw new Refused('automation-offline')
-      // What a connection lists when it is used is what automation knows of it.
-      this.observe(resource)
-      for (const window of resource.spaces.flatMap((space) => space.windows))
-        for (const remainder of rest)
-          for (const name of new Set([window.name, window.id])) {
-            const pane =
-              remainder === name
-                ? (window.panes.find((item) => item.active) ?? window.panes[0])
-                : remainder.startsWith(`${name}/`)
-                  ? findPane(window.panes, remainder.slice(name.length + 1))
-                  : undefined
-            const address = pane && paneAddress(source, pane)
-            if (pane && address && !matches.some((item) => item.pane === pane))
-              matches.push({
-                source,
-                window,
-                pane,
-                address,
-                target: {
-                  sourceId: source.id,
-                  windowId: window.id,
-                  connection: source.name,
-                  window: window.name,
-                },
-              })
-          }
+    const named = parseId('terminal', target)
+    const window = named && this.records.terminal(named)
+    const source = window && this.store.get<Source>('source', window.sourceId)
+    if (!window || !source) throw new Refused('automation-target-not-found')
+    const resource = await this.options.resources(source)
+    if (resource.status !== 'online') throw new Refused('automation-offline')
+    // What a connection lists when it is used is what automation knows of it.
+    this.observe(resource)
+    const found = resource.spaces
+      .flatMap((space) => space.windows)
+      .find((item) => item.id === window.windowId)
+    const pane = found && (found.panes.find((item) => item.active) ?? found.panes[0])
+    const address = found && pane && paneAddress(source, pane)
+    if (!found || !pane || !address) throw new Refused('automation-target-not-found')
+    return {
+      source,
+      window: found,
+      pane,
+      address,
+      target: {
+        sourceId: source.id,
+        windowId: found.id,
+        connection: source.name,
+        window: found.name,
+      },
     }
-    if (matches.length > 1) throw new Refused('automation-target-ambiguous')
-    if (!matches[0]) throw new Refused('automation-target-not-found')
-    return matches[0]
   }
 
   private async list(session: AutomationSession) {
     const current = this.current(session)
     const takeovers = this.records.takeovers()
     const result = []
-    for (const { source, resource } of await this.listings())
+    for (const { source, resource } of await this.listings()) {
+      this.observe(resource)
       for (const space of resource.spaces)
         for (const window of space.windows) {
           const key = { sourceId: source.id, windowId: window.id }
           const held = takeovers.find(
             (item) => item.sourceId === source.id && item.windowId === window.id,
           )
-          const readable =
-            current.trust !== 'none' ||
-            this.records.granted(session.id, key, 'read') ||
+          // What the session may do here without asking, as the page shows it. Listing names and
+          // titles is discovery, not access: a session with no rights still has to find the
+          // terminal it means before it can ask for it.
+          const access =
             held?.sessionId === session.id
-          if (!readable) continue
-          // A window's own name and where it lives, and the title its active pane reports: what a
-          // person reads in Canvas and an agent needs to pick the one it means.
+              ? 'take'
+              : this.records.granted(session.id, key, 'take')
+                ? 'take'
+                : this.records.granted(session.id, key, 'read')
+                  ? 'read'
+                  : current.trust === 'readwrite'
+                    ? 'take'
+                    : current.trust === 'read'
+                      ? 'read'
+                      : 'none'
+          // A window's own name and where it lives, the title its active pane reports, and the id
+          // every command names it by: what a person reads in Canvas and an agent picks from.
           const pane = window.panes.find((item) => item.active) ?? window.panes[0]
           result.push({
             target: `${source.name}/${window.name}`,
-            id: `${source.id}/${window.id}`,
+            id: this.records.terminalId(source.id, window.id, resource.bootId),
             space: space.name,
             title: pane?.terminalTitle || window.name,
             ...(pane?.agent ? { agent: pane.agent } : {}),
+            access,
             status: window.status,
             panes: window.panes.length,
             ...(held ? { taken: held.sessionId === session.id ? true : held.name } : {}),
             ...(this.records.exclusive(key) ? { exclusive: true } : {}),
           })
         }
+    }
     return result
   }
 
@@ -997,16 +998,6 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     signal.addEventListener('abort', aborted, { once: true })
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted))
   })
-}
-
-/** A pane by its id, name, Core address, or place in the window (1 is the first). */
-function findPane(panes: PaneResource[], name: string): PaneResource | undefined {
-  const byName = panes.filter(
-    (pane) => pane.id === name || pane.name === name || pane.terminalId === name,
-  )
-  if (byName.length === 1) return byName[0]
-  const index = /^[1-9]\d*$/u.test(name) ? Number(name) - 1 : -1
-  return byName.length ? undefined : panes[index]
 }
 
 /** A runtime's refusal as a reason the CLI knows; its own words stay on the server. */

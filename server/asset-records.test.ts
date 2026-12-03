@@ -12,6 +12,7 @@ import type { TerminalManager } from './terminals.ts'
 import { AssetConflict } from './asset-records.ts'
 import { assetName, type AssetView } from '../shared/assets.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 const upload = { kind: 'upload' } as const,
   cli = { kind: 'cli' } as const
@@ -21,12 +22,12 @@ async function fixture(t: TestContext) {
   const store = new Store(join(root, 'canvas.db')),
     files = new AssetStore(root, store)
   const source = store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Fixture',
     runtime: 'herdr',
     transport: 'local',
   })
-  const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'One', nodes: [] })
+  const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'One', nodes: [] })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -188,7 +189,7 @@ test('an Asset outlives its cards; deleting it removes every card and undo resto
   const f = await fixture(t)
   const hash = await f.blob('kept bytes')
   const asset = f.records.create({ provenance: upload, files: [{ path: 'kept.txt', hash }] })
-  const other = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Two', nodes: [] })
+  const other = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'Two', nodes: [] })
   f.store.addAssetCard(f.canvas.id, asset.id, { x: 10, y: 20 })
   f.store.addAssetCard(f.canvas.id, asset.id, { x: 99, y: 99 })
   f.store.addAssetCard(other.id, asset.id, { x: 0, y: 0 })
@@ -274,7 +275,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert.equal(
     (
       await f.request(`/api/assets/${asset.id}`, 'PATCH', {
-        association: { sourceId: randomUUID() },
+        association: { sourceId: testSourceId() },
       })
     ).status,
     400,
@@ -356,7 +357,7 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   const f = await fixture(t)
   const [a, b, c] = [await f.blob('a'), await f.blob('b'), await f.blob('c')]
   const other = f.store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Other',
     runtime: 'herdr',
     transport: 'local',
@@ -398,7 +399,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('x')
   const full = f.store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Full',
     nodes: Array.from({ length: 500 }, () => ({
       id: randomUUID(),

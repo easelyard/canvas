@@ -1,7 +1,8 @@
 // Assets: 1–N files with relative paths, each with retained versions, associated with a terminal.
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
+import { newId } from '../shared/ids.ts'
 import {
   assetName,
   type AssetAssociation,
@@ -371,7 +372,7 @@ export class AssetRecords {
   }): AssetView {
     this.checkFiles(input.files)
     if (input.files.length > MAX_ASSET_FILES) throw new Error('Too many files for one Asset')
-    const id = randomUUID(),
+    const id = newId('asset', randomBytes(12)),
       now = Date.now(),
       provenance = this.provenance(input.provenance)
     this.transaction(() => {

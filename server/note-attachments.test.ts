@@ -11,6 +11,7 @@ import { receiveFile } from './canvas-files.ts'
 import { CARD_REMOVAL_UNDO_MS } from '../shared/card-removal.ts'
 import type { TerminalManager } from './terminals.ts'
 import { blobUrl, storedBlobs } from './test-blobs.ts'
+import { testCanvasId } from './test-ids.ts'
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-note-assets-')),
@@ -28,7 +29,7 @@ async function fixture(t: TestContext) {
     width: 320,
     height: 240,
   }
-  const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'A', nodes: [note] })
+  const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -54,7 +55,7 @@ async function fixture(t: TestContext) {
 
 test('upload associates an asset with a shared note without replacing its current text or creating file cards', async (t) => {
   const f = await fixture(t)
-  const peer = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [] })
+  const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 50, y: 70 })
   f.store.updateNote(f.canvas.id, f.note.id, { content: 'Typing while uploading' })
   const response = await f.upload()
@@ -86,7 +87,7 @@ test('removing capsules keeps bytes for editor undo; shared and removed-card ref
     asset = await response.json()
   f.store.updateNote(f.canvas.id, f.note.id, { content: '' })
   assert(f.store.fileAssetReferenced(asset.id), 'capsule content is not asset ownership')
-  const peer = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [] })
+  const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 0, y: 0 })
   f.store.remove('canvas', f.canvas.id)
   assert(f.store.fileAssetReferenced(asset.id))
@@ -143,7 +144,7 @@ test('references share existing bytes across notes and preserve them until the l
   const f = await fixture(t),
     asset = await (await f.upload()).json()
   const peer: NoteNode = { ...f.note, id: randomUUID(), content: 'Second note' }
-  const canvas = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [peer] })
+  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [peer] })
   const refs = (count: number) =>
     f.app.request(`http://canvas.test/api/canvases/${canvas.id}/notes/${peer.id}/file-references`, {
       method: 'POST',
@@ -200,7 +201,7 @@ test('note references require authentication and validate the whole destination 
   const f = await fixture(t),
     asset = await (await f.upload()).json()
   const peer: NoteNode = { ...f.note, id: randomUUID() }
-  const canvas = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [peer] })
+  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [peer] })
   const request = (body: unknown, token = 'fixture', node = peer.id) =>
     f.app.request(`http://canvas.test/api/canvases/${canvas.id}/notes/${node}/file-references`, {
       method: 'POST',

@@ -2,10 +2,14 @@
 // the answers to prompts, and the windows a person keeps to themselves.
 import { z } from 'zod'
 import { automationTrusts } from '../../shared/automation.ts'
+import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import type { RouteContext } from './context.ts'
 
-const windowSchema = z.object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300) })
+const windowSchema = z.object({
+  sourceId: z.string().regex(idPattern('connection')),
+  windowId: z.string().min(1).max(300),
+})
 
 export function automationRoutes({ app, options }: RouteContext) {
   const automation = options.automation

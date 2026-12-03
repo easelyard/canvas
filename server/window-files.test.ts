@@ -18,6 +18,7 @@ import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-c
 import { testCli } from '../cli/test-cli.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -33,12 +34,17 @@ async function fixture(
   await writeFile(join(root, 'report.txt'), 'fixture file\n')
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
-  const source: Source = { id: randomUUID(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
+  const source: Source = {
+    id: testSourceId(),
+    name: 'Fixture',
+    runtime: 'herdr',
+    transport: 'local',
+  }
   store.put('source', source)
   store.addSession('first-session')
   store.addSession('other-session')
   const canvas = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Files',
     nodes: [
       {

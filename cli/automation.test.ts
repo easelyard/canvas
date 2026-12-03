@@ -75,8 +75,8 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
 }
 
 test('canvas automation sends one request per command, as the options name it', async (t) => {
-  const STARTED = 'as_7k3q9m2xfd',
-    SESSION = 'as_0f8fad5bd9'
+  const STARTED = 'cvs_7k3q9m2xfdab',
+    SESSION = 'cvs_0f8fad5bd9ab'
   const f = await fixture(t, (header) =>
     header.action === 'start'
       ? [{ ok: true, session: STARTED, name: 'builder' }]
@@ -101,7 +101,7 @@ test('canvas automation sends one request per command, as the options name it', 
   )
   // A flag beats the environment, and an id reads in any case, I and L as 1, O as 0.
   const read = await f.canvas(
-    ['read', '--session', 'AS_7K3Q9M2XFD', 'Alpha/build', '--lines', '20'],
+    ['read', '--session', 'CVS_7K3Q9M2XFDAB', 'Alpha/build', '--lines', '20'],
     {
       CANVAS_AUTOMATION_SESSION: SESSION,
     },
@@ -115,7 +115,7 @@ test('canvas automation sends one request per command, as the options name it', 
   assert.equal(
     (
       await f.canvas(['keys', 'Alpha/build', 'ctrl+c', 'enter'], {
-        CANVAS_AUTOMATION_SESSION: 'as_0f8fad5bdl',
+        CANVAS_AUTOMATION_SESSION: 'cvs_0f8fad5bd9al',
       })
     ).code,
     0,
@@ -136,7 +136,7 @@ test('canvas automation sends one request per command, as the options name it', 
     {
       ...frame,
       action: 'keys',
-      session: 'as_0f8fad5bd1',
+      session: 'cvs_0f8fad5bd9a1',
       target: 'Alpha/build',
       keys: ['ctrl+c', 'enter'],
     },
@@ -149,20 +149,20 @@ test('canvas automation reads its session from the nearest .env up, after the en
   t.after(() => rm(top, { recursive: true, force: true }))
   const deeper = join(top, 'project', 'src')
   await mkdir(deeper, { recursive: true })
-  await writeFile(join(top, '.env'), 'CANVAS_AUTOMATION_SESSION=as_aaaaaaaaaa\n')
+  await writeFile(join(top, '.env'), 'CANVAS_AUTOMATION_SESSION=cvs_aaaaaaaaaaaa\n')
   await writeFile(
     join(top, 'project', '.env'),
-    "OTHER=1\nexport CANVAS_AUTOMATION_SESSION='as_bbbbbbbbbb' # this project's\n",
+    "OTHER=1\nexport CANVAS_AUTOMATION_SESSION='cvs_bbbbbbbbbbbb' # this project's\n",
   )
   assert.equal((await f.canvas(['status'], {}, deeper)).code, 0)
   assert.equal(
-    (await f.canvas(['status'], { CANVAS_AUTOMATION_SESSION: 'as_cccccccccc' }, deeper)).code,
+    (await f.canvas(['status'], { CANVAS_AUTOMATION_SESSION: 'cvs_cccccccccccc' }, deeper)).code,
     0,
   )
   assert.equal((await f.canvas(['status'], {}, top)).code, 0)
   assert.deepEqual(
     f.headers.map((header) => header.session),
-    ['as_bbbbbbbbbb', 'as_cccccccccc', 'as_aaaaaaaaaa'],
+    ['cvs_bbbbbbbbbbbb', 'cvs_cccccccccccc', 'cvs_aaaaaaaaaaaa'],
     'the nearest .env, the environment before any file',
   )
   const empty = await mkdtemp(join(tmpdir(), 'canvas-dotenv-none-'))
@@ -185,7 +185,7 @@ test('canvas automation says each refusal in its own words, never the server’s
   const said = []
   for (let index = 0; index < reasons.length; index++)
     said.push(
-      (await f.canvas(['take', 'Alpha/build'], { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' }))
+      (await f.canvas(['take', 'Alpha/build'], { CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa' }))
         .stderr,
     )
   assert.deepEqual(said, [
@@ -202,9 +202,9 @@ test('canvas automation usage errors name what is wrong and send nothing', async
   for (const [args, error] of [
     [['read'], 'automation read needs a TARGET'],
     [['start', 'extra'], 'automation start takes no arguments'],
-    [['start', '--session', 'as_aaaaaaaaaa'], '--session does not apply to automation start'],
+    [['start', '--session', 'cvs_aaaaaaaaaaaa'], '--session does not apply to automation start'],
     [
-      ['status', '--session', 'as_short'],
+      ['status', '--session', 'cvs_short'],
       '--session is not a session id canvas automation start printed',
     ],
     [['send', 'Alpha/build'], 'automation send takes TARGET and one TEXT'],
@@ -213,7 +213,7 @@ test('canvas automation usage errors name what is wrong and send nothing', async
     [['wait', 'Alpha/build', '--timeout', 'soon'], '--timeout needs a number'],
     [['fly'], 'unknown automation command: fly'],
   ] as const) {
-    const result = await f.canvas([...args], { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' })
+    const result = await f.canvas([...args], { CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa' })
     assert.equal(result.code, 2, args.join(' '))
     assert.ok(result.stderr.endsWith(`canvas automation: error: ${error}\n`), result.stderr)
   }
@@ -244,7 +244,7 @@ test('canvas automation escapes what other terminals named, in every line it pri
         ],
   )
   for (const args of [['ls'], ['status'], ['ls', '--json']]) {
-    const { stdout } = await f.canvas(args, { CANVAS_AUTOMATION_SESSION: 'as_aaaaaaaaaa' })
+    const { stdout } = await f.canvas(args, { CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa' })
     assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/u, args.join(' '))
   }
 })

@@ -4,7 +4,7 @@ import { parseArgs, type ParseArgsConfig } from 'node:util'
 import { buildInfo } from '../server/build-info.ts'
 import { captureApplication, previewApplication, type CaptureOptions } from './capture.ts'
 import * as assets from './assets.ts'
-import { parseAutomationSessionId } from '../shared/automation.ts'
+import { parseId } from '../shared/ids.ts'
 import {
   automationActions,
   automationRequest,
@@ -64,7 +64,7 @@ const automationHelp = `Usage: canvas automation <command> [options]
   start [--name NAME]                      start a session; prints its id
   end                                      end the session
   status                                   the session's trust, grants and takeovers
-  ls                                       the terminals the session may read
+  ls                                       the terminals and their ids, with what the session may do
   read TARGET [--lines N]                  the screen and N lines of history above it
   wait TARGET [--timeout S] [--output TEXT]
                                            until the program stops working, or prints TEXT
@@ -75,13 +75,12 @@ const automationHelp = `Usage: canvas automation <command> [options]
   keys TARGET KEY...                       press keys: enter, esc, tab, up, ctrl+c, ...
   interrupt TARGET [--timeout S]           press the stop key and report what happened
 
-TARGET is connection/window[/pane], each a name or an id; a pane may also be its place (1 is the
-first), and a window alone means its active pane. Every command after start names its session:
---session ID, else $CANVAS_AUTOMATION_SESSION, else CANVAS_AUTOMATION_SESSION=ID in the nearest
-.env from here up; an agent whose commands each run in a new shell keeps it there. A connection
-runs a few sessions at once (a Canvas setting); start refuses one more. Reads need the session's
-trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse or take
-back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
+TARGET is the terminal's id, as canvas automation ls prints it. Every command after start names its
+session: --session ID, else $CANVAS_AUTOMATION_SESSION, else CANVAS_AUTOMATION_SESSION=ID in the
+nearest .env from here up; an agent whose commands each run in a new shell keeps it there. A
+connection runs a few sessions at once (a Canvas setting); start refuses one more. Reads need the
+session's trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse
+or take back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
 
 The operations are Core's (hc send, keys, wait, interrupt). On herdr: send types the text and
 Enter at once, without waiting for quiet or for a person's draft, and a wait does not follow it;
@@ -370,9 +369,9 @@ async function assetsCommand(argv: string[]): Promise<number> {
     const extra = Object.keys(values).filter((key) => !allowed[action]!.includes(key))
     if (extra.length) throw new UsageError(`--${extra[0]} does not apply to assets ${action}`)
     const id = (value: unknown) => {
-      if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/iu.test(value))
-        throw new UsageError('an Asset ID is required')
-      return value.toLowerCase()
+      const parsed = typeof value === 'string' ? parseId('asset', value) : undefined
+      if (!parsed) throw new UsageError('an Asset ID is required')
+      return parsed
     }
     if (action === 'push')
       await assets.push(positionals, {
@@ -508,7 +507,7 @@ async function automationCommand(argv: string[]): Promise<number> {
         throw new UsageError(
           `automation ${action} needs a session: --session ID, $${sessionVariable}, or ${sessionVariable}=ID in a .env here or above (canvas automation start prints the ID)`,
         )
-      session = parseAutomationSessionId(named.value)
+      session = parseId('session', named.value)
       if (!session)
         throw new UsageError(`${named.from} is not a session id canvas automation start printed`)
     }

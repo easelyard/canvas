@@ -1,6 +1,5 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +7,7 @@ import { Store, type Canvas, type NoteNode } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
+import { testCanvasId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -32,8 +32,8 @@ async function fixture(t: TestContext) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const a = store.put<Canvas>('canvas', { id: randomUUID(), name: 'A', nodes: [] })
-  const b = store.put<Canvas>('canvas', { id: randomUUID(), name: 'B', nodes: [] })
+  const a = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [] })
+  const b = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   t.after(async () => {
     await assets.close()
     store.close()
@@ -126,14 +126,14 @@ test('reference creation validates its source, destination and type before makin
   const payload = { sourceCanvasId: f.a.id, nodeId: 'absent' }
   assert.equal((await f.request(`/api/canvases/${f.b.id}/references`, 'POST', payload)).status, 404)
   assert.equal(
-    (await f.request(`/api/canvases/${randomUUID()}/references`, 'POST', payload)).status,
+    (await f.request(`/api/canvases/${testCanvasId()}/references`, 'POST', payload)).status,
     404,
   )
   assert.equal(
     (
       await f.request(`/api/canvases/${f.b.id}/references`, 'POST', {
         ...payload,
-        sourceCanvasId: randomUUID(),
+        sourceCanvasId: testCanvasId(),
       })
     ).status,
     404,

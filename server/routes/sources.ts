@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { bearerToken } from '../auth.ts'
 import { sourceSchema, sourceConnectionKey, type Source } from '../state.ts'
+import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
 import { validateSource } from '../source-command.ts'
 import { closeRuntimeConnections } from '../source-connections.ts'
@@ -11,7 +12,7 @@ import { sourceProbeSchema } from './schemas.ts'
 export function sourceRoutes({ app, store, terminals, options, source }: RouteContext) {
   app.post('/api/urls', async (c) => {
     const value = z
-      .object({ sourceId: z.string().uuid(), url: z.string().max(8192) })
+      .object({ sourceId: z.string().regex(idPattern('connection')), url: z.string().max(8192) })
       .strict()
       .parse(await c.req.json())
     const opened = options.openUrl?.(

@@ -18,6 +18,7 @@ import {
   storedFilesSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
+import { idPattern } from '../../shared/ids.ts'
 import { AssetConflict } from '../asset-records.ts'
 
 export function windowRoutes({ app, store, terminals, options, order, source }: RouteContext) {
@@ -86,7 +87,7 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
         row: z.number().int().min(0).max(4095),
         cols: z.number().int().min(1).max(4096),
         rows: z.number().int().min(1).max(4096),
-        layout: z.string().uuid(),
+        layout: z.string().regex(idPattern('canvas')),
       })
       .strict()
       .parse(await c.req.json())
@@ -171,7 +172,7 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     const { paths, to, replace } = z
       .object({
         paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS),
-        to: z.string().uuid().optional(),
+        to: z.string().regex(idPattern('asset')).optional(),
         replace: z.boolean().optional(),
       })
       .strict()

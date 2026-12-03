@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store, LayoutConflict, type Canvas } from './state.ts'
-import { randomUUID } from 'node:crypto'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 test('conditional layout is atomic and preserves concurrent note content and untouched geometry', () => {
   const store = new Store(':memory:')
   try {
-    const sourceId = randomUUID(),
+    const sourceId = testSourceId(),
       canvas = store.put<Canvas>('canvas', {
-        id: randomUUID(),
+        id: testCanvasId(),
         name: 'Test',
         nodes: [
           {

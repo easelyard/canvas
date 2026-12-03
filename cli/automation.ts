@@ -44,9 +44,8 @@ const reasons: Record<string, string> = {
   'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
   'automation-not-taken': 'take this terminal over first (canvas automation take)',
   'automation-offline': 'that connection is offline',
-  'automation-target-not-found': 'no such terminal; canvas automation ls lists them',
-  'automation-target-ambiguous':
-    'more than one terminal has that name; use the ids canvas automation ls --json shows',
+  'automation-target-not-found':
+    'no such terminal; canvas automation ls prints the id of each the session may read',
   'automation-terminal-not-found': 'that terminal is gone',
   'automation-terminal-finished': 'that terminal has finished',
   'automation-terminal-blocked': 'the program is blocked; use --force to type anyway',

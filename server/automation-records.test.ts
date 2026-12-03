@@ -3,18 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { AutomationRecords, sessionName } from './automation-records.ts'
 import { Store, type Source } from './state.ts'
 import { currentSequence } from './sequence.ts'
-import {
-  automationSessionId,
-  type AutomationActivityRow,
-  type AutomationEventRow,
-} from '../shared/automation.ts'
+import { idPattern } from '../shared/ids.ts'
+import type { AutomationActivityRow, AutomationEventRow } from '../shared/automation.ts'
+import { testSourceId } from './test-ids.ts'
 
 const minute = 60_000
-const source: Source = { id: randomUUID(), name: 'Alpha', runtime: 'hc', transport: 'local' }
+const source: Source = { id: testSourceId(), name: 'Alpha', runtime: 'hc', transport: 'local' }
 const window = (windowId: string) => ({ sourceId: source.id, windowId })
 const target = (windowId: string) => ({
   ...window(windowId),
@@ -327,7 +324,7 @@ test('sessions of one connection run side by side, from one pane or none, each b
   const one = records.start('one', source.id, 'origin', 'origin-pane'),
     two = records.start('two', source.id, 'origin', 'origin-pane'),
     loose = records.start('loose', source.id, undefined, '')
-  for (const session of [one, two, loose]) assert.match(session.id, automationSessionId)
+  for (const session of [one, two, loose]) assert.match(session.id, idPattern('session'))
   assert.equal(new Set([one.id, two.id, loose.id]).size, 3)
   assert.deepEqual(
     records.sessionsOf(source.id).map((session) => session.name),
@@ -451,4 +448,40 @@ test('a session is at work while it holds a terminal, is busy, or within a minut
   assert.equal(state(), 'active', 'a request a moment ago')
   clock.now += minute
   assert.equal(state(), 'idle')
+})
+
+test('a terminal id is issued once, retires with its window, and never names another', async (t) => {
+  const { records } = await fixture(t)
+  const booted = (boot: string, ...windows: string[]) => ({ ...listed(...windows), boot })
+  records.observe(source.id, booted('first', 'origin', 'build'), currentSequence())
+  const build = records.terminalId(source.id, 'build', 'first')
+  assert.match(build, idPattern('terminal'))
+  assert.equal(records.terminalId(source.id, 'build', 'first'), build, 'a window keeps its id')
+  assert.deepEqual(records.terminal(build), { sourceId: source.id, windowId: 'build' })
+  assert.notEqual(records.terminalId(source.id, 'origin', 'first'), build)
+  // Closed: the id retires and names nothing.
+  records.observe(source.id, booted('first', 'origin'), currentSequence())
+  assert.equal(records.terminal(build), undefined)
+  // A window opened with the same name is another: it gets another id.
+  records.observe(source.id, booted('first', 'origin', 'build'), currentSequence())
+  const again = records.terminalId(source.id, 'build', 'first')
+  assert.notEqual(again, build)
+  // A reboot retires every id, and the next window named the same gets a new one.
+  records.observe(source.id, booted('second', 'origin', 'build'), currentSequence())
+  assert.equal(records.terminal(again), undefined)
+  assert.notEqual(records.terminalId(source.id, 'build', 'second'), again)
+})
+
+test('a retired id is forgotten with the record of what it did', async (t) => {
+  const { records, store, clock } = await fixture(t)
+  records.observe(source.id, listed('gone'), currentSequence())
+  const id = records.terminalId(source.id, 'gone', undefined)
+  records.observe(source.id, listed(), currentSequence())
+  assert.equal(records.terminal(id), undefined, 'retired at once')
+  const rows = () =>
+    Number(store.db.prepare('SELECT count(*) AS n FROM automation_terminals').get()!.n)
+  assert.equal(rows(), 1, 'kept for the log’s lifetime')
+  clock.now += 8 * 86_400_000
+  records.prune()
+  assert.equal(rows(), 0)
 })

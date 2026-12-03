@@ -7,4 +7,4 @@ export const blobUrl = (file: { hash: string; filename: string }) =>
  * Asset's archive.
  */
 export const mediaPath =
-  /^\/api\/(?:(?:downloads|backgrounds)\/[A-Za-z0-9_-]{1,150}|blobs\/[0-9a-f]{64}\/[^/?#\x00-\x20]{1,800}|assets\/[0-9a-f-]{36}\/archive)$/u
+  /^\/api\/(?:(?:downloads|backgrounds)\/[A-Za-z0-9_-]{1,150}|blobs\/[0-9a-f]{64}\/[^/?#\x00-\x20]{1,800}|assets\/cva_[0-9a-hjkmnp-tv-z]{12}\/archive)$/u

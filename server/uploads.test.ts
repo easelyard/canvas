@@ -1,6 +1,5 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -24,6 +23,7 @@ import {
   type PastePart,
   type PasteSegment,
 } from '../shared/paste.ts'
+import { testSourceId } from './test-ids.ts'
 
 class FakeSocket {
   readyState = 1
@@ -58,7 +58,12 @@ function fixture(
     inbox?: string
   } = {},
 ) {
-  const source: Source = { id: randomUUID(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
+  const source: Source = {
+    id: testSourceId(),
+    name: 'Fixture',
+    runtime: 'herdr',
+    transport: 'local',
+  }
   const socket = new FakeSocket(),
     other = new FakeSocket()
   const files = new Map<string, Buffer>(),
@@ -730,7 +735,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         LANG: 'C.UTF-8',
       }
       const source: Source = {
-        id: randomUUID(),
+        id: testSourceId(),
         name: 'Native fixture',
         runtime: 'herdr',
         transport: 'local',
