@@ -2,12 +2,12 @@
 import { computed, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import {
   defaultRecordingLimits,
   type GlobalSettings,
   type RecordingLimits,
 } from '../../../../shared/settings'
+import SettingNumber from './SettingNumber.vue'
 import { api } from '../../api/api'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { notify } from '../../composables/notify'
@@ -68,20 +68,14 @@ function save(key: keyof RecordingLimits) {
     orientation="horizontal"
     :ui="field"
   >
-    <div class="flex items-center gap-2">
-      <UInputNumber
-        v-model="draft[limit.key]"
-        :min="1"
-        :max="limit.max"
-        size="sm"
-        class="w-28"
-        :aria-label="t(limit.label)"
-        @blur="save(limit.key)"
-        @keydown.enter="save(limit.key)"
-      />
-      <span class="w-8 text-xs text-muted">{{
-        t(limit.scale === MINUTE ? 'settings.minutes' : 'settings.mib')
-      }}</span>
-    </div>
+    <SettingNumber
+      v-model="draft[limit.key]"
+      :min="1"
+      :max="limit.max"
+      :label="t(limit.label)"
+      @blur="save(limit.key)"
+      @enter="save(limit.key)"
+      >{{ t(limit.scale === MINUTE ? 'settings.minutes' : 'settings.mib') }}</SettingNumber
+    >
   </UFormField>
 </template>

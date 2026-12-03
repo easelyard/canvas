@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -7,6 +7,7 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import USlider from '@nuxt/ui/components/Slider.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import FeaturesDialog from './FeaturesDialog.vue'
+import SettingsGroupDialog from './SettingsGroupDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
 import RecordingLimits from './RecordingLimits.vue'
 import AutomationSettings from './AutomationSettings.vue'
@@ -86,8 +87,41 @@ function linkTabs() {
   tabIds.value = ids
 }
 watch(tabList, () => void nextTick(linkTabs))
-// Both panels share the dialog's scroll: a switch starts the other panel at its top.
+// One panel is laid out at a time: the dialog is as tall as the panel it shows, and a change of
+// height (the other tab, a group that unfolds) animates instead of jumping. Both stay mounted, so
+// each keeps its state; the one not shown is out of flow and takes no height.
 const panels = ref<HTMLElement>()
+const panelHeight = ref<string>()
+const resizing = ref(false)
+let resizeObserver: ResizeObserver | undefined
+let resizeTimer: ReturnType<typeof setTimeout> | undefined
+let watched: HTMLElement | undefined
+function fitPanel() {
+  const active = panels.value?.querySelector<HTMLElement>('.settings-panel[data-active="true"]')
+  if (!active) return
+  if (active !== watched) {
+    resizeObserver?.disconnect()
+    watched = active
+    resizeObserver = new ResizeObserver(() => fitPanel())
+    resizeObserver.observe(active)
+  }
+  // The dialog scales in as it opens; a transformed rect would measure the scale, not the panel.
+  const height = getComputedStyle(active).height
+  if (height === panelHeight.value) return
+  if (panelHeight.value !== undefined) {
+    resizing.value = true
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(() => (resizing.value = false), 200)
+  }
+  panelHeight.value = height
+}
+watch([panels, scope], () => nextTick(fitPanel), { flush: 'post', immediate: true })
+onMounted(fitPanel)
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  clearTimeout(resizeTimer)
+})
+// Both panels share the dialog's scroll: a switch starts the other panel at its top.
 watch(scope, () => panels.value?.closest('[data-slot=body]')?.scrollTo({ top: 0 }))
 const scopes = computed(() => [
   { label: t('settings.local'), value: 'local' },
@@ -202,7 +236,7 @@ const canReload = computed(() => fontEditor.canReload)
 function reloadPage() {
   if (canReload.value) window.location.reload()
 }
-const subdialog = ref<'terminal' | 'font' | 'features'>()
+const subdialog = ref<'terminal' | 'font' | 'features' | 'recording' | 'cli' | 'automation'>()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
 const view = useViewStore()
@@ -290,9 +324,9 @@ defineExpose({ close })
            USeparator is the only divider between sections. The tab strip is the header's divider:
            it spans the dialog edge to edge, its labels start in the title's column, and the
            underline is exactly as wide as its label.
-           Both panels are laid out in one grid cell, so the dialog is as tall as the taller one
-           and switching never changes its height; the hidden one is `visibility: hidden` (out of
-           focus and the accessibility tree), the shown one fades in. -->
+           The dialog is as tall as the panel it shows (fitPanel) and its height animates between
+           panels; the hidden one keeps its state but is out of flow (out of focus and the
+           accessibility tree), and the shown one fades in. -->
       <UTabs
         ref="tabList"
         v-model="scope"
@@ -305,7 +339,12 @@ defineExpose({ close })
           trigger: 'px-0 py-2.5',
         }"
       />
-      <div ref="panels" class="settings-panels">
+      <div
+        ref="panels"
+        class="settings-panels"
+        :class="{ resizing }"
+        :style="panelHeight ? { height: panelHeight } : undefined"
+      >
         <div
           :id="tabIds.local?.panel"
           role="tabpanel"
@@ -577,26 +616,44 @@ defineExpose({ close })
               }}</UButton></UFormField
             >
             <AssetVersionLimit :field="field" :shown="scope === 'global'" />
+            <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
+                 content font do. A group the server does not have (before 0.7.0) has no row. -->
+            <UFormField
+              v-if="settings.recording"
+              :label="t('settings.recording')"
+              orientation="horizontal"
+              :ui="field"
+              ><UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="subdialog = 'recording'"
+                >{{ t('common.open') }}</UButton
+              ></UFormField
+            >
+            <UFormField
+              v-if="settings.cli"
+              :label="t('settings.cli')"
+              orientation="horizontal"
+              :ui="field"
+              ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">{{
+                t('common.open')
+              }}</UButton></UFormField
+            >
+            <UFormField
+              v-if="settings.automation && view.features.includes('automation')"
+              :label="t('automation.title')"
+              orientation="horizontal"
+              :ui="field"
+              ><UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="subdialog = 'automation'"
+                >{{ t('common.open') }}</UButton
+              ></UFormField
+            >
           </section>
-          <!-- Each group shows when the server has it: one before 0.7.0 has none of these. -->
-          <template v-if="settings.recording">
-            <USeparator :label="t('settings.recording')" :ui="separator" />
-            <section class="settings-section" :aria-label="t('settings.recording')">
-              <RecordingLimits :field="field" />
-            </section>
-          </template>
-          <template v-if="settings.cli">
-            <USeparator :label="t('settings.cli')" :ui="separator" />
-            <section class="settings-section" :aria-label="t('settings.cli')">
-              <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
-            </section>
-          </template>
-          <template v-if="settings.automation && view.features.includes('automation')">
-            <USeparator :label="t('automation.title')" :ui="separator" />
-            <section class="settings-section" :aria-label="t('automation.title')">
-              <AutomationSettings :field="field" :settings="settings.automation" />
-            </section>
-          </template>
         </div>
       </div>
     </template>
@@ -646,22 +703,51 @@ defineExpose({ close })
   >
     <template #body><ContentFontSettings :editor="fontEditor" /></template>
   </UModal>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'recording'"
+    :title="t('settings.recording')"
+    @close="subdialog = undefined"
+  >
+    <RecordingLimits v-if="settings.recording" :field="field" />
+  </SettingsGroupDialog>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'cli'"
+    :title="t('settings.cli')"
+    @close="subdialog = undefined"
+  >
+    <CliSettingsFields
+      v-if="settings.cli"
+      :model-value="settings.cli"
+      @update:model-value="saveCli"
+    />
+  </SettingsGroupDialog>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'automation'"
+    :title="t('automation.title')"
+    @close="subdialog = undefined"
+  >
+    <AutomationSettings v-if="settings.automation" :field="field" :settings="settings.automation" />
+  </SettingsGroupDialog>
 </template>
 
 <style scoped>
-/* Both panels in one cell: the dialog is as tall as the taller panel, so switching never
-   changes its height. The hidden one keeps its place but is invisible and out of focus and the
-   accessibility tree; the shown one fades in. */
+/* The shown panel gives the dialog its height; a change of height animates, clipped while it
+   moves so the panel never spills over the footer. The other panel keeps its state out of flow,
+   invisible and out of focus and the accessibility tree; the shown one fades in. */
 .settings-panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  position: relative;
+  transition: height var(--duration) ease;
+}
+.settings-panels.resizing {
+  overflow: hidden;
 }
 .settings-panel {
-  grid-area: 1 / 1;
   min-width: 0;
 }
 .settings-panel[data-active='false'] {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
   visibility: hidden;
 }
 .settings-panel[data-active='true'] {
