@@ -80,6 +80,15 @@ onBeforeUnmount(() => fit.report(id, true))
 </template>
 
 <style scoped>
+/* The choices sit on a track of their own, a step below every surface this control is placed on
+   (a card's elevated ground, a dialog's panel), so the group reads as one control wherever it
+   is used; the chosen one stands on it, as a player's mode switch does. */
+.segmented-control :deep([role='tablist']) {
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--ui-radius) * 1.5);
+  background: var(--ui-bg-muted);
+}
 .segmented-control :deep(.segmented-inherited[data-state='inactive']) {
   background: var(--ui-bg-accented);
 }

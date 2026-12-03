@@ -40,29 +40,10 @@ const status = computed<ProgramStatus>(() => {
   return state === 'active' ? 'working' : 'idle'
 })
 const time = (value: number) => d(value, { dateStyle: 'medium', timeStyle: 'short' })
-/**
- * What the session did lately: what it holds, then reads and writes in the last hour. A session
- * that did nothing lately has nothing here, not a line saying so.
- */
-const activity = computed(() => {
-  const { session } = props
-  if (session.ended) return []
-  return [
-    session.takeovers.length && t('automation.holdingCount', session.takeovers.length),
-    session.recent.reads && t('automation.recentReads', session.recent.reads),
-    session.recent.writes && t('automation.writes', session.recent.writes),
-  ].filter((part): part is string => !!part)
-})
-/** When it was last at work; a session that ended says when, and why. */
-const moment = computed(() => {
-  const { session } = props
-  if (session.ended)
-    return [
-      t('automation.endedAt', { time: time(session.ended.at) }),
-      t(`automation.endReason.${session.ended.reason}`),
-    ]
-  return [t('automation.activeAt', { time: time(session.activeAt) })]
-})
+/** When it last worked, or ended: the clock alone, the line's first time already naming the day. */
+const last = computed(() =>
+  d(props.session.ended?.at ?? props.session.activeAt, { timeStyle: 'short' }),
+)
 const trusts = computed(() =>
   automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
 )
@@ -79,6 +60,7 @@ const origin = computed(() =>
     :data-session="session.id"
     :aria-label="session.name"
   >
+    <!-- Who it is, and where it came from: the name leads, the place closes the row. -->
     <header class="automation-card-head">
       <i
         class="program-dot"
@@ -94,21 +76,15 @@ const origin = computed(() =>
         {{ session.name }}
       </button>
       <span v-else class="automation-card-name">{{ session.name }}</span>
-      <code class="automation-card-id">{{ session.id }}</code>
+      <span class="automation-card-place"><PlaceLink v-bind="origin" /></span>
     </header>
-    <p class="automation-card-line">
-      <PlaceLink v-bind="origin" /><span aria-hidden="true">·</span
-      ><time>{{ time(session.createdAt) }}</time>
-    </p>
-    <p v-if="activity.length" class="automation-card-line automation-card-activity">
-      <template v-for="(part, index) in activity" :key="index"
-        ><span v-if="index" aria-hidden="true">·</span><span>{{ part }}</span></template
+    <!-- When it ran: from its start to its last work, or to its end and why; the id closes it. -->
+    <p class="automation-card-line automation-card-when">
+      <span class="automation-card-span"
+        ><time>{{ time(session.createdAt) }}</time> <span aria-hidden="true">–</span
+        ><time>{{ last }}</time></span
       >
-    </p>
-    <p class="automation-card-line automation-card-moment">
-      <template v-for="(part, index) in moment" :key="index"
-        ><span v-if="index" aria-hidden="true">·</span><span>{{ part }}</span></template
-      >
+      <code class="automation-card-id">{{ session.id }}</code>
     </p>
     <ul
       v-if="detail && (session.takeovers.length || session.grants.length)"
@@ -145,7 +121,12 @@ const origin = computed(() =>
         />
       </li>
     </ul>
-    <AutomationTimeline v-if="!detail && session.log.length" :rows="session.log" compact />
+    <AutomationTimeline
+      v-if="!detail && session.log.length"
+      :rows="session.log"
+      compact
+      class="automation-card-log"
+    />
     <footer v-if="!ended" class="automation-card-actions">
       <SegmentedControl
         :model-value="session.trust"
@@ -205,6 +186,17 @@ const origin = computed(() =>
   gap: 8px;
   min-width: 0;
 }
+/* Where it came from closes the head, quiet, so the name and the dot lead. */
+.automation-card-place {
+  flex: none;
+  margin-inline-start: auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .automation-card-name {
   min-width: 0;
   overflow: hidden;
@@ -250,14 +242,20 @@ const origin = computed(() =>
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }
-/* The card's own structure, top to bottom: who it is, where it began, what it did lately, when it
-   was last at work (or ended, and why), its latest rows, its controls. Numbers line up in a column. */
-.automation-card-activity {
-  color: var(--ui-text-toned);
+/* The card's own structure, top to bottom: who it is and where from, when it ran (from its start
+   to its last work, or its end), what it did lately, its controls. The span wraps, the id stays
+   at the line's end; numbers line up in a column. */
+.automation-card-when {
+  flex-wrap: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.automation-card-moment {
-  font-variant-numeric: tabular-nums;
+.automation-card-span {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
 }
 .automation-holds {
   display: grid;
@@ -274,6 +272,14 @@ const origin = computed(() =>
   min-height: 24px;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
+}
+/* A card's log is a well of its own, a step from the card's ground either way: darker on a card
+   that runs, lighter on an ended card that stands on the page itself. Tight: one line a row. */
+.automation-card-log {
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: calc(var(--ui-radius) * 1.5);
+  background: var(--ui-bg-muted);
 }
 .automation-card-actions {
   display: flex;
