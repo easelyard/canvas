@@ -96,7 +96,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thezzisu/canvas.git"
+    "url": "git+https://github.com/easelyard/canvas.git"
   },
   "publishConfig": {
     "access": "public"

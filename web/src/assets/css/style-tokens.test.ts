@@ -156,7 +156,7 @@ test('colours that cannot read a token are kept equal to it', () => {
   const [, lightness, chroma, hue] = read(tokens).match(/--color-canvas-900: oklch\(([\d.]+)% ([\d.]+) ([\d.]+)\)/)!
   const chrome = oklchHex(Number(lightness) / 100, Number(chroma), Number(hue))
   const html = readFileSync(path.join(project, 'web/index.html'), 'utf8')
-  const pwa = readFileSync(path.join(project, 'pwa.config.ts'), 'utf8')
+  const pwa = readFileSync(path.join(project, 'scripts/pwa.ts'), 'utf8')
   assert.match(html, new RegExp(`name="theme-color" content="${chrome}"`))
   assert.match(pwa, new RegExp(`theme_color: '${chrome}',\\s*background_color: '${chrome}'`))
   assert.match(read('components/notifications/NotificationCenter.vue'), new RegExp(`stroke="${chrome}"`))

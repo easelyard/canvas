@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { notificationWorker, pwaOptions } from './pwa.config.ts'
+import { notificationWorker, pwaOptions } from './scripts/pwa.ts'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 import { fileURLToPath } from 'node:url'
-import { readBuildInfo } from './build-info.config.ts'
-import { contentFontsPlugin } from './fonts.config.ts'
-import { katexStylesheet, woff2Only } from './katex.config.ts'
+import { readBuildInfo } from './scripts/build-info.ts'
+import { contentFontsPlugin } from './scripts/fonts.ts'
+import { katexStylesheet, woff2Only } from './scripts/katex.ts'
 
 const buildInfo = readBuildInfo()
 

@@ -22,6 +22,7 @@
     "web/**/*.vue",
     "preview/**/*.ts",
     "*.config.ts",
+    "scripts/**/*.ts",
     "*.test.ts"
   ],
   "exclude": ["preview/sw.ts"]

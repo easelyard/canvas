@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { BuildInfo } from './shared/build-info.ts'
+import type { BuildInfo } from '../shared/build-info.ts'
 
 /** Read once at build time; emitted artifacts need neither Git nor the source checkout. */
-export function readBuildInfo(root = fileURLToPath(new URL('.', import.meta.url))): BuildInfo {
+export function readBuildInfo(root = fileURLToPath(new URL('../', import.meta.url))): BuildInfo {
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     version: string
   }

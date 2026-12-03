@@ -2,7 +2,7 @@
 import { chmod, copyFile, mkdir, rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { readBuildInfo, serverBuildModule } from '../build-info.config.ts'
+import { readBuildInfo, serverBuildModule } from './build-info.ts'
 import { bundleOptions } from '../server/cli-bundle.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
