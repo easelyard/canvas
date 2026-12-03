@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/thezzisu/canvas/main/web/public/icons/canvas.svg" width="88" height="88" alt="Canvas">
+  <img src="https://raw.githubusercontent.com/easelyard/canvas/main/web/public/icons/canvas.svg" width="88" height="88" alt="Canvas">
 </p>
 
 <h1 align="center">Canvas</h1>
@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@thezzisu/canvas"><img src="https://img.shields.io/npm/v/@thezzisu/canvas?color=edac79" alt="npm version"></a>
   <a href="https://www.npmjs.com/package/@thezzisu/canvas"><img src="https://img.shields.io/node/v/@thezzisu/canvas" alt="Node.js version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/thezzisu/canvas" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/easelyard/canvas" alt="License"></a>
 </p>
 
 Canvas shows every herdr window from your machines on one zoomable surface.
@@ -159,3 +159,5 @@ official herdr or herdr-core executable.
 ## License
 
 [Apache-2.0](LICENSE)
+
+Canvas is an [Easelyard](https://github.com/easelyard) product.

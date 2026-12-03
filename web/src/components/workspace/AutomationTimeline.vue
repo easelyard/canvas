@@ -7,15 +7,21 @@ import PlaceLink from '../PlaceLink.vue'
 // A session's timeline, newest first: each row its time on a rail, then what happened and where,
 // or what it read and wrote on which terminals. A card shows its few latest rows; the session's
 // own page, every row the log keeps.
-defineProps<{ rows: AutomationLogRow[]; compact?: boolean }>()
+const props = defineProps<{ rows: AutomationLogRow[]; compact?: boolean }>()
 const { t, d } = useI18n()
 const place = useAutomationPlace()
 
 const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short' })
-/** A row's span: one time when it is one moment, else from its first to its last. */
+/** The clock alone: a card states the day once, above its rows. */
+const clock = (time: number) => d(time, { timeStyle: 'short' })
+/**
+ * A row's span: one time when it is one moment, else from its first to its last. A card shows the
+ * clock alone, its rows under one date; a session's page writes the date on each row.
+ */
 function span(row: AutomationLogRow) {
-  if (row.to - row.from < 60_000) return when(row.from)
-  return `${when(row.from)} – ${d(row.to, { timeStyle: 'short' })}`
+  const said = props.compact ? clock : when
+  if (row.to - row.from < 60_000) return said(row.from)
+  return `${said(row.from)} – ${said(row.to)}`
 }
 function eventText(row: AutomationEventRow) {
   switch (row.event) {
@@ -59,32 +65,33 @@ const counts = (item: { reads: number; writes: number }) =>
       :class="{ first: index === 0, last: index === rows.length - 1 }"
     >
       <span class="automation-entry-dot" aria-hidden="true" />
-      <time class="automation-entry-time">{{ span(row) }}</time>
-      <ul v-if="row.kind === 'activity'" class="automation-entry-body">
-        <li v-for="item in row.terminals" :key="`${item.sourceId}/${item.windowId}`">
-          <PlaceLink v-bind="place(item)" /><span class="automation-counts">{{
-            counts(item)
-          }}</span>
-        </li>
-      </ul>
-      <p v-else class="automation-entry-body">
-        <span>{{ eventText(row) }}</span
-        ><PlaceLink v-if="row.target" v-bind="place(row.target)" /><span
-          v-if="row.count > 1"
-          class="automation-counts"
-          >{{ t('automation.times', row.count) }}</span
-        >
-      </p>
+      <div class="automation-entry-line">
+        <time class="automation-entry-time">{{ span(row) }}</time>
+        <ul v-if="row.kind === 'activity'" class="automation-entry-body">
+          <li v-for="item in row.terminals" :key="`${item.sourceId}/${item.windowId}`">
+            <PlaceLink v-bind="place(item)" /><span class="automation-counts">{{
+              counts(item)
+            }}</span>
+          </li>
+        </ul>
+        <p v-else class="automation-entry-body">
+          <span>{{ eventText(row) }}</span
+          ><PlaceLink v-if="row.target" v-bind="place(row.target)" /><span
+            v-if="row.count > 1"
+            class="automation-counts"
+            >{{ t('automation.times', row.count) }}</span
+          >
+        </p>
+      </div>
     </li>
   </ol>
 </template>
 
 <style scoped>
-/* One rail down the left, a dot at each row's time: the newest at the top. A row is a dot column,
-   then its time and its body. The dot sits on the rail, centred on the time's line; the rail runs
-   from the first dot's centre to the last one's, drawn per row between its own dot and the one
-   below, so it never passes an end. A list of one row has no rail. */
-/* --timeline-gap is this list's row gap, which the rail crosses to reach the next dot. */
+/* One rail down the left, a dot at each row's time: the newest at the top. A row is a dot column
+   and a line; the dot is centred on the time's line, and the rail runs from this dot's centre to
+   the next one's, across the row gap, so it starts and ends at a dot and passes neither. A list
+   of one row has no rail. A card packs each row into one line: its time, then what happened. */
 .automation-timeline {
   --timeline-gap: 10px;
   display: grid;
@@ -94,57 +101,66 @@ const counts = (item: { reads: number; writes: number }) =>
   list-style: none;
 }
 .automation-timeline.compact {
-  --timeline-gap: 6px;
+  --timeline-gap: 4px;
 }
 .automation-entry {
   position: relative;
   display: grid;
   grid-template-columns: 7px minmax(0, 1fr);
-  column-gap: 7px;
+  column-gap: 8px;
   min-width: 0;
 }
-/* The dot starts on the time's first line and is half its size above that line's middle. */
+/* From this row's dot centre to the next row's: the dot's centre lies on the time's first line. */
+.automation-entry:not(.last)::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: calc(var(--text-xs) * 0.6);
+  bottom: calc(-1 * var(--timeline-gap) - var(--text-xs) * 0.6);
+  width: 1px;
+  background: var(--ui-border);
+}
+/* The dot rides above the rail, so the rail's ends hide under the dots they meet. */
 .automation-entry-dot {
+  position: relative;
+  z-index: 1;
   grid-column: 1;
   grid-row: 1;
-  align-self: start;
   width: 7px;
   height: 7px;
-  margin-top: calc(var(--text-xs) * 0.6 - 3px);
+  margin-top: calc(var(--text-xs) * 0.6 - 3.5px);
   border-radius: 50%;
   background: var(--ui-border-accented);
 }
 .automation-entry.first .automation-entry-dot {
   background: var(--ui-text-muted);
 }
-/* The rail runs from this dot's centre to the next row's dot, across the row gap. */
-.automation-entry:not(.last) .automation-entry-dot::after {
-  content: '';
-  position: absolute;
-  /* From this dot's bottom edge to the top edge of the next row's dot. */
-  top: calc(var(--text-xs) * 0.6 + 3.5px);
-  bottom: calc(-1 * var(--timeline-gap) - var(--text-xs) * 0.6 + 3.5px);
-  left: 3px;
-  width: 1px;
-  background: var(--ui-border);
+.automation-entry-line {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
-
+/* A card's row: time first, then what happened, on the one line; longer rows wrap below. */
+.compact .automation-entry-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
 .automation-entry-time {
-  grid-column: 2;
-  grid-row: 1;
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .automation-entry-body {
-  grid-column: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 6px;
   min-width: 0;
-  margin: 2px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   color: var(--ui-text);
@@ -153,6 +169,11 @@ const counts = (item: { reads: number; writes: number }) =>
 ul.automation-entry-body {
   display: grid;
   color: var(--ui-text-muted);
+}
+.compact ul.automation-entry-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
 }
 ul.automation-entry-body > li {
   display: flex;

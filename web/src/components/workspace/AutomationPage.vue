@@ -146,15 +146,17 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
 
 <style scoped>
 /* Session cards fill the page's column, as many across as fit, each at least a phone's width. */
-/* Two groups, top to bottom: what runs now, then what ran. Cards share equal columns, as many
-   across as the window holds at a comfortable width; each group's cards are as tall as its tallest,
-   so a row's edges line up. */
+/* Two groups, top to bottom: what runs now, then what ran. The title is its own line, a fixed
+   eight above its cards; groups keep the same distance from whatever precedes them. Cards share
+   equal columns, as many across as the window holds, each group as tall as its tallest card. */
 .automation-group {
-  padding: 4px var(--feature-page-gutter) 8px;
+  padding: 0 var(--feature-page-gutter) 20px;
+}
+.automation-group:first-child {
+  padding-top: 4px;
 }
 .automation-group-title {
-  margin: 0;
-  padding: 8px var(--asset-row-pad) 6px;
+  margin: 0 0 8px;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -165,13 +167,14 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
   align-items: stretch;
   gap: 12px;
 }
-/* History is set apart by a rule across the page, then its own ground's cards. */
+/* History is told apart by space and a hairline that fades at both ends, not a rule across the
+   page at full strength: the split reads, nothing shouts. */
 .automation-history {
-  padding-top: 8px;
-  border-top: 1px solid var(--ui-border);
-}
-.automation-history .automation-cards {
-  margin-bottom: 8px;
+  margin-top: 4px;
+  padding-top: 20px;
+  border-top: 1px solid transparent;
+  background: linear-gradient(color-mix(in oklab, var(--ui-border) 55%, transparent), transparent)
+    top / 100% 1px no-repeat;
 }
 .automation-timeline-frame {
   padding: 8px var(--feature-page-gutter) 16px calc(var(--feature-page-gutter) + 3px);
