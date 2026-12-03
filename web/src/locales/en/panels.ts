@@ -73,6 +73,7 @@ export default {
     download: 'Download file',
     remove: 'Remove file',
     play: 'Play · {size}',
+    speed: 'Playback speed {speed}×',
     downloadNamed: 'Download {name}',
     downloadOriginal: 'Download original',
     unreadable: 'Unable to read this text file',

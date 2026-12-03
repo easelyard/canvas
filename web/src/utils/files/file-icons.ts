@@ -7,7 +7,7 @@ import {
 } from 'material-icon-theme/dist/material-icons.json'
 import folder from 'material-icon-theme/icons/folder.svg?url&no-inline'
 import folderOpen from 'material-icon-theme/icons/folder-open.svg?url&no-inline'
-import { fileIconResolver } from './file-icon'
+import { fileIconAliases, fileIconResolver } from './file-icon'
 
 const icons = '../../../../node_modules/material-icon-theme/icons/'
 const urls = import.meta.glob<string>(
@@ -19,7 +19,7 @@ const urls = import.meta.glob<string>(
   { query: '?url&no-inline', import: 'default', eager: true },
 )
 const definitions: Record<string, { iconPath: string }> = iconDefinitions
-const resolve = fileIconResolver({ file, fileExtensions, fileNames })
+const resolve = fileIconResolver({ file, fileExtensions, fileNames, aliases: fileIconAliases })
 
 /** The icon for a file name; a name ending in `/` is a folder, shown open or closed. */
 export function fileIconUrl(filename: string, open = false) {
