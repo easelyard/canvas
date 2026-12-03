@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { createConnection } from 'node:net'
 import { createServer, get } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Source, Canvas } from './state.ts'
@@ -19,12 +19,13 @@ import { OpenDownloadService, type OpenDownloadOptions } from './open-download.t
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 import { partials } from './test-blobs.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
   assert.match(result.stderr, reason)
 }
-const source: Source = { id: randomUUID(), name: 'Open', runtime: 'herdr', transport: 'local' }
+const source: Source = { id: testSourceId(), name: 'Open', runtime: 'herdr', transport: 'local' }
 const resources = {
   id: source.id,
   name: source.name,
@@ -89,7 +90,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   store.put('source', source)
   const assets = new AssetStore(root, store)
   const canvas = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Files',
     nodes: [
       {

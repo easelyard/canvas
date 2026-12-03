@@ -8,6 +8,7 @@ import { createApp } from './app.ts'
 import { Store, type SharedState, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -130,7 +131,7 @@ test('slow readers receive the latest state without an unbounded mutation queue'
 
 test('live notifications reach authenticated subscribers, bound bursts and retire with their sessions', async (t) => {
   const f = fixture(t),
-    sourceId = randomUUID()
+    sourceId = testSourceId()
   f.store.put('source', {
     id: sourceId,
     name: 'Synthetic source',
@@ -190,7 +191,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
   assert.equal((await first.next()).event, 'closed')
   assert.equal(f.store.listenerCount('change'), 1)
   assert.equal(f.terminalShutdowns, 0)
-  f.store.put('canvas', { id: randomUUID(), name: 'Other browser remains connected', nodes: [] })
+  f.store.put('canvas', { id: testCanvasId(), name: 'Other browser remains connected', nodes: [] })
   assert.equal((await second.next()).state?.canvases.length, 1)
   f.store.db.prepare('UPDATE sessions SET expires=0 WHERE id=?').run('second')
   f.store.emit('sessions')
@@ -200,7 +201,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
 
 test('concurrent layout, membership and name edits merge against the latest canvas', async (t) => {
   const f = fixture(t),
-    sourceId = randomUUID()
+    sourceId = testSourceId()
   const node = (id: string) => ({
     id,
     type: 'terminal' as const,
@@ -213,7 +214,7 @@ test('concurrent layout, membership and name edits merge against the latest canv
     height: 300,
   })
   const canvas = f.store.put('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Shared',
     nodes: [node('first'), node('second')],
   })

@@ -2,10 +2,11 @@ import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/syst
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import { idPattern, newId } from '../shared/ids.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
@@ -25,7 +26,7 @@ import {
 
 export const sourceSchema = z
   .object({
-    id: z.string().uuid().optional(),
+    id: z.string().regex(idPattern('connection')).optional(),
     name: z.string().trim().min(1).max(100),
     runtime: z.enum(['herdr', 'hc']),
     transport: z.enum(['local', 'ssh']),
@@ -88,7 +89,7 @@ export const nodeLayoutSchema = z
 export const terminalNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('terminal'),
-    sourceId: z.string().uuid(),
+    sourceId: z.string().regex(idPattern('connection')),
     spaceId: z.string().max(300),
     windowId: z.string().max(300),
   })
@@ -106,7 +107,7 @@ export const noteNodeSchema = nodeLayoutSchema
 export const assetNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('asset'),
-    assetId: z.string().uuid(),
+    assetId: z.string().regex(idPattern('asset')),
   })
   .strict()
 export const itemSchema = z.discriminatedUnion('type', [
@@ -170,7 +171,7 @@ export const composerKey = (target: ComposerTarget) => `${target.sourceId}/${tar
 export const isTerminalNode = (node: CanvasNode): node is TerminalNode => node.type === 'terminal'
 export const canvasSchema = z
   .object({
-    id: z.string().uuid().optional(),
+    id: z.string().regex(idPattern('canvas')).optional(),
     name: z.string().trim().min(1).max(100),
     nodes: z.array(itemSchema).max(MAX_CANVAS_ITEMS).default([]),
     snapToGrid: z.boolean().optional(),
@@ -294,7 +295,15 @@ export class Store extends EventEmitter {
     return r ? JSON.parse(String(r.body)) : undefined
   }
   put<T extends { id?: string }>(kind: string, obj: T): T & { id: string } {
-    let result = { ...obj, id: obj.id ?? randomUUID() }
+    // A canvas and a connection are the records people and agents name, so they get typed ids;
+    // everything else here is an internal owner, whose id nobody writes down.
+    const minted =
+      kind === 'canvas'
+        ? newId('canvas', randomBytes(12))
+        : kind === 'source'
+          ? newId('connection', randomBytes(12))
+          : randomUUID()
+    let result = { ...obj, id: obj.id ?? minted }
     if (kind === 'canvas') {
       const canvas = result as unknown as Canvas
       this.validateAssetNodes(canvas)

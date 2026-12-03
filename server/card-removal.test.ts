@@ -9,6 +9,7 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 const note = (id = 'note'): NoteNode => ({
   id,
@@ -28,7 +29,7 @@ async function fixture(t: TestContext) {
   store.addSession('first')
   store.addSession('other')
   const source = store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Native',
     runtime: 'herdr',
     transport: 'local',
@@ -45,7 +46,7 @@ async function fixture(t: TestContext) {
     height: 320,
   }
   const canvas = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Canvas',
     nodes: [note(), terminal],
   })
@@ -127,7 +128,7 @@ test('remove is immediate and undo restores only its reference, geometry and cur
 
 test('multiple note removals keep the newest shared content even after the final reference is gone', async (t) => {
   const f = await fixture(t),
-    peer = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'Peer', nodes: [note()] })
+    peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'Peer', nodes: [note()] })
   const first = await f.remove('note')
   assert.equal(first.lastReference, false)
   f.store.updateNote(peer.id, 'note', { title: 'Latest', content: 'Peer edit', color: 'green' })

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
 import { Store, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -58,7 +58,7 @@ function fixture(t: TestContext) {
 const terminal = () => ({
   id: 'terminal',
   type: 'terminal' as const,
-  sourceId: randomUUID(),
+  sourceId: testSourceId(),
   spaceId: 'space',
   windowId: 'window',
   x: 0,
@@ -148,7 +148,7 @@ test('note creation and edits require authentication and overview remains immuta
 test('delayed note edits merge against current layout and cannot resurrect removed nodes', async (t) => {
   const f = fixture(t)
   const canvas = f.store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Shared',
     nodes: [note(), terminal()],
   })
@@ -182,7 +182,7 @@ test('delayed note edits merge against current layout and cannot resurrect remov
 test('multiple notes do not deduplicate as windows and content changes publish live snapshots', async (t) => {
   const f = fixture(t)
   const canvas = f.store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Shared',
     nodes: [note()],
   })

@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
 import { AutomationService, type AutomationOptions } from './automation.ts'
@@ -16,6 +15,7 @@ import type { FollowListener, Following } from './source-follow.ts'
 import { Store, type Source } from './state.ts'
 import { currentSequence } from './sequence.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
+import { testSourceId } from './test-ids.ts'
 
 const window = (id: string, name: string, more: string[] = []): WindowResource => ({
   id,
@@ -45,7 +45,7 @@ export async function bridgeFixture(t: TestContext) {
     await mkdir(directory, { recursive: true })
   // Where herdr puts its socket by default, so a process outside any pane finds it too.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
-  const source: Source = { id: randomUUID(), name: 'Alpha', runtime: 'herdr', transport: 'local' }
+  const source: Source = { id: testSourceId(), name: 'Alpha', runtime: 'herdr', transport: 'local' }
   const store = new Store(join(root, 'canvas.db'))
   store.put('source', source)
   const files = new AssetStore(root, store)
@@ -265,6 +265,8 @@ export async function bridgeFixture(t: TestContext) {
     marks,
     follows,
     watch,
+    /** A fake window's stable id, as `ls` prints it. */
+    terminalId: (windowId: string) => store.automation.terminalId(source.id, windowId, undefined),
     /** A new service over the same records, as after Canvas restarts. */
     restart: () => new AutomationService(automationOptions),
     canvas,

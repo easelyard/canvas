@@ -13,6 +13,7 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { TerminalManager } from './terminals.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { closeWindow, createSpace, createWindow, listResources } from './runtimes.ts'
+import { testCanvasId, testSourceId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -91,7 +92,7 @@ async function fixture(t: TestContext) {
     new Promise<void>((resolve) => client.listen(join(directory, 'herdr-client.sock'), resolve)),
   ])
   const source = store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Source',
     runtime: 'herdr',
     transport: 'local',
@@ -99,7 +100,7 @@ async function fixture(t: TestContext) {
   })
   const otherSource = store.put<Source>('source', {
     ...source,
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Another connection',
   })
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
@@ -172,12 +173,12 @@ async function fixture(t: TestContext) {
     height: 240,
   })
   const a = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'A',
     nodes: [node('a-closed', 'closed', source.id, 'old-space'), node('a-kept', 'kept'), note],
   })
   const b = store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'B',
     nodes: [node('b-closed', 'closed'), node('b-foreign', 'closed', otherSource.id)],
   })
@@ -503,7 +504,7 @@ test('official herdr window and final-pane closes remove references while nonfin
   const store = new Store(join(directory, 'canvas.db'))
   const manager = new TerminalManager()
   const source = store.put<Source>('source', {
-    id: randomUUID(),
+    id: testSourceId(),
     name: 'Isolated native',
     runtime: 'herdr',
     transport: 'local',
@@ -544,12 +545,12 @@ test('official herdr window and final-pane closes remove references while nonfin
     height: 302,
   })
   store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'One',
     nodes: [node('one', space.windowId), node('kept', other.windowId)],
   })
   store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Two',
     nodes: [node('two', space.windowId)],
   })

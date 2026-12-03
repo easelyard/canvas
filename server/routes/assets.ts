@@ -6,6 +6,7 @@ import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
 import { assetName, provenanceKinds } from '../../shared/assets.ts'
+import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
@@ -19,7 +20,10 @@ const fileSchema = z
   .strict()
 const filesSchema = z.array(fileSchema).min(1).max(4096)
 const associationSchema = z
-  .object({ sourceId: z.string().uuid(), windowId: z.string().min(1).max(300).optional() })
+  .object({
+    sourceId: z.string().regex(idPattern('connection')),
+    windowId: z.string().min(1).max(300).optional(),
+  })
   .strict()
 const descriptionSchema = z.string().max(2000)
 
@@ -84,7 +88,11 @@ export function assetRoutes({ app, store, options }: RouteContext) {
         description: descriptionSchema.optional(),
         association: associationSchema.optional(),
         canvas: z
-          .object({ canvasId: z.string().uuid(), x: z.number().finite(), y: z.number().finite() })
+          .object({
+            canvasId: z.string().regex(idPattern('canvas')),
+            x: z.number().finite(),
+            y: z.number().finite(),
+          })
           .strict()
           .optional(),
       })
@@ -206,7 +214,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
   app.post('/api/canvases/:id/assets', async (c) => {
     const id = c.req.param('id')
     const input = z
-      .object({ assetId: z.string().uuid() })
+      .object({ assetId: z.string().regex(idPattern('asset')) })
       .merge(nodeLayoutSchema.pick({ x: true, y: true }))
       .strict()
       .parse(await c.req.json())
@@ -221,7 +229,10 @@ export function assetRoutes({ app, store, options }: RouteContext) {
   // A temporary preview of `canvas open` or of a scanned file, kept as an Asset of its terminal.
   app.post('/api/downloads/:ticket/asset', async (c) => {
     const { to, replace } = z
-      .object({ to: z.string().uuid().optional(), replace: z.boolean().optional() })
+      .object({
+        to: z.string().regex(idPattern('asset')).optional(),
+        replace: z.boolean().optional(),
+      })
       .strict()
       .parse(await c.req.json())
     const session = bearerToken(c.req.header('authorization'))

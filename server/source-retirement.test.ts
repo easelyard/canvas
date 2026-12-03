@@ -6,7 +6,7 @@ import { Store, sourceConnectionKey, type Source } from './state.ts'
 import { TerminalManager } from './terminals.ts'
 
 const source: Source = {
-  id: '663ee353-dbab-4a62-9628-0548fbb8ea4d',
+  id: 'cvr_663ee353dbab',
   name: 'Original',
   runtime: 'herdr',
   transport: 'local',

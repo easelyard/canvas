@@ -10,8 +10,9 @@ import { serveAssetRequest } from './asset-bridge.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { Store, type Source } from './state.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
+import { testSourceId } from './test-ids.ts'
 
-const source: Source = { id: randomUUID(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
+const source: Source = { id: testSourceId(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
 
 /** A Canvas server with one connection and no browser at all, and its CLI in one terminal. */
 async function fixture(t: TestContext) {

@@ -1,4 +1,5 @@
 import type { AssetView } from '../../../../shared/assets'
+import { isId } from '../../../../shared/ids'
 import { copyText } from '../clipboard'
 import { readAsset } from '../../composables/files/assets'
 import { activeInstance } from '../../composables/instances/instances'
@@ -33,7 +34,7 @@ export function readAssetPull(
 ): string | { error: 'assets.otherInstance' } | undefined {
   try {
     const data = JSON.parse(value)
-    if (typeof data?.id !== 'string' || !/^[0-9a-f-]{36}$/u.test(data.id)) return
+    if (typeof data?.id !== 'string' || !isId('asset', data.id)) return
     if (data.instance !== activeInstance.value.id) return { error: 'assets.otherInstance' }
     return assetPullCommand({ id: data.id })
   } catch {

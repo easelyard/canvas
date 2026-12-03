@@ -4,27 +4,6 @@
 // each is at work, and a revision; the Automation page fetches the sessions, ended ones too, a page
 // at a time, and one session's timeline.
 
-/**
- * A session's id: `as_` and ten Crockford base32 digits (50 random bits), as a typed API key is
- * written, recognisable in a .env or a log and one selection to copy. It is what every command
- * after `start` names, so it is short; it is no secret: only the connection that started it uses it.
- */
-export const automationSessionId = /^as_[0-9a-hjkmnp-tv-z]{10}$/
-const crockford = '0123456789abcdefghjkmnpqrstvwxyz'
-/** A new session id, from 10 random bytes (5 bits each, so every digit is equally likely). */
-export const newAutomationSessionId = (random: Uint8Array) =>
-  'as_' + Array.from(random.subarray(0, 10), (byte) => crockford[byte & 31]).join('')
-/**
- * An id as a person or a program may write it: any case, I and L for 1, O for 0, as Crockford
- * reads them; undefined when it is no session id.
- */
-export function parseAutomationSessionId(text: string): string | undefined {
-  const value = text.trim().toLowerCase()
-  if (!value.startsWith('as_')) return
-  const id = 'as_' + value.slice(3).replace(/[il]/g, '1').replace(/o/g, '0')
-  return automationSessionId.test(id) ? id : undefined
-}
-
 /** What a session may do without asking: nothing, read every terminal, or also take any over. */
 export type AutomationTrust = 'none' | 'read' | 'readwrite'
 export const automationTrusts = ['none', 'read', 'readwrite'] as const satisfies AutomationTrust[]
