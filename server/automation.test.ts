@@ -725,7 +725,7 @@ test('automation: every running session shows, only ended ones page, and each se
   )
   const alone = f.automation.sessionView(ids[0]!)
   assert.deepEqual(
-    alone?.log.map((row) => row.kind === 'event' && row.event),
+    alone?.timeline.flatMap((dot) => dot.rows).map((row) => row.kind === 'event' && row.event),
     ['start'],
   )
   assert.equal(f.automation.sessionView('as_0000000000'), undefined)

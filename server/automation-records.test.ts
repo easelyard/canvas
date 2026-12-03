@@ -349,7 +349,7 @@ test('an ended session stays on the page while its timeline keeps a row, and goe
   const view = records.sessionView(ended.id)
   assert.deepEqual(view?.ended, { at: clock.now, reason: 'end' })
   assert.deepEqual(
-    view?.log.map((row) => row.kind === 'event' && row.event),
+    view?.timeline.flatMap((dot) => dot.rows).map((row) => row.kind === 'event' && row.event),
     ['end', 'start'],
   )
   // A busy session pushes its rows out: the ended one goes with its last row, the busy one stays.
@@ -389,21 +389,46 @@ test('running sessions are all shown, and only ended ones are paged', async (t) 
   assert.equal(records.sessionPage({ size: 1 }).total, 2)
 })
 
-test('a card shows a session’s three newest rows, and what it read and wrote in the last hour', async (t) => {
+test('a card shows a session’s three newest windows, and what it read and wrote in the last hour', async (t) => {
   const { records, clock } = await fixture(t)
   const session = records.start('agent', source.id, undefined, '')
   records.count(session, target('w1'), 'reads')
   records.count(session, target('w1'), 'writes')
   records.take(session, target('w1'))
   records.release(window('w1'), 'release', session.id)
-  clock.now += 2 * minute
-  records.count(session, target('w2'), 'reads')
+  // A burst inside one quiet window is one dot, however many rows it wrote.
+  assert.equal(records.sessionView(session.id)!.timeline.length, 1)
+  for (let step = 0; step < 3; step++) {
+    clock.now += 10 * minute
+    records.count(session, target(`w${step + 2}`), 'reads')
+  }
   const [card] = records.sessionPage({ size: 10 }).items
-  assert.equal(card!.log.length, 3)
-  assert.deepEqual(card!.recent, { reads: 2, writes: 1 })
-  assert.equal(records.sessionView(session.id)!.log.length, 4)
+  assert.equal(card!.timeline.length, 3)
+  assert.deepEqual(card!.recent, { reads: 4, writes: 1 })
+  assert.equal(records.sessionView(session.id)!.timeline.length, 4)
   clock.now += 2 * 60 * minute
   assert.deepEqual(records.sessionView(session.id)!.recent, { reads: 0, writes: 0 })
+})
+
+test('events that alternate still share one window, and terminals carry what the session did there', async (t) => {
+  const { records, clock } = await fixture(t)
+  const session = records.start('agent', source.id, undefined, '')
+  const w1 = target('w1')
+  records.log(session, w1, { event: 'trust', trust: 'read' })
+  clock.now += minute
+  records.log(session, w1, { event: 'trust', trust: 'none' })
+  clock.now += minute
+  records.log(session, w1, { event: 'trust', trust: 'read' })
+  clock.now += minute
+  records.count(session, w1, 'reads')
+  const view = records.sessionView(session.id)!
+  // The three trust changes and the read are within the quiet window: one dot, four rows.
+  assert.equal(view.timeline.length, 1)
+  assert.equal(view.timeline[0]!.rows.length, 4)
+  const terminal = view.terminals.find((item) => item.windowId === 'w1')!
+  assert.equal(terminal.reads, 1)
+  assert.equal(terminal.writes, 0)
+  assert.equal(terminal.access, null, 'a trust change is no grant')
 })
 
 test('a session is at work while it holds a terminal, is busy, or within a minute of a request', async (t) => {

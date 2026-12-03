@@ -44,6 +44,16 @@ export function automationRoutes({ app, options }: RouteContext) {
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404),
   )
+  // What a session may do on a window, as a person sets it there: nothing, read it, or take it.
+  app.put('/api/automation/sessions/:id/grant', async (c) => {
+    const { access, ...window } = windowSchema
+      .extend({ access: z.enum(['read', 'take']).nullable() })
+      .strict()
+      .parse(await c.req.json())
+    return (await automation.setGrant(c.req.param('id'), window, access))
+      ? c.json({ ok: true })
+      : c.json({ error: 'Session not found' }, 404)
+  })
   app.post('/api/automation/sessions/:id/revoke-grant', async (c) => {
     const { access, ...window } = windowSchema
       .extend({ access: z.enum(['read', 'take']) })

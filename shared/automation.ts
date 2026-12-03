@@ -117,8 +117,39 @@ export interface AutomationSessionView extends AutomationSessionSummary {
   takeovers: AutomationTakeover[]
   /** Reads and writes in the last hour, of every terminal together. */
   recent: { reads: number; writes: number }
-  /** Its timeline, newest first: the few latest rows in a list, every row it keeps on its own. */
-  log: AutomationLogRow[]
+  /** Every terminal it touched, what it may do there now, and what it did: its own page lists them. */
+  terminals: AutomationTerminalView[]
+  /** Its timeline as time windows, newest first: the few latest on a card, every one on its page. */
+  timeline: AutomationDot[]
+}
+
+/**
+ * A terminal a session touched: where it stands now (a grant, a takeover, or nothing) and what
+ * the session did there. One that was only granted and never used is still one it may touch.
+ */
+export interface AutomationTerminalView extends AutomationLogTarget {
+  /** What it may do there now: `take` covers reading too; nothing when it has no grant or takeover. */
+  access: AutomationAccess | null
+  /** It holds the terminal right now. */
+  taken: boolean
+  /** A person keeps the terminal to themselves. */
+  exclusive: boolean
+  reads: number
+  writes: number
+  /** When it last did anything there, or was granted it. */
+  lastAt: number
+}
+
+/**
+ * The timeline in time windows: rows whose spans touch, or come within the row quiet window of
+ * each other, are one dot. A card shows a few dots, a session's page every one it keeps.
+ */
+export interface AutomationDot {
+  id: number
+  from: number
+  to: number
+  /** Its rows, newest first, as they were written. */
+  rows: AutomationLogRow[]
 }
 
 /** A terminal named in the log as it was called then, kept after renames and removal. */
@@ -142,6 +173,7 @@ export type AutomationEvent =
   | { event: 'end'; reason: AutomationEndReason }
   | { event: 'answer'; access: AutomationAccess; answer: AutomationAnswer | 'expired' }
   | { event: 'trust'; trust: AutomationTrust }
+  | { event: 'grant'; access: AutomationAccess }
   | { event: 'grant-revoked'; access: AutomationAccess }
   | { event: 'take' }
   | { event: 'release'; reason: AutomationReleaseReason }

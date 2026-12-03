@@ -1,97 +1,75 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import type { AutomationEventRow, AutomationLogRow } from '../../../../shared/automation'
+import type { AutomationDot, AutomationLogTarget } from '../../../../shared/automation'
 import { useAutomationPlace } from '../../composables/workspace/automation'
+import {
+  entriesOf,
+  entryLabel,
+  type AutomationEntry,
+} from '../../utils/workspace/automation-entries'
 import PlaceLink from '../PlaceLink.vue'
 
-// A session's timeline, newest first: each row its time on a rail, then what happened and where,
-// or what it read and wrote on which terminals. A card shows its few latest rows; the session's
-// own page, every row the log keeps.
-const props = defineProps<{ rows: AutomationLogRow[]; compact?: boolean }>()
+// A session's timeline in time windows: each dot is one stretch of work, its time on a rail, then
+// what happened in it. A card packs a dot into one line — what was done, counted — and cuts it
+// with an ellipsis; a session's page lists each action under the dot, the ones that matter most
+// first. The rows of one window are merged by action, so a burst is one line, not one per row.
+const props = defineProps<{ dots: AutomationDot[]; compact?: boolean }>()
 const { t, d } = useI18n()
 const place = useAutomationPlace()
 
 const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short' })
 /** The clock alone: a card states the day once, above its rows. */
 const clock = (time: number) => d(time, { timeStyle: 'short' })
-/**
- * A row's span: one time when it is one moment, else from its first to its last. A card shows the
- * clock alone, its rows under one date; a session's page writes the date on each row.
- */
-function span(row: AutomationLogRow) {
+/** A dot's span: one time when it is one moment, else from its first to its last. */
+function span(dot: AutomationDot) {
   const said = props.compact ? clock : when
-  if (row.to - row.from < 60_000) return said(row.from)
-  return `${said(row.from)} – ${said(row.to)}`
+  return dot.to - dot.from < 60_000 ? said(dot.from) : `${said(dot.from)} – ${said(dot.to)}`
 }
-function eventText(row: AutomationEventRow) {
-  switch (row.event) {
-    case 'start':
-      return t('automation.event.start')
-    case 'end':
-      return t('automation.event.end', { reason: t(`automation.endReason.${row.reason}`) })
-    case 'answer':
-      return t(`automation.event.answer.${row.access}`, {
-        answer: t(`automation.answer.${row.answer}`),
-      })
-    case 'trust':
-      return t('automation.event.trust', { trust: t(`automation.trust.${row.trust}`) })
-    case 'grant-revoked':
-      return t(`automation.event.revoked.${row.access}`)
-    case 'take':
-      return t('automation.event.take')
-    case 'release':
-      return t('automation.event.release', {
-        reason: t(`automation.releaseReason.${row.reason}`),
-      })
-    case 'refused':
-      return t(`automation.event.refused.${row.because}`)
-  }
-}
-const counts = (item: { reads: number; writes: number }) =>
-  [
-    item.reads && t('automation.reads', item.reads),
-    item.writes && t('automation.writes', item.writes),
-  ]
-    .filter(Boolean)
+const label = (entry: AutomationEntry) => entryLabel(entry, t)
+const counted = (entry: AutomationEntry) =>
+  entry.count > 1 && entry.kind !== 'read' && entry.kind !== 'write'
+/** A card's line: every action of the window, counted, most telling first. */
+const summary = (dot: AutomationDot) =>
+  entriesOf(dot.rows)
+    .map((entry) => `${label(entry)}${counted(entry) ? ` ×${entry.count}` : ''}`)
     .join(' · ')
+const entryKey = (entry: AutomationEntry, index: number) =>
+  `${entry.kind}:${entry.target?.sourceId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
+const target = (entry: AutomationEntry): AutomationLogTarget | undefined => entry.target
 </script>
 
 <template>
   <ol class="automation-timeline" :class="{ compact }">
     <li
-      v-for="(row, index) in rows"
-      :key="row.id"
+      v-for="(dot, index) in dots"
+      :key="dot.id"
       class="automation-entry"
-      :class="{ first: index === 0, last: index === rows.length - 1 }"
+      :class="{ first: index === 0, last: index === dots.length - 1 }"
     >
       <span class="automation-entry-dot" aria-hidden="true" />
       <div class="automation-entry-line">
-        <time class="automation-entry-time">{{ span(row) }}</time>
-        <ul v-if="row.kind === 'activity'" class="automation-entry-body">
-          <li v-for="item in row.terminals" :key="`${item.sourceId}/${item.windowId}`">
-            <PlaceLink v-bind="place(item)" /><span class="automation-counts">{{
-              counts(item)
-            }}</span>
+        <time class="automation-entry-time">{{ span(dot) }}</time>
+        <!-- A card keeps its dot on one line, cut with an ellipsis when it is long. -->
+        <span v-if="compact" class="automation-summary" :title="summary(dot)">{{
+          summary(dot)
+        }}</span>
+        <ul v-else class="automation-entry-body">
+          <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">
+            <span>{{ label(entry) }}</span>
+            <PlaceLink v-if="target(entry)" v-bind="place(target(entry)!)" />
+            <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>
           </li>
         </ul>
-        <p v-else class="automation-entry-body">
-          <span>{{ eventText(row) }}</span
-          ><PlaceLink v-if="row.target" v-bind="place(row.target)" /><span
-            v-if="row.count > 1"
-            class="automation-counts"
-            >{{ t('automation.times', row.count) }}</span
-          >
-        </p>
       </div>
     </li>
   </ol>
 </template>
 
 <style scoped>
-/* One rail down the left, a dot at each row's time: the newest at the top. A row is a dot column
-   and a line; the dot is centred on the time's line, and the rail runs from this dot's centre to
-   the next one's, across the row gap, so it starts and ends at a dot and passes neither. A list
-   of one row has no rail. A card packs each row into one line: its time, then what happened. */
+/* One rail down the left, a dot at each window's time: the newest at the top. A row is a dot
+   column and a line; the dot is centred on the time's line, and the rail runs from this dot's
+   centre to the next one's, across the row gap, so it starts and ends at a dot and passes
+   neither. A list of one row has no rail. */
 .automation-timeline {
   --timeline-gap: 10px;
   display: grid;
@@ -146,14 +124,23 @@ const counts = (item: { reads: number; writes: number }) =>
   gap: 2px;
   min-width: 0;
 }
-/* A card's row: time first, then what happened, on the one line; longer rows wrap below. */
+/* A card's row: time first, then the window's actions on one line that never wraps. */
 .compact .automation-entry-line {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 8px;
+  overflow: hidden;
+}
+.compact .automation-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .automation-entry-time {
+  flex: none;
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
   line-height: 1.2;
@@ -161,31 +148,23 @@ const counts = (item: { reads: number; writes: number }) =>
   white-space: nowrap;
 }
 .automation-entry-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
+  display: grid;
+  gap: 2px;
   min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--ui-text);
-  font-size: var(--text-xs);
-}
-ul.automation-entry-body {
-  display: grid;
   color: var(--ui-text-muted);
 }
-.compact ul.automation-entry-body {
+.automation-entry-body > li {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
-}
-ul.automation-entry-body > li {
-  display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+.automation-entry-body > li > :first-child {
+  color: var(--ui-text);
 }
 .automation-counts {
   flex: none;

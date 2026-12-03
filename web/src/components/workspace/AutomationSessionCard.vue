@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -11,8 +10,6 @@ import {
 import type { ProgramStatus } from '../../../../shared/status'
 import {
   endSession,
-  keepWindow,
-  revokeGrant,
   setSessionTrust,
   showSession,
   takeBackAll,
@@ -86,44 +83,9 @@ const origin = computed(() =>
       >
       <code class="automation-card-id">{{ session.id }}</code>
     </p>
-    <ul
-      v-if="detail && (session.takeovers.length || session.grants.length)"
-      class="automation-holds"
-    >
-      <li v-for="item in session.takeovers" :key="`take:${item.sourceId}/${item.windowId}`">
-        <UIcon name="i-lucide-hand" class="size-3.5 shrink-0 text-warning" /><span>{{
-          t('automation.holding')
-        }}</span
-        ><PlaceLink v-bind="place(item)" /><UButton
-          color="neutral"
-          variant="link"
-          size="xs"
-          :label="t('automation.takeBack')"
-          @click="keepWindow(item, true)"
-        />
-      </li>
-      <li
-        v-for="grant in session.grants"
-        :key="`${grant.access}:${grant.sourceId}/${grant.windowId}`"
-      >
-        <UIcon
-          :name="grant.access === 'take' ? 'i-lucide-pencil' : 'i-lucide-eye'"
-          class="size-3.5 shrink-0"
-        /><span>{{ t(`automation.grant.${grant.access}`) }}</span
-        ><PlaceLink v-bind="place(grant)" /><UButton
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          icon="i-lucide-x"
-          :aria-label="t('automation.revoke')"
-          :title="t('automation.revoke')"
-          @click="revokeGrant(session.id, grant)"
-        />
-      </li>
-    </ul>
     <AutomationTimeline
-      v-if="!detail && session.log.length"
-      :rows="session.log"
+      v-if="!detail && session.timeline.length"
+      :dots="session.timeline"
       compact
       class="automation-card-log"
     />

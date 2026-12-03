@@ -10,6 +10,7 @@ import {
   readableName,
   type AutomationAccess,
   type AutomationActivityRow,
+  type AutomationDot,
   type AutomationEndReason,
   type AutomationEvent,
   type AutomationGrant,
@@ -19,6 +20,7 @@ import {
   type AutomationReleaseReason,
   type AutomationSessionView,
   type AutomationSummary,
+  type AutomationTerminalView,
   type AutomationTakeover,
   type AutomationTrust,
   type AutomationWindow,
@@ -102,8 +104,8 @@ const endedOf = (row: Record<string, unknown>): EndedRow => ({
   endedAt: Number(row.ended_at),
   reason: row.reason as AutomationEndReason,
 })
-/** How many of its newest timeline rows a session's card shows. */
-const CARD_ROWS = 3
+/** How many of its newest time windows a session's card shows. */
+const CARD_DOTS = 3
 /** The span a session's recent reads and writes are counted over. */
 const RECENT_MS = 3_600_000
 /** A takeover with the names its window had when it was taken, and the sequence it was taken at. */
@@ -349,7 +351,22 @@ export class AutomationRecords {
         this.now(),
         nextSequence(),
       )
+    const session = this.session(sessionId)
+    if (session) this.log(session, target, { event: 'grant', access })
     this.changed()
+  }
+  /**
+   * What a session may do on one window, as a person sets it: nothing, reading it, or taking it
+   * over (which reads too). The window keeps one grant, so a level change replaces the other.
+   */
+  setGrant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess | null) {
+    if (!this.session(sessionId)) return false
+    const have = this.grants(sessionId).filter((item) => sameTarget(item, target))
+    for (const grant of have)
+      if (grant.access !== access) this.revokeGrant(sessionId, target, grant.access)
+    if (access && !have.some((item) => item.access === access))
+      this.grant(sessionId, target, access)
+    return true
   }
   revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess): boolean {
     const session = this.session(sessionId)
@@ -757,9 +774,82 @@ export class AutomationRecords {
       }
     return recent
   }
-  /** A session as the page shows it, with `rows` of its timeline. */
-  private view(session: SessionRow | EndedRow, rows?: number): AutomationSessionView {
+  /**
+   * The timeline as time windows: a row joins the window above it when its span touches that
+   * window or comes within the quiet window of it, so a burst of events and counts in one stretch
+   * is one dot however its kinds alternate.
+   */
+  private dots(rows: AutomationLogRow[]): AutomationDot[] {
+    const dots: AutomationDot[] = []
+    for (const row of rows) {
+      const current = dots.at(-1)
+      if (current && row.to >= current.from - AUTOMATION_ROW_QUIET_MS) {
+        current.rows.push(row)
+        current.from = Math.min(current.from, row.from)
+        current.to = Math.max(current.to, row.to)
+      } else dots.push({ id: row.id, from: row.from, to: row.to, rows: [row] })
+    }
+    return dots
+  }
+  /**
+   * Every terminal a session touched, what it may do there now, and what it did. Terminals it was
+   * granted or taken over outside the log's window are still ones it may touch, so its grants and
+   * takeovers are read too; one it only visited keeps its card with no access, to grant again.
+   */
+  private terminals(
+    session: SessionRow | EndedRow,
+    rows: AutomationLogRow[],
+  ): AutomationTerminalView[] {
     const ended = 'endedAt' in session
+    const found = new Map<string, AutomationTerminalView>()
+    const at = (target: AutomationLogTarget) => {
+      const key = windowKey(target)
+      let entry = found.get(key)
+      if (!entry)
+        found.set(
+          key,
+          (entry = {
+            sourceId: target.sourceId,
+            windowId: target.windowId,
+            connection: target.connection,
+            window: target.window,
+            access: null,
+            taken: false,
+            exclusive: false,
+            reads: 0,
+            writes: 0,
+            lastAt: session.createdAt,
+          }),
+        )
+      else Object.assign(entry, { connection: target.connection, window: target.window })
+      return entry
+    }
+    for (const row of rows)
+      if (row.kind === 'activity')
+        for (const item of row.terminals) {
+          const entry = at(item)
+          entry.reads += item.reads
+          entry.writes += item.writes
+          entry.lastAt = Math.max(entry.lastAt, row.to)
+        }
+      else if (row.target) at(row.target).lastAt = Math.max(at(row.target).lastAt, row.to)
+    if (!ended) {
+      for (const grant of this.grants(session.id)) at(grant).access = grant.access
+      for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
+        const entry = at(takeover)
+        entry.taken = true
+        entry.access ??= 'take'
+        entry.lastAt = Math.max(entry.lastAt, takeover.takenAt)
+      }
+    }
+    for (const entry of found.values()) entry.exclusive = this.exclusive(entry)
+    return [...found.values()].sort((a, b) => b.lastAt - a.lastAt)
+  }
+  /** A session as the page shows it, with `dots` of its timeline (every one when not said). */
+  private view(session: SessionRow | EndedRow, dots?: number): AutomationSessionView {
+    const ended = 'endedAt' in session
+    const rows = this.timeline(session.id)
+    const timeline = this.dots(rows)
     return {
       id: session.id,
       name: session.name,
@@ -782,7 +872,8 @@ export class AutomationRecords {
               takenAt,
             })),
       recent: this.recent(session.id),
-      log: this.timeline(session.id, rows),
+      terminals: this.terminals(session, rows),
+      timeline: dots === undefined ? timeline : timeline.slice(0, dots),
     }
   }
   /**
@@ -807,7 +898,7 @@ export class AutomationRecords {
       )
       .all(query.size, (page - 1) * query.size)
       .map(endedOf)
-    return { items: [...live, ...ended].map((item) => this.view(item, CARD_ROWS)), total, page }
+    return { items: [...live, ...ended].map((item) => this.view(item, CARD_DOTS)), total, page }
   }
   /** One session, running or ended, with its whole timeline. */
   sessionView(id: string): AutomationSessionView | undefined {
