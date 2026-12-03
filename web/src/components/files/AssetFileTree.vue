@@ -121,6 +121,8 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           'asset-row-label relative block min-w-0 flex-1 overflow-visible whitespace-normal',
         // The details live in the label (below); Nuxt UI's own chevron stays out of sight.
         linkTrailing: 'hidden',
+        // Children arrive with a short fade, as an explorer's do; closing is immediate.
+        listWithChildren: 'asset-tree-group',
       }"
       @select="select"
     >
@@ -253,6 +255,23 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {
   margin-block: calc((1lh - 16px) / 2);
+}
+/* An opened folder's children fade in from just above their place: the height is theirs at once,
+   so nothing chases it, and the eye follows the twistie's turn. Closing is immediate, as folding
+   away needs nothing. */
+.asset-file-tree :deep(.asset-tree-group) {
+  animation: asset-tree-in var(--duration) ease-out;
+}
+@keyframes asset-tree-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asset-file-tree :deep(.asset-tree-group) {
+    animation: none;
+  }
 }
 /* VSCode's twistie: a chevron that turns down as its folder opens; files keep its column. */
 .asset-twistie {

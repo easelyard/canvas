@@ -12,6 +12,7 @@ import type {
   ProvenanceKind,
 } from '../../../../shared/assets'
 import { provenanceKinds } from '../../../../shared/assets'
+import FeatureEmpty from '../FeatureEmpty.vue'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
 import UploadProgress from '../UploadProgress.vue'
@@ -125,10 +126,13 @@ const roots = computed(() =>
     return row.children ? [{ asset: asset.id, root: row.key }] : []
   }),
 )
-// An Asset's row arrives folded, so a person opens one to see its files, which also reads it.
-watch(roots, (rows) => rows.forEach(({ asset, root }) => folders.arrive(asset, root)), {
-  immediate: true,
-})
+// An Asset's row arrives folded, so a person opens one to see its files, which also reads it; a
+// list of one arrives open, as the same rule: one row is worth seeing at once.
+watch(
+  roots,
+  (rows) => rows.forEach(({ asset, root }) => folders.arrive(asset, root, rows.length === 1)),
+  { immediate: true },
+)
 const anyOpen = computed(() => roots.value.some(({ asset, root }) => folders.isOpen(asset, root)))
 const viewItems = computed<DropdownMenuItem[][]>(() => [
   [
@@ -362,7 +366,14 @@ const when = (asset: AssetView) =>
         @cancel="progress ? current?.abort() : (failure = '')"
       />
     </template>
-    <ol class="feature-list">
+    <!-- Nothing at all, or nothing that matches the filter: the same one control says which. -->
+    <FeatureEmpty
+      v-if="result && !list.length"
+      icon="i-lucide-package"
+      :title="provenance ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
+      :description="provenance ? undefined : t('assets.emptyDescription')"
+    />
+    <ol v-if="list.length" class="feature-list">
       <li
         v-for="asset in list"
         :key="asset.id"
@@ -413,7 +424,17 @@ const when = (asset: AssetView) =>
 <style scoped>
 /* An Asset that came or changed since it was last opened: a bar, quieter than a focus. Every list
    of Assets shows it, the page's and a terminal's. */
+/* Opening a row reads its Asset, and the mark those rows wear leaves then. A shadow takes no
+   space, so it fades on its own while the tree unfolds under the same click. */
+.feature-row {
+  transition: box-shadow var(--duration) ease;
+}
 .feature-row.unread:not(.highlighted) {
   box-shadow: inset 2px 0 var(--ui-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .feature-row {
+    transition: none;
+  }
 }
 </style>
