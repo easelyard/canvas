@@ -236,7 +236,9 @@ const canReload = computed(() => fontEditor.canReload)
 function reloadPage() {
   if (canReload.value) window.location.reload()
 }
-const subdialog = ref<'terminal' | 'font' | 'features' | 'recording' | 'cli' | 'automation'>()
+const subdialog = ref<
+  'terminal' | 'font' | 'features' | 'recording' | 'cli' | 'automation' | 'assets'
+>()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
 const view = useViewStore()
@@ -615,7 +617,11 @@ defineExpose({ close })
                 t('common.open')
               }}</UButton></UFormField
             >
-            <AssetVersionLimit :field="field" :shown="scope === 'global'" />
+            <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field"
+              ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'assets'">{{
+                t('common.open')
+              }}</UButton></UFormField
+            >
             <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
                  content font do. A group the server does not have (before 0.7.0) has no row. -->
             <UFormField
@@ -727,6 +733,13 @@ defineExpose({ close })
     @close="subdialog = undefined"
   >
     <AutomationSettings v-if="settings.automation" :field="field" :settings="settings.automation" />
+  </SettingsGroupDialog>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'assets'"
+    :title="t('assets.title')"
+    @close="subdialog = undefined"
+  >
+    <AssetVersionLimit :field="field" :shown="scope === 'global'" />
   </SettingsGroupDialog>
 </template>
 
