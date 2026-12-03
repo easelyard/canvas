@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   cameraFromViewport,
   canvasHref,
+  canvasPattern,
   locationQuery,
   parseLocation,
   recallCanvasLocation,
@@ -16,7 +17,7 @@ import {
 
 const instance = '11111111-1111-4111-8111-111111111111'
 const other = '22222222-2222-4222-8222-222222222222'
-const canvas = '33333333-3333-4333-8333-333333333333'
+const canvas = 'cvc_2n4w8k7p1q3r'
 function storage() {
   const values = new Map<string, string>()
   return {
@@ -57,6 +58,16 @@ test('only Overview can be paged by choice; the working set always names its win
   assert.deepEqual(locationQuery({ instance, canvas: 'working-set', page: 'a/b' }), { page: 'a/b' })
   assert.equal(parseLocation(instance, canvas, { view: 'paged', page: 'a/b' })?.page, undefined)
   assert.equal(parseLocation(instance, 'working-set', { page: 'a/b' })?.page, 'a/b')
+})
+
+test('a custom canvas is named by its typed id; the UUID shape it once had names nothing', () => {
+  const route = new RegExp(`^(?:${canvasPattern})$`)
+  assert.deepEqual(parseLocation(instance, canvas), { instance, canvas })
+  assert.match(canvas, route)
+  assert.match('overview', route)
+  assert.doesNotMatch('33333333-3333-4333-8333-333333333333', route)
+  assert.equal(parseLocation(instance, '33333333-3333-4333-8333-333333333333'), undefined)
+  assert.doesNotMatch('cvc_2n4w8k7p1q3', route)
 })
 
 test('malformed values are ignored while a valid identity remains usable', () => {
