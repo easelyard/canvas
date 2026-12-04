@@ -6,6 +6,7 @@ import type {
   AutomationSessionView,
   AutomationTerminalView,
 } from '../../../../shared/automation'
+import { useTimeFormat } from '../../composables/time-format'
 import { setTerminalAccess, useAutomationPlace } from '../../composables/workspace/automation'
 import { rowsOf } from '../../utils/workspace/automation-entries'
 import PlaceLink from '../PlaceLink.vue'
@@ -22,7 +23,8 @@ const props = defineProps<{
   detail?: boolean
 }>()
 const emit = defineEmits<{ open: [] }>()
-const { t, d } = useI18n()
+const { t } = useI18n()
+const format = useTimeFormat()
 const place = useAutomationPlace()
 
 const ended = computed(() => !!props.session.ended)
@@ -59,7 +61,6 @@ const what = computed(() =>
     .filter(Boolean)
     .join(' · '),
 )
-const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
@@ -85,7 +86,7 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
     <p class="automation-terminal-line">
       <span v-if="what" class="automation-terminal-what">{{ what }}</span>
       <span class="automation-terminal-when">{{
-        t('automation.terminalLast', { time: when(terminal.lastAt) })
+        t('automation.terminalLast', { time: format.when(terminal.lastAt) })
       }}</span>
     </p>
     <footer class="automation-terminal-actions">

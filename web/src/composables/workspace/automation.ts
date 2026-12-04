@@ -1,7 +1,7 @@
 // Automation as the browser shows it: who holds or keeps a window, the sessions and whether they
 // are at work, the page's records, what people can change, and the requests that wait for a
 // person's answer.
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import {
   type AutomationAnswer,
@@ -37,16 +37,20 @@ export function useAutomation() {
      * Automation's row in the sidebar, as an agent's: a question waiting asks for attention; else
      * at work while any session is, idle while some run, and the dot alone when none does.
      */
-    indicator: computed<CanvasIndicator>(() => ({
-      count: sessions.value.length,
-      status: summary.value?.prompts.length
-        ? 'attention'
-        : sessions.value.some((session) => session.state === 'active')
-          ? 'working'
-          : sessions.value.length
-            ? 'idle'
-            : 'unknown',
-    })),
+    indicator: computed<CanvasIndicator | undefined>(() => {
+      const count = sessions.value.length
+      const prompts = summary.value?.prompts.length ?? 0
+      // Nothing running and nothing waiting: the row carries neither a dot nor a count.
+      if (!count && !prompts) return undefined
+      return {
+        count,
+        status: prompts
+          ? 'attention'
+          : sessions.value.some((session) => session.state === 'active')
+            ? 'working'
+            : 'idle',
+      }
+    }),
     /** The session holding the window, which every browser shows whatever its Features. */
     takeover: (sourceId: string, windowId: string) =>
       windowAutomation(sourceId, windowId)?.takeover ?? undefined,
@@ -119,25 +123,59 @@ export const setTerminalAccess = (
 export function useAutomationSession(id: () => string) {
   const workspace = useWorkspaceStore()
   const result = shallowRef<AutomationSessionView | null>()
+  const pending = ref(false)
+  const failure = shallowRef<unknown>()
+  const tick = ref(0)
   let latest = 0
   watch(
-    () => [workspace.state?.instanceId, workspace.state?.automation.revision, id()],
-    async ([, , current], previous) => {
+    () =>
+      [
+        workspace.state?.instanceId,
+        workspace.state?.automation.revision,
+        id(),
+        tick.value,
+      ] as const,
+    async (values, previous) => {
       if (!workspace.state) return
+      const current = values[2]
+      if (!current) {
+        result.value = undefined
+        failure.value = undefined
+        pending.value = false
+        return
+      }
+      // Another session: nothing of the last one stays on its page while this one is read.
       if (current !== previous?.[2]) result.value = undefined
       const request = ++latest,
         context = apiContext()
-      // A session that cannot be read keeps the last one shown; the next change asks again.
-      const value = await api<AutomationSessionView>(
-        `/api/automation/sessions/${segment(String(current))}`,
-        undefined,
-        context,
-      ).catch((reason) => (reason?.status === 404 ? null : undefined))
-      if (value !== undefined && request === latest && isCurrentApi(context)) result.value = value
+      pending.value = true
+      try {
+        const value = await api<AutomationSessionView>(
+          `/api/automation/sessions/${segment(current)}`,
+          undefined,
+          context,
+        )
+        if (request !== latest || !isCurrentApi(context)) return
+        result.value = value
+        failure.value = undefined
+      } catch (reason) {
+        if (request !== latest || !isCurrentApi(context)) return
+        // A session the page no longer keeps leaves for the list; another failure keeps what it had.
+        if ((reason as { status?: number } | undefined)?.status === 404) {
+          result.value = null
+          failure.value = undefined
+        } else failure.value = reason
+      } finally {
+        if (request === latest) pending.value = false
+      }
     },
     { immediate: true },
   )
-  return result
+  const refresh = () => {
+    failure.value = undefined
+    tick.value++
+  }
+  return { result, pending, failure, refresh }
 }
 
 /** The Automation page's sessions, a page at a time, read again whenever automation changes. */

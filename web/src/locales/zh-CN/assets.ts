@@ -1,6 +1,8 @@
 export default {
   title: '资源',
   global: '全局资源',
+  viewAll: '全部',
+  viewAssociated: '关联',
   associated: '关联资源',
   emptyTitle: '暂无资源',
   emptyDescription: '从终端推送或在这里上传的文件会显示在这里。',

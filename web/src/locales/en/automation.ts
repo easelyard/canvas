@@ -1,9 +1,11 @@
 export default {
   title: 'Automation',
   sessions: 'Automation sessions',
+  viewSessions: 'Sessions',
   emptyTitle: 'No automation sessions',
   emptyDescription: 'Automation sessions started on a connection show up here.',
   running: 'Running',
+  runningEmpty: 'No automation session is running',
   history: 'History',
   sessionCount: 'No sessions | {count} session | {count} sessions',
   waiting: '{count} waiting',
@@ -102,6 +104,9 @@ export default {
       taken: 'Takeover refused: held by another session',
     },
   },
+  timeline: 'Timeline',
+  timelineTime: 'By time',
+  timelineRaw: 'Raw',
   pageSize: 'Sessions per page',
   endReason: {
     end: 'by the session',

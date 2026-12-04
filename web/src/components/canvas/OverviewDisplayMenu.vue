@@ -6,7 +6,8 @@ import UChip from '@nuxt/ui/components/Chip.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { ProgramStatus } from '../../../../shared/status'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { statusColor, statusLabel } from '../../utils/status'
+import StatusDot from '../StatusDot.vue'
+import { statusLabel } from '../../utils/status'
 import { useViewStore } from '../../stores/view'
 import {
   overviewFocusStatuses,
@@ -122,11 +123,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
     </UButton>
     <template #item-leading="{ item }">
       <span class="flex w-3 flex-none items-center justify-center self-center" aria-hidden="true">
-        <i
-          v-if="'status' in item"
-          class="program-dot"
-          :style="{ '--program-color': statusColor(item.status as ProgramStatus) }"
-        />
+        <StatusDot v-if="'status' in item" :status="item.status as ProgramStatus" decorative />
       </span>
     </template>
   </UDropdownMenu>

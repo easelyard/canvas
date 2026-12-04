@@ -20,6 +20,8 @@ export default {
   perPage: '{count} per page',
   more: 'More',
   copy: 'Copy',
+  copyId: 'Copy ID',
+  copied: 'Copied',
   undo: 'Undo',
   redo: 'Redo',
   paste: 'Paste',

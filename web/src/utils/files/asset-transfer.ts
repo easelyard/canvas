@@ -15,7 +15,7 @@ export const assetPullCommand = (asset: Pick<AssetView, 'id'>) => `canvas assets
  * as that command too, never as bytes. Another Canvas refuses it, since its CLI cannot pull it.
  */
 export function copyAssetPull(asset: AssetView, data?: DataTransfer | null): boolean {
-  readAsset(asset.id)
+  readAsset(asset.id, asset.updatedAt)
   const reference = JSON.stringify({ instance: activeInstance.value.id, id: asset.id })
   if (data === undefined) {
     void copyText(assetPullCommand(asset), { [CANVAS_ASSET_TYPE]: reference })

@@ -35,6 +35,7 @@ import { assetSite } from '../../composables/files/site-preview'
 import { sitePage } from '../../utils/files/site-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
+import { useTimeFormat } from '../../composables/time-format'
 import { isMarkdownFile } from '../../utils/notes/markdown'
 import { activeInstance } from '../../composables/instances/instances'
 import { copyCanvasFile, fileReference } from '../../utils/files/file-transfer'
@@ -62,7 +63,8 @@ import { editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import type { FilePreview } from '../../utils/files/file-preview'
 
-const { t, n, d } = useI18n()
+const { t, n } = useI18n()
+const format = useTimeFormat()
 const props = withDefaults(
   defineProps<Pick<NodeProps<AssetData>, 'id' | 'data'> & { selected?: boolean }>(),
   { selected: false },
@@ -76,7 +78,7 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
 /** A file of the Asset, shown in the card: the Asset is opened, so it is read. */
 function open(path: string) {
-  readAsset(asset.value.id)
+  readAsset(asset.value.id, asset.value.updatedAt)
   shown.value = path
 }
 const shown = useLocalStorage<string | null>(
@@ -257,7 +259,7 @@ const versionItems = computed(() => [
   (file.value?.versions ?? []).map((item, index) => ({
     slot: 'version' as const,
     label: t('assets.version', { version: item.version }),
-    description: d(item.createdAt, { dateStyle: 'medium', timeStyle: 'short' }),
+    description: format.when(item.createdAt),
     provenance: item.provenance,
     type: 'checkbox' as const,
     checked: item.version === version.value?.version,
@@ -471,6 +473,7 @@ const summary = computed(() =>
           :id="asset.id"
           :files="asset.files"
           :description="asset.description"
+          :updated-at="asset.updatedAt"
           card
           :aria-label="title"
           @open="(item) => open(item.path)"

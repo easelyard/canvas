@@ -8,6 +8,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { paneLabel, paneName, statusColor, statusLabel } from '../../utils/status'
 import { needsAttention } from '../../utils/workspace/canvas-status'
+import StatusDot from '../StatusDot.vue'
 import type { PaneResource, ProgramStatus } from '../../api/types'
 
 const { t } = useI18n()
@@ -37,15 +38,6 @@ const summary = computed(() =>
         : props.connection === 'disconnected'
           ? t('terminal.connection.disconnected')
           : statusLabel(props.status),
-)
-const color = computed(() =>
-  props.connection === 'closed'
-    ? statusColor('unknown')
-    : !props.available || props.connection === 'disconnected'
-      ? statusColor('error')
-      : props.connection === 'connecting'
-        ? statusColor('working')
-        : statusColor(props.status),
 )
 const live = computed(() => !!props.fresh && props.available && props.connection === 'connected')
 
@@ -148,10 +140,7 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
     @keydown.esc.stop.prevent="close"
   >
     <span class="grid size-5 place-items-center"
-      ><i
-        class="program-dot"
-        :style="{ '--program-color': color }"
-        :data-status-pulse="live && needsAttention(status)"
+      ><StatusDot :status="status" :pulse="live && needsAttention(status)" decorative
     /></span>
   </UButton>
   <UPopover
@@ -178,11 +167,9 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
         @keydown.esc.stop.prevent="close"
       >
         <div class="flex items-center gap-2">
-          <i
-            class="program-dot"
-            :data-status-pulse="live && needsAttention(status)"
-            :style="{ '--program-color': color }"
-          /><span class="flex-1">{{ summary }}</span
+          <StatusDot :status="status" :pulse="live && needsAttention(status)" decorative /><span
+            class="flex-1"
+            >{{ summary }}</span
           ><UBadge
             v-if="readOnly && connection === 'connected'"
             color="neutral"
@@ -206,8 +193,11 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
             :data-program-status="pane.status"
             :title="paneLabel(pane)"
           >
-            <i class="program-dot" :data-status-pulse="live && needsAttention(pane.status)" /><span
-              class="min-w-0 flex-1 truncate"
+            <StatusDot
+              :status="pane.status"
+              :pulse="live && needsAttention(pane.status)"
+              decorative
+            /><span class="min-w-0 flex-1 truncate"
               >{{ paneName(pane)
               }}<span
                 v-if="pane.agent && pane.agent !== pane.name"

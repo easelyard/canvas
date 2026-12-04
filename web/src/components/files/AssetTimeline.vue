@@ -13,7 +13,9 @@ import type {
 } from '../../../../shared/assets'
 import { provenanceKinds } from '../../../../shared/assets'
 import FeatureEmpty from '../FeatureEmpty.vue'
+import FeatureFailure from '../FeatureFailure.vue'
 import FeaturePage from '../FeaturePage.vue'
+import FeatureSkeleton from '../FeatureSkeleton.vue'
 import FeaturePager from '../FeaturePager.vue'
 import UploadProgress from '../UploadProgress.vue'
 import AssetFileTree from './AssetFileTree.vue'
@@ -49,6 +51,7 @@ import { uploadAsset } from '../../utils/files/asset-upload'
 import { provenanceIcons } from '../../utils/files/provenance'
 import { apiContext } from '../../api/api'
 import { useMobileLayout } from '../../composables/mobile-layout'
+import { useTimeFormat } from '../../composables/time-format'
 import { useWorkspaceStore } from '../../stores/workspace'
 
 // Every Asset as one timeline, newest first, a page at a time. A terminal's list shows the same
@@ -60,7 +63,8 @@ const props = defineProps<{
   focus?: string
   compact?: boolean
 }>()
-const { t, d } = useI18n()
+const { t } = useI18n()
+const format = useTimeFormat()
 const touch = useMobileLayout()
 const buttonSize = computed(() => (touch.value ? 'lg' : 'sm'))
 const assets = useAssets()
@@ -87,7 +91,12 @@ watch(
   },
 )
 watch([order, size, provenance], () => (page.value = 1))
-const { result } = useAssetPage(() => ({
+const {
+  result,
+  pending: pagePending,
+  failure: pageFailure,
+  refresh: refreshPage,
+} = useAssetPage(() => ({
   order: order.value,
   size: size.value,
   page: page.value,
@@ -282,20 +291,17 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
-  readAsset(asset.id)
+  readAsset(asset.id, asset.updatedAt)
   void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
-  d(order.value === 'updated' ? asset.updatedAt : asset.createdAt, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
+  format.when(order.value === 'updated' ? asset.updatedAt : asset.createdAt)
 </script>
 
 <template>
   <FeaturePage
     ref="frame"
-    :title="window ? t('assets.associated') : t('assets.global')"
+    :title="window ? t('assets.viewAssociated') : t('assets.viewAll')"
     :compact="compact"
     @dragover.prevent
     @drop="drop"
@@ -365,7 +371,15 @@ const when = (asset: AssetView) =>
         :failed="!!failure"
         @cancel="progress ? current?.abort() : (failure = '')"
       />
+      <FeatureFailure
+        v-if="pageFailure && result"
+        compact
+        :error="pageFailure"
+        @retry="refreshPage"
+      />
     </template>
+    <FeatureSkeleton v-if="!result && !pageFailure" variant="row" :rows="5" />
+    <FeatureFailure v-else-if="!result && pageFailure" :error="pageFailure" @retry="refreshPage" />
     <!-- Nothing at all, or nothing that matches the filter: the same one control says which. -->
     <FeatureEmpty
       v-if="result && !list.length"
@@ -373,13 +387,13 @@ const when = (asset: AssetView) =>
       :title="provenance ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
       :description="provenance ? undefined : t('assets.emptyDescription')"
     />
-    <ol v-if="list.length" class="feature-list">
+    <ol v-if="result && list.length" class="feature-list">
       <li
         v-for="asset in list"
         :key="asset.id"
         :data-asset="asset.id"
         class="feature-row"
-        :class="{ highlighted: highlighted === asset.id, unread: asset.unread }"
+        :class="{ highlighted: highlighted === asset.id, unread: assets.unreadOf(asset) }"
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>
@@ -403,6 +417,7 @@ const when = (asset: AssetView) =>
           :id="asset.id"
           :files="asset.files"
           :description="asset.description"
+          :updated-at="asset.updatedAt"
           :icons="display === 'icons'"
           :aria-label="assetLabel(asset)"
           @open="(file) => preview(asset, file)"
@@ -415,6 +430,7 @@ const when = (asset: AssetView) =>
         v-model:size="size"
         :total="total"
         :compact="compact"
+        :busy="pagePending"
         :size-label="t('assets.pageSize')"
       />
     </template>

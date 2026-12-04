@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationPrompt, AutomationTerminalView } from '../../../../shared/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
+import { useTimeFormat } from '../../composables/time-format'
 import {
   answerPrompt,
   promptAnswers,
@@ -18,8 +19,11 @@ import {
 import { usePageSize } from '../../composables/paged-list'
 import { useWorkspaceStore } from '../../stores/workspace'
 import FeatureEmpty from '../FeatureEmpty.vue'
+import FeatureFailure from '../FeatureFailure.vue'
+import FeatureGroup from '../FeatureGroup.vue'
 import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
+import FeatureSkeleton from '../FeatureSkeleton.vue'
 import PlaceLink from '../PlaceLink.vue'
 import AutomationGrantDialog from './AutomationGrantDialog.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
@@ -30,8 +34,9 @@ import AutomationTimeline from './AutomationTimeline.vue'
 // those that run first, a page at a time. A session (`focus`): its card, with what it holds and
 // may do, then its whole timeline, newest first.
 const props = defineProps<{ focus?: string }>()
-const { t, d } = useI18n()
+const { t } = useI18n()
 const touch = useMobileLayout()
+const format = useTimeFormat()
 const automation = useAutomation()
 const workspace = useWorkspaceStore()
 const place = useAutomationPlace()
@@ -40,7 +45,12 @@ const frame = ref<InstanceType<typeof FeaturePage>>()
 const page = ref(1)
 const size = usePageSize('canvas:automation:page-size')
 watch(size, () => (page.value = 1))
-const { result } = useAutomationSessions(() => ({ size: size.value, page: page.value }))
+const {
+  result,
+  pending: sessionsPending,
+  failure: sessionsFailure,
+  refresh: refreshSessions,
+} = useAutomationSessions(() => ({ size: size.value, page: page.value }))
 const sessions = computed(() => result.value?.items ?? [])
 // Sessions that run are live state, shown whole above the history; only ended ones are paged.
 const running = computed(() => sessions.value.filter((session) => !session.ended))
@@ -55,7 +65,12 @@ watch(
 )
 watch([page, () => props.focus], () => frame.value?.scroller?.scrollTo({ top: 0 }))
 
-const session = useAutomationSession(() => props.focus ?? '')
+const {
+  result: sessionResult,
+  failure: sessionFailure,
+  refresh: refreshSession,
+} = useAutomationSession(() => props.focus ?? '')
+const session = computed(() => sessionResult.value)
 // A session the page no longer keeps leaves its own page for the list.
 watch(session, (value) => {
   if (props.focus && value === null) showSession()
@@ -104,7 +119,6 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
     onSelect: () => answerPrompt(prompt, value),
   })),
 ]
-const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <template>
@@ -120,8 +134,8 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
   <FeaturePage
     v-else-if="focus"
     ref="frame"
-    :title="session?.name ?? ''"
-    :back="t('automation.sessions')"
+    :title="session?.name || t('automation.viewSessions')"
+    :back="t('automation.viewSessions')"
     @back="showSession()"
   >
     <template #tools>
@@ -136,10 +150,23 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
         @click="granting = true"
       />
     </template>
-    <template v-if="session">
+    <template #status>
+      <FeatureFailure
+        v-if="sessionFailure && session"
+        compact
+        :error="sessionFailure"
+        @retry="refreshSession"
+      />
+    </template>
+    <FeatureSkeleton v-if="!session && !sessionFailure" variant="card" :rows="1" />
+    <FeatureFailure
+      v-else-if="!session && sessionFailure"
+      :error="sessionFailure"
+      @retry="refreshSession"
+    />
+    <template v-else-if="session">
       <AutomationSessionCard :session="session" detail />
-      <section v-if="authorized.length" class="automation-group">
-        <h2 class="automation-group-title">{{ t('automation.terminalsAuthorized') }}</h2>
+      <FeatureGroup v-if="authorized.length" :title="t('automation.terminalsAuthorized')">
         <div class="automation-cards">
           <AutomationTerminalCard
             v-for="item in authorized"
@@ -149,9 +176,8 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
             @open="terminal = item"
           />
         </div>
-      </section>
-      <section v-if="visited.length" class="automation-group automation-history">
-        <h2 class="automation-group-title">{{ t('automation.terminalsVisited') }}</h2>
+      </FeatureGroup>
+      <FeatureGroup v-if="visited.length" :title="t('automation.terminalsVisited')" rule>
         <div class="automation-cards">
           <AutomationTerminalCard
             v-for="item in visited"
@@ -161,7 +187,7 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
             @open="terminal = item"
           />
         </div>
-      </section>
+      </FeatureGroup>
       <!-- What happened on a terminal is on its card; the session's own timeline keeps the rest. -->
       <div v-if="sessionDots.length" class="automation-timeline-frame">
         <AutomationTimeline :dots="sessionDots" />
@@ -169,104 +195,97 @@ const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short'
       <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
     </template>
   </FeaturePage>
-  <FeaturePage v-else ref="frame" :title="t('automation.sessions')">
-    <ol v-if="prompts.length" class="feature-list" :aria-label="t('automation.requests')">
-      <li v-for="prompt in prompts" :key="prompt.id" class="feature-row highlighted">
-        <div class="feature-row-line">
-          <time class="feature-row-time">{{ when(prompt.askedAt) }}</time
-          ><span aria-hidden="true">·</span
-          ><PlaceLink
-            v-bind="place({ sourceId: prompt.origin.sourceId, windowId: prompt.origin.windowId })"
-          />
-        </div>
-        <p class="automation-request">{{ promptTitle(prompt) }}</p>
-        <div class="automation-answers">
-          <UButton
-            v-for="choice in promptAnswers(prompt, false)"
-            :key="choice.value"
-            color="neutral"
-            variant="outline"
-            size="xs"
-            :label="choice.label"
-            @click="answerPrompt(prompt, choice.value)"
-          />
-          <UDropdownMenu :items="promptItems(prompt)" :content="{ align: 'start' }"
-            ><UButton
+  <FeaturePage v-else ref="frame" :title="t('automation.viewSessions')">
+    <template #status>
+      <FeatureFailure
+        v-if="sessionsFailure && result"
+        compact
+        :error="sessionsFailure"
+        @retry="refreshSessions"
+      />
+    </template>
+    <FeatureSkeleton v-if="!result && !sessionsFailure" variant="card" :rows="2" />
+    <FeatureFailure
+      v-else-if="!result && sessionsFailure"
+      :error="sessionsFailure"
+      @retry="refreshSessions"
+    />
+    <template v-else-if="result">
+      <ol v-if="prompts.length" class="feature-list" :aria-label="t('automation.requests')">
+        <li v-for="prompt in prompts" :key="prompt.id" class="feature-row highlighted">
+          <div class="feature-row-line">
+            <time class="feature-row-time">{{ format.when(prompt.askedAt) }}</time
+            ><span aria-hidden="true">·</span
+            ><PlaceLink
+              v-bind="place({ sourceId: prompt.origin.sourceId, windowId: prompt.origin.windowId })"
+            />
+          </div>
+          <p class="automation-request">{{ promptTitle(prompt) }}</p>
+          <div class="automation-answers">
+            <UButton
+              v-for="choice in promptAnswers(prompt, false)"
+              :key="choice.value"
               color="neutral"
               variant="outline"
               size="xs"
-              trailing-icon="i-lucide-chevron-down"
-              :label="t('automation.prompt.more')"
-          /></UDropdownMenu>
-        </div>
-      </li>
-    </ol>
-    <!-- Nothing to show and nothing waiting: the page says so, rather than an empty sheet. -->
-    <FeatureEmpty
-      v-if="result && !prompts.length && !sessions.length"
-      icon="i-lucide-bot"
-      :title="t('automation.emptyTitle')"
-      :description="t('automation.emptyDescription')"
-    />
-    <section v-if="running.length" class="automation-group" :aria-label="t('automation.running')">
-      <h2 class="automation-group-title">{{ t('automation.running') }}</h2>
-      <div class="automation-cards">
-        <AutomationSessionCard v-for="item in running" :key="item.id" :session="item" />
-      </div>
-    </section>
-    <!-- What ran is history: below a rule that sets it apart from what runs now, and a page at a
-         time, while every session that runs stays in view above. -->
-    <section
-      v-if="ended.length"
-      class="automation-group automation-history"
-      :aria-label="t('automation.history')"
-    >
-      <h2 class="automation-group-title">{{ t('automation.history') }}</h2>
-      <div class="automation-cards">
-        <AutomationSessionCard v-for="item in ended" :key="item.id" :session="item" />
-      </div>
-      <FeaturePager
-        v-model:page="page"
-        v-model:size="size"
-        :total="total"
-        :compact="touch"
-        :size-label="t('automation.pageSize')"
+              :label="choice.label"
+              @click="answerPrompt(prompt, choice.value)"
+            />
+            <UDropdownMenu :items="promptItems(prompt)" :content="{ align: 'start' }"
+              ><UButton
+                color="neutral"
+                variant="outline"
+                size="xs"
+                trailing-icon="i-lucide-chevron-down"
+                :label="t('automation.prompt.more')"
+            /></UDropdownMenu>
+          </div>
+        </li>
+      </ol>
+      <!-- Nothing to show and nothing waiting: the page says so, rather than an empty sheet. -->
+      <FeatureEmpty
+        v-if="!prompts.length && !sessions.length"
+        icon="i-lucide-bot"
+        :title="t('automation.emptyTitle')"
+        :description="t('automation.emptyDescription')"
       />
-    </section>
+      <!-- What runs leads; with nothing running the group still says so, so the history below it
+           is told apart without a rule standing alone. -->
+      <FeatureGroup
+        v-if="sessions.length"
+        :title="t('automation.running')"
+        :empty="running.length ? undefined : t('automation.runningEmpty')"
+      >
+        <div class="automation-cards">
+          <AutomationSessionCard v-for="item in running" :key="item.id" :session="item" />
+        </div>
+      </FeatureGroup>
+      <!-- What ran is history: below a rule that sets it apart from what runs now, and a page at a
+           time, while every session that runs stays in view above. -->
+      <FeatureGroup v-if="ended.length" :title="t('automation.history')" rule>
+        <div class="automation-cards">
+          <AutomationSessionCard v-for="item in ended" :key="item.id" :session="item" />
+        </div>
+        <FeaturePager
+          v-model:page="page"
+          v-model:size="size"
+          :total="total"
+          :compact="touch"
+          :busy="sessionsPending"
+          :size-label="t('automation.pageSize')"
+        />
+      </FeatureGroup>
+    </template>
   </FeaturePage>
 </template>
 
 <style scoped>
 /* Session cards fill the page's column, as many across as fit, each at least a phone's width. */
-/* Two groups, top to bottom: what runs now, then what ran. The title is its own line, a fixed
-   eight above its cards; groups keep the same distance from whatever precedes them. Cards share
-   equal columns, as many across as the window holds, each group as tall as its tallest card. */
-.automation-group {
-  padding: 0 var(--feature-page-gutter) 20px;
-}
-.automation-group:first-child {
-  padding-top: 4px;
-}
-.automation-group-title {
-  margin: 0 0 8px;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
 .automation-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: stretch;
   gap: 12px;
-}
-/* History is told apart by space and a hairline that fades at both ends, not a rule across the
-   page at full strength: the split reads, nothing shouts. */
-.automation-history {
-  margin-top: 4px;
-  padding-top: 20px;
-  border-top: 1px solid transparent;
-  background: linear-gradient(color-mix(in oklab, var(--ui-border) 55%, transparent), transparent)
-    top / 100% 1px no-repeat;
 }
 .automation-timeline-frame {
   padding: 8px var(--feature-page-gutter) 16px calc(var(--feature-page-gutter) + 3px);

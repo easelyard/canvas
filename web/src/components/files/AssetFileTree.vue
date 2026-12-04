@@ -32,6 +32,8 @@ const props = defineProps<{
   files: AssetFileView[]
   /** A description the files hang under, as their root. */
   description?: string
+  /** The revision this browser opened, so the row stops reading as unread at once. */
+  updatedAt?: number
   /** Under a card's header, which names the Asset: no root row of its own. */
   card?: boolean
   /** Icons instead of the tree: the Asset's row over the tiles of the folder it stands in. */
@@ -65,7 +67,7 @@ const expanded = computed({
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
 // Opening the tree opens the Asset: it is read from then on.
-watch(open, (opened) => opened && readAsset(props.id))
+watch(open, (opened) => opened && readAsset(props.id, props.updatedAt))
 const view = useFolderView(
   () => root.value.children ?? [],
   computed({

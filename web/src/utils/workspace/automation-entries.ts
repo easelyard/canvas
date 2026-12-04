@@ -194,3 +194,48 @@ export function summaryOfRows(
     .map(([kind, count]) => ({ kind, count }))
     .sort((a, b) => summaryOrder[a.kind] - summaryOrder[b.kind])
 }
+
+/**
+ * Every row as it was written, one line each: an activity row's reads and writes stay apart, and
+ * a burst is as many lines as the server kept. This is the timeline's raw form, beside the folded
+ * entries a page shows by default.
+ */
+export function rawEntriesOf(
+  rows: readonly AutomationLogRow[],
+  only?: AutomationLogTarget,
+): Array<AutomationEntry & { key: string }> {
+  const entries: Array<AutomationEntry & { key: string }> = []
+  for (const row of rows)
+    if (row.kind === 'activity') {
+      for (const item of row.terminals) {
+        if (only && !sameTarget(item, only)) continue
+        if (item.reads)
+          entries.push({
+            key: `read:${targetKey(item)}:${row.id}`,
+            kind: 'read',
+            target: item,
+            count: item.reads,
+            at: row.to,
+          })
+        if (item.writes)
+          entries.push({
+            key: `write:${targetKey(item)}:${row.id}`,
+            kind: 'write',
+            target: item,
+            count: item.writes,
+            at: row.to,
+          })
+      }
+    } else {
+      if (only && !sameTarget(row.target, only)) continue
+      entries.push({
+        key: `event:${row.id}`,
+        kind: row.event,
+        target: row.target,
+        row,
+        count: row.count,
+        at: row.to,
+      })
+    }
+  return entries
+}
