@@ -39,11 +39,19 @@ defineProps<{
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
 }
+/* A group below another starts a section: room above the line, the line itself fading at both
+   ends, then its title close to the cards it names, so the title belongs to them rather than to
+   the space above. The line sits nearer the title than the group before it: it opens this one. */
 .feature-group.rule {
-  margin-top: 4px;
-  padding-top: 20px;
-  border-top: 1px solid transparent;
-  background: linear-gradient(color-mix(in oklab, var(--ui-border) 55%, transparent), transparent)
+  margin-top: 12px;
+  padding-top: 12px;
+  background: linear-gradient(
+      to right,
+      transparent,
+      var(--ui-border) 15%,
+      var(--ui-border) 85%,
+      transparent
+    )
     top / 100% 1px no-repeat;
 }
 </style>
