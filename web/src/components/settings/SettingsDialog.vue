@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -70,62 +70,14 @@ import { copyText } from '../../utils/clipboard'
 
 const { t, n, d } = useI18n()
 const scope = ref('local')
-// The panels are rendered here, beside the tab list, so both can be laid out at once (below). Each
-// takes the id reka gives a panel (`<base>-content-<value>`) and names its tab as its label; the
-// tab, which links to its panel only when reka renders it, is pointed at it the same way.
-const tabList = ref<{ $el: HTMLElement }>()
-const tabIds = ref<Record<string, { panel: string; tab: string }>>({})
-function linkTabs() {
-  const tabs = tabList.value?.$el.querySelectorAll<HTMLElement>('[role=tab]') ?? []
-  const ids: Record<string, { panel: string; tab: string }> = {}
-  for (const tab of tabs) {
-    const value = tab.id.match(/-trigger-(.+)$/u)?.[1]
-    if (!value) continue
-    ids[value] = { tab: tab.id, panel: tab.id.replace(/-trigger-(.+)$/u, '-content-$1') }
-    tab.setAttribute('aria-controls', ids[value].panel)
-  }
-  tabIds.value = ids
-}
-watch(tabList, () => void nextTick(linkTabs))
-// One panel is laid out at a time: the dialog is as tall as the panel it shows, and a change of
-// height (the other tab, a group that unfolds) animates instead of jumping. Both stay mounted, so
-// each keeps its state; the one not shown is out of flow and takes no height.
-const panels = ref<HTMLElement>()
-const panelHeight = ref<string>()
-const resizing = ref(false)
-let resizeObserver: ResizeObserver | undefined
-let resizeTimer: ReturnType<typeof setTimeout> | undefined
-let watched: HTMLElement | undefined
-function fitPanel() {
-  const active = panels.value?.querySelector<HTMLElement>('.settings-panel[data-active="true"]')
-  if (!active) return
-  if (active !== watched) {
-    resizeObserver?.disconnect()
-    watched = active
-    resizeObserver = new ResizeObserver(() => fitPanel())
-    resizeObserver.observe(active)
-  }
-  // The dialog scales in as it opens; a transformed rect would measure the scale, not the panel.
-  const height = getComputedStyle(active).height
-  if (height === panelHeight.value) return
-  if (panelHeight.value !== undefined) {
-    resizing.value = true
-    clearTimeout(resizeTimer)
-    resizeTimer = setTimeout(() => (resizing.value = false), 200)
-  }
-  panelHeight.value = height
-}
-watch([panels, scope], () => nextTick(fitPanel), { flush: 'post', immediate: true })
-onMounted(fitPanel)
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  clearTimeout(resizeTimer)
-})
-// Both panels share the dialog's scroll: a switch starts the other panel at its top.
-watch(scope, () => panels.value?.closest('[data-slot=body]')?.scrollTo({ top: 0 }))
+// The tab panels are UTabs' own: both stay mounted (`unmount-on-hide=false`) so each keeps its
+// state, and the one not shown is hidden and takes no layout or scroll height. A switch starts
+// the shown panel at the top of the dialog's one scroll container.
+const tabs = ref<{ $el: HTMLElement }>()
+watch(scope, () => tabs.value?.$el.closest('[data-slot=body]')?.scrollTo({ top: 0 }))
 const scopes = computed(() => [
-  { label: t('settings.local'), value: 'local' },
-  { label: t('settings.global'), value: 'global' },
+  { label: t('settings.local'), value: 'local', slot: 'local' },
+  { label: t('settings.global'), value: 'global', slot: 'global' },
 ])
 
 const props = defineProps<{ open: boolean; settings: GlobalSettings; hasDisplayCutout?: boolean }>()
@@ -325,36 +277,21 @@ defineExpose({ close })
            Every row is a horizontal UFormField: label (and status) left, control right.
            USeparator is the only divider between sections. The tab strip is the header's divider:
            it spans the dialog edge to edge, its labels start in the title's column, and the
-           underline is exactly as wide as its label.
-           The dialog is as tall as the panel it shows (fitPanel) and its height animates between
-           panels; the hidden one keeps its state but is out of flow (out of focus and the
-           accessibility tree), and the shown one fades in. -->
+           underline is exactly as wide as its label. UTabs renders both panels and keeps the
+           hidden one mounted, so it holds state without taking height. -->
       <UTabs
-        ref="tabList"
+        ref="tabs"
         v-model="scope"
         :items="scopes"
-        :content="false"
+        :unmount-on-hide="false"
         variant="link"
         :ui="{
-          root: 'settings-tabs mb-4 items-stretch sm:mb-6',
-          list: '-mx-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:px-6',
+          root: 'items-stretch',
+          list: '-mx-4 mb-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:mb-6 sm:px-6',
           trigger: 'px-0 py-2.5',
         }"
-      />
-      <div
-        ref="panels"
-        class="settings-panels"
-        :class="{ resizing }"
-        :style="panelHeight ? { height: panelHeight } : undefined"
       >
-        <div
-          :id="tabIds.local?.panel"
-          role="tabpanel"
-          class="settings-panel"
-          :aria-labelledby="tabIds.local?.tab"
-          :data-active="scope === 'local'"
-          :inert="scope !== 'local' || undefined"
-        >
+        <template #local>
           <section class="settings-section">
             <UFormField :label="t('common.language')" orientation="horizontal" :ui="field"
               ><LanguageSelect
@@ -602,15 +539,8 @@ defineExpose({ close })
               >
             </UFormField>
           </section>
-        </div>
-        <div
-          :id="tabIds.global?.panel"
-          role="tabpanel"
-          class="settings-panel"
-          :aria-labelledby="tabIds.global?.tab"
-          :data-active="scope === 'global'"
-          :inert="scope !== 'global' || undefined"
-        >
+        </template>
+        <template #global>
           <section class="settings-section">
             <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field"
               ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">{{
@@ -660,8 +590,8 @@ defineExpose({ close })
               ></UFormField
             >
           </section>
-        </div>
-      </div>
+        </template>
+      </UTabs>
     </template>
     <template #footer>
       <UButton
@@ -744,38 +674,6 @@ defineExpose({ close })
 </template>
 
 <style scoped>
-/* The shown panel gives the dialog its height; a change of height animates, clipped while it
-   moves so the panel never spills over the footer. The other panel keeps its state out of flow,
-   invisible and out of focus and the accessibility tree; the shown one fades in. */
-.settings-panels {
-  position: relative;
-  transition: height var(--duration) ease;
-}
-.settings-panels.resizing {
-  overflow: hidden;
-}
-.settings-panel {
-  min-width: 0;
-}
-.settings-panel[data-active='false'] {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  visibility: hidden;
-}
-.settings-panel[data-active='true'] {
-  animation: settings-panel-in var(--duration) ease-out;
-}
-@keyframes settings-panel-in {
-  from {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings-panel[data-active='true'] {
-    animation: none;
-  }
-}
 .settings-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
