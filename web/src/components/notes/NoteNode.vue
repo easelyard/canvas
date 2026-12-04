@@ -5,7 +5,6 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { useEventListener } from '@vueuse/core'
 import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -27,7 +26,7 @@ import { clipboardText, noteClipboard, NOTE_CLIPBOARD_TYPE } from '../../utils/n
 import { apiContext } from '../../api/api'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
-import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
@@ -89,29 +88,13 @@ useCardActivation(layoutRoot, () => {
 })
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
-const colorOpen = ref(false)
 const colorTrigger = ref<{ $el: HTMLElement }>()
 // Below the header's start, so the open picker never covers the title.
-const colorContent = {
-  side: 'bottom' as const,
-  align: 'start' as const,
-  sideOffset: 6,
-  ...usePointerDismiss(
-    colorOpen,
-    computed(() => colorTrigger.value?.$el),
-  ),
-}
-useEventListener(
-  computed(() => (colorOpen.value ? document : undefined)),
-  'keydown',
-  (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    colorOpen.value = false
-  },
-  { capture: true },
-)
+const { open: colorOpen, content: colorContent } = useCardSurface({
+  trigger: computed(() => colorTrigger.value?.$el),
+  mobile: () => !!props.data.mobile,
+  content: { side: 'bottom', align: 'start', sideOffset: 6 },
+})
 const touchTarget = computed(() =>
   props.data.mobile && props.data.focus ? 'min-w-[44px] min-h-[44px] justify-center' : '',
 )

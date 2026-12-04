@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
+import { useCardMenu } from '../../composables/canvas/card-menu'
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { useEventListener } from '@vueuse/core'
@@ -24,7 +25,8 @@ const props = defineProps<{
 const triggerButton = ref<{ $el: HTMLElement }>()
 const trigger = computed(() => triggerButton.value?.$el)
 const panel = ref<HTMLElement>()
-const open = ref(false)
+// One card surface at a time: its own capture listener closes it, as the shared menu's does.
+const open = useCardMenu()
 const pinned = ref(false)
 const panelId = useId()
 let leaveTimer: ReturnType<typeof setTimeout> | undefined

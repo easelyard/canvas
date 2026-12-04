@@ -16,6 +16,7 @@ import { documentLocation } from '../../utils/files/document-location'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useDocumentInputMode } from '../../composables/files/document-input'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 const { t } = useI18n()
 const document = documentLocation(location.href),
   filename = document?.filename || ''
@@ -41,6 +42,17 @@ const menu = useTextPreviewActions(
     preview: openOriginal,
   },
 )
+const documentTrigger = ref<{ $el: HTMLElement }>()
+const {
+  open: documentOpen,
+  content: documentContent,
+  ui: documentUi,
+} = useCardSurface({
+  trigger: computed(() => documentTrigger.value?.$el),
+  mobile: () => !!mobile.value,
+  items: () => menu.value,
+  ui: () => (mobile.value ? { item: 'min-h-[44px] items-center' } : undefined),
+})
 async function load() {
   try {
     if (!document) throw new Error('Invalid source path')
@@ -83,10 +95,13 @@ onBeforeUnmount(() => controller.abort())
         />
         <UDropdownMenu
           v-else
+          v-model:open="documentOpen"
           :items="menu"
           :modal="false"
-          :ui="mobile ? { item: 'min-h-[44px] items-center' } : undefined"
+          :content="documentContent"
+          :ui="documentUi"
           ><UButton
+            ref="documentTrigger"
             class="document-action"
             icon="i-lucide-ellipsis"
             color="neutral"

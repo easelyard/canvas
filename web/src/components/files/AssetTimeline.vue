@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -179,6 +180,24 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
     onUpdateChecked: () => (provenance.value = kind),
   })),
 ])
+const viewTrigger = ref<{ $el: HTMLElement }>()
+const {
+  open: viewOpen,
+  content: viewContent,
+  ui: viewUi,
+} = useCardSurface({
+  trigger: computed(() => viewTrigger.value?.$el),
+  items: () => viewItems.value,
+})
+const provenanceTrigger = ref<{ $el: HTMLElement }>()
+const {
+  open: provenanceOpen,
+  content: provenanceContent,
+  ui: provenanceUi,
+} = useCardSurface({
+  trigger: computed(() => provenanceTrigger.value?.$el),
+  items: () => provenanceItems.value,
+})
 
 const progress = ref<{ name: string; transferred: number; total: number }>()
 const failure = ref('')
@@ -307,8 +326,9 @@ const when = (asset: AssetView) =>
     @drop="drop"
   >
     <template #tools>
-      <UDropdownMenu :items="viewItems" :content="{ align: 'end' }"
+      <UDropdownMenu v-model:open="viewOpen" :items="viewItems" :content="viewContent" :ui="viewUi"
         ><UButton
+          ref="viewTrigger"
           icon="i-lucide-ellipsis"
           color="neutral"
           variant="ghost"
@@ -316,8 +336,13 @@ const when = (asset: AssetView) =>
           :aria-label="t('common.more')"
           :title="t('common.more')"
       /></UDropdownMenu>
-      <UDropdownMenu :items="provenanceItems" :content="{ align: 'end' }"
+      <UDropdownMenu
+        v-model:open="provenanceOpen"
+        :items="provenanceItems"
+        :content="provenanceContent"
+        :ui="provenanceUi"
         ><UButton
+          ref="provenanceTrigger"
           icon="i-lucide-list-filter"
           color="neutral"
           variant="ghost"

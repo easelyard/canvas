@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -54,6 +55,15 @@ const speedItems = computed(() => [
     onSelect: () => void setSpeed(value),
   })),
 ])
+const speedTrigger = ref<{ $el: HTMLElement }>()
+const {
+  open: speedOpen,
+  content: speedContent,
+  ui: speedUi,
+} = useCardSurface({
+  trigger: computed(() => speedTrigger.value?.$el),
+  items: () => speedItems.value,
+})
 
 /**
  * The player's frame for `cols`×`rows` at terminal text size: its terminal measured as the player
@@ -162,10 +172,13 @@ onBeforeUnmount(() => {
     <!-- How fast it plays, where the recording is: the player has no control of its own for it. -->
     <UDropdownMenu
       v-if="!readOnly && status === 'ready'"
+      v-model:open="speedOpen"
       :items="speedItems"
-      :content="{ align: 'end' }"
+      :content="speedContent"
+      :ui="speedUi"
     >
       <UButton
+        ref="speedTrigger"
         class="cast-speed"
         color="neutral"
         variant="outline"

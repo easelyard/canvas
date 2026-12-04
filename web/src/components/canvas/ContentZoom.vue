@@ -1,52 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { contentZoomLimits } from '../../composables/canvas/content-zoom'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import ZoomStepper from '../ZoomStepper.vue'
 import type { ZoomReset } from '../../composables/canvas/content-zoom-menu'
 
-defineProps<{ label: string; mobile?: boolean; disabled?: boolean } & ZoomReset>()
+const props = defineProps<{ label: string; mobile?: boolean; disabled?: boolean } & ZoomReset>()
 const zoom = defineModel<number>({ required: true })
 const { n } = useI18n()
-const open = ref(false),
+const trigger = ref<{ $el: HTMLElement }>(),
   pointer = ref(false)
 const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
-const content = {
-  side: 'bottom' as const,
-  align: 'end' as const,
-  sideOffset: 6,
-  collisionPadding: 8,
-  onOpenAutoFocus: (event: Event) => {
-    if (pointer.value) event.preventDefault()
-  },
-  onCloseAutoFocus: (event: Event) => {
-    if (pointer.value) event.preventDefault()
-  },
-}
-useEventListener(
-  computed(() => (open.value ? document : undefined)),
-  'keydown',
-  (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return
-    // Let the IME consume Escape without dismissing the surrounding popover.
-    if (event.isComposing || event.keyCode === 229) {
-      event.stopPropagation()
-      return
-    }
-    event.preventDefault()
-    event.stopPropagation()
-    open.value = false
-  },
-  { capture: true },
-)
+// A zoom opened by pointer never moves focus: the terminal keeps it, and so does the IME.
+const { open, content } = useCardSurface({
+  trigger: computed(() => trigger.value?.$el),
+  mobile: () => !!props.mobile,
+  content: { side: 'bottom', align: 'end', sideOffset: 6, collisionPadding: 8 },
+  keepFocus: () => pointer.value,
+})
 </script>
 
 <template>
   <UPopover v-model:open="open" :content="content" :ui="{ content: 'p-1' }">
     <UButton
+      ref="trigger"
       class="content-zoom-trigger tabular-nums"
       :icon="mobile ? 'i-lucide-zoom-in' : undefined"
       :label="mobile ? undefined : percentage"
