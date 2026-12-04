@@ -48,6 +48,13 @@ export function automationRoutes({ app, options }: RouteContext) {
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404),
   )
+  // History is what the page keeps of sessions that ended: a person forgets one, or all of it.
+  app.delete('/api/automation/history', (c) => c.json({ deleted: automation.forgetHistory() }))
+  app.delete('/api/automation/sessions/:id', (c) =>
+    automation.forget(c.req.param('id'))
+      ? c.json({ ok: true })
+      : c.json({ error: 'Session not found' }, 404),
+  )
   // What a session may do on a window, as a person sets it there: nothing, read it, or take it.
   app.put('/api/automation/sessions/:id/grant', async (c) => {
     const { access, ...window } = windowSchema

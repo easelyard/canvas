@@ -7,6 +7,14 @@ export default {
   running: 'Running',
   runningEmpty: 'No automation session is running',
   history: 'History',
+  forget: 'Delete',
+  forgetTitle: 'Delete this session from history?',
+  forgetDescription:
+    'This session ({name}) and its timeline will be deleted. This cannot be undone.',
+  forgetAll: 'Clear history',
+  forgetAllTitle: 'Clear all history?',
+  forgetAllDescription:
+    'All {count} history sessions and their timelines will be deleted. This cannot be undone.',
   sessionCount: 'No sessions | {count} session | {count} sessions',
   waiting: '{count} waiting',
   requests: 'Waiting for an answer',

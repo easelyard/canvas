@@ -485,3 +485,52 @@ test('a retired id is forgotten with the record of what it did', async (t) => {
   records.prune()
   assert.equal(rows(), 0)
 })
+
+test('a history session is forgotten with its timeline; what runs and other history stay', async (t) => {
+  const { records, clock } = await fixture(t)
+  const running = records.start('running', source.id, undefined, '')
+  const first = records.start('first', source.id, 'origin', 'origin-pane')
+  const second = records.start('second', source.id, 'origin', 'origin-pane')
+  clock.now += minute
+  records.end((session) => session.id === first.id, 'end')
+  records.end((session) => session.id === second.id, 'end')
+  // A session that runs is not history: ending it is what the page offers instead.
+  assert.equal(records.forget(running.id), false)
+  assert.ok(records.session(running.id))
+  assert.equal(records.forget(first.id), true)
+  assert.equal(records.sessionView(first.id), undefined)
+  assert.equal(records.endedBecause(first.id), undefined)
+  assert.deepEqual(records.timeline(first.id), [])
+  // The other history session and the running one keep everything they did.
+  assert.deepEqual(
+    records.timeline(second.id).map((row) => row.kind === 'event' && row.event),
+    ['end', 'start'],
+  )
+  assert.deepEqual(
+    records.timeline(running.id).map((row) => row.kind === 'event' && row.event),
+    ['start'],
+  )
+  assert.equal(records.forget(first.id), false, 'already gone')
+})
+
+test('every history session is forgotten at once; what runs keeps its timeline', async (t) => {
+  const { records, clock } = await fixture(t)
+  const running = records.start('running', source.id, undefined, '')
+  const ended = ['a', 'b'].map((name) => records.start(name, source.id, 'origin', 'origin-pane'))
+  clock.now += minute
+  for (const session of ended) records.end((item) => item.id === session.id, 'end')
+  assert.equal(records.forgetHistory(), 2)
+  for (const session of ended) {
+    assert.equal(records.sessionView(session.id), undefined)
+    assert.deepEqual(records.timeline(session.id), [])
+  }
+  assert.deepEqual(
+    records.sessionPage({ size: 10 }).items.map((session) => session.id),
+    [running.id],
+  )
+  assert.deepEqual(
+    records.timeline(running.id).map((row) => row.kind === 'event' && row.event),
+    ['start'],
+  )
+  assert.equal(records.forgetHistory(), 0, 'nothing left to forget')
+})

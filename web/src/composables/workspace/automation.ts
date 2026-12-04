@@ -99,6 +99,11 @@ export const setSessionTrust = (id: string, trust: AutomationTrust) =>
   }).catch(notify.error)
 export const endSession = (id: string) =>
   post(`/api/automation/sessions/${segment(id)}/end`).catch(notify.error)
+/** Forgets one session the page keeps as history, with its timeline. */
+export const forgetSession = (id: string) =>
+  api(`/api/automation/sessions/${segment(id)}`, { method: 'DELETE' })
+/** Forgets every session the page keeps as history. */
+export const forgetHistory = () => api('/api/automation/history', { method: 'DELETE' })
 /** 收回 every terminal a session holds: each is then kept for people, as one 收回 keeps it. */
 export const takeBackAll = (session: AutomationSessionView) =>
   Promise.all(session.takeovers.map((item) => keepWindow(item, true)))
