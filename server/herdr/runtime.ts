@@ -293,7 +293,6 @@ const control: TerminalControl = {
     return { text: String(read.text ?? ''), complete: read.truncated !== true }
   },
   async send(source, pane, text, { wait, timeout }, { signal, ready }) {
-    const status = await paneStatus(source, pane, signal)
     await requestHerdr(
       source,
       'pane.send_input',
@@ -302,12 +301,9 @@ const control: TerminalControl = {
       undefined,
       ready,
     )
-    return {
-      status: status === 'unknown' ? null : (status ?? null),
-      ...(wait
-        ? { wait: await waitForStatus(source, pane, timeout ?? DEFAULT_WAIT_SECONDS, signal) }
-        : {}),
-    }
+    return wait
+      ? { wait: await waitForStatus(source, pane, timeout ?? DEFAULT_WAIT_SECONDS, signal) }
+      : {}
   },
   async keys(source, pane, keys, _caller, { signal, ready }) {
     await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal, undefined, ready)
