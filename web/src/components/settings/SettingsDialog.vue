@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -70,10 +71,15 @@ import { copyText } from '../../utils/clipboard'
 
 const { t, n, d } = useI18n()
 const scope = ref('local')
-// The tab panels are UTabs' own: both stay mounted (`unmount-on-hide=false`) so each keeps its
-// state, and the one not shown is hidden and takes no layout or scroll height. A switch starts
-// the shown panel at the top of the dialog's one scroll container.
+// The tab panels are UTabs' own, and only the one shown is mounted: a control inside a panel
+// never measures itself while hidden, so it appears where it belongs rather than animating from
+// nothing. The strip's height is the panel's, animated (below), so Local and Global hand the
+// dialog between their heights instead of jumping; a panel that grows later grows smoothly too.
+// A switch starts the shown panel at the top of the dialog's one scroll container.
 const tabs = ref<{ $el: HTMLElement }>()
+const { height: tabsHeight } = useElementSize(() => tabs.value?.$el, undefined, {
+  box: 'border-box',
+})
 watch(scope, () => tabs.value?.$el.closest('[data-slot=body]')?.scrollTo({ top: 0 }))
 const scopes = computed(() => [
   { label: t('settings.local'), value: 'local', slot: 'local' },
@@ -277,321 +283,334 @@ defineExpose({ close })
            Every row is a horizontal UFormField: label (and status) left, control right.
            USeparator is the only divider between sections. The tab strip is the header's divider:
            it spans the dialog edge to edge, its labels start in the title's column, and the
-           underline is exactly as wide as its label. UTabs renders both panels and keeps the
-           hidden one mounted, so it holds state without taking height. -->
-      <UTabs
-        ref="tabs"
-        v-model="scope"
-        :items="scopes"
-        :unmount-on-hide="false"
-        variant="link"
-        :ui="{
-          root: 'items-stretch',
-          list: '-mx-4 mb-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:mb-6 sm:px-6',
-          trigger: 'px-0 py-2.5',
-        }"
-      >
-        <template #local>
-          <section class="settings-section">
-            <UFormField :label="t('common.language')" orientation="horizontal" :ui="field"
-              ><LanguageSelect
-            /></UFormField>
-            <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field"
-              ><SegmentedControl
-                v-model="inputMode"
-                :items="inputModes"
-                :label="t('settings.inputMode')"
-            /></UFormField>
-            <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field"
-              ><ZoomStepper
-                v-model="uiScale"
-                :range="uiScaleLimits"
-                :label="t('settings.uiScale')"
-                @reset="uiScale = 100"
-            /></UFormField>
-            <UFormField
-              :label="t('terminal.settings.defaults')"
-              orientation="horizontal"
-              :ui="field"
-              ><UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="subdialog = 'terminal'"
-                >{{ t('common.open') }}</UButton
-              ></UFormField
-            >
-            <UFormField :label="t('settings.features')" orientation="horizontal" :ui="field"
-              ><UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="subdialog = 'features'"
-                >{{ t('common.open') }}</UButton
-              ></UFormField
-            >
-          </section>
-          <template v-if="mobile && hasDisplayCutout">
-            <USeparator :label="t('settings.cutout')" :ui="separator" />
-            <section class="settings-section" :aria-label="t('settings.cutout')">
-              <UFormField :label="t('settings.position')" orientation="horizontal" :ui="field"
-                ><SegmentedControl
-                  v-model="cutoutPosition"
-                  :items="cutoutPositions"
-                  :label="t('settings.position')"
+           underline is exactly as wide as its label. The strip's height follows the panel shown,
+           through the transition on its wrapper. -->
+      <div class="settings-tabs" :style="tabsHeight ? { height: `${tabsHeight}px` } : undefined">
+        <UTabs
+          ref="tabs"
+          v-model="scope"
+          :items="scopes"
+          :unmount-on-hide="true"
+          variant="link"
+          :ui="{
+            root: 'items-stretch',
+            list: '-mx-4 mb-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:mb-6 sm:px-6',
+            trigger: 'px-0 py-2.5',
+          }"
+        >
+          <template #local>
+            <section class="settings-section">
+              <UFormField :label="t('common.language')" orientation="horizontal" :ui="field"
+                ><LanguageSelect
               /></UFormField>
-              <UFormField :label="t('settings.width')" :hint="`${n(displayedCutoutWidth)} px`">
-                <USlider
-                  v-model="displayedCutoutWidth"
-                  class="w-full"
-                  :min="0"
-                  :max="cutoutMaximum"
-                  :step="1"
+              <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field"
+                ><SegmentedControl
+                  v-model="inputMode"
+                  :items="inputModes"
+                  :label="t('settings.inputMode')"
+              /></UFormField>
+              <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field"
+                ><ZoomStepper
+                  v-model="uiScale"
+                  :range="uiScaleLimits"
+                  :label="t('settings.uiScale')"
+                  @reset="uiScale = 100"
+              /></UFormField>
+              <UFormField
+                :label="t('terminal.settings.defaults')"
+                orientation="horizontal"
+                :ui="field"
+                ><UButton
+                  color="neutral"
+                  variant="outline"
                   size="sm"
-                  :disabled="cutoutMaximum === 0"
-                  :aria-label="t('settings.width')"
-                  :aria-valuetext="`${n(displayedCutoutWidth)} px`"
-                />
+                  @click="subdialog = 'terminal'"
+                  >{{ t('common.open') }}</UButton
+                ></UFormField
+              >
+              <UFormField :label="t('settings.features')" orientation="horizontal" :ui="field"
+                ><UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="subdialog = 'features'"
+                  >{{ t('common.open') }}</UButton
+                ></UFormField
+              >
+            </section>
+            <template v-if="mobile && hasDisplayCutout">
+              <USeparator :label="t('settings.cutout')" :ui="separator" />
+              <section class="settings-section" :aria-label="t('settings.cutout')">
+                <UFormField :label="t('settings.position')" orientation="horizontal" :ui="field"
+                  ><SegmentedControl
+                    v-model="cutoutPosition"
+                    :items="cutoutPositions"
+                    :label="t('settings.position')"
+                /></UFormField>
+                <UFormField :label="t('settings.width')" :hint="`${n(displayedCutoutWidth)} px`">
+                  <USlider
+                    v-model="displayedCutoutWidth"
+                    class="w-full"
+                    :min="0"
+                    :max="cutoutMaximum"
+                    :step="1"
+                    size="sm"
+                    :disabled="cutoutMaximum === 0"
+                    :aria-label="t('settings.width')"
+                    :aria-valuetext="`${n(displayedCutoutWidth)} px`"
+                  />
+                </UFormField>
+              </section>
+            </template>
+            <USeparator :label="t('settings.notifications')" :ui="separator" />
+            <section class="settings-section" :aria-label="t('settings.notifications')">
+              <UFormField
+                :label="t('settings.notificationSound')"
+                orientation="horizontal"
+                :ui="field"
+                class="notification-setting-row"
+              >
+                <template v-if="soundStatus" #description
+                  ><span
+                    :role="soundError ? 'alert' : 'status'"
+                    :class="{ 'text-error': soundError }"
+                    >{{ soundStatus }}</span
+                  ></template
+                >
+                <div class="settings-controls">
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :loading="testingNotification === 'sound'"
+                    :disabled="
+                      !notificationSoundSupported ||
+                      !!testingNotification ||
+                      systemNotificationRequesting
+                    "
+                    :aria-label="t('settings.testSound')"
+                    @click="testNotification('sound')"
+                    >{{ t('settings.test') }}</UButton
+                  >
+                  <USwitch
+                    :model-value="notificationSoundEnabled"
+                    :disabled="!notificationSoundSupported"
+                    :aria-label="t('settings.notificationSound')"
+                    @update:model-value="setNotificationSound"
+                  />
+                </div>
+              </UFormField>
+              <UFormField
+                :label="t('settings.systemNotifications')"
+                orientation="horizontal"
+                :ui="field"
+                class="notification-setting-row"
+              >
+                <template v-if="systemStatus" #description
+                  ><span
+                    :role="systemError ? 'alert' : 'status'"
+                    :class="{ 'text-error': systemError }"
+                    >{{ systemStatus }}</span
+                  ></template
+                >
+                <div class="settings-controls">
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :loading="testingNotification === 'system'"
+                    :disabled="
+                      !systemNotificationSupported ||
+                      systemNotificationPermission === 'denied' ||
+                      systemNotificationRequesting ||
+                      !!testingNotification
+                    "
+                    :aria-label="t('settings.testSystemNotification')"
+                    @click="testNotification('system')"
+                    >{{ t('settings.test') }}</UButton
+                  >
+                  <USwitch
+                    :model-value="
+                      systemNotificationSupported &&
+                      notificationSystemEnabled &&
+                      systemNotificationPermission === 'granted'
+                    "
+                    :disabled="!systemNotificationSupported"
+                    :loading="systemNotificationRequesting"
+                    :aria-label="t('settings.systemNotifications')"
+                    @update:model-value="setSystemNotifications"
+                  />
+                </div>
+              </UFormField>
+            </section>
+            <USeparator :ui="separator" />
+            <section class="settings-section">
+              <UFormField :label="t('settings.keepAwake')" orientation="horizontal" :ui="field">
+                <template v-if="wakeStatus" #description
+                  ><span role="status">{{ wakeStatus }}</span></template
+                >
+                <div class="settings-controls">
+                  <UButton
+                    v-if="wakeRetry"
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :aria-label="t('settings.retryWake')"
+                    @click="retryScreenWakeLock"
+                    >{{ t('common.retry') }}</UButton
+                  >
+                  <USwitch
+                    :model-value="!screenWakeLockUnavailable && keepScreenAwake"
+                    :disabled="!!screenWakeLockUnavailable"
+                    :loading="keepScreenAwake && screenWakeLockState === 'pending'"
+                    :aria-label="t('settings.keepAwake')"
+                    @update:model-value="keepScreenAwake = $event"
+                  />
+                </div>
+              </UFormField>
+              <PwaControls :can-reload="canReload" :field="field" />
+            </section>
+            <USeparator :ui="separator" />
+            <section class="settings-section">
+              <UFormField :label="t('settings.developerMode')" orientation="horizontal" :ui="field">
+                <USwitch v-model="developerMode" :aria-label="t('settings.developerMode')" />
+              </UFormField>
+              <template v-if="developerMode">
+                <UFormField
+                  label="viewport-fit"
+                  orientation="horizontal"
+                  :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
+                  ><SegmentedControl
+                    v-model="viewportFit"
+                    :items="viewportFits"
+                    label="viewport-fit"
+                /></UFormField>
+                <UFormField
+                  label="interactive-widget"
+                  orientation="horizontal"
+                  :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
+                  ><USelect
+                    v-model="interactiveWidget"
+                    :items="interactiveWidgets"
+                    color="neutral"
+                    class="w-36 max-w-full"
+                    aria-label="interactive-widget"
+                /></UFormField>
+                <UFormField
+                  :label="t('settings.diagnosticLog')"
+                  orientation="horizontal"
+                  :ui="field"
+                >
+                  <template v-if="diagnosticLog && logSummary" #description
+                    ><span class="tabular-nums">{{ logSummary }}</span></template
+                  >
+                  <div class="flex items-center gap-2">
+                    <template v-if="diagnosticLog">
+                      <UButton
+                        type="button"
+                        color="neutral"
+                        variant="outline"
+                        size="sm"
+                        icon="i-lucide-download"
+                        :label="t('settings.downloadLog')"
+                        @click="downloadDiagnosticLog()"
+                      />
+                      <UButton
+                        type="button"
+                        color="neutral"
+                        variant="outline"
+                        size="sm"
+                        icon="i-lucide-trash-2"
+                        :label="t('settings.clearLog')"
+                        @click="clearDiagnosticLog()"
+                      />
+                    </template>
+                    <USwitch v-model="diagnosticLog" :aria-label="t('settings.diagnosticLog')" />
+                  </div>
+                </UFormField>
+              </template>
+              <UFormField
+                v-if="developerMode || viewportReloadRequired"
+                :label="t('settings.reload')"
+                orientation="horizontal"
+                :ui="field"
+              >
+                <template v-if="viewportReloadRequired" #description
+                  ><span role="status">{{ t('settings.reloadRequired') }}</span></template
+                >
+                <UButton
+                  type="button"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  :disabled="!canReload"
+                  :title="canReload ? undefined : t('settings.finishFont')"
+                  @click="reloadPage"
+                  >{{ t('settings.reloadAction') }}</UButton
+                >
               </UFormField>
             </section>
           </template>
-          <USeparator :label="t('settings.notifications')" :ui="separator" />
-          <section class="settings-section" :aria-label="t('settings.notifications')">
-            <UFormField
-              :label="t('settings.notificationSound')"
-              orientation="horizontal"
-              :ui="field"
-              class="notification-setting-row"
-            >
-              <template v-if="soundStatus" #description
-                ><span
-                  :role="soundError ? 'alert' : 'status'"
-                  :class="{ 'text-error': soundError }"
-                  >{{ soundStatus }}</span
-                ></template
+          <template #global>
+            <section class="settings-section">
+              <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field"
+                ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">{{
+                  t('common.open')
+                }}</UButton></UFormField
               >
-              <div class="settings-controls">
-                <UButton
-                  type="button"
+              <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field"
+                ><UButton
                   color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :loading="testingNotification === 'sound'"
-                  :disabled="
-                    !notificationSoundSupported ||
-                    !!testingNotification ||
-                    systemNotificationRequesting
-                  "
-                  :aria-label="t('settings.testSound')"
-                  @click="testNotification('sound')"
-                  >{{ t('settings.test') }}</UButton
-                >
-                <USwitch
-                  :model-value="notificationSoundEnabled"
-                  :disabled="!notificationSoundSupported"
-                  :aria-label="t('settings.notificationSound')"
-                  @update:model-value="setNotificationSound"
-                />
-              </div>
-            </UFormField>
-            <UFormField
-              :label="t('settings.systemNotifications')"
-              orientation="horizontal"
-              :ui="field"
-              class="notification-setting-row"
-            >
-              <template v-if="systemStatus" #description
-                ><span
-                  :role="systemError ? 'alert' : 'status'"
-                  :class="{ 'text-error': systemError }"
-                  >{{ systemStatus }}</span
-                ></template
+                  variant="outline"
+                  size="sm"
+                  @click="subdialog = 'assets'"
+                  >{{ t('common.open') }}</UButton
+                ></UFormField
               >
-              <div class="settings-controls">
-                <UButton
-                  type="button"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :loading="testingNotification === 'system'"
-                  :disabled="
-                    !systemNotificationSupported ||
-                    systemNotificationPermission === 'denied' ||
-                    systemNotificationRequesting ||
-                    !!testingNotification
-                  "
-                  :aria-label="t('settings.testSystemNotification')"
-                  @click="testNotification('system')"
-                  >{{ t('settings.test') }}</UButton
-                >
-                <USwitch
-                  :model-value="
-                    systemNotificationSupported &&
-                    notificationSystemEnabled &&
-                    systemNotificationPermission === 'granted'
-                  "
-                  :disabled="!systemNotificationSupported"
-                  :loading="systemNotificationRequesting"
-                  :aria-label="t('settings.systemNotifications')"
-                  @update:model-value="setSystemNotifications"
-                />
-              </div>
-            </UFormField>
-          </section>
-          <USeparator :ui="separator" />
-          <section class="settings-section">
-            <UFormField :label="t('settings.keepAwake')" orientation="horizontal" :ui="field">
-              <template v-if="wakeStatus" #description
-                ><span role="status">{{ wakeStatus }}</span></template
-              >
-              <div class="settings-controls">
-                <UButton
-                  v-if="wakeRetry"
-                  type="button"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="t('settings.retryWake')"
-                  @click="retryScreenWakeLock"
-                  >{{ t('common.retry') }}</UButton
-                >
-                <USwitch
-                  :model-value="!screenWakeLockUnavailable && keepScreenAwake"
-                  :disabled="!!screenWakeLockUnavailable"
-                  :loading="keepScreenAwake && screenWakeLockState === 'pending'"
-                  :aria-label="t('settings.keepAwake')"
-                  @update:model-value="keepScreenAwake = $event"
-                />
-              </div>
-            </UFormField>
-            <PwaControls :can-reload="canReload" :field="field" />
-          </section>
-          <USeparator :ui="separator" />
-          <section class="settings-section">
-            <UFormField :label="t('settings.developerMode')" orientation="horizontal" :ui="field">
-              <USwitch v-model="developerMode" :aria-label="t('settings.developerMode')" />
-            </UFormField>
-            <template v-if="developerMode">
-              <UFormField
-                label="viewport-fit"
-                orientation="horizontal"
-                :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
-                ><SegmentedControl v-model="viewportFit" :items="viewportFits" label="viewport-fit"
-              /></UFormField>
-              <UFormField
-                label="interactive-widget"
-                orientation="horizontal"
-                :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
-                ><USelect
-                  v-model="interactiveWidget"
-                  :items="interactiveWidgets"
-                  color="neutral"
-                  class="w-36 max-w-full"
-                  aria-label="interactive-widget"
-              /></UFormField>
-              <UFormField :label="t('settings.diagnosticLog')" orientation="horizontal" :ui="field">
-                <template v-if="diagnosticLog && logSummary" #description
-                  ><span class="tabular-nums">{{ logSummary }}</span></template
-                >
-                <div class="flex items-center gap-2">
-                  <template v-if="diagnosticLog">
-                    <UButton
-                      type="button"
-                      color="neutral"
-                      variant="outline"
-                      size="sm"
-                      icon="i-lucide-download"
-                      :label="t('settings.downloadLog')"
-                      @click="downloadDiagnosticLog()"
-                    />
-                    <UButton
-                      type="button"
-                      color="neutral"
-                      variant="outline"
-                      size="sm"
-                      icon="i-lucide-trash-2"
-                      :label="t('settings.clearLog')"
-                      @click="clearDiagnosticLog()"
-                    />
-                  </template>
-                  <USwitch v-model="diagnosticLog" :aria-label="t('settings.diagnosticLog')" />
-                </div>
-              </UFormField>
-            </template>
-            <UFormField
-              v-if="developerMode || viewportReloadRequired"
-              :label="t('settings.reload')"
-              orientation="horizontal"
-              :ui="field"
-            >
-              <template v-if="viewportReloadRequired" #description
-                ><span role="status">{{ t('settings.reloadRequired') }}</span></template
-              >
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                :disabled="!canReload"
-                :title="canReload ? undefined : t('settings.finishFont')"
-                @click="reloadPage"
-                >{{ t('settings.reloadAction') }}</UButton
-              >
-            </UFormField>
-          </section>
-        </template>
-        <template #global>
-          <section class="settings-section">
-            <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field"
-              ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">{{
-                t('common.open')
-              }}</UButton></UFormField
-            >
-            <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field"
-              ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'assets'">{{
-                t('common.open')
-              }}</UButton></UFormField
-            >
-            <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
+              <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
                  content font do. A group the server does not have (before 0.7.0) has no row. -->
-            <UFormField
-              v-if="settings.recording"
-              :label="t('settings.recording')"
-              orientation="horizontal"
-              :ui="field"
-              ><UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="subdialog = 'recording'"
-                >{{ t('common.open') }}</UButton
-              ></UFormField
-            >
-            <UFormField
-              v-if="settings.cli"
-              :label="t('settings.cli')"
-              orientation="horizontal"
-              :ui="field"
-              ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">{{
-                t('common.open')
-              }}</UButton></UFormField
-            >
-            <UFormField
-              v-if="settings.automation && view.features.includes('automation')"
-              :label="t('automation.title')"
-              orientation="horizontal"
-              :ui="field"
-              ><UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                @click="subdialog = 'automation'"
-                >{{ t('common.open') }}</UButton
-              ></UFormField
-            >
-          </section>
-        </template>
-      </UTabs>
+              <UFormField
+                v-if="settings.recording"
+                :label="t('settings.recording')"
+                orientation="horizontal"
+                :ui="field"
+                ><UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="subdialog = 'recording'"
+                  >{{ t('common.open') }}</UButton
+                ></UFormField
+              >
+              <UFormField
+                v-if="settings.cli"
+                :label="t('settings.cli')"
+                orientation="horizontal"
+                :ui="field"
+                ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">{{
+                  t('common.open')
+                }}</UButton></UFormField
+              >
+              <UFormField
+                v-if="settings.automation && view.features.includes('automation')"
+                :label="t('automation.title')"
+                orientation="horizontal"
+                :ui="field"
+                ><UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="subdialog = 'automation'"
+                  >{{ t('common.open') }}</UButton
+                ></UFormField
+              >
+            </section>
+          </template>
+        </UTabs>
+      </div>
     </template>
     <template #footer>
       <UButton
@@ -674,6 +693,22 @@ defineExpose({ close })
 </template>
 
 <style scoped>
+/* The strip takes the shown panel's height and eases between two: the dialog follows, rather than
+   jumping a hundred pixels when Local and Global trade places. It clips so the content never
+   spills into the footer while the height moves; its bleed restores the tab list's edge-to-edge
+   margins, which the clip would otherwise cut at the dialog's padding. */
+.settings-tabs {
+  margin-inline: -1rem;
+  padding-inline: 1rem;
+  overflow: clip;
+  transition: height var(--duration) ease-out;
+}
+@media (width >= 40rem) {
+  .settings-tabs {
+    margin-inline: -1.5rem;
+    padding-inline: 1.5rem;
+  }
+}
 .settings-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

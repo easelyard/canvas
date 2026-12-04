@@ -70,9 +70,14 @@ const {
   failure: sessionFailure,
   refresh: refreshSession,
 } = useAutomationSession(() => props.focus ?? '')
-const session = computed(() => sessionResult.value)
+// The card that was opened is already a whole session: its page starts as it, and the read only
+// keeps it current. So the title is the session's from the first frame, never the list's.
+const session = computed(() => {
+  if (!props.focus || sessionResult.value === null) return
+  return sessionResult.value ?? sessions.value.find((item) => item.id === props.focus)
+})
 // A session the page no longer keeps leaves its own page for the list.
-watch(session, (value) => {
+watch(sessionResult, (value) => {
   if (props.focus && value === null) showSession()
 })
 // The session's page is its terminals: those it may touch now, then those it once visited. Each

@@ -45,10 +45,18 @@ function check() {
 }
 useResizeObserver(() => [row.value, measure.value].filter((element) => !!element), check)
 onBeforeUnmount(() => fit.report(id, true))
+// The pill's first measurement lands after the control appears, so a transition on it would show
+// the pill sliding in from nowhere. Motion is for a choice made, not for the control arriving:
+// nothing moves until a value changes, and every change after that moves the pill.
+const settled = ref(false)
+function choose(value: T) {
+  settled.value = true
+  model.value = value
+}
 </script>
 
 <template>
-  <div ref="root" class="segmented-control relative">
+  <div ref="root" class="segmented-control relative" :class="{ settled }">
     <!-- The tab list itself takes no attributes: the group names it. -->
     <div role="group" :aria-label="label">
       <USelect
@@ -63,12 +71,13 @@ onBeforeUnmount(() => fit.report(id, true))
       />
       <UTabs
         v-else
-        v-model="model"
+        :model-value="model"
         :items="tabs"
         :content="false"
         color="neutral"
         variant="pill"
         size="sm"
+        @update:model-value="choose($event as T)"
       />
     </div>
     <div class="segmented-measure" aria-hidden="true" inert>
@@ -91,6 +100,15 @@ onBeforeUnmount(() => fit.report(id, true))
 }
 .segmented-control :deep(.segmented-inherited[data-state='inactive']) {
   background: var(--ui-bg-accented);
+}
+/* The pill is placed at rest; it moves only once the control has settled (see `settled`). */
+.segmented-control :deep([data-slot='indicator']) {
+  transition: none;
+}
+.segmented-control.settled :deep([data-slot='indicator']) {
+  transition:
+    translate var(--duration) ease-out,
+    width var(--duration) ease-out;
 }
 .segmented-measure {
   position: absolute;

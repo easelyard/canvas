@@ -188,17 +188,18 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
   gap: 2px;
   min-width: 0;
 }
-/* A card's row: time first, then the window's actions on one line that never wraps. */
+/* A card's row: time first, then the window's actions on one line that never wraps. Only the
+   sides clip: the line's own height is the type's, and a descender reaching below it (a g, a y)
+   is the type's to draw, not the clip's to cut. */
 .compact .automation-entry-line {
   display: flex;
   flex-wrap: nowrap;
   align-items: baseline;
   gap: 8px;
-  overflow: hidden;
 }
 .compact .automation-summary {
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
   color: var(--ui-text);
   white-space: nowrap;
   text-overflow: ellipsis;
