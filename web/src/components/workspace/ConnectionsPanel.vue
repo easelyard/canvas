@@ -8,7 +8,10 @@ import USlideover from '@nuxt/ui/components/Slideover.vue'
 import { write, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { statusColor, statusLabel } from '../../utils/status'
+import { statusLabel } from '../../utils/status'
+import FeatureFailure from '../FeatureFailure.vue'
+import FeatureSkeleton from '../FeatureSkeleton.vue'
+import StatusDot from '../StatusDot.vue'
 import type { Source, SourceResource, TerminalCanvasNode } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { confirmAction, editSource } from '../../composables/workspace/dialogs'
@@ -101,9 +104,12 @@ function removeSource(source: Source) {
       <UButton icon="i-lucide-plus" block @click="editSource()">{{
         t('app.addConnection')
       }}</UButton>
-      <p v-if="!workspace.state" class="py-6 text-center text-xs text-muted" role="status">
-        {{ t(workspace.loadFailure ? 'app.loadFailed' : 'common.loading') }}
-      </p>
+      <FeatureSkeleton v-if="!workspace.state && !workspace.loadFailure" variant="row" :rows="3" />
+      <FeatureFailure
+        v-else-if="!workspace.state"
+        :message="t('app.loadFailed')"
+        @retry="workspace.refresh()"
+      />
       <UCollapsible
         v-for="source in workspace.orderedSources"
         :key="source.id"
@@ -156,13 +162,20 @@ function removeSource(source: Source) {
         </div>
         <template #content>
           <div class="flex flex-col gap-2 border-t border-default p-2">
-            <p
-              v-if="workspace.undiscoveredSources.some((item) => item.id === source.id)"
-              class="py-3 text-center text-xs text-muted"
-              role="status"
-            >
-              {{ t(workspace.loadFailure ? 'app.loadFailed' : 'common.loading') }}
-            </p>
+            <FeatureSkeleton
+              v-if="
+                workspace.undiscoveredSources.some((item) => item.id === source.id) &&
+                !workspace.loadFailure
+              "
+              variant="row"
+              :rows="1"
+            />
+            <FeatureFailure
+              v-else-if="workspace.undiscoveredSources.some((item) => item.id === source.id)"
+              compact
+              :message="t('app.loadFailed')"
+              @retry="workspace.refresh()"
+            />
             <p v-else-if="resourceOf(source)?.error" class="source-error text-xs text-error">
               {{ resourceOf(source)!.error }}
             </p>
@@ -209,14 +222,14 @@ function removeSource(source: Source) {
                 :key="window.id"
                 class="window-detail flex items-center gap-2 ps-5"
               >
-                <span
-                  class="program-dot flex-none"
-                  :data-status-pulse="
+                <StatusDot
+                  class="flex-none"
+                  :status="window.status"
+                  :pulse="
                     workspace.freshStatuses &&
                     online(resourceOf(source)) &&
                     needsAttention(window.status)
                   "
-                  :style="{ '--program-color': statusColor(window.status) }"
                   :title="statusLabel(window.status)"
                 />
                 <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />

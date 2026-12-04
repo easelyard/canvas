@@ -3,10 +3,11 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UAlert from '@nuxt/ui/components/Alert.vue'
+import FeatureFailure from '../FeatureFailure.vue'
+import FeatureSkeleton from '../FeatureSkeleton.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
 import WindowPickerTree from './WindowPickerTree.vue'
@@ -132,17 +133,16 @@ const destinations = computed(() =>
           class="w-full"
           @keydown.enter="keepSearching"
         />
-        <p
-          v-if="!workspace.discovered"
-          class="flex items-center justify-center gap-1.5 py-6 text-xs text-muted"
-          role="status"
-        >
-          <UIcon
-            v-if="!workspace.loadFailure"
-            name="i-lucide-loader-circle"
-            class="size-3.5 motion-safe:animate-spin"
-          />{{ t(workspace.loadFailure ? 'app.loadFailed' : 'common.loading') }}
-        </p>
+        <FeatureSkeleton
+          v-if="!workspace.discovered && !workspace.loadFailure"
+          variant="row"
+          :rows="4"
+        />
+        <FeatureFailure
+          v-else-if="!workspace.discovered"
+          :message="t('app.loadFailed')"
+          @retry="workspace.refresh()"
+        />
         <WindowPickerTree
           v-if="workspace.resourcesLoaded"
           v-model:selected="selected"

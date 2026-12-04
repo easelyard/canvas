@@ -15,6 +15,7 @@ import { i18n, t } from '../../plugins/i18n'
 import { formatBytes } from '../../utils/files/bytes'
 import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
+import { assetUnread, markAssetRead } from './asset-reads'
 import { useViewStore } from '../../stores/view'
 import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
 import { usePageSize, usePagedList } from '../paged-list'
@@ -83,14 +84,16 @@ export function useAssets() {
   const unread = computed(() => workspace.state?.assets.unread ?? 0)
   /** Moves on with every change to an Asset. */
   const revision = computed(() => workspace.state?.assets.revision ?? 0)
-  return { enabled, place, unseen, unread, revision }
+  return { enabled, place, unseen, unread, revision, unreadOf: assetUnread }
 }
 
 /**
  * A person opened the Asset, in any way: a list stops marking it unread. Opening it again after a
- * change marks it read then, which is the change that made it unread.
+ * change marks it read then, which is the change that made it unread. Its own revision is marked
+ * here at once, so the row clears before the server's answer reaches the list.
  */
-export function readAsset(id: string) {
+export function readAsset(id: string, updatedAt?: number) {
+  markAssetRead(id, updatedAt)
   void api(`/api/assets/${segment(id)}/read`, { method: 'POST' }).catch(() => {})
 }
 
@@ -162,7 +165,7 @@ export const restoreAssetVersion = (asset: AssetView, path: string, version: num
   })
 
 export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number; y: number }) => {
-  readAsset(asset.id)
+  readAsset(asset.id, asset.updatedAt)
   return api(`/api/canvases/${segment(canvasId)}/assets`, {
     method: 'POST',
     body: JSON.stringify({ assetId: asset.id, ...at }),
@@ -170,7 +173,7 @@ export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number
 }
 
 export function downloadAsset(asset: AssetView) {
-  readAsset(asset.id)
+  readAsset(asset.id, asset.updatedAt)
   return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${assetLabel(asset)}.zip`)
 }
 

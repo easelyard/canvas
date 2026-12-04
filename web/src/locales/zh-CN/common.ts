@@ -20,6 +20,8 @@ export default {
   perPage: '每页 {count} 个',
   more: '更多',
   copy: '复制',
+  copyId: '复制 ID',
+  copied: '已复制',
   undo: '撤销',
   redo: '重做',
   paste: '粘贴',

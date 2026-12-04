@@ -13,7 +13,7 @@ import {
   updatePickerSelection,
   type PickerWindow,
 } from '../../utils/workspace/window-picker'
-import { statusColor } from '../../utils/status'
+import StatusDot from '../StatusDot.vue'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import WindowTitle from './WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
@@ -223,10 +223,10 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
         :disabled="picked(item).disabled"
         :aria-label="picked(item).label"
         tabindex="-1"
-        class="pointer-events-none" /><span
-        class="program-dot"
-        :data-status-pulse="picked(item).live && needsAttention(picked(item).window!.status)"
-        :style="{ '--program-color': statusColor(picked(item).window!.status) }"
+        class="pointer-events-none" /><StatusDot
+        :status="picked(item).window!.status"
+        :pulse="picked(item).live && needsAttention(picked(item).window!.status)"
+        decorative
     /></template>
     <template #window-label="{ item }"
       ><WindowTitle class="truncate" :window="picked(item).window!"

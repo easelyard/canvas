@@ -16,8 +16,10 @@ import {
   useAutomation,
   useAutomationPlace,
 } from '../../composables/workspace/automation'
-import { statusColor, statusLabel } from '../../utils/status'
+import { useTimeFormat } from '../../composables/time-format'
+import CopyId from '../CopyId.vue'
 import PlaceLink from '../PlaceLink.vue'
+import StatusDot from '../StatusDot.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import AutomationTimeline from './AutomationTimeline.vue'
 
@@ -26,7 +28,8 @@ import AutomationTimeline from './AutomationTimeline.vue'
 // everything it holds, its end. On the page's list the whole card leads to the session; on the
 // session's own page it heads it, with each terminal it holds or may use and its timeline below.
 const props = defineProps<{ session: AutomationSessionView; detail?: boolean }>()
-const { t, d } = useI18n()
+const { t } = useI18n()
+const format = useTimeFormat()
 const automation = useAutomation()
 const place = useAutomationPlace()
 
@@ -36,11 +39,8 @@ const status = computed<ProgramStatus>(() => {
   const state = automation.sessions.value.find((item) => item.id === props.session.id)?.state
   return state === 'active' ? 'working' : 'idle'
 })
-const time = (value: number) => d(value, { dateStyle: 'medium', timeStyle: 'short' })
 /** When it last worked, or ended: the clock alone, the line's first time already naming the day. */
-const last = computed(() =>
-  d(props.session.ended?.at ?? props.session.activeAt, { timeStyle: 'short' }),
-)
+const last = computed(() => format.clock(props.session.ended?.at ?? props.session.activeAt))
 const trusts = computed(() =>
   automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
 )
@@ -59,11 +59,7 @@ const origin = computed(() =>
   >
     <!-- Who it is, and where it came from: the name leads, the place closes the row. -->
     <header class="automation-card-head">
-      <i
-        class="program-dot"
-        :style="{ '--program-color': statusColor(status) }"
-        :title="ended ? t('automation.ended') : statusLabel(status)"
-      />
+      <StatusDot :status="status" :title="ended ? t('automation.ended') : undefined" decorative />
       <button
         v-if="!detail"
         type="button"
@@ -78,10 +74,10 @@ const origin = computed(() =>
     <!-- When it ran: from its start to its last work, or to its end and why; the id closes it. -->
     <p class="automation-card-line automation-card-when">
       <span class="automation-card-span"
-        ><time>{{ time(session.createdAt) }}</time> <span aria-hidden="true">–</span
+        ><time>{{ format.when(session.createdAt) }}</time> <span aria-hidden="true">–</span
         ><time>{{ last }}</time></span
       >
-      <code class="automation-card-id">{{ session.id }}</code>
+      <CopyId :id="session.id" />
     </p>
     <AutomationTimeline
       v-if="!detail && session.timeline.length"
@@ -186,13 +182,9 @@ const origin = computed(() =>
   outline-offset: -1px;
   border-radius: calc(var(--ui-radius) * 2);
 }
-.automation-card-id {
+.automation-card-when > :last-child {
   flex: none;
   margin-inline-start: auto;
-  color: var(--ui-text-dimmed);
-  font-family: var(--content-font-family);
-  font-size: var(--text-xs);
-  user-select: all;
 }
 .automation-card-line {
   display: flex;
@@ -250,7 +242,7 @@ const origin = computed(() =>
   gap: 6px;
 }
 /* What a card leads to lies under its controls and links, which act on their own. */
-.automation-card :is(.automation-card-actions, .place-link-action, .automation-card-id) {
+.automation-card :is(.automation-card-actions, .place-link-action, .copy-id) {
   position: relative;
   z-index: 1;
 }

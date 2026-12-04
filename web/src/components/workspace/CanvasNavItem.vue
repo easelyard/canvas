@@ -6,6 +6,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import WindowTitle from './WindowTitle.vue'
+import StatusDot from '../StatusDot.vue'
 import { paneName, statusColor, statusLabel } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
@@ -167,7 +168,9 @@ const content = computed(() => ({
       <UIcon :name="icon" class="size-[16px] shrink-0" />
       <span class="canvas-nav-name"
         ><span>{{ name }}</span
-        ><small v-if="indicator" class="canvas-nav-count">{{ n(indicator.count) }}</small></span
+        ><small v-if="indicator && indicator.count > 0" class="canvas-nav-count">{{
+          n(indicator.count)
+        }}</small></span
       >
       <span
         v-if="unavailable !== undefined"
@@ -176,10 +179,7 @@ const content = computed(() => ({
         ><UIcon name="i-lucide-circle-dashed" class="size-2.5"
       /></span>
       <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3"
-        ><i
-          class="program-dot"
-          :data-status-pulse="fresh && needsAttention(status)"
-          :style="{ '--program-color': statusColor(status) }"
+        ><StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative
       /></span>
     </UButton>
     <UButton
@@ -199,11 +199,7 @@ const content = computed(() => ({
       @click.stop="toggle"
       @keydown.esc.stop.prevent="close"
     >
-      <i
-        class="program-dot"
-        :data-status-pulse="fresh && needsAttention(status)"
-        :style="{ '--program-color': statusColor(status) }"
-      />
+      <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />
     </UButton>
     <UPopover
       v-model:open="open"
@@ -234,10 +230,10 @@ const content = computed(() => ({
             :title="[agent.context, windowLabel(agent.window, agent.pane.id)].join('\n')"
             @click="go(agent)"
           >
-            <i
-              class="program-dot"
-              :data-status-pulse="fresh && agent.available && needsAttention(agent.status)"
-              :style="{ '--program-color': statusColor(agent.status) }"
+            <StatusDot
+              :status="agent.status"
+              :pulse="fresh && agent.available && needsAttention(agent.status)"
+              decorative
             />
             <span class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs"
               ><span class="truncate text-sm font-medium">{{

@@ -1,6 +1,8 @@
 export default {
   title: 'Assets',
   global: 'Global Assets',
+  viewAll: 'All',
+  viewAssociated: 'Associated',
   associated: 'Associated Assets',
   emptyTitle: 'No assets',
   emptyDescription: 'Files pushed from a terminal or uploaded here show up here.',

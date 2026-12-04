@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { AutomationLogRow } from '../../../../shared/automation.ts'
-import { entriesOf, rowsOf } from './automation-entries.ts'
+import { entriesOf, rawEntriesOf, rowsOf } from './automation-entries.ts'
 
 const target = (windowId: string) => ({
   sourceId: 'src',
@@ -71,5 +71,35 @@ test('the same action on one terminal is one entry, counted', () => {
   assert.deepEqual(
     entriesOf(twice).map((entry) => entry.count),
     [2],
+  )
+})
+
+test('raw entries keep every row and both sides of an activity, as they were written', () => {
+  assert.deepEqual(
+    rawEntriesOf(rows).map((entry) => [entry.kind, entry.count]),
+    [
+      ['start', 1],
+      ['grant', 1],
+      ['read', 3],
+      ['refused', 2],
+    ],
+  )
+  assert.deepEqual(
+    rawEntriesOf(rows, target('w1')).map((entry) => entry.kind),
+    ['grant', 'read'],
+  )
+  const busy: AutomationLogRow[] = [
+    {
+      ...at(5),
+      kind: 'activity',
+      terminals: [{ ...target('w1'), reads: 2, writes: 4 }],
+    },
+  ]
+  assert.deepEqual(
+    rawEntriesOf(busy).map((entry) => [entry.kind, entry.count]),
+    [
+      ['read', 2],
+      ['write', 4],
+    ],
   )
 })
