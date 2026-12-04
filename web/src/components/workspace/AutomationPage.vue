@@ -3,11 +3,17 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AutomationPrompt, AutomationTerminalView } from '../../../../shared/automation'
+import type {
+  AutomationPrompt,
+  AutomationSessionView,
+  AutomationTerminalView,
+} from '../../../../shared/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useTimeFormat } from '../../composables/time-format'
 import {
   answerPrompt,
+  forgetHistory,
+  forgetSession,
   promptAnswers,
   showSession,
   useAutomation,
@@ -16,6 +22,7 @@ import {
   useAutomationSessions,
   usePromptTitle,
 } from '../../composables/workspace/automation'
+import { confirmAction } from '../../composables/workspace/dialogs'
 import { usePageSize } from '../../composables/paged-list'
 import { useWorkspaceStore } from '../../stores/workspace'
 import FeatureEmpty from '../FeatureEmpty.vue'
@@ -80,6 +87,29 @@ const session = computed(() => {
 watch(sessionResult, (value) => {
   if (props.focus && value === null) showSession()
 })
+/** Forgetting history is a person's decision, made once it is confirmed; it cannot be undone. */
+async function forget(session: AutomationSessionView) {
+  const done = await confirmAction({
+    title: t('automation.forgetTitle'),
+    description: t('automation.forgetDescription', { name: session.name }),
+    button: t('automation.forget'),
+    danger: true,
+    submit: () => forgetSession(session.id),
+  })
+  // Its own page has nothing left to stand on: back to the list.
+  if (done && session.id === props.focus) showSession()
+}
+/** The whole history at once, with the count it is about to lose. */
+async function forgetAll() {
+  if (!ended.value.length) return
+  await confirmAction({
+    title: t('automation.forgetAllTitle'),
+    description: t('automation.forgetAllDescription', { count: total.value }),
+    button: t('automation.forgetAll'),
+    danger: true,
+    submit: () => forgetHistory(),
+  })
+}
 // The session's page is its terminals: those it may touch now, then those it once visited. Each
 // carries what it may do there and its own timeline; the session's own timeline keeps what
 // happened outside any terminal — its start and end, and its trust.
@@ -170,7 +200,7 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
       @retry="refreshSession"
     />
     <template v-else-if="session">
-      <AutomationSessionCard :session="session" detail />
+      <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
       <FeatureGroup v-if="authorized.length" :title="t('automation.terminalsAuthorized')">
         <div class="automation-cards">
           <AutomationTerminalCard
@@ -268,8 +298,23 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
       <!-- What ran is history: below a rule that sets it apart from what runs now, and a page at a
            time, while every session that runs stays in view above. -->
       <FeatureGroup v-if="ended.length" :title="t('automation.history')" rule>
+        <template #actions>
+          <UButton
+            color="error"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-trash-2"
+            :label="t('automation.forgetAll')"
+            @click="forgetAll"
+          />
+        </template>
         <div class="automation-cards">
-          <AutomationSessionCard v-for="item in ended" :key="item.id" :session="item" />
+          <AutomationSessionCard
+            v-for="item in ended"
+            :key="item.id"
+            :session="item"
+            @remove="forget(item)"
+          />
         </div>
         <FeaturePager
           v-model:page="page"

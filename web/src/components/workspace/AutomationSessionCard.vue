@@ -28,6 +28,7 @@ import AutomationTimeline from './AutomationTimeline.vue'
 // everything it holds, its end. On the page's list the whole card leads to the session; on the
 // session's own page it heads it, with each terminal it holds or may use and its timeline below.
 const props = defineProps<{ session: AutomationSessionView; detail?: boolean }>()
+const emit = defineEmits<{ remove: [] }>()
 const { t } = useI18n()
 const format = useTimeFormat()
 const automation = useAutomation()
@@ -70,6 +71,18 @@ const origin = computed(() =>
       </button>
       <span v-else class="automation-card-name">{{ session.name }}</span>
       <span class="automation-card-place"><PlaceLink v-bind="origin" /></span>
+      <!-- What the page keeps of it is a record, and a record a person may choose to forget. -->
+      <UButton
+        v-if="ended"
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="ghost"
+        size="xs"
+        class="automation-card-remove"
+        :aria-label="t('automation.forget')"
+        :title="t('automation.forget')"
+        @click="emit('remove')"
+      />
     </header>
     <!-- When it ran: from its start to its last work, or to its end and why; the id closes it. -->
     <p class="automation-card-line automation-card-when">
@@ -242,7 +255,8 @@ const origin = computed(() =>
   gap: 6px;
 }
 /* What a card leads to lies under its controls and links, which act on their own. */
-.automation-card :is(.automation-card-actions, .place-link-action, .copy-id) {
+.automation-card
+  :is(.automation-card-actions, .automation-card-remove, .place-link-action, .copy-id) {
   position: relative;
   z-index: 1;
 }

@@ -14,7 +14,11 @@ defineProps<{
 
 <template>
   <section class="feature-group" :class="{ rule }">
-    <h2 class="feature-group-title">{{ title }}</h2>
+    <!-- The title names the group; an action beside it acts on the group as a whole. -->
+    <div class="feature-group-head">
+      <h2 class="feature-group-title">{{ title }}</h2>
+      <slot name="actions" />
+    </div>
     <p v-if="empty" class="feature-group-empty">{{ empty }}</p>
     <slot v-else />
   </section>
@@ -27,8 +31,14 @@ defineProps<{
 .feature-group:first-child {
   padding-top: 4px;
 }
+.feature-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .feature-group-title {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   font-weight: 500;

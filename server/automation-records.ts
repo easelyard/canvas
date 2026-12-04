@@ -328,6 +328,33 @@ export class AutomationRecords {
     return { ended: ending, released }
   }
 
+  /**
+   * Forgets a session the page keeps as history, with everything it did. A session that runs is
+   * not history — ending it is what the page offers — and an id it does not keep finds nothing.
+   */
+  forget(id: string): boolean {
+    const kept = this.db.prepare('SELECT 1 FROM automation_ended_sessions WHERE id=?').get(id)
+    if (!kept) return false
+    this.db.prepare('DELETE FROM automation_log WHERE session_id=?').run(id)
+    this.db.prepare('DELETE FROM automation_ended_sessions WHERE id=?').run(id)
+    this.changed()
+    return true
+  }
+  /** Forgets every session the page keeps as history, with their timelines; says how many. */
+  forgetHistory(): number {
+    const kept = Number(
+      this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n,
+    )
+    if (!kept) return 0
+    this.db
+      .prepare(
+        'DELETE FROM automation_log WHERE session_id IN (SELECT id FROM automation_ended_sessions)',
+      )
+      .run()
+    this.db.prepare('DELETE FROM automation_ended_sessions').run()
+    this.changed()
+    return kept
+  }
   // Grants.
   grants(sessionId: string): Array<AutomationGrant & AutomationLogTarget> {
     return this.db
