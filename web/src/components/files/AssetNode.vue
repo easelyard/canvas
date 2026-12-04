@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
@@ -280,6 +281,16 @@ const versionItems = computed(() => [
       ]
     : []),
 ])
+const versionTrigger = ref<{ $el: HTMLElement }>()
+const {
+  open: versionOpen,
+  content: versionContent,
+  ui: versionUi,
+} = useCardSurface({
+  trigger: computed(() => versionTrigger.value?.$el),
+  mobile: () => !!props.data.mobile,
+  items: () => versionItems.value,
+})
 function downloadAll() {
   void downloadAsset(asset.value).catch(reportDownloadError)
 }
@@ -400,8 +411,13 @@ const summary = computed(() =>
             ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
           /></template>
           <template #versions
-            ><UDropdownMenu :items="versionItems" :content="{ align: 'end' }"
+            ><UDropdownMenu
+              v-model:open="versionOpen"
+              :items="versionItems"
+              :content="versionContent"
+              :ui="versionUi"
               ><UButton
+                ref="versionTrigger"
                 color="neutral"
                 variant="ghost"
                 size="xs"

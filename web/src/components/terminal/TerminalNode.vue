@@ -1044,7 +1044,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @pointerdown.prevent
               @click="toggleAssets"
           /></template>
-          <template #record><RecordButton :control="recording" /></template>
+          <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
           <template #zoom
             ><ContentZoom
               v-model="zoom"

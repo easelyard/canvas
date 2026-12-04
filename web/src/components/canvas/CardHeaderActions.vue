@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
 import { computed, ref } from 'vue'
-import { useEventListener } from '@vueuse/core'
 import type { HeaderOrder } from '../../utils/header-capacity'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import { useI18n } from 'vue-i18n'
@@ -9,8 +8,7 @@ import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/Dropdo
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 import ToolTransition from '../ToolTransition.vue'
-import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { useCardMenu } from '../../composables/canvas/card-menu'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 
 /**
  * What a shortcut marks: something the reader has not seen, something live now (a recording), or
@@ -85,84 +83,14 @@ const menu = computed<DropdownMenuItem[][]>(() =>
       }),
   ].filter((group) => group.length),
 )
-const open = useCardMenu(),
-  triggerButton = ref<{ $el: HTMLElement }>(),
-  menuElement = ref<HTMLElement>()
-const trigger = computed(() => triggerButton.value?.$el)
-let preserveInput = false
-// Where focus was when a pointer opened the menu, in the card's content. A menu dismissed without
-// a choice, with Escape or by pressing its button again, gives focus back there, as a window's own
-// menu does. An item keeps what its action did with focus (a rename field, a dialog, a native file
-// chooser that focus would close), a press elsewhere puts focus where it lands, and a
-// keyboard-opened menu returns to its trigger (native).
-let opener: HTMLElement | undefined
-/** The menu closes without a choice: Escape, or its button pressed again. */
-let dismissed = false
-const dismiss = usePointerDismiss(open, trigger)
-function pointerOpen(event: PointerEvent) {
-  // A press on the open menu's button dismisses it. The button's own state says so, whichever of
-  // its press handlers runs first: the menu's own one toggles `open` at once, its render later.
-  if (trigger.value?.getAttribute('aria-expanded') === 'true') {
-    dismissed = true
-    if (preserveInput) event.preventDefault()
-    return
-  }
-  const active = document.activeElement
-  const inContent = active instanceof HTMLElement && !!active.closest('.card-content')
-  opener = inContent ? active : undefined
-  preserveInput =
-    event.pointerType === 'touch' &&
-    !!props.mobile &&
-    inContent &&
-    (active.isContentEditable || active.matches('input,textarea'))
-  if (preserveInput) event.preventDefault()
-}
-const content = {
-  side: 'bottom' as const,
-  align: 'end' as const,
-  ...dismiss,
-  onEscapeKeyDown() {
-    dismissed = true
-  },
-  onOpenAutoFocus(event: Event) {
-    if (event.target instanceof HTMLElement) menuElement.value = event.target
-    if (preserveInput) event.preventDefault()
-  },
-  onCloseAutoFocus(event: Event) {
-    menuElement.value = undefined
-    dismiss.onCloseAutoFocus(event)
-    if (preserveInput) event.preventDefault()
-    else if (dismissed && opener?.isConnected && !event.defaultPrevented) {
-      event.preventDefault()
-      opener.focus({ preventScroll: true })
-    }
-    opener = undefined
-    dismissed = false
-  },
-}
-// Keep pointer selection on native menu items from blurring the mobile editor.
-useEventListener(menuElement, 'pointerdown', (event) => {
-  if (preserveInput) event.preventDefault()
+const triggerButton = ref<{ $el: HTMLElement }>()
+const { open, content, ui } = useCardSurface({
+  trigger: computed(() => triggerButton.value?.$el),
+  mobile: () => !!props.mobile,
+  items: () => menu.value,
+  content: { side: 'bottom', align: 'end' },
+  ui: { content: 'card-action-menu min-w-[160px]' },
 })
-useEventListener(menuElement, 'pointermove', (event) => {
-  if (event.pointerType === 'mouse') preserveInput = false
-})
-useEventListener(menuElement, 'keydown', () => {
-  preserveInput = false
-})
-useEventListener(
-  computed(() => (open.value ? document : undefined)),
-  'keydown',
-  (event: KeyboardEvent) => {
-    if (!preserveInput || event.key !== 'Escape') return
-    // The input still owns IME composition; ordinary Escape dismisses only this menu.
-    event.stopPropagation()
-    if (event.isComposing || event.keyCode === 229) return
-    event.preventDefault()
-    open.value = false
-  },
-  { capture: true },
-)
 </script>
 
 <template>
@@ -204,13 +132,7 @@ useEventListener(
         ><template v-for="key in trailing" :key="key"
           ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
       ></ToolTransition>
-      <UDropdownMenu
-        v-model:open="open"
-        :modal="false"
-        :items="menu"
-        :content="content"
-        :ui="{ content: 'card-action-menu min-w-[160px]' }"
-      >
+      <UDropdownMenu v-model:open="open" :modal="false" :items="menu" :content="content" :ui="ui">
         <UButton
           ref="triggerButton"
           class="card-more"
@@ -219,8 +141,6 @@ useEventListener(
           :active="open"
           :aria-label="moreLabel || t('common.more')"
           :title="moreLabel || t('common.more')"
-          @pointerdown="pointerOpen"
-          @keydown="preserveInput = false"
           ><span
             v-if="menuAttention('live', 'on')"
             class="card-on-dot"
