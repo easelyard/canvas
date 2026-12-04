@@ -20,8 +20,12 @@ export interface AutomationWindow {
   windowId: string
 }
 
-/** A person's answer to a prompt; the trust answers change the whole session. */
-export type AutomationAnswer = 'deny' | 'once' | 'session' | 'trust-read' | 'trust-readwrite'
+/**
+ * What settles a prompt: a person's answer — the trust answers change the whole session — or
+ * `expired`, which no answer before its deadline denies, as a person's deny does.
+ */
+export type AutomationAnswer =
+  'deny' | 'once' | 'session' | 'trust-read' | 'trust-readwrite' | 'expired'
 
 /** A request waiting for a person, shown in every browser that has Automation on. */
 export interface AutomationPrompt extends AutomationWindow {

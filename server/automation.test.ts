@@ -59,7 +59,7 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   assert.ok(f.automation.answer(prompt!.id, 'deny'))
   let read = await reading
   assert.equal(read.code, 1)
-  assert.equal(read.stderr, 'canvas: denied in Canvas\n')
+  assert.equal(read.stderr, 'canvas: a person denied this in Canvas\n')
   assert.deepEqual(f.calls, [], 'a denied read never reaches the terminal')
 
   // Once: this read only.
@@ -87,10 +87,10 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   ;[prompt] = await prompted(f)
   assert.equal(prompt!.windowId, 'docs')
 
-  // No answer in time denies.
+  // No answer in time: denied, saying it was the deadline, not a person.
   read = await reading
   assert.equal(read.code, 1)
-  assert.equal(read.stderr, 'canvas: denied in Canvas\n')
+  assert.equal(read.stderr, 'canvas: nobody answered in Canvas in time\n')
   assert.deepEqual(f.store.snapshot().automation.prompts, [])
   const expired = f.store.automation
     .timeline(session)
@@ -139,6 +139,7 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
 
   const sent = await f.canvas(['automation', 'send', f.terminalId('build'), 'make test', '--json'])
   assert.equal(sent.code, 0, sent.stderr)
+  assert.deepEqual(JSON.parse(sent.stdout), { sent: true }, 'the answer is the input, not a status')
   assert.deepEqual(f.calls.at(-1), {
     op: 'send',
     terminal: 'build-pane',
@@ -167,6 +168,35 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
 
   assert.equal((await f.canvas(['automation', 'release', f.terminalId('build')])).code, 0)
   assert.equal(f.automation.locked(f.source.id, 'build'), false)
+})
+
+test('automation: a quiet wait ends once the screen settles, and times out while it keeps changing', async (t) => {
+  const f = await bridgeFixture(t)
+  await f.canvas(['automation', 'start'])
+  const target = f.terminalId('build')
+  // A wait reads by the session's rights like a read: a person's answer covers it, and the screen
+  // it then follows is the terminal's own.
+  const waiting = f.canvas(['automation', 'wait', target, '--quiet', '0.05'])
+  const [prompt] = await prompted(f)
+  f.automation.answer(prompt!.id, 'session')
+  const quiet = await waiting
+  assert.equal(quiet.code, 0, quiet.stderr)
+  assert.deepEqual(JSON.parse(quiet.stdout), { ended: true, reason: 'quiet' })
+  // A screen that keeps changing never settles before the deadline.
+  let ticks = 0
+  f.slow.screen = () => `tick ${++ticks}`
+  const changing = await f.canvas([
+    'automation',
+    'wait',
+    target,
+    '--quiet',
+    '0.05',
+    '--timeout',
+    '0.3',
+  ])
+  assert.equal(changing.code, 0, changing.stderr)
+  assert.deepEqual(JSON.parse(changing.stdout), { ended: false, reason: 'timeout' })
+  assert.ok(ticks > 1, 'it read the screen more than once')
 })
 
 test('automation: a takeover is exclusive across sessions, and a kept window refuses it outright', async (t) => {

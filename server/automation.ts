@@ -28,11 +28,13 @@ import {
 import { CoreRpcError } from './core/rpc.ts'
 import { HerdrApiError } from './herdr/api.ts'
 import {
+  DEFAULT_WAIT_SECONDS,
   paneAddress,
   type PaneResource,
   type RuntimeListing,
   type SourceResource,
   type TerminalControl,
+  type WaitOutcome,
   type WindowResource,
 } from './runtimes.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
@@ -59,6 +61,53 @@ const nothingShown: AutomationWindowState = {
   exclusive: false,
 }
 
+/** How often a quiet wait reads the screen; any change restarts its quiet period. */
+const QUIET_POLL_MS = 250
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      if (signal.aborted) reject(signal.reason)
+      else resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
+
+/**
+ * Wait until the screen has been unchanged for `quiet` seconds: how an agent waits for a TUI
+ * program, whose screen is the only reliable sign that its turn is done. A screen is what a read
+ * returns, control codes already stripped; any change restarts the period, and `timeout` bounds
+ * the whole wait.
+ */
+async function waitForQuiet(
+  control: TerminalControl,
+  source: Source,
+  terminal: string,
+  quiet: number,
+  timeout: number | undefined,
+  signal: AbortSignal,
+): Promise<WaitOutcome> {
+  const deadline = Date.now() + (timeout ?? DEFAULT_WAIT_SECONDS) * 1000
+  const screen = async () => (await control.read(source, terminal, undefined, signal)).text
+  let text = await screen()
+  let changedAt = Date.now()
+  for (;;) {
+    const left = quiet * 1000 - (Date.now() - changedAt)
+    if (left <= 0) return { ended: true, reason: 'quiet' }
+    const pause = Math.min(QUIET_POLL_MS, left, deadline - Date.now())
+    if (pause <= 0) return { ended: false, reason: 'timeout' }
+    await sleep(pause, signal)
+    const next = await screen()
+    if (next !== text) {
+      text = next
+      changedAt = Date.now()
+    }
+  }
+}
+
 /** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
 const requestSchema = z.object({
   action: z.enum([
@@ -80,6 +129,7 @@ const requestSchema = z.object({
   lines: z.number().int().min(0).max(100_000).optional(),
   timeout: z.number().finite().min(0).max(86_400).optional(),
   output: z.string().min(1).max(4096).optional(),
+  quiet: z.number().finite().positive().max(86_400).optional(),
   // The bridge reads one line of at most 16 KiB, which bounds it.
   text: z.string().optional(),
   keys: z.array(z.string().min(1).max(64)).min(1).max(256).optional(),
@@ -609,12 +659,22 @@ export class AutomationService implements Disposable {
       case 'wait': {
         inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
         inFlight.reads = window
-        const result = await control.wait(
-          resolved.source,
-          resolved.address,
-          { caller, timeout: request.timeout, output: request.output },
-          signal,
-        )
+        const result =
+          request.quiet === undefined
+            ? await control.wait(
+                resolved.source,
+                resolved.address,
+                { caller, timeout: request.timeout, output: request.output },
+                signal,
+              )
+            : await waitForQuiet(
+                control,
+                resolved.source,
+                resolved.address,
+                request.quiet,
+                request.timeout,
+                signal,
+              )
         this.records.count(this.current(session), resolved.target, 'reads')
         return result
       }
@@ -653,13 +713,15 @@ export class AutomationService implements Disposable {
     }
     if (request.action === 'send') {
       if (request.text === undefined) throw new Refused('automation-invalid')
-      return await control.send(
+      const result = await control.send(
         resolved.source,
         resolved.address,
         request.text,
         { caller, wait: request.wait, timeout: request.timeout, force: request.force },
         input,
       )
+      // What a send answered was the input; what the program does after it is a wait's to say.
+      return { sent: true, ...(result.wait ? { wait: result.wait } : {}) }
     }
     if (request.action === 'keys') {
       if (!request.keys) throw new Refused('automation-invalid')
@@ -749,14 +811,16 @@ export class AutomationService implements Disposable {
         ? this.mayRead(by, window)
         : trustCovers(by.trust, access) || this.records.granted(by.id, window, access)
     if (allowed(current)) return false
-    if (!(await this.ask(current, resolved, access, socket, signal)))
-      throw new Refused('automation-denied')
+    const answer = await this.ask(current, resolved, access, socket, signal)
+    if (answer === 'expired') throw new Refused('automation-timeout')
+    if (answer === 'deny') throw new Refused('automation-denied')
     return !allowed(this.current(session))
   }
 
   /**
    * Asks every browser with Automation on. The same question from the same session waits for the
-   * same answer; no answer in time denies, and a question nobody waits for any more is dropped.
+   * same answer; no answer in time denies as expired, and a question nobody waits for any more is
+   * dropped.
    */
   private async ask(
     session: AutomationSession,
@@ -764,7 +828,7 @@ export class AutomationService implements Disposable {
     access: AutomationAccess,
     socket: Socket,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<AutomationAnswer> {
     const key = `${session.id}\n${resolved.source.id}\n${resolved.window.id}\n${access}`
     let pending = this.pending.get(key)
     if (!pending) {
@@ -799,7 +863,7 @@ export class AutomationService implements Disposable {
               access,
               answer: 'expired',
             })
-          this.settle(created, 'deny')
+          this.settle(created, 'expired')
         }, seconds * 1000),
       })
       pending.timer.unref()
@@ -815,15 +879,18 @@ export class AutomationService implements Disposable {
     // and takes no answer from those still waiting.
     if (signal.aborted) {
       leave()
-      return false
+      return 'deny'
     }
     socket.write(line({ state: 'asking', expiresAt: asked.prompt.expiresAt }))
     signal.addEventListener('abort', leave, { once: true })
     const answer = await asked.answered.finally(() => signal.removeEventListener('abort', leave))
-    if (signal.aborted) return false
-    if (answer !== 'once') return answer !== 'deny'
+    if (signal.aborted) return 'deny'
+    if (answer !== 'once') return answer
     // "Only this time" allows one request; any other that waited on the same question asks again.
-    if (!asked.onceTaken) return (asked.onceTaken = true)
+    if (!asked.onceTaken) {
+      asked.onceTaken = true
+      return 'once'
+    }
     return this.ask(this.current(session), resolved, access, socket, signal)
   }
   private settle(pending: Pending, answer: AutomationAnswer) {

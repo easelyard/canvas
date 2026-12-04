@@ -66,12 +66,13 @@ const automationHelp = `Usage: canvas automation <command> [options]
   status                                   the session's trust, grants and takeovers
   ls                                       the terminals and their ids, with what the session may do
   read TARGET [--lines N]                  the screen and N lines of history above it
-  wait TARGET [--timeout S] [--output TEXT]
-                                           until the program stops working, or prints TEXT
+  wait TARGET [--timeout S] [--output TEXT] [--quiet N]
+                                           until the program stops working, its screen is quiet
+                                           for N seconds, or it prints TEXT
   take TARGET                              take a terminal over: needed to type into it
   release TARGET                           give a terminal back
   send TARGET TEXT [--wait] [--timeout S] [--force]
-                                           paste TEXT and press Enter
+                                           type TEXT and press Enter; says "sent", not what follows
   keys TARGET KEY...                       press keys: enter, esc, tab, up, ctrl+c, ...
   interrupt TARGET [--timeout S]           press the stop key and report what happened
 
@@ -81,6 +82,11 @@ nearest .env from here up; an agent whose commands each run in a new shell keeps
 connection runs a few sessions at once (a Canvas setting); start refuses one more. Reads need the
 session's trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse
 or take back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
+
+send answers that the input was submitted; --wait then follows the program's status. A wait with
+no --output or --quiet follows the program's status too; --output waits until the screen contains
+TEXT, text already on it included; --quiet N waits until the screen has not changed for N seconds,
+which is how a TUI's reply ends. --output and --quiet are alternatives.
 
 The operations are Core's (hc send, keys, wait, interrupt). On herdr: send types the text and
 Enter at once, without waiting for quiet or for a person's draft, and a wait does not follow it;
@@ -418,6 +424,7 @@ const automationOptions = {
   lines: { type: 'string' },
   timeout: { type: 'string' },
   output: { type: 'string' },
+  quiet: { type: 'string' },
   wait: { type: 'boolean' },
   force: { type: 'boolean' },
   json: { type: 'boolean' },
@@ -432,7 +439,7 @@ const automationArguments: Record<
   status: { options: ['json'] },
   ls: { options: ['json'] },
   read: { options: ['lines'], target: true },
-  wait: { options: ['timeout', 'output', 'json'], target: true },
+  wait: { options: ['timeout', 'output', 'quiet', 'json'], target: true },
   take: { options: [], target: true },
   release: { options: ['json'], target: true },
   send: { options: ['wait', 'timeout', 'force', 'json'], target: true, rest: 'text' },
@@ -465,7 +472,7 @@ async function automationCommand(argv: string[]): Promise<number> {
     const accepted = ['runtime', ...(action === 'start' ? [] : ['session']), ...command.options]
     const extra = Object.keys(values).filter((key) => !accepted.includes(key))
     if (extra.length) throw new UsageError(`--${extra[0]} does not apply to automation ${action}`)
-    const number = (name: 'lines' | 'timeout', integer: boolean) => {
+    const number = (name: 'lines' | 'timeout' | 'quiet', integer: boolean) => {
       const value = values[name]
       if (value === undefined) return undefined
       const parsed = Number(value)
@@ -479,6 +486,10 @@ async function automationCommand(argv: string[]): Promise<number> {
       return parsed
     }
     const [target, ...rest] = positionals
+    const quiet = values.quiet === undefined ? undefined : number('quiet', false)
+    if (quiet !== undefined && quiet <= 0) throw new UsageError('--quiet needs a positive number')
+    if (quiet !== undefined && values.output !== undefined)
+      throw new UsageError('automation wait takes --output or --quiet, not both')
     if (command.target ? !target : positionals.length)
       throw new UsageError(
         command.target
@@ -519,6 +530,7 @@ async function automationCommand(argv: string[]): Promise<number> {
       ...(values.lines !== undefined ? { lines: number('lines', true) } : {}),
       ...(values.timeout !== undefined ? { timeout: number('timeout', false) } : {}),
       ...(values.output !== undefined ? { output: values.output } : {}),
+      ...(quiet !== undefined ? { quiet } : {}),
       ...(command.rest === 'text' ? { text: rest[0] } : {}),
       ...(command.rest === 'keys' ? { keys: rest } : {}),
       ...(values.wait ? { wait: true } : {}),

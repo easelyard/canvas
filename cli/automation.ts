@@ -40,7 +40,8 @@ const messages = {
 const reasons: Record<string, string> = {
   'automation-no-session':
     'no such automation session on this connection; canvas automation start begins one',
-  'automation-denied': 'denied in Canvas',
+  'automation-denied': 'a person denied this in Canvas',
+  'automation-timeout': 'nobody answered in Canvas in time',
   'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
   'automation-not-taken': 'take this terminal over first (canvas automation take)',
   'automation-offline': 'that connection is offline',
@@ -99,6 +100,7 @@ export interface AutomationRequest {
   lines?: number
   timeout?: number
   output?: string
+  quiet?: number
   text?: string
   keys?: string[]
   wait?: boolean
@@ -297,19 +299,41 @@ export function printResult(
         ...((session.grants as Array<{ target: string; access: string }>) ?? []).map(
           (grant) => `may ${word(grant.access)} ${name(grant.target)}`,
         ),
-        ...((session.takeovers as string[]) ?? []).map((target) => `holds ${name(target)}`),
+        // A takeover is a permission too, and a temporary one: it lasts while it is held.
+        ...((session.takeovers as string[]) ?? []).map(
+          (target) => `holds ${name(target)} — read/write until released or taken back`,
+        ),
       ].join('\n'),
     )
   }
-  if (action === 'wait' || action === 'send') {
-    const wait = (action === 'wait' ? result : result.wait) as Record<string, unknown> | undefined
-    if (!wait) return
-    return out(
-      [wait.ended ? 'ended' : 'still working', wait.reason, wait.status, wait.exit_code]
-        .filter((part) => part !== undefined && part !== null && part !== '')
-        .map(word)
-        .join(' · '),
-    )
+  if (action === 'send') {
+    const wait = result.wait as Record<string, unknown> | undefined
+    return out(['sent', ...(wait ? [outcome(wait)] : [])].join(' · '))
   }
+  if (action === 'wait') return out(outcome(result))
   if (action === 'interrupt') return out(`${word(result.key)} · ${word(result.outcome)}`)
+}
+
+/**
+ * What a wait ended on, said as what happened: a status the program reported, an exit, a match, a
+ * quiet screen, or the deadline. `ended` in the JSON means the wait ended, not the program.
+ */
+function outcome(wait: Record<string, unknown>) {
+  const status = wait.status === undefined || wait.status === null ? '' : ` ${word(wait.status)}`
+  const code =
+    wait.exit_code === undefined || wait.exit_code === null ? '' : ` ${word(wait.exit_code)}`
+  switch (wait.reason) {
+    case 'status':
+      return `status${status}`
+    case 'exit':
+      return `exited${code}`
+    case 'output':
+      return 'output matched'
+    case 'quiet':
+      return 'quiet'
+    case 'timeout':
+      return 'timed out'
+    default:
+      return word(wait.reason ?? 'done')
+  }
 }

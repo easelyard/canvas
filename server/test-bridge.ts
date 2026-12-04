@@ -66,6 +66,8 @@ export async function bridgeFixture(t: TestContext) {
     wait?: Promise<void>
     reached?: () => void
     fails?: boolean
+    /** What the screen says, when a test needs it to change between reads. */
+    screen?: () => string
   } = {}
   const resources = async (): Promise<SourceResource> => {
     // As a runtime's: when the read began, before the windows were looked at.
@@ -89,7 +91,7 @@ export async function bridgeFixture(t: TestContext) {
       slow.reached?.()
       await slow.read
       calls.push({ op: 'read', terminal, lines })
-      return { text: `screen of ${terminal}`, complete: true }
+      return { text: slow.screen?.() ?? `screen of ${terminal}`, complete: true }
     },
     // As a runtime does: it opens the input's gate as it types, and types nothing if it is shut.
     async send(_source, terminal, text, options, input) {

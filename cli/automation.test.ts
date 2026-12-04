@@ -86,8 +86,10 @@ test('canvas automation sends one request per command, as the options name it', 
             { ok: true, text: 'screen', complete: true },
           ]
         : header.action === 'send'
-          ? [{ ok: true, status: null, wait: { ended: true, reason: 'status', status: 'idle' } }]
-          : [{ ok: true }],
+          ? [{ ok: true, sent: true, wait: { ended: true, reason: 'status', status: 'idle' } }]
+          : header.action === 'wait'
+            ? [{ ok: true, ended: true, reason: 'quiet' }]
+            : [{ ok: true }],
   )
   // The id alone on standard output, for a script; how to keep it, for a person.
   const started = await f.canvas(['start', '--name', 'builder'])
@@ -112,6 +114,15 @@ test('canvas automation sends one request per command, as the options name it', 
   })
   assert.equal(sent.code, 0, sent.stderr)
   assert.deepEqual(JSON.parse(sent.stdout).wait, { ended: true, reason: 'status', status: 'idle' })
+  assert.equal(JSON.parse(sent.stdout).sent, true, 'a send says the input was submitted')
+  const quiet = await f.canvas(['wait', 'Alpha/build', '--quiet', '2', '--timeout', '60'], {
+    CANVAS_AUTOMATION_SESSION: SESSION,
+  })
+  assert.deepEqual(
+    [quiet.code, JSON.parse(quiet.stdout)],
+    [0, { ended: true, reason: 'quiet' }],
+    'a quiet wait says what it ended on',
+  )
   assert.equal(
     (
       await f.canvas(['keys', 'Alpha/build', 'ctrl+c', 'enter'], {
@@ -133,6 +144,7 @@ test('canvas automation sends one request per command, as the options name it', 
       text: 'make test',
       wait: true,
     },
+    { ...frame, action: 'wait', session: SESSION, target: 'Alpha/build', timeout: 60, quiet: 2 },
     {
       ...frame,
       action: 'keys',
@@ -175,6 +187,7 @@ test('canvas automation reads its session from the nearest .env up, after the en
 test('canvas automation says each refusal in its own words, never the server’s', async (t) => {
   const reasons: unknown[] = [
     { reason: 'automation-denied' },
+    { reason: 'automation-timeout' },
     { reason: 'automation-taken', by: 'agent\u001b]52;c;x\u0007' },
     { reason: 'cli-automation' },
     { reason: 'automation-exclusive' },
@@ -189,7 +202,8 @@ test('canvas automation says each refusal in its own words, never the server’s
         .stderr,
     )
   assert.deepEqual(said, [
-    'canvas: denied in Canvas\n',
+    'canvas: a person denied this in Canvas\n',
+    'canvas: nobody answered in Canvas in time\n',
     'canvas: taken over by "agent\\u001b]52;c;x\\u0007"\n',
     'canvas: automation is off for this connection (Canvas: Edit connection › CLI › Automation)\n',
     'canvas: a person keeps this terminal in Canvas; it cannot be taken over\n',
@@ -211,6 +225,12 @@ test('canvas automation usage errors name what is wrong and send nothing', async
     [['keys', 'Alpha/build'], 'automation keys needs at least one KEY'],
     [['read', 'Alpha/build', '--wait'], '--wait does not apply to automation read'],
     [['wait', 'Alpha/build', '--timeout', 'soon'], '--timeout needs a number'],
+    [['wait', 'Alpha/build', '--quiet', 'soon'], '--quiet needs a number'],
+    [['wait', 'Alpha/build', '--quiet', '0'], '--quiet needs a positive number'],
+    [
+      ['wait', 'Alpha/build', '--quiet', '2', '--output', 'x'],
+      'automation wait takes --output or --quiet, not both',
+    ],
     [['fly'], 'unknown automation command: fly'],
   ] as const) {
     const result = await f.canvas([...args], { CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa' })
