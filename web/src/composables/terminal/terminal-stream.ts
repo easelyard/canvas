@@ -1,4 +1,5 @@
 import { isCompletionToken } from '../../../../shared/completion'
+import { isLayoutToken } from '../../../../shared/pane-context'
 import { isMouseAreas } from '../../../../shared/terminal-mouse'
 import { isWindowMetadata } from '../../../../shared/window-metadata'
 import { apiContext, isCurrentApi, uuid } from '../../api/api'
@@ -284,7 +285,7 @@ function completionFrame(message: Record<string, unknown>): CompletionFrame | un
     return
   return {
     generation: message.generation as number,
-    layout: typeof message.layout === 'string' ? message.layout : undefined,
+    layout: isLayoutToken(message.layout) ? message.layout : undefined,
     focusedPaneId: typeof message.focusedPaneId === 'string' ? message.focusedPaneId : undefined,
     panes: message.panes,
   }

@@ -18,6 +18,7 @@ import {
   storedFilesSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
+import { LAYOUT_TOKEN_MAX } from '../../shared/pane-context.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { AssetConflict } from '../asset-records.ts'
 
@@ -87,7 +88,7 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
         row: z.number().int().min(0).max(4095),
         cols: z.number().int().min(1).max(4096),
         rows: z.number().int().min(1).max(4096),
-        layout: z.string().regex(idPattern('canvas')),
+        layout: z.string().min(1).max(LAYOUT_TOKEN_MAX),
       })
       .strict()
       .parse(await c.req.json())
