@@ -33,7 +33,7 @@ import {
   useAssetOrder,
   useAssetPage,
   useAssetPageSize,
-  readAsset,
+  useAssetRead,
   useAssets,
 } from '../../composables/files/assets'
 import { useAssetFolders } from '../../composables/files/asset-folders'
@@ -69,6 +69,8 @@ const format = useTimeFormat()
 const touch = useMobileLayout()
 const buttonSize = computed(() => (touch.value ? 'lg' : 'sm'))
 const assets = useAssets()
+// A click anywhere on a row reads its Asset, and so does opening or closing it from the keyboard.
+const read = useAssetRead()
 const workspace = useWorkspaceStore()
 const order = useAssetOrder()
 const display = useAssetDisplay()
@@ -310,7 +312,7 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
-  readAsset(asset.id, asset.updatedAt)
+  read(asset)
   void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
@@ -419,6 +421,7 @@ const when = (asset: AssetView) =>
         :data-asset="asset.id"
         class="feature-row"
         :class="{ highlighted: highlighted === asset.id, unread: assets.unreadOf(asset) }"
+        @click.capture="read(asset)"
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>

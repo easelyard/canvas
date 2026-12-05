@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
@@ -18,7 +18,7 @@ import {
   type AssetTreeNode,
 } from '../../utils/files/asset-tree'
 import { useAssetFolders, useFolderView } from '../../composables/files/asset-folders'
-import { assetHolding, readAsset } from '../../composables/files/assets'
+import { assetHolding, useAssetRead } from '../../composables/files/assets'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
 // An Asset's files as VSCode's explorer shows a folder: chevron and folder open together, a guide
@@ -43,6 +43,8 @@ const emit = defineEmits<{ open: [file: AssetFileView] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
 const folders = useAssetFolders()
+// The Asset is read when a person acts on this tree: a click, or a fold toggled from the keyboard.
+const read = useAssetRead()
 const count = (files: number) => t('assets.files', files)
 const asset = computed(() => ({ description: props.description ?? '', files: props.files }))
 const root = computed(() => iconRoot(props.files, props.description, count))
@@ -59,15 +61,15 @@ const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
 const keys = computed(() => treeFolders(items.value))
 const expanded = computed({
   get: () => keys.value.filter((key) => folders.isOpen(props.id, key)),
-  set: (open: string[]) =>
+  set: (open: string[]) => {
     folders.setOpen(
       props.id,
       keys.value.map((key) => [key, open.includes(key)]),
-    ),
+    )
+    read({ id: props.id, updatedAt: props.updatedAt })
+  },
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
-// Opening the tree opens the Asset: it is read from then on.
-watch(open, (opened) => opened && readAsset(props.id, props.updatedAt))
 const view = useFolderView(
   () => root.value.children ?? [],
   computed({
@@ -100,6 +102,7 @@ const node = (item: unknown) => item as AssetTreeNode
 // No selection mark: a file opens; Enter opens or closes a folder, as a click already does.
 function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   event.preventDefault()
+  read({ id: props.id, updatedAt: props.updatedAt })
   const row = node(item)
   if (row.file) emit('open', row.file)
   else if (event.detail.originalEvent.type !== 'click')
@@ -108,7 +111,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 </script>
 
 <template>
-  <div class="asset-file-tree">
+  <div class="asset-file-tree" @click.capture="read({ id, updatedAt })">
     <UTree
       v-bind="$attrs"
       v-model:expanded="expanded"
