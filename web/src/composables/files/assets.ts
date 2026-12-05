@@ -15,7 +15,7 @@ import { i18n, t } from '../../plugins/i18n'
 import { formatBytes } from '../../utils/files/bytes'
 import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { assetUnread, markAssetRead } from './asset-reads'
+import { assetUnread, claimAssetRead, forgetAssetRead, markAssetRead } from './asset-reads'
 import { useViewStore } from '../../stores/view'
 import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
 import { usePageSize, usePagedList } from '../paged-list'
@@ -88,13 +88,27 @@ export function useAssets() {
 }
 
 /**
- * A person opened the Asset, in any way: a list stops marking it unread. Opening it again after a
- * change marks it read then, which is the change that made it unread. Its own revision is marked
- * here at once, so the row clears before the server's answer reaches the list.
+ * A person acted on the Asset — a click or keyboard activation on its row, card or tree — and it
+ * is read from then on, at the revision it had. Its revision is marked here at once, so the row
+ * clears before the server's answer reaches the list; the server is told once per revision, and a
+ * failed mark is said again by the next action. What is on screen reads nothing by itself.
  */
 export function readAsset(id: string, updatedAt?: number) {
   markAssetRead(id, updatedAt)
-  void api(`/api/assets/${segment(id)}/read`, { method: 'POST' }).catch(() => {})
+  if (updatedAt === undefined || !claimAssetRead(id, updatedAt)) return
+  void api(`/api/assets/${segment(id)}/read`, { method: 'POST' }).catch(() =>
+    forgetAssetRead(id, updatedAt),
+  )
+}
+
+/**
+ * The one way a surface reads the Asset a person acts on: bind it to a captured click, or call it
+ * from the keyboard path that opens a fold. A surface never decides read state from what it shows.
+ */
+export function useAssetRead() {
+  return (asset: { id: string; updatedAt?: number } | undefined) => {
+    if (asset) readAsset(asset.id, asset.updatedAt)
+  }
 }
 
 /**

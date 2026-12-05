@@ -50,9 +50,9 @@ import {
   deleteAsset,
   displayItem,
   downloadAsset,
-  readAsset,
   removeAssetFiles,
   restoreAssetVersion,
+  useAssetRead,
   useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
@@ -71,15 +71,17 @@ const props = withDefaults(
   { selected: false },
 )
 const asset = computed(() => props.data.asset)
+// A click anywhere on the card reads its Asset, as a keyboard activation of one of its files does.
+const read = useAssetRead()
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
 
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
-/** A file of the Asset, shown in the card: the Asset is opened, so it is read. */
+/** A file of the Asset, shown in the card: the person opened it, so the Asset is read. */
 function open(path: string) {
-  readAsset(asset.value.id, asset.value.updatedAt)
+  read(asset.value)
   shown.value = path
 }
 const shown = useLocalStorage<string | null>(
@@ -351,6 +353,7 @@ const summary = computed(() =>
     }"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
+    @click.capture="read(asset)"
   >
     <CardHeader
       class="file-header drag-handle"
