@@ -1,4 +1,5 @@
 import { isCompletionToken, type CompletionToken } from './completion.ts'
+import { isLayoutToken } from './pane-context.ts'
 import { statusPriority, type ProgramStatus } from './status.ts'
 
 export interface PaneMetadata {
@@ -51,8 +52,7 @@ export function isWindowMetadata(value: unknown): value is WindowMetadata {
     typeof window.name === 'string' &&
     status(window.status) &&
     (window.progress === undefined || isWindowProgress(window.progress)) &&
-    (window.layout === undefined ||
-      (typeof window.layout === 'string' && window.layout.length <= 100)) &&
+    (window.layout === undefined || isLayoutToken(window.layout)) &&
     Array.isArray(window.panes) &&
     window.panes.every(
       (pane) =>
