@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { brotliDecompressSync } from 'node:zlib'
 
 // libghostty-vt as one WebAssembly instance. Every terminal lives in its linear memory, which
 // only grows, so whatever is created here is freed through the library again.
@@ -203,9 +204,23 @@ export class GhosttyModule {
 }
 
 let loaded: GhosttyModule | undefined
+/**
+ * The engine's bytes: carried inside the one-file build (embedded by its builder), read from beside
+ * this module when running from source. The CLI a server copies to a machine is that one file, so
+ * every command there has the engine without a second file to keep next to it.
+ */
+declare const __CANVAS_GHOSTTY_WASM__: string | undefined
+function engineBytes(): Uint8Array<ArrayBuffer> {
+  const bytes =
+    typeof __CANVAS_GHOSTTY_WASM__ === 'string'
+      ? brotliDecompressSync(Buffer.from(__CANVAS_GHOSTTY_WASM__, 'base64'))
+      : readFileSync(new URL('./ghostty-vt.wasm', import.meta.url))
+  // Node's buffers may share a pool; the module is compiled from bytes of its own.
+  return new Uint8Array(bytes)
+}
 /** The one module, instantiated on first use. */
 export function ghostty(): GhosttyModule {
-  return (loaded ??= new GhosttyModule(readFileSync(new URL('./ghostty-vt.wasm', import.meta.url))))
+  return (loaded ??= new GhosttyModule(engineBytes()))
 }
 
 /** No cluster a terminal shows is longer; text past this many code points is not measured. */
