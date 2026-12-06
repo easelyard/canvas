@@ -5,6 +5,7 @@ import {
   canvasesWithWindow,
   nodeForCard,
   nodeForWindow,
+  placeBelow,
   placeTerminalNodes,
 } from './canvas-membership.ts'
 import type { AssetCanvasNode, Canvas, CanvasNode, TerminalCanvasNode } from '../../api/types'
@@ -153,4 +154,35 @@ test('an empty canvas starts its terminals at the origin and asks for no node wi
     ),
     [],
   )
+})
+
+test('every card joining a canvas lands below what it holds, never on another card', () => {
+  // A note far right and a terminal lower left: a card used to land at the right edge, at y 80,
+  // over whatever sat there. Every kind now goes below everything, at its own size.
+  const held = canvas('c', [
+    terminal('t', 'a', 'w', 0, 400, 500, 300),
+    { ...note('n'), x: 900, y: 0 },
+  ])
+  assert.deepEqual(placeBelow(held, [{ width: 360, height: 280 }]), [{ x: 0, y: 724 }])
+  // Cards of different kinds share the row rule a batch of terminals follows.
+  assert.deepEqual(
+    placeBelow(held, [
+      { width: 360, height: 280 },
+      { width: 300, height: 200 },
+      { width: 100, height: 100 },
+      { width: 50, height: 50 },
+    ]),
+    [
+      { x: 0, y: 724 },
+      { x: 384, y: 724 },
+      { x: 708, y: 724 },
+      { x: 0, y: 1028 },
+    ],
+  )
+  const placed = placeBelow(held, [{ width: 360, height: 280 }])[0]!
+  for (const node of held.nodes)
+    assert.ok(
+      placed.y >= node.y + node.height || placed.x >= node.x + node.width,
+      `does not overlap ${node.id}`,
+    )
 })

@@ -14,7 +14,7 @@ import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
-import type { AssetSummary, AssetView } from '../shared/assets.ts'
+import { assetCardSize, type AssetSummary, type AssetView } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
@@ -845,7 +845,7 @@ export class Store extends EventEmitter {
     if (isSystemCanvas(canvas.id)) throw new Error('Canvas not found')
     if (canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) return
     if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
-    canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, width: 360, height: 280 })
+    canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, ...assetCardSize })
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       .run(JSON.stringify(canvas), canvas.id)
