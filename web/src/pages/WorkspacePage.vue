@@ -36,6 +36,7 @@ import { terminalReadFocus } from '../composables/terminal/terminal-read-focus'
 import UrlDialog from '../components/terminal/UrlDialog.vue'
 import WindowContentDialog from '../components/terminal/WindowContentDialog.vue'
 import BackgroundDialog from '../components/workspace/BackgroundDialog.vue'
+import CanvasMembershipDialog from '../components/workspace/CanvasMembershipDialog.vue'
 import ConnectionsPanel from '../components/workspace/ConnectionsPanel.vue'
 import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 
@@ -154,6 +155,11 @@ watch(
     <UrlDialog />
     <DownloadPreviewDialog />
     <WindowContentDialog :target="shell.scanTarget" @close="shell.scanTarget = null" />
+    <CanvasMembershipDialog
+      v-if="shell.membershipTarget"
+      :target="shell.membershipTarget"
+      @close="shell.membershipTarget = null"
+    />
     <SettingsDialog
       v-if="workspace.settings"
       :ref="

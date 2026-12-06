@@ -3,7 +3,6 @@ import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../../components/ActionDialog.vue'
 import AddWindowsDialog from '../../components/workspace/AddWindowsDialog.vue'
 import CanvasNameDialog from '../../components/workspace/CanvasNameDialog.vue'
-import CanvasMembershipDialog from '../../components/workspace/CanvasMembershipDialog.vue'
 import SourceDialog from '../../components/workspace/SourceDialog.vue'
 import AssetOwnerDialog from '../../components/files/AssetOwnerDialog.vue'
 import WindowMenuDialog, {
@@ -11,7 +10,6 @@ import WindowMenuDialog, {
 } from '../../components/workspace/WindowMenuDialog.vue'
 import type { Canvas, Source, TerminalCanvasNode } from '../../api/types'
 import type { AssetView } from '../../../../shared/assets'
-import type { MembershipTarget } from './membership-actions'
 import { t } from '../../plugins/i18n'
 
 /** Open a dialog that answers a question; resolves with what it closed with. */
@@ -51,9 +49,6 @@ export const editSource = (source?: Source) => ask<boolean>(SourceDialog, { sour
 export const editAssetOwner = (asset: AssetView) => ask<boolean>(AssetOwnerDialog, { asset })
 /** Choose windows for the canvas being shown. Resolves with that canvas's id. */
 export const addWindows = (request: { canvas: Canvas }) => ask<string>(AddWindowsDialog, request)
-/** Choose the canvases a card is on, where a touch menu cannot keep a menu open. */
-export const canvasMembership = (request: { target: MembershipTarget }) =>
-  ask<boolean>(CanvasMembershipDialog, request)
 /** A window's actions as a list. Resolves with the chosen item's value. */
 export const chooseWindowAction = (request: {
   target: Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>
