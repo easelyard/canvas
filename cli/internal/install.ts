@@ -8,9 +8,20 @@ import { bridgeRegistry, listening } from '../terminal.ts'
 import { Refusal } from './refusal.ts'
 
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
-export const LAUNCHER_MARKER = '#!/bin/sh\n# @thezzisu/canvas managed launcher\n'
+export const LAUNCHER_MARKER = '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
 /** The Python helper Canvas used to install as `canvas`; it is Canvas's own, so it is replaced. */
-const HELPER_MARKER = '#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\n'
+const HELPER_MARKER = '#!/usr/bin/env python3\n# @easelyard/canvas managed helper\n'
+/** The same launcher and helper written under the package's previous name: Canvas's own, replaced
+ * once by the first launch of the renamed package. */
+const LEGACY_LAUNCHER_MARKER = '#!/bin/sh\n# @thezzisu/canvas managed launcher\n'
+const LEGACY_HELPER_MARKER = '#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\n'
+
+/** Whether a `canvas` file is one Canvas wrote, under this name or the previous one. */
+const ours = (text: string) =>
+  text.startsWith(LAUNCHER_MARKER) ||
+  text.startsWith(HELPER_MARKER) ||
+  text.startsWith(LEGACY_LAUNCHER_MARKER) ||
+  text.startsWith(LEGACY_HELPER_MARKER)
 /** Payloads no bridge names and untouched this long are removed when a connection is made. */
 const STALE_MS = 24 * 60 * 60_000
 
@@ -42,11 +53,7 @@ async function writeLauncher(node: string, payload: string) {
   if (existing) {
     if (!existing.isFile() || existing.uid !== owner() || existing.size > 64 * 1024) return
     const current = await readFile(target, 'utf8')
-    if (
-      current === body ||
-      !(current.startsWith(LAUNCHER_MARKER) || current.startsWith(HELPER_MARKER))
-    )
-      return
+    if (current === body || !ours(current)) return
   }
   const temporary = join(bin, `.canvas.${randomBytes(16).toString('hex')}.tmp`)
   const file = await open(

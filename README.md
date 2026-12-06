@@ -7,8 +7,8 @@
 <p align="center">A browser workspace for local and SSH-connected <a href="https://github.com/herdrdev/herdr">herdr</a> windows.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@thezzisu/canvas"><img src="https://img.shields.io/npm/v/@thezzisu/canvas?color=edac79" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/@thezzisu/canvas"><img src="https://img.shields.io/node/v/@thezzisu/canvas" alt="Node.js version"></a>
+  <a href="https://www.npmjs.com/package/@easelyard/canvas"><img src="https://img.shields.io/npm/v/@easelyard/canvas?color=edac79" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@easelyard/canvas"><img src="https://img.shields.io/node/v/@easelyard/canvas" alt="Node.js version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/easelyard/canvas" alt="License"></a>
 </p>
 
@@ -39,7 +39,7 @@ SSH connections use key authentication, verified host keys and OpenSSH
 Unix-socket forwarding. Connected machines need no network access of their own.
 
 ```sh
-npm install --global @thezzisu/canvas
+npm install --global @easelyard/canvas
 canvas serve
 ```
 
