@@ -16,13 +16,13 @@ import { useCardSurface } from '../../composables/canvas/card-surface'
  */
 export type HeaderAttention = 'unseen' | 'live' | 'on'
 
-// A card's actions: its shortcuts, Add, the menu with everything else, maximize or restore, and,
-// on a card that is not maximized, remove. A maximized card is all of the screen, where a cross
-// reads as closing the view: there it is the menu's Remove. On a touch header (mobile) shortcuts
-// show by the one capacity rule (useHeaderCapacity); a shortcut that marks something (attention)
-// marks its menu and its menu item while it is there: something unseen with the card's dot at the
-// top, something going on, such as a recording, with a red dot at the bottom, which breathes while
-// it is live.
+// A card's actions: its shortcuts, the menu with everything else (including the canvases it is on),
+// maximize or restore, and, on a card that is not maximized, remove. A maximized card is all of the
+// screen, where a cross reads as closing the view: there it is the menu's Remove. On a touch header
+// (mobile) shortcuts show by the one capacity rule (useHeaderCapacity); a shortcut that marks
+// something (attention) marks its menu and its menu item while it is there: something unseen with
+// the card's dot at the top, something going on, such as a recording, with a red dot at the bottom,
+// which breathes while it is live.
 const props = defineProps<{
   items: DropdownMenuItem[]
   expanded: boolean
@@ -31,12 +31,12 @@ const props = defineProps<{
   shortcuts?: string[]
   /** The order shortcuts take a touch header's places in; an array is a group. */
   priority?: HeaderOrder
-  /** Shortcuts drawn after Add, nearest the menu. */
+  /** Shortcuts drawn after the others, nearest the menu. */
   trailing?: string[]
   /** Shortcuts that mark something: unseen (a draft, new Assets) or live (a recording). */
   attention?: Partial<Record<string, HeaderAttention>>
   addLabel: string
-  /** The icon a card's own Add shows; a card with a membership menu brings its own trigger. */
+  /** The icon the menu's canvases entry shows. */
   addIcon?: string
   removeLabel?: string
   maximizeLabel?: string
@@ -47,14 +47,11 @@ const props = defineProps<{
 const emit = defineEmits<{ add: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
-/** The order the shortcuts fold in: Add is one of them, wherever a card puts it. */
-const order = computed<HeaderOrder>(() => {
-  const priority = [...(props.priority ?? props.shortcuts ?? [])]
-  return priority.includes('add') ? priority : [...priority, 'add']
-})
+/** The order the shortcuts fold in. */
+const order = computed<HeaderOrder>(() => props.priority ?? props.shortcuts ?? [])
 const visible = useHeaderCapacity(root, {
   touch: () => !!props.mobile,
-  shortcuts: () => [...(props.shortcuts ?? []), 'add'],
+  shortcuts: () => props.shortcuts ?? [],
   order: () => order.value,
 })
 /** A shortcut that is in the menu, not on the header. */
@@ -69,15 +66,13 @@ const attentionClass = { unseen: 'has-draft', live: 'has-on has-live', on: 'has-
 const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
-      ...(!visible('add')
-        ? [
-            {
-              label: props.addLabel,
-              icon: props.addIcon || 'i-lucide-layers',
-              onSelect: () => emit('add'),
-            },
-          ]
-        : []),
+      // The canvases this card is on are a label of it, not an action of the moment: they sit in
+      // the menu, labelled, as rename and close do.
+      {
+        label: props.addLabel,
+        icon: props.addIcon || 'i-lucide-layers',
+        onSelect: () => emit('add'),
+      },
       ...(props.removable && props.expanded
         ? [
             {
@@ -137,17 +132,6 @@ const { open, content, ui } = useCardSurface({
         ><template v-for="key in trailing" :key="key"
           ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
       ></ToolTransition>
-      <!-- Add comes after the trailing shortcuts: a card's own membership is worth less than what
-           it is doing now (a recording, a draft). A card with a membership menu hands its trigger. -->
-      <slot v-if="visible('add')" name="add">
-        <UButton
-          class="card-add"
-          :icon="addIcon || 'i-lucide-layers'"
-          :title="addLabel"
-          :aria-label="addLabel"
-          @click="emit('add')"
-        />
-      </slot>
       <UDropdownMenu v-model:open="open" :modal="false" :items="menu" :content="content" :ui="ui">
         <UButton
           ref="triggerButton"

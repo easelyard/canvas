@@ -30,7 +30,6 @@ import { apiContext, isCurrentApi } from '../../api/api'
 import WindowTitle from '../workspace/WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
 import PaneIndicators from './PaneIndicators.vue'
-import CanvasMembershipMenu from '../workspace/CanvasMembershipMenu.vue'
 import { useDnd } from '../../composables/workspace/dnd'
 import MobileKeyboard from './MobileKeyboard.vue'
 import { useHeld } from '../../composables/held'
@@ -1001,7 +1000,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :trailing="terminalHeaderTrailing"
           :attention="attention"
           :disabled="closed && !data.focus"
-          :add-label="t('terminal.action.canvases')"
+          :add-label="t('app.canvases')"
           add-icon="i-lucide-layout-grid"
           :remove-label="t('terminal.action.removeFromCanvas')"
           :maximize-label="t('terminal.action.focus')"
@@ -1011,26 +1010,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
           @toggle="action(data.focus ? 'unfocus' : 'focus')"
           @remove="action('remove')"
         >
-          <!-- The card's own membership control: the canvases this window is on. -->
-          <template #add
-            ><CanvasMembershipMenu
-              :target="{
-                kind: 'terminal',
-                sourceId: data.sourceId,
-                spaceId: data.spaceId,
-                windowId: data.windowId,
-              }"
-            >
-              <template #default="{ open }"
-                ><UButton
-                  class="card-add"
-                  icon="i-lucide-layout-grid"
-                  :active="open"
-                  :title="t('terminal.action.canvases')"
-                  :aria-label="t('terminal.action.canvases')"
-              /></template>
-            </CanvasMembershipMenu>
-          </template>
           <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]
             ><UButton
               :class="`card-${jump.direction}-canvas`"

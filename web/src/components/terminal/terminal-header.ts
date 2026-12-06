@@ -9,9 +9,8 @@ export const terminalHeaderOrder = [
   'keyboard',
   ['composer', 'assets'],
   'record',
-  'add',
   'zoom',
 ] as const
 
-/** Shortcuts drawn after Add, nearest the menu. */
+/** Shortcuts drawn after the others, nearest the menu. */
 export const terminalHeaderTrailing = ['composer', 'assets', 'record']

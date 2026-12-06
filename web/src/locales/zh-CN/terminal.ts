@@ -146,8 +146,6 @@ export default {
   },
   action: {
     cancelMaximized: '取消最大化',
-    addToCanvas: '加入画布',
-    canvases: '画布',
     doNotDisturb: '请勿打扰',
     removeFromCanvas: '从画布移除',
     focus: '聚焦窗口',

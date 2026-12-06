@@ -34,7 +34,7 @@ const icons: Record<string, string> = {
           :shortcuts="shortcuts"
           :priority="terminalHeaderOrder"
           :trailing="terminalHeaderTrailing"
-          :add-label="t('terminal.action.addToCanvas')"
+          :add-label="t('app.canvases')"
         >
           <template v-for="key in shortcuts" :key="key" #[key]
             ><UButton aria-hidden="true" tabindex="-1" :icon="icons[key]" /></template
