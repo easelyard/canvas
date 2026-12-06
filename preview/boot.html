@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Canvas site preview</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        background: Canvas;
+        color: CanvasText;
+      }
+      .site {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      .boot {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: center;
+        justify-items: center;
+        gap: 12px;
+        box-sizing: border-box;
+        height: 100%;
+        padding: 0 24px;
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      .boot-bar {
+        width: min(260px, 100%);
+        height: 3px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: color-mix(in srgb, CanvasText 12%, transparent);
+      }
+      .boot-bar i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: color-mix(in srgb, CanvasText 55%, transparent);
+        transition: width 120ms linear;
+      }
+      .boot-words {
+        margin: 0;
+        opacity: 0.7;
+      }
+      .boot-words:empty {
+        display: none;
+      }
+    </style>
+    <script type="module" src="/__canvas__/boot.js"></script>
+  </head>
+  <body></body>
+</html>

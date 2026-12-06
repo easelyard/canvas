@@ -118,4 +118,4 @@ const uploadedFileParser = parser()
 export function parseFileMarkdown(text: string, resources?: MarkdownResources) {
   return resources ? parser(resources)(text) : uploadedFileParser(text)
 }
-export const isMarkdownFile = (name: string) => /\.(?:md|markdown|mdown|mkdn?|mdx)$/iu.test(name)
+export { isMarkdownFile } from './markdown-file'

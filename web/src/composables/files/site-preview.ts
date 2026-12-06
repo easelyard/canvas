@@ -1,26 +1,27 @@
-// The site preview: an Asset's site runs in a frame on a preview origin of its own, one subdomain
-// per Asset, whose shell asks this page for each file the site requests. This page answers only
-// with the site's own files, read as the browser reads any of them, so the bytes never pass through
-// anyone but this browser, and the site can reach nothing of Canvas: no session, no other file.
+// The site preview: an Asset's site runs on a preview origin of its own, one subdomain per Asset.
+// Its boot page keeps one ZIP of the site and its service worker serves every request from it, so
+// the site works while Canvas is open and after it closes. This page hands the ZIP over once per
+// version and only says which Asset to show and where the site is.
 import { computed, ref, shallowReactive, watch, type Ref } from 'vue'
 import { blobUrl } from '../../../../shared/blob-url'
-import { sitePreviewShell } from '../../../../shared/site-preview'
-import { apiContext, apiFetch } from '../../api/api'
+import { sitePreviewBoot } from '../../../../shared/site-preview'
+import { apiContext, apiFetch, segment } from '../../api/api'
 import { assetFileName, type AssetView } from '../../../../shared/assets'
-import { downloadAsset } from './assets'
+import { assetLabel, downloadAsset } from './assets'
 import { reportDownloadError } from './downloads'
 import { downloadMedia } from './media'
 import { activeInstance } from '../instances/instances'
 import { useRetainedFrame } from './retained-frame'
-import { connectSite, type SiteIndex, type SiteSession, type SiteState } from './site-connection'
+import { connectSite, type SitePayload, type SiteSession, type SiteState } from './site-connection'
 import {
+  listSite,
   maxSiteBytes,
   SiteArchiveError,
   siteLabel,
   siteLayout,
   siteOrigin,
   sitePlan,
-  unpackSite,
+  siteVersion,
 } from '../../utils/files/site-preview'
 
 const template = import.meta.env.VITE_CANVAS_SITE_PREVIEW as string | undefined
@@ -33,57 +34,98 @@ export const assetSite = (asset: Pick<AssetView, 'files'>) =>
 
 const sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads'
 
-/** Reads an Asset's site: its own files, or those of its one archive, unpacked here. */
-async function readSite(asset: AssetView, context = apiContext()): Promise<SiteIndex> {
+/** One file of the Asset, as its version holds it. */
+async function readFile(
+  file: AssetView['files'][number],
+  context: ReturnType<typeof apiContext>,
+): Promise<ArrayBuffer> {
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1)
+  const response = await apiFetch(blobUrl({ hash: file.current.hash, filename: name }), {}, context)
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.arrayBuffer()
+}
+
+/** The length a response declares, when it declares one. */
+function lengthOf(response: Response) {
+  const length = Number(response.headers.get('content-length'))
+  return Number.isSafeInteger(length) && length > 0 ? length : undefined
+}
+
+/** `bytes` in order, as the stream the transfer reads them from. */
+function streamOf(bytes: Uint8Array, step = 1 << 20): ReadableStream<Uint8Array> {
+  let at = 0
+  return new ReadableStream({
+    pull(controller) {
+      if (at >= bytes.length) return controller.close()
+      controller.enqueue(bytes.slice(at, (at += step)))
+    },
+  })
+}
+
+/**
+ * Reads an Asset's site as the preview origin takes it: the one ZIP the site travels in, and what it
+ * holds. A site of files travels as the Asset's own download; its one archive travels as it is.
+ */
+async function prepareSite(
+  asset: AssetView,
+  title: string,
+  context = apiContext(),
+): Promise<SitePayload> {
   const plan = sitePlan(asset.files.map((file) => file.path))
-  const read = async (file: AssetView['files'][number]) => {
-    const name = file.path.slice(file.path.lastIndexOf('/') + 1)
-    const response = await apiFetch(
-      blobUrl({ hash: file.current.hash, filename: name }),
-      {},
-      context,
-    )
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return response.arrayBuffer()
-  }
-  if (plan?.kind === 'files') {
+  if (!plan) throw new SiteArchiveError('unreadable')
+  // The same files make the same site; any change to one of them is another version.
+  const version = await siteVersion(asset.files.map((file) => `${file.path}\t${file.current.hash}`))
+  if (plan.kind === 'files') {
     const prefix = plan.root ? `${plan.root}/` : ''
+    const files = asset.files.map((file) => ({
+      path: file.path.slice(prefix.length),
+      entry: file.path,
+      size: file.current.size,
+      modified: file.current.createdAt,
+    }))
     return {
-      entry: plan.entry,
-      files: new Map(
-        asset.files
-          .filter((file) => file.path.startsWith(prefix))
-          .map((file) => [
-            file.path.slice(prefix.length),
-            {
-              size: file.current.size,
-              modified: file.current.createdAt,
-              read: () => read(file),
-            },
-          ]),
-      ),
+      manifest: {
+        version,
+        title,
+        kind: 'files',
+        root: plan.root,
+        entry: plan.entry,
+        total: files.reduce((sum, file) => sum + file.size, 0),
+        files,
+      },
+      // The Asset's own download is the ZIP of exactly these files, under exactly these paths.
+      open: async () => {
+        const response = await apiFetch(`/api/assets/${segment(asset.id)}/archive`, {}, context)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return { body: response.body, size: lengthOf(response) }
+      },
     }
   }
-  const archive = plan && asset.files.find((file) => file.path === plan.path)
+  const archive = asset.files.find((file) => file.path === plan.path)
   if (!archive) throw new SiteArchiveError('unreadable')
-  // An archive is read whole before it unpacks; one larger than what it may unpack is refused first.
+  // An archive is read whole to list what it holds, and refused before that when it is too large.
   if (archive.current.size > maxSiteBytes) throw new SiteArchiveError('large')
-  const unpacked = await unpackSite(new Uint8Array(await read(archive)))
-  const layout = siteLayout([...unpacked.keys()])
+  const bytes = new Uint8Array(await readFile(archive, context))
+  const entries = await listSite(bytes)
+  const layout = siteLayout(entries.map((entry) => entry.name))
   if (!layout) throw new SiteArchiveError('empty')
   const prefix = layout.root ? `${layout.root}/` : ''
   return {
-    entry: layout.entry,
-    files: new Map(
-      [...unpacked]
-        .filter(([path]) => path.startsWith(prefix))
-        // Each answer transfers its copy; the unpacked bytes stay for the next request. An archive's
-        // entries keep no time a listing could trust, so it shows their sizes alone.
-        .map(([path, bytes]) => [
-          path.slice(prefix.length),
-          { size: bytes.length, read: async () => bytes.slice().buffer },
-        ]),
-    ),
+    manifest: {
+      version,
+      title,
+      kind: 'archive',
+      root: layout.root,
+      entry: layout.entry,
+      total: bytes.length,
+      files: entries.map((entry) => ({
+        path: entry.name.slice(prefix.length),
+        entry: entry.name,
+        size: entry.size,
+      })),
+    },
+    // The ZIP travels exactly as it came; the worker inflates each file as it is asked for.
+    open: async () => ({ body: streamOf(bytes), size: bytes.length }),
   }
 }
 
@@ -122,7 +164,7 @@ export function useSitePreview(
     const shell = origin.value.value
     return {
       key: current.key,
-      src: `${shell}${sitePreviewShell}`,
+      src: `${shell}${sitePreviewBoot}`,
       attributes: {
         class: 'site-frame',
         title: current.title,
@@ -134,7 +176,9 @@ export function useSitePreview(
         const context = apiContext()
         sessions.set(
           current.key,
-          connectSite(frame, shell, current, (asset) => readSite(asset, context)),
+          connectSite(frame, shell, current, (asset) =>
+            prepareSite(asset, assetLabel(asset), context),
+          ),
         )
         return () => {
           sessions.get(current.key)?.dispose()
@@ -161,6 +205,11 @@ export function useSitePreview(
     back: () => session.value?.back(),
     forward: () => session.value?.forward(),
     reload: () => session.value?.reload(),
+    /** The site on its own, served by its worker, with no Canvas page in front of it. */
+    newTab() {
+      const value = origin.value?.value
+      if (value) window.open(`${value}/`, '_blank', 'noopener')
+    },
   }
 }
 

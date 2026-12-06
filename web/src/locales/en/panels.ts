@@ -60,6 +60,7 @@ export default {
     back: 'Back',
     forward: 'Forward',
     reload: 'Reload',
+    newTab: 'Open in a new tab',
     blocked: 'This browser does not allow the site preview here',
     timeout: 'The site preview did not start',
     large: 'This archive is too large to preview',

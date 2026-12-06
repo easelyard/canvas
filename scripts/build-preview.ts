@@ -1,8 +1,8 @@
-// The preview origin's static files, in `dist/preview`: its shell, the shell's service worker, the
-// Markdown page and a folder's listing, with the headers that keep the shell to the Canvas pages
-// allowed to embed it.
+// The preview origin's static files, in `dist/preview`: its boot page, that page's service worker,
+// the Markdown page and a folder's listing, with the headers that keep the boot page to the Canvas
+// pages allowed to embed it.
 // They are deployed on their own (`npm run deploy:preview`) and are no part of the npm package.
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
@@ -54,7 +54,7 @@ await rm(out, { recursive: true, force: true })
 await mkdir(folder, { recursive: true })
 await build({
   ...common,
-  entryPoints: { shell: 'preview/shell.ts', sw: 'preview/sw.ts' },
+  entryPoints: { boot: 'preview/boot.ts', sw: 'preview/sw.ts' },
   format: 'iife',
   define: {
     __CANVAS_PREVIEW_ANCESTORS__: JSON.stringify(ancestors),
@@ -80,18 +80,27 @@ await build({
   plugins: [katexWoff2],
   define: { __CANVAS_ALERT_ICONS__: JSON.stringify(alertIcons) },
 })
-await copyFile(`${root}preview/shell.html`, `${folder}shell.html`)
-// Everything else on the origin is a 404 (`not_found_handling`), so a site lives only in the
-// browser that previews it. Hashed files never change; the shell and its worker are always fresh.
+// The boot page also answers every route the host itself does not know (`not_found_handling`), so a
+// site route opened before its worker runs still registers the worker and says what it needs. Its
+// script is an absolute path, so the page works at any address.
+const boot = await readFile(`${root}preview/boot.html`, 'utf8')
+await writeFile(`${folder}boot.html`, boot)
+await writeFile(`${out}404.html`, boot)
+// Everything else on the origin is the boot page (`not_found_handling`), so a site lives only in the
+// browser that previews it. Hashed files never change; the boot page and its worker are always
+// fresh.
 await writeFile(
   `${out}_headers`,
   `/__canvas__/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
 
-/__canvas__/shell.html
+/__canvas__/boot.html
   Cache-Control: no-store
   Content-Security-Policy: frame-ancestors ${ancestors.join(' ')}
+
+/__canvas__/boot.js
+  Cache-Control: no-store
 
 /__canvas__/sw.js
   Cache-Control: no-store

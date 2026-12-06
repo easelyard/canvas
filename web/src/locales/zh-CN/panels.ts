@@ -60,6 +60,7 @@ export default {
     back: '后退',
     forward: '前进',
     reload: '刷新',
+    newTab: '在新标签页打开',
     blocked: '此浏览器不允许在这里进行站点预览',
     timeout: '站点预览未能启动',
     large: '压缩包过大，无法预览',

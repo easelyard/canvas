@@ -1,27 +1,56 @@
-// The site preview runs a site on an origin of its own, one subdomain per Asset, and that origin
-// holds nothing: its shell hands every request of the site to the Canvas page that embeds it, which
-// answers from the Asset. These are the messages between the three: the page, the shell, and the
-// shell's service worker.
+// The site preview runs a site on an origin of its own, one subdomain per Asset. The Canvas page
+// hands that origin one ZIP of the site, which its service worker serves from then on, so the site
+// keeps working after Canvas closes. These are the messages between the Canvas page and the
+// origin's boot page, between that page and its site frame, and between it and its worker.
 
-/** The shell: the only page the preview origin serves. Its service worker and the Markdown page's
- * script and style sit beside it, and nothing of a site can live under this folder. */
+/** The preview origin's own folder: its boot page, worker and rendered pages; never a site's. */
 export const sitePreviewFolder = '/__canvas__/'
-export const sitePreviewShell = `${sitePreviewFolder}shell.html`
+/** The page Canvas opens first: it compares versions, receives the ZIP and starts the site. */
+export const sitePreviewBoot = `${sitePreviewFolder}boot.html`
+/** The origin's Cache Storage: the site's ZIP, and the manifest describing it. */
+export const sitePreviewCache = 'canvas-site'
+export const sitePreviewManifestKey = `${sitePreviewFolder}site.json`
+export const sitePreviewZipKey = `${sitePreviewFolder}site.zip`
 
-/** Shell → page by `postMessage`, carrying nothing: loaded and waiting for its port. */
+/** Boot page → Canvas by `postMessage`, carrying nothing: loaded and waiting for its port. */
 export interface SitePreviewReady {
   type: 'canvas-site:ready'
 }
-/** Page → shell by `postMessage`, with the port every later message travels: show this path,
- * under this title. */
-export interface SitePreviewInit {
-  type: 'canvas-site:init'
+
+/** One file of the site: its path in the site, and the ZIP entry that holds it. */
+export interface SitePreviewManifestFile {
+  path: string
   entry: string
-  title: string
+  size: number
+  modified?: number
 }
 
-/** Shell → page over the port. */
-/** Shell → page over the port: where the site is now, and whether its own history can move. */
+/**
+ * What the origin keeps of the site, and what its worker serves from. It is written only after the
+ * ZIP is, so a manifest that is there always describes a ZIP that is complete.
+ */
+export interface SitePreviewManifest {
+  /** The site's content: the same for two loads of the same files, different for any change. */
+  version: string
+  title: string
+  kind: 'files' | 'archive'
+  /** The ZIP prefix the site's paths are under, `''` for none. */
+  root: string
+  /** The site path it opens at, as it is served. */
+  entry: string
+  /** The bytes the transfer carries, as far as Canvas knows them before it starts. */
+  total: number
+  files: SitePreviewManifestFile[]
+  complete: true
+}
+
+/** Canvas → boot page by `postMessage`, with the port every later message travels. */
+export interface SitePreviewInit {
+  type: 'canvas-site:init'
+  manifest: Omit<SitePreviewManifest, 'complete'>
+}
+
+/** Canvas → boot over the port: where the site is, and whether its own history can move. */
 export interface SitePreviewLocationMessage {
   type: 'location'
   /** The site's path with its query and fragment, without the preview's own `force_dir_view`. */
@@ -30,32 +59,27 @@ export interface SitePreviewLocationMessage {
   canForward: boolean
 }
 
-export type SitePreviewShellMessage =
-  | { type: 'ready' }
-  /** The browser refused the service worker; `reason` is what it said. */
-  | { type: 'blocked'; reason: string }
-  /** One request of the site; `dirView` asks for a folder's listing even when it has a page. */
-  | { type: 'fetch'; id: number; path: string; dirView: boolean }
+/** Boot page → Canvas over the port: the ZIP is wanted, the site is showing, or it failed. */
+export type SitePreviewBootMessage =
+  | { type: 'transfer' }
+  | { type: 'showing' }
+  | { type: 'failed'; reason: string }
   | SitePreviewLocationMessage
 
-/** Page → shell over the port: an answer, another path to show, or the site changed. */
-export type SitePreviewPageMessage =
-  | ({ type: 'response'; id: number } & SitePreviewAnswer)
+/** Canvas → boot over the port: the ZIP's bytes and their end, or a site navigation. */
+export type SitePreviewBootCommand =
+  | { type: 'canvas-site:size'; total: number }
+  | { type: 'canvas-site:chunk'; body: ArrayBuffer }
+  | { type: 'canvas-site:end' }
+  | { type: 'canvas-site:abort' }
+  | { type: 'update'; manifest: Omit<SitePreviewManifest, 'complete'> }
   | { type: 'open'; entry: string }
   | { type: 'reload' }
-  /** Move the site's own history, as a browser's Back and Forward do. */
   | { type: 'back' }
   | { type: 'forward' }
 
-/** What one request of the site gets. A `location` redirects; the body travels transferred; a
- * `listing` is a folder the service worker writes as a page. */
-export interface SitePreviewAnswer {
-  status: number
-  contentType?: string
-  location?: string
-  body?: ArrayBuffer
-  listing?: SiteListing
-}
+/** Boot page → its worker: a whole site is now stored, so what the worker held is not current. */
+export const sitePreviewStored = 'canvas-site:stored'
 
 /** The query that lists a folder even when it has a page: `?force_dir_view=1`. */
 export const forceDirView = 'force_dir_view'
@@ -67,11 +91,4 @@ export interface SiteListing {
   /** Its folders, then its files, in the order the Asset's tree shows them. A size or time the
    * site does not know is left out. */
   entries: Array<{ name: string; folder: boolean; size?: number; modified?: number }>
-}
-
-/** Service worker → shell, with a port for the answer: one request of a document it serves. */
-export interface SitePreviewFetch {
-  type: 'canvas-site:fetch'
-  path: string
-  dirView: boolean
 }
