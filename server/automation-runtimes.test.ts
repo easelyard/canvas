@@ -37,7 +37,7 @@ test(
   async (t) => {
     const binary = process.env.CANVAS_TEST_CORE_BINARY
     if (!binary)
-      return t.skip('Set CANVAS_TEST_CORE_BINARY to an official isolated herdr-core 0.1.22')
+      return t.skip('Set CANVAS_TEST_CORE_BINARY to an official isolated herdr-core 0.1.23')
     const root = await mkdtemp(join(tmpdir(), 'cv-automation-core-'))
     const socket = join(root, 'core.sock')
     const env = {

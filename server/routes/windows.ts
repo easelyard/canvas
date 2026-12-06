@@ -197,8 +197,11 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     }
   })
   app.post('/api/sources/:id/spaces', async (c) => {
-    const { name, sourceSpaceId } = createSpaceSchema.parse(await c.req.json())
-    return c.json(await runtimes.createSpace(source(c.req.param('id')), name, sourceSpaceId), 201)
+    const { name, sourceSpaceId, referenceWindowId } = createSpaceSchema.parse(await c.req.json())
+    return c.json(
+      await runtimes.createSpace(source(c.req.param('id')), name, sourceSpaceId, referenceWindowId),
+      201,
+    )
   })
   app.patch('/api/sources/:id/spaces/:space', async (c) => {
     const { name } = nameSchema.parse(await c.req.json())
@@ -212,9 +215,14 @@ export function windowRoutes({ app, store, terminals, options, order, source }: 
     return c.json({ ok: true })
   })
   app.post('/api/sources/:id/spaces/:space/windows', async (c) => {
-    const { name } = createWindowSchema.parse(await c.req.json())
+    const { name, referenceWindowId } = createWindowSchema.parse(await c.req.json())
     return c.json(
-      await runtimes.createWindow(source(c.req.param('id')), c.req.param('space'), name),
+      await runtimes.createWindow(
+        source(c.req.param('id')),
+        c.req.param('space'),
+        name,
+        referenceWindowId,
+      ),
       201,
     )
   })

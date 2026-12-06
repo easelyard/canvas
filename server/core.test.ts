@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ import {
 } from './runtimes.ts'
 import { type Source } from './state.ts'
 import { CoreRpc } from './core/rpc.ts'
-import { CoreLayout } from './core/layout.ts'
+import { CoreLayout, panes } from './core/layout.ts'
 import type { WindowTransport } from './transport.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { gridText } from './test-grid.ts'
@@ -42,7 +43,7 @@ test(
   async (t) => {
     const binary = process.env.CANVAS_TEST_CORE_BINARY
     if (!binary) {
-      t.skip('Set CANVAS_TEST_CORE_BINARY to an official isolated herdr-core 0.1.22')
+      t.skip('Set CANVAS_TEST_CORE_BINARY to an official isolated herdr-core 0.1.23')
       return
     }
     const root = await mkdtemp(join(tmpdir(), 'cv-core-native-'))
@@ -179,6 +180,18 @@ test(
         .windows.some((item) => item.id === other.windowId),
     )
     await closeWindow(source, created.spaceId, other.windowId)
+    // A space created without a source has no folder of its own: its first terminal starts
+    // where the core itself runs, not in the fixture HOME (a local caller is never "from afar").
+    const bare = await layout.createSpace('Bare')
+    const bareSnapshot = await layout.snapshot()
+    const bareTab = bareSnapshot.spaces
+      .find((item) => item.id === bare.spaceId)!
+      .tabs.find((item) => item.id === bare.windowId)!
+    const bareTerminal = bareSnapshot.terminals.find(
+      (item) => item.address === panes(bareTab)[0]!.terminal,
+    )!
+    assert.equal(realpathSync(bareTerminal.cwd), realpathSync(process.cwd()))
+    await layout.closeSpace(bare.spaceId)
     const handle = await openTerminal(source, created.spaceId, created.windowId)
     handles.push(handle)
     const client = await handle.connect(90, 25)

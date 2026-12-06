@@ -81,6 +81,7 @@ export function useCanvasWindows(scene: CanvasScene) {
           {
             ...(name?.trim() ? { name: name.trim() } : {}),
             ...(!spaceId && sourceSpaceId ? { sourceSpaceId } : {}),
+            ...(reference ? { referenceWindowId: reference } : {}),
           },
         ))
       if (destination) {

@@ -173,13 +173,13 @@ export const coreRuntime: Runtime = {
   resources: (source) => withCore(source, listingOf),
   nativeSocket: (source) => rememberEndpoint(source, () => discoverCoreSocket(source)),
   watch,
-  createSpace: (source, label, sourceSpaceId) =>
-    withCore(source, (layout) => layout.createSpace(label, sourceSpaceId)),
+  createSpace: (source, label, sourceSpaceId, referenceWindowId) =>
+    withCore(source, (layout) => layout.createSpace(label, sourceSpaceId, referenceWindowId)),
   renameSpace: (source, spaceId, label) =>
     withCore(source, (layout) => layout.renameSpace(spaceId, label)),
   closeSpace: (source, spaceId) => withCore(source, (layout) => layout.closeSpace(spaceId)),
-  createWindow: (source, spaceId, label) =>
-    withCore(source, (layout) => layout.createWindow(spaceId, label)),
+  createWindow: (source, spaceId, label, referenceWindowId) =>
+    withCore(source, (layout) => layout.createWindow(spaceId, label, referenceWindowId)),
   renameWindow: (source, spaceId, windowId, label) =>
     withCore(source, (layout) => layout.renameWindow(spaceId, windowId, label)),
   closeWindow: (source, spaceId, windowId) =>

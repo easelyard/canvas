@@ -13,6 +13,8 @@ import {
   type CoreTab,
   type CoreTerminal,
 } from './layout.ts'
+import { coreDisplay } from './display.ts'
+import { CoreRpcError } from './rpc.ts'
 
 const copy = <T>(value: T): T => structuredClone(value)
 const pane = (id: string, terminal: string, extra: Partial<CoreNode> = {}): CoreNode => ({
@@ -47,6 +49,7 @@ class FixtureApi implements CoreApi {
   failLabels = false
   failKill = false
   failWrite = false
+  failRunOnce = false
   loseWriteReply = false
   async call(
     method: string,
@@ -75,8 +78,13 @@ class FixtureApi implements CoreApi {
       return { version: this.version }
     }
     if (method === 'terminal.run') {
+      if (this.failRunOnce && typeof params.cwd === 'string') {
+        this.failRunOnce = false
+        throw new CoreRpcError({ message: 'spawn failed', data: { kind: 'spawn_failed' } })
+      }
       const created = terminal(`t${this.terminals.length + 1}`, {
         labels: copy(params.labels as Record<string, string>),
+        ...(typeof params.cwd === 'string' ? { cwd: params.cwd } : {}),
       })
       this.terminals.push(created)
       return copy(created)
@@ -570,4 +578,79 @@ test('a lost successful closure acknowledgement is confirmed without repeating t
     'live',
     'confirming a layout write never changes native lifecycle',
   )
+})
+
+test('a new tab starts where the reference window is, then the space folder, then the core default', async () => {
+  const api = new FixtureApi(),
+    layout = new CoreLayout(api)
+  api.terminals[0]!.foreground = { cwd: '/work/from-reference' }
+  await layout.createWindow('space', 'Referenced', 'tab')
+  let run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
+  assert.equal(run.params.cwd, '/work/from-reference')
+  assert.deepEqual(run.params.size, { cols: 80, rows: 24 })
+  assert.deepEqual(run.params.display, coreDisplay())
+
+  api.doc!.spaces[0]!.folder = '/space/folder'
+  api.terminals.length = 0
+  await layout.createWindow('space', 'By folder')
+  run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
+  assert.equal(run.params.cwd, '/space/folder')
+
+  api.doc = { spaces: [{ id: 'space', name: '', folder: '', tabs: [] }] }
+  api.terminals.length = 0
+  await layout.createWindow('space', 'Default')
+  run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
+  assert.equal(run.params.cwd, undefined)
+  assert.equal(run.params.size, undefined)
+})
+
+test('a terminal on another machine never supplies the folder', async () => {
+  const api = new FixtureApi(),
+    layout = new CoreLayout(api)
+  api.doc!.spaces[0]!.folder = '/space/folder'
+  api.doc!.spaces[0]!.tabs[0]!.root = {
+    id: 'tab',
+    type: 'row',
+    children: [pane('p1', 'other/t1'), pane('p2', 't2')],
+  }
+  api.terminals = [terminal('t2', { cwd: '/work/local' })]
+  await layout.createWindow('space', 'Local')
+  const run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
+  assert.equal(run.params.cwd, '/work/local')
+})
+
+test('a created space records the folder its first terminal used', async () => {
+  const api = new FixtureApi(),
+    layout = new CoreLayout(api)
+  api.doc!.spaces[0]!.folder = ''
+  api.terminals[0]!.foreground = { cwd: '/work/source' }
+  const created = await layout.createSpace('New', 'space', 'tab')
+  const space = api.doc!.spaces.find((item) => item.id === created.spaceId)!
+  assert.equal(space.folder, '/work/source')
+})
+
+test('a spawn failure with an implicit folder retries once without it', async () => {
+  const api = new FixtureApi(),
+    layout = new CoreLayout(api)
+  api.doc!.spaces[0]!.folder = '/gone'
+  api.terminals = []
+  api.failRunOnce = true
+  await layout.createWindow('space', 'Retried')
+  const runs = api.calls.filter((call) => call.method === 'terminal.run')
+  assert.equal(runs.length, 2)
+  assert.equal(runs[0]!.params.cwd, '/gone')
+  assert.equal(runs[1]!.params.cwd, undefined)
+  assert.equal(api.terminals.at(-1)!.cwd, '/tmp/fixture')
+})
+
+test('a split starts where its terminal is, then the space folder', async () => {
+  const api = new FixtureApi(),
+    layout = new CoreLayout(api)
+  api.terminals[0]!.cwd = ''
+  api.terminals[0]!.foreground = null
+  api.doc!.spaces[0]!.folder = '/space/folder'
+  await layout.paneAction('space', 'tab', 'p1', { action: 'split-right' })
+  const run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
+  assert.equal(run.params.cwd, '/space/folder')
+  assert.deepEqual(run.params.size, { cols: 80, rows: 24 })
 })

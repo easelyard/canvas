@@ -18,7 +18,7 @@ import {
   type WindowTransport,
 } from '../transport.ts'
 import type { ClientMessage, ClientShellSnapshot, PaneSurfaceFrame } from '../herdr/wire.ts'
-import { CORE_CELL, coreInput, Win32InputMode } from './input.ts'
+import { coreInput, Win32InputMode } from './input.ts'
 import {
   composeWindow,
   compositionPaneMap,
@@ -38,7 +38,7 @@ import {
   type CoreTerminal,
 } from './layout.ts'
 import { CoreRpc, CoreRpcError, type CoreNotification, type CoreStream } from './rpc.ts'
-import { cssColour, terminalTheme } from '../../shared/terminal-theme.ts'
+import { coreDisplay } from './display.ts'
 
 /** Lines of history a pane keeps, and asks the core for when it attaches. */
 const HISTORY = 2000
@@ -312,12 +312,7 @@ class CoreWindowClient implements WindowTransport {
         history: HISTORY,
         resumed: true,
         // Programs asking for their colours are told the ones Canvas paints with.
-        display: {
-          fg: cssColour(terminalTheme.foreground),
-          bg: cssColour(terminalTheme.background),
-          cursor: cssColour(terminalTheme.cursor),
-          cell: [CORE_CELL.width, CORE_CELL.height],
-        },
+        display: coreDisplay(),
       })
       if (pane.disposed || this.closed) {
         attached.stream.close()
@@ -558,11 +553,14 @@ class CoreWindowClient implements WindowTransport {
       ['blocked', 'error'].includes(terminal.status?.state || '')
     )
       this.notify(terminal, 'attention')
+    // A turn with no status is an agent that has left its shell: herdr-app treats an empty
+    // status as "not an agent" and never lets it ring, so Canvas does not invent a completion.
     if (
       this.initialized &&
       type === 'turn' &&
       terminal.turn > priorTurn &&
-      !['working', 'blocked', 'error'].includes(terminal.status?.state || '')
+      !!terminal.status?.state &&
+      !['working', 'blocked', 'error'].includes(terminal.status.state)
     )
       this.notify(terminal, 'done')
   }
