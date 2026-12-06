@@ -206,7 +206,7 @@ test(
     const input = { signal, ready: () => void gated++ }
     const caller = 'canvas:test-session'
     const sent = await control.send(source, pane, 'echo herdr-$((40+2))', { caller }, input)
-    assert.equal(sent.status, null, 'a shell reports no agent status')
+    assert.equal(sent.status, undefined, 'a send answers the input, not a status')
     const matched = await control.wait(
       source,
       pane,
