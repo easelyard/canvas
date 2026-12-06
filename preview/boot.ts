@@ -13,10 +13,12 @@ import {
   sitePreviewManifestKey,
   sitePreviewStored,
   sitePreviewZipKey,
+  siteUrl,
   type SitePreviewBootCommand,
   type SitePreviewBootMessage,
   type SitePreviewInit,
   type SitePreviewManifest,
+  type SitePreviewPending,
   type SitePreviewReady,
 } from '../shared/site-preview'
 import { originAllowed } from './ancestors'
@@ -28,9 +30,6 @@ const embedder = window.parent
 const connectable = location.pathname === sitePreviewBoot
 /** How long the browser may take to start the service worker before the preview gives up. */
 const WORKER_MS = 10_000
-
-/** The site's address, each segment encoded so that any file name survives as one. */
-const address = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 const worker = startWorker()
 
@@ -62,13 +61,39 @@ function mount() {
   if (!root.isConnected) document.body.append(root)
 }
 
-if (embedder !== window) {
+const embedded = embedder !== window
+/** Canvas's own tab for this site, when it opened one: it hands the ZIP, then the site is the page. */
+const opener = embedded ? undefined : (window.opener as Window | null)
+/** Whether Canvas answered this page; a page it never answers is not Canvas's to wait for. */
+let answered = false
+
+if (embedded) {
   window.addEventListener('message', connect)
   // Nothing in this message is private; the page answers only a boot page it embeds itself.
   embedder.postMessage({ type: 'canvas-site:ready' } satisfies SitePreviewReady, '*')
+} else if (connectable && opener) {
+  // A tab Canvas opened for this site: Canvas hands it the ZIP, and the site replaces this page.
+  window.addEventListener('message', connect)
+  opener.postMessage({ type: 'canvas-site:ready' } satisfies SitePreviewReady, '*')
+  // Canvas answers as soon as it starts preparing; a page that never answers — closed, reloaded, or
+  // opened by something else — leaves the site this origin already keeps, if it keeps one.
+  setTimeout(async () => {
+    if (!port && !answered) await storedSite()
+  }, 3000)
+  // Canvas's tab closing ends its answer: the site this origin keeps is what there is.
+  const closed = setInterval(() => {
+    if (!opener.closed) return
+    clearInterval(closed)
+    if (!port) void storedSite()
+  }, 1000)
 } else if (connectable) {
-  // Canvas opens this page in a frame of its own; on its own it has nothing to show.
-  words('Open this site from Canvas.')
+  // The boot page opened on its own shows the site this origin keeps, if it keeps one.
+  void Promise.all([worker, stored()]).then(async ([error, manifest]) => {
+    if (error) return words(error.message)
+    if (!manifest) return words('Open this site from Canvas.')
+    await controlling()
+    leave(siteUrl(manifest.entry, location.origin)?.href ?? '/')
+  })
 } else {
   // A route the worker could not answer: once it can, reloading through it serves the route.
   void Promise.all([worker, stored()]).then(async ([error, manifest]) => {
@@ -94,17 +119,23 @@ let queued: { manifest: Omit<SitePreviewManifest, 'complete'>; reload: boolean }
 
 const send = (message: SitePreviewBootMessage) => port?.postMessage(message)
 
-/** Canvas's one handshake, from the page that embeds this one, on an origin allowed to embed it. */
+/** Canvas's one handshake: the page that embeds this one, or the page that opened its tab. */
 function connect(event: MessageEvent) {
-  const init = event.data as SitePreviewInit | undefined
+  // Nothing in this message is private; the page answers only a boot page it embeds itself.
+  const expected = embedded ? embedder : opener
   if (
-    port ||
-    event.source !== embedder ||
-    !originAllowed(event.origin, __CANVAS_PREVIEW_ANCESTORS__) ||
-    init?.type !== 'canvas-site:init' ||
-    !event.ports[0]
+    !expected ||
+    event.source !== expected ||
+    !originAllowed(event.origin, __CANVAS_PREVIEW_ANCESTORS__)
   )
     return
+  const init = event.data as SitePreviewInit | SitePreviewPending | undefined
+  // Canvas has this page and is preparing the site; it asks for the ZIP when it has it.
+  if (init?.type === 'canvas-site:pending') {
+    answered = true
+    return
+  }
+  if (port || init?.type !== 'canvas-site:init' || !event.ports[0]) return
   port = event.ports[0]
   port.onmessage = ({ data }) => receive(data as SitePreviewBootCommand)
   void begin(init.manifest, false)
@@ -168,6 +199,8 @@ function write(body: ArrayBuffer) {
     sink.enqueue(new Uint8Array(body))
     received += body.byteLength
     progress()
+    // One chunk in flight: Canvas sends the next only after its predecessor is taken.
+    send({ type: 'canvas-site:ack' })
   } catch {
     // The transfer was aborted; its end will not come.
     sink = undefined
@@ -192,7 +225,10 @@ async function finish() {
       new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/json' } }),
     )
     await controlling()
-    navigator.serviceWorker.controller?.postMessage({ type: sitePreviewStored })
+    // After a hard reload this page has no controller, but the registration has the worker.
+    const registration = await navigator.serviceWorker.ready
+    const active = registration.active ?? navigator.serviceWorker.controller
+    active?.postMessage({ type: sitePreviewStored })
     const next = queued
     queued = undefined
     if (next) void begin(next.manifest, next.reload)
@@ -220,9 +256,20 @@ function fail(reason: string) {
   words(reason)
 }
 
+/** Leaves this page for the site: from here the tab is the site's, with no opener to steer it. */
+function leave(href: string) {
+  window.opener = null
+  location.replace(href)
+}
+
 /** Shows the stored site — in its frame, or again at the page it was on — and says that it does. */
 function show(manifest: SitePreviewManifest, reload: boolean) {
   document.title = manifest.title
+  if (!embedded) {
+    // The tab opened for the site is the site: its worker serves the page from here on.
+    leave(siteUrl(manifest.entry, location.origin)?.href ?? '/')
+    return
+  }
   if (!site) {
     site = document.createElement('iframe')
     site.className = 'site'
@@ -243,17 +290,17 @@ function show(manifest: SitePreviewManifest, reload: boolean) {
 
 /** Opens a path of the site; anything outside it is ignored. */
 function navigate(entry: string) {
-  const url = new URL(entry, location.origin)
-  if (!site || url.origin !== location.origin || url.pathname.startsWith(sitePreviewFolder)) return
-  const href = address(`${url.pathname}${url.search}${url.hash}`)
-  if (!site.src) site.src = href
+  const url = siteUrl(entry, location.origin)
+  if (!site || !url || url.pathname.startsWith(sitePreviewFolder)) return
+  // A name travels as URL wrote it: a space or a non-ASCII character is encoded once, not twice.
+  if (!site.src) site.src = url.href
   // Canvas asked for this page: replace what the site shows instead of stacking it, so the tab's
   // own Back keeps walking the person's history and the toolbar's history keeps the site's.
   else
     try {
       site.contentWindow?.location.replace(url.href)
     } catch {
-      site.src = href
+      site.src = url.href
     }
 }
 
@@ -306,6 +353,16 @@ async function stored(): Promise<SitePreviewManifest | undefined> {
   } catch {
     return undefined
   }
+}
+
+/** The site this origin keeps, if it keeps one: this page gives way to it. */
+async function storedSite() {
+  const manifest = await stored()
+  // Canvas answered meanwhile: its site is the one to show.
+  if (port) return
+  if (!manifest) return words('Open this site from Canvas.')
+  await controlling()
+  leave(siteUrl(manifest.entry, location.origin)?.href ?? '/')
 }
 
 /** The service worker once it is installed and in charge, or why it is not. */
