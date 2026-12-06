@@ -36,6 +36,8 @@ const props = defineProps<{
   /** Shortcuts that mark something: unseen (a draft, new Assets) or live (a recording). */
   attention?: Partial<Record<string, HeaderAttention>>
   addLabel: string
+  /** The icon a card's own Add shows; a card with a membership menu brings its own trigger. */
+  addIcon?: string
   removeLabel?: string
   maximizeLabel?: string
   restoreLabel?: string
@@ -45,10 +47,15 @@ const props = defineProps<{
 const emit = defineEmits<{ add: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
+/** The order the shortcuts fold in: Add is one of them, wherever a card puts it. */
+const order = computed<HeaderOrder>(() => {
+  const priority = [...(props.priority ?? props.shortcuts ?? [])]
+  return priority.includes('add') ? priority : [...priority, 'add']
+})
 const visible = useHeaderCapacity(root, {
   touch: () => !!props.mobile,
   shortcuts: () => [...(props.shortcuts ?? []), 'add'],
-  order: () => [...(props.priority ?? props.shortcuts ?? []), 'add'],
+  order: () => order.value,
 })
 /** A shortcut that is in the menu, not on the header. */
 const folded = (key: string) => !!props.shortcuts?.includes(key) && !visible(key)
@@ -63,7 +70,13 @@ const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
       ...(!visible('add')
-        ? [{ label: props.addLabel, icon: 'i-lucide-layers', onSelect: () => emit('add') }]
+        ? [
+            {
+              label: props.addLabel,
+              icon: props.addIcon || 'i-lucide-layers',
+              onSelect: () => emit('add'),
+            },
+          ]
         : []),
       ...(props.removable && props.expanded
         ? [
@@ -120,18 +133,21 @@ const { open, content, ui } = useCardSurface({
         ><template v-for="key in shortcuts" :key="key"
           ><slot v-if="visible(key) && !trailing?.includes(key)" :name="key" /></template
       ></ToolTransition>
-      <UButton
-        v-if="visible('add')"
-        class="card-add"
-        icon="i-lucide-layers"
-        :title="addLabel"
-        :aria-label="addLabel"
-        @click="emit('add')"
-      />
       <ToolTransition :still="mobile"
         ><template v-for="key in trailing" :key="key"
           ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
       ></ToolTransition>
+      <!-- Add comes after the trailing shortcuts: a card's own membership is worth less than what
+           it is doing now (a recording, a draft). A card with a membership menu hands its trigger. -->
+      <slot v-if="visible('add')" name="add">
+        <UButton
+          class="card-add"
+          :icon="addIcon || 'i-lucide-layers'"
+          :title="addLabel"
+          :aria-label="addLabel"
+          @click="emit('add')"
+        />
+      </slot>
       <UDropdownMenu v-model:open="open" :modal="false" :items="menu" :content="content" :ui="ui">
         <UButton
           ref="triggerButton"

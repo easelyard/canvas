@@ -159,3 +159,26 @@ test('a settled tail stays while it was read within the last fifteen minutes', (
     'recency alone keeps an all-idle head',
   )
 })
+
+test('a quieted window keeps its membership and reports nothing', () => {
+  const resources = [
+    source('a', [
+      {
+        id: 'busy',
+        name: 'Busy',
+        status: 'working',
+        panes: [pane('agent', 'working', 'codex')],
+      },
+      { id: 'stale', name: 'Stale', status: 'idle', panes: [pane('idle', 'idle', 'claude')] },
+    ]),
+  ]
+  const muted = (sourceId: string, windowId: string) => sourceId === 'a' && windowId === 'busy'
+  assert.deepEqual(
+    workingSet(resources, { 'a/busy': 3, 'a/stale': 1 }, 3_600_000, muted).map((entry) => [
+      entry.windowId,
+      entry.status,
+    ]),
+    [['busy', 'unknown']],
+    'the settled tail still ages out exactly as it would unmasked',
+  )
+})

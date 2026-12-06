@@ -21,6 +21,7 @@ import { mergeLiveResources, newerListings } from '../utils/workspace/live-resou
 import { RetryDelay } from '../utils/workspace/retry-delay'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order'
 import { workingSet } from '../utils/workspace/working-set'
+import { useDnd } from '../composables/workspace/dnd'
 import { retainBackgrounds } from '../composables/workspace/backgrounds'
 import { applyComposers } from '../composables/terminal/composers'
 import { clearCaptureTrust } from '../composables/terminal/capture-trust'
@@ -162,6 +163,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         canvases.value.flatMap((canvas) => canvas.nodes.filter(isTerminalNode).map(windowKey)),
       ),
   )
+  /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
+  const dnd = useDnd()
   const indicators = computed(() => {
     if (!discovered.value) return {}
     const assets = useViewStore().features.includes('assets')
@@ -169,16 +172,24 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       canvases.value,
       resources.value,
       (node) => assets || node.type !== 'asset',
+      { window: dnd.windowMuted, canvas: dnd.canvasMuted },
     )
   })
   // Recent settled windows age out of the working set without any other change.
   const clock = useNow({ scheduler: (update) => useIntervalFn(update, 30_000) })
   const workingSetEntries = computed(() =>
     discovered.value
-      ? workingSet(resources.value, state.value?.windowReads || {}, clock.value.getTime())
+      ? workingSet(
+          resources.value,
+          state.value?.windowReads || {},
+          clock.value.getTime(),
+          dnd.windowMuted,
+        )
       : [],
   )
-  const workingSetIndicator = computed(() => agentIndicator(workingSetEntries.value))
+  const workingSetIndicator = computed(() =>
+    agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
+  )
 
   function windowSize(node: Pick<TerminalCanvasNode, 'sourceId' | 'windowId'>): WindowSize {
     return windowSizes.value[windowKey(node)] || defaultWindowSize

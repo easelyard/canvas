@@ -210,3 +210,10 @@ test('a notice that says the same again is the same toast; anything new is its o
   assert.notEqual(id(program, 'x'), id({ ...program, kind: 'attention' }, 'x'))
   assert(id(program, 'x').startsWith('notification:1:b:'), 'the session prefix still scopes it')
 })
+
+test('quieted windows stay out of the badge and the favicon', () => {
+  const masked = (sourceId: string, windowId: string) =>
+    sourceId === 'source' && windowId === 'window'
+  assert.deepEqual(attentionSummary(resources, masked), { count: 1, status: 'done' })
+  assert.equal(faviconStatus(resources, masked), 'done')
+})

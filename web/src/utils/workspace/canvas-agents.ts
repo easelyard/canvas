@@ -18,6 +18,7 @@ export function canvasAgents(
   canvas: Canvas | undefined,
   resources: readonly SourceResource[],
   order: OverviewOrder = 'native',
+  masked?: (sourceId: string, windowId: string) => boolean,
 ): CanvasAgent[] {
   const windows =
     canvas &&
@@ -43,7 +44,7 @@ export function canvasAgents(
               pane,
               window,
               context: [source.name, space.name].filter(Boolean).join(' / '),
-              status: available ? pane.status : 'unknown',
+              status: available && !masked?.(source.id, window.id) ? pane.status : 'unknown',
               available,
             })
         }

@@ -68,12 +68,16 @@ export function notificationStands(
   )
 }
 
-export function attentionSummary(resources: readonly SourceResource[]) {
+export function attentionSummary(
+  resources: readonly SourceResource[],
+  masked?: (sourceId: string, windowId: string) => boolean,
+) {
   const windows = new Map<string, 'attention' | 'done'>()
   for (const source of resources) {
     if (source.status !== 'online' || source.error) continue
     for (const space of source.spaces)
       for (const window of space.windows) {
+        if (masked?.(source.id, window.id)) continue
         const states = window.panes.length
           ? window.panes.map((pane) => pane.status)
           : [window.status]
@@ -96,14 +100,19 @@ export function attentionSummary(resources: readonly SourceResource[]) {
 }
 
 /** Favicon reflects every native state; the badge only counts actionable windows. */
-export function faviconStatus(resources: readonly SourceResource[]): ProgramStatus | undefined {
+export function faviconStatus(
+  resources: readonly SourceResource[],
+  masked?: (sourceId: string, windowId: string) => boolean,
+): ProgramStatus | undefined {
   const statuses = resources
     .filter((source) => source.status === 'online' && !source.error)
     .flatMap((source) =>
       source.spaces.flatMap((space) =>
-        space.windows.flatMap((window) =>
-          window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
-        ),
+        space.windows
+          .filter((window) => !masked?.(source.id, window.id))
+          .flatMap((window) =>
+            window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
+          ),
       ),
     )
   return statuses.length ? aggregateStatus(statuses) : undefined

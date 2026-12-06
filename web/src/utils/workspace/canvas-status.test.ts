@@ -195,3 +195,29 @@ test('agent indicators count agents and report their highest priority; no agents
     { count: 3, status: 'done' },
   )
 })
+
+test('quieted terminals and canvases keep their counts but report nothing', () => {
+  const masks = {
+    window: (sourceId: string, windowId: string) => sourceId === 'a' && windowId === 'attention',
+    canvas: (canvasId: string) => canvasId === 'attention',
+  }
+  const result = canvasIndicators(
+    [
+      canvas('done', [terminal('working'), terminal('done')]),
+      canvas('attention', [terminal('attention')]),
+    ],
+    resources,
+    () => true,
+    masks,
+  )
+  assert.deepEqual(result.overview, { count: 3, status: 'done' })
+  assert.deepEqual(result.done, { count: 2, status: 'done' })
+  assert.deepEqual(result.attention, { count: 1, status: 'unknown' })
+  assert.deepEqual(connectionIndicator(resources[0]!, 'Connecting', masks.window), {
+    indicator: { count: 3, status: 'done' },
+  })
+  assert.deepEqual(agentIndicator([{ status: 'done' }, { status: 'working' }], true), {
+    count: 2,
+    status: 'unknown',
+  })
+})

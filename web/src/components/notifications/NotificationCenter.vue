@@ -33,6 +33,7 @@ import {
 import { statusColor } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { toastAction } from '../../composables/notify'
+import { agentNotificationAllowed, useDnd } from '../../composables/workspace/dnd'
 import { canvasHref } from '../../utils/canvas/canvas-location'
 import { useWorkspaceStore } from '../../stores/workspace'
 import canvasIcon from '../../../public/icons/canvas.svg?raw'
@@ -50,6 +51,22 @@ const emit = defineEmits<{ open: [event: CanvasNotification]; go: [event: Canvas
 const { t } = useI18n()
 const toast = useToast(),
   context = apiContext()
+const workspace = useWorkspaceStore()
+const dnd = useDnd(props.backendId)
+/** An agent's own status change, as opposed to a notice a program asked for or an update. */
+function agentNotice(event: CanvasNotification) {
+  return (event.kind === 'attention' || event.kind === 'done') && event.origin !== 'program'
+}
+/** A quieted terminal interrupts nothing; one awake canvas showing it is enough to push. */
+function agentMuted(sourceId: string, windowId: string) {
+  return !agentNotificationAllowed({
+    windowMuted: dnd.windowMuted(sourceId, windowId),
+    canvases: workspace.windowCanvases(sourceId, windowId).map((canvas) => canvas.id),
+    canvasMuted: dnd.canvasMuted,
+  })
+}
+const agentAllowed = (event: CanvasNotification) =>
+  !agentMuted(event.sourceId, event.windowId ?? '')
 const owner = uuid(),
   toastPrefix = `notification:${context.revision}:${props.backendId}:`
 let releaseOwner = holdNotificationOwner(owner),
@@ -72,11 +89,11 @@ const pending = new Map<
 >()
 let timer: ReturnType<typeof setTimeout> | undefined,
   disposed = false
-const summary = computed(() => attentionSummary(props.displayResources))
+const summary = computed(() => attentionSummary(props.displayResources, agentMuted))
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const originalIcon = `${import.meta.env.BASE_URL}icons/canvas.svg`
 const favicon = computed(() => {
-  const status = faviconStatus(props.displayResources)
+  const status = faviconStatus(props.displayResources, agentMuted)
   return status
     ? `data:image/svg+xml,${encodeURIComponent(
         canvasIcon.replace(
@@ -165,6 +182,8 @@ function description(event: CanvasNotification) {
     .join('\n')
 }
 function show(event: CanvasNotification, focus?: PaneFocus) {
+  // A quieted agent's status change is no interruption, but the notice keeps its place in history.
+  if (agentNotice(event) && !agentAllowed(event)) return
   const important = event.kind === 'attention' || event.kind === 'done',
     key = notificationKey(event)
   const previous = active.get(key)
@@ -258,7 +277,11 @@ function reconcile() {
   }
   const now = Date.now()
   for (const [key, item] of pending) {
-    if (item.expires <= now || (item.focus && !samePane(item.focus, props.focus))) {
+    if (
+      item.expires <= now ||
+      (item.focus && !samePane(item.focus, props.focus)) ||
+      (agentNotice(item.event) && !agentAllowed(item.event))
+    ) {
       pending.delete(key)
       continue
     }
@@ -314,6 +337,8 @@ function receive(value: unknown) {
   seen.add(value.id)
   if (seen.size > 256) seen.delete(seen.values().next().value!)
   if (value.kind === 'attention' || value.kind === 'done') {
+    // A quieted agent is not pushed at all; the notice is history, not an interruption.
+    if (agentNotice(value) && !agentAllowed(value)) return
     const now = Date.now()
     pending.set(notificationKey(value), {
       event: value,

@@ -12,6 +12,7 @@ import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
 import TerminalNode from '../terminal/TerminalNode.vue'
 import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
+import { useDnd } from '../../composables/workspace/dnd'
 import { uiZoom } from '../../composables/ui-scale'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { editSource } from '../../composables/workspace/dialogs'
@@ -31,6 +32,8 @@ const { workspace, shell, view, camera, graph, layout, paging, focus, morph } = 
 const { nodes, getViewport } = scene.flow
 const navigation = camera.navigation
 const fileDrop = useTemplateRef('fileDrop')
+/** A quieted terminal is not reported on the minimap either; its card keeps the real details. */
+const dnd = useDnd()
 
 /** Every canvas has its own background. */
 const background = computed(() =>
@@ -91,7 +94,10 @@ const empty = computed(() => {
       action: {
         label: t('app.addWindows'),
         icon: 'i-lucide-layers',
-        onClick: () => scene.cards.addToCanvas(),
+        onClick: () => {
+          const canvas = scene.canvas.value
+          if (canvas) void scene.dialogs.addWindows({ canvas })
+        },
       },
     }
   if (workspace.allWindows.length && view.filtered)
@@ -134,7 +140,10 @@ function minimapClass(node: GraphNode) {
   if (node.type === 'terminal')
     return [
       'minimap-card minimap-window',
-      node.data.statusFresh && needsAttention(node.data.status) && 'minimap-pulse',
+      node.data.statusFresh &&
+        !dnd.windowMuted(node.data.sourceId, node.data.windowId) &&
+        needsAttention(node.data.status) &&
+        'minimap-pulse',
       paging.active.value && paging.current.value?.id === pageId(node) && 'minimap-current',
     ]
       .filter(Boolean)
@@ -142,7 +151,10 @@ function minimapClass(node: GraphNode) {
   return node.type === 'note' || node.type === 'asset' ? 'minimap-card' : 'minimap-decoration'
 }
 function minimapColor(node: GraphNode) {
-  if (node.type === 'terminal') return statusColor(node.data.status)
+  if (node.type === 'terminal')
+    return statusColor(
+      dnd.windowMuted(node.data.sourceId, node.data.windowId) ? 'unknown' : node.data.status,
+    )
   if (node.type === 'note') return noteColor(node.data.color)
   return node.type === 'asset' ? '#8796b3' : 'transparent'
 }

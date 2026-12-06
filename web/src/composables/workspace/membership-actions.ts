@@ -1,0 +1,80 @@
+// What a card's "Canvases" control asks: which canvases hold it, and joining or leaving one.
+// Every card type goes through here, so add, remove and the current canvas's undo agree.
+import { ref } from 'vue'
+import { segment, uuid, write } from '../../api/api'
+import { notify } from '../notify'
+import type { Canvas } from '../../api/types'
+import type { CanvasScene } from '../canvas/scene/scene'
+import {
+  nodeForCard,
+  nodeForWindow,
+  placeTerminalNodes,
+  type WindowRef,
+} from '../../utils/workspace/canvas-membership'
+
+export type MembershipTarget =
+  | ({ kind: 'terminal' } & WindowRef)
+  | { kind: 'card'; canvasId: string; nodeId: string; assetId?: string }
+
+export function useMembership(scene: CanvasScene) {
+  const { workspace } = scene
+  const busy = ref(false)
+
+  function member(target: MembershipTarget, canvas: Canvas): boolean {
+    return target.kind === 'terminal'
+      ? !!nodeForWindow(canvas, target.sourceId, target.windowId)
+      : !!nodeForCard(canvas, target.nodeId, target.assetId)
+  }
+
+  async function join(target: MembershipTarget, canvas: Canvas) {
+    if (target.kind === 'terminal') {
+      const [node] = placeTerminalNodes(
+        canvas,
+        [target],
+        (item) => workspace.windowSize(item),
+        uuid,
+      )
+      await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
+    } else {
+      // A reference joins the target canvas beside what it already holds.
+      const x = Math.max(80, ...canvas.nodes.map((node) => node.x + node.width + 24))
+      await write(`/api/canvases/${segment(canvas.id)}/references`, 'POST', {
+        sourceCanvasId: target.canvasId,
+        nodeId: target.nodeId,
+        x,
+        y: 80,
+      })
+    }
+    await workspace.sync()
+  }
+
+  async function leave(target: MembershipTarget, canvas: Canvas) {
+    const node =
+      target.kind === 'terminal'
+        ? nodeForWindow(canvas, target.sourceId, target.windowId)
+        : nodeForCard(canvas, target.nodeId, target.assetId)
+    if (!node) return
+    // Leaving the canvas being shown is that canvas's own remove: it keeps the undo offer.
+    if (scene.route.canvasId.value === canvas.id) {
+      await scene.cards.remove(node.id)
+      return
+    }
+    await write(`/api/canvases/${segment(canvas.id)}/nodes/${segment(node.id)}`, 'DELETE')
+    await workspace.sync()
+  }
+
+  async function set(target: MembershipTarget, canvas: Canvas, joined: boolean) {
+    if (busy.value) return
+    busy.value = true
+    try {
+      if (joined) await join(target, canvas)
+      else await leave(target, canvas)
+    } catch (reason) {
+      notify.error(reason)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  return { busy, member, set }
+}

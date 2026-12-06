@@ -12,15 +12,21 @@ import { statusLabel } from '../../utils/status'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { Source, SourceResource, TerminalCanvasNode } from '../../api/types'
+import type { ProgramStatus, Source, SourceResource, TerminalCanvasNode } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { confirmAction, editSource } from '../../composables/workspace/dialogs'
+import { useDnd } from '../../composables/workspace/dnd'
+import CanvasMembershipMenu from './CanvasMembershipMenu.vue'
 import WindowTitle from './WindowTitle.vue'
 
 // Every connection with its spaces and windows, and the native operations on them.
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell } = scene
+const dnd = useDnd()
+/** A quieted window reads as not reported here too; its own card keeps the real details. */
+const shownStatus = (status: ProgramStatus, sourceId: string, windowId: string) =>
+  dnd.windowMuted(sourceId, windowId) ? 'unknown' : status
 const expanded = ref('')
 /** A click elsewhere closes the panel and keeps the focus that click gave. */
 let clickedOutside = false
@@ -224,24 +230,34 @@ function removeSource(source: Source) {
               >
                 <StatusDot
                   class="flex-none"
-                  :status="window.status"
+                  :status="shownStatus(window.status, source.id, window.id)"
                   :pulse="
                     workspace.freshStatuses &&
                     online(resourceOf(source)) &&
-                    needsAttention(window.status)
+                    needsAttention(shownStatus(window.status, source.id, window.id))
                   "
-                  :title="statusLabel(window.status)"
+                  :title="statusLabel(shownStatus(window.status, source.id, window.id))"
                 />
                 <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
-                <UButton
-                  icon="i-lucide-layers"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :title="t('app.addToCanvas')"
-                  :aria-label="t('app.addToCanvas')"
-                  @click="scene.cards.addToCanvas(windowRef(source.id, space.id, window.id))"
-                />
+                <CanvasMembershipMenu
+                  :target="{
+                    kind: 'terminal',
+                    sourceId: source.id,
+                    spaceId: space.id,
+                    windowId: window.id,
+                  }"
+                >
+                  <template #default="{ open }"
+                    ><UButton
+                      icon="i-lucide-layout-grid"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :active="open"
+                      :title="t('app.canvases')"
+                      :aria-label="t('app.canvases')"
+                  /></template>
+                </CanvasMembershipMenu>
                 <UButton
                   icon="i-lucide-ellipsis"
                   color="neutral"

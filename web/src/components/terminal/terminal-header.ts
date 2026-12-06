@@ -9,6 +9,7 @@ export const terminalHeaderOrder = [
   'keyboard',
   ['composer', 'assets'],
   'record',
+  'add',
   'zoom',
 ] as const
 

@@ -15,6 +15,7 @@ import { noteText } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
+import CanvasMembershipMenu from '../workspace/CanvasMembershipMenu.vue'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
 import CardPreview from '../canvas/CardPreview.vue'
@@ -272,12 +273,25 @@ function dragNote(event: DragEvent) {
           :mobile="!!data.mobile && !!data.focus"
           :shortcuts="shortcuts"
           :priority="['copy', 'zoom']"
-          :add-label="t('app.addToOtherCanvas')"
+          :add-label="t('app.canvases')"
+          add-icon="i-lucide-layout-grid"
           :remove-label="t('panels.note.remove')"
           @add="data.onAction('add', id)"
           @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onAction('remove', id)"
         >
+          <template #add
+            ><CanvasMembershipMenu :target="{ kind: 'card', canvasId: data.canvasId, nodeId: id }">
+              <template #default="{ open }"
+                ><UButton
+                  class="card-add"
+                  icon="i-lucide-layout-grid"
+                  :active="open"
+                  :title="t('app.canvases')"
+                  :aria-label="t('app.canvases')"
+              /></template>
+            </CanvasMembershipMenu>
+          </template>
           <template #zoom
             ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
           /></template>
