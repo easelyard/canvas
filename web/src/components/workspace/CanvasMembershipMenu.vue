@@ -67,6 +67,6 @@ const { open, content, ui } = useCardSurface({
 
 <style scoped>
 .membership-trigger {
-  display: contents;
+  display: inline-flex;
 }
 </style>
