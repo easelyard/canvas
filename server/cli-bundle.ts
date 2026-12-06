@@ -1,8 +1,21 @@
-// The one-file Canvas build: the CLI, the server it starts and every dependency.
+// The one-file Canvas build: the CLI, the server it starts, every dependency and the terminal
+// engine. A server copies this file alone to each machine it connects, so nothing it needs may
+// live beside it.
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { brotliCompressSync, constants } from 'node:zlib'
 import type { BuildOptions, Plugin } from 'esbuild'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+
+let engine: string | undefined
+/** libghostty-vt, compressed into the bundle: 826 KiB of WebAssembly travel as about 300 KiB. */
+function embeddedEngine(): string {
+  return (engine ??= brotliCompressSync(
+    readFileSync(new URL('ghostty/ghostty-vt.wasm', import.meta.url)),
+    { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } },
+  ).toString('base64'))
+}
 
 /** How `canvas.mjs` is built; `buildInfo` replaces the unversioned source module. */
 export function bundleOptions(buildInfoModule?: string): BuildOptions {
@@ -31,7 +44,10 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
       js: "import { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
     },
     external: ['bufferutil', 'utf-8-validate', 'esbuild'],
-    define: { __CANVAS_BUNDLE__: 'true' },
+    define: {
+      __CANVAS_BUNDLE__: 'true',
+      __CANVAS_GHOSTTY_WASM__: JSON.stringify(embeddedEngine()),
+    },
     legalComments: 'none',
     logLevel: 'warning',
     plugins,

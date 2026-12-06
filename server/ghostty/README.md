@@ -15,4 +15,8 @@ server uses. Layouts and enum values are read from the module's own manifest at 
 1.x module replaces the file without changes here; `ghostty.test.ts` checks the hash above, so
 update it together with the file.
 
+The one-file build (`canvas.mjs`) carries the module inside it, Brotli-compressed
+(`server/cli-bundle.ts`), so the CLI a server copies to a machine is whole on its own. From source
+the module is read from this folder.
+
 This build has no Kitty graphics.
