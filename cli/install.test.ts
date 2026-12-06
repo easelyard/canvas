@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { cliArgs, cliEntry } from './test-cli.ts'
 
 const run = promisify(execFile)
-const LAUNCHER = '#!/bin/sh\n# @thezzisu/canvas managed launcher\n'
+const LAUNCHER = '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
 
 /** `canvas internal ready` in a private HOME, as a server runs it on a connected machine. */
 async function ready(home: string) {
@@ -42,4 +42,23 @@ test('the launcher replaces Canvas’s own earlier helper and nothing else', asy
   await writeFile(target, other)
   await ready(root)
   assert.equal(await readFile(target, 'utf8'), other, 'a `canvas` Canvas did not write stays')
+})
+
+test('a launcher written under the package’s previous name is replaced', async (t) => {
+  const root = await home(t),
+    bin = join(root, '.local/bin'),
+    target = join(bin, 'canvas')
+  await mkdir(bin, { recursive: true })
+  await writeFile(
+    target,
+    '#!/bin/sh\n# @thezzisu/canvas managed launcher\nexec /old/node /old/payload "$@"\n',
+  )
+  assert.deepEqual(await ready(root), {
+    node: process.execPath,
+    payload: cliEntry,
+    launcher: true,
+  })
+  const launcher = await readFile(target, 'utf8')
+  assert(launcher.startsWith(LAUNCHER), 'the old launcher became the current one')
+  assert(launcher.includes(cliEntry))
 })

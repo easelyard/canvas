@@ -373,7 +373,7 @@ test('Canvas writes or refreshes only its own launcher and leaves an identical o
   )
   assert.deepEqual(new Set(results), new Set([0]))
   const launcher = readFileSync(target, 'utf8')
-  assert(launcher.startsWith('#!/bin/sh\n# @thezzisu/canvas managed launcher\n'))
+  assert(launcher.startsWith('#!/bin/sh\n# @easelyard/canvas managed launcher\n'))
   assert(launcher.includes(shellQuote(process.execPath)) && launcher.includes(shellQuote(cliEntry)))
   assert.equal(statSync(target).mode & 0o777, 0o755)
   assert.deepEqual(readdirSync(dirname(target)), ['canvas'], 'no temporary files remain')
