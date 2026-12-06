@@ -575,6 +575,9 @@ onBeforeUnmount(() => request?.abort())
   --preview-frame-width: var(--mobile-width, var(--preview-viewport-width));
   --preview-frame-height: var(--dialog-height);
   display: grid;
+  /* A definite column, so a nowrap title cannot size the track (and the body beside it) wider
+     than the dialog. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
   position: fixed;
@@ -652,6 +655,7 @@ onBeforeUnmount(() => request?.abort())
 }
 .download-preview-header {
   display: flex;
+  min-width: 0;
   align-items: center;
   height: 44px;
   min-height: 44px;

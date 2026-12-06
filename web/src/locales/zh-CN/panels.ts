@@ -56,6 +56,10 @@ export default {
   },
   site: {
     preview: '站点预览',
+    toolbar: '站点导航',
+    back: '后退',
+    forward: '前进',
+    reload: '刷新',
     blocked: '此浏览器不允许在这里进行站点预览',
     timeout: '站点预览未能启动',
     large: '压缩包过大，无法预览',

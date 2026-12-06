@@ -56,6 +56,10 @@ export default {
   },
   site: {
     preview: 'Preview site',
+    toolbar: 'Site navigation',
+    back: 'Back',
+    forward: 'Forward',
+    reload: 'Reload',
     blocked: 'This browser does not allow the site preview here',
     timeout: 'The site preview did not start',
     large: 'This archive is too large to preview',

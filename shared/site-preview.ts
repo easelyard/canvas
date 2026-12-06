@@ -21,18 +21,31 @@ export interface SitePreviewInit {
 }
 
 /** Shell → page over the port. */
+/** Shell → page over the port: where the site is now, and whether its own history can move. */
+export interface SitePreviewLocationMessage {
+  type: 'location'
+  /** The site's path with its query and fragment, without the preview's own `force_dir_view`. */
+  path: string
+  canBack: boolean
+  canForward: boolean
+}
+
 export type SitePreviewShellMessage =
   | { type: 'ready' }
   /** The browser refused the service worker; `reason` is what it said. */
   | { type: 'blocked'; reason: string }
   /** One request of the site; `dirView` asks for a folder's listing even when it has a page. */
   | { type: 'fetch'; id: number; path: string; dirView: boolean }
+  | SitePreviewLocationMessage
 
 /** Page → shell over the port: an answer, another path to show, or the site changed. */
 export type SitePreviewPageMessage =
   | ({ type: 'response'; id: number } & SitePreviewAnswer)
   | { type: 'open'; entry: string }
   | { type: 'reload' }
+  /** Move the site's own history, as a browser's Back and Forward do. */
+  | { type: 'back' }
+  | { type: 'forward' }
 
 /** What one request of the site gets. A `location` redirects; the body travels transferred; a
  * `listing` is a folder the service worker writes as a page. */
