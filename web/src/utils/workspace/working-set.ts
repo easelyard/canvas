@@ -6,11 +6,13 @@ export const WORKING_SET_RECENT_MS = 15 * 60_000
 
 /** Agent panes of every read, available window: most recently read window first, native pane
  * order within it. The list is LRU-ordered, so its tail is trimmed while entries are both
- * settled and not read within the recent window. */
+ * settled and not read within the recent window. A quieted window keeps its place and reports
+ * nothing; only where its status is shown does the mask apply. */
 export function workingSet(
   resources: readonly SourceResource[],
   reads: Readonly<Record<string, number>>,
   now = Date.now(),
+  masked?: (sourceId: string, windowId: string) => boolean,
 ): CanvasAgent[] {
   const read = (agent: CanvasAgent) => reads[`${agent.sourceId}/${agent.windowId}`]
   const entries = canvasAgents(undefined, resources)
@@ -19,5 +21,9 @@ export function workingSet(
   const kept = (entry: CanvasAgent) =>
     (entry.status !== 'idle' && entry.status !== 'unknown') ||
     now - read(entry)! < WORKING_SET_RECENT_MS
-  return entries.slice(0, entries.findLastIndex(kept) + 1)
+  return entries
+    .slice(0, entries.findLastIndex(kept) + 1)
+    .map((entry) =>
+      masked?.(entry.sourceId, entry.windowId) ? { ...entry, status: 'unknown' } : entry,
+    )
 }

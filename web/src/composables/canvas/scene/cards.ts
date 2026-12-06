@@ -6,12 +6,13 @@ import { windowLabel } from '../../../utils/workspace/window-title'
 import type { WindowMenuItem } from '../../../components/workspace/WindowMenuDialog.vue'
 import type { CardRemovalResponse } from '../../../../../shared/card-removal'
 import type { Canvas, TerminalCanvasNode } from '../../../api/types'
+import type { MembershipTarget } from '../../workspace/membership-actions'
 import type { CanvasScene } from './scene'
 import { assetLabel } from '../../files/assets'
 
 type WindowRef = Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>
 
-/** What a card's controls do: maximize, remove, share, and the window menu. */
+/** What a card's controls do: maximize, remove, memberships, and the window menu. */
 export function useCardActions(scene: CanvasScene) {
   const { workspace, edits, shell } = scene
   const { t } = useI18n()
@@ -26,14 +27,9 @@ export function useCardActions(scene: CanvasScene) {
       name: window ? windowLabel(window) : t('app.window'),
     })
   }
-  /** Add this window to another canvas; Overview windows may start a new one. */
-  async function addToCanvas(node?: WindowRef) {
-    if (!(await scene.layout.leave())) return
-    const canvasId = await scene.dialogs.addWindows({
-      window: node,
-      preferred: scene.canvas.value?.id,
-    })
-    if (canvasId) void scene.visit(canvasId, { fitAll: true })
+  /** Choose the canvases this window is on; the window itself does not move. */
+  function membership(target: MembershipTarget) {
+    void scene.dialogs.canvasMembership({ target })
   }
   /** Remove a card from this canvas, offering to undo until the server forgets it. */
   async function remove(id: string) {
@@ -111,7 +107,7 @@ export function useCardActions(scene: CanvasScene) {
           disabled: !hasLiveTerminal(node.sourceId, node.windowId),
           value: 'scan',
         },
-        { label: t('app.addToOtherCanvas'), icon: 'i-lucide-layers', value: 'add' },
+        { label: t('app.canvases'), icon: 'i-lucide-layout-grid', value: 'add' },
         { label: t('app.renameWindow'), icon: 'i-lucide-pencil', value: 'rename' },
       ],
       [{ label: t('app.closeWindow'), icon: 'i-lucide-trash', color: 'error', value: 'close' }],
@@ -120,7 +116,13 @@ export function useCardActions(scene: CanvasScene) {
       if (action === 'settings') scene.dialogs.settings()
       else if (action === 'tab') scene.graph.terminalData(node).newTab?.create()
       else if (action === 'scan') scan(node)
-      else if (action === 'add') void addToCanvas(node)
+      else if (action === 'add')
+        membership({
+          kind: 'terminal',
+          sourceId: node.sourceId,
+          spaceId: node.spaceId,
+          windowId: node.windowId,
+        })
       else if (action === 'rename' || action === 'close') scene.windows.editWindow(node, action)
     })
   }
@@ -128,7 +130,13 @@ export function useCardActions(scene: CanvasScene) {
   function terminalAction(action: string, id: string) {
     const node = scene.graph.terminalOf(id) || scene.focus.terminal.value
     if (!node) return
-    if (action === 'add') void addToCanvas(node)
+    if (action === 'add')
+      membership({
+        kind: 'terminal',
+        sourceId: node.sourceId,
+        spaceId: node.spaceId,
+        windowId: node.windowId,
+      })
     else if (action === 'remove') void remove(id)
     else if (action === 'rename' || action === 'close') scene.windows.editWindow(node, action)
     else if (action === 'scan') scan(node)
@@ -151,10 +159,15 @@ export function useCardActions(scene: CanvasScene) {
       const canvas = scene.canvas.value,
         node = canvas?.nodes.find((item) => item.id === id)
       if (canvas && node && node.type !== 'terminal')
-        scene.dialogs.shareCard({ canvasId: canvas.id, node })
+        membership({
+          kind: 'card',
+          canvasId: canvas.id,
+          nodeId: node.id,
+          ...(node.type === 'asset' ? { assetId: node.assetId } : {}),
+        })
     }
   }
 
-  return { terminalAction, cardAction, remove, addToCanvas, windowMenu, scan }
+  return { terminalAction, cardAction, remove, windowMenu, scan }
 }
 export type CardActions = ReturnType<typeof useCardActions>

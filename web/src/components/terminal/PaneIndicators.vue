@@ -21,6 +21,8 @@ const props = defineProps<{
   error?: string
   readOnly?: boolean
   fresh?: boolean
+  /** A quieted terminal shows as not reported; its details still say what is really happening. */
+  masked?: boolean
 }>()
 const triggerButton = ref<{ $el: HTMLElement }>()
 const trigger = computed(() => triggerButton.value?.$el)
@@ -42,6 +44,8 @@ const summary = computed(() =>
           : statusLabel(props.status),
 )
 const live = computed(() => !!props.fresh && props.available && props.connection === 'connected')
+/** What the header's dot says: quieted terminals report nothing, whatever they are doing. */
+const dotStatus = computed(() => (props.masked ? 'unknown' : props.status))
 
 function contains(target: EventTarget | null) {
   return (
@@ -144,7 +148,7 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
     @keydown.esc.stop.prevent="close"
   >
     <span class="grid size-5 place-items-center"
-      ><StatusDot :status="status" :pulse="live && needsAttention(status)" decorative
+      ><StatusDot :status="dotStatus" :pulse="live && !masked && needsAttention(status)" decorative
     /></span>
   </UButton>
   <UPopover

@@ -30,6 +30,8 @@ import { apiContext, isCurrentApi } from '../../api/api'
 import WindowTitle from '../workspace/WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
 import PaneIndicators from './PaneIndicators.vue'
+import CanvasMembershipMenu from '../workspace/CanvasMembershipMenu.vue'
+import { useDnd } from '../../composables/workspace/dnd'
 import MobileKeyboard from './MobileKeyboard.vue'
 import { useHeld } from '../../composables/held'
 import {
@@ -182,6 +184,9 @@ const status = ref<TerminalStatus>(
 const noteDrag = ref(false)
 const fileDrag = ref(false)
 const closed = computed(() => props.data.closed || status.value.status === 'closed')
+const dnd = useDnd()
+/** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
+const muted = computed(() => dnd.windowMuted(props.data.sourceId, props.data.windowId))
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => !!props.data.mobile && props.data.focus)
 const modifiers = computed(() => status.value.modifiers || emptyModifiers())
@@ -263,7 +268,11 @@ const inputFocused = computed(
     !!host.value?.contains(activeElement.value),
 )
 const frameStatus = computed(() =>
-  !closed.value && !props.data.sourceOffline ? props.data.status : 'unknown',
+  muted.value
+    ? 'unknown'
+    : !closed.value && !props.data.sourceOffline
+      ? props.data.status
+      : 'unknown',
 )
 // The cover over an unsettled frame stays long enough to be seen as one, then fades.
 const covered = useHeld(() => !!(status.value.transitioning || status.value.layoutRestoring), 240)
@@ -837,6 +846,16 @@ const menu = computed<DropdownMenuItem[]>(() => [
       ]
     : []),
   {
+    type: 'checkbox' as const,
+    label: t('terminal.action.doNotDisturb'),
+    icon: 'i-lucide-bell-off',
+    checked: muted.value,
+    disabled: closed.value,
+    onSelect: (event: Event) => event.preventDefault(),
+    onUpdateChecked: (checked: boolean) =>
+      dnd.setWindow(props.data.sourceId, props.data.windowId, checked),
+  },
+  {
     label: t('app.renameWindow'),
     icon: 'i-lucide-pencil',
     disabled: !props.data.available || closed.value,
@@ -907,7 +926,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
     :data-window-id="data.windowId"
     :data-connection-status="closed ? 'closed' : keepTerminal ? status.status : 'unavailable'"
     :data-presentation="maximizedElsewhere ? 'paused' : data.focus ? 'maximized' : 'normal'"
-    :data-program-status="data.status"
+    :data-program-status="muted ? 'unknown' : data.status"
     :data-resize-state="resizeState"
     :data-content-mode="showApp ? 'app' : 'terminal'"
     :data-input-focused="inputFocused"
@@ -953,6 +972,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :error="status.error"
         :read-only="status.readOnly"
         :fresh="data.statusFresh && !data.sourceOffline"
+        :masked="muted"
       />
       <WindowTitle
         class="terminal-name"
@@ -981,7 +1001,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :trailing="terminalHeaderTrailing"
           :attention="attention"
           :disabled="closed && !data.focus"
-          :add-label="t('terminal.action.addToCanvas')"
+          :add-label="t('terminal.action.canvases')"
+          add-icon="i-lucide-layout-grid"
           :remove-label="t('terminal.action.removeFromCanvas')"
           :maximize-label="t('terminal.action.focus')"
           :restore-label="t('terminal.action.restore')"
@@ -990,6 +1011,26 @@ async function resized(event: { params: { width: number; height: number; x: numb
           @toggle="action(data.focus ? 'unfocus' : 'focus')"
           @remove="action('remove')"
         >
+          <!-- The card's own membership control: the canvases this window is on. -->
+          <template #add
+            ><CanvasMembershipMenu
+              :target="{
+                kind: 'terminal',
+                sourceId: data.sourceId,
+                spaceId: data.spaceId,
+                windowId: data.windowId,
+              }"
+            >
+              <template #default="{ open }"
+                ><UButton
+                  class="card-add"
+                  icon="i-lucide-layout-grid"
+                  :active="open"
+                  :title="t('terminal.action.canvases')"
+                  :aria-label="t('terminal.action.canvases')"
+              /></template>
+            </CanvasMembershipMenu>
+          </template>
           <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]
             ><UButton
               :class="`card-${jump.direction}-canvas`"

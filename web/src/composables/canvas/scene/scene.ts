@@ -15,7 +15,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api'
 import { notify } from '../../notify'
 import { useReducedMotion } from '../../reduced-motion'
-import { addWindows, chooseWindowAction, shareCard } from '../../workspace/dialogs'
+import { addWindows, canvasMembership, chooseWindowAction } from '../../workspace/dialogs'
 import { usePreferencePruning } from '../../workspace/preference-pruning'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
 import { useCardRemovalUndo } from '../card-removal-undo'
@@ -75,7 +75,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
     closeSettings(): void
     scan(target: ScanTarget): void
     addWindows: typeof addWindows
-    shareCard: typeof shareCard
+    canvasMembership: typeof canvasMembership
     windowMenu: typeof chooseWindowAction
   }
   removalUndo: ReturnType<typeof useCardRemovalUndo>
@@ -138,7 +138,7 @@ export function createCanvasScene(): CanvasScene {
       shell.scanTarget = target
     },
     addWindows,
-    shareCard,
+    canvasMembership,
     windowMenu: chooseWindowAction,
   }
   const pruning = usePreferencePruning(() => scene.removalUndo?.preferences())

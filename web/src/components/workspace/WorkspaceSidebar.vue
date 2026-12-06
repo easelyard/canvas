@@ -11,7 +11,8 @@ import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
 import { contentFontReady } from '../../composables/settings/content-font'
-import type { Source } from '../../api/types'
+import type { Canvas, Source } from '../../api/types'
+import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
 import { connectionIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
 import { useAssets } from '../../composables/files/assets'
@@ -67,6 +68,24 @@ watch([scene.menus.display, scene.menus.canvas, scene.menus.create], (menus) => 
 })
 
 const resourceOf = (source: Source) => workspace.resources.find((item) => item.id === source.id)
+/** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
+const dnd = useDnd()
+function agentsOf(canvas?: Canvas, resources = workspace.resources) {
+  return canvasAgents(
+    canvas,
+    resources,
+    view.order,
+    (sourceId, windowId) =>
+      dnd.windowMuted(sourceId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+  )
+}
+/** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
+function workingSetAgents() {
+  const entries = workspace.workingSetEntries
+  return dnd.canvasMuted('working-set')
+    ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
+    : entries
+}
 function sourceTitle(source: Source) {
   const version = resourceOf(source)?.serverVersion
   const address =
@@ -105,7 +124,7 @@ function addConnection() {
             :active="current === 'working-set'"
             :indicator="workspace.workingSetIndicator"
             v-bind="agentList('working-set')"
-            :agents="() => workspace.workingSetEntries"
+            :agents="workingSetAgents"
             :actions-available="scene.reveal.available.value"
             @go="(target) => scene.reveal.goTo('working-set', target)"
             @select="scene.visit('working-set')"
@@ -158,7 +177,7 @@ function addConnection() {
           :active="current === 'overview'"
           :indicator="workspace.indicators.overview"
           v-bind="agentList('overview')"
-          :agents="() => canvasAgents(undefined, workspace.resources, view.order)"
+          :agents="() => agentsOf()"
           :actions-available="scene.reveal.available.value"
           @go="(target) => scene.reveal.goTo('overview', target)"
           @select="scene.visit('overview')"
@@ -177,7 +196,7 @@ function addConnection() {
               :active="current === canvas.id"
               :indicator="workspace.indicators[canvas.id]"
               v-bind="agentList(canvas.id)"
-              :agents="() => canvasAgents(canvas, workspace.resources, view.order)"
+              :agents="() => agentsOf(canvas)"
               :actions-available="scene.reveal.available.value"
               :aria-description="hint"
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
@@ -214,15 +233,18 @@ function addConnection() {
               :name="source.name"
               :title="sourceTitle(source)"
               v-bind="{
-                ...connectionIndicator(resourceOf(source), t('terminal.connection.connecting')),
+                ...connectionIndicator(
+                  resourceOf(source),
+                  t('terminal.connection.connecting'),
+                  dnd.windowMuted,
+                ),
                 ...agentList(`source:${source.id}`),
               }"
               :agents="
                 () =>
-                  canvasAgents(
+                  agentsOf(
                     undefined,
                     workspace.resources.filter((item) => item.id === source.id),
-                    view.order,
                   )
               "
               :actions-available="scene.reveal.available.value"

@@ -1,0 +1,50 @@
+// Do not disturb, per browser and per instance: the pure rule lives with the other summaries;
+// this composable keeps the setting and exposes it for the active or a named instance.
+import { computed } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
+import { activeInstanceId } from '../instances/instances'
+import { windowDndKey, type DndState, type DndStore } from '../../utils/workspace/dnd'
+
+export * from '../../utils/workspace/dnd'
+
+const empty = (): DndState => ({ windows: {}, canvases: {} })
+const stored = useLocalStorage<DndStore>('canvas:dnd', {}, { deep: true })
+const EMPTY: DndState = empty()
+
+function stateFor(backend: string, create: boolean): DndState {
+  const found = stored.value[backend]
+  if (found) return found
+  if (!create) return EMPTY
+  return (stored.value[backend] = empty())
+}
+
+/** The setting for one instance; the notifications name theirs, the interface uses the active one. */
+export function useDnd(backendId?: string) {
+  const backend = computed(() => backendId ?? activeInstanceId.value)
+  const state = computed(() => stateFor(backend.value, false))
+  const windowMuted = (sourceId: string, windowId: string) =>
+    !!state.value.windows[windowDndKey(sourceId, windowId)]
+  const canvasMuted = (canvasId: string) => !!state.value.canvases[canvasId]
+  function setWindow(sourceId: string, windowId: string, muted: boolean) {
+    const current = stateFor(backend.value, true)
+    const key = windowDndKey(sourceId, windowId)
+    if (muted) current.windows[key] = true
+    else delete current.windows[key]
+  }
+  function setCanvas(canvasId: string, muted: boolean) {
+    const current = stateFor(backend.value, true)
+    if (muted) current.canvases[canvasId] = true
+    else delete current.canvases[canvasId]
+  }
+  const toggleWindow = (sourceId: string, windowId: string) =>
+    setWindow(sourceId, windowId, !windowMuted(sourceId, windowId))
+  const toggleCanvas = (canvasId: string) => setCanvas(canvasId, !canvasMuted(canvasId))
+  return {
+    windowMuted,
+    canvasMuted,
+    setWindow,
+    setCanvas,
+    toggleWindow,
+    toggleCanvas,
+  }
+}

@@ -11,6 +11,7 @@ import { contentFontReady } from '../../composables/settings/content-font'
 import { confirmAction, editCanvasName, editSource } from '../../composables/workspace/dialogs'
 import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
+import { useDnd } from '../../composables/workspace/dnd'
 import type CanvasFileDrop from './CanvasFileDrop.vue'
 import OverviewDisplayMenu from './OverviewDisplayMenu.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -139,6 +140,21 @@ const connectionsItem = () => ({
     shell.connectionsOpen = true
   },
 })
+const dnd = useDnd()
+/** The canvas being shown, system canvases included: each keeps its own quiet. */
+const dndItem = computed<DropdownMenuItem>(() => ({
+  type: 'checkbox' as const,
+  label: t('app.doNotDisturb'),
+  icon: 'i-lucide-bell-off',
+  checked: dnd.canvasMuted(scene.route.canvasId.value),
+  onSelect: (event: Event) => event.preventDefault(),
+  onUpdateChecked: (checked: boolean) => dnd.setCanvas(scene.route.canvasId.value, checked),
+}))
+/** The picker adds to the canvas being shown; it no longer asks which canvas that is. */
+function openAddWindows() {
+  const canvas = scene.canvas.value
+  if (canvas) void scene.dialogs.addWindows({ canvas })
+}
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (page.value) return [[connectionsItem()]]
   const custom = scene.custom.value
@@ -157,7 +173,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
                   {
                     label: t('app.addWindows'),
                     icon: 'i-lucide-layers',
-                    onSelect: () => void scene.cards.addToCanvas(),
+                    onSelect: openAddWindows,
                   },
                   ...(scene.layout.editing.value
                     ? []
@@ -175,6 +191,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       { label: t('app.background'), icon: 'i-lucide-image', onSelect: editBackground },
     ],
     [
+      dndItem.value,
       toggle(t('app.minimap'), 'i-lucide-map', 'minimap'),
       toggle(t('app.navigation'), 'i-lucide-panel-bottom', 'navigation'),
       toggle(t('app.autoYieldControls'), 'i-lucide-mouse-pointer-2', 'autoYieldControls'),
@@ -328,7 +345,7 @@ const menuUi = ref({
           :label="t('app.addWindows')"
           :title="t('app.addWindows')"
           :ui="labelled"
-          @click="scene.cards.addToCanvas()"
+          @click="openAddWindows"
         />
       </div>
     </div>
