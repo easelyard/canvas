@@ -139,6 +139,7 @@ export interface Runtime {
     source: Source,
     label?: string,
     sourceSpaceId?: string,
+    referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }>
   renameSpace(source: Source, spaceId: string, label: string): Promise<void>
   /** The windows the close removed. */
@@ -147,6 +148,7 @@ export interface Runtime {
     source: Source,
     spaceId: string,
     label?: string,
+    referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }>
   renameWindow(source: Source, spaceId: string, windowId: string, label: string): Promise<void>
   closeWindow(source: Source, spaceId: string, windowId: string): Promise<void>
@@ -250,14 +252,25 @@ async function changing<T>(source: Source, change: (runtime: Runtime) => Promise
     refreshSource(source)
   }
 }
-export const createSpace = (source: Source, label?: string, sourceSpaceId?: string) =>
-  changing(source, (runtime) => runtime.createSpace(source, label, sourceSpaceId))
+export const createSpace = (
+  source: Source,
+  label?: string,
+  sourceSpaceId?: string,
+  referenceWindowId?: string,
+) =>
+  changing(source, (runtime) =>
+    runtime.createSpace(source, label, sourceSpaceId, referenceWindowId),
+  )
 export const renameSpace = (source: Source, spaceId: string, label: string) =>
   changing(source, (runtime) => runtime.renameSpace(source, spaceId, label))
 export const closeSpace = (source: Source, spaceId: string) =>
   changing(source, (runtime) => runtime.closeSpace(source, spaceId))
-export const createWindow = (source: Source, spaceId: string, label?: string) =>
-  changing(source, (runtime) => runtime.createWindow(source, spaceId, label))
+export const createWindow = (
+  source: Source,
+  spaceId: string,
+  label?: string,
+  referenceWindowId?: string,
+) => changing(source, (runtime) => runtime.createWindow(source, spaceId, label, referenceWindowId))
 export const renameWindow = (source: Source, spaceId: string, windowId: string, label: string) =>
   changing(source, (runtime) => runtime.renameWindow(source, spaceId, windowId, label))
 export const closeWindow = (source: Source, spaceId: string, windowId: string) =>

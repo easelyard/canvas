@@ -3,6 +3,8 @@ import type { PaneAction } from '../../shared/pane-context.ts'
 import { aggregateStatus, type ProgramStatus } from '../../shared/status.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { PaneSurfaceSplit, SurfaceRect } from '../herdr/wire.ts'
+import { coreDisplay } from './display.ts'
+import { CoreRpcError } from './rpc.ts'
 
 export interface CoreApi {
   call(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>
@@ -619,19 +621,63 @@ export class CoreLayout {
     return { on: space.machine, space, tab }
   }
 
-  private async start(cwd?: string, on?: string): Promise<string> {
-    const result = await this.rpc.call('terminal.run', {
-      argv: [],
-      ...(cwd ? { cwd } : {}),
-      ...(on ? { on } : {}),
-      keep: true,
-      no_parent: true,
-      wait: false,
-      labels: { 'herdr.seen': '0' },
-    })
+  /**
+   * The folder a new terminal starts in, as herdr-app resolves one: the terminal the person came
+   * from, else the space's first live terminal; then the space's own folder. The shared document
+   * carries no focus, so a tab's first terminal stands in for its focused one.
+   */
+  private folderFor(
+    snapshot: CoreSnapshot,
+    space: CoreSpace,
+    referenceWindowId?: string,
+  ): { cwd?: string; terminal?: CoreTerminal } {
+    const reference = referenceWindowId
+      ? space.tabs.find((tab) => tab.id === referenceWindowId)
+      : undefined
+    const tabs = reference
+      ? [reference, ...space.tabs.filter((tab) => tab !== reference)]
+      : space.tabs
+    for (const tab of tabs)
+      for (const pane of panes(tab)) {
+        const terminal = snapshot.terminals.find((item) => item.address === pane.terminal)
+        if (!terminal || terminal.state !== 'live' || terminal.address.includes('/')) continue
+        return {
+          cwd: terminal.foreground?.cwd || terminal.cwd || space.folder || undefined,
+          terminal,
+        }
+      }
+    return { cwd: space.folder || undefined }
+  }
+
+  private async start(
+    cwd?: string,
+    on?: string,
+    size?: { cols: number; rows: number },
+  ): Promise<{ address: string; cwd?: string }> {
+    const run = (folder?: string) =>
+      this.rpc.call('terminal.run', {
+        argv: [],
+        ...(folder ? { cwd: folder } : {}),
+        ...(on ? { on } : {}),
+        ...(size && size.cols > 0 && size.rows > 0 ? { size } : {}),
+        display: coreDisplay(),
+        keep: true,
+        no_parent: true,
+        wait: false,
+        labels: { 'herdr.seen': '0' },
+      })
+    let result: Record<string, unknown>
+    try {
+      result = await run(cwd)
+    } catch (error) {
+      // An implicit folder can be gone (a removed worktree, a moved project). The app retries
+      // once where the core itself starts; Canvas records the folder that actually worked.
+      if (!cwd || !(error instanceof CoreRpcError) || error.kind !== 'spawn_failed') throw error
+      result = await run(undefined)
+    }
     const address = result.address
     if (!validId(address)) throw new Error('Core did not return the created terminal address')
-    return address
+    return { address, cwd: typeof result.cwd === 'string' && result.cwd ? result.cwd : undefined }
   }
 
   private async born(address: string, spaceId: string, tabId: string, on?: string): Promise<void> {
@@ -726,6 +772,7 @@ export class CoreLayout {
   async createSpace(
     name = '',
     sourceSpaceId?: string,
+    referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
     const snapshot = await this.snapshot()
@@ -733,13 +780,16 @@ export class CoreLayout {
     const on = source?.machine,
       id = `s-${randomUUID()}`,
       tab = `t-${randomUUID()}`
-    const address = await this.start(source?.folder || undefined, on)
+    const folder = source ? this.folderFor(snapshot, source, referenceWindowId) : {}
+    const started = await this.start(folder.cwd, on),
+      used = started.cwd || folder.cwd || '',
+      address = started.address
     try {
       await this.write(on, (doc) => {
         doc.spaces.push({
           id,
           name: label(name),
-          folder: source?.folder || '',
+          folder: used,
           tabs: [tabNode(tab, '', local(address, on))],
         })
       })
@@ -750,17 +800,27 @@ export class CoreLayout {
     return { spaceId: qualify(id, on), windowId: qualify(tab, on) }
   }
 
-  async createWindow(spaceId: string, name = ''): Promise<{ spaceId: string; windowId: string }> {
+  async createWindow(
+    spaceId: string,
+    name = '',
+    referenceWindowId?: string,
+  ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
     const snapshot = await this.snapshot(),
       { space, on } = this.target(snapshot, spaceId)
+    const folder = this.folderFor(snapshot, space, referenceWindowId)
     const id = `t-${randomUUID()}`,
-      address = await this.start(space.folder || undefined, on)
+      started = await this.start(
+        folder.cwd,
+        on,
+        folder.terminal ? { cols: folder.terminal.cols, rows: folder.terminal.rows } : undefined,
+      ),
+      address = started.address
     try {
       await this.write(on, (doc) => {
         let target = doc.spaces.find((item) => item.id === local(spaceId, on))
         if (!target && space.synthetic) {
-          target = { id: spaceId, name: space.name, folder: space.folder, tabs: [] }
+          target = { id: spaceId, name: space.name, folder: folder.cwd || space.folder, tabs: [] }
           doc.spaces.push(target)
         }
         if (!target) throw changed()
@@ -891,15 +951,16 @@ export class CoreLayout {
       return this.paneAction(spaceId, tabId, paneId, action, authorized)
     }
     const id = `p-${randomUUID()}`
+    const source = snapshot.terminals.find((item) => item.address === original.terminal)
     const address =
       action.action === 'split-right' || action.action === 'split-down'
-        ? await this.start(
-            snapshot.terminals.find((item) => item.address === original.terminal)?.foreground
-              ?.cwd ||
-              space.folder ||
-              undefined,
-            on,
-          )
+        ? (
+            await this.start(
+              source?.foreground?.cwd || source?.cwd || space.folder || undefined,
+              on,
+              source ? { cols: source.cols, rows: source.rows } : undefined,
+            )
+          ).address
         : undefined
     try {
       await this.write(

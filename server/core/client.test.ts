@@ -1919,3 +1919,19 @@ test('a focus pane action makes the named pane the focused one', async () => {
     client.kill()
   }
 })
+
+test('a turn with no status, an agent that left its shell, does not ring', async () => {
+  const f = fixture(false, 20)
+  f.terminal.turn = 0
+  f.terminal.status = { state: 'working' }
+  const client = await open(f)
+  try {
+    const notifications: unknown[] = []
+    client.notifications.subscribe((value) => notifications.push(value))
+    await f.event('status', { status: null }, 31)
+    await f.event('turn', { turn: 1 }, 32)
+    assert.equal(notifications.length, 0)
+  } finally {
+    client.kill()
+  }
+})

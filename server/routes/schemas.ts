@@ -18,7 +18,13 @@ export const sourceProbeSchema = z
   .object(sourceSchema.shape)
   .omit({ id: true, name: true })
   .strict()
-export const createWindowSchema = z.object({ name: z.string().trim().max(100).optional() }).strict()
+export const createWindowSchema = z
+  .object({
+    name: z.string().trim().max(100).optional(),
+    /** The window a person came from: its folder is where a new terminal starts. */
+    referenceWindowId: z.string().min(1).max(1000).optional(),
+  })
+  .strict()
 export const createSpaceSchema = createWindowSchema.extend({
   sourceSpaceId: z.string().min(1).max(100).optional(),
 })
