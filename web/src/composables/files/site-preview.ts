@@ -156,7 +156,11 @@ export function useSitePreview(
   )
   return {
     state: computed<SiteState>(() => session.value?.state.value ?? { status: 'loading' }),
+    location: computed(() => session.value?.location.value),
     retry: () => session.value?.retry(),
+    back: () => session.value?.back(),
+    forward: () => session.value?.forward(),
+    reload: () => session.value?.reload(),
   }
 }
 

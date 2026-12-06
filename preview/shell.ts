@@ -77,8 +77,54 @@ async function start(title: string) {
   send({ type: 'ready' })
   site = document.createElement('iframe')
   site.title = title
+  site.addEventListener('load', () => {
+    const view = site?.contentWindow
+    if (view) {
+      watch(view)
+      report(view)
+    }
+  })
   document.body.append(site)
   show(wanted)
+}
+
+/** Where the site is now, and whether its own history can move. */
+function report(view: Window) {
+  try {
+    const url = view.location
+    // The first load is the blank document the frame was made with, not the site.
+    if (url.origin !== location.origin) return
+    const params = new URLSearchParams(url.search)
+    // The preview asks for a folder's listing with this query; it is not part of the site.
+    params.delete('force_dir_view')
+    const query = params.toString()
+    const search = query ? `?${query}` : ''
+    send({
+      type: 'location',
+      path: `${url.pathname}${search}${url.hash}`,
+      canBack: navigation(view)?.canGoBack ?? view.history.length > 1,
+      canForward: navigation(view)?.canGoForward ?? false,
+    })
+  } catch {
+    /* The site left its own origin: its address is not the preview's to read. */
+  }
+}
+
+interface NavigationLike {
+  canGoBack: boolean
+  canGoForward: boolean
+  addEventListener(type: string, listener: () => void): void
+}
+const navigation = (view: Window) => (view as Window & { navigation?: NavigationLike }).navigation
+const watched = new WeakSet<Window>()
+
+/** A site document's own history changes, from a link, a push, or Back/Forward. */
+function watch(view: Window) {
+  if (watched.has(view)) return
+  watched.add(view)
+  view.addEventListener('popstate', () => report(view))
+  view.addEventListener('hashchange', () => report(view))
+  navigation(view)?.addEventListener('currententrychange', () => report(view))
 }
 
 /** Opens a path of the site, or keeps it for when the site starts; anything else is ignored. */
@@ -86,7 +132,15 @@ function show(entry: string) {
   const url = new URL(entry, location.origin)
   if (url.origin !== location.origin || url.pathname.startsWith(sitePreviewFolder)) return
   wanted = entry
-  if (site) site.src = url.href
+  const view = site?.contentWindow
+  if (!site) return
+  // Canvas asked for this page: replace what the site shows instead of stacking it, so the tab's
+  // own Back keeps walking the person's history and the toolbar's history keeps the site's.
+  try {
+    view?.location.replace(url.href)
+  } catch {
+    site.src = url.href
+  }
 }
 
 /** A request from the service worker: to the page once connected, else passed on at once. */
@@ -103,6 +157,8 @@ function forward(event: MessageEvent) {
 function receive(data: SitePreviewPageMessage) {
   if (data.type === 'open') return show(data.entry)
   if (data.type === 'reload') return site?.contentWindow?.location.reload()
+  if (data.type === 'back') return site?.contentWindow?.history.back()
+  if (data.type === 'forward') return site?.contentWindow?.history.forward()
   const reply = pending.get(data.id)
   if (!reply) return
   pending.delete(data.id)

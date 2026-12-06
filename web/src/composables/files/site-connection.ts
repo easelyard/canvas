@@ -6,6 +6,7 @@ import type { AssetView } from '../../../../shared/assets'
 import type {
   SitePreviewAnswer,
   SitePreviewInit,
+  SitePreviewLocationMessage,
   SitePreviewPageMessage,
   SitePreviewReady,
   SitePreviewShellMessage,
@@ -41,9 +42,15 @@ const address = (path: string) => path.split('/').map(encodeURIComponent).join('
 /** One shell's connection: it lives as long as its frame, through remounts and maximize. */
 export interface SiteSession {
   state: ShallowRef<SiteState>
+  /** Where the site is now, once its shell has said; undefined until then. */
+  location: ShallowRef<SitePreviewLocationMessage | undefined>
   update(asset: AssetView, entry: string | undefined): void
   /** Loads the shell again, as after a failure. */
   retry(): void
+  /** Move the site's own history, as a browser's Back and Forward do. */
+  back(): void
+  forward(): void
+  reload(): void
   dispose(): void
 }
 
@@ -59,6 +66,7 @@ export function connectSite(
   events: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> = window,
 ): SiteSession {
   const state = shallowRef<SiteState>({ status: 'loading' })
+  const location = shallowRef<SitePreviewLocationMessage | undefined>()
   let asset = first.asset,
     entry = first.entry,
     port: MessagePort | undefined,
@@ -77,6 +85,7 @@ export function connectSite(
   }
   const load = () => {
     state.value = { status: 'loading' }
+    location.value = undefined
     clearTimeout(timer)
     timer = setTimeout(() => fail('timeout'), SHELL_MS)
   }
@@ -109,7 +118,15 @@ export function connectSite(
       state.value = { status: 'ready' }
     } else if (message?.type === 'blocked')
       fail('blocked', typeof message.reason === 'string' ? message.reason.slice(0, 300) : '')
-    else if (
+    else if (message?.type === 'location') {
+      if (typeof message.path === 'string')
+        location.value = {
+          type: 'location',
+          path: message.path.slice(0, 2048),
+          canBack: message.canBack === true,
+          canForward: message.canForward === true,
+        }
+    } else if (
       message?.type === 'fetch' &&
       Number.isSafeInteger(message.id) &&
       typeof message.path === 'string'
@@ -152,6 +169,7 @@ export function connectSite(
   events.addEventListener('message', ready)
   return {
     state,
+    location,
     update(next, page) {
       if (next.updatedAt !== asset.updatedAt) {
         asset = next
@@ -170,6 +188,9 @@ export function connectSite(
       // Setting the address again loads the frame again.
       frame.src = frame.src
     },
+    back: () => send({ type: 'back' }),
+    forward: () => send({ type: 'forward' }),
+    reload: () => send({ type: 'reload' }),
     dispose() {
       clearTimeout(timer)
       events.removeEventListener('message', ready)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import UButton from '@nuxt/ui/components/Button.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { downloadSite, useSitePreview } from '../../composables/files/site-preview'
 import { assetLabel } from '../../composables/files/assets'
@@ -20,7 +21,7 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const host = ref<HTMLElement>()
-const { state, retry } = useSitePreview(host, () => ({
+const { state, location, retry, back, forward, reload } = useSitePreview(host, () => ({
   key: props.frameKey,
   asset: props.asset,
   entry: props.entry,
@@ -32,18 +33,55 @@ const single = computed(() => props.asset.files.length === 1)
 
 <template>
   <div class="site-preview" :data-site-state="state.status">
-    <div ref="host" class="site-host" />
-    <PreviewStatus v-if="state.status === 'loading'" overlay cover loading />
-    <PreviewStatus
-      v-else-if="state.status === 'failed'"
-      overlay
-      cover
-      :description="t(`panels.site.${state.reason}`)"
-      :description-title="state.detail"
-      :retry="state.reason !== 'large' && state.reason !== 'empty' ? retry : undefined"
-      :download="t(single ? 'panels.file.download' : 'assets.downloadAll')"
-      @download="downloadSite(asset)"
-    />
+    <div class="site-toolbar" role="toolbar" :aria-label="t('panels.site.toolbar')">
+      <UButton
+        class="site-back"
+        icon="i-lucide-arrow-left"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :disabled="!location?.canBack"
+        :aria-label="t('panels.site.back')"
+        :title="t('panels.site.back')"
+        @click="back"
+      />
+      <UButton
+        class="site-forward"
+        icon="i-lucide-arrow-right"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :disabled="!location?.canForward"
+        :aria-label="t('panels.site.forward')"
+        :title="t('panels.site.forward')"
+        @click="forward"
+      />
+      <span class="site-path" :title="location?.path">{{ location?.path || '/' }}</span>
+      <UButton
+        class="site-reload"
+        icon="i-lucide-rotate-cw"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :aria-label="t('panels.site.reload')"
+        :title="t('panels.site.reload')"
+        @click="reload"
+      />
+    </div>
+    <div class="site-body">
+      <div ref="host" class="site-host" />
+      <PreviewStatus v-if="state.status === 'loading'" overlay cover loading />
+      <PreviewStatus
+        v-else-if="state.status === 'failed'"
+        overlay
+        cover
+        :description="t(`panels.site.${state.reason}`)"
+        :description-title="state.detail"
+        :retry="state.reason !== 'large' && state.reason !== 'empty' ? retry : undefined"
+        :download="t(single ? 'panels.file.download' : 'assets.downloadAll')"
+        @download="downloadSite(asset)"
+      />
+    </div>
   </div>
 </template>
 
@@ -52,7 +90,36 @@ const single = computed(() => props.asset.files.length === 1)
   position: relative;
   display: flex;
   flex: 1;
+  flex-direction: column;
   width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.site-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--surface);
+}
+.site-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  font-size: var(--text-xs);
+  color: var(--ui-text-muted);
+  direction: ltr;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.site-body {
+  position: relative;
+  display: flex;
+  flex: 1;
   min-width: 0;
   min-height: 0;
 }

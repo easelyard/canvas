@@ -118,3 +118,28 @@ test("a folder's page or listing answers as the request asks, and a file its byt
   session.dispose()
   port.close()
 })
+
+test('the shell reports where the site is, and the page moves its history', async () => {
+  const { session, sent, announce } = fixture([Promise.resolve(index('/index.html'))])
+  announce()
+  await settle()
+  const port = sent[0]!.ports[0]!
+  assert.equal(session.location.value, undefined, 'nothing is known before the shell says')
+  port.postMessage({ type: 'location', path: '/docs/?a=1', canBack: true, canForward: false })
+  await settle()
+  assert.deepEqual(session.location.value, {
+    type: 'location',
+    path: '/docs/?a=1',
+    canBack: true,
+    canForward: false,
+  })
+  const moves: unknown[] = []
+  port.onmessage = ({ data }) => moves.push(data)
+  session.back()
+  session.forward()
+  session.reload()
+  await settle()
+  assert.deepEqual(moves, [{ type: 'back' }, { type: 'forward' }, { type: 'reload' }])
+  session.dispose()
+  port.close()
+})
