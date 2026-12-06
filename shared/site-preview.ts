@@ -44,6 +44,11 @@ export interface SitePreviewManifest {
   complete: true
 }
 
+/** Canvas → boot page by `postMessage` before the handshake: the site is being prepared. */
+export interface SitePreviewPending {
+  type: 'canvas-site:pending'
+}
+
 /** Canvas → boot page by `postMessage`, with the port every later message travels. */
 export interface SitePreviewInit {
   type: 'canvas-site:init'
@@ -59,9 +64,10 @@ export interface SitePreviewLocationMessage {
   canForward: boolean
 }
 
-/** Boot page → Canvas over the port: the ZIP is wanted, the site is showing, or it failed. */
+/** Boot page → Canvas over the port: the ZIP is wanted, a chunk is taken, the site is showing, or it failed. */
 export type SitePreviewBootMessage =
   | { type: 'transfer' }
+  | { type: 'canvas-site:ack' }
   | { type: 'showing' }
   | { type: 'failed'; reason: string }
   | SitePreviewLocationMessage
@@ -83,6 +89,21 @@ export const sitePreviewStored = 'canvas-site:stored'
 
 /** The query that lists a folder even when it has a page: `?force_dir_view=1`. */
 export const forceDirView = 'force_dir_view'
+
+/**
+ * A site path as the preview origin serves it: resolved against `base`, and only inside it. `URL`
+ * writes a name once — a space, a non-ASCII character, a query or a fragment stays itself — so a
+ * path already encoded is not encoded again.
+ */
+export function siteUrl(entry: string, base: string): URL | undefined {
+  try {
+    const origin = new URL(base).origin
+    const url = new URL(entry, origin)
+    return url.origin === origin ? url : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** A folder of the site, as a static host lists one that has no page. */
 export interface SiteListing {
