@@ -640,7 +640,7 @@ export class CoreLayout {
     for (const tab of tabs)
       for (const pane of panes(tab)) {
         const terminal = snapshot.terminals.find((item) => item.address === pane.terminal)
-        if (!terminal || terminal.state !== 'live' || terminal.address.includes('/')) continue
+        if (!terminal || terminal.state !== 'live') continue
         return {
           cwd: terminal.foreground?.cwd || terminal.cwd || space.folder || undefined,
           terminal,
