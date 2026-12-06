@@ -9,6 +9,7 @@ import type {
   SitePreviewInit,
   SitePreviewLocationMessage,
   SitePreviewManifest,
+  SitePreviewPending,
   SitePreviewReady,
 } from '../../../../shared/site-preview'
 import { SiteArchiveError } from '../../utils/files/site-preview'
@@ -19,6 +20,8 @@ export type SiteState =
 
 /** How long the boot page may take to accept the site before the preview gives up. */
 const START_MS = 20_000
+/** How long one chunk may go unanswered: a page that stopped taking them will take no more. */
+const ACK_MS = 30_000
 
 /** An Asset's site as the boot page takes it: what it holds, and how to read its ZIP. */
 export interface SitePayload {
@@ -70,6 +73,18 @@ export function connectSite(
     timer: ReturnType<typeof setTimeout> | undefined,
     loads = 0,
     sending = false
+  /** The chunk the boot page has yet to take, which is the next one only once it settles. */
+  let taken: { done(): void; lost(reason: Error): void } | undefined
+  const settle = (reason?: string) => {
+    if (!taken) return
+    clearTimeout(ackTimer)
+    ackTimer = undefined
+    const { done, lost } = taken
+    taken = undefined
+    if (reason) lost(new Error(reason))
+    else done()
+  }
+  let ackTimer: ReturnType<typeof setTimeout> | undefined
   // Made once per version of the Asset; a failed read is tried again by the next request.
   const read = () =>
     (payload ??= prepare(asset).catch((error) => {
@@ -77,6 +92,7 @@ export function connectSite(
       throw error
     }))
   const fail = (reason: SiteFailure, detail?: string) => {
+    settle(reason)
     clearTimeout(timer)
     state.value = { status: 'failed', reason, ...(detail ? { detail } : {}) }
   }
@@ -88,7 +104,7 @@ export function connectSite(
   }
   load()
 
-  /** Sends the ZIP the boot page asked for: its length, its bytes in order, and their end. */
+  /** Sends the ZIP the boot page asked for: its length, its bytes one by one, and their end. */
   async function transfer() {
     if (sending || !opened) return
     sending = true
@@ -109,20 +125,30 @@ export function connectSite(
           value.byteOffset === 0 && value.byteLength === value.buffer.byteLength
             ? (value.buffer as ArrayBuffer)
             : (value.slice().buffer as ArrayBuffer)
+        // The next chunk goes only once this one is taken, so the origin's cache is never fed faster
+        // than it drains and a page that stopped taking them is noticed instead of fed for ever.
+        const ack = new Promise<void>((resolve, reject) => {
+          taken = { done: resolve, lost: reject }
+          ackTimer = setTimeout(() => settle('The preview origin did not take the chunk'), ACK_MS)
+        })
         channel!.postMessage({ type: 'canvas-site:chunk', body: chunk }, [chunk])
+        await ack
       }
       channel?.postMessage({ type: 'canvas-site:end' })
     } catch (error) {
+      // A page that loaded again has a port of its own; this transfer is no longer its own.
+      if (channel !== port) return
       channel?.postMessage({ type: 'canvas-site:abort' })
-      fail('unreadable', detailOf(error))
+      if (state.value.status !== 'failed') fail('unreadable', detailOf(error))
     } finally {
-      sending = false
+      if (channel === port) sending = false
     }
   }
 
   function receive({ data }: MessageEvent) {
     const message = data as SitePreviewBootMessage
     if (message?.type === 'transfer') void transfer()
+    else if (message?.type === 'canvas-site:ack') settle()
     else if (message?.type === 'showing') {
       clearTimeout(timer)
       state.value = { status: 'ready' }
@@ -147,6 +173,11 @@ export function connectSite(
       (data as SitePreviewReady | undefined)?.type !== 'canvas-site:ready'
     )
       return
+    // Answers at once: the page knows Canvas has it while the site it will be handed is prepared.
+    frame.contentWindow?.postMessage(
+      { type: 'canvas-site:pending' } satisfies SitePreviewPending,
+      origin,
+    )
     const current = ++loads
     load()
     let site: SitePayload
@@ -157,6 +188,8 @@ export function connectSite(
       return
     }
     if (current !== loads) return
+    // A transfer the page before this one was taking stops waiting for it.
+    settle('The preview loaded again')
     port?.close()
     const channel = new MessageChannel()
     port = channel.port1
@@ -215,6 +248,7 @@ export function connectSite(
     reload: () => port?.postMessage({ type: 'reload' }),
     dispose() {
       clearTimeout(timer)
+      settle('The preview was closed')
       events.removeEventListener('message', ready)
       port?.close()
       port = undefined
