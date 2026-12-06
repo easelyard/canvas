@@ -274,6 +274,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
       variant="outline"
       size="lg"
       block
+      :active="menuOpen"
       icon="i-lucide-server"
       trailing-icon="i-lucide-chevron-down"
       class="instance-trigger mb-3 justify-start"
