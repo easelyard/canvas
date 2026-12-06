@@ -50,40 +50,51 @@ export function canvasesWithCard(
   return canvases.filter((canvas) => !!nodeForCard(canvas, nodeId, assetId))
 }
 
+/** The gap between cards that join a canvas, and between their rows. */
+const GAP = 24
+
 /**
- * The nodes new terminals take on a canvas: below what it holds, three to a row, each sized as the
- * workspace shows that window. The canvas picker and a card joining a canvas place them alike.
+ * Where cards that join a canvas go: below everything it holds, left to right, three to a row,
+ * each at its own size. Every way a card joins a canvas — the window picker, a card's Canvases, an
+ * Asset added from its list — places it by this one rule, so a card never lands on another.
  */
+export function placeBelow(
+  canvas: Pick<Canvas, 'nodes'>,
+  sizes: readonly WindowSize[],
+): Array<{ x: number; y: number }> {
+  let x = 0,
+    y = canvas.nodes.length
+      ? Math.max(...canvas.nodes.map((node) => node.y + node.height)) + GAP
+      : 0,
+    rowHeight = 0
+  return sizes.map((size, index) => {
+    if (index && index % 3 === 0) {
+      x = 0
+      y += rowHeight + GAP
+      rowHeight = 0
+    }
+    const at = { x, y }
+    x += size.width + GAP
+    rowHeight = Math.max(rowHeight, size.height)
+    return at
+  })
+}
+
+/** New terminal nodes for windows joining a canvas, each sized as the workspace shows it. */
 export function placeTerminalNodes(
   canvas: Pick<Canvas, 'nodes'>,
   items: readonly WindowRef[],
   sizeOf: (item: WindowRef) => WindowSize,
   nextId: () => string,
 ): TerminalCanvasNode[] {
-  let x = 0,
-    y = canvas.nodes.length
-      ? Math.max(...canvas.nodes.map((node) => node.y + node.height)) + 24
-      : 0,
-    rowHeight = 0
-  return items.map((item, index) => {
-    if (index && index % 3 === 0) {
-      x = 0
-      y += rowHeight + 24
-      rowHeight = 0
-    }
-    const size = sizeOf(item)
-    const node: TerminalCanvasNode = {
-      type: 'terminal',
-      id: nextId(),
-      sourceId: item.sourceId,
-      spaceId: item.spaceId,
-      windowId: item.windowId,
-      x,
-      y,
-      ...size,
-    }
-    x += size.width + 24
-    rowHeight = Math.max(rowHeight, size.height)
-    return node
-  })
+  const sizes = items.map(sizeOf)
+  return placeBelow(canvas, sizes).map((at, index) => ({
+    type: 'terminal',
+    id: nextId(),
+    sourceId: items[index]!.sourceId,
+    spaceId: items[index]!.spaceId,
+    windowId: items[index]!.windowId,
+    ...at,
+    ...sizes[index]!,
+  }))
 }

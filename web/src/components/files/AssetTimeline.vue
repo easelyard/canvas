@@ -12,7 +12,7 @@ import type {
   AssetView,
   ProvenanceKind,
 } from '../../../../shared/assets'
-import { provenanceKinds } from '../../../../shared/assets'
+import { assetCardSize, provenanceKinds } from '../../../../shared/assets'
 import FeatureEmpty from '../FeatureEmpty.vue'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeaturePage from '../FeaturePage.vue'
@@ -54,6 +54,7 @@ import { apiContext } from '../../api/api'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useTimeFormat } from '../../composables/time-format'
 import { useWorkspaceStore } from '../../stores/workspace'
+import { placeBelow } from '../../utils/workspace/canvas-membership'
 
 // Every Asset as one timeline, newest first, a page at a time. A terminal's list shows the same
 // rows for one window. Each Asset is one row that folds, as a tree or as icons.
@@ -278,7 +279,12 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
               children: canvases.value.map((canvas) => ({
                 label: canvas.name,
                 onSelect: () =>
-                  void addAssetCard(canvas.id, asset, { x: 80, y: 80 }).catch(notify.error),
+                  // It lands where any card joining a canvas does: below what it holds.
+                  void addAssetCard(
+                    canvas.id,
+                    asset,
+                    placeBelow(canvas, [assetCardSize])[0]!,
+                  ).catch(notify.error),
               })),
             },
           ]

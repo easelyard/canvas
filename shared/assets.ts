@@ -65,6 +65,9 @@ export interface AssetView {
 /** A file's name, without the folders of its path. */
 export const assetFileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
+/** The size a new Asset card takes; the page places it knowing the size the server gives it. */
+export const assetCardSize = { width: 360, height: 280 } as const
+
 /**
  * What an Asset is called, wherever it is named: the first line of its description, else its one
  * file, else the one folder that holds every file (named as a file manager names a folder, with

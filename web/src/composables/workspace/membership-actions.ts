@@ -8,6 +8,7 @@ import type { CanvasScene } from '../canvas/scene/scene'
 import {
   nodeForCard,
   nodeForWindow,
+  placeBelow,
   placeTerminalNodes,
   type WindowRef,
 } from '../../utils/workspace/canvas-membership'
@@ -36,13 +37,15 @@ export function useMembership(scene: CanvasScene) {
       )
       await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
     } else {
-      // A reference joins the target canvas beside what it already holds.
-      const x = Math.max(80, ...canvas.nodes.map((node) => node.x + node.width + 24))
+      // A reference keeps the card's own size, and lands where any card joining a canvas does.
+      const card = workspace.canvases
+        .find((item) => item.id === target.canvasId)
+        ?.nodes.find((node) => node.id === target.nodeId)
+      const [at] = placeBelow(canvas, [card ?? { width: 0, height: 0 }])
       await write(`/api/canvases/${segment(canvas.id)}/references`, 'POST', {
         sourceCanvasId: target.canvasId,
         nodeId: target.nodeId,
-        x,
-        y: 80,
+        ...at!,
       })
     }
     await workspace.sync()
