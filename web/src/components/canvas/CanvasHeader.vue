@@ -268,6 +268,7 @@ const menuUi = ref({
         >
           <UButton
             class="canvas-create-trigger"
+            :active="menus.create.value"
             icon="i-lucide-plus"
             color="neutral"
             variant="ghost"
@@ -288,6 +289,7 @@ const menuUi = ref({
         <UButton
           ref="menuTrigger"
           class="canvas-menu-trigger"
+          :active="menus.canvas.value"
           icon="i-lucide-ellipsis"
           color="neutral"
           variant="ghost"
@@ -303,6 +305,8 @@ const menuUi = ref({
           color="neutral"
           variant="subtle"
           size="sm"
+          :active="shell.connectionsOpen"
+          :aria-pressed="shell.connectionsOpen"
           :label="t('app.connections')"
           :title="t('app.connections')"
           :ui="labelled"

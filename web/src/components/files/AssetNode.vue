@@ -421,6 +421,7 @@ const summary = computed(() =>
               :ui="versionUi"
               ><UButton
                 ref="versionTrigger"
+                :active="versionOpen"
                 color="neutral"
                 variant="ghost"
                 size="xs"

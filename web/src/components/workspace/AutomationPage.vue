@@ -128,6 +128,8 @@ const sessionDots = computed(() =>
     .filter((dot) => dot.rows.length),
 )
 const granting = ref(false)
+/** The one prompt whose menu is open, by the prompt it belongs to. */
+const promptOpenId = ref<string>()
 /** The terminal whose own page is open, under its session's. */
 const terminal = ref<AutomationTerminalView>()
 const activeTerminal = computed(() => {
@@ -266,8 +268,13 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
               :label="choice.label"
               @click="answerPrompt(prompt, choice.value)"
             />
-            <UDropdownMenu :items="promptItems(prompt)" :content="{ align: 'start' }"
+            <UDropdownMenu
+              :open="promptOpenId === prompt.id"
+              :items="promptItems(prompt)"
+              :content="{ align: 'start' }"
+              @update:open="(open: boolean) => (promptOpenId = open ? prompt.id : undefined)"
               ><UButton
+                :active="promptOpenId === prompt.id"
                 color="neutral"
                 variant="outline"
                 size="xs"

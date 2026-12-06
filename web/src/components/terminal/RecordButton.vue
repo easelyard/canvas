@@ -25,6 +25,7 @@ const { open, content, ui } = useCardSurface({
     ><UButton
       ref="trigger"
       class="terminal-record"
+      :active="open"
       :icon="control.icon.value"
       :color="control.state.value ? 'error' : undefined"
       :ui="{ leadingIcon: control.mode.value === 'normal' ? 'live-pulse' : undefined }"

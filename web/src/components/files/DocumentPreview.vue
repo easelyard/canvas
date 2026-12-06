@@ -103,6 +103,7 @@ onBeforeUnmount(() => controller.abort())
           ><UButton
             ref="documentTrigger"
             class="document-action"
+            :active="documentOpen"
             icon="i-lucide-ellipsis"
             color="neutral"
             variant="ghost"

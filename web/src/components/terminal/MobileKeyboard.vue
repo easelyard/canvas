@@ -629,6 +629,7 @@ onBeforeUnmount(() => {
             key="composer"
             type="button"
             :disabled="disabled"
+            :aria-pressed="composing"
             :aria-label="t('terminal.composer.title')"
             :title="t('terminal.composer.title')"
             @pointerdown.prevent

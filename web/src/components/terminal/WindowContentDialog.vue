@@ -38,6 +38,7 @@ const assets = useAssets()
 /** Files chosen to keep as one Asset; Assets of this window can take them too. */
 const chosen = ref<string[]>([])
 const saving = ref(false)
+const addOpen = ref(false)
 // The window's latest Assets, offered while files are chosen.
 const order = useAssetOrder()
 const { result: windowPage } = useAssetPage(() =>
@@ -436,8 +437,13 @@ onBeforeUnmount(() => {
       <span class="sr-only" role="status">{{ opening ? t('panels.scan.staging') : '' }}</span>
     </template>
     <template v-if="assets.enabled.value && chosen.length" #footer>
-      <UDropdownMenu v-if="addItems.length" :items="addItems" :content="{ side: 'top' }"
+      <UDropdownMenu
+        v-if="addItems.length"
+        v-model:open="addOpen"
+        :items="addItems"
+        :content="{ side: 'top' }"
         ><UButton
+          :active="addOpen"
           color="neutral"
           variant="outline"
           trailing-icon="i-lucide-chevron-up"

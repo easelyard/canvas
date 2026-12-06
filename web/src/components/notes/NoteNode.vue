@@ -203,6 +203,8 @@ function dragNote(event: DragEvent) {
           class="note-color-trigger"
           :class="touchTarget"
           :active="colorOpen"
+          active-color="primary"
+          active-variant="soft"
           :title="t('panels.note.color')"
           :aria-label="t('panels.note.color')"
           @click.stop
