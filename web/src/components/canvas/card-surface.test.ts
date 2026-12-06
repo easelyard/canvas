@@ -46,6 +46,11 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 const menus = sources.filter(
   ({ source }) => source.includes('<UDropdownMenu') || source.includes('<UPopover'),
 )
+// Every component's menus are checked for their open state; a surface rule is a card's alone.
+const componentMenus = readdirSync(root, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.vue') && name.startsWith('components/'))
+  .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
+  .filter(({ source }) => source.includes('<UDropdownMenu') || source.includes('<UPopover'))
 
 /** Menus and popovers that are not card surfaces, and why. */
 const exempt: Record<string, string> = {
@@ -72,17 +77,17 @@ test('every menu or popover in a card is opened through the card surface', () =>
 })
 
 /**
- * Every trigger says that what it opens is open. A menu opens through `v-model:open` (or `:open`
- * where its state is driven), and the trigger it is attached to binds `:active` to that state. A
- * popover whose trigger is a sibling (`:reference`) is checked against its whole file, since the
- * button sits before it. Nuxt UI only shows `active` when a colour and variant are set; the app
- * sets them once in vite.config.ts, which the last test keeps.
+ * Every trigger in a component says that what it opens is open. A menu opens through
+ * `v-model:open` (or `:open` where its state is driven), and the trigger it is attached to binds
+ * `:active` to that state. A popover whose trigger is a sibling (`:reference`) is checked against
+ * its whole file, since the button sits before it. Nuxt UI only shows `active` when a colour and
+ * variant are set; the app sets them once in vite.config.ts, which the last test keeps.
  */
 test('every menu and popover trigger shows its open state', () => {
   const failures: string[] = []
   const openPattern = /(?:v-model:open|:open)="([^"]+)"/u
   const activePattern = /:active="([^"]+)"/gu
-  for (const { name, source } of menus) {
+  for (const { name, source } of componentMenus) {
     for (const match of source.matchAll(/<(UDropdownMenu|UPopover)\b([\s\S]*?)>/gu)) {
       const tag = match[1]!
       const line = source.slice(0, match.index).split('\n').length
