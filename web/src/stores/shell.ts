@@ -13,6 +13,7 @@ import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard'
 import { downloadPreview } from '../composables/files/downloads'
 import { trustedPreviewRequest } from '../composables/files/trusted-preview'
 import type { Canvas } from '../api/types'
+import type { MembershipTarget } from '../composables/workspace/membership-actions'
 
 /** The Features that have a page of their own over the workspace. */
 export interface FeaturePage {
@@ -47,6 +48,8 @@ export const useShellStore = defineStore('shell', () => {
   const accountOpen = ref(false)
   /** The window whose screen is being scanned for files and links. */
   const scanTarget = shallowRef<ScanTarget | null>(null)
+  /** The card whose canvases are being chosen; it opens in the scene's own tree, which it needs. */
+  const membershipTarget = shallowRef<MembershipTarget | null>(null)
   /** A Feature's page shown over the workspace; with an id, that Asset or session is shown first. */
   const featurePage = shallowRef<FeaturePage | null>(null)
   /** The canvas whose background is being edited. */
@@ -66,6 +69,7 @@ export const useShellStore = defineStore('shell', () => {
       settingsOpen.value ||
       accountOpen.value ||
       !!scanTarget.value ||
+      !!membershipTarget.value ||
       !!backgroundCanvas.value ||
       accountMenuOpen.value ||
       !!trustedPreviewRequest.value ||
@@ -81,6 +85,7 @@ export const useShellStore = defineStore('shell', () => {
       overlays.some((overlay) => overlay.isOpen) ||
       accountOpen.value ||
       !!scanTarget.value ||
+      !!membershipTarget.value ||
       !!backgroundCanvas.value,
   )
 
@@ -103,6 +108,7 @@ export const useShellStore = defineStore('shell', () => {
     settingsOpen.value = false
     accountOpen.value = false
     scanTarget.value = null
+    membershipTarget.value = null
     featurePage.value = null
     backgroundCanvas.value = null
     accountMenuOpen.value = false
@@ -123,6 +129,7 @@ export const useShellStore = defineStore('shell', () => {
     settingsOpen,
     accountOpen,
     scanTarget,
+    membershipTarget,
     featurePage,
     backgroundCanvas,
     pinnedToasts,
