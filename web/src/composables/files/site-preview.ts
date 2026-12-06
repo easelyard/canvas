@@ -16,6 +16,7 @@ import { connectSite, type SitePayload, type SiteSession, type SiteState } from 
 import {
   listSite,
   maxSiteBytes,
+  maxSiteFiles,
   SiteArchiveError,
   siteLabel,
   siteLayout,
@@ -83,6 +84,10 @@ async function prepareSite(
       size: file.current.size,
       modified: file.current.createdAt,
     }))
+    // A site of files is bounded as an archive is: the origin keeps all of it, and an Asset is not
+    // the place to find out what an origin does with more.
+    const total = files.reduce((sum, file) => sum + file.size, 0)
+    if (files.length > maxSiteFiles || total > maxSiteBytes) throw new SiteArchiveError('large')
     return {
       manifest: {
         version,
@@ -90,7 +95,7 @@ async function prepareSite(
         kind: 'files',
         root: plan.root,
         entry: plan.entry,
-        total: files.reduce((sum, file) => sum + file.size, 0),
+        total,
         files,
       },
       // The Asset's own download is the ZIP of exactly these files, under exactly these paths.
@@ -207,8 +212,35 @@ export function useSitePreview(
     reload: () => session.value?.reload(),
     /** The site on its own, served by its worker, with no Canvas page in front of it. */
     newTab() {
-      const value = origin.value?.value
-      if (value) window.open(`${value}/`, '_blank', 'noopener')
+      const shell = origin.value?.value
+      const current = view()
+      if (!shell || !current) return
+      // The tab keeps its opener until the site is stored, so the boot page in it can ask this page
+      // for the ZIP; the boot page then drops its opener and becomes the site itself.
+      const boot = `${shell}${sitePreviewBoot}`
+      const popup = window.open(boot, '_blank')
+      if (!popup) return
+      const context = apiContext()
+      const session = connectSite({ contentWindow: popup, src: boot }, shell, current, (asset) =>
+        prepareSite(asset, assetLabel(asset), context),
+      )
+      const stop = watch(session.state, (state) => {
+        if (state.status === 'ready') return close()
+        // The site could not be prepared: the tab that was opened for it goes back to the dialog.
+        if (state.status === 'failed') {
+          popup.close()
+          close()
+        }
+      })
+      // A tab the person closed before the site showed takes this connection with it.
+      const poll = setInterval(() => {
+        if (popup.closed) close()
+      }, 1000)
+      function close() {
+        clearInterval(poll)
+        stop()
+        session.dispose()
+      }
     },
   }
 }
