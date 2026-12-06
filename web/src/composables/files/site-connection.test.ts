@@ -1,28 +1,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { AssetView } from '../../../../shared/assets'
-import { connectSite, type SiteIndex } from './site-connection.ts'
+import type { SitePreviewManifest } from '../../../../shared/site-preview'
+import { connectSite, type SitePayload } from './site-connection.ts'
 import { SiteArchiveError } from '../../utils/files/site-preview.ts'
 
 const origin = 'https://site.preview.example'
 const asset = { id: 'a', updatedAt: 1 } as AssetView
 
-/** A frame whose shell records what the page sends it, and the page's window it announces on. */
-function fixture(reads: Array<Promise<SiteIndex>>) {
-  const sent: Array<{ message: { type: string; entry: string }; ports: MessagePort[] }> = []
-  const shell = {
-    postMessage(message: { type: string; entry: string }, target: string, ports: MessagePort[]) {
+const manifest = (version: string): Omit<SitePreviewManifest, 'complete'> => ({
+  version,
+  title: 'Site',
+  kind: 'files',
+  root: '',
+  entry: '/index.html',
+  total: 4,
+  files: [],
+})
+const stream = (bytes: Uint8Array) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes)
+      controller.close()
+    },
+  })
+const payload = (version: string, bytes?: Uint8Array): SitePayload => ({
+  manifest: manifest(version),
+  open: async () => (bytes ? { body: stream(bytes), size: bytes.length } : { body: null }),
+})
+
+/** A frame whose boot page records what the page sends it, and the page's window it announces on. */
+function fixture(prepares: Array<() => Promise<SitePayload>>) {
+  const sent: Array<{ message: Record<string, unknown>; ports: MessagePort[] }> = []
+  const boot = {
+    postMessage(message: Record<string, unknown>, target: string, ports: MessagePort[]) {
       assert.equal(target, origin)
       sent.push({ message, ports })
     },
   }
-  const frame = {
-    contentWindow: shell as unknown as Window,
-    src: `${origin}/__canvas__/shell.html`,
-  }
+  const frame = { contentWindow: boot as unknown as Window, src: `${origin}/__canvas__/boot.html` }
   const events = new EventTarget()
-  const session = connectSite(frame, origin, { asset, title: 'Site' }, () => reads.shift()!, events)
-  const announce = (from: unknown = shell) =>
+  const session = connectSite(frame, origin, { asset }, () => prepares.shift()!(), events)
+  const announce = (from: unknown = boot) =>
     events.dispatchEvent(
       Object.assign(new Event('message'), {
         source: from,
@@ -32,101 +51,50 @@ function fixture(reads: Array<Promise<SiteIndex>>) {
     )
   return { session, sent, announce }
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void, reject!: (reason: unknown) => void
-  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)))
-  return { promise, resolve, reject }
-}
-const index = (entry: string): SiteIndex => ({ entry, files: new Map() })
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-test('a read that fails for an earlier load leaves the latest load to finish', async () => {
-  const first = deferred<SiteIndex>(),
-    second = deferred<SiteIndex>()
-  const { session, sent, announce } = fixture([first.promise, second.promise])
+test('the boot page is handed the site its version names', async () => {
+  const { session, sent, announce } = fixture([async () => payload('v1')])
   announce()
-  // A retry loads the shell again, which reads the site again.
-  session.retry()
-  announce()
-  first.reject(new SiteArchiveError('unreadable'))
-  await settle()
-  assert.deepEqual(session.state.value, { status: 'loading' }, 'the stale failure is not reported')
-  second.resolve(index('/index.html'))
-  await settle()
-  assert.equal(sent.length, 1, 'only the latest load gets a port')
-  assert.equal(sent[0]!.message.entry, '/index.html')
-  assert.equal(sent[0]!.ports.length, 1)
-  session.dispose()
-  for (const { ports } of sent) ports[0]!.close()
-})
-
-test('the latest load reports its own failure, and a reload during a read keeps one port', async () => {
-  const failing = deferred<SiteIndex>()
-  const broken = fixture([failing.promise])
-  broken.announce()
-  failing.reject(new SiteArchiveError('large'))
-  await settle()
-  assert.deepEqual(broken.session.state.value, { status: 'failed', reason: 'large' })
-  broken.session.dispose()
-
-  const read = deferred<SiteIndex>()
-  const { session, sent, announce } = fixture([read.promise])
-  announce()
-  announce()
-  // A message from anything but the frame's own shell is no load.
-  announce({})
-  read.resolve(index('/docs/a b.html'))
   await settle()
   assert.equal(sent.length, 1)
-  assert.equal(sent[0]!.message.entry, '/docs/a%20b.html')
+  assert.equal(sent[0]!.message.type, 'canvas-site:init')
+  assert.equal((sent[0]!.message.manifest as { version: string }).version, 'v1')
+  assert.equal(sent[0]!.ports.length, 1)
+  // A page that is not this frame's boot page is no load.
+  announce({})
+  await settle()
+  assert.equal(sent.length, 1)
   session.dispose()
   sent[0]!.ports[0]!.close()
 })
 
-test("a folder's page or listing answers as the request asks, and a file its bytes", async () => {
-  const bytes = (text: string) => async () => new TextEncoder().encode(text).buffer as ArrayBuffer
-  const site: SiteIndex = {
-    entry: '/index.html',
-    files: new Map([
-      ['index.html', { size: 5, modified: 10, read: bytes('<p>a') }],
-      ['docs/a.md', { size: 3, modified: 20, read: bytes('# a') }],
-    ]),
-  }
-  const { session, sent, announce } = fixture([Promise.resolve(site)])
+test('the ZIP travels in chunks, and the site says where it is', async () => {
+  const bytes = new TextEncoder().encode('zip!')
+  const { session, sent, announce } = fixture([async () => payload('v1', bytes)])
   announce()
   await settle()
   const port = sent[0]!.ports[0]!
-  const ask = (path: string, dirView: boolean) =>
-    new Promise<Record<string, unknown>>((resolve) => {
-      port.onmessage = ({ data }) => resolve(data as Record<string, unknown>)
-      port.postMessage({ type: 'fetch', id: 1, path, dirView })
-    })
-  const page = await ask('/', false)
-  assert.equal(page.contentType, 'text/html; charset=utf-8')
-  assert.equal(new TextDecoder().decode(page.body as ArrayBuffer), '<p>a')
-  const listed = await ask('/', true)
-  assert.equal(listed.status, 200)
-  assert.deepEqual(listed.listing, {
-    path: '',
-    entries: [
-      { name: 'docs', folder: true, modified: 20 },
-      { name: 'index.html', folder: false, size: 5, modified: 10 },
-    ],
+  const received: Array<Record<string, unknown>> = []
+  const all = new Promise<void>((resolve) => {
+    port.onmessage = ({ data }) => {
+      received.push(data as Record<string, unknown>)
+      if (received.length === 3) resolve()
+    }
   })
-  assert.deepEqual((await ask('/docs', true)).location, '/docs/?force_dir_view=1')
-  assert.equal((await ask('/missing/', false)).status, 404)
-  session.dispose()
-  port.close()
-})
+  port.postMessage({ type: 'transfer' })
+  await all
+  assert.deepEqual(
+    received.map((message) => message.type),
+    ['canvas-site:size', 'canvas-site:chunk', 'canvas-site:end'],
+  )
+  assert.equal(received[0]!.total, 4)
+  assert.equal(new TextDecoder().decode(received[1]!.body as ArrayBuffer), 'zip!')
 
-test('the shell reports where the site is, and the page moves its history', async () => {
-  const { session, sent, announce } = fixture([Promise.resolve(index('/index.html'))])
-  announce()
-  await settle()
-  const port = sent[0]!.ports[0]!
-  assert.equal(session.location.value, undefined, 'nothing is known before the shell says')
   port.postMessage({ type: 'location', path: '/docs/?a=1', canBack: true, canForward: false })
+  port.postMessage({ type: 'showing' })
   await settle()
+  assert.deepEqual(session.state.value, { status: 'ready' })
   assert.deepEqual(session.location.value, {
     type: 'location',
     path: '/docs/?a=1',
@@ -142,4 +110,42 @@ test('the shell reports where the site is, and the page moves its history', asyn
   assert.deepEqual(moves, [{ type: 'back' }, { type: 'forward' }, { type: 'reload' }])
   session.dispose()
   port.close()
+})
+
+test('a new version of the Asset is handed over, and a picked page opened', async () => {
+  const { session, sent, announce } = fixture([
+    async () => payload('v1'),
+    async () => payload('v2'),
+  ])
+  announce()
+  await settle()
+  const port = sent[0]!.ports[0]!
+  const received: Array<Record<string, unknown>> = []
+  port.onmessage = ({ data }) => received.push(data as Record<string, unknown>)
+  session.update({ ...asset, updatedAt: 2 } as AssetView, undefined)
+  await settle()
+  assert.equal(received.length, 1)
+  assert.equal(received[0]!.type, 'update')
+  assert.equal((received[0]!.manifest as { version: string }).version, 'v2')
+  session.update({ ...asset, updatedAt: 2 } as AssetView, '/docs/a b.html')
+  await settle()
+  assert.deepEqual(received[1], { type: 'open', entry: '/docs/a%20b.html' })
+  session.dispose()
+  port.close()
+})
+
+test('an Asset that cannot be read says why', async () => {
+  const { session, announce } = fixture([
+    async () => {
+      throw new SiteArchiveError('large')
+    },
+  ])
+  announce()
+  await settle()
+  assert.deepEqual(session.state.value, {
+    status: 'failed',
+    reason: 'large',
+    detail: 'Site archive large',
+  })
+  session.dispose()
 })

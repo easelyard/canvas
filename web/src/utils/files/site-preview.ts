@@ -1,8 +1,8 @@
 import mimeTypes from 'mime'
 import { unzip } from 'fflate'
 import { forceDirView, type SiteListing } from '../../../../shared/site-preview'
-import { isMarkdownFile } from '../notes/markdown'
-import { byName } from './asset-tree'
+import { isMarkdownFile } from '../notes/markdown-file'
+import { byName } from './sort-name'
 
 // An Asset as a site: where it starts, which of its files a request names, what a folder without a
 // page lists, and how a `.zip` of one unpacks. The site preview answers only from what these rules
@@ -173,6 +173,17 @@ export class SiteArchiveError extends Error {
   }
 }
 
+/** Whether an entry is a site's file: a plain relative path, never a folder or a macOS leftover. */
+function siteEntry(name: string) {
+  const parts = name.split('/')
+  return !(
+    name.endsWith('/') ||
+    parts[0] === '__MACOSX' ||
+    name.includes('\\') ||
+    parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))
+  )
+}
+
 /**
  * The files of a `.zip`, by path, inflated off the main thread (fflate). Folders, macOS resource
  * forks and names that are not plain relative paths are left out; an archive that would unpack
@@ -183,14 +194,7 @@ export function unpackSite(archive: Uint8Array): Promise<Map<string, Uint8Array>
     count = 0
   return new Promise((resolve, reject) => {
     const filter = ({ name, originalSize }: { name: string; originalSize: number }) => {
-      const parts = name.split('/')
-      if (
-        name.endsWith('/') ||
-        parts[0] === '__MACOSX' ||
-        name.includes('\\') ||
-        parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))
-      )
-        return false
+      if (!siteEntry(name)) return false
       bytes += originalSize
       return ++count <= maxSiteFiles && bytes <= maxSiteBytes
     }
@@ -200,6 +204,54 @@ export function unpackSite(archive: Uint8Array): Promise<Map<string, Uint8Array>
       else resolve(new Map(Object.entries(files)))
     })
   })
+}
+
+/** One file an archive holds, as its entry declares it. */
+export interface SiteArchiveEntry {
+  name: string
+  size: number
+}
+
+/**
+ * The files of a `.zip` as a site's manifest lists them: names and sizes only, inflating none of
+ * them, since the worker inflates each file when it is asked for. It selects and bounds entries as
+ * `unpackSite` does, and refuses an archive beyond the limits whole.
+ */
+export function listSite(archive: Uint8Array): Promise<SiteArchiveEntry[]> {
+  const entries: SiteArchiveEntry[] = []
+  let bytes = 0,
+    count = 0
+  return new Promise((resolve, reject) => {
+    unzip(
+      archive,
+      {
+        filter: ({ name, originalSize }: { name: string; originalSize: number }) => {
+          if (!siteEntry(name)) return false
+          bytes += originalSize
+          if (++count <= maxSiteFiles && bytes <= maxSiteBytes)
+            entries.push({ name, size: originalSize })
+          return false
+        },
+      },
+      (error) => {
+        if (error) reject(new SiteArchiveError('unreadable'))
+        else if (count > maxSiteFiles || bytes > maxSiteBytes) reject(new SiteArchiveError('large'))
+        else resolve(entries)
+      },
+    )
+  })
+}
+
+/**
+ * The content of a site as one key: the same files give the same version and any change another, so
+ * the preview origin can keep a site it already holds. `parts` name each file and its content.
+ */
+export async function siteVersion(parts: readonly string[]): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode([...parts].sort().join('\n')),
+  )
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 /**

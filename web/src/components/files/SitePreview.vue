@@ -21,7 +21,7 @@ const props = defineProps<{
 }>()
 const { t } = useI18n()
 const host = ref<HTMLElement>()
-const { state, location, retry, back, forward, reload } = useSitePreview(host, () => ({
+const { state, location, retry, back, forward, reload, newTab } = useSitePreview(host, () => ({
   key: props.frameKey,
   asset: props.asset,
   entry: props.entry,
@@ -66,6 +66,16 @@ const single = computed(() => props.asset.files.length === 1)
         :aria-label="t('panels.site.reload')"
         :title="t('panels.site.reload')"
         @click="reload"
+      />
+      <UButton
+        class="site-new-tab"
+        icon="i-lucide-external-link"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        :aria-label="t('panels.site.newTab')"
+        :title="t('panels.site.newTab')"
+        @click="newTab"
       />
     </div>
     <div class="site-body">
