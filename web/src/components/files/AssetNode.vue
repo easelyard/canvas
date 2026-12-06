@@ -24,7 +24,6 @@ import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import CardPreview from '../canvas/CardPreview.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
-import CanvasMembershipMenu from '../workspace/CanvasMembershipMenu.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import FileStepper from './FileStepper.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
@@ -399,20 +398,6 @@ const summary = computed(() =>
           @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onRemove(id)"
         >
-          <template #add
-            ><CanvasMembershipMenu
-              :target="{ kind: 'card', canvasId: data.canvasId, nodeId: id, assetId: data.assetId }"
-            >
-              <template #default="{ open }"
-                ><UButton
-                  class="card-add"
-                  icon="i-lucide-layout-grid"
-                  :active="open"
-                  :title="t('app.canvases')"
-                  :aria-label="t('app.canvases')"
-              /></template>
-            </CanvasMembershipMenu>
-          </template>
           <template v-for="key in textShortcuts" :key="key" #[key]
             ><TextPreviewActions
               v-model:rendered="rendered"

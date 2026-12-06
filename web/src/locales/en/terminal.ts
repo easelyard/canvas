@@ -146,8 +146,6 @@ export default {
   },
   action: {
     cancelMaximized: 'Cancel maximization',
-    addToCanvas: 'Add to canvas',
-    canvases: 'Canvases',
     doNotDisturb: 'Do not disturb',
     removeFromCanvas: 'Remove from canvas',
     focus: 'Focus window',

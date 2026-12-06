@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { headerShortcuts } from './header-capacity.ts'
 
 const shown = (...args: Parameters<typeof headerShortcuts>) => [...headerShortcuts(...args)]
-const terminal = [['previous', 'next'], 'keyboard', ['composer', 'assets'], 'zoom', 'add']
-const keys = ['keyboard', 'zoom', 'composer', 'assets', 'add']
+const terminal = [['previous', 'next'], 'keyboard', ['composer', 'assets'], 'zoom']
+const keys = ['keyboard', 'zoom', 'composer', 'assets']
 
 test('the menu and the way out keep two places; shortcuts take the rest in order', () => {
   assert.deepEqual(shown(88, keys, terminal), [])
