@@ -13,7 +13,7 @@ import {
   sitePreviewZipKey,
   type SitePreviewManifest,
 } from '../shared/site-preview'
-import { siteResponse, type SiteData } from './site'
+import { forgetSite, siteResponse, type SiteData } from './site'
 
 declare const self: ServiceWorkerGlobalScope
 declare const __CANVAS_LISTING_ICONS__: { folder: string; file: string; up: string }
@@ -24,7 +24,9 @@ let held: Promise<SiteData | undefined> | undefined
 self.addEventListener('install', () => void self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 self.addEventListener('message', (event) => {
-  if ((event.data as { type?: string } | undefined)?.type === sitePreviewStored) held = undefined
+  if ((event.data as { type?: string } | undefined)?.type !== sitePreviewStored) return
+  held = undefined
+  forgetSite()
 })
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
