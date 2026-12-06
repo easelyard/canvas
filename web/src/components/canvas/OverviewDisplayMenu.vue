@@ -109,6 +109,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
     <UButton
       ref="trigger"
       class="overview-display-trigger relative"
+      :active="open"
       :class="{ active: view.filtered }"
       icon="i-lucide-list-filter"
       color="neutral"

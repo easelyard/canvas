@@ -61,6 +61,10 @@ export default defineConfig({
           twMergeConfig: { extend: { theme: { text: ['2xs', 'touch', 'display', 'display-lg'] } } },
         },
         colors: { primary: 'peach', neutral: 'canvas' },
+        // A trigger says that what it opens is open: `active` changes nothing without a colour and
+        // variant, so every bare `:active` in the app gets these; a card header's UTheme overrides
+        // them with the card's own colour.
+        button: { defaultVariants: { activeColor: 'neutral', activeVariant: 'soft' } },
         // One modal geometry: centred in the unobstructed frame (window controls, visual
         // viewport, safe areas); dialogs choose only --dialog-width.
         modal: {

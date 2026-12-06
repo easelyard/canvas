@@ -183,6 +183,9 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
   })),
 ])
 const viewTrigger = ref<{ $el: HTMLElement }>()
+/** The order menu, and the one row's menu, open where they are: a list has no single one. */
+const orderOpen = ref(false)
+const rowOpenId = ref<string>()
 const {
   open: viewOpen,
   content: viewContent,
@@ -331,6 +334,7 @@ const when = (asset: AssetView) =>
       <UDropdownMenu v-model:open="viewOpen" :items="viewItems" :content="viewContent" :ui="viewUi"
         ><UButton
           ref="viewTrigger"
+          :active="viewOpen"
           icon="i-lucide-ellipsis"
           color="neutral"
           variant="ghost"
@@ -350,13 +354,14 @@ const when = (asset: AssetView) =>
           variant="ghost"
           active-color="primary"
           active-variant="soft"
-          :active="!!provenance"
+          :active="provenanceOpen || !!provenance"
           :size="buttonSize"
           :aria-label="t('assets.provenance.title')"
           :title="t('assets.provenance.title')"
       /></UDropdownMenu>
-      <UDropdownMenu :items="orderItems" :content="{ align: 'end' }"
+      <UDropdownMenu v-model:open="orderOpen" :items="orderItems" :content="{ align: 'end' }"
         ><UButton
+          :active="orderOpen"
           icon="i-lucide-arrow-down-wide-narrow"
           color="neutral"
           variant="ghost"
@@ -430,9 +435,14 @@ const when = (asset: AssetView) =>
           /></template>
           <span aria-hidden="true">·</span
           ><AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
-          <UDropdownMenu :items="actions(asset)" :content="{ align: 'end' }"
+          <UDropdownMenu
+            :open="rowOpenId === asset.id"
+            :items="actions(asset)"
+            :content="{ align: 'end' }"
+            @update:open="(open: boolean) => (rowOpenId = open ? asset.id : undefined)"
             ><UButton
               class="feature-row-menu"
+              :active="rowOpenId === asset.id"
               icon="i-lucide-ellipsis"
               color="neutral"
               variant="ghost"

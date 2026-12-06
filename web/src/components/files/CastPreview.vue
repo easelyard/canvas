@@ -180,6 +180,7 @@ onBeforeUnmount(() => {
       <UButton
         ref="speedTrigger"
         class="cast-speed"
+        :active="speedOpen"
         color="neutral"
         variant="outline"
         size="xs"
