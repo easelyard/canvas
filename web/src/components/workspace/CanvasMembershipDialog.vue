@@ -9,7 +9,8 @@ import {
   type MembershipTarget,
 } from '../../composables/workspace/membership-actions'
 
-// The same memberships as the card's menu, for a touch menu that closes before a menu could open.
+// The canvases a card is on: every card's Canvases, and a window's row in Connections, open this one
+// chooser, opened by the shell inside the scene it needs.
 const props = defineProps<{ target: MembershipTarget }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()

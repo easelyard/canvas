@@ -391,10 +391,9 @@ const summary = computed(() =>
           :mobile="!!data.mobile && !!data.focus"
           :shortcuts="shortcuts"
           :priority="['copy', 'versions', 'zoom']"
-          :add-label="t('app.canvases')"
-          add-icon="i-lucide-layout-grid"
+          canvases
           :remove-label="t('panels.file.remove')"
-          @add="data.onAction?.('add', id)"
+          @canvases="data.onAction?.('canvases', id)"
           @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onRemove(id)"
         >
