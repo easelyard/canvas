@@ -179,7 +179,8 @@ test('a new version of the Asset is handed over, and a picked page opened', asyn
   assert.equal((received[0]!.manifest as { version: string }).version, 'v2')
   session.update({ ...asset, updatedAt: 2 } as AssetView, '/docs/a b.html')
   await settle()
-  assert.deepEqual(received[1], { type: 'open', entry: '/docs/a%20b.html' })
+  // The page travels as it is named; the boot page writes it into an address once (siteUrl).
+  assert.deepEqual(received[1], { type: 'open', entry: '/docs/a b.html' })
   session.dispose()
   port.close()
 })

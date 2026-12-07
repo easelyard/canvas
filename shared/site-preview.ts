@@ -91,17 +91,26 @@ export const sitePreviewStored = 'canvas-site:stored'
 export const forceDirView = 'force_dir_view'
 
 /**
- * A site path as the preview origin serves it: resolved against `base`, and only inside it. `URL`
- * writes a name once — a space, a non-ASCII character, a query or a fragment stays itself — so a
- * path already encoded is not encoded again.
+ * A site path as the preview origin serves it. `entry` is a path of the site's files as they are
+ * named (`/docs/100%.html`, `/报告 2024.html`), never an address: each segment is encoded here, once,
+ * so a `%`, `#`, `?` or space in a name stays part of the name. It resolves only inside `base`.
  */
 export function siteUrl(entry: string, base: string): URL | undefined {
   try {
     const origin = new URL(base).origin
-    const url = new URL(entry, origin)
+    const url = new URL(entry.split('/').map(encodeURIComponent).join('/'), origin)
     return url.origin === origin ? url : undefined
   } catch {
     return undefined
+  }
+}
+
+/** The path a site address names, as its files are named: what the preview's path bar shows. */
+export function sitePathOf(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname)
+  } catch {
+    return pathname
   }
 }
 

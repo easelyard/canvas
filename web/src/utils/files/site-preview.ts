@@ -164,7 +164,7 @@ export function siteContentType(path: string): string {
     : type
 }
 
-/** What an archive may unpack to, as its entries declare it; unpacking writes no more than that. */
+/** What an archive may hold, as its entries declare it; a larger one is refused whole. */
 export const maxSiteBytes = 256 * 1024 * 1024
 export const maxSiteFiles = 10_000
 export class SiteArchiveError extends Error {
@@ -184,28 +184,6 @@ function siteEntry(name: string) {
   )
 }
 
-/**
- * The files of a `.zip`, by path, inflated off the main thread (fflate). Folders, macOS resource
- * forks and names that are not plain relative paths are left out; an archive that would unpack
- * beyond the limits is refused whole.
- */
-export function unpackSite(archive: Uint8Array): Promise<Map<string, Uint8Array>> {
-  let bytes = 0,
-    count = 0
-  return new Promise((resolve, reject) => {
-    const filter = ({ name, originalSize }: { name: string; originalSize: number }) => {
-      if (!siteEntry(name)) return false
-      bytes += originalSize
-      return ++count <= maxSiteFiles && bytes <= maxSiteBytes
-    }
-    unzip(archive, { filter }, (error, files) => {
-      if (error) reject(new SiteArchiveError('unreadable'))
-      else if (count > maxSiteFiles || bytes > maxSiteBytes) reject(new SiteArchiveError('large'))
-      else resolve(new Map(Object.entries(files)))
-    })
-  })
-}
-
 /** One file an archive holds, as its entry declares it. */
 export interface SiteArchiveEntry {
   name: string
@@ -214,8 +192,8 @@ export interface SiteArchiveEntry {
 
 /**
  * The files of a `.zip` as a site's manifest lists them: names and sizes only, inflating none of
- * them, since the worker inflates each file when it is asked for. It selects and bounds entries as
- * `unpackSite` does, and refuses an archive beyond the limits whole.
+ * them, since the worker inflates each file when it is asked for. It leaves out what `siteEntry`
+ * does and refuses an archive beyond the limits whole.
  */
 export function listSite(archive: Uint8Array): Promise<SiteArchiveEntry[]> {
   const entries: SiteArchiveEntry[] = []
