@@ -16,6 +16,7 @@ import type { ProgramStatus, Source, SourceResource } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { confirmAction, editSource } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
+import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowActionsMenu from './WindowActionsMenu.vue'
 import WindowTitle from './WindowTitle.vue'
 
@@ -24,6 +25,7 @@ const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell } = scene
 const dnd = useDnd()
+const tree = useTreeActions()
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
 const shownStatus = (status: ProgramStatus, sourceId: string, windowId: string) =>
   dnd.windowMuted(sourceId, windowId) ? 'unknown' : status
@@ -196,7 +198,7 @@ function removeSource(source: Source) {
                   size="xs"
                   :title="t('app.newWindow')"
                   :aria-label="t('app.newWindow')"
-                  @click="scene.windows.createTab(source.id, space.id)"
+                  @click="tree.newTab(source.id, space.id)"
                 />
                 <UButton
                   icon="i-lucide-pencil"
@@ -205,7 +207,7 @@ function removeSource(source: Source) {
                   size="xs"
                   :title="t('app.renameSpace')"
                   :aria-label="t('app.renameSpace')"
-                  @click="scene.windows.editSpace(resourceOf(source)!, space.id, 'rename')"
+                  @click="tree.renameSpace(source.id, space.id)"
                 />
                 <UButton
                   icon="i-lucide-x"
@@ -214,7 +216,7 @@ function removeSource(source: Source) {
                   size="xs"
                   :title="t('app.closeSpace')"
                   :aria-label="t('app.closeSpace')"
-                  @click="scene.windows.editSpace(resourceOf(source)!, space.id, 'close')"
+                  @click="tree.closeSpace(source.id, space.id)"
                 />
               </header>
               <div
@@ -245,7 +247,7 @@ function removeSource(source: Source) {
               variant="ghost"
               size="sm"
               :disabled="!resourceOf(source) || !!resourceOf(source)!.error"
-              @click="scene.windows.createSpace(source.id)"
+              @click="tree.newSpace(source.id)"
             >
               {{ t('app.newSpace') }}
             </UButton>

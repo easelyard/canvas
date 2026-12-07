@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import UBadge from '@nuxt/ui/components/Badge.vue'
+import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
@@ -15,12 +16,17 @@ import {
 } from '../../utils/workspace/window-picker'
 import StatusDot from '../StatusDot.vue'
 import { needsAttention } from '../../utils/workspace/canvas-status'
+import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowTitle from './WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
 
 type PickerItem = TreeItem & {
   key: string
   eligible: string[]
+  /** A connection or a space row, which takes the operations on that group. */
+  kind?: 'source' | 'space'
+  sourceId?: string
+  spaceId?: string
   count?: number
   window?: PickerWindow
   live?: boolean
@@ -46,6 +52,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:selected': [value: string[]] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
+const tree = useTreeActions()
 const NONE = '\u0000none'
 const online = computed(
   () =>
@@ -85,6 +92,8 @@ const items = computed<PickerItem[]>(() => {
     label: source.name,
     icon: 'i-lucide-server',
     eligible: source.eligible,
+    kind: 'source' as const,
+    sourceId: source.id,
     choice: props.single ? source.id : undefined,
     count: source.spaces.reduce((count, space) => count + space.windows.length, 0),
     children: source.spaces.map((space) => ({
@@ -92,6 +101,9 @@ const items = computed<PickerItem[]>(() => {
       label: space.name,
       icon: 'i-lucide-layers',
       eligible: space.eligible,
+      kind: 'space' as const,
+      sourceId: source.id,
+      spaceId: space.id,
       count: space.windows.length,
       children: space.windows.map((window) => ({
         key: window.key,
@@ -100,6 +112,8 @@ const items = computed<PickerItem[]>(() => {
         disabled: !props.single && window.added,
         eligible: window.added && !props.single ? [] : [window.key],
         choice: props.single ? `${source.id}/${window.id}` : undefined,
+        sourceId: source.id,
+        spaceId: space.id,
         window,
         live: !!props.fresh && online.value.has(source.id),
       })),
@@ -231,8 +245,90 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     <template #window-label="{ item }"
       ><WindowTitle class="truncate" :window="picked(item).window!"
     /></template>
+    <!-- The operations of the connection's own tree, on its rows: a space from a connection, a
+         tab, a rename or a close from a space, and a terminal renamed or closed. -->
+    <template #item-trailing="{ item }"
+      ><span
+        class="flex flex-none items-center gap-0.5"
+        :class="
+          touch
+            ? ''
+            : 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100'
+        "
+        @click.stop
+        ><UButton
+          v-if="picked(item).kind === 'source'"
+          icon="i-lucide-plus"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :title="t('app.newSpace')"
+          :aria-label="t('app.newSpace')"
+          @click.stop="tree.newSpace(picked(item).sourceId!)"
+        /><template v-else-if="picked(item).kind === 'space'"
+          ><UButton
+            icon="i-lucide-square-plus"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :title="t('app.newWindow')"
+            :aria-label="t('app.newWindow')"
+            @click.stop="tree.newTab(picked(item).sourceId!, picked(item).spaceId!)" /><UButton
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :title="t('app.renameSpace')"
+            :aria-label="t('app.renameSpace')"
+            @click.stop="tree.renameSpace(picked(item).sourceId!, picked(item).spaceId!)" /><UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :title="t('app.closeSpace')"
+            :aria-label="t('app.closeSpace')"
+            @click.stop="tree.closeSpace(picked(item).sourceId!, picked(item).spaceId!)"
+        /></template>
+      </span>
+    </template>
     <template #window-trailing="{ item }"
-      ><UBadge v-if="picked(item).disabled" color="neutral" variant="subtle" size="sm">{{
+      ><span
+        class="flex flex-none items-center gap-0.5"
+        :class="
+          touch
+            ? ''
+            : 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100'
+        "
+        @click.stop
+        ><UButton
+          icon="i-lucide-pencil"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :title="t('app.renameWindow')"
+          :aria-label="t('app.renameWindow')"
+          @click.stop="
+            tree.renameWindow({
+              sourceId: picked(item).sourceId!,
+              spaceId: picked(item).spaceId!,
+              windowId: picked(item).window!.id,
+            })
+          " /><UButton
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :title="t('app.closeWindow')"
+          :aria-label="t('app.closeWindow')"
+          @click.stop="
+            tree.closeWindow({
+              sourceId: picked(item).sourceId!,
+              spaceId: picked(item).spaceId!,
+              windowId: picked(item).window!.id,
+            })
+          "
+      /></span>
+      <UBadge v-if="picked(item).disabled" color="neutral" variant="subtle" size="sm">{{
         t('windowPicker.added')
       }}</UBadge></template
     >
