@@ -2,11 +2,12 @@
 // window is streamed is the server's to say, to every browser on the window; like capture state
 // and recording, it arrives on the window's channel and is kept here by window.
 import { shallowReactive } from 'vue'
-import type {
-  LiveDescriptor,
-  LiveServerSummary,
-  LiveStop,
-  LiveStreamSummary,
+import {
+  livePageUrl,
+  type LiveDescriptor,
+  type LiveServerSummary,
+  type LiveStop,
+  type LiveStreamSummary,
 } from '../../../../shared/live'
 import { ApiError, api, segment } from '../../api/api'
 import { t } from '../../plugins/i18n'
@@ -23,6 +24,7 @@ const isDescriptor = (value: unknown): value is LiveDescriptor => {
     typeof live === 'object' &&
     typeof live.serverId === 'string' &&
     typeof live.url === 'string' &&
+    !!livePageUrl(live.url) &&
     Number.isFinite(live.startedAt)
   )
 }

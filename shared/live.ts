@@ -38,5 +38,19 @@ export interface LiveStreamSummary {
 /** How a stream request ended, as the browser that asked is told. */
 export type LiveStop = { ok: true } | { ok: false; reason: 'refused' }
 
+/**
+ * A page Canvas may put behind a link: http or https, or nothing. A server names the page, and a
+ * URL of any other scheme — `javascript:` above all — is not one to open, copy or show.
+ */
+export function livePageUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The server every Canvas knows before any is added: asciinema's own. */
 export const defaultLiveServer = { id: 'asciinema.org', url: 'https://asciinema.org' } as const
