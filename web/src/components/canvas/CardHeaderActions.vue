@@ -98,7 +98,7 @@ const menu = computed<DropdownMenuItem[][]>(() =>
   ].filter((group) => group.length),
 )
 const triggerButton = ref<{ $el: HTMLElement }>()
-const { open, content, ui } = useCardSurface({
+const { open, surface } = useCardSurface({
   trigger: computed(() => triggerButton.value?.$el),
   mobile: () => !!props.mobile,
   items: () => menu.value,
@@ -138,7 +138,7 @@ const { open, content, ui } = useCardSurface({
         ><template v-for="key in trailing" :key="key"
           ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
       ></ToolTransition>
-      <UDropdownMenu v-model:open="open" :modal="false" :items="menu" :content="content" :ui="ui">
+      <UDropdownMenu v-bind="surface" :items="menu">
         <UButton
           ref="triggerButton"
           class="card-more"

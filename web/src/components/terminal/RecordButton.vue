@@ -13,7 +13,7 @@ const control = props.control
 const trigger = ref<{ $el: HTMLElement }>()
 // The card's own menu surface: one open at a time, dismissed on any card press, and a checkbox
 // item that keeps its check's room.
-const { open, content, ui } = useCardSurface({
+const { open, surface } = useCardSurface({
   trigger: computed(() => trigger.value?.$el),
   mobile: () => !!props.mobile,
   items: () => control.items.value,
@@ -21,7 +21,7 @@ const { open, content, ui } = useCardSurface({
 </script>
 
 <template>
-  <UDropdownMenu v-model:open="open" :items="control.items.value" :content="content" :ui="ui"
+  <UDropdownMenu v-bind="surface" :items="control.items.value"
     ><UButton
       ref="trigger"
       class="terminal-record"

@@ -140,7 +140,7 @@ const content = computed(() => ({
   },
   ...dismiss,
   onInteractOutside: (event: Event) => {
-    dismiss.onInteractOutside()
+    dismiss.onInteractOutside(event)
     if (event.target instanceof Node && trigger.value?.contains(event.target))
       event.preventDefault()
   },

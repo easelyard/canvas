@@ -1,13 +1,15 @@
+// Dismiss a surface on a press outside it, before any canvas or terminal gesture stops that press.
+// The press that dismissed it also chose where focus goes: the surface never takes focus back to
+// its trigger afterwards, so a press on a terminal leaves the terminal focused.
 import { computed, type Ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 
-/** Dismiss before canvas and terminal gestures stop pointer propagation. */
 export function usePointerDismiss(
   open: Ref<boolean>,
   trigger: MaybeComputedElementRef,
   options: { event?: 'pointerdown' | 'click'; outside?: (event: Event) => boolean } = {},
 ) {
-  let pointerDismissed = false
+  let dismissed = false
   useEventListener(
     computed(() => (open.value ? document : undefined)),
     options.event || 'pointerdown',
@@ -18,21 +20,23 @@ export function usePointerDismiss(
       const path = event.composedPath()
       if ([anchor, content].some((element) => element && path.includes(element))) return
       if (options.outside && !options.outside(event)) return
-      pointerDismissed = true
+      dismissed = true
       open.value = false
     },
     { capture: true, passive: true },
   )
 
   return {
-    // Let Reka retain its own focus policy when its outside listener ran.
-    onInteractOutside() {
-      pointerDismissed = false
+    // The press is this surface's dismissal: the runtime's own outside handling would otherwise
+    // keep its modal policy, which returns focus to the trigger (and on a modal menu, after its
+    // exit animation, steals focus from whatever the press focused).
+    onInteractOutside(event: Event) {
+      if (dismissed) event.preventDefault()
     },
     onCloseAutoFocus(event: Event) {
-      // Canvas gestures can stop the event before Reka's bubble listener.
-      if (pointerDismissed) event.preventDefault()
-      pointerDismissed = false
+      // The press already decided where focus is; keep it there.
+      if (dismissed) event.preventDefault()
+      dismissed = false
     },
   }
 }

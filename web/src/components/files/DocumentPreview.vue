@@ -43,11 +43,7 @@ const menu = useTextPreviewActions(
   },
 )
 const documentTrigger = ref<{ $el: HTMLElement }>()
-const {
-  open: documentOpen,
-  content: documentContent,
-  ui: documentUi,
-} = useCardSurface({
+const { open: documentOpen, surface: documentSurface } = useCardSurface({
   trigger: computed(() => documentTrigger.value?.$el),
   mobile: () => !!mobile.value,
   items: () => menu.value,
@@ -93,13 +89,7 @@ onBeforeUnmount(() => controller.abort())
           :hide-site="!/\.html?$/i.test(filename)"
           @preview="openOriginal"
         />
-        <UDropdownMenu
-          v-else
-          v-model:open="documentOpen"
-          :items="menu"
-          :modal="false"
-          :content="documentContent"
-          :ui="documentUi"
+        <UDropdownMenu v-else v-bind="documentSurface" :items="menu"
           ><UButton
             ref="documentTrigger"
             class="document-action"
