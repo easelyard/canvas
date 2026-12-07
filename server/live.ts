@@ -20,6 +20,7 @@ import type { LiveTerminal, TerminalManager, TerminalTarget } from './terminals.
 import { cssColour, terminalTheme } from '../shared/terminal-theme.ts'
 import {
   defaultLiveServer,
+  livePageUrl,
   type LiveDescriptor,
   type LiveServerSummary,
   type LiveState,
@@ -81,6 +82,16 @@ export interface LiveSocket {
 }
 
 const windowKey = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+
+/** A producer socket is ws or wss, or nothing: a server cannot name another kind of address. */
+function streamSocket(value: string | undefined): string | undefined {
+  try {
+    const url = new URL(value ?? '')
+    return url.protocol === 'ws:' || url.protocol === 'wss:' ? url.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** The stream's header, as a recording's: where it starts, and in what colours. */
 const streamHeader = (cols: number, rows: number) =>
@@ -401,15 +412,20 @@ export class LiveService {
     } catch {
       throw new LiveError('live-refused')
     }
+    // Nothing is attached yet: a server that names an address Canvas cannot use is refused, and
+    // the window closes itself as unwatched as before.
+    const page = livePageUrl(answer.url),
+      socket = streamSocket(answer.ws_producer_url)
+    if (!page || !socket) throw new LiveError('live-refused')
     const session: Session = {
       key,
       sourceId: source.id,
       windowId: target.windowId,
       target,
       server: { id: server.id, url: server.url },
-      stream: { id: String(answer.id), url: answer.url },
+      stream: { id: String(answer.id), url: page },
       runToken: answer.run_token,
-      wsUrl: answer.ws_producer_url,
+      wsUrl: socket,
       startedAt: Date.now(),
       closing: false,
       attempt: 0,
@@ -510,8 +526,10 @@ export class LiveService {
           this.options.fetch,
         )
       }
+      const socket = streamSocket(answer.ws_producer_url)
+      if (!socket) throw new Error('The server named a socket Canvas cannot use')
       session.runToken = answer.run_token
-      session.wsUrl = answer.ws_producer_url
+      session.wsUrl = socket
       session.connection = await this.open(session)
     } catch {
       this.retry(session)

@@ -60,15 +60,21 @@ async function call<T>(
       Accept: 'application/json',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     },
+    // A credential goes to the server it was made for and nowhere a redirect may send it.
+    redirect: 'manual',
     signal: AbortSignal.timeout(REQUEST_MS),
   })
+  // The body is read either way: only a refusal's short code is kept from it, never its words.
   const body = await response.json().catch(() => undefined)
   if (!response.ok) {
-    const said = body as { message?: string; type?: string; error?: string } | undefined
+    // What the server said is its own; only its short code is kept, which decides what happens
+    // next (a superseded run is resumed as another), never the words around it.
+    const said = body as { type?: unknown } | undefined
+    const type = typeof said?.type === 'string' ? said.type.slice(0, 64) : undefined
     throw new LiveApiError(
       response.status,
-      said?.message || said?.error || `HTTP ${response.status}`,
-      said?.type,
+      response.status >= 300 && response.status < 400 ? 'Redirected' : `HTTP ${response.status}`,
+      type,
     )
   }
   return body as T

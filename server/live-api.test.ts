@@ -77,7 +77,7 @@ test('a new stream is asked live, and an existing one too', async () => {
   assert.deepEqual(JSON.parse(String(calls[2]!.init.body)), { live: true, run_token: 'tok' })
 })
 
-test('the server names its refusal, which the caller can act on', async () => {
+test('a refusal keeps the code that decides what happens next, not the words around it', async () => {
   const { fetchImpl } = fakeServer(() =>
     Response.json(
       { type: 'run_superseded', message: 'This stream run is no longer valid' },
@@ -89,11 +89,26 @@ test('the server names its refusal, which the caller can act on', async () => {
     (error: unknown) => {
       assert.ok(error instanceof LiveApiError)
       assert.equal(error.status, 409)
+      // The type is the server's short code, which the caller acts on; its sentence is not ours
+      // to repeat to a browser.
       assert.equal(error.type, 'run_superseded')
-      assert.equal(error.message, 'This stream run is no longer valid')
+      assert.equal(error.message, 'HTTP 409')
       return true
     },
   )
+})
+
+test('a credential is never carried along a redirect', async () => {
+  const { fetchImpl, calls } = fakeServer(
+    () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }),
+  )
+  await assert.rejects(liveStreams(server, installId, '', fetchImpl), (error: unknown) => {
+    assert.ok(error instanceof LiveApiError)
+    assert.equal(error.status, 302)
+    assert.equal(error.message, 'Redirected')
+    return true
+  })
+  assert.equal(calls[0]!.init.redirect, 'manual')
 })
 
 test('a server base is http or https, without the slash or query a paste may carry', () => {

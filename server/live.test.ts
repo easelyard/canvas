@@ -105,6 +105,7 @@ async function fixture() {
       void published.push(message),
     open: async () => window.terminal,
   } as Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
+  const answers: { answer?: Record<string, unknown> } = {}
   const fetchImpl = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input))
     requests.push({
@@ -114,12 +115,14 @@ async function fixture() {
     })
     if (url.pathname.endsWith('/api/v1/user/streams')) return Response.json([])
     const run = sockets.length + 1
-    return Response.json({
-      id: 9,
-      url: 'https://asciinema.example/s/9',
-      ws_producer_url: `wss://asciinema.example/ws/S/producer-${run}`,
-      run_token: `run-${run}`,
-    })
+    return Response.json(
+      answers.answer ?? {
+        id: 9,
+        url: 'https://asciinema.example/s/9',
+        ws_producer_url: `wss://asciinema.example/ws/S/producer-${run}`,
+        run_token: `run-${run}`,
+      },
+    )
   }) as typeof fetch
   const service = new LiveService({
     store,
@@ -146,6 +149,9 @@ async function fixture() {
     published,
     states,
     opened,
+    set answer(value: Record<string, unknown> | undefined) {
+      answers.answer = value
+    },
   }
 }
 
@@ -241,6 +247,25 @@ test('a dropped socket resumes its run with the same token, and shows the screen
   // What was on screen during the gap is shown at once, so a viewer sees no blank window.
   const output = events(reopened).find(([, code]) => code === 'o')
   assert.match(output![2], /still here/u)
+})
+
+test('a server names no address but one Canvas can use', async () => {
+  // A page of another scheme is not a link, and a socket of another scheme is not a socket.
+  for (const answer of [
+    { url: 'javascript:alert(1)', ws_producer_url: 'wss://asciinema.example/ws/S/t' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'file:///etc/passwd' },
+    { url: 'https://asciinema.example/s/9', ws_producer_url: 'http://asciinema.example/ws/S/t' },
+  ]) {
+    const f = await fixture()
+    f.answer = answer
+    await assert.rejects(f.service.start(f.source, f.target, 'asciinema.org'), (error: unknown) => {
+      assert.ok(error instanceof LiveError)
+      assert.equal(error.reason, 'live-refused')
+      return true
+    })
+    assert.equal(f.sockets.length, 0)
+    await f.service.close()
+  }
 })
 
 test('a server without a claimed credential streams nothing', async () => {
