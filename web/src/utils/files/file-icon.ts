@@ -6,10 +6,10 @@ export type FileIconManifest = {
 
 /**
  * Extensions that have no icon of their own in the manifest, and the one they show instead.
- * A terminal recording (asciicast) is the one file Canvas both reads itself and shows as a
- * player, so it takes the console's icon rather than the blank default.
+ * A terminal recording (asciicast) is a recording like any other to the eye that meets it in a
+ * list or a preview, so it takes the video icon rather than the blank default.
  */
-export const fileIconAliases: Record<string, string> = { cast: 'console' }
+export const fileIconAliases: Record<string, string> = { cast: 'video' }
 
 /** Match Material Icon Theme file associations case-insensitively: exact name, then the longest extension, then the default icon. */
 export function fileIconResolver({
