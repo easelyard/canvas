@@ -9,11 +9,15 @@ import type { BuildOptions, Plugin } from 'esbuild'
 const root = fileURLToPath(new URL('../', import.meta.url))
 
 let engine: string | undefined
-/** libghostty-vt, compressed into the bundle: 826 KiB of WebAssembly travel as about 300 KiB. */
+/**
+ * libghostty-vt, compressed into the bundle: 826 KiB of WebAssembly travel as about 255 KiB. A
+ * server run from source builds this payload when it first connects a machine, so the quality is
+ * the one that stays fast (about 50 ms) rather than the slowest, a second, for 10% less.
+ */
 function embeddedEngine(): string {
   return (engine ??= brotliCompressSync(
     readFileSync(new URL('ghostty/ghostty-vt.wasm', import.meta.url)),
-    { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } },
+    { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } },
   ).toString('base64'))
 }
 
