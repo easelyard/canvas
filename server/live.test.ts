@@ -289,3 +289,24 @@ test('a credential stays in Canvas: the browser sees a link and a yes or no', as
   assert.equal('installId' in server!, false)
   assert.equal(JSON.stringify(f.service.servers()).includes('installId'), false)
 })
+
+test('a server streaming a window keeps its credential until the stream ends', async () => {
+  const f = await fixture()
+  const first = f.service.authorize('asciinema.org').url
+  await f.service.start(f.source, f.target, 'asciinema.org')
+  assert.equal(f.service.servers()[0]!.streaming, true)
+  const busy = (error: unknown) => {
+    assert.ok(error instanceof LiveError)
+    assert.equal(error.reason, 'live-server-busy')
+    return true
+  }
+  assert.throws(() => f.service.reset('asciinema.org'), busy)
+  assert.throws(() => f.service.removeServer('asciinema.org'), busy)
+  await f.service.stop(f.source.id, f.target.windowId)
+  assert.equal(f.service.servers()[0]!.streaming, false)
+  // A reset forgets the credential and makes another: its owner claims the new link.
+  const { url } = f.service.reset('asciinema.org')
+  assert.notEqual(url, first)
+  assert.match(url, /^https:\/\/asciinema\.org\/connect\/[0-9a-f-]{36}$/u)
+  assert.equal(f.service.servers()[0]!.authorized, true)
+})

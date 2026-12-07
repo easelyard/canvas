@@ -24,7 +24,8 @@ const isDescriptor = (value: unknown): value is RecordingDescriptor => {
     (recording.mode === 'normal' || recording.mode === 'dashcam') &&
     Number.isFinite(recording.startedAt) &&
     typeof recording.input === 'boolean' &&
-    Number.isSafeInteger(recording.bytes)
+    Number.isSafeInteger(recording.bytes) &&
+    Number.isSafeInteger(recording.ms)
   )
 }
 

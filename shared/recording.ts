@@ -12,6 +12,8 @@ export interface RecordingDescriptor {
   input: boolean
   /** Approximate bytes of the recording so far, for a viewer reading its size. */
   bytes: number
+  /** Recording time it has kept so far, for a viewer reading how long it has run. */
+  ms: number
   /** The cap is near: a normal recording may go on without one, and stops at the cap if not. */
   nearCap?: boolean
   /** It was told to go on regardless, so only a full disk stops it. */

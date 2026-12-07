@@ -53,6 +53,7 @@ const refusals = {
   'live-unavailable': 'This window cannot be streamed now',
   'live-unauthorized': 'Canvas is not authorized on that server',
   'live-server-unknown': 'That server is not known to Canvas',
+  'live-server-busy': 'That server is streaming right now',
   'live-refused': 'The server refused the stream',
 } as const
 /** A stream refused, by a code each browser says in its own language. */
@@ -308,6 +309,11 @@ export class LiveService {
     return server.installId
   }
 
+  /** Whether a window streams to a server now: its credential stays while one does. */
+  private inUse(id: string) {
+    return [...this.sessions.values()].some((session) => session.server.id === id)
+  }
+
   /** Every server Canvas knows: the built-in one first, then those added. */
   servers(): LiveServerSummary[] {
     const stored = this.options.store.list<LiveServerRecord>('live-server')
@@ -321,6 +327,7 @@ export class LiveService {
       id: server.id,
       url: server.url,
       authorized: !!server.installId,
+      streaming: this.inUse(server.id),
     }))
     return summaries.sort(
       (a, b) =>
@@ -337,17 +344,34 @@ export class LiveService {
       .find((server) => server.url === url)
     const record =
       existing ?? this.save({ id: url === defaultLiveServer.url ? defaultLiveServer.id : url, url })
-    return { id: record.id, url: record.url, authorized: !!record.installId }
+    return {
+      id: record.id,
+      url: record.url,
+      authorized: !!record.installId,
+      streaming: this.inUse(record.id),
+    }
   }
 
-  /** Forgets a server and its credential; a stream on it is not ended by that. */
+  /** Forgets a server and its credential, once nothing streams to it. */
   removeServer(id: string) {
+    if (this.inUse(id)) throw new LiveError('live-server-busy')
     if (id === defaultLiveServer.id) {
       const stored = this.options.store.get<LiveServerRecord>('live-server', id)
       if (stored) this.save({ id, url: stored.url })
       return
     }
     this.options.store.remove('live-server', id)
+  }
+
+  /**
+   * Forgets the credential Canvas holds for a server and makes another, for its owner to claim:
+   * the way back to an unclaimed server when the old credential stopped being accepted.
+   */
+  reset(id: string): { url: string } {
+    const server = this.known(id)
+    if (this.inUse(id)) throw new LiveError('live-server-busy')
+    this.save({ id, url: server.url })
+    return this.authorize(id)
   }
 
   /**

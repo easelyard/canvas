@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
-import USelect from '@nuxt/ui/components/Select.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import UModal from '../CanvasModal.vue'
-import { notify } from '../../composables/notify'
+import { useCardSurface } from '../../composables/canvas/card-surface'
+import { errorMessage, notify } from '../../composables/notify'
 import type { useLiveControl } from '../../composables/terminal/live-control'
 import {
   liveAddServer,
   liveAuthorize,
   liveAuthorization,
   liveRemoveServer,
+  liveResetServer,
   liveServers,
   liveStreamList,
+  liveUnauthorized,
 } from '../../composables/terminal/live'
 import {
   defaultLiveServer,
@@ -23,31 +27,67 @@ import {
   type LiveStreamSummary,
 } from '../../../../shared/live'
 
-// The live dialog of a terminal: pick a server, claim a credential there if Canvas has none, pick
-// or name the stream, start; while it streams, the address to copy or open, and the stop. What a
-// server itself can set — a title, a visibility — is set there, not repeated here.
+// The live dialog of a terminal: pick a server, check whether Canvas may stream there, claim a
+// credential if it may not, pick or name the stream, start; while it streams, the address to copy
+// or open, and the stop. Every check is one request its owner asks for again, and a reset makes a
+// new credential for them to claim: nothing polls, here or on the server. What a server itself
+// can set — a title, a visibility — is set there, not repeated here.
 const props = defineProps<{ control: ReturnType<typeof useLiveControl> }>()
 const { t } = useI18n()
 const control = props.control
 
+/** What the setup shows. */
+type Phase = 'checking' | 'unclaimed' | 'ready' | 'error'
 const servers = ref<LiveServerSummary[]>([])
 const serverId = ref('')
-const authorized = ref(false)
+const phase = ref<Phase>('checking')
+const failure = ref('')
 const connectUrl = ref('')
 const streams = ref<LiveStreamSummary[]>([])
 const streamId = ref('new')
 const searchTerm = ref('')
 const searching = ref(false)
+const streamsFailed = ref(false)
 const adding = ref(false)
+const serverTrigger = ref<{ $el: HTMLElement }>()
+const { open: serverMenu, surface: serverSurface } = useCardSurface({
+  trigger: computed(() => serverTrigger.value?.$el),
+  items: () => serverItems.value,
+})
 const serverUrl = ref('')
+/** A request that changes the server's credential or list is running. */
 const working = ref(false)
+const checking = ref(false)
 
-const serverItems = computed(() =>
+const currentServer = computed(() => servers.value.find((server) => server.id === serverId.value))
+const streaming = computed(() => !!currentServer.value?.streaming)
+const serverItems = computed<DropdownMenuItem[][]>(() => [
   servers.value.map((server) => ({
-    value: server.id,
     label: server.url.replace(/^https?:\/\//u, ''),
+    type: 'checkbox' as const,
+    checked: server.id === serverId.value,
+    onSelect: () => void choose(server.id),
   })),
-)
+  [
+    {
+      label: t('terminal.live.addServer'),
+      icon: 'i-lucide-plus',
+      onSelect: () => (adding.value = true),
+    },
+    {
+      label: t('terminal.live.resetKey'),
+      icon: 'i-lucide-rotate-ccw',
+      disabled: streaming.value,
+      onSelect: () => void reset(),
+    },
+    {
+      label: t('terminal.live.removeServer'),
+      icon: 'i-lucide-trash-2',
+      disabled: streaming.value || serverId.value === defaultLiveServer.id,
+      onSelect: () => void remove(),
+    },
+  ],
+])
 const streamItems = computed(() => [
   { value: 'new', label: t('terminal.live.newStream') },
   ...streams.value.map((stream) => ({
@@ -55,54 +95,70 @@ const streamItems = computed(() => [
     label: stream.title || stream.url.replace(/^https?:\/\//u, ''),
   })),
 ])
-const ready = computed(() => authorized.value && !control.busy.value)
-
-let poll: ReturnType<typeof setInterval> | undefined
-let search: ReturnType<typeof setTimeout> | undefined
-function stopPolling() {
-  clearInterval(poll)
-  poll = undefined
-}
-onBeforeUnmount(() => {
-  stopPolling()
-  clearTimeout(search)
-})
+const ready = computed(() => phase.value === 'ready' && !control.busy.value)
 
 /** The account's streams whose id or title begins with what was typed, newest first. */
-async function loadStreams(server: string, term = '') {
+async function loadStreams(term = '') {
+  const server = serverId.value
   if (!server) return
   searching.value = true
   try {
     const { streams: list } = await liveStreamList(server, term)
+    if (server !== serverId.value) return
     streams.value = list
+    streamsFailed.value = false
   } catch (reason) {
-    stopPolling()
-    authorized.value = false
-    notify.error(reason)
+    if (server !== serverId.value) return
+    // A credential the server no longer accepts is forgotten, and its owner claims another.
+    if (liveUnauthorized(reason)) return void reset()
+    streamsFailed.value = true
   } finally {
     searching.value = false
   }
 }
 
-/** Asks the server whether the credential was claimed yet, until it is. */
-async function check(server: string) {
+/** Checks whether the server accepts Canvas's credential: one ask, then its streams or a claim. */
+async function check() {
+  const server = serverId.value
+  if (!server) return
+  checking.value = true
+  failure.value = ''
   try {
-    if ((await liveAuthorization(server)).state !== 'authorized') return
-    stopPolling()
-    authorized.value = true
-    await loadStreams(server)
-  } catch {
-    // A server that cannot be asked right now is asked again in a moment.
+    const { state } = await liveAuthorization(server)
+    if (server !== serverId.value) return
+    if (state === 'authorized') {
+      phase.value = 'ready'
+      await loadStreams()
+    } else {
+      connectUrl.value = (await liveAuthorize(server)).url
+      if (server !== serverId.value) return
+      phase.value = 'unclaimed'
+    }
+  } catch (reason) {
+    if (server !== serverId.value) return
+    failure.value = errorMessage(reason)
+    phase.value = 'error'
+  } finally {
+    checking.value = false
   }
 }
 
-/** Makes the credential Canvas holds for a server visible to its owner, and waits for a claim. */
-async function claim(server: string) {
-  const { url } = await liveAuthorize(server)
-  connectUrl.value = url
-  stopPolling()
-  void check(server)
-  poll = setInterval(() => void check(server), 2000)
+/** A new credential for the server, for its owner to claim: what a refused one leaves behind. */
+async function reset() {
+  if (working.value) return
+  working.value = true
+  try {
+    connectUrl.value = (await liveResetServer(serverId.value)).url
+    phase.value = 'unclaimed'
+    streams.value = []
+    streamId.value = 'new'
+    failure.value = ''
+    await refresh()
+  } catch (reason) {
+    notify.error(reason)
+  } finally {
+    working.value = false
+  }
 }
 
 async function choose(id: string) {
@@ -111,11 +167,11 @@ async function choose(id: string) {
   streamId.value = 'new'
   searchTerm.value = ''
   connectUrl.value = ''
-  stopPolling()
-  authorized.value = !!servers.value.find((server) => server.id === id)?.authorized
-  if (!id) return
-  if (authorized.value) await loadStreams(id)
-  else await claim(id).catch(notify.error)
+  streamsFailed.value = false
+  failure.value = ''
+  adding.value = false
+  phase.value = 'checking'
+  if (id) await check()
 }
 
 async function refresh() {
@@ -128,18 +184,23 @@ async function refresh() {
 watch(
   () => control.dialog.value,
   (open) => {
-    if (open) void refresh().catch(notify.error)
-    else stopPolling()
+    if (!open || control.state.value) return
+    void refresh().catch((reason) => {
+      failure.value = errorMessage(reason)
+      phase.value = 'error'
+    })
   },
   { immediate: true },
 )
 
+let search: ReturnType<typeof setTimeout> | undefined
 /** Typing narrows the list on the server, which is where a stream's account lives. */
 watch(searchTerm, (term) => {
   clearTimeout(search)
-  if (!authorized.value) return
-  search = setTimeout(() => void loadStreams(serverId.value, term), 250)
+  if (phase.value !== 'ready') return
+  search = setTimeout(() => void loadStreams(term), 250)
 })
+onBeforeUnmount(() => clearTimeout(search))
 
 async function add() {
   working.value = true
@@ -176,9 +237,8 @@ async function start() {
   }
 }
 
-async function copy() {
-  if (!control.state.value) return
-  await navigator.clipboard.writeText(control.state.value.url)
+async function copy(value: string) {
+  await navigator.clipboard.writeText(value)
   notify.brief(t('terminal.live.copied'))
 }
 </script>
@@ -213,42 +273,29 @@ async function copy() {
           variant="ghost"
           size="sm"
           :aria-label="t('terminal.live.copy')"
-          @click="copy"
+          @click="copy(control.state.value.url)"
         />
       </div>
       <div v-else class="live-setup">
-        <div class="live-field">
-          <div class="live-label-row">
-            <span class="live-label">{{ t('terminal.live.server') }}</span>
-            <span class="live-tools">
-              <UButton
-                icon="i-lucide-plus"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                :aria-label="t('terminal.live.addServer')"
-                @click="adding = !adding"
-              />
-              <UButton
-                v-if="serverId !== defaultLiveServer.id"
-                icon="i-lucide-trash-2"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                :aria-label="t('terminal.live.removeServer')"
-                :loading="working"
-                @click="remove"
-              />
-            </span>
-          </div>
-          <USelect
-            :model-value="serverId"
-            :items="serverItems"
+        <UDropdownMenu v-bind="serverSurface" :items="serverItems">
+          <UButton
+            ref="serverTrigger"
             color="neutral"
-            :aria-label="t('terminal.live.server')"
-            @update:model-value="(id: string) => void choose(id)"
-          />
-        </div>
+            variant="outline"
+            block
+            icon="i-lucide-server"
+            trailing-icon="i-lucide-chevron-down"
+            class="live-server"
+            :active="serverMenu"
+            :title="currentServer?.url"
+          >
+            <span class="min-w-0 flex-1 truncate text-left">{{
+              currentServer
+                ? currentServer.url.replace(/^https?:\/\//u, '')
+                : t('terminal.live.server')
+            }}</span>
+          </UButton>
+        </UDropdownMenu>
         <div v-if="adding" class="live-inline">
           <UInput
             v-model="serverUrl"
@@ -260,24 +307,68 @@ async function copy() {
             t('terminal.live.add')
           }}</UButton>
         </div>
-        <div v-if="!authorized" class="live-claim">
-          <UButton
-            v-if="connectUrl"
-            :href="connectUrl"
-            external
-            target="_blank"
-            rel="noopener noreferrer"
-            icon="i-lucide-external-link"
-            color="neutral"
-            variant="outline"
-            >{{ t('terminal.live.authorize') }}</UButton
-          >
-          <span class="live-waiting"
-            ><UIcon name="i-lucide-loader-circle" class="live-spin" />{{
-              t('terminal.live.waiting')
-            }}</span
-          >
+
+        <div v-if="phase === 'checking'" class="live-waiting" role="status">
+          <UIcon name="i-lucide-loader-circle" class="live-spin" />
+          <span>{{ t('terminal.live.checking') }}</span>
         </div>
+        <div v-else-if="phase === 'unclaimed'" class="live-field">
+          <div class="live-claim">
+            <a
+              class="live-url"
+              :href="connectUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              :title="connectUrl"
+              >{{ connectUrl }}</a
+            >
+            <UButton
+              icon="i-lucide-copy"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :aria-label="t('terminal.live.copy')"
+              @click="copy(connectUrl)"
+            />
+            <UButton
+              :href="connectUrl"
+              external
+              target="_blank"
+              rel="noopener noreferrer"
+              icon="i-lucide-external-link"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :aria-label="t('terminal.live.open')"
+              :title="t('terminal.live.open')"
+            />
+            <UButton
+              icon="i-lucide-rotate-ccw"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              :aria-label="t('terminal.live.resetKey')"
+              :title="t('terminal.live.resetKey')"
+              :loading="working"
+              @click="reset"
+            />
+          </div>
+          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">{{
+            t('terminal.live.recheck')
+          }}</UButton>
+        </div>
+        <template v-else-if="phase === 'error'">
+          <UAlert
+            color="error"
+            variant="subtle"
+            :title="failure"
+            role="alert"
+            class="[overflow-wrap:anywhere]"
+          />
+          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">{{
+            t('terminal.live.recheck')
+          }}</UButton>
+        </template>
         <div v-else class="live-field">
           <span class="live-label">{{ t('terminal.live.stream') }}</span>
           <USelectMenu
@@ -291,6 +382,12 @@ async function copy() {
             color="neutral"
             :aria-label="t('terminal.live.stream')"
           />
+          <div v-if="streamsFailed" class="live-stream-failed">
+            <span>{{ t('terminal.live.streamFailed') }}</span>
+            <UButton color="neutral" variant="link" size="xs" class="p-0" @click="loadStreams()">{{
+              t('terminal.live.retry')
+            }}</UButton>
+          </div>
         </div>
       </div>
     </template>
@@ -340,16 +437,6 @@ async function copy() {
   gap: 0.375rem;
   min-width: 0;
 }
-.live-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: -0.125rem;
-}
-.live-tools {
-  display: flex;
-  gap: 0.125rem;
-}
 .live-field {
   display: flex;
   flex-direction: column;
@@ -371,7 +458,7 @@ async function copy() {
 .live-claim {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.125rem;
 }
 .live-waiting {
   display: inline-flex;
@@ -387,6 +474,13 @@ async function copy() {
   to {
     transform: rotate(360deg);
   }
+}
+.live-stream-failed {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
 }
 .live-status {
   display: inline-flex;

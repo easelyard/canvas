@@ -1,17 +1,16 @@
-// The recording control of a terminal card: its state as a header button shows it, and the menu
-// that changes it. One instance per card serves both the header button and, when the header has
-// no place for it, its item in the card's menu.
+// The recording of a terminal card: the state it shows and the menu that starts and stops it.
+// Stopping a recording or a dashcam asks in one dialog, which shows how long it has run and how
+// large it is before it is saved or discarded. One instance per card serves both the card's menu
+// and the stop dialog.
 import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { t } from '../../plugins/i18n'
-import { confirmAction } from '../workspace/dialogs'
 import { notify } from '../notify'
 import { recordingFailure, recordWindow, windowRecording, type RecordingAction } from './recording'
 
 export const recordingIcons = {
-  idle: 'i-lucide-circle-dot',
   normal: 'i-lucide-disc',
-  dashcam: 'i-lucide-cctv',
+  dashcam: 'i-lucide-video',
   input: 'i-lucide-keyboard',
 } as const
 
@@ -24,17 +23,9 @@ export function useRecordingControl(
   /** Whether the next recording keeps input as well; off again once one starts. */
   const input = ref(false)
   const busy = ref(false)
+  /** Whether the stop dialog, which asks whether to save what the window recorded, is open. */
+  const stopOpen = ref(false)
   const mode = computed(() => state.value?.mode ?? 'idle')
-  const icon = computed(() => recordingIcons[mode.value])
-  const label = computed(() =>
-    t(
-      mode.value === 'normal'
-        ? 'terminal.recording.recording'
-        : mode.value === 'dashcam'
-          ? 'terminal.recording.dashcamOn'
-          : 'terminal.recording.title',
-    ),
-  )
   async function run(request: RecordingAction) {
     if (busy.value) return
     busy.value = true
@@ -51,22 +42,12 @@ export function useRecordingControl(
     input.value = false
     void run({ action: 'start', mode, input: keep })
   }
-  /** A dashcam is saved or discarded as it stops; asked in a dialog, which shows a failure. */
-  function stopDashcam() {
-    const stop = (save: boolean) =>
-      recordWindow(window(), { action: 'stop', save }).catch((reason) => {
-        throw recordingFailure(reason)
-      })
-    void confirmAction({
-      title: t('terminal.recording.stopDashcam'),
-      button: t('terminal.recording.save'),
-      submit: () => stop(true),
-      alternative: {
-        button: t('terminal.recording.discard'),
-        danger: true,
-        submit: () => stop(false),
-      },
-    })
+  /** Stops it, saving it unless discarded; the stop dialog shows a failure itself. */
+  const stop = (discard: boolean) => recordWindow(window(), { action: 'stop', save: !discard })
+  const stopItem = {
+    label: t('terminal.recording.stop'),
+    icon: 'i-lucide-square',
+    onSelect: () => (stopOpen.value = true),
   }
   const items = computed<DropdownMenuItem[][]>(() => {
     const disabled = busy.value
@@ -83,12 +64,7 @@ export function useRecordingControl(
                 },
               ]
             : []),
-          {
-            label: t('terminal.recording.stop'),
-            icon: 'i-lucide-square',
-            disabled,
-            onSelect: () => void run({ action: 'stop', save: true }),
-          },
+          { ...stopItem, disabled },
         ],
       ]
     if (mode.value === 'dashcam')
@@ -107,14 +83,7 @@ export function useRecordingControl(
             onSelect: () => void run({ action: 'convert' }),
           },
         ],
-        [
-          {
-            label: t('terminal.recording.stopMore'),
-            icon: 'i-lucide-square',
-            disabled,
-            onSelect: stopDashcam,
-          },
-        ],
+        [{ ...stopItem, disabled }],
       ]
     const unavailable = disabled || !startable()
     return [
@@ -145,5 +114,13 @@ export function useRecordingControl(
       ],
     ]
   })
-  return { state, mode, icon, label, items, unlimited: () => void run({ action: 'unlimited' }) }
+  return {
+    state,
+    mode,
+    busy,
+    stopOpen,
+    items,
+    stop,
+    unlimited: () => void run({ action: 'unlimited' }),
+  }
 }

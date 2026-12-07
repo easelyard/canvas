@@ -434,7 +434,7 @@ test('a dashcam keeps going: a clip is saved, it becomes a recording, or it stop
   assert.equal(f.published.at(-1)?.recording?.mode, 'normal')
   f.window().show('after')
   await wait(60)
-  const saved = await (await f.request({ action: 'stop', save: false })).json()
+  const saved = await (await f.request({ action: 'stop', save: true })).json()
   const { text } = await f.cast(saved.asset.id)
   assert(text.includes('dashcam') && text.includes('after'), 'its buffer is the head')
 
@@ -586,6 +586,19 @@ test('a recording of nothing is saved as nothing', async (t) => {
   const f = await fixture(t, { quiet: true })
   await f.request({ action: 'start', mode: 'normal', input: false })
   assert.deepEqual(await (await f.request({ action: 'stop', save: true })).json(), {
+    ok: true,
+    discarded: true,
+  })
+  assert.equal(f.store.assets.views().length, 0)
+  assert.deepEqual(await directories(f.root), [])
+})
+
+test('a recording stopped without saving is discarded like a dashcam', async (t) => {
+  const f = await fixture(t, { quiet: true })
+  await f.request({ action: 'start', mode: 'normal', input: false })
+  f.window().show('discarded')
+  await wait(30)
+  assert.deepEqual(await (await f.request({ action: 'stop', save: false })).json(), {
     ok: true,
     discarded: true,
   })
