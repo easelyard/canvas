@@ -40,6 +40,11 @@ usePointerDismiss(
     },
   }),
   () => document.querySelector<HTMLElement>('.connections-panel'),
+  {
+    // A window's menu opens over the panel, outside its element: choosing from it is not leaving.
+    outside: (event) =>
+      !event.composedPath().some((item) => item instanceof Element && item.role === 'menu'),
+  },
 )
 const content = {
   // Focus returning to a menu's trigger is not a reason to close.
