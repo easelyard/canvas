@@ -28,6 +28,7 @@ const { open, surface } = useCardSurface({
       :active="open"
       :icon="control.icon.value"
       :color="control.state.value ? 'error' : undefined"
+      :active-color="control.state.value ? 'error' : undefined"
       :ui="{ leadingIcon: control.mode.value === 'normal' ? 'live-pulse' : undefined }"
       :title="control.label.value"
       :aria-label="control.label.value"
