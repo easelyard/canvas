@@ -90,7 +90,7 @@ const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
 const colorTrigger = ref<{ $el: HTMLElement }>()
 // Below the header's start, so the open picker never covers the title.
-const { open: colorOpen, content: colorContent } = useCardSurface({
+const { open: colorOpen, surface: colorSurface } = useCardSurface({
   trigger: computed(() => colorTrigger.value?.$el),
   mobile: () => !!props.data.mobile,
   content: { side: 'bottom', align: 'start', sideOffset: 6 },
@@ -192,7 +192,7 @@ function dragNote(event: DragEvent) {
       :inert="mobilePreview || undefined"
       :aria-hidden="mobilePreview || undefined"
     >
-      <UPopover v-model:open="colorOpen" :content="colorContent" :ui="{ content: 'p-1' }">
+      <UPopover v-bind="colorSurface" :ui="{ content: 'p-1' }">
         <UButton
           ref="colorTrigger"
           v-card-control

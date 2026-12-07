@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { menuHasCheckbox, menuUiFor } from '../../composables/canvas/card-surface'
+import { cardSurfaceProps, menuHasCheckbox, menuUiFor } from '../../composables/canvas/card-surface'
 
 // A menu or popover inside a card is opened through useCardSurface: a card stops a press where it
 // starts, so only the surface's capture listener dismisses it, only one card surface is open at a
@@ -29,6 +29,26 @@ test('a menu with a checkbox reserves its check width, one without keeps its the
   assert.equal(ui?.content, 'w-52', 'other slots keep their classes')
   assert.match(String(ui?.itemTrailing), /min-w-4/u)
   assert.match(String(ui?.itemTrailing), /gap-2/u, 'the menu’s own classes stay')
+})
+
+test('a card menu is never modal and follows its trigger every frame', () => {
+  const updates: boolean[] = []
+  const props = cardSurfaceProps(
+    true,
+    (open) => updates.push(open),
+    // A call site says where the menu sits, never how it follows.
+    { side: 'bottom', align: 'end', sideOffset: 6, updatePositionStrategy: 'optimized' },
+    { content: 'w-52' },
+  )
+  assert.equal(props.open, true)
+  assert.equal(props.modal, false, 'a press outside reaches the page behind the menu')
+  assert.equal(props.content.side, 'bottom', 'a menu keeps the side it asked for')
+  assert.equal(props.content.align, 'end')
+  assert.equal(props.content.sideOffset, 6)
+  assert.equal(props.content.updatePositionStrategy, 'always', 'the surface decides how it follows')
+  assert.deepEqual(props.ui, { content: 'w-52' })
+  props['onUpdate:open'](false)
+  assert.deepEqual(updates, [false], 'the menu reports its own opening and closing')
 })
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -63,6 +83,22 @@ const exempt: Record<string, string> = {
   'components/terminal/PaneIndicators.vue': 'hover panel with its own capture dismissal',
 }
 
+test('a card surface binds the surface itself, so no call site decides modal or tracking', () => {
+  const users = componentMenus.filter(({ source }) => source.includes('useCardSurface('))
+  assert(users.length > 0, 'the components using the surface are found')
+  for (const { name, source } of users) {
+    const declarations = [...source.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)]
+    assert(declarations.length > 0, `${name}: destructured useCardSurface`)
+    for (const [, fields] of declarations) {
+      const names = fields.split(',').map((field) => field.split(':').at(-1)!.trim())
+      const surface = names.find((field) => /surface$/iu.test(field))
+      assert(surface, `${name}: a surface menu takes the surface bindings`)
+      assert(source.includes(`v-bind="${surface}"`), `${name}: the menu binds v-bind="${surface}"`)
+    }
+    assert(!/:modal=/u.test(source), `${name}: the surface decides whether it is modal`)
+  }
+})
+
 test('every menu or popover in a card is opened through the card surface', () => {
   const handWired = menus
     .filter(({ name }) => !exempt[name])
@@ -85,16 +121,38 @@ test('every menu or popover in a card is opened through the card surface', () =>
  * Nuxt UI only shows `active` when a colour and variant are set; the app sets them once in
  * vite.config.ts, which the last test keeps.
  */
+/**
+ * The open state a surface binding carries: `useCardSurface` hands back the `open` it was
+ * destructured into, and the surface whose name a menu binds (`v-bind="surface"`).
+ */
+function surfaceOpen(source: string, surface: string): string | undefined {
+  for (const [, fields] of source.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)) {
+    const pairs = fields
+      .split(',')
+      .map((field) => field.trim())
+      .filter(Boolean)
+      .map((field) => {
+        const [key, value] = field.split(':').map((part) => part.trim())
+        return { key: key!, value: value ?? key! }
+      })
+    if (pairs.find((pair) => pair.key === 'surface')?.value !== surface) continue
+    return pairs.find((pair) => pair.key === 'open')?.value
+  }
+  return undefined
+}
+
 test('every menu and popover trigger shows its open state', () => {
   const failures: string[] = []
-  const openPattern = /(?:v-model:open|:open)="([^"]+)"/u
+  const openPattern = /(?:v-model:open|:open|v-bind)="([^"]+)"/u
   const binds = (active: string, base: string) =>
     new RegExp(`(^|[^\\w$])${base.replaceAll('$', '\\$')}($|[^\\w$])`, 'u').test(active)
   for (const { name, source } of componentMenus) {
     for (const match of source.matchAll(/<(UDropdownMenu|UPopover)\b([\s\S]*?)>/gu)) {
       const tag = match[1]!
       const line = source.slice(0, match.index).split('\n').length
-      const open = openPattern.exec(match[2]!)?.[1]
+      const tagOpen = openPattern.exec(match[2]!)
+      const bound = match[2]!.includes('v-bind="') ? tagOpen?.[1] : undefined
+      const open = bound ? surfaceOpen(source, bound) : tagOpen?.[1]
       if (!open) {
         failures.push(`${name}:${line} ${tag} has no open binding`)
         continue

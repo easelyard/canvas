@@ -15,7 +15,7 @@ const trigger = ref<{ $el: HTMLElement }>(),
   pointer = ref(false)
 const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
 // A zoom opened by pointer never moves focus: the terminal keeps it, and so does the IME.
-const { open, content } = useCardSurface({
+const { open, surface } = useCardSurface({
   trigger: computed(() => trigger.value?.$el),
   mobile: () => !!props.mobile,
   content: { side: 'bottom', align: 'end', sideOffset: 6, collisionPadding: 8 },
@@ -24,7 +24,7 @@ const { open, content } = useCardSurface({
 </script>
 
 <template>
-  <UPopover v-model:open="open" :content="content" :ui="{ content: 'p-1' }">
+  <UPopover v-bind="surface" :ui="{ content: 'p-1' }">
     <UButton
       ref="trigger"
       class="content-zoom-trigger tabular-nums"

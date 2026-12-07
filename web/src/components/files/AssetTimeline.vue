@@ -187,20 +187,12 @@ const viewTrigger = ref<{ $el: HTMLElement }>()
 /** The order menu, and the one row's menu, open where they are: a list has no single one. */
 const orderOpen = ref(false)
 const rowOpenId = ref<string>()
-const {
-  open: viewOpen,
-  content: viewContent,
-  ui: viewUi,
-} = useCardSurface({
+const { open: viewOpen, surface: viewSurface } = useCardSurface({
   trigger: computed(() => viewTrigger.value?.$el),
   items: () => viewItems.value,
 })
 const provenanceTrigger = ref<{ $el: HTMLElement }>()
-const {
-  open: provenanceOpen,
-  content: provenanceContent,
-  ui: provenanceUi,
-} = useCardSurface({
+const { open: provenanceOpen, surface: provenanceSurface } = useCardSurface({
   trigger: computed(() => provenanceTrigger.value?.$el),
   items: () => provenanceItems.value,
 })
@@ -337,7 +329,7 @@ const when = (asset: AssetView) =>
     @drop="drop"
   >
     <template #tools>
-      <UDropdownMenu v-model:open="viewOpen" :items="viewItems" :content="viewContent" :ui="viewUi"
+      <UDropdownMenu v-bind="viewSurface" :items="viewItems"
         ><UButton
           ref="viewTrigger"
           :active="viewOpen"
@@ -348,11 +340,7 @@ const when = (asset: AssetView) =>
           :aria-label="t('common.more')"
           :title="t('common.more')"
       /></UDropdownMenu>
-      <UDropdownMenu
-        v-model:open="provenanceOpen"
-        :items="provenanceItems"
-        :content="provenanceContent"
-        :ui="provenanceUi"
+      <UDropdownMenu v-bind="provenanceSurface" :items="provenanceItems"
         ><UButton
           ref="provenanceTrigger"
           icon="i-lucide-list-filter"

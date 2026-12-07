@@ -284,11 +284,7 @@ const versionItems = computed(() => [
     : []),
 ])
 const versionTrigger = ref<{ $el: HTMLElement }>()
-const {
-  open: versionOpen,
-  content: versionContent,
-  ui: versionUi,
-} = useCardSurface({
+const { open: versionOpen, surface: versionSurface } = useCardSurface({
   trigger: computed(() => versionTrigger.value?.$el),
   mobile: () => !!props.data.mobile,
   items: () => versionItems.value,
@@ -414,11 +410,7 @@ const summary = computed(() =>
             ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
           /></template>
           <template #versions
-            ><UDropdownMenu
-              v-model:open="versionOpen"
-              :items="versionItems"
-              :content="versionContent"
-              :ui="versionUi"
+            ><UDropdownMenu v-bind="versionSurface" :items="versionItems"
               ><UButton
                 ref="versionTrigger"
                 :active="versionOpen"

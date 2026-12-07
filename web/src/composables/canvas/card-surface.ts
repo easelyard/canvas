@@ -4,6 +4,11 @@
 // press. Only one card surface is open at a time, a menu returns focus where it came from, a touch
 // header keeps a focused input and its input method, and a menu with a checkbox keeps room for its
 // check so ticking it never resizes the menu.
+//
+// The surface also owns the two settings every card menu must agree on, in its `surface` bindings:
+// it is never modal (a card menu leaves the page behind it live, so the press that dismisses it
+// still acts where it lands), and it follows its trigger every frame (a card moves on the canvas,
+// and a menu that only reacts to scroll and layout shifts lags behind it in steps).
 import { computed, ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 import type { DropdownMenuItem, DropdownMenuProps } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -28,6 +33,29 @@ export function menuHasCheckbox(items: unknown): boolean {
 export function menuUiFor(ui: Ui | undefined, items: unknown): Ui | undefined {
   if (!menuHasCheckbox(items)) return ui
   return { ...ui, itemTrailing: [ui?.itemTrailing, 'min-w-4'].filter(Boolean).join(' ') }
+}
+
+/**
+ * The props a card menu or popover binds when it is a card surface. It is never modal — the page
+ * behind a card menu stays live, and a press outside reaches what it lands on, so a press on a
+ * terminal leaves the terminal focused. Its content follows the trigger every frame: a card moves
+ * on the canvas, and the trigger's layout observers only fire on scroll and settled layout, which
+ * would let the menu trail it in steps. A call site may say where the menu sits (side, align,
+ * offsets), never how it follows.
+ */
+export function cardSurfaceProps(
+  open: boolean,
+  update: (open: boolean) => void,
+  content: Content | undefined,
+  ui: Ui | undefined,
+) {
+  return {
+    open,
+    'onUpdate:open': update,
+    modal: false,
+    content: { ...content, updatePositionStrategy: 'always' as const },
+    ui,
+  }
 }
 
 export interface CardSurfaceOptions {
@@ -134,5 +162,19 @@ export function useCardSurface(options: CardSurfaceOptions) {
     menuUiFor(typeof options.ui === 'function' ? options.ui() : options.ui, options.items?.()),
   )
 
-  return { open, content, ui }
+  // Everything the dropdown or popover of this surface binds, in one place; a call site spreads it
+  // (`v-bind="surface"`) and cannot forget a setting. The trigger still reads `open` itself, to say
+  // that what it opens is open.
+  const surface = computed(() =>
+    cardSurfaceProps(
+      open.value,
+      (value: boolean) => {
+        open.value = value
+      },
+      content.value,
+      ui.value,
+    ),
+  )
+
+  return { open, surface }
 }

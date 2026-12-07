@@ -56,11 +56,7 @@ const speedItems = computed(() => [
   })),
 ])
 const speedTrigger = ref<{ $el: HTMLElement }>()
-const {
-  open: speedOpen,
-  content: speedContent,
-  ui: speedUi,
-} = useCardSurface({
+const { open: speedOpen, surface: speedSurface } = useCardSurface({
   trigger: computed(() => speedTrigger.value?.$el),
   items: () => speedItems.value,
 })
@@ -170,13 +166,7 @@ onBeforeUnmount(() => {
   <div class="cast-preview" :style="theme" role="group" :aria-label="title">
     <div ref="host" class="cast-player" />
     <!-- How fast it plays, where the recording is: the player has no control of its own for it. -->
-    <UDropdownMenu
-      v-if="!readOnly && status === 'ready'"
-      v-model:open="speedOpen"
-      :items="speedItems"
-      :content="speedContent"
-      :ui="speedUi"
-    >
+    <UDropdownMenu v-if="!readOnly && status === 'ready'" v-bind="speedSurface" :items="speedItems">
       <UButton
         ref="speedTrigger"
         class="cast-speed"
