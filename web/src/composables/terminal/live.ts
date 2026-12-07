@@ -60,6 +60,11 @@ export function streamWindow(
   return api<LiveDescriptor | LiveStop>(path, { method: 'POST', body: JSON.stringify(request) })
 }
 
+// The server a person last chose: every dialog of this page opens on the same one.
+let preferred = ''
+export const preferredLiveServer = () => preferred
+export const preferLiveServer = (id: string) => (preferred = id)
+
 // The servers Canvas streams to, and the streams of one account, as the live dialog asks of them.
 
 export const liveServers = () => api<{ servers: LiveServerSummary[] }>('/api/live/servers')
