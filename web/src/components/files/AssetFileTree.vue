@@ -32,6 +32,8 @@ const props = defineProps<{
   files: AssetFileView[]
   /** The Asset's name, which its files hang under as their root. */
   name?: string
+  /** Said under that row in a list, as its own words about the Asset. */
+  description?: string
   /** The revision this browser opened, so the row stops reading as unread at once. */
   updatedAt?: number
   /** Under a card's header, which names the Asset: no root row of its own. */
@@ -47,6 +49,9 @@ const folders = useAssetFolders()
 const read = useAssetRead()
 const asset = computed(() => ({ name: props.name ?? '', files: props.files }))
 const root = computed(() => iconRoot(props.files, props.name ?? ''))
+/** The Asset's own row: the first of a list, or the one row a single file or folder takes. */
+const rootKey = computed(() => items.value[0]?.key)
+const described = computed(() => (!props.card && props.description?.trim()) || '')
 const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
   if (props.card) return cardRows(asset.value)
   // In icons the tiles show the files: the row folds an empty list rather than a hidden copy.
@@ -178,15 +183,22 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             details(node(item))
           }}</span></span
         ><template v-else
-          ><span
-            class="asset-row-name"
-            :title="
-              node(item).file?.path ??
-              (node(item).key === ASSET_ROOT
-                ? name?.trim() || item.label
-                : folderPath(node(item).key))
-            "
-            >{{ item.label }}</span
+          ><span class="asset-row-label"
+            ><span
+              class="asset-row-name"
+              :title="
+                node(item).file?.path ??
+                (node(item).key === ASSET_ROOT
+                  ? name?.trim() || item.label
+                  : folderPath(node(item).key))
+              "
+              >{{ item.label }}</span
+            ><span
+              v-if="described && node(item).key === rootKey"
+              class="asset-row-description"
+              :title="described"
+              >{{ described }}</span
+            ></span
           ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
             details(node(item))
           }}</span></template
@@ -221,8 +233,21 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 .asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
 }
+.asset-row-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .asset-row-name {
   overflow-wrap: anywhere;
+}
+.asset-row-description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .asset-row-room,
 .asset-row-detail {

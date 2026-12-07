@@ -464,6 +464,13 @@ const summary = computed(() =>
       :read-only="mobilePreview"
     >
       <div class="asset-files">
+        <p
+          v-if="!showingFile && asset.description.trim()"
+          class="asset-description"
+          :title="asset.description"
+        >
+          {{ asset.description }}
+        </p>
         <template v-if="display === 'icons'">
           <AssetPathBar
             v-if="rows.some((row) => row.children)"
@@ -600,6 +607,16 @@ const summary = computed(() =>
 }
 .asset-place {
   justify-content: flex-start;
+}
+/* The Asset's own words about itself, under the header that names it. */
+.asset-description {
+  overflow: hidden;
+  margin: 0;
+  padding: 3px 10px 0;
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .card-focused .file-header {
   cursor: default;
