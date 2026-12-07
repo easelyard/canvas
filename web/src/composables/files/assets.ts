@@ -3,10 +3,8 @@ import { computed, watch, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import {
-  assetName,
   assetSize,
   type AssetAssociation,
-  type AssetName,
   type AssetOrder,
   type AssetView,
 } from '../../../../shared/assets'
@@ -38,18 +36,12 @@ export const displayItem = (display: Ref<AssetDisplay>): DropdownMenuItem =>
         onSelect: () => (display.value = 'icons'),
       }
 
-/** An Asset's name as this browser says it. */
-export function assetLabel(asset: AssetName | Parameters<typeof assetName>[0]) {
-  const name = 'kind' in asset ? asset : assetName(asset)
-  return name.kind === 'files' ? t('assets.files', name.count) : name.label
-}
-/** What an Asset holds, said after its name: the size, and the count unless the name says it. */
-export function assetHolding(asset: Pick<AssetView, 'description' | 'files'>) {
+/** An Asset's name, as this browser says it wherever the Asset is named. */
+export const assetLabel = (asset: { name: string }) => asset.name
+/** What an Asset holds, said after its name: its size, and its files' count when there are more. */
+export function assetHolding(asset: Pick<AssetView, 'files'>) {
   const size = formatBytes(assetSize(asset), i18n.global.n)
-  const { kind } = assetName(asset)
-  return kind === 'files' || kind === 'file'
-    ? size
-    : `${t('assets.files', asset.files.length)} · ${size}`
+  return asset.files.length > 1 ? `${t('assets.files', asset.files.length)} · ${size}` : size
 }
 
 // How this browser shows timelines: the page and every terminal list follow the same choices.
@@ -226,7 +218,7 @@ export function useAssetNotices(open: (id: string) => void) {
         const place = assets.place(push)
         notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
           id: key,
-          description: `${assetLabel(push.name)}${place?.kind === 'terminal' ? ` · ${place.window}` : ''}`,
+          description: `${push.name}${place?.kind === 'terminal' ? ` · ${place.window}` : ''}`,
           duration: 6000,
           actions: [
             {

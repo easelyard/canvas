@@ -71,37 +71,28 @@ test('one file is the whole tree', () => {
 })
 
 test('a list shows every Asset as one row that folds', () => {
-  const count = (files: number) => `${files} files`
-  // One file, or one top folder, is that row.
-  assert.deepEqual(outline(listRows([file('a.png')], '', count)), ['a.png'])
-  assert.deepEqual(outline(listRows(['site/a.html', 'site/b.css'].map(file), '', count)), [
+  // One file, or one top folder, takes the Asset's name: the row is that file or folder.
+  assert.deepEqual(outline(listRows([file('a.png')], 'a.png')), ['a.png'])
+  assert.deepEqual(outline(listRows(['site/a.html', 'site/b.css'].map(file), 'site')), [
     { site: ['a.html', 'b.css'] },
   ])
-  // Several files stand under a root named by their count.
-  const flat = listRows(['b.png', 'a.png'].map(file), undefined, count)
-  assert.deepEqual(outline(flat), [{ '2 files': ['a.png', 'b.png'] }])
+  // Files under a name of their own stand under a root that name.
+  const flat = listRows(['b.png', 'a.png'].map(file), 'pictures')
+  assert.deepEqual(outline(flat), [{ pictures: ['a.png', 'b.png'] }])
   assert.equal(flat[0]!.key, ASSET_ROOT)
-  // A description is the root, its first line the name.
-  assert.deepEqual(outline(listRows([file('a.png')], 'Report\nmore', count)), [
-    { Report: ['a.png'] },
-  ])
 })
 
 test('a card does not repeat the folder its header names', () => {
   const files = ['site/a.html', 'site/b.css'].map(file)
-  assert.deepEqual(outline(cardRows({ description: '', files })), ['a.html', 'b.css'])
-  assert.deepEqual(outline(cardRows({ description: 'Report', files })), [
-    { site: ['a.html', 'b.css'] },
-  ])
+  assert.deepEqual(outline(cardRows({ name: 'site', files })), ['a.html', 'b.css'])
+  assert.deepEqual(outline(cardRows({ name: 'Report', files })), [{ site: ['a.html', 'b.css'] }])
   // The header names the folder pushed; the folders inside still merge in the tree, not with it.
   const nested = ['site/data/a.csv', 'site/data/b.csv'].map(file)
-  assert.deepEqual(outline(cardRows({ description: '', files: nested })), [
+  assert.deepEqual(outline(cardRows({ name: 'site', files: nested })), [
     { data: ['a.csv', 'b.csv'] },
   ])
-  // A name that only happens to match a folder strips nothing.
-  assert.deepEqual(outline(cardRows({ description: 'site', files })), [
-    { site: ['a.html', 'b.css'] },
-  ])
+  // A name that is not the folder keeps the folder row.
+  assert.deepEqual(outline(cardRows({ name: 'release', files })), [{ site: ['a.html', 'b.css'] }])
 })
 
 test('every view of one list of files shares its tree', () => {
@@ -121,40 +112,34 @@ test('a folder trail leads from the top to the folder shown', () => {
 })
 
 test('an icon view always has a row over the tiles, one file as its own row', () => {
-  const count = (files: number) => `${files} files`
   const label = (node: AssetTreeNode) => [
     node.key,
     node.label,
     (node.children ?? []).map((child) => child.label),
   ]
   // One file is its own row, named once there; its tile below carries no caption.
-  assert.deepEqual(label(iconRoot([file('a.png')], '', count)), [ASSET_ROOT, 'a.png', ['a.png']])
-  assert.equal(iconRoot([file('a.png')], '', count).icon, 'a.png')
-  assert.deepEqual(label(iconRoot(['site/a.html', 'site/b.css'].map(file), '', count)), [
+  assert.deepEqual(label(iconRoot([file('a.png')], 'a.png')), [ASSET_ROOT, 'a.png', ['a.png']])
+  assert.equal(iconRoot([file('a.png')], 'a.png').icon, 'a.png')
+  assert.deepEqual(label(iconRoot(['site/a.html', 'site/b.css'].map(file), 'site')), [
     'site/',
     'site',
     ['a.html', 'b.css'],
   ])
-  assert.deepEqual(label(iconRoot([file('a.png')], 'Report', count)), [
-    ASSET_ROOT,
-    'Report',
-    ['a.png'],
-  ])
+  assert.deepEqual(label(iconRoot([file('a.png')], 'Report')), [ASSET_ROOT, 'Report', ['a.png']])
 })
 
 test('icon views enter one folder at a time, as a file manager does', () => {
   const files = ['site/data/2026/11/results.csv', 'site/index.html'].map(file)
-  const count = (n: number) => `${n} files`
   // The tree merges the chain; the icon view keeps each folder, so no name holds a separator.
   assert.deepEqual(outline(assetTree(files)), [
     { site: [{ 'data/2026/11': ['results.csv'] }, 'index.html'] },
   ])
-  const root = iconRoot(files, '', count)
+  const root = iconRoot(files, 'site')
   assert.deepEqual(outline(root.children!), [
     { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
     'index.html',
   ])
-  assert.deepEqual(outline(cardRows({ description: '', files }, false)), [
+  assert.deepEqual(outline(cardRows({ name: 'site', files }, false)), [
     { data: [{ '2026': [{ '11': ['results.csv'] }] }] },
     'index.html',
   ])

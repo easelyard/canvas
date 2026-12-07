@@ -47,6 +47,8 @@ export interface AssetFileView {
 
 export interface AssetView {
   id: string
+  /** The title everywhere it is named: a card, a list, a download. */
+  name: string
   createdAt: number
   /** Changed files, description or association move this. */
   updatedAt: number
@@ -68,26 +70,39 @@ export const assetFileName = (path: string) => path.slice(path.lastIndexOf('/') 
 /** The size a new Asset card takes; the page places it knowing the size the server gives it. */
 export const assetCardSize = { width: 360, height: 280 } as const
 
-/**
- * What an Asset is called, wherever it is named: the first line of its description, else its one
- * file, else the one folder that holds every file (named as a file manager names a folder, with
- * no separator after it), else its files by their count, which each reader says in its language.
- */
-export type AssetName =
-  { kind: 'description' | 'file' | 'folder'; label: string } | { kind: 'files'; count: number }
+/** The longest an Asset's name may be. */
+export const MAX_ASSET_NAME = 80
 
-export function assetName(asset: {
-  description: string
-  files: ReadonlyArray<{ path: string }>
-}): AssetName {
-  const text = asset.description.trim()
-  if (text) return { kind: 'description', label: text.split('\n')[0]! }
-  const [first, ...rest] = asset.files
-  if (first && !rest.length) return { kind: 'file', label: assetFileName(first.path) }
-  const top = new Set(asset.files.map((file) => file.path.split('/')[0]!))
-  return first?.path.includes('/') && top.size === 1
-    ? { kind: 'folder', label: [...top][0]! }
-    : { kind: 'files', count: asset.files.length }
+/**
+ * A name an Asset may take, or nothing: trimmed, 1–80 characters, never a path or a control
+ * character, and never hidden. The name is the title a card, a list and a download say; the
+ * description says more underneath it.
+ */
+export function assetNameValue(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const name = value.trim()
+  return name &&
+    name.length <= MAX_ASSET_NAME &&
+    !name.startsWith('.') &&
+    !/[/\x00-\x1f\x7f]/u.test(name)
+    ? name
+    : undefined
+}
+
+/**
+ * The name an Asset takes when it is given none: the one folder its files are in, else its first
+ * file's own name, so a pushed folder and a pushed file are both named as they are on disk.
+ */
+export function assetDefaultName(files: ReadonlyArray<{ path: string }>): string {
+  const first = files[0]
+  if (!first) return 'Asset'
+  return assetNameValue(assetFolder(files) ?? assetFileName(first.path)) ?? 'Asset'
+}
+
+/** The one folder every file of an Asset lives in, if there is one: a card then shows it merged. */
+export function assetFolder(files: ReadonlyArray<{ path: string }>): string | undefined {
+  const top = new Set(files.map((file) => file.path.split('/')[0]!))
+  return files[0]?.path.includes('/') && top.size === 1 ? [...top][0] : undefined
 }
 
 export const assetSize = (asset: Pick<AssetView, 'files'>) =>
@@ -102,7 +117,7 @@ export type AssetPage = Page<AssetView>
 export interface AssetPush {
   id: string
   pushedAt: number
-  name: AssetName
+  name: string
   sourceId?: string
   windowId?: string
 }

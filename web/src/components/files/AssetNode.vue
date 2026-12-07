@@ -11,7 +11,7 @@ import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { useLocalStorage } from '@vueuse/core'
 import type { AssetData } from '../../api/types'
-import { assetFileName, assetName, type AssetFileView } from '../../../../shared/assets'
+import { assetFileName, assetFolder, type AssetFileView } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
 import FileIcon from './FileIcon.vue'
 import AssetFileTree from './AssetFileTree.vue'
@@ -101,7 +101,7 @@ const folder = useLocalStorage<string>(
   '',
   { writeDefaults: false, listenToStorageChanges: false },
 )
-const name = computed(() => assetName(asset.value))
+const folderNamed = computed(() => assetFolder(asset.value.files) === asset.value.name)
 const assets = useAssets()
 const place = computed(() => assets.place(asset.value))
 const rows = computed(() => cardRows(asset.value, false))
@@ -316,7 +316,7 @@ function drag(event: DragEvent) {
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.
 const title = computed(() =>
-  showingFile.value && !single.value ? filename.value : assetLabel(name.value),
+  showingFile.value && !single.value ? filename.value : assetLabel(asset.value),
 )
 const summary = computed(() =>
   single.value || showingFile.value
@@ -371,7 +371,7 @@ const summary = computed(() =>
       />
       <span v-else class="file-icon"
         ><FileIcon
-          v-if="single || name.kind === 'folder'"
+          v-if="single || folderNamed"
           :name="single ? filename : 'folder/'"
           :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
       /></span>
@@ -469,7 +469,7 @@ const summary = computed(() =>
             v-if="rows.some((row) => row.children)"
             class="asset-card-path"
             :name="title"
-            :folder="name.kind === 'folder'"
+            :folder="folderNamed"
             :trail="folderView.trail.value"
             @go="folderView.go"
           />
@@ -484,7 +484,7 @@ const summary = computed(() =>
           v-else
           :id="asset.id"
           :files="asset.files"
-          :description="asset.description"
+          :name="asset.name"
           :updated-at="asset.updatedAt"
           card
           :aria-label="title"

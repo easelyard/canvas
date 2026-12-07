@@ -128,14 +128,13 @@ watch(
 )
 watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))
 
-const count = (files: number) => t('assets.files', files)
 // The rows that fold, as the view in use draws them; the trees are the ones the rows are drawn from.
 const roots = computed(() =>
   list.value.flatMap((asset) => {
     const row =
       display.value === 'icons'
-        ? iconRoot(asset.files, asset.description, count)
-        : listRows(asset.files, asset.description, count)[0]!
+        ? iconRoot(asset.files, asset.name)
+        : listRows(asset.files, asset.name)[0]!
     return row.children ? [{ asset: asset.id, root: row.key }] : []
   }),
 )
@@ -448,7 +447,7 @@ const when = (asset: AssetView) =>
         <AssetFileTree
           :id="asset.id"
           :files="asset.files"
-          :description="asset.description"
+          :name="asset.name"
           :updated-at="asset.updatedAt"
           :icons="display === 'icons'"
           :aria-label="assetLabel(asset)"

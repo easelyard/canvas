@@ -149,16 +149,27 @@ export async function collect(arguments_: string[]): Promise<LocalFile[]> {
 
 export async function push(
   paths: string[],
-  options: { to?: string; description?: string; replace?: boolean; runtime?: Runtime },
+  options: {
+    to?: string
+    name?: string
+    description?: string
+    replace?: boolean
+    runtime?: Runtime
+  },
 ) {
   if (!paths.length && options.to === undefined)
-    throw new UsageError('name at least one file or directory')
-  if (!paths.length && options.description === undefined)
-    throw new UsageError('give files to add, or -m to change the description')
+    throw new UsageError('give at least one file or directory')
+  if (!paths.length && options.name === undefined && options.description === undefined)
+    throw new UsageError('give files to add, or -n/--name or -d/--description to change the Asset')
   if (!paths.length)
     return exchange(
       options.runtime,
-      { action: 'describe', id: options.to, description: options.description },
+      {
+        action: 'describe',
+        id: options.to,
+        ...(options.name !== undefined ? { name: options.name } : {}),
+        ...(options.description !== undefined ? { description: options.description } : {}),
+      },
       async (current) => void (await answer(current)),
     )
   const files = await collect(paths)
@@ -168,6 +179,7 @@ export async function push(
       action: 'push',
       files: files.map((file) => ({ path: file.path, size: file.size, originPath: file.source })),
       ...(options.to !== undefined ? { to: options.to } : {}),
+      ...(options.name !== undefined ? { name: options.name } : {}),
       ...(options.description !== undefined ? { description: options.description } : {}),
       ...(options.replace ? { replace: true } : {}),
     },
@@ -226,12 +238,14 @@ export function show(id: string, options: { runtime?: Runtime }) {
   return exchange(options.runtime, { action: 'show', id }, async (current) => {
     const reply = await answer(current)
     const asset = reply.asset as {
+      name: string
       description: string
       files: Array<{
         path: string
         versions: Array<{ version: number; size: number; createdAt: number }>
       }>
     }
+    process.stdout.write(`${String(asset.name).replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}\n`)
     if (asset.description)
       process.stdout.write(
         `${asset.description.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/gu, ' ')}\n\n`,
@@ -276,7 +290,9 @@ export async function pull(
     async (current) => {
       const reply = await answer(current)
       const files = (reply.files as Array<{ path: string; size: number }>) ?? []
-      const root = options.output ? resolve(options.output) : await inboxFolder(id)
+      const root = options.output
+        ? resolve(options.output)
+        : await inboxFolder(typeof reply.name === 'string' && reply.name ? reply.name : id)
       const targets = files.map((file) => {
         const target = resolve(root, ...file.path.split('/')),
           inside = relative(root, target)

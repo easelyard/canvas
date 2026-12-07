@@ -9,8 +9,9 @@ import { createApp } from './app.ts'
 import { Store, type Canvas, type Source } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
-import { AssetConflict } from './asset-records.ts'
-import { assetName, type AssetView } from '../shared/assets.ts'
+import { AssetConflict, assetNameSchema } from './asset-records.ts'
+import { DatabaseSync } from 'node:sqlite'
+import type { AssetView } from '../shared/assets.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
 import { testCanvasId, testSourceId } from './test-ids.ts'
 
@@ -79,11 +80,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
       ['site/img/logo.png', 1, 'image/png'],
     ],
   )
-  assert.deepEqual(
-    assetName(asset),
-    { kind: 'folder', label: 'site' },
-    'a folder is named without a trailing separator',
-  )
+  assert.equal(asset.name, 'site', 'a folder is named as the folder is, without a separator')
   assert.equal(asset.windowId, 'w1')
   for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
     assert.throws(() => f.records.create({ provenance: upload, files: [{ path, hash: a }] }))
@@ -252,12 +249,25 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert.equal((await fetchLike(f, '/api/blobs?size=99', 'short')).status, 400)
   const created = await f.request('/api/assets', 'POST', {
     files: [{ path: 'page/index.html', hash: index.hash }],
-    description: 'Landing page',
+    name: 'Landing page',
+    description: 'A single page site',
     association: { sourceId: f.source.id, windowId: 'w1' },
     canvas: { canvasId: f.canvas.id, x: 0, y: 0 },
   })
   assert.equal(created.status, 201, await created.clone().text())
   const asset = (await created.json()) as { id: string }
+  // A name is a title, not a path: one that is, or that no person wrote, is refused outright.
+  for (const name of ['a/b', '.hidden', ' ', 'x'.repeat(81)])
+    assert.equal(
+      (
+        await f.request('/api/assets', 'POST', {
+          files: [{ path: 'n.txt', hash: index.hash }],
+          name,
+        })
+      ).status,
+      400,
+      JSON.stringify(name),
+    )
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes[0]!.type, 'asset')
   const conflict = await f.request(`/api/assets/${asset.id}/files`, 'POST', {
     files: [{ path: 'page/index.html', hash: style.hash }],
@@ -638,7 +648,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     {
       id: pushed.id,
       pushedAt: pushed.pushedAt,
-      name: { kind: 'file', label: 'report.md' },
+      name: 'report.md',
       ...terminal,
     },
   ])
@@ -692,4 +702,29 @@ test('an Asset nobody opened is still unread when the server starts again', asyn
   assert.equal(second.assets.get(created.id)!.unread, true)
   second.assets.markRead(created.id)
   assert.equal(second.assets.get(created.id)!.unread, false)
+})
+
+test('a database from before names gives every Asset one, marked apart where two would share it', () => {
+  // The shape a 0.7.0 server left: no name column, and Assets with files, or with none.
+  const db = new DatabaseSync(':memory:')
+  db.exec(`
+    CREATE TABLE assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, deleted_at INTEGER);
+    CREATE TABLE asset_entries (asset_id TEXT NOT NULL, path TEXT NOT NULL, position INTEGER NOT NULL);
+    INSERT INTO assets VALUES ('cvsa_aaaaaaaaaaaa', 1, NULL);
+    INSERT INTO assets VALUES ('cvsa_bbbbbbbbbbbb', 2, NULL);
+    INSERT INTO assets VALUES ('cvsa_cccccccccccc', 3, NULL);
+    INSERT INTO asset_entries VALUES ('cvsa_aaaaaaaaaaaa', 'notes.md', 0);
+    INSERT INTO asset_entries VALUES ('cvsa_bbbbbbbbbbbb', 'notes.md', 0);
+    INSERT INTO asset_entries VALUES ('cvsa_bbbbbbbbbbbb', 'other.md', 1);
+  `)
+  assetNameSchema(db)
+  assetNameSchema(db)
+  const rows = db.prepare('SELECT id, name FROM assets ORDER BY created_at').all() as Array<{
+    id: string
+    name: string
+  }>
+  assert.equal(rows[0]!.name, 'notes.md')
+  // Two Assets keep two names: the second one says which it is, its own id's tail.
+  assert.match(rows[1]!.name, /^notes\.md-bbbbbb$/u)
+  assert.equal(rows[2]!.name, 'Asset', 'an Asset with no file still has a name')
 })
