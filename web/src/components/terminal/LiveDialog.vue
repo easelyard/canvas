@@ -20,6 +20,8 @@ import {
   liveServers,
   liveStreamList,
   liveUnauthorized,
+  preferLiveServer,
+  preferredLiveServer,
 } from '../../composables/terminal/live'
 import {
   defaultLiveServer,
@@ -163,6 +165,7 @@ async function reset() {
 
 async function choose(id: string) {
   serverId.value = id
+  preferLiveServer(id)
   streams.value = []
   streamId.value = 'new'
   searchTerm.value = ''
@@ -177,14 +180,15 @@ async function choose(id: string) {
 async function refresh() {
   const { servers: list } = await liveServers()
   servers.value = list
-  const kept = list.find((server) => server.id === serverId.value)
+  const kept = list.find((server) => server.id === (serverId.value || preferredLiveServer()))
   await choose((kept ?? list[0])?.id ?? '')
 }
 
+// Opening shows the last server again; a stream that ends under the dialog gives way to it.
 watch(
-  () => control.dialog.value,
-  (open) => {
-    if (!open || control.state.value) return
+  [() => control.dialog.value, () => control.state.value],
+  ([open, state]) => {
+    if (!open || state) return
     void refresh().catch((reason) => {
       failure.value = errorMessage(reason)
       phase.value = 'error'
