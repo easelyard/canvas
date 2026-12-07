@@ -22,6 +22,8 @@ const props = defineProps<{ canvas: Canvas }>()
 const emit = defineEmits<{ close: [canvasId?: string] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
+// Opened before anything read the connections, the picker has nothing to show: it asks for them.
+if (!workspace.resourcesLoaded) void workspace.refresh()
 const formId = useId()
 const { busy, error, run } = useSubmit()
 const search = ref('')
