@@ -82,6 +82,8 @@ import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
 import RecordButton from './RecordButton.vue'
 import RecordingStatus from './RecordingStatus.vue'
+import LiveDialog from './LiveDialog.vue'
+import { useLiveControl } from '../../composables/terminal/live-control'
 import { useRecordingControl } from '../../composables/terminal/recording-control'
 // The editor stays out of the terminal bundle until a composer opens or a mobile terminal is focused.
 const loadComposer = () => import('./TerminalComposer.vue')
@@ -498,6 +500,16 @@ const recording = useRecordingControl(
   }),
   () => status.value.status === 'connected' && !!props.data.available,
 )
+// A stream takes the same window, so its entries are offered wherever a recording's are, and
+// only while the window is neither recorded nor streamed.
+const live = useLiveControl(
+  () => ({
+    sourceId: props.data.sourceId,
+    spaceId: props.data.spaceId,
+    windowId: props.data.windowId,
+  }),
+  () => status.value.status === 'connected' && !!props.data.available,
+)
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
   composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
@@ -828,12 +840,21 @@ const menu = computed<DropdownMenuItem[]>(() => [
     : []),
   ...(canRecord.value
     ? [
-        {
-          slot: 'record',
-          label: recording.label.value,
-          icon: recording.icon.value,
-          children: recording.items.value,
-        },
+        live.state.value
+          ? {
+              slot: 'record',
+              label: live.label.value,
+              icon: live.icon,
+              children: live.items.value,
+            }
+          : {
+              slot: 'record',
+              label: recording.label.value,
+              icon: recording.icon.value,
+              children: recording.state.value
+                ? recording.items.value
+                : [...recording.items.value, ...live.items.value],
+            },
       ]
     : []),
   ...windowActions.items.value,
@@ -1025,7 +1046,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @pointerdown.prevent
               @click="toggleAssets"
           /></template>
-          <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
+          <template #record
+            ><RecordButton :control="recording" :live="live" :mobile="data.mobile"
+          /></template>
           <template #zoom
             ><ContentZoom
               v-model="zoom"
@@ -1187,6 +1210,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         place="body"
         :read-only="mobilePreview"
       />
+      <LiveDialog v-if="live.dialog.value" :control="live" />
       <TerminalAutomation
         v-if="!closed"
         :source-id="data.sourceId"

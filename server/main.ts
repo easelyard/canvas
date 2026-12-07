@@ -33,6 +33,7 @@ import { CaptureService, serveCaptureRequest } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
 import { SourcePreviewService } from './source-preview.ts'
 import { RecordingService } from './recording.ts'
+import { LiveService } from './live.ts'
 import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
 import { sendComposer } from './composer-send.ts'
 import { buildInfo } from './build-info.ts'
@@ -85,6 +86,8 @@ const recordings = new RecordingService({
   directory: join(dataDir, 'recordings'),
 })
 void recordings.resume()
+// Live streams to asciinema servers, held as a recording is: by the window, without a browser.
+const live = new LiveService({ store, terminals })
 // A session holding a window locks every browser's input to it, and its recording marks that.
 const automation = new AutomationService({
   store,
@@ -165,6 +168,7 @@ const app = createApp(store, account, terminals, {
   uploads,
   windowFiles,
   recordings,
+  live,
   stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
   previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
   openUrl: (source, url, session) => urlForwards.open(source, url, session),
@@ -379,6 +383,8 @@ async function stop() {
   await sourcePreviews.close()
   await urlForwards.close()
   await uploads.closeAll()
+  // A stream ends before its window does, so the server is told it finished rather than lost.
+  await live.close()
   // Before the windows close: a recording is saved while its window is still there to hold it.
   await recordings.close()
   await terminals.closeAll()

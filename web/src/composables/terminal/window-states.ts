@@ -2,12 +2,14 @@
 // its capture, recording and automation. Each arrives on the window's channel and is kept by
 // window; this is the one place they are taken in, and forgotten with their window or connection.
 import { clearCaptures, receiveCapture, removeCaptures } from './capture'
+import { clearLives, receiveLive, removeLives } from './live'
 import { clearRecordings, receiveRecording, removeRecordings } from './recording'
 import { clearAutomation, receiveAutomation, removeAutomation } from './window-automation'
 
 const states = [
   { receive: receiveCapture, remove: removeCaptures, clear: clearCaptures },
   { receive: receiveRecording, remove: removeRecordings, clear: clearRecordings },
+  { receive: receiveLive, remove: removeLives, clear: clearLives },
   { receive: receiveAutomation, remove: removeAutomation, clear: clearAutomation },
 ]
 

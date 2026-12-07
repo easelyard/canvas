@@ -1,0 +1,95 @@
+// A window's live stream as this browser sees it, and the requests that change it. Whether a
+// window is streamed is the server's to say, to every browser on the window; like capture state
+// and recording, it arrives on the window's channel and is kept here by window.
+import { shallowReactive } from 'vue'
+import type {
+  LiveDescriptor,
+  LiveServerSummary,
+  LiveStop,
+  LiveStreamSummary,
+} from '../../../../shared/live'
+import { ApiError, api, segment } from '../../api/api'
+import { t } from '../../plugins/i18n'
+
+const lives = shallowReactive(new Map<string, LiveDescriptor>())
+const key = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+
+export const windowLive = (sourceId: string, windowId: string) => lives.get(key(sourceId, windowId))
+
+const isDescriptor = (value: unknown): value is LiveDescriptor => {
+  const live = value as LiveDescriptor
+  return (
+    !!live &&
+    typeof live === 'object' &&
+    typeof live.serverId === 'string' &&
+    typeof live.url === 'string' &&
+    Number.isFinite(live.startedAt)
+  )
+}
+
+export function receiveLive(
+  sourceId: string,
+  windowId: string,
+  message: Record<string, unknown>,
+): boolean {
+  if (message.type !== 'live') return false
+  if (message.live === null) lives.delete(key(sourceId, windowId))
+  else if (isDescriptor(message.live)) lives.set(key(sourceId, windowId), message.live)
+  return true
+}
+/** A window that is gone, or every window of a connection, streams nothing any more. */
+export function removeLives(sourceId: string, windowId?: string) {
+  if (windowId !== undefined) return void lives.delete(key(sourceId, windowId))
+  for (const entry of [...lives.keys()]) if (entry.startsWith(sourceId + '/')) lives.delete(entry)
+}
+/** Another account or instance: none of these windows are its. */
+export function clearLives() {
+  lives.clear()
+}
+
+export type LiveAction = { action: 'start'; server: string; stream?: string } | { action: 'stop' }
+
+/** Asks the server to start or stop streaming a window. */
+export function streamWindow(
+  window: { sourceId: string; spaceId: string; windowId: string },
+  request: LiveAction,
+) {
+  const path = `/api/sources/${segment(window.sourceId)}/spaces/${segment(window.spaceId)}/windows/${segment(window.windowId)}/live`
+  return api<LiveDescriptor | LiveStop>(path, { method: 'POST', body: JSON.stringify(request) })
+}
+
+// The servers Canvas streams to, and the streams of one account, as the live dialog asks of them.
+
+export const liveServers = () => api<{ servers: LiveServerSummary[] }>('/api/live/servers')
+export const liveAddServer = (url: string) =>
+  api<{ server: LiveServerSummary }>('/api/live/servers', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  })
+export const liveRemoveServer = (id: string) =>
+  api<{ ok: true }>(`/api/live/servers/${segment(id)}`, { method: 'DELETE' })
+/** The page its owner visits to claim the credential Canvas made for a server. */
+export const liveAuthorize = (id: string) =>
+  api<{ url: string }>(`/api/live/servers/${segment(id)}/authorize`, { method: 'POST' })
+export const liveAuthorization = (id: string) =>
+  api<{ state: 'authorized' | 'pending' }>(`/api/live/servers/${segment(id)}/authorization`)
+export const liveStreamList = (id: string, prefix = '') =>
+  api<{ streams: LiveStreamSummary[] }>(
+    `/api/live/servers/${segment(id)}/streams?prefix=${encodeURIComponent(prefix)}`,
+  )
+
+/** Why the server refused, by its code, in this browser's language. */
+const refusals: Record<string, string> = {
+  'live-active': 'terminal.live.active',
+  'live-unavailable': 'terminal.live.unavailable',
+  'live-unauthorized': 'terminal.live.unauthorized',
+  'live-server-unknown': 'terminal.live.serverInvalid',
+  'live-server-invalid': 'terminal.live.serverInvalid',
+  'live-refused': 'terminal.live.refused',
+  'recording-active': 'terminal.live.recorded',
+}
+/** A refused request, said in this browser's language where the server names why. */
+export function liveFailure(reason: unknown) {
+  const code = reason instanceof ApiError && (reason.body as { code?: string } | undefined)?.code
+  return code && refusals[code] ? new Error(t(refusals[code])) : reason
+}
