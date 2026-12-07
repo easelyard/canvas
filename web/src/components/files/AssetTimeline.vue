@@ -448,6 +448,7 @@ const when = (asset: AssetView) =>
           :id="asset.id"
           :files="asset.files"
           :name="asset.name"
+          :description="asset.description"
           :updated-at="asset.updatedAt"
           :icons="display === 'icons'"
           :aria-label="assetLabel(asset)"
