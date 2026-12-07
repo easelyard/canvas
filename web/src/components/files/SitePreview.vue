@@ -7,9 +7,9 @@ import { downloadSite, useSitePreview } from '../../composables/files/site-previ
 import { assetLabel } from '../../composables/files/assets'
 import PreviewStatus from './PreviewStatus.vue'
 
-// An Asset's site, running on its own origin. While the browser refuses the preview, it says why
-// and offers the files instead; it never opens the site in a tab of its own, where the site would
-// hold a reference to Canvas.
+// An Asset's site, running on its own origin, with a path bar and its own history. Its new tab is
+// the site itself, served by that origin's worker, which no longer holds a reference to Canvas once
+// it has the site. While the browser refuses the preview, it says why and offers the files instead.
 const props = defineProps<{
   asset: AssetView
   /** The page to open, else the one the site opens at. */

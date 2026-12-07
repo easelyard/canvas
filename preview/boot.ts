@@ -13,6 +13,7 @@ import {
   sitePreviewManifestKey,
   sitePreviewStored,
   sitePreviewZipKey,
+  sitePathOf,
   siteUrl,
   type SitePreviewBootCommand,
   type SitePreviewBootMessage,
@@ -292,7 +293,7 @@ function show(manifest: SitePreviewManifest, reload: boolean) {
 function navigate(entry: string) {
   const url = siteUrl(entry, location.origin)
   if (!site || !url || url.pathname.startsWith(sitePreviewFolder)) return
-  // A name travels as URL wrote it: a space or a non-ASCII character is encoded once, not twice.
+  // A path of the site's files, encoded once into an address (siteUrl).
   if (!site.src) site.src = url.href
   // Canvas asked for this page: replace what the site shows instead of stacking it, so the tab's
   // own Back keeps walking the person's history and the toolbar's history keeps the site's.
@@ -317,7 +318,8 @@ function report(view: Window) {
     const search = query ? `?${query}` : ''
     send({
       type: 'location',
-      path: `${url.pathname}${search}${url.hash}`,
+      // Shown as the files are named, as a browser's address bar shows a path.
+      path: `${sitePathOf(url.pathname)}${search}${url.hash}`,
       canBack: navigation(view)?.canGoBack ?? view.history.length > 1,
       canForward: navigation(view)?.canGoForward ?? false,
     })

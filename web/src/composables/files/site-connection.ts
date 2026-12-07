@@ -45,9 +45,6 @@ export interface SiteSession {
   dispose(): void
 }
 
-/** A path as an address: each segment encoded, so any file name survives as one. */
-const address = (path: string) => path.split('/').map(encodeURIComponent).join('/')
-
 const reasonOf = (error: unknown): SiteFailure =>
   error instanceof SiteArchiveError ? error.reason : 'unreadable'
 const detailOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -228,11 +225,10 @@ export function connectSite(
           // Back to the page the site opens at, which only a read knows.
           void read().then(
             (site) =>
-              channel === port &&
-              channel.postMessage({ type: 'open', entry: address(site.manifest.entry) }),
+              channel === port && channel.postMessage({ type: 'open', entry: site.manifest.entry }),
             () => {},
           )
-        else channel.postMessage({ type: 'open', entry: address(page) })
+        else channel.postMessage({ type: 'open', entry: page })
       }
       entry = page
     },

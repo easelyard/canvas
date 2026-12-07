@@ -11,7 +11,7 @@ import {
   siteOrigin,
   sitePage,
   sitePlan,
-  unpackSite,
+  listSite,
 } from './site-preview.ts'
 
 test('every Asset previews as a site: its one archive, else its files, at a page or a listing', () => {
@@ -151,7 +151,7 @@ test('a file is served with the type a static host gives it', () => {
   assert.equal(siteContentType('unknown.bin-x'), 'application/octet-stream')
 })
 
-test('an archive unpacks to its plain files and refuses what it cannot hold', async () => {
+test('an archive lists its plain files and refuses what it cannot hold', async () => {
   const archive = zipSync({
     'site/index.html': strToU8('<h1>hi</h1>'),
     'site/css/': new Uint8Array(),
@@ -160,11 +160,20 @@ test('an archive unpacks to its plain files and refuses what it cannot hold', as
     'site/../escape.html': strToU8('x'),
     '/absolute.html': strToU8('x'),
   })
-  const files = await unpackSite(archive)
-  assert.deepEqual([...files.keys()].sort(), ['site/css/app.css', 'site/index.html'])
-  assert.equal(new TextDecoder().decode(files.get('site/index.html')), '<h1>hi</h1>')
-  assert.deepEqual(siteLayout([...files.keys()]), { root: 'site', entry: '/index.html' })
-  await assert.rejects(unpackSite(strToU8('not a zip')), (error: unknown) => {
+  // Names and sizes only: the worker inflates each file when it is asked for.
+  const entries = await listSite(archive)
+  assert.deepEqual(
+    entries.sort((a, b) => a.name.localeCompare(b.name)),
+    [
+      { name: 'site/css/app.css', size: 6 },
+      { name: 'site/index.html', size: 11 },
+    ],
+  )
+  assert.deepEqual(siteLayout(entries.map((entry) => entry.name)), {
+    root: 'site',
+    entry: '/index.html',
+  })
+  await assert.rejects(listSite(strToU8('not a zip')), (error: unknown) => {
     assert(error instanceof SiteArchiveError)
     assert.equal(error.reason, 'unreadable')
     return true
@@ -173,7 +182,7 @@ test('an archive unpacks to its plain files and refuses what it cannot hold', as
     Array.from({ length: 10_001 }, (_, index) => [`f${index}.txt`, new Uint8Array()]),
   )
   await assert.rejects(
-    unpackSite(zipSync(many, { level: 0 })),
+    listSite(zipSync(many, { level: 0 })),
     (error: unknown) => error instanceof SiteArchiveError && error.reason === 'large',
   )
 })
