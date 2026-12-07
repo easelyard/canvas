@@ -12,11 +12,11 @@ import { statusLabel } from '../../utils/status'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { ProgramStatus, Source, SourceResource, TerminalCanvasNode } from '../../api/types'
+import type { ProgramStatus, Source, SourceResource } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { confirmAction, editSource } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
-import CanvasMembershipMenu from './CanvasMembershipMenu.vue'
+import WindowActionsMenu from './WindowActionsMenu.vue'
 import WindowTitle from './WindowTitle.vue'
 
 // Every connection with its spaces and windows, and the native operations on them.
@@ -68,17 +68,6 @@ watch(
 const resourceOf = (source: Source) => workspace.resources.find((item) => item.id === source.id)
 const runtime = (source: Source) => (source.runtime === 'hc' ? 'herdr-core' : 'herdr')
 const online = (resource?: SourceResource) => resource?.status === 'online' && !resource.error
-/** A window that has no card here, addressed as the canvas node it would be. */
-const windowRef = (sourceId: string, spaceId: string, windowId: string): TerminalCanvasNode => ({
-  type: 'terminal',
-  id: '',
-  sourceId,
-  spaceId,
-  windowId,
-  x: 0,
-  y: 0,
-  ...workspace.windowSize({ sourceId, windowId }),
-})
 function removeSource(source: Source) {
   void confirmAction({
     title: t('app.removeNamed', { name: source.name }),
@@ -239,33 +228,8 @@ function removeSource(source: Source) {
                   :title="statusLabel(shownStatus(window.status, source.id, window.id))"
                 />
                 <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
-                <CanvasMembershipMenu
-                  :target="{
-                    kind: 'terminal',
-                    sourceId: source.id,
-                    spaceId: space.id,
-                    windowId: window.id,
-                  }"
-                >
-                  <template #default="{ open }"
-                    ><UButton
-                      icon="i-lucide-layout-grid"
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      :active="open"
-                      :title="t('app.canvases')"
-                      :aria-label="t('app.canvases')"
-                  /></template>
-                </CanvasMembershipMenu>
-                <UButton
-                  icon="i-lucide-ellipsis"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :title="t('app.windowActions')"
-                  :aria-label="t('app.windowActions')"
-                  @click="scene.cards.windowMenu(windowRef(source.id, space.id, window.id))"
+                <WindowActionsMenu
+                  :window="{ sourceId: source.id, spaceId: space.id, windowId: window.id }"
                 />
               </div>
             </section>

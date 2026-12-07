@@ -272,10 +272,9 @@ function dragNote(event: DragEvent) {
           :mobile="!!data.mobile && !!data.focus"
           :shortcuts="shortcuts"
           :priority="['copy', 'zoom']"
-          :add-label="t('app.canvases')"
-          add-icon="i-lucide-layout-grid"
+          canvases
           :remove-label="t('panels.note.remove')"
-          @add="data.onAction('add', id)"
+          @canvases="data.onAction('canvases', id)"
           @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onAction('remove', id)"
         >

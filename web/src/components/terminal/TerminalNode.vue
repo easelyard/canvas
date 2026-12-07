@@ -75,7 +75,8 @@ import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { terminalHeaderOrder, terminalHeaderTrailing } from './terminal-header'
 import PaneContextMenu from './PaneContextMenu.vue'
 import TerminalAutomation from './TerminalAutomation.vue'
-import { keepWindow, useAutomation } from '../../composables/workspace/automation'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { useWindowActions } from '../../composables/workspace/window-actions'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import type { TerminalData } from '../../api/types'
@@ -757,9 +758,23 @@ function action(name: string) {
     props.data.onAction(name, props.id)
   }
 }
-// People keep a window to themselves from its menu, with Automation on; every viewer sees the mark.
-const automation = useAutomation()
-const kept = computed(() => automation.exclusive(props.data.sourceId, props.data.windowId))
+// The window's own actions are the ones its row in Connections offers (useWindowActions); the card
+// adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
+// Assets and recording.
+const scene = useCanvasScene()
+const windowActions = useWindowActions(
+  scene,
+  () => props.data,
+  () => ({
+    available: props.data.available,
+    closed: closed.value,
+    // A scan reads the painted terminal, which a shown capture app covers.
+    scannable: keepTerminal.value && !showApp.value,
+  }),
+  () => {
+    settingsOpen.value = true
+  },
+)
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(!showApp.value && mobileFocus.value
     ? [
@@ -791,13 +806,6 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
-  {
-    label: t('panels.scan.title'),
-    icon: 'i-lucide-scan-text',
-    // A scan reads the painted terminal, which a shown capture app covers.
-    disabled: !keepTerminal.value || closed.value || showApp.value,
-    onSelect: () => action('scan'),
-  },
   ...(canCompose.value
     ? [
         {
@@ -828,52 +836,8 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
-  ...(automation.enabled.value
-    ? [
-        {
-          type: 'checkbox' as const,
-          label: t('automation.keepExclusive'),
-          icon: 'i-lucide-lock',
-          checked: kept.value,
-          disabled: closed.value,
-          onUpdateChecked: (checked: boolean) =>
-            void keepWindow(
-              { sourceId: props.data.sourceId, windowId: props.data.windowId },
-              checked,
-            ),
-        },
-      ]
-    : []),
-  {
-    type: 'checkbox' as const,
-    label: t('terminal.action.doNotDisturb'),
-    icon: 'i-lucide-bell-off',
-    checked: muted.value,
-    disabled: closed.value,
-    onSelect: (event: Event) => event.preventDefault(),
-    onUpdateChecked: (checked: boolean) =>
-      dnd.setWindow(props.data.sourceId, props.data.windowId, checked),
-  },
-  {
-    label: t('app.renameWindow'),
-    icon: 'i-lucide-pencil',
-    disabled: !props.data.available || closed.value,
-    onSelect: () => action('rename'),
-  },
-  {
-    label: t('terminal.settings.title'),
-    icon: 'i-lucide-settings',
-    onSelect: () => {
-      settingsOpen.value = true
-    },
-  },
-  {
-    label: t('app.closeWindow'),
-    icon: 'i-lucide-trash',
-    color: 'error',
-    disabled: !props.data.available || closed.value,
-    onSelect: () => action('close'),
-  },
+  ...windowActions.items.value,
+  windowActions.close.value,
 ])
 // A card whose terminal is not connected keeps its size: the terminal could not follow it.
 const resizable = computed(() => status.value.status === 'connected' || closed.value)
@@ -1000,13 +964,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :trailing="terminalHeaderTrailing"
           :attention="attention"
           :disabled="closed && !data.focus"
-          :add-label="t('app.canvases')"
-          add-icon="i-lucide-layout-grid"
           :remove-label="t('terminal.action.removeFromCanvas')"
           :maximize-label="t('terminal.action.focus')"
           :restore-label="t('terminal.action.restore')"
           :more-label="t('terminal.action.windowActions')"
-          @add="action('add')"
           @toggle="action(data.focus ? 'unfocus' : 'focus')"
           @remove="action('remove')"
         >

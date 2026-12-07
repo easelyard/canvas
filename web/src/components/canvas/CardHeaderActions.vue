@@ -35,16 +35,18 @@ const props = defineProps<{
   trailing?: string[]
   /** Shortcuts that mark something: unseen (a draft, new Assets) or live (a recording). */
   attention?: Partial<Record<string, HeaderAttention>>
-  addLabel: string
-  /** The icon the menu's canvases entry shows. */
-  addIcon?: string
+  /**
+   * Offer the canvases this card is on, first in its menu. A terminal's menu carries them with the
+   * rest of its window's actions (useWindowActions), so only a note or an Asset asks for it here.
+   */
+  canvases?: boolean
   removeLabel?: string
   maximizeLabel?: string
   restoreLabel?: string
   moreLabel?: string
   disabled?: boolean
 }>()
-const emit = defineEmits<{ add: []; toggle: []; remove: [] }>()
+const emit = defineEmits<{ canvases: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
 /** The order the shortcuts fold in. */
@@ -68,11 +70,15 @@ const menu = computed<DropdownMenuItem[][]>(() =>
     [
       // The canvases this card is on are a label of it, not an action of the moment: they sit in
       // the menu, labelled, as rename and close do.
-      {
-        label: props.addLabel,
-        icon: props.addIcon || 'i-lucide-layers',
-        onSelect: () => emit('add'),
-      },
+      ...(props.canvases
+        ? [
+            {
+              label: t('app.canvases'),
+              icon: 'i-lucide-layout-grid',
+              onSelect: () => emit('canvases'),
+            },
+          ]
+        : []),
       ...(props.removable && props.expanded
         ? [
             {
