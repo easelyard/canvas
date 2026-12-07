@@ -22,10 +22,11 @@ test('the longest matching extension wins before shorter ones', () => {
   assert.equal(resolve('grammar.yaml-tmlanguage'), manifest.fileExtensions['YAML-tmLanguage'])
 })
 
-test('a recording shows the console icon, as it has none of its own', () => {
+test('a recording shows the video icon, as it has none of its own', () => {
   const aliased = fileIconResolver({ ...manifest, aliases: fileIconAliases })
-  assert.equal(aliased('demo.cast'), 'console')
-  assert.equal(aliased('Build 2026-12-01 14.05.33.CAST'), 'console')
+  assert.equal(aliased('demo.cast'), 'video')
+  assert.equal(aliased('demo.cast'), aliased('clip.mp4'))
+  assert.equal(aliased('Build 2026-12-01 14.05.33.CAST'), 'video')
   // Nothing else changes: an unaliased extension still falls through.
   assert.equal(aliased('archive.unknownext'), manifest.file)
 })
