@@ -28,6 +28,10 @@ export function recordingRoutes({ app, options, source }: RouteContext) {
       windowId = c.req.param('window')
     switch (request.action) {
       case 'start':
+        // A window is recorded or streamed, never both; the record control hides one while the
+        // other runs, and the server refuses one that gets past it.
+        if (options.live?.current(connection.id, windowId))
+          return c.json({ error: 'This window is being streamed', code: 'live-active' }, 409)
         try {
           await recordings.start(
             connection,
