@@ -1,10 +1,14 @@
 // Assets: 1–N files with relative paths, each with retained versions, associated with a terminal.
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
 import { posix } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
 import { newId } from '../shared/ids.ts'
 import {
-  assetName,
+  assetDefaultName,
+  MAX_ASSET_NAME,
+  assetFileName,
+  assetNameValue,
   type AssetAssociation,
   type AssetFileView,
   type AssetOrder,
@@ -36,7 +40,7 @@ const immutable = (table: string) =>
 export const ASSET_SCHEMA = [
   // `seen_at`: when a person last opened this Asset, in any way: its file, its download, its site,
   // a card that shows it. An Asset changed since then is unread.
-  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))`,
+  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR source_id IS NOT NULL))`,
   'CREATE INDEX IF NOT EXISTS assets_window ON assets(source_id, window_id)',
   // A timeline can show only the Assets one kind of write created.
   'CREATE INDEX IF NOT EXISTS assets_provenance ON assets(provenance_kind) WHERE deleted_at IS NULL',
@@ -58,6 +62,35 @@ export const ASSET_SCHEMA = [
   'CREATE INDEX IF NOT EXISTS assets_pushed ON assets(pushed_at) WHERE deleted_at IS NULL AND pushed_at IS NOT NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
+
+/**
+ * A database from before names: the column is added, and every Asset takes its first file's name,
+ * with a short suffix where two would share one, so every Asset is named once, everywhere.
+ */
+export function assetNameSchema(db: DatabaseSync) {
+  const columns = db.prepare('PRAGMA table_info(assets)').all() as Array<{ name: string }>
+  if (columns.some((column) => column.name === 'name')) return
+  db.exec("ALTER TABLE assets ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+  const rows = db
+    .prepare(
+      `SELECT a.id AS id, (SELECT e.path FROM asset_entries e WHERE e.asset_id = a.id ORDER BY e.position LIMIT 1) AS path FROM assets a ORDER BY a.created_at, a.rowid`,
+    )
+    .all() as Array<{ id: string; path?: string | null }>
+  const taken = new Set<string>()
+  const update = db.prepare('UPDATE assets SET name = ? WHERE id = ?')
+  for (const row of rows) {
+    const base = assetNameValue(row.path ? assetFileName(String(row.path)) : '') ?? 'Asset'
+    let name = base
+    if (taken.has(name)) {
+      const suffix = String(row.id)
+        .replace(/[^0-9a-z]/gu, '')
+        .slice(-6)
+      name = `${base.slice(0, MAX_ASSET_NAME - suffix.length - 1)}-${suffix}`
+    }
+    taken.add(name)
+    update.run(name, String(row.id))
+  }
+}
 
 export const MAX_ASSET_FILES = 4096
 /** How many of the latest terminal pushes every browser hears about. */
@@ -230,30 +263,16 @@ export class AssetRecords {
       if (row.window_id !== null && Number(row.unread))
         unseen.push(`${String(row.source_id)}/${String(row.window_id)}`)
     }
-    // A notice needs only each Asset's name: its description and file paths, not its versions.
+    // A notice needs only each Asset's name: not its description, paths or versions.
     const pushed = this.db
       .prepare(
-        `SELECT id, pushed_at, description, source_id, window_id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
+        `SELECT id, pushed_at, name, source_id, window_id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
       )
       .all()
-    const paths = new Map<string, Array<{ path: string }>>()
-    if (pushed.length)
-      for (const row of this.db
-        .prepare(
-          `SELECT asset_id, path FROM asset_entries WHERE asset_id IN (${pushed.map(() => '?').join(',')})`,
-        )
-        .all(...pushed.map((row) => String(row.id)))) {
-        const list = paths.get(String(row.asset_id)) ?? []
-        paths.set(String(row.asset_id), list)
-        list.push({ path: String(row.path) })
-      }
     const pushes = pushed.map((row) => ({
       id: String(row.id),
       pushedAt: Number(row.pushed_at),
-      name: assetName({
-        description: String(row.description),
-        files: paths.get(String(row.id)) ?? [],
-      }),
+      name: String(row.name),
       ...(row.source_id ? { sourceId: String(row.source_id) } : {}),
       ...(row.window_id ? { windowId: String(row.window_id) } : {}),
     }))
@@ -310,6 +329,7 @@ export class AssetRecords {
       unread: Number(row.updated_at) > Number(row.seen_at),
       ...(row.pushed_at ? { pushedAt: Number(row.pushed_at) } : {}),
       provenance: provenanceOf(row),
+      name: String(row.name),
       description: String(row.description),
       ...(row.source_id ? { sourceId: String(row.source_id) } : {}),
       ...(row.window_id ? { windowId: String(row.window_id) } : {}),
@@ -362,6 +382,7 @@ export class AssetRecords {
   create(input: {
     /** The write that made it; every version of its first files records it too. */
     provenance: ProvenanceWrite
+    name?: string
     description?: string
     association?: AssetAssociation
     /** A terminal sent it: browsers announce it. */
@@ -375,6 +396,9 @@ export class AssetRecords {
     const id = newId('asset', randomBytes(12)),
       now = Date.now(),
       provenance = this.provenance(input.provenance)
+    const name =
+      input.name === undefined ? assetDefaultName(input.files) : assetNameValue(input.name)
+    if (!name) throw new Error('Invalid Asset name')
     this.transaction(() => {
       this.requireBlobs(input.files)
       // The Asset's provenance is its first files': the write, and a path when it was one file.
@@ -384,7 +408,7 @@ export class AssetRecords {
       )
       this.db
         .prepare(
-          `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},description,source_id,window_id) VALUES(?,?,?,?,${columns.holders},?,?,?)`,
+          `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},name,description,source_id,window_id) VALUES(?,?,?,?,${columns.holders},?,?,?,?)`,
         )
         .run(
           id,
@@ -392,6 +416,7 @@ export class AssetRecords {
           now,
           input.pushed ? now : null,
           ...columns.values,
+          name,
           (input.description ?? '').slice(0, 2000),
           input.association?.sourceId ?? null,
           input.association?.windowId ?? null,
@@ -457,6 +482,7 @@ export class AssetRecords {
     files: NewFile[],
     options: {
       replace?: boolean
+      name?: string
       description?: string
       pushed?: boolean
       /** Where these files came from: each one written records it as its version's provenance. */
@@ -504,11 +530,16 @@ export class AssetRecords {
           changed.push(file.path)
         }
       }
-      const describe = options.description !== undefined
-      if (describe)
+      const describe = options.description !== undefined || options.name !== undefined
+      if (options.description !== undefined)
         this.db
           .prepare('UPDATE assets SET description=? WHERE id=?')
-          .run(options.description!.slice(0, 2000), id)
+          .run(options.description.slice(0, 2000), id)
+      if (options.name !== undefined) {
+        const name = assetNameValue(options.name)
+        if (!name) throw new Error('Invalid Asset name')
+        this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
+      }
       if (changed.length || describe)
         this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
       if (changed.length && options.pushed)
@@ -584,10 +615,15 @@ export class AssetRecords {
 
   update(
     id: string,
-    patch: { description?: string; association?: AssetAssociation | null },
+    patch: { name?: string; description?: string; association?: AssetAssociation | null },
   ): AssetView {
     this.transaction(() => {
       this.live(id)
+      if (patch.name !== undefined) {
+        const name = assetNameValue(patch.name)
+        if (!name) throw new Error('Invalid Asset name')
+        this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
+      }
       if (patch.description !== undefined)
         this.db
           .prepare('UPDATE assets SET description=? WHERE id=?')

@@ -30,8 +30,8 @@ const props = defineProps<{
   /** The Asset, whose lists share which folders are closed. */
   id: string
   files: AssetFileView[]
-  /** A description the files hang under, as their root. */
-  description?: string
+  /** The Asset's name, which its files hang under as their root. */
+  name?: string
   /** The revision this browser opened, so the row stops reading as unread at once. */
   updatedAt?: number
   /** Under a card's header, which names the Asset: no root row of its own. */
@@ -45,15 +45,14 @@ const touch = useMobileLayout()
 const folders = useAssetFolders()
 // The Asset is read when a person acts on this tree: a click, or a fold toggled from the keyboard.
 const read = useAssetRead()
-const count = (files: number) => t('assets.files', files)
-const asset = computed(() => ({ description: props.description ?? '', files: props.files }))
-const root = computed(() => iconRoot(props.files, props.description, count))
+const asset = computed(() => ({ name: props.name ?? '', files: props.files }))
+const root = computed(() => iconRoot(props.files, props.name ?? ''))
 const items = computed<Array<AssetTreeNode & { class?: string }>>(() => {
   if (props.card) return cardRows(asset.value)
   // In icons the tiles show the files: the row folds an empty list rather than a hidden copy.
   const rows = props.icons
     ? [{ ...root.value, children: [] }]
-    : listRows(props.files, props.description, count)
+    : listRows(props.files, props.name ?? '')
   return rows.map((row) =>
     row.key === ASSET_ROOT ? { ...row, class: 'text-sm font-medium' } : row,
   )
@@ -158,7 +157,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             type="button"
             tabindex="-1"
             class="asset-crumb truncate"
-            :title="description?.trim() || item.label"
+            :title="name?.trim() || item.label"
             @click.stop="go('')"
           >
             {{ item.label }}</button
@@ -184,7 +183,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             :title="
               node(item).file?.path ??
               (node(item).key === ASSET_ROOT
-                ? description?.trim() || item.label
+                ? name?.trim() || item.label
                 : folderPath(node(item).key))
             "
             >{{ item.label }}</span

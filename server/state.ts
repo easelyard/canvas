@@ -10,7 +10,7 @@ import { idPattern, newId } from '../shared/ids.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
-import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import { AssetRecords, assetNameSchema, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
@@ -244,6 +244,8 @@ export class Store extends EventEmitter {
         ...AUTOMATION_SCHEMA,
       ].join('; '),
     )
+    // A database from before Asset names gives every Asset one derived from its first file.
+    assetNameSchema(this.db)
     // A system canvas only owns its background. Its name and generated window
     // layout never enter the editable canvas collection.
     const system = this.db.prepare(

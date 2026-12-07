@@ -1,6 +1,6 @@
 import { toRaw } from 'vue'
 import { byName } from './sort-name'
-import { assetName, type AssetFileView, type AssetView } from '../../../../shared/assets'
+import { assetFolder, type AssetFileView, type AssetView } from '../../../../shared/assets'
 
 /** A row of an Asset's file tree: a folder, or a file. */
 export interface AssetTreeNode {
@@ -110,50 +110,42 @@ export const nodeIcon = (node: AssetTreeNode) =>
 export const ASSET_ROOT = '/'
 
 /**
- * How a list shows one Asset, always as one row that can fold: its description over the files,
- * else its one file or top folder, else a root standing for them all, named by `count`.
+ * How a list shows one Asset, as one row that can fold, named as the Asset is: its files hang
+ * beneath it. One file, or the one folder every file is in, takes the Asset's own name, and the
+ * row is that file or folder rather than a row above it repeating the same word.
  */
-export function listRows(
-  files: readonly AssetFileView[],
-  description: string | undefined,
-  count: (files: number) => string,
-): AssetTreeNode[] {
+export function listRows(files: readonly AssetFileView[], name: string): AssetTreeNode[] {
   const tree = assetTree(files)
-  const text = description?.trim()
-  if (text) return [{ key: ASSET_ROOT, label: text.split('\n')[0]!, children: tree }]
-  return tree.length === 1
-    ? tree
-    : [{ key: ASSET_ROOT, label: count(files.length), children: tree }]
+  const [only, ...more] = tree
+  const same =
+    !!name &&
+    !more.length &&
+    (only?.children ? folderPath(only.key) === name : only?.label === name)
+  return same ? tree : [{ key: ASSET_ROOT, label: name, children: tree }]
 }
 
 /**
  * How an icon view shows one Asset in a list: always a row over its tiles, so nothing mixes rows
- * and tiles. The row is the description, else the one top folder, else, for one file, the file
- * itself (its tile then needs no caption), else a root named by the count.
+ * and tiles. The row is the Asset's name, except where its one folder or one file already is.
  */
-export function iconRoot(
-  files: readonly AssetFileView[],
-  description: string | undefined,
-  count: (files: number) => string,
-): AssetTreeNode {
+export function iconRoot(files: readonly AssetFileView[], name: string): AssetTreeNode {
   const tree = assetTree(files, false)
-  const text = description?.trim()
-  if (text) return { key: ASSET_ROOT, label: text.split('\n')[0]!, children: tree }
-  if (tree.length === 1 && tree[0]!.children) return tree[0]!
-  if (tree.length === 1)
-    return { key: ASSET_ROOT, label: tree[0]!.label, icon: tree[0]!.label, children: tree }
-  return { key: ASSET_ROOT, label: count(files.length), children: tree }
+  const [only, ...more] = tree
+  if (!more.length && only?.children && folderPath(only.key) === name) return only
+  if (!more.length && only && only.label === name)
+    return { key: ASSET_ROOT, label: only.label, icon: only.label, children: tree }
+  return { key: ASSET_ROOT, label: name, children: tree }
 }
 
 /**
- * How a card shows an Asset under its header. When the Asset is named by its one folder, the
+ * How a card shows an Asset under its header. When the Asset is named for its one folder, the
  * header is that folder and the rows are what it holds, merged in the tree from there down.
  */
 export function cardRows(
-  asset: Pick<AssetView, 'description' | 'files'>,
+  asset: Pick<AssetView, 'name' | 'files'>,
   compact = true,
 ): AssetTreeNode[] {
-  const named = assetName(asset).kind === 'folder'
+  const named = assetFolder(asset.files) === asset.name
   return kept(cards[Number(compact) * 2 + Number(named)]!, asset.files, () => {
     const top = folders(asset.files)
     const [only] = top.folders

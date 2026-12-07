@@ -3,7 +3,7 @@ import type { Socket } from 'node:net'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { sourceConnectionKey, type Source, type Store } from './state.ts'
-import { assetName, assetSize, type AssetView } from '../shared/assets.ts'
+import { assetNameValue, assetSize, type AssetView } from '../shared/assets.ts'
 import { assetInScope, bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
@@ -65,11 +65,9 @@ export interface AssetBridgeContext {
 }
 
 function summary(asset: AssetView) {
-  const name = assetName(asset)
   return {
     id: asset.id,
-    // Files with no name of their own are said by their count, which the list shows already.
-    title: name.kind === 'files' ? '' : name.label,
+    title: asset.name,
     description: asset.description,
     files: asset.files.length,
     size: assetSize(asset),
@@ -140,8 +138,19 @@ export async function serveAssetRequest(
       }
       case 'describe': {
         if (!reach(header.id)) return
-        if (typeof header.description !== 'string') return fail('asset-invalid')
-        records.update(header.id as string, { description: header.description })
+        // Either alone changes that, and a name with no files is how an Asset is renamed.
+        const name = header.name
+        const description = header.description
+        if (
+          (name === undefined && description === undefined) ||
+          (name !== undefined && (typeof name !== 'string' || !assetNameValue(name))) ||
+          (description !== undefined && typeof description !== 'string')
+        )
+          return fail('asset-invalid')
+        records.update(header.id as string, {
+          ...(typeof name === 'string' ? { name: name.trim() } : {}),
+          ...(typeof description === 'string' ? { description } : {}),
+        })
         return void socket.end(line({ ok: true }))
       }
       case 'show': {
@@ -215,6 +224,7 @@ export async function serveAssetRequest(
         if (files.some((file) => !file)) return fail('asset-version-not-found')
         reply({
           ok: true,
+          name: found.name,
           files: files.map((file) => ({
             path: file!.path,
             size: file!.size,
@@ -239,6 +249,8 @@ export async function serveAssetRequest(
           list.length > 4096 ||
           !list.every((file) => file && typeof file.path === 'string' && validSize(file.size)) ||
           (header.description !== undefined && typeof header.description !== 'string') ||
+          (header.name !== undefined &&
+            (typeof header.name !== 'string' || !assetNameValue(header.name))) ||
           (header.to !== undefined && typeof header.to !== 'string')
         )
           return fail('asset-invalid')
@@ -304,6 +316,7 @@ export async function serveAssetRequest(
                   replace: header.replace === true,
                   pushed: true,
                   provenance,
+                  ...(header.name !== undefined ? { name: header.name as string } : {}),
                   ...(header.description !== undefined
                     ? { description: header.description as string }
                     : {}),
@@ -311,6 +324,7 @@ export async function serveAssetRequest(
               : {
                   asset: records.create({
                     provenance,
+                    ...(header.name !== undefined ? { name: header.name as string } : {}),
                     description: (header.description as string | undefined) ?? '',
                     association: {
                       sourceId: source.id,

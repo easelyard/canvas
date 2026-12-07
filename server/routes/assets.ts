@@ -5,7 +5,7 @@ import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
-import { assetName, provenanceKinds } from '../../shared/assets.ts'
+import { assetNameValue, provenanceKinds } from '../../shared/assets.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
@@ -26,6 +26,12 @@ const associationSchema = z
   })
   .strict()
 const descriptionSchema = z.string().max(2000)
+/** An Asset's title: 1–80 characters, trimmed, never a path, a control or a hidden name. */
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => assetNameValue(value) !== undefined, 'Invalid Asset name')
 
 export function assetRoutes({ app, store, options }: RouteContext) {
   const records = store.assets
@@ -85,6 +91,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     const input = z
       .object({
         files: filesSchema,
+        name: nameSchema.optional(),
         description: descriptionSchema.optional(),
         association: associationSchema.optional(),
         canvas: z
@@ -106,6 +113,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     try {
       const asset = records.create({
         provenance: { kind: 'upload' },
+        ...(input.name !== undefined ? { name: input.name } : {}),
         description: input.description,
         association: association(input.association),
         files: input.files,
@@ -124,6 +132,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       .object({
         files: filesSchema,
         replace: z.boolean().optional(),
+        name: nameSchema.optional(),
         description: descriptionSchema.optional(),
       })
       .strict()
@@ -145,6 +154,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
   app.patch('/api/assets/:id', async (c) => {
     const input = z
       .object({
+        name: nameSchema.optional(),
         description: descriptionSchema.optional(),
         association: associationSchema.nullable().optional(),
       })
@@ -152,6 +162,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       .parse(await c.req.json())
     return c.json(
       records.update(c.req.param('id'), {
+        ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.association !== undefined
           ? { association: association(input.association) ?? null }
@@ -198,8 +209,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       open: () => files.readBlob(file.current.hash, file.current.size),
     }))
     const stream = zipStream(entries)
-    const title = assetName(asset)
-    const name = (title.kind === 'files' ? 'asset' : title.label) + '.zip'
+    const name = `${asset.name}.zip`
     const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
     return c.newResponse(Readable.toWeb(stream) as ReadableStream, 200, {
       'Content-Type': 'application/zip',

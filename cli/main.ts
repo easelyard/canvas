@@ -47,14 +47,26 @@ Use canvas capture --help for ports, environment and readiness options.
 
 const assetsHelp = `Usage: canvas assets <command> [options]
 
-  push <path…> [-m TEXT]                    keep files and folders as a new Asset of this terminal
-  push --to ID [<path…>] [-m TEXT] [--replace]
-                                            add files to an Asset, or only change its description;
-                                            --replace keeps a changed file as a new version
-  list [--all]                              this terminal's Assets, or every Asset
-  show ID                                   an Asset's files and kept versions
-  pull ID [<path…>] [--version N] [-o DIR]  copy files here (default: a new folder in the inbox)
-  rm --from ID [<path…>]                    remove files, or the whole Asset
+Keep files from this terminal in Canvas, and take them back.
+
+  push <path…> [-n NAME] [-d TEXT] [--replace]
+      Keep files and folders as a new Asset of this terminal. -n names it (default: the
+      first file's name); -d says more underneath the name.
+  push --to ID [<path…>] [-n NAME] [-d TEXT] [--replace]
+      Add files to an Asset, or only rename or describe it. --replace keeps a changed
+      file as a new version instead of refusing it.
+  list [--all]                  this terminal's Assets, or every Asset
+  show ID                       an Asset's name, description, files and kept versions
+  pull ID [<path…>] [--version N] [-o DIR]
+                                copy files here (default: a new folder in the inbox,
+                                named for the Asset)
+  rm --from ID [<path…>]        remove files, or the whole Asset
+
+Examples:
+  canvas assets push -n site ./site
+  canvas assets push -n build -d 'release 1.2' ./dist
+  canvas assets push --to cvsa_7k2m9q1x4v6n -d 'nightly' ./log
+  canvas assets pull cvsa_7k2m9q1x4v6n -o ./restored
 
 Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 `
@@ -344,7 +356,8 @@ async function assetsCommand(argv: string[]): Promise<number> {
           options: {
             help: { type: 'boolean', short: 'h' },
             runtime: { type: 'string' },
-            message: { type: 'string', short: 'm' },
+            name: { type: 'string', short: 'n' },
+            description: { type: 'string', short: 'd' },
             to: { type: 'string' },
             from: { type: 'string' },
             replace: { type: 'boolean' },
@@ -365,7 +378,7 @@ async function assetsCommand(argv: string[]): Promise<number> {
     // Assets work outside any pane too (a daemon, a tmux-like session): for the connection alone.
     await handOff(runtime, true)
     const allowed: Record<string, string[]> = {
-      push: ['message', 'to', 'replace', 'runtime'],
+      push: ['name', 'description', 'to', 'replace', 'runtime'],
       list: ['all', 'runtime'],
       show: ['runtime'],
       pull: ['version', 'output', 'runtime'],
@@ -382,7 +395,8 @@ async function assetsCommand(argv: string[]): Promise<number> {
     if (action === 'push')
       await assets.push(positionals, {
         ...(values.to !== undefined ? { to: id(values.to) } : {}),
-        ...(values.message !== undefined ? { description: values.message as string } : {}),
+        ...(values.name !== undefined ? { name: values.name as string } : {}),
+        ...(values.description !== undefined ? { description: values.description as string } : {}),
         replace: !!values.replace,
         runtime,
       })

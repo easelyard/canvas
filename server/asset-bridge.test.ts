@@ -102,7 +102,7 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
   await writeFile(join(f.work, 'site/index.html'), '<h1>v1</h1>')
   await writeFile(join(f.work, 'site/img/logo.svg'), '<svg/>')
   await writeFile(join(f.work, 'notes.md'), '# Notes')
-  const pushed = await f.canvas(['push', 'site', 'notes.md', '-m', 'Landing page'])
+  const pushed = await f.canvas(['push', 'site', 'notes.md', '-n', 'Landing page', '-d', 'A push'])
   assert.equal(pushed.code, 0, pushed.stderr)
   const id = pushed.stdout.trim()
   const asset = f.store.assets.get(id)!
@@ -119,7 +119,8 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     window: 'Window',
     path: join(f.work, 'notes.md'),
   })
-  assert.equal(asset.description, 'Landing page')
+  assert.equal(asset.name, 'Landing page')
+  assert.equal(asset.description, 'A push')
   assert.equal(
     f.store.assets.file(id, 'notes.md')?.origin?.path,
     join(f.work, 'notes.md'),
@@ -141,8 +142,12 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     index.versions.map((version) => version.version),
     [2, 1],
   )
-  assert.equal((await f.canvas(['push', '--to', id, '-m', 'Renamed'])).code, 0)
-  assert.equal(f.store.assets.get(id)!.description, 'Renamed')
+  // With no files, a push renames the Asset or says more under its name.
+  assert.equal((await f.canvas(['push', '--to', id, '-n', 'Renamed', '-d', 'Nightly'])).code, 0)
+  assert.deepEqual(
+    [f.store.assets.get(id)!.name, f.store.assets.get(id)!.description],
+    ['Renamed', 'Nightly'],
+  )
 
   const listed = await f.canvas(['list'])
   assert.equal(listed.code, 0, listed.stderr)
@@ -218,7 +223,7 @@ test('a push from a pane Canvas cannot name belongs to its connection alone', as
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
   const f = await fixture(t)
   await writeFile(join(f.work, 'daemon.log'), 'from a daemon')
-  const pushed = await f.canvas(['push', 'daemon.log', '-m', 'Daemon output'], null)
+  const pushed = await f.canvas(['push', 'daemon.log', '-d', 'Daemon output'], null)
   assert.equal(pushed.code, 0, pushed.stderr)
   const id = pushed.stdout.trim()
   const asset = f.store.assets.get(id)!
