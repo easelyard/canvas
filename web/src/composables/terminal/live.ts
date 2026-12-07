@@ -73,12 +73,18 @@ export const liveRemoveServer = (id: string) =>
 /** The page its owner visits to claim the credential Canvas made for a server. */
 export const liveAuthorize = (id: string) =>
   api<{ url: string }>(`/api/live/servers/${segment(id)}/authorize`, { method: 'POST' })
+/** Another credential for a server, with the page its owner visits to claim it. */
+export const liveResetServer = (id: string) =>
+  api<{ url: string }>(`/api/live/servers/${segment(id)}/reset`, { method: 'POST' })
 export const liveAuthorization = (id: string) =>
   api<{ state: 'authorized' | 'pending' }>(`/api/live/servers/${segment(id)}/authorization`)
 export const liveStreamList = (id: string, prefix = '') =>
   api<{ streams: LiveStreamSummary[] }>(
     `/api/live/servers/${segment(id)}/streams?prefix=${encodeURIComponent(prefix)}`,
   )
+/** Whether a server refused a call because it does not accept Canvas's credential. */
+export const liveUnauthorized = (reason: unknown) =>
+  reason instanceof ApiError && reason.status === 401
 
 /** Why the server refused, by its code, in this browser's language. */
 const refusals: Record<string, string> = {
@@ -87,6 +93,7 @@ const refusals: Record<string, string> = {
   'live-unauthorized': 'terminal.live.unauthorized',
   'live-server-unknown': 'terminal.live.serverInvalid',
   'live-server-invalid': 'terminal.live.serverInvalid',
+  'live-server-busy': 'terminal.live.busy',
   'live-refused': 'terminal.live.refused',
   'recording-active': 'terminal.live.recorded',
 }

@@ -24,6 +24,8 @@ export interface LiveServerSummary {
   url: string
   /** Whether Canvas holds a credential the server accepts. */
   authorized: boolean
+  /** Whether a window streams to it now: its credential is not reset or forgotten under one. */
+  streaming: boolean
 }
 
 /** A stream on a server, as the picker lists it. */

@@ -72,6 +72,17 @@ export function liveRoutes({ app, options, source }: RouteContext) {
     }
   })
 
+  /** Another credential for a server, for its owner to claim again: the link comes with it. */
+  app.post('/api/live/servers/:server/reset', (c) => {
+    const service = live()
+    if (!service) return c.json({ error: 'Live streaming unavailable' }, 404)
+    try {
+      return c.json(service.reset(c.req.param('server')))
+    } catch (error) {
+      return refusal(c, error)
+    }
+  })
+
   /** Whether the claim was made: asked while the dialog waits, until it is. */
   app.get('/api/live/servers/:server/authorization', async (c) => {
     const service = live()

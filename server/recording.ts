@@ -42,6 +42,7 @@ import type {
   RecordingState,
   RecordingStop,
 } from '../shared/recording.ts'
+import { assetNameValue } from '../shared/assets.ts'
 import { cssColour, terminalTheme } from '../shared/terminal-theme.ts'
 import { logType, logWindow } from '../shared/log-line.ts'
 import { warn } from './log.ts'
@@ -63,6 +64,8 @@ const SEGMENT_MS = 10_000
 const FRAME_MS = 1000 / 30
 /** How often a recording writes what it holds and looks at its caps. */
 const TICK_MS = 1000
+/** How often its viewers are told its elapsed time and size, for a stop dialog to show them. */
+const PUBLISH_MS = 1000
 /** Free space a save leaves for everything else: a recording stops while it can still be saved. */
 const DISK_RESERVE = 256 * 1024 * 1024
 /** How long a recorder waits to open its window again, doubling up to the last. */
@@ -143,6 +146,8 @@ class Recorder {
   /** What each agent was last doing, for markers when it changes. */
   private statuses?: Map<string, string>
   nearCap = false
+  /** Recording time its viewers were last told its size at, so they hear of it every second. */
+  publishedAt = 0
   timer?: ReturnType<typeof setInterval>
   reopening?: { timer: ReturnType<typeof setTimeout>; attempt: number }
 
@@ -185,6 +190,7 @@ class Recorder {
       startedAt: this.segments[0]?.startedAt ?? this.meta.startedAt,
       input: this.meta.input,
       bytes: this.bytes,
+      ms: Math.round(this.duration),
       ...(this.nearCap ? { nearCap: true } : {}),
       ...(this.meta.unlimited ? { unlimited: true } : {}),
     }
@@ -457,8 +463,8 @@ export class RecordingService {
   }
 
   /**
-   * Stops a recording: saved as an Asset of its window, or, for a dashcam, discarded if asked. One
-   * that recorded nothing at all is discarded either way.
+   * Stops a recording: saved as an Asset of its window, or discarded if asked. One that recorded
+   * nothing at all is discarded either way.
    */
   stop(sourceId: string, windowId: string, save = true): Promise<RecordingStop> {
     const recorder = this.recorders.get(windowKey(sourceId, windowId))
@@ -468,8 +474,7 @@ export class RecordingService {
       (async (): Promise<RecordingStop> => {
         await recorder.close()
         this.publish(sourceId, windowId)
-        const asset =
-          save || recorder.meta.mode === 'normal' ? await this.save(recorder) : undefined
+        const asset = save ? await this.save(recorder) : undefined
         await rm(recorder.directory, { recursive: true, force: true })
         return asset ? { ok: true, asset } : { ok: true, discarded: true }
       })(),
@@ -606,25 +611,29 @@ export class RecordingService {
     if (this.recorders.get(recorder.key) !== recorder) return
     if (recorder.failed) return void (await this.end(recorder, false))
     const settings = this.options.store.settings().recording
-    const rotating = recorder.now() - recorder.segments.at(-1)!.at >= segmentMs
+    const now = recorder.now()
+    const rotating = now - recorder.segments.at(-1)!.at >= segmentMs
     await (rotating ? recorder.rotate() : recorder.flush())
     if (rotating && recorder.meta.mode === 'dashcam')
       await recorder.trim({ seconds: settings.dashcamSeconds, bytes: settings.dashcamBytes })
-    // Its viewers are told its size, and a dashcam's start, as each segment begins.
-    if (rotating) this.publish(recorder.meta.sourceId, recorder.meta.windowId)
-    if (recorder.meta.mode === 'dashcam') return
-    // A save copies the recording once more, so it stops while the disk still holds that copy.
-    if (rotating && (await this.free()) < recorder.bytes + DISK_RESERVE)
-      return void (await this.end(recorder, false))
-    const state = capState(
-      { ms: recorder.duration, bytes: recorder.bytes },
-      settings,
-      !!recorder.meta.unlimited,
-    )
-    if (state === 'reached') return void (await this.end(recorder, false))
-    const near = state === 'near'
-    if (near !== recorder.nearCap) {
-      recorder.nearCap = near
+    let changed = false
+    if (recorder.meta.mode === 'normal') {
+      // A save copies the recording once more, so it stops while the disk still holds that copy.
+      if (rotating && (await this.free()) < recorder.bytes + DISK_RESERVE)
+        return void (await this.end(recorder, false))
+      const state = capState(
+        { ms: recorder.duration, bytes: recorder.bytes },
+        settings,
+        !!recorder.meta.unlimited,
+      )
+      if (state === 'reached') return void (await this.end(recorder, false))
+      changed = (state === 'near') !== recorder.nearCap
+      recorder.nearCap = state === 'near'
+    }
+    // Viewers are told its elapsed time and size at most once a second, so a stop dialog shows
+    // both as they are, and at once as a segment begins or the cap comes near.
+    if (rotating || changed || now - recorder.publishedAt >= PUBLISH_MS) {
+      recorder.publishedAt = now
       this.publish(recorder.meta.sourceId, recorder.meta.windowId)
     }
   }
@@ -686,6 +695,8 @@ export class RecordingService {
     const name = recordingName(meta.window, segments[0]?.startedAt ?? meta.startedAt)
     const asset = await blob.commit((hash) =>
       this.options.store.assets.create({
+        // The window it recorded and when it began, which is what tells one recording from another.
+        name: assetNameValue(name.replace(/\.cast$/u, '')) ?? 'Recording',
         provenance: {
           kind: 'recording',
           connection:
