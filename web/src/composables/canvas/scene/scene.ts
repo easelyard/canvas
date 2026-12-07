@@ -97,8 +97,10 @@ export interface CanvasScene extends ReturnType<typeof stores> {
 }
 
 const sceneKey: InjectionKey<CanvasScene> = Symbol('canvas-scene')
+/** The canvas shown, for what opens outside the page's tree: a dialog the overlay host mounts. */
+let current: CanvasScene | undefined
 export function useCanvasScene() {
-  const scene = inject(sceneKey)
+  const scene = inject(sceneKey) ?? current
   if (!scene) throw new Error('No canvas scene is provided')
   return scene
 }
@@ -116,6 +118,10 @@ export function createCanvasScene(): CanvasScene {
   } as unknown as CanvasScene
   const { workspace, session, edits, shell, route } = scene
   provide(sceneKey, scene)
+  current = scene
+  onScopeDispose(() => {
+    if (current === scene) current = undefined
+  })
 
   scene.kind = computed(() =>
     isSystemCanvas(route.canvasId.value) ? route.canvasId.value : 'custom',
