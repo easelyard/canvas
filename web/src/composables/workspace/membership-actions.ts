@@ -37,6 +37,9 @@ export function useMembership(scene: CanvasScene) {
       )
       await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
     } else {
+      // A shared card shows what it holds now: an edit still on its way is stored first, so the
+      // reference never starts from older content.
+      if (!(await scene.edits.flushAll())) return
       // A reference keeps the card's own size, and lands where any card joining a canvas does.
       const card = workspace.canvases
         .find((item) => item.id === target.canvasId)
