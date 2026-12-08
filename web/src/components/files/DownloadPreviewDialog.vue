@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import CardHeader from '../canvas/CardHeader.vue'
@@ -30,6 +30,7 @@ import { castControlBar, castPreloadBytes } from '../../utils/files/cast'
 import { stepOffset } from '../../utils/files/preview-step'
 import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
+import { lazySurface } from '../../utils/lazy-surface'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import { useMobileViewport } from '../../composables/viewport'
@@ -45,7 +46,10 @@ import { assetLabel } from '../../composables/files/assets'
 import { notify } from '../../composables/notify'
 import { useViewStore } from '../../stores/view'
 // The recording player loads with the first recording shown.
-const CastPreview = defineAsyncComponent(() => import('./CastPreview.vue'))
+const CastPreview = lazySurface(
+  () => import('./CastPreview.vue'),
+  () => h(PreviewStatus, { loading: true }),
+)
 
 const { t, n } = useI18n()
 

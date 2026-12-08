@@ -68,6 +68,10 @@ const props = defineProps<{
   /** Scrolled into view and outlined once shown. */
   focus?: string
   compact?: boolean
+  /** When the surface showing this list appeared, so its skeleton shares that moment's budget. */
+  since?: number
+  /** Shown on a raised surface (the terminal's drop-down), so its skeleton needs the lighter tone. */
+  raised?: boolean
 }>()
 const { t } = useI18n()
 const format = useTimeFormat()
@@ -82,6 +86,9 @@ const display = useAssetDisplay()
 const size = useAssetPageSize()
 const folders = useAssetFolders()
 const frame = ref<InstanceType<typeof FeaturePage>>()
+// The skeleton shows once the surface has waited long enough, counting from when it opened: a
+// chunk that took part of the wait leaves only the rest, and a quick answer never flashes one.
+const skeletonDelay = Math.max(0, 150 - (props.since ? Date.now() - props.since : 0))
 
 const page = ref(1)
 // Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
@@ -449,7 +456,13 @@ const when = (asset: AssetView) =>
         @retry="refreshPage"
       />
     </template>
-    <FeatureSkeleton v-if="!result && !pageFailure" variant="row" :rows="5" />
+    <FeatureSkeleton
+      v-if="!result && !pageFailure"
+      variant="row"
+      :rows="compact ? 3 : 5"
+      :delay="skeletonDelay"
+      :raised="raised"
+    />
     <FeatureFailure v-else-if="!result && pageFailure" :error="pageFailure" @retry="refreshPage" />
     <!-- Nothing at all, or nothing that matches the filter: the same one control says which. -->
     <FeatureEmpty

@@ -5,20 +5,26 @@ import { useI18n } from 'vue-i18n'
 
 // A list on its way: the shape of what will come, drawn faintly. It waits a moment before it
 // shows, so a quick answer never flashes a placeholder; a slow one says at once what it waits for.
+// A caller that has already spent that moment (a chunk load before the request) passes 0 and it
+// shows at once.
 const props = withDefaults(
   defineProps<{
     /** A page of rows, or a page of cards. */
     variant?: 'row' | 'card'
     rows?: number
     delay?: number
+    /** The bars sit on a raised surface (drop-down, panel, dialog), so they take a lighter tone. */
+    raised?: boolean
   }>(),
   { variant: 'row', rows: 4, delay: 150 },
 )
 const { t } = useI18n()
-const shown = ref(false)
+// A card draws its own raised surface, so its bars need the raised tone as well.
+const bar = props.raised || props.variant === 'card' ? 'skeleton-raised' : undefined
+const shown = ref(props.delay <= 0)
 let timer: ReturnType<typeof setTimeout> | undefined
 onMounted(() => {
-  timer = setTimeout(() => (shown.value = true), props.delay)
+  if (!shown.value) timer = setTimeout(() => (shown.value = true), props.delay)
 })
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
@@ -34,13 +40,13 @@ onBeforeUnmount(() => clearTimeout(timer))
   >
     <div v-for="index in rows" :key="index" class="feature-skeleton-item" aria-hidden="true">
       <template v-if="variant === 'row'">
-        <USkeleton class="h-3 w-20" />
-        <USkeleton class="h-3" :class="index % 2 ? 'w-2/3' : 'w-5/6'" />
+        <USkeleton :class="['h-3 w-20', bar]" />
+        <USkeleton :class="['h-3', bar, index % 2 ? 'w-2/3' : 'w-5/6']" />
       </template>
       <template v-else>
-        <USkeleton class="h-3 w-1/3" />
-        <USkeleton class="h-3 w-2/3" />
-        <USkeleton class="h-3 w-1/2" />
+        <USkeleton :class="['h-3 w-1/3', bar]" />
+        <USkeleton :class="['h-3 w-2/3', bar]" />
+        <USkeleton :class="['h-3 w-1/2', bar]" />
       </template>
     </div>
   </div>
