@@ -10,6 +10,8 @@ export interface LiveDescriptor {
   url: string
   /** Wall-clock milliseconds when the stream began. */
   startedAt: number
+  /** How long it has streamed, as the server last counted it: the menu says it while it runs. */
+  ms: number
 }
 
 /** The live state of a window: no stream, or one. */

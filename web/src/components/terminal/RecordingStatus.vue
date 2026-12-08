@@ -21,7 +21,7 @@ const control = props.control
 
 <template>
   <HeaderChip
-    v-if="place === 'header' && control.state.value?.input"
+    v-if="place === 'header' && control.input.value"
     class="recording-input"
     color="error"
     :icon="recordingIcons.input"
@@ -29,12 +29,7 @@ const control = props.control
     :compact="compact"
   />
   <div
-    v-else-if="
-      place === 'body' &&
-      control.state.value?.nearCap &&
-      !control.state.value.unlimited &&
-      !readOnly
-    "
+    v-else-if="place === 'body' && control.nearCap.value && !readOnly"
     class="terminal-notice recording-cap"
     role="status"
   >
@@ -45,7 +40,7 @@ const control = props.control
       size="xs"
       icon="i-lucide-infinity"
       :label="t('terminal.recording.unlimited')"
-      @click="control.unlimited"
+      @click="control.unlimited()"
     />
   </div>
 </template>
