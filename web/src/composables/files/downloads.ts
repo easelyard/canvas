@@ -76,7 +76,7 @@ export function stepDownloadPreview(file: AssetFileView) {
 
 /** An Asset's site, named as the Asset is, from `entry` or the page it opens at. */
 export function presentSite(asset: AssetView, entry?: string) {
-  readAsset(asset.id, asset.updatedAt)
+  readAsset(asset)
   const id = `site:${asset.id}`
   if (previews.value.some((item) => item.id === id)) return
   previews.value = [

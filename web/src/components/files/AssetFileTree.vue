@@ -34,8 +34,8 @@ const props = defineProps<{
   name?: string
   /** Said under that row in a list, as its own words about the Asset. */
   description?: string
-  /** The revision this browser opened, so the row stops reading as unread at once. */
-  updatedAt?: number
+  /** Whether the Asset is unread: acting on this tree opens it, and the server marks it read. */
+  unread?: boolean
   /** Under a card's header, which names the Asset: no root row of its own. */
   card?: boolean
   /** Icons instead of the tree: the Asset's row over the tiles of the folder it stands in. */
@@ -70,7 +70,7 @@ const expanded = computed({
       props.id,
       keys.value.map((key) => [key, open.includes(key)]),
     )
-    read({ id: props.id, updatedAt: props.updatedAt })
+    read({ id: props.id, unread: !!props.unread })
   },
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
@@ -106,7 +106,7 @@ const node = (item: unknown) => item as AssetTreeNode
 // No selection mark: a file opens; Enter opens or closes a folder, as a click already does.
 function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   event.preventDefault()
-  read({ id: props.id, updatedAt: props.updatedAt })
+  read({ id: props.id, unread: !!props.unread })
   const row = node(item)
   if (row.file) emit('open', row.file)
   else if (event.detail.originalEvent.type !== 'click')
@@ -115,7 +115,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 </script>
 
 <template>
-  <div class="asset-file-tree" @click.capture="read({ id, updatedAt })">
+  <div class="asset-file-tree" @click.capture="read({ id, unread: !!unread })">
     <UTree
       v-bind="$attrs"
       v-model:expanded="expanded"

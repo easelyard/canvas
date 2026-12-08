@@ -21,9 +21,12 @@ export default {
   uploading: '上传中…',
   unlinked: '未关联连接',
   removed: '连接已移除',
+  filter: {
+    title: '筛选',
+    all: '全部',
+    unread: '未读',
+  },
   provenance: {
-    title: '来源',
-    all: '全部来源',
     upload: '用户上传',
     cli: 'CLI 上传',
     recording: '录屏',

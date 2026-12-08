@@ -83,18 +83,35 @@ const page = ref(1)
 // Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
 // question of one look at the list, so it is not kept for the next.
 const provenance = ref<ProvenanceKind>()
+// Only the Assets a person has not opened since their last change.
+const unreadOnly = ref(false)
 // A focus asks once for the page that holds it, then the timeline pages freely. An Asset asked
 // for is shown whatever the filter, which it clears.
 const seeking = ref(props.focus)
 const highlighted = ref(props.focus)
+/** How long an arrival says "here": long enough to find, short enough to stop being a mark. */
+const ARRIVAL_MS = 2000
+// The arrival mark says "here", then leaves: a list is not a set of bookmarks.
+let arrival: ReturnType<typeof setTimeout> | undefined
+function markArrival(id?: string) {
+  highlighted.value = id
+  clearTimeout(arrival)
+  if (id) arrival = setTimeout(() => (highlighted.value = undefined), ARRIVAL_MS)
+}
+onBeforeUnmount(() => clearTimeout(arrival))
 watch(
   () => props.focus,
   (id) => {
-    seeking.value = highlighted.value = id
-    if (id) provenance.value = undefined
+    seeking.value = id
+    markArrival(id)
+    if (id) {
+      provenance.value = undefined
+      unreadOnly.value = false
+    }
   },
 )
-watch([order, size, provenance], () => (page.value = 1))
+if (props.focus) markArrival(props.focus)
+watch([order, size, provenance, unreadOnly], () => (page.value = 1))
 const {
   result,
   pending: pagePending,
@@ -107,6 +124,7 @@ const {
   ...(seeking.value ? { focus: seeking.value } : {}),
   ...(props.window ? { window: props.window } : {}),
   ...(provenance.value ? { provenance: provenance.value } : {}),
+  ...(unreadOnly.value ? { unread: true } : {}),
 }))
 const list = computed(() => result.value?.items ?? [])
 const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
@@ -123,6 +141,10 @@ watch(
     frame.value?.scroller
       ?.querySelector(`[data-asset="${id}"]`)
       ?.scrollIntoView({ block: 'center' })
+    // Arriving at an Asset from elsewhere — a push notice's Open, a reveal — opens it: it is read,
+    // as a click on its row reads it. Only the arrival reads it; later changes wait for a person.
+    const focused = value.items.find((asset) => asset.id === id)
+    if (focused) read(focused)
   },
   { flush: 'post' },
 )
@@ -168,10 +190,22 @@ const orderItems = computed<DropdownMenuItem[]>(() =>
 const provenanceItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
-      label: t('assets.provenance.all'),
+      label: t('assets.filter.all'),
       type: 'checkbox' as const,
-      checked: !provenance.value,
-      onUpdateChecked: () => (provenance.value = undefined),
+      checked: !provenance.value && !unreadOnly.value,
+      onUpdateChecked: () => {
+        provenance.value = undefined
+        unreadOnly.value = false
+      },
+    },
+    {
+      label: t('assets.filter.unread'),
+      type: 'checkbox' as const,
+      checked: unreadOnly.value,
+      onUpdateChecked: () => {
+        provenance.value = undefined
+        unreadOnly.value = true
+      },
     },
   ],
   provenanceKinds.map((kind) => ({
@@ -179,7 +213,10 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
     icon: provenanceIcons[kind],
     type: 'checkbox' as const,
     checked: provenance.value === kind,
-    onUpdateChecked: () => (provenance.value = kind),
+    onUpdateChecked: () => {
+      provenance.value = kind
+      unreadOnly.value = false
+    },
   })),
 ])
 const viewTrigger = ref<{ $el: HTMLElement }>()
@@ -347,10 +384,10 @@ const when = (asset: AssetView) =>
           variant="ghost"
           active-color="primary"
           active-variant="soft"
-          :active="provenanceOpen || !!provenance"
+          :active="provenanceOpen || !!provenance || unreadOnly"
           :size="buttonSize"
-          :aria-label="t('assets.provenance.title')"
-          :title="t('assets.provenance.title')"
+          :aria-label="t('assets.filter.title')"
+          :title="t('assets.filter.title')"
       /></UDropdownMenu>
       <UDropdownMenu v-model:open="orderOpen" :items="orderItems" :content="{ align: 'end' }"
         ><UButton
@@ -409,8 +446,8 @@ const when = (asset: AssetView) =>
     <FeatureEmpty
       v-if="result && !list.length"
       icon="i-lucide-package"
-      :title="provenance ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
-      :description="provenance ? undefined : t('assets.emptyDescription')"
+      :title="provenance || unreadOnly ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
+      :description="provenance || unreadOnly ? undefined : t('assets.emptyDescription')"
     />
     <ol v-if="result && list.length" class="feature-list">
       <li
@@ -418,7 +455,7 @@ const when = (asset: AssetView) =>
         :key="asset.id"
         :data-asset="asset.id"
         class="feature-row"
-        :class="{ highlighted: highlighted === asset.id, unread: assets.unreadOf(asset) }"
+        :class="{ highlighted: highlighted === asset.id, unread: asset.unread }"
         @click.capture="read(asset)"
       >
         <div class="feature-row-line">
@@ -449,7 +486,7 @@ const when = (asset: AssetView) =>
           :files="asset.files"
           :name="asset.name"
           :description="asset.description"
-          :updated-at="asset.updatedAt"
+          :unread="asset.unread"
           :icons="display === 'icons'"
           :aria-label="assetLabel(asset)"
           @open="(file) => preview(asset, file)"
@@ -470,14 +507,12 @@ const when = (asset: AssetView) =>
 </template>
 
 <style scoped>
-/* An Asset that came or changed since it was last opened: a bar, quieter than a focus. Every list
-   of Assets shows it, the page's and a terminal's. */
-/* Opening a row reads its Asset, and the mark those rows wear leaves then. A shadow takes no
-   space, so it fades on its own while the tree unfolds under the same click. */
+/* An Asset a person has not opened since its last change: one bar, in every list of Assets. A
+   row being revealed is marked by FeaturePage's outline, never by this bar. */
 .feature-row {
   transition: box-shadow var(--duration) ease;
 }
-.feature-row.unread:not(.highlighted) {
+.feature-row.unread {
   box-shadow: inset 2px 0 var(--ui-primary);
 }
 @media (prefers-reduced-motion: reduce) {

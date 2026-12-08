@@ -9,9 +9,9 @@ import { createApp } from './app.ts'
 import { Store, type Canvas, type Source } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
-import { AssetConflict, assetNameSchema } from './asset-records.ts'
+import { AssetConflict, assetNameSchema, UNDO_MS } from './asset-records.ts'
 import { DatabaseSync } from 'node:sqlite'
-import type { AssetView } from '../shared/assets.ts'
+import type { AssetPush, AssetView } from '../shared/assets.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
 import { testCanvasId, testSourceId } from './test-ids.ts'
 
@@ -214,7 +214,7 @@ test('an Asset outlives its cards; deleting it removes every card and undo resto
   // Uploads wait an hour for an Asset to name them.
   t.mock.timers.tick(60 * 60_000)
   f.records.delete(asset.id)
-  t.mock.timers.tick(10_000)
+  t.mock.timers.tick(UNDO_MS)
   await f.files.collect()
   assert.deepEqual(await storedBlobs(f.root), [])
 })
@@ -505,8 +505,12 @@ test('timelines come a page at a time, newest first, for everything or one termi
     newest.filter((id) => made.find((asset) => asset.id === id)!.windowId === 'w1'),
   )
   assert.equal(own.total, 3)
-  // By last change: an edited Asset moves to the top.
+  // By last content change: renaming is not new material and does not move an Asset.
   f.records.update(made[0]!.id, { description: 'edited' })
+  assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, newest[0])
+  // New files are: that Asset moves to the top.
+  await new Promise((resolve) => setTimeout(resolve, 2))
+  f.records.addFiles(made[0]!.id, [{ path: 'extra.txt', hash }], { provenance: upload })
   assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, made[0]!.id)
   // Over HTTP, with the browser's query.
   const response = await f.request(
@@ -628,11 +632,12 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     count: 0,
     unread: 0,
     unseen: [],
-    pushes: [],
   })
   // Reads and changes are compared by the millisecond.
   const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
   await tick()
+  const announced: AssetPush[] = []
+  f.store.on('asset-push', (push: AssetPush) => announced.push(push))
   const pushed = f.records.create({
     provenance: cli,
     pushed: true,
@@ -644,14 +649,11 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   assert(after.assets.revision > before.revision, 'every change moves the revision on')
   assert.equal(after.assets.count, 2)
   assert.deepEqual(after.assets.unseen, [`${f.source.id}/w1`])
-  assert.deepEqual(after.assets.pushes, [
-    {
-      id: pushed.id,
-      pushedAt: pushed.pushedAt,
-      name: 'report.md',
-      ...terminal,
-    },
-  ])
+  assert.deepEqual(
+    announced,
+    [{ id: pushed.id, pushedAt: pushed.pushedAt, name: 'report.md', ...terminal }],
+    'a push is announced as it happens, once; an upload is not a push',
+  )
   assert.equal('assetSeen' in after, false)
   assert.equal(after.assets.unread, 2)
   assert.equal(f.records.get(pushed.id)!.unread, true, 'a card sees it too')
