@@ -14,6 +14,8 @@ export function subscribeState(receive: {
   resources(value: unknown): void
   account(username: string): void
   notification(value: unknown): void
+  /** A terminal pushed files into an Asset, as it happened. */
+  push(value: unknown): void
 }) {
   const controller = new AbortController(),
     context = apiContext()
@@ -51,6 +53,7 @@ export function subscribeState(receive: {
           if (event === 'state') receive.state(value)
           else if (event === 'resources') receive.resources(value)
           else if (event === 'notification') receive.notification(value)
+          else if (event === 'push') receive.push(value)
           else if (event === 'account' && typeof value.username === 'string')
             receive.account(value.username)
         },

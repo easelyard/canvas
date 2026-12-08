@@ -54,9 +54,14 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       page: z.coerce.number().int().min(1).optional(),
       focus: z.string().min(1).max(100).optional(),
       provenance: z.enum(provenanceKinds).optional(),
+      /** Only unread Assets: `1`, absent for every Asset. */
+      unread: z.literal('1').optional(),
     })
     .refine((query) => !query.windowId || query.sourceId, 'A terminal needs its connection')
-  app.get('/api/assets', (c) => c.json(records.page(pageSchema.parse(c.req.query()))))
+  app.get('/api/assets', (c) => {
+    const query = pageSchema.parse(c.req.query())
+    return c.json(records.page({ ...query, unread: query.unread !== undefined }))
+  })
 
   // Raw bytes first: an Asset names its files' content by hash once every upload is complete.
   app.post('/api/blobs', async (c) => {

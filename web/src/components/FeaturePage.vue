@@ -137,7 +137,8 @@ defineExpose({ scroller })
 }
 .feature-page-scroll :deep(.feature-row.highlighted) {
   background: var(--ui-bg-elevated);
-  box-shadow: inset 2px 0 var(--ui-primary);
+  outline: 1px solid var(--ui-border-accented);
+  outline-offset: -1px;
 }
 .feature-page-scroll :deep(.feature-row-line) {
   display: flex;

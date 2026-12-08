@@ -492,7 +492,7 @@ const summary = computed(() =>
           :id="asset.id"
           :files="asset.files"
           :name="asset.name"
-          :updated-at="asset.updatedAt"
+          :unread="asset.unread"
           card
           :aria-label="title"
           @open="(item) => open(item.path)"

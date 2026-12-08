@@ -14,6 +14,7 @@ import {
   type AssetOrder,
   type AssetPage,
   type AssetProvenance,
+  type AssetPush,
   type AssetSummary,
   type AssetVersionView,
   type AssetView,
@@ -58,8 +59,6 @@ export const ASSET_SCHEMA = [
   // Timelines page through live Assets newest first, by creation or by last change.
   'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
   'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
-  // Every browser hears of the latest pushes.
-  'CREATE INDEX IF NOT EXISTS assets_pushed ON assets(pushed_at) WHERE deleted_at IS NULL AND pushed_at IS NOT NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
 
@@ -93,8 +92,6 @@ export function assetNameSchema(db: DatabaseSync) {
 }
 
 export const MAX_ASSET_FILES = 4096
-/** How many of the latest terminal pushes every browser hears about. */
-const RECENT_PUSHES = 20
 const MAX_PATH = 4096
 
 export class AssetConflict extends Error {
@@ -141,7 +138,7 @@ export interface NewFile {
  */
 export type ProvenanceWrite = Omit<AssetProvenance, 'path' | 'restoredFrom'>
 
-const UNDO_MS = 10_000
+export const UNDO_MS = 15_000
 
 /**
  * The records of every Asset. Bytes are blobs; an Asset holds paths, each with versions, and the
@@ -208,6 +205,8 @@ export class AssetRecords {
     windowId?: string
     /** Only Assets a write of this kind created. */
     provenance?: ProvenanceKind
+    /** Only Assets a person has not opened since their last change. */
+    unread?: boolean
   }): AssetPage {
     const column = query.order === 'updated' ? 'updated_at' : 'created_at'
     const filters = [
@@ -215,7 +214,11 @@ export class AssetRecords {
       ['window_id', query.windowId],
       ['provenance_kind', query.provenance],
     ].filter((filter): filter is [string, string] => !!filter[1])
-    const clause = ['deleted_at IS NULL', ...filters.map(([name]) => `${name}=?`)].join(' AND '),
+    const clause = [
+        'deleted_at IS NULL',
+        ...filters.map(([name]) => `${name}=?`),
+        ...(query.unread ? ['updated_at > seen_at'] : []),
+      ].join(' AND '),
       args = filters.map(([, value]) => value)
     const total = Number(
       this.db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${clause}`).get(...args)!.n,
@@ -243,7 +246,7 @@ export class AssetRecords {
     return { items: this.many(ids), total, page }
   }
 
-  /** What every browser holds of the Assets: their count, unseen terminals and latest pushes. */
+  /** What every browser holds of the Assets: their count and unseen terminals. */
   summary(): AssetSummary {
     return (this.kept ??= this.count())
   }
@@ -263,20 +266,7 @@ export class AssetRecords {
       if (row.window_id !== null && Number(row.unread))
         unseen.push(`${String(row.source_id)}/${String(row.window_id)}`)
     }
-    // A notice needs only each Asset's name: not its description, paths or versions.
-    const pushed = this.db
-      .prepare(
-        `SELECT id, pushed_at, name, source_id, window_id FROM assets WHERE deleted_at IS NULL AND pushed_at IS NOT NULL ORDER BY pushed_at DESC, rowid DESC LIMIT ${RECENT_PUSHES}`,
-      )
-      .all()
-    const pushes = pushed.map((row) => ({
-      id: String(row.id),
-      pushedAt: Number(row.pushed_at),
-      name: String(row.name),
-      ...(row.source_id ? { sourceId: String(row.source_id) } : {}),
-      ...(row.window_id ? { windowId: String(row.window_id) } : {}),
-    }))
-    return { revision: this.revision, count, unread, unseen, pushes }
+    return { revision: this.revision, count, unread, unseen }
   }
 
   private load(ids?: readonly string[]): AssetView[] {
@@ -337,18 +327,26 @@ export class AssetRecords {
     }
   }
 
-  /** A person opened the Asset: it is read, whatever it was before. */
+  /** A person opened the Asset: it is read if it was unread, and every list hears it. */
   markRead(id: string) {
-    const before = this.summary()
-    this.db
-      .prepare('UPDATE assets SET seen_at=? WHERE id=? AND deleted_at IS NULL')
+    // Already read is not a change: it writes nothing and tells no browser.
+    const result = this.db
+      .prepare(
+        'UPDATE assets SET seen_at=? WHERE id=? AND deleted_at IS NULL AND seen_at < updated_at',
+      )
       .run(Date.now(), id)
-    this.kept = undefined
-    const after = this.summary()
-    // Whichever browser opened it, every timeline fetches its rows again: the Asset's own row
-    // carries whether it is unread, and that summary alone does not reach it.
-    if (after.unread !== before.unread || after.unseen.join() !== before.unseen.join())
-      this.changed()
+    if (result.changes) this.changed()
+  }
+
+  /** A terminal sent this Asset's files: every open browser hears of it, as it happens. */
+  private announced(asset: AssetView, pushedAt: number) {
+    this.store.emit('asset-push', {
+      id: asset.id,
+      pushedAt,
+      name: asset.name,
+      ...(asset.sourceId ? { sourceId: asset.sourceId } : {}),
+      ...(asset.windowId ? { windowId: asset.windowId } : {}),
+    } satisfies AssetPush)
   }
 
   private transaction<T>(task: () => T): T {
@@ -429,7 +427,9 @@ export class AssetRecords {
       }
     })
     this.changed()
-    return this.get(id)!
+    const asset = this.get(id)!
+    if (input.pushed) this.announced(asset, now)
+    return asset
   }
 
   private insertEntry(
@@ -530,7 +530,6 @@ export class AssetRecords {
           changed.push(file.path)
         }
       }
-      const describe = options.description !== undefined || options.name !== undefined
       if (options.description !== undefined)
         this.db
           .prepare('UPDATE assets SET description=? WHERE id=?')
@@ -540,14 +539,16 @@ export class AssetRecords {
         if (!name) throw new Error('Invalid Asset name')
         this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
       }
-      if (changed.length || describe)
-        this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
+      // Only content makes an Asset unread: a new name or description is not new material.
+      if (changed.length) this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
       if (changed.length && options.pushed)
         this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
       this.prune(this.store.settings().assetVersionLimit, id)
     })
     this.changed()
-    return { asset: this.get(id)!, changed, unchanged }
+    const asset = this.get(id)!
+    if (changed.length && options.pushed) this.announced(asset, now)
+    return { asset, changed, unchanged }
   }
 
   /** The next version of a path: one past the last number it was ever given. */
@@ -632,7 +633,6 @@ export class AssetRecords {
         this.db
           .prepare('UPDATE assets SET source_id=?, window_id=? WHERE id=?')
           .run(patch.association?.sourceId ?? null, patch.association?.windowId ?? null, id)
-      this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(Date.now(), id)
     })
     this.changed()
     return this.get(id)!

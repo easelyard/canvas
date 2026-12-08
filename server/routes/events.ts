@@ -1,6 +1,7 @@
 // The live event stream of state changes, what the sources list, and notifications.
 import { bearerToken } from '../auth.ts'
 import { type Source } from '../state.ts'
+import type { AssetPush } from '../../shared/assets.ts'
 import type { CanvasNotification } from '../../shared/notification.ts'
 import type { SourceResource } from '../runtimes.ts'
 import type { RouteContext } from './context.ts'
@@ -43,6 +44,7 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
       listings.clear()
       notificationQueue.length = 0
       store.off('change', publish)
+      store.off('asset-push', publishPush)
       store.off('sessions', checkSession)
       store.off('close', stopped)
       store.off('account', publishAccount)
@@ -83,6 +85,10 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
       if (notificationQueue.length === 32) notificationQueue.shift()
       notificationQueue.push(`event: notification\ndata: ${JSON.stringify(notification)}\n\n`)
       flush()
+    }
+    const publishPush = (push: AssetPush) => {
+      if (!closed && checkSession())
+        controller.enqueue(encoder.encode(`event: push\ndata: ${JSON.stringify(push)}\n\n`))
     }
     const publishListing = (resource: SourceResource) => {
       if (closed || !checkSession()) return

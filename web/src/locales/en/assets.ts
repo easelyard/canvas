@@ -21,9 +21,12 @@ export default {
   uploading: 'Uploading…',
   unlinked: 'No connection',
   removed: 'Connection removed',
+  filter: {
+    title: 'Filter',
+    all: 'All',
+    unread: 'Unread',
+  },
   provenance: {
-    title: 'Source',
-    all: 'All sources',
     upload: 'Uploaded by you',
     cli: 'CLI upload',
     recording: 'Recording',

@@ -38,6 +38,7 @@ import { closeTrustedPreview } from '../composables/files/trusted-preview'
 import { applyContentFont, resetContentFont } from '../composables/settings/content-font'
 import { defaultWindowSize } from '../../../shared/window-size'
 import { noAutomation } from '../../../shared/automation'
+import type { AssetPush } from '../../../shared/assets'
 import {
   isTerminalNode,
   type Canvas,
@@ -222,6 +223,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** Fires after each applied snapshot, once canvases and sizes reflect it. */
   const applied = createEventHook<{ sourcesChanged: boolean }>()
   const notified = createEventHook<unknown>()
+  const pushed = createEventHook<AssetPush>()
   let stateEvents: ReturnType<typeof subscribeState> | undefined
   let resourceRequest: Promise<void> | undefined
   // A read asked for while one runs follows it: the running one may have begun before the change.
@@ -416,6 +418,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         session.username = name
       },
       notification: (event) => void notified.trigger(event),
+      push: (event) => void pushed.trigger(event as AssetPush),
     })
   }
   async function load() {
@@ -495,6 +498,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     canvasName,
     onApplied: applied.on,
     onNotification: notified.on,
+    onAssetPush: pushed.on,
     apply,
     sync,
     refresh,

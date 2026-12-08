@@ -113,7 +113,7 @@ export type AssetOrder = 'created' | 'updated'
 /** One page of a timeline. */
 export type AssetPage = Page<AssetView>
 
-/** A terminal sending files into an Asset, as a notice announces it. */
+/** A terminal sending files into an Asset, said as it happens: an event, never a list to diff. */
 export interface AssetPush {
   id: string
   pushedAt: number
@@ -131,6 +131,4 @@ export interface AssetSummary {
   unread: number
   /** Terminals, as `sourceId/windowId`, holding an unread Asset. */
   unseen: string[]
-  /** The latest pushes from terminals, newest first. */
-  pushes: AssetPush[]
 }
