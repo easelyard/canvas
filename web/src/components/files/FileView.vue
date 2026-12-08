@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
 import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 import type { ReadingPosition } from '../../composables/files/file-view'
@@ -11,12 +11,16 @@ import ImagePreview from './ImagePreview.vue'
 import FileIcon from './FileIcon.vue'
 import PreviewStatus from './PreviewStatus.vue'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
+import { lazySurface } from '../../utils/lazy-surface'
 import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import CardContent from '../canvas/CardContent.vue'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 // The recording player loads with the first recording shown.
-const CastPreview = defineAsyncComponent(() => import('./CastPreview.vue'))
+const CastPreview = lazySurface(
+  () => import('./CastPreview.vue'),
+  () => h(PreviewStatus, { loading: true }),
+)
 
 // One stored file shown in place: media, PDF, text or a download button.
 const props = defineProps<{

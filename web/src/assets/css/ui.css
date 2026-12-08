@@ -141,3 +141,9 @@
     font-size: var(--text-xs);
   }
 }
+
+/* A skeleton bar (USkeleton) on a raised surface or inside a card: one tone lighter than that
+   surface, where Nuxt UI's own bg-elevated would sit on the same colour and vanish. */
+.skeleton-raised {
+  background: var(--ui-bg-accented);
+}

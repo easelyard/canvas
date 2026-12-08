@@ -2,16 +2,7 @@
 import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import {
-  computed,
-  defineAsyncComponent,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-  watchEffect,
-} from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import type { NodeProps } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { progressShare } from '../../utils/canvas/progress-fill'
@@ -20,6 +11,10 @@ import { NodeResizer } from '@vue-flow/node-resizer'
 import { logWindow } from '../../../../shared/log-line'
 import { log } from '../../utils/diagnostics/log'
 import UploadProgress from '../UploadProgress.vue'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import FeatureSkeleton from '../FeatureSkeleton.vue'
+import TerminalDropDown from './TerminalDropDown.vue'
+import { lazySurface } from '../../utils/lazy-surface'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import { useMicaCover } from '../../composables/canvas/mica'
@@ -85,11 +80,30 @@ import RecordingStatus from './RecordingStatus.vue'
 import LiveDialog from './LiveDialog.vue'
 import StopRecordingDialog from './StopRecordingDialog.vue'
 import { useRecordingControl } from '../../composables/terminal/recording-control'
-// The editor stays out of the terminal bundle until a composer opens or a mobile terminal is focused.
+// The editor and the Assets list stay out of the terminal bundle until a card's buttons open them,
+// and each loads with the shape its surface shows meanwhile: a slow chunk never holds it blank.
 const loadComposer = () => import('./TerminalComposer.vue')
-const AssetTimeline = defineAsyncComponent(() => import('../files/AssetTimeline.vue'))
-const TerminalComposer = defineAsyncComponent(loadComposer)
-const TerminalDropDown = defineAsyncComponent(() => import('./TerminalDropDown.vue'))
+const loadTimeline = () => import('../files/AssetTimeline.vue')
+const AssetTimeline = lazySurface(loadTimeline, () =>
+  h(FeatureSkeleton, { variant: 'row', rows: 3, delay: 0, raised: true }),
+)
+// The composer's frame is the drop-down's, so what it shows while it loads stands where it will.
+const TerminalComposer = lazySurface(loadComposer, () =>
+  h(
+    TerminalDropDown,
+    {
+      storage: 'canvas:composer-height',
+      label: t('terminal.composer.title'),
+      mobile: props.data.mobile,
+    },
+    () =>
+      h(
+        'div',
+        { class: 'flex items-start p-3' },
+        h(USkeleton, { class: 'skeleton-raised h-4 w-2/3' }),
+      ),
+  ),
+)
 const { t } = useI18n()
 const props = defineProps<
   Pick<NodeProps<TerminalData>, 'id' | 'data'> &
@@ -444,7 +458,19 @@ const composerOpen = ref(false)
 // The window's Assets drop down over the terminal like the composer; only one of them is open.
 const assets = useAssets()
 const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
+/** Load what the card's buttons open before one is pressed, so a slow chunk never shows blank. */
+function prefetchSurfaces() {
+  if (showAssets.value) void loadTimeline()
+  void loadComposer()
+}
+onMounted(() => {
+  const idle = window.requestIdleCallback?.bind(window)
+  if (idle) idle(prefetchSurfaces, { timeout: 2000 })
+  else setTimeout(prefetchSurfaces, 1000)
+})
 const assetsOpen = ref(false)
+/** When the list opened: its skeleton counts its wait from here, not from when it mounted. */
+const assetsShownAt = ref(0)
 const assetsUnseen = computed(
   () => !assetsOpen.value && assets.unseen(props.data.sourceId, props.data.windowId),
 )
@@ -458,6 +484,7 @@ function closeAssets(focusTerminal = false) {
 }
 function toggleAssets() {
   if (assetsOpen.value) return closeAssets(true)
+  assetsShownAt.value = Date.now()
   assetsOpen.value = true
   closeComposer()
 }
@@ -1019,6 +1046,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-label="composerLabel"
               :active="composerOpen"
               :aria-pressed="composerOpen"
+              @pointerenter="prefetchSurfaces"
+              @focus="prefetchSurfaces"
               @pointerdown.prevent
               @click="toggleComposer"
           /></template>
@@ -1031,6 +1060,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-label="t('assets.title')"
               :active="assetsOpen"
               :aria-pressed="assetsOpen"
+              @pointerenter="prefetchSurfaces"
+              @focus="prefetchSurfaces"
               @pointerdown.prevent
               @click="toggleAssets"
           /></template>
@@ -1154,6 +1185,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           ><AssetTimeline
             class="terminal-assets-list"
             compact
+            raised
+            :since="assetsShownAt"
             :window="{ sourceId: data.sourceId, windowId: data.windowId }" /></TerminalDropDown
       ></Transition>
       <Transition name="terminal-composer"

@@ -84,6 +84,7 @@ function keepSearching(event: KeyboardEvent) {
           v-if="!workspace.discovered && !workspace.loadFailure"
           variant="row"
           :rows="4"
+          raised
         />
         <FeatureFailure
           v-else-if="!workspace.discovered"

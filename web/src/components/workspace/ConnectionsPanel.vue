@@ -106,7 +106,12 @@ function removeSource(source: Source) {
       <UButton icon="i-lucide-plus" block @click="editSource()">{{
         t('app.addConnection')
       }}</UButton>
-      <FeatureSkeleton v-if="!workspace.state && !workspace.loadFailure" variant="row" :rows="3" />
+      <FeatureSkeleton
+        v-if="!workspace.state && !workspace.loadFailure"
+        variant="row"
+        :rows="3"
+        raised
+      />
       <FeatureFailure
         v-else-if="!workspace.state"
         :message="t('app.loadFailed')"
@@ -171,6 +176,7 @@ function removeSource(source: Source) {
               "
               variant="row"
               :rows="1"
+              raised
             />
             <FeatureFailure
               v-else-if="workspace.undiscoveredSources.some((item) => item.id === source.id)"

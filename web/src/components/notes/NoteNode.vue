@@ -4,7 +4,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, h, nextTick, ref, watch } from 'vue'
 import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -30,8 +30,19 @@ import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { canvasNoteOwner } from '../../composables/notes/note-uploads'
+import USkeleton from '@nuxt/ui/components/Skeleton.vue'
+import { lazySurface } from '../../utils/lazy-surface'
 
-const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
+// The editor loads with the note, showing a line of what it will hold rather than a blank body.
+const NoteEditor = lazySurface(
+  () => import('./NoteEditor.vue'),
+  () =>
+    h(
+      'div',
+      { class: 'flex h-full items-start p-4' },
+      h(USkeleton, { class: 'skeleton-raised h-4 w-2/3' }),
+    ),
+)
 const { t } = useI18n()
 
 const props = withDefaults(
@@ -306,7 +317,7 @@ function dragNote(event: DragEvent) {
         :read-only="mobilePreview"
         :insert-attachment="data.onAttachment"
         @change="
-          (value) => {
+          (value: string) => {
             content = value
             emitChange({ content: value })
           }
