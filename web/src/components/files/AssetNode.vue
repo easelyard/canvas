@@ -60,7 +60,7 @@ import { useFolderView } from '../../composables/files/asset-folders'
 import { presentSite, reportDownloadError } from '../../composables/files/downloads'
 import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
-import { editAssetOwner } from '../../composables/workspace/dialogs'
+import { editAssetDetails, editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import type { FilePreview } from '../../utils/files/file-preview'
 
@@ -239,6 +239,11 @@ const menu = computed<DropdownMenuItem[]>(() => [
     label: t('assets.copyPull'),
     icon: 'i-lucide-terminal',
     onSelect: () => copyAssetPull(asset.value),
+  },
+  {
+    label: t('assets.editDetails'),
+    icon: 'i-lucide-pencil',
+    onSelect: () => void editAssetDetails(asset.value),
   },
   {
     label: t('assets.changeOwner'),

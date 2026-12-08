@@ -4,6 +4,7 @@ import ActionDialog from '../../components/ActionDialog.vue'
 import AddWindowsDialog from '../../components/workspace/AddWindowsDialog.vue'
 import CanvasNameDialog from '../../components/workspace/CanvasNameDialog.vue'
 import SourceDialog from '../../components/workspace/SourceDialog.vue'
+import AssetDetailsDialog from '../../components/files/AssetDetailsDialog.vue'
 import AssetOwnerDialog from '../../components/files/AssetOwnerDialog.vue'
 import type { Canvas, Source } from '../../api/types'
 import type { AssetView } from '../../../../shared/assets'
@@ -44,5 +45,7 @@ export const editCanvasName = (canvas?: Canvas) => ask<string>(CanvasNameDialog,
 export const editSource = (source?: Source) => ask<boolean>(SourceDialog, { source })
 /** Choose the terminal an Asset belongs to. Resolves true once it changed. */
 export const editAssetOwner = (asset: AssetView) => ask<boolean>(AssetOwnerDialog, { asset })
+/** Name an Asset and say what it is. Resolves true once it changed. */
+export const editAssetDetails = (asset: AssetView) => ask<boolean>(AssetDetailsDialog, { asset })
 /** Choose windows for the canvas being shown. Resolves with that canvas's id. */
 export const addWindows = (request: { canvas: Canvas }) => ask<string>(AddWindowsDialog, request)
