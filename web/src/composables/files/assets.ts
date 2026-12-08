@@ -155,7 +155,7 @@ export const removeAssetFiles = (asset: AssetView, paths: string[]) =>
 
 export const updateAsset = (
   asset: AssetView,
-  patch: { description?: string; association?: AssetAssociation | null },
+  patch: { name?: string; description?: string; association?: AssetAssociation | null },
 ) =>
   api<AssetView>(`/api/assets/${segment(asset.id)}`, {
     method: 'PATCH',

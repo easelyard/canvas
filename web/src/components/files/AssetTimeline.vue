@@ -45,7 +45,11 @@ import {
 } from '../../composables/files/downloads'
 import { sitePreviewAvailable } from '../../composables/files/site-preview'
 import { notify } from '../../composables/notify'
-import { confirmAssetReplace, editAssetOwner } from '../../composables/workspace/dialogs'
+import {
+  confirmAssetReplace,
+  editAssetDetails,
+  editAssetOwner,
+} from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import { readAssetSources } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'
@@ -331,6 +335,11 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
         label: t('assets.copyPull'),
         icon: 'i-lucide-terminal',
         onSelect: () => copyAssetPull(asset),
+      },
+      {
+        label: t('assets.editDetails'),
+        icon: 'i-lucide-pencil',
+        onSelect: () => void editAssetDetails(asset),
       },
       {
         label: t('assets.changeOwner'),

@@ -5,7 +5,7 @@ import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
-import { assetNameValue, provenanceKinds } from '../../shared/assets.ts'
+import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../shared/assets.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
@@ -25,7 +25,7 @@ const associationSchema = z
     windowId: z.string().min(1).max(300).optional(),
   })
   .strict()
-const descriptionSchema = z.string().max(2000)
+const descriptionSchema = z.string().max(MAX_ASSET_DESCRIPTION)
 /** An Asset's title: 1–80 characters, trimmed, never a path, a control or a hidden name. */
 const nameSchema = z
   .string()

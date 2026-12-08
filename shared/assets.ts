@@ -73,6 +73,9 @@ export const assetCardSize = { width: 360, height: 280 } as const
 /** The longest an Asset's name may be. */
 export const MAX_ASSET_NAME = 80
 
+/** The longest an Asset's description may be. */
+export const MAX_ASSET_DESCRIPTION = 2000
+
 /**
  * A name an Asset may take, or nothing: trimmed, 1–80 characters, never a path or a control
  * character, and never hidden. The name is the title a card, a list and a download say; the
