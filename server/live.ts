@@ -45,6 +45,8 @@ const OPEN_MS = 15_000
 const REOPEN_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 /** The most frames a second a stream sends, as a recording keeps: smooth, not a frame per redraw. */
 const FRAME_MS = 1000 / 30
+/** How often a running stream tells every browser how long it has run, as a recording does. */
+const PULSE_MS = 1000
 /** A socket this far behind the screen loses frames rather than memory. */
 const MAX_BUFFERED = 1024 * 1024
 
@@ -244,6 +246,8 @@ interface Session {
   /** How many times the socket has been attached, for the wait before the next. */
   attempt: number
   timer?: ReturnType<typeof setTimeout>
+  /** The once-a-second report of how long the stream has run. */
+  pulse?: ReturnType<typeof setInterval>
 }
 
 export class LiveService {
@@ -276,7 +280,12 @@ export class LiveService {
     return {
       type: 'live',
       live: session
-        ? { serverId: session.server.id, url: session.stream.url, startedAt: session.startedAt }
+        ? {
+            serverId: session.server.id,
+            url: session.stream.url,
+            startedAt: session.startedAt,
+            ms: Date.now() - session.startedAt,
+          }
         : null,
     }
   }
@@ -463,8 +472,16 @@ export class LiveService {
       this.detach(session)
       throw new LiveError('live-refused')
     }
+    // A stream that runs counts its time for every browser's menu, as a recording's state does.
+    session.pulse = setInterval(() => this.publish(source.id, target.windowId), PULSE_MS)
+    session.pulse.unref()
     this.publish(source.id, target.windowId)
-    return { serverId: server.id, url: answer.url, startedAt: session.startedAt } as LiveDescriptor
+    return {
+      serverId: server.id,
+      url: answer.url,
+      startedAt: session.startedAt,
+      ms: 0,
+    } as LiveDescriptor
   }
 
   /** Ends the window's stream, telling the server its run is finished. */
@@ -480,6 +497,7 @@ export class LiveService {
   private end(session: Session) {
     session.closing = true
     clearTimeout(session.timer)
+    clearInterval(session.pulse)
     this.detach(session)
     session.connection?.close()
     session.connection = undefined

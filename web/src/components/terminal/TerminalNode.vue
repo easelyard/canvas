@@ -84,7 +84,7 @@ import RecordButton from './RecordButton.vue'
 import RecordingStatus from './RecordingStatus.vue'
 import LiveDialog from './LiveDialog.vue'
 import StopRecordingDialog from './StopRecordingDialog.vue'
-import { useCaptureControl } from '../../composables/terminal/capture-control'
+import { useRecordingControl } from '../../composables/terminal/recording-control'
 // The editor stays out of the terminal bundle until a composer opens or a mobile terminal is focused.
 const loadComposer = () => import('./TerminalComposer.vue')
 const AssetTimeline = defineAsyncComponent(() => import('../files/AssetTimeline.vue'))
@@ -487,13 +487,13 @@ const composerDraft = computed(
 const attention = computed(() => ({
   ...(canCompose.value && composerDraft.value ? { composer: 'unseen' as const } : {}),
   ...(showAssets.value && assetsUnseen.value ? { assets: 'unseen' as const } : {}),
-  ...(canRecord.value && capture.mode.value !== 'idle'
-    ? { record: capture.mode.value === 'dashcam' ? ('on' as const) : ('live' as const) }
+  ...(canRecord.value && recording.kind.value !== 'idle'
+    ? { record: recording.kind.value === 'dashcam' ? ('on' as const) : ('live' as const) }
     : {}),
 }))
 // Recording and streaming are built in, for every viewer: any card of a window that is there can
 // record or stream it, and one control says which of the two, if either, runs now.
-const capture = useCaptureControl(
+const recording = useRecordingControl(
   () => ({
     sourceId: props.data.sourceId,
     spaceId: props.data.spaceId,
@@ -501,7 +501,12 @@ const capture = useCaptureControl(
   }),
   () => status.value.status === 'connected' && !!props.data.available,
 )
-const { recording, live } = capture
+const { live } = recording
+// The live dialog asks the control's one stop dialog to stop the stream, as every mode stops.
+function stopLive() {
+  live.dialog.value = false
+  recording.stopOpen.value = true
+}
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
   composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
@@ -834,9 +839,9 @@ const menu = computed<DropdownMenuItem[]>(() => [
     ? [
         {
           slot: 'record',
-          label: capture.label.value,
-          icon: capture.icon.value,
-          children: capture.items.value,
+          label: recording.label.value,
+          icon: recording.icon.value,
+          children: recording.items.value,
         },
       ]
     : []),
@@ -879,7 +884,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       {
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
-        recorded: canRecord && !!recording.state.value,
+        recorded: canRecord && recording.kind.value !== 'idle',
         focused: data.focus,
         'card-active': cardActive,
         'terminal-mobile': data.mobile,
@@ -1029,7 +1034,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @pointerdown.prevent
               @click="toggleAssets"
           /></template>
-          <template #record><RecordButton :control="capture" :mobile="data.mobile" /></template>
+          <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
           <template #zoom
             ><ContentZoom
               v-model="zoom"
@@ -1192,7 +1197,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :read-only="mobilePreview"
       />
       <StopRecordingDialog v-if="recording.stopOpen.value" :control="recording" />
-      <LiveDialog v-if="live.dialog.value" :control="live" />
+      <LiveDialog v-if="live.dialog.value" :control="live" @stop="stopLive" />
       <TerminalAutomation
         v-if="!closed"
         :source-id="data.sourceId"

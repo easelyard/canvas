@@ -36,15 +36,15 @@
   }
 }
 
-/* The capture button's icon while its window is recorded or streamed: a camera's record lamp,
+/* The recording button's icon while its window is recorded or streamed: a camera's record lamp,
    mostly lit with short dips rather than breathing, on the button's steady red ground. */
 @media (prefers-reduced-motion: no-preference) {
-  .capture-lamp {
+  .recording-lamp {
     --attention-low-opacity: 0.25;
-    animation: capture-lamp 1.8s ease-in-out infinite;
+    animation: recording-lamp 1.8s ease-in-out infinite;
   }
 }
-@keyframes capture-lamp {
+@keyframes recording-lamp {
   0%,
   58% {
     opacity: 1;

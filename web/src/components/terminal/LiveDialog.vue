@@ -35,6 +35,8 @@ import {
 // new credential for them to claim: nothing polls, here or on the server. What a server itself
 // can set — a title, a visibility — is set there, not repeated here.
 const props = defineProps<{ control: ReturnType<typeof useLiveControl> }>()
+// Stopping a stream is asked in the control's one stop dialog, as every mode is.
+const emit = defineEmits<{ stop: [] }>()
 const { t } = useI18n()
 const control = props.control
 
@@ -420,7 +422,7 @@ async function copy(value: string) {
             icon="i-lucide-external-link"
             >{{ t('terminal.live.open') }}</UButton
           >
-          <UButton color="error" :loading="control.busy.value" @click="control.stop()">{{
+          <UButton color="error" :loading="control.busy.value" @click="emit('stop')">{{
             t('terminal.live.stop')
           }}</UButton>
         </span>
