@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef, watch } from 'vue'
 import { isSystemCanvas } from '../../../shared/system-canvases'
+import type { CanvasNotification } from '../../../shared/notification'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -11,9 +12,8 @@ import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
 import AssetNode from '../components/files/AssetNode.vue'
 import AssetTimeline from '../components/files/AssetTimeline.vue'
-import { useAssetNotices } from '../composables/files/assets'
 import AutomationPage from '../components/workspace/AutomationPage.vue'
-import { useAutomationPrompts, useAutomationStarts } from '../composables/workspace/automation'
+import { showSession, useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
@@ -44,10 +44,13 @@ import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 const { t } = useI18n()
 const scene = createCanvasScene()
 const { workspace, session, shell, focus, layout, morph, graph, view } = scene
-// A new Asset from a terminal opens the Assets page on it.
-useAssetNotices((id) => (shell.featurePage = { feature: 'assets', focus: id }))
+// A notice is an ordinary notification whose target is somewhere other than a window.
+function openNotice(notice: CanvasNotification) {
+  if (notice.assetId) shell.featurePage = { feature: 'assets', focus: notice.assetId }
+  else if (notice.sessionId) showSession(notice.sessionId)
+  else void scene.reveal.open(notice)
+}
 useAutomationPrompts()
-useAutomationStarts()
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
 watch(
@@ -88,7 +91,7 @@ watch(
       :focus="terminalReadFocus"
       :refresh="() => workspace.refresh(true)"
       :actions-available="scene.reveal.available.value"
-      @open="scene.reveal.open"
+      @open="openNotice"
       @go="scene.reveal.goToNotification"
     />
     <NotificationHost :portal="shell.overlayRoot" />

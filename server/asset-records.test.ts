@@ -11,7 +11,8 @@ import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict, assetNameSchema, UNDO_MS } from './asset-records.ts'
 import { DatabaseSync } from 'node:sqlite'
-import type { AssetPush, AssetView } from '../shared/assets.ts'
+import type { AssetView } from '../shared/assets.ts'
+import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
 import { testCanvasId, testSourceId } from './test-ids.ts'
 
@@ -636,8 +637,8 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   // Reads and changes are compared by the millisecond.
   const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
   await tick()
-  const announced: AssetPush[] = []
-  f.store.on('asset-push', (push: AssetPush) => announced.push(push))
+  const announced: Omit<CanvasNotification, 'id'>[] = []
+  f.store.on('asset-push', (push: Omit<CanvasNotification, 'id'>) => announced.push(push))
   const pushed = f.records.create({
     provenance: cli,
     pushed: true,
@@ -651,7 +652,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   assert.deepEqual(after.assets.unseen, [`${f.source.id}/w1`])
   assert.deepEqual(
     announced,
-    [{ id: pushed.id, pushedAt: pushed.pushedAt, name: 'report.md', ...terminal }],
+    [{ kind: 'asset', assetId: pushed.id, title: 'report.md', ...terminal }],
     'a push is announced as it happens, once; an upload is not a push',
   )
   assert.equal('assetSeen' in after, false)

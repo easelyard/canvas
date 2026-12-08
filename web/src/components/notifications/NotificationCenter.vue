@@ -12,6 +12,7 @@ import {
   attentionSummary,
   faviconStatus,
   isCanvasNotification,
+  isNotice,
   notificationKey,
   notificationTarget,
   notificationCurrent,
@@ -81,8 +82,10 @@ interface Notice {
 /** Each notice shown again gets a toast of its own: a toast being dismissed still takes an add of
  *  its id, which merges into it while it closes instead of showing again (useToast). */
 let shown = 0
-const seen = new Set<string>(),
-  active = new Map<string, Notice>()
+const active = new Map<string, Notice>()
+// Every Asset of one connection is one line of news: the newest replaces the toast before it,
+// and the Assets list keeps the unread instead of a count of them.
+const assetToasts = new Map<string, string>()
 const pending = new Map<
   string,
   { event: CanvasNotification; expires: number; notBefore?: number; focus?: PaneFocus }
@@ -155,8 +158,10 @@ function actionAvailable(event: CanvasNotification) {
   return (
     current() &&
     props.actionsAvailable &&
-    !!notificationTarget(event, props.resources) &&
-    (!['attention', 'done'].includes(event.kind) || notificationCurrent(event, props.resources))
+    (isNotice(event) ||
+      (!!notificationTarget(event, props.resources) &&
+        (!['attention', 'done'].includes(event.kind) ||
+          notificationCurrent(event, props.resources))))
   )
 }
 function act(action: 'open' | 'go', event: CanvasNotification) {
@@ -165,10 +170,19 @@ function act(action: 'open' | 'go', event: CanvasNotification) {
   else emit('go', event)
 }
 function title(event: CanvasNotification) {
+  // A notice names what happened, as an agent's does: the Asset or the session, then the kind.
+  if (event.kind === 'asset' || event.kind === 'session') {
+    const kind = t(`notifications.${event.kind}`)
+    return event.title ? `${event.title} · ${kind}` : kind
+  }
+  if (event.kind === 'failure')
+    return t(
+      event.failure === 'live' ? 'notifications.liveFailed' : 'notifications.recordingFailed',
+    )
   const target = notificationTarget(event, props.resources)
   return target && (event.kind === 'attention' || event.kind === 'done')
     ? `${windowLabel(target.window, event.paneId)} · ${t(`notifications.${event.kind}`)}`
-    : event.title
+    : (event.title ?? '')
 }
 function description(event: CanvasNotification) {
   const target = notificationTarget(event, props.resources)
@@ -212,6 +226,11 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
   // A pane's next notice replaces its last, a program's as an agent's; the same one again is the
   // same toast, which pulses.
   if (previous?.toast && previous.toast !== id) toast.remove(previous.toast)
+  if (event.kind === 'asset') {
+    const slot = `${event.sourceId}/assets`
+    toast.remove(assetToasts.get(slot) ?? '')
+    assetToasts.set(slot, id)
+  }
   const notice: Notice = { event, focus, toast: id }
   if (important || event.origin === 'program') active.set(key, notice)
   const duration = focus ? 3000 : event.kind === 'attention' ? Infinity : important ? 15000 : 3500
@@ -220,31 +239,40 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
       id,
       title: heading,
       description: focus ? undefined : body,
-      color: event.kind === 'attention' ? 'error' : event.kind === 'done' ? 'success' : 'neutral',
+      color:
+        event.kind === 'attention' || event.kind === 'failure'
+          ? 'error'
+          : event.kind === 'done'
+            ? 'success'
+            : 'neutral',
       class: `notice-${event.kind}${focus ? ' notice-focused' : ''}`,
       duration,
       // A notice that waits for the reader has no time to count down.
       progress: Number.isFinite(duration),
       type: important ? 'foreground' : 'background',
       actions:
-        !focus && target
+        !focus && (target || isNotice(event))
           ? [
               {
                 ...toastAction,
-                label: t('notifications.open'),
+                label: t(isNotice(event) ? 'notifications.openNotice' : 'notifications.open'),
                 get disabled() {
                   return !actionAvailable(event)
                 },
                 onClick: () => act('open', event),
               },
-              {
-                ...toastAction,
-                label: t('notifications.go'),
-                get disabled() {
-                  return !actionAvailable(event)
-                },
-                onClick: () => act('go', event),
-              },
+              ...(isNotice(event)
+                ? []
+                : [
+                    {
+                      ...toastAction,
+                      label: t('notifications.go'),
+                      get disabled() {
+                        return !actionAvailable(event)
+                      },
+                      onClick: () => act('go', event),
+                    },
+                  ]),
             ]
           : [],
     })
@@ -327,15 +355,15 @@ function reconcile() {
     )
 }
 function receive(value: unknown) {
-  if (!current() || !isCanvasNotification(value) || seen.has(value.id)) return
+  if (!current() || !isCanvasNotification(value)) return
+  // A fact Canvas raised is shown whatever its window shows now; a pane's notice waits for it.
   if (
+    !isNotice(value) &&
     !props.resources.some(
       (source) => source.id === value.sourceId && source.status === 'online' && !source.error,
     )
   )
     return
-  seen.add(value.id)
-  if (seen.size > 256) seen.delete(seen.values().next().value!)
   if (value.kind === 'attention' || value.kind === 'done') {
     // A quieted agent is not pushed at all; the notice is history, not an interruption.
     if (agentNotice(value) && !agentAllowed(value)) return
@@ -345,7 +373,6 @@ function receive(value: unknown) {
       expires: now + 3000,
       ...(value.kind === 'done' && interacting(value) ? { focus: props.focus } : {}),
     })
-    if (pending.size > 32) pending.delete(pending.keys().next().value!)
     reconcile()
     if (pending.size) void props.refresh()
   } else show(value)

@@ -1,8 +1,7 @@
 // The live event stream of state changes, what the sources list, and notifications.
 import { bearerToken } from '../auth.ts'
 import { type Source } from '../state.ts'
-import type { AssetPush } from '../../shared/assets.ts'
-import type { CanvasNotification } from '../../shared/notification.ts'
+import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
 import type { SourceResource } from '../runtimes.ts'
 import type { RouteContext } from './context.ts'
 
@@ -12,7 +11,8 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
     const encoder = new TextEncoder()
     let controller: ReadableStreamDefaultController<Uint8Array>
     let pending: string | undefined
-    const notificationQueue: string[] = []
+    // A slow browser is sent each notice as last raised, not every state it passed through.
+    const notificationQueue = new Map<string, string>()
     let heartbeat: ReturnType<typeof setInterval> | undefined
     let notifications: Disposable | undefined
     // A browser that is slow is sent each source as last read, not the readings in between.
@@ -22,8 +22,15 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
     let closed = false
     const flush = () => {
       if (!closed && (controller.desiredSize ?? 0) > 0) {
-        let event = pending || notificationQueue.shift()
+        let event = pending
         pending = undefined
+        if (!event) {
+          const raised = notificationQueue.entries().next().value
+          if (raised) {
+            notificationQueue.delete(raised[0])
+            event = raised[1]
+          }
+        }
         if (!event) {
           const next = listings.entries().next().value
           if (next) {
@@ -42,9 +49,8 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
       listed?.[Symbol.dispose]()
       viewing?.[Symbol.dispose]()
       listings.clear()
-      notificationQueue.length = 0
+      notificationQueue.clear()
       store.off('change', publish)
-      store.off('asset-push', publishPush)
       store.off('sessions', checkSession)
       store.off('close', stopped)
       store.off('account', publishAccount)
@@ -81,14 +87,12 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
     }
     const publishNotification = (notification: CanvasNotification) => {
       if (closed || !checkSession() || !store.get<Source>('source', notification.sourceId)) return
-      // Keep a small live burst, never a durable/reconnect notification history.
-      if (notificationQueue.length === 32) notificationQueue.shift()
-      notificationQueue.push(`event: notification\ndata: ${JSON.stringify(notification)}\n\n`)
+      // One notice per subject: the newest state of a pane wins over what it passed through.
+      notificationQueue.set(
+        notificationKey(notification),
+        `event: notification\ndata: ${JSON.stringify(notification)}\n\n`,
+      )
       flush()
-    }
-    const publishPush = (push: AssetPush) => {
-      if (!closed && checkSession())
-        controller.enqueue(encoder.encode(`event: push\ndata: ${JSON.stringify(push)}\n\n`))
     }
     const publishListing = (resource: SourceResource) => {
       if (closed || !checkSession()) return

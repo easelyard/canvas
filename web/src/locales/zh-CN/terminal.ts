@@ -43,6 +43,7 @@ export default {
     busy: '该服务器正在直播',
     stream: '直播流',
     newStream: '新建流',
+    untitled: '未命名',
     search: '输入流标识',
     copy: '复制地址',
     copied: '地址已复制',

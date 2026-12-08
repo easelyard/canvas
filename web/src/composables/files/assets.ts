@@ -1,5 +1,5 @@
 // Assets as the browser shows them: timeline pages, the actions on one, and their notices.
-import { computed, onScopeDispose, type Ref } from 'vue'
+import { computed, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import {
@@ -179,41 +179,4 @@ export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number
 export function downloadAsset(asset: AssetView) {
   readAsset(asset)
   return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${assetLabel(asset)}.zip`)
-}
-
-/**
- * A notice each time a terminal sends files into an Asset while this browser watches; edits made
- * in a browser are not announced. One terminal's notices share one toast, which counts what
- * arrived; nothing shows while Assets are switched off.
- */
-export function useAssetNotices(open: (id: string) => void) {
-  const workspace = useWorkspaceStore()
-  const assets = useAssets()
-  // The Assets each terminal's toast counts, while it shows.
-  const counted = new Map<string, Set<string>>()
-  // A push is announced as it happens: there is no list of recent pushes to compare or replay.
-  const announced = workspace.onAssetPush((push) => {
-    if (!assets.enabled.value) return
-    const key = `asset:${push.sourceId ?? ''}/${push.windowId ?? ''}`
-    const ids = counted.get(key) ?? new Set<string>()
-    counted.set(key, ids.add(push.id))
-    const count = ids.size
-    const place = assets.place(push)
-    notify.info(count > 1 ? t('assets.arrivedMany', { count }) : t('assets.arrived'), {
-      id: key,
-      description: `${push.name}${place?.kind === 'terminal' ? ` · ${place.window}` : ''}`,
-      duration: 6000,
-      actions: [
-        {
-          ...toastAction,
-          label: t('common.open'),
-          onClick: () => open(push.id),
-        },
-      ],
-      'onUpdate:open': (value: boolean) => {
-        if (!value) counted.delete(key)
-      },
-    })
-  })
-  onScopeDispose(announced.off)
 }

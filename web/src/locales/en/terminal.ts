@@ -43,6 +43,7 @@ export default {
     busy: 'That server is streaming now',
     stream: 'Stream',
     newStream: 'New stream',
+    untitled: 'Untitled',
     search: 'Stream id',
     copy: 'Copy address',
     copied: 'Address copied',

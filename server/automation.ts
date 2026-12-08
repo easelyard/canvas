@@ -185,7 +185,7 @@ export interface AutomationOptions {
   resources(source: Source): Promise<SourceResource>
   control(source: Source): TerminalControl
   /** Where a window's automation reaches its viewers, as its other window state does. */
-  terminals: Pick<TerminalManager, 'windowState' | 'publish'>
+  terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce'>
   /** A window's recording marks who took it over and how it was let go. */
   recordings?: Pick<RecordingService, 'mark'>
   /** Follows a connection's listing, as the browsers' watches do (followResources). */
@@ -584,6 +584,14 @@ export class AutomationService implements Disposable {
         window?.id,
         pane,
       )
+      // A session that begins is said once, to every browser, as any other notice is.
+      this.options.terminals.announce({
+        kind: 'session',
+        sourceId: source.id,
+        sessionId: session.id,
+        title: session.name,
+        ...(session.windowId ? { windowId: session.windowId } : {}),
+      })
       return { session: session.id, name: session.name }
     }
     const session = await this.session(source, request.session)

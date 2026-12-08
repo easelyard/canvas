@@ -120,7 +120,7 @@ const windowKey = (sourceId: string, windowId: string) => `${sourceId}/${windowI
 /** What a terminal needs of Canvas's terminals: to open a window, and to tell its viewers. */
 export type RecordingTerminals = Pick<
   TerminalManager,
-  'open' | 'opened' | 'windowState' | 'publish'
+  'open' | 'opened' | 'windowState' | 'publish' | 'announce'
 >
 
 /** One window's recording: what it writes, and to which segment. */
@@ -566,6 +566,17 @@ export class RecordingService {
     }
   }
 
+  /** A recording that fails with no one asking says so, once, to every browser. */
+  private fail(recorder: Recorder) {
+    this.options.terminals.announce({
+      kind: 'failure',
+      sourceId: recorder.meta.sourceId,
+      windowId: recorder.meta.windowId,
+      failure: 'recording',
+    })
+    return this.end(recorder, false)
+  }
+
   /** The connection's name as last seen, kept for a save after it is gone. */
   private named(recorder: Recorder, connection: string) {
     if (recorder.meta.connection === connection) return
@@ -609,7 +620,7 @@ export class RecordingService {
   }
   private async tick(recorder: Recorder, segmentMs: number) {
     if (this.recorders.get(recorder.key) !== recorder) return
-    if (recorder.failed) return void (await this.end(recorder, false))
+    if (recorder.failed) return void (await this.fail(recorder))
     const settings = this.options.store.settings().recording
     const now = recorder.now()
     const rotating = now - recorder.segments.at(-1)!.at >= segmentMs
@@ -620,7 +631,7 @@ export class RecordingService {
     if (recorder.meta.mode === 'normal') {
       // A save copies the recording once more, so it stops while the disk still holds that copy.
       if (rotating && (await this.free()) < recorder.bytes + DISK_RESERVE)
-        return void (await this.end(recorder, false))
+        return void (await this.fail(recorder))
       const state = capState(
         { ms: recorder.duration, bytes: recorder.bytes },
         settings,

@@ -228,20 +228,23 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
     },
   )
   await t.test(
-    'many backend restarts create one bounded ledger and bounded cooldown map',
+    'notices and their cooldowns are kept for the window they answer, and no longer',
     async () => {
       reset()
       for (let index = 0; index < 300; index++) await deliver(`backend-${index}`, `event-${index}`)
-      assert.equal(ledger().events.length, 256)
-      assert.equal(Object.keys(ledger().sounds).length, 256)
+      assert.equal(ledger().events.length, 300, 'every notice of the window is kept, however many')
+      assert.equal(Object.keys(ledger().sounds).length, 300)
       assert.deepEqual(
         [...values.keys()].filter((key) => key.startsWith('canvas:notifications:effects')),
         ['canvas:notifications:effects'],
       )
-      now += 750
+      now += 10_000
       await deliver('next', 'quiet', { quiet: true })
-      assert.deepEqual(ledger().sounds, {})
-      assert.equal(ledger().events.length, 256)
+      assert.deepEqual(ledger().sounds, {}, 'a cooldown no notice holds is forgotten with it')
+      assert.deepEqual(
+        ledger().events.map((item: { id: string }) => item.id),
+        ['quiet'],
+      )
     },
   )
   await t.test('invalid or future timestamps do not permanently silence a backend', async () => {

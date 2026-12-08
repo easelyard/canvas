@@ -113,15 +113,6 @@ export type AssetOrder = 'created' | 'updated'
 /** One page of a timeline. */
 export type AssetPage = Page<AssetView>
 
-/** A terminal sending files into an Asset, said as it happens: an event, never a list to diff. */
-export interface AssetPush {
-  id: string
-  pushedAt: number
-  name: string
-  sourceId?: string
-  windowId?: string
-}
-
 /** What every browser holds of the Assets; timelines fetch their pages. */
 export interface AssetSummary {
   /** Changes with every change to an Asset: a timeline fetches its page again. */
