@@ -155,56 +155,54 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       <!-- The details end the name's last line, as a chat message's time does: an unseen copy holds
            their room after the name, and they stand at the end of the line the copy lands on. -->
       <template #item-label="{ item }"
-        ><span
-          v-if="icons && view.trail.value.length && node(item).key === root.key"
-          class="asset-crumbs"
-          ><button
-            type="button"
-            tabindex="-1"
-            class="asset-crumb truncate"
-            :title="name?.trim() || item.label"
-            @click.stop="go('')"
-          >
-            {{ item.label }}</button
-          ><template v-for="(folder, index) in view.trail.value" :key="folder.key"
-            ><UIcon name="i-lucide-chevron-right" class="asset-crumb-separator" /><button
-              v-if="index < view.trail.value.length - 1"
+        ><span class="asset-row-head"
+          ><span
+            v-if="icons && view.trail.value.length && node(item).key === root.key"
+            class="asset-crumbs"
+            ><button
               type="button"
               tabindex="-1"
               class="asset-crumb truncate"
-              :title="folderPath(folder.key)"
-              @click.stop="go(folder.key)"
+              :title="name?.trim() || item.label"
+              @click.stop="go('')"
             >
-              {{ folder.label }}</button
-            ><span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">{{
-              folder.label
-            }}</span></template
+              {{ item.label }}</button
+            ><template v-for="(folder, index) in view.trail.value" :key="folder.key"
+              ><UIcon name="i-lucide-chevron-right" class="asset-crumb-separator" /><button
+                v-if="index < view.trail.value.length - 1"
+                type="button"
+                tabindex="-1"
+                class="asset-crumb truncate"
+                :title="folderPath(folder.key)"
+                @click.stop="go(folder.key)"
+              >
+                {{ folder.label }}</button
+              ><span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">{{
+                folder.label
+              }}</span></template
+            ></span
+          ><span
+            v-else
+            class="asset-row-name"
+            :title="
+              node(item).file?.path ??
+              (node(item).key === ASSET_ROOT
+                ? name?.trim() || item.label
+                : folderPath(node(item).key))
+            "
+            >{{ item.label }}</span
           ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
+            details(node(item))
+          }}</span
+          ><span v-if="details(node(item))" class="asset-row-detail">{{
             details(node(item))
           }}</span></span
-        ><template v-else
-          ><span class="asset-row-label"
-            ><span
-              class="asset-row-name"
-              :title="
-                node(item).file?.path ??
-                (node(item).key === ASSET_ROOT
-                  ? name?.trim() || item.label
-                  : folderPath(node(item).key))
-              "
-              >{{ item.label }}</span
-            ><span
-              v-if="described && node(item).key === rootKey"
-              class="asset-row-description"
-              :title="described"
-              >{{ described }}</span
-            ></span
-          ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
-            details(node(item))
-          }}</span></template
-        ><span v-if="details(node(item))" class="asset-row-detail">{{
-          details(node(item))
-        }}</span></template
+        ><span
+          v-if="!icons && described && node(item).key === rootKey"
+          class="asset-row-description"
+          :title="described"
+          >{{ described }}</span
+        ></template
       >
     </UTree>
     <AssetFileGrid
@@ -233,15 +231,20 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 .asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
 }
-.asset-row-label {
-  display: flex;
-  flex-direction: column;
+/* The name's line: the name, the room its details take after it, and the details at that line's
+   end. A head of its own keeps the room in the name's inline flow, so it wraps only when the name
+   leaves no room for it — the description stands under the head, never between them. */
+.asset-row-head {
+  position: relative;
+  display: block;
   min-width: 0;
 }
 .asset-row-name {
+  display: inline;
   overflow-wrap: anywhere;
 }
 .asset-row-description {
+  display: block;
   min-width: 0;
   overflow: hidden;
   color: var(--ui-text-muted);
