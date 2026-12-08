@@ -56,5 +56,20 @@ export function livePageUrl(value: unknown): string | undefined {
   }
 }
 
+/**
+ * A stream's public id, as the server's own pages show it: the start of the last segment of its
+ * page's address — the part a person matches against the link — never the server's own number,
+ * which its pages do not use. A page that names nothing falls back to the number the server gave.
+ */
+export function liveStreamShortId(id: string, url: string, length = 4): string {
+  try {
+    const last = new URL(url).pathname.split('/').filter(Boolean).at(-1)
+    if (last) return last.slice(0, length)
+  } catch {
+    /* Not an address: the server's own id is all there is. */
+  }
+  return id
+}
+
 /** The server every Canvas knows before any is added: asciinema's own. */
 export const defaultLiveServer = { id: 'asciinema.org', url: 'https://asciinema.org' } as const

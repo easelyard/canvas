@@ -23,7 +23,6 @@ export default {
     resize: 'Resize composer',
   },
   live: {
-    link: 'Link:',
     title: 'Live',
     on: 'Live',
     start: 'Start live stream',
