@@ -48,6 +48,7 @@ watch(
   () => {
     binary.value = false
     imageFailed.value = false
+    ticketRetried.value = false
   },
 )
 const pdfPreview = navigator.pdfViewerEnabled
@@ -59,6 +60,15 @@ const {
   ['image', 'audio', 'video', 'pdf'].includes(preview.value) ? props.path : undefined,
 )
 const imageFailed = ref(false)
+// A ticket lives ten minutes and the URL is the whole grant, so one the server no longer knows
+// (it restarted, or the ticket aged out under a paused element) earns one fresh ticket before the
+// preview gives up: the new URL makes the element load again by itself.
+const ticketRetried = ref(false)
+function previewFailed() {
+  if (ticketRetried.value) return void (imageFailed.value = true)
+  ticketRetried.value = true
+  retryTicket()
+}
 function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)
 }
@@ -164,7 +174,7 @@ onBeforeUnmount(() => {
       :src="url"
       :alt="filename"
       :read-only="readOnly"
-      @failed="imageFailed = true"
+      @failed="previewFailed"
     />
     <MediaPreview
       v-else-if="(preview === 'audio' || preview === 'video') && url"
@@ -173,6 +183,7 @@ onBeforeUnmount(() => {
       :src="url"
       :title="filename"
       :read-only="readOnly"
+      @failed="previewFailed"
       @download="download"
     />
     <CastPreview

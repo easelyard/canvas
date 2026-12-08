@@ -20,7 +20,7 @@ import {
 import type { Screen, TransportExit, WindowTransport } from './transport.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import type { NativeNotification } from '../shared/notification.ts'
+import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
 import type { RecordingState } from '../shared/recording.ts'
 import { blobFile } from './test-blobs.ts'
 
@@ -163,9 +163,11 @@ async function fixture(t: TestContext, options: { free?: () => number; quiet?: b
   let failOpen = false
   // While set, an open waits for it, as one over a slow connection does.
   let gate: Promise<void> | undefined
+  const announced: Omit<CanvasNotification, 'id'>[] = []
   const terminals: RecordingTerminals = {
     opened: new Events<LiveTerminal>(),
     windowState: (state) => void states.push(state),
+    announce: (notice) => void announced.push(notice),
     publish: async (_sourceId, _windowId, message) =>
       void published.push(message as RecordingState),
     async open() {

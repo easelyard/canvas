@@ -907,6 +907,10 @@ export class TerminalManager {
   get notifications(): Subscribable<CanvasNotification> {
     return this.intake.notifications
   }
+  /** A notice Canvas itself raises, told to every browser as one. */
+  announce(notification: Omit<CanvasNotification, 'id'>) {
+    this.intake.announce(notification)
+  }
   /** The progress of the source's open windows, by window. */
   progress(sourceId: string): Map<string, WindowProgress> {
     const result = new Map<string, WindowProgress>()

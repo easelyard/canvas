@@ -315,36 +315,3 @@ export function useAutomationPrompts() {
     { immediate: true },
   )
 }
-
-/**
- * A session that starts is a notice in every browser with Automation on, which leads to it. The
- * sessions already running when this browser first hears of an instance started before it looked.
- */
-export function useAutomationStarts() {
-  const workspace = useWorkspaceStore()
-  const automation = useAutomation()
-  let known: { instance: string; ids: Set<string> } | undefined
-  watch(
-    () => [workspace.state?.instanceId, automation.sessions.value] as const,
-    ([instance, sessions]) => {
-      if (!instance) return
-      const ids = new Set(sessions.map((session) => session.id))
-      const before = known?.instance === instance ? known.ids : undefined
-      known = { instance, ids }
-      if (!before || !automation.enabled.value) return
-      for (const session of sessions)
-        if (!before.has(session.id))
-          notify.info(t('automation.started', { name: sentenceName(session.name) }), {
-            icon: 'i-lucide-bot',
-            actions: [
-              {
-                ...toastAction,
-                label: t('automation.open'),
-                onClick: () => showSession(session.id),
-              },
-            ],
-          })
-    },
-    { immediate: true },
-  )
-}

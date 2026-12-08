@@ -1,5 +1,5 @@
 import { isCompletionToken, sameCompletion } from '../../../../shared/completion'
-import type { CanvasNotification } from '../../../../shared/notification'
+import { notificationKey, type CanvasNotification } from '../../../../shared/notification'
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
 import type { SourceResource } from '../../api/types'
 
@@ -9,15 +9,20 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
   return (
     typeof event.id === 'string' &&
     typeof event.sourceId === 'string' &&
-    typeof event.title === 'string' &&
-    ['attention', 'done', 'update', 'custom'].includes(event.kind) &&
+    (event.title === undefined || typeof event.title === 'string') &&
+    ['attention', 'done', 'update', 'custom', 'asset', 'session', 'failure'].includes(event.kind) &&
     (event.completion === undefined || isCompletionToken(event.completion)) &&
-    ['body', 'agent', 'spaceId', 'windowId', 'paneId'].every((key) => {
+    (event.failure === undefined || event.failure === 'recording' || event.failure === 'live') &&
+    ['body', 'agent', 'spaceId', 'windowId', 'paneId', 'assetId', 'sessionId'].every((key) => {
       const field = event[key as keyof CanvasNotification]
       return field === undefined || typeof field === 'string'
     })
   )
 }
+
+/** A notice Canvas raises about something that happened, not about a pane's state. */
+export const isNotice = (event: CanvasNotification) =>
+  event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
 
 function notificationLocation(event: CanvasNotification, resources: readonly SourceResource[]) {
   const source = resources.find((source) => source.id === event.sourceId)
@@ -38,11 +43,13 @@ export function notificationTarget(
   return target?.source.status === 'online' && !target.source.error ? target : undefined
 }
 
-/** Read acknowledgements retain Done; a newer task invalidates its notification. */
+/** Read acknowledgements retain Done; a newer task invalidates its notification. A fact Canvas
+ *  raised stays what happened, whatever any window shows now. */
 export function notificationPresent(
   event: CanvasNotification,
   resources: readonly SourceResource[],
 ): boolean {
+  if (isNotice(event)) return true
   const source = resources.find((source) => source.id === event.sourceId)
   return (
     !!source &&
@@ -131,13 +138,7 @@ export function notificationToastId(
   return `${prefix}${notificationKey(event)}:${event.kind}:${heading}\n${body}`
 }
 
-export function notificationKey(event: CanvasNotification) {
-  return event.paneId
-    ? `${event.sourceId}/pane/${event.paneId}`
-    : event.windowId
-      ? `${event.sourceId}/window/${event.windowId}`
-      : event.id
-}
+export { notificationKey }
 
 /** A completion remains the same event after its shared read state becomes Idle. */
 export function notificationCurrent(

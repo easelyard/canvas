@@ -163,6 +163,7 @@ export async function bridgeFixture(t: TestContext) {
     terminals: {
       windowState: () => {},
       publish: async (_sourceId, windowId, message) => void published.push({ windowId, message }),
+      announce: () => {},
     },
     recordings: { mark: (_sourceId, windowId, label) => void marks.push({ windowId, label }) },
   } satisfies AutomationOptions

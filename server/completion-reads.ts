@@ -16,8 +16,13 @@ const kind = 'completion-read'
 interface Known {
   connection: string
   windows: Map<string, WindowMetadata>
-  /** The last full snapshot taken in, and the server generations seen to end before it. */
-  snapshot?: { owner: object; bootId: string; revision: number; retired: Set<string> }
+  /**
+   * The server generation this connection carries. A terminal server that starts again drops the
+   * connection, so a connection carries exactly one generation; any other is an overtaken report.
+   */
+  bootId?: string
+  /** The last full snapshot taken in, and the observer that took it. */
+  snapshot?: { owner: object; revision: number }
 }
 
 /** One single-user Canvas owns these read watermarks; browser views only acknowledge them. */
@@ -77,17 +82,10 @@ export class CompletionReads {
     if (!this.current(source)) return
     const known = this.knownOf(source),
       previous = known.snapshot
-    if (
-      previous?.retired.has(state.bootId) ||
-      (previous?.owner === owner &&
-        previous.bootId === state.bootId &&
-        previous.revision > state.revision)
-    )
-      return
-    const retired = previous?.retired || new Set<string>()
-    if (previous && previous.bootId !== state.bootId) retired.add(previous.bootId)
-    if (retired.size > 8) retired.delete(retired.values().next().value!)
-    known.snapshot = { ...state, owner, retired }
+    if (known.bootId !== undefined && known.bootId !== state.bootId) return
+    if (previous?.owner === owner && previous.revision > state.revision) return
+    known.bootId = state.bootId
+    known.snapshot = { owner, revision: state.revision }
     for (const window of windows) this.observe(source, window)
     const present = new Set(windows.map((window) => window.id))
     for (const id of known.windows.keys()) if (!present.has(id)) known.windows.delete(id)
@@ -104,14 +102,10 @@ export class CompletionReads {
   }
   observe(source: Source, metadata: WindowMetadata): WindowMetadata {
     if (!this.current(source) || !metadata.bootId) return metadata
-    const { windows } = this.knownOf(source)
-    if (metadata.readAuthority === 'native') {
-      windows.set(metadata.id, metadata)
-      return metadata
-    }
-    // A server that started again knows none of the windows before.
-    const boot = windows.values().next().value?.bootId
-    if (boot && boot !== metadata.bootId) windows.clear()
+    const known = this.knownOf(source),
+      { windows } = known
+    if (known.bootId !== undefined && known.bootId !== metadata.bootId) return metadata
+    known.bootId = metadata.bootId
     if (!this.record(source, metadata.bootId) && this.store.get(kind, source.id))
       this.store.remove(kind, source.id)
     const old = windows.get(metadata.id)

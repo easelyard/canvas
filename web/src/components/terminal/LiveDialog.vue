@@ -92,11 +92,26 @@ const serverItems = computed<DropdownMenuItem[][]>(() => [
     },
   ],
 ])
-const streamItems = computed(() => [
-  { value: 'new', label: t('terminal.live.newStream') },
+// A stream shows what its id names it by and whether it is streaming, as an agent shows its state:
+// a dot, the start of the id, and the title. One already streaming is no destination — the server
+// starts nothing into it — so it is shown, and not offered.
+interface StreamItem {
+  value: string
+  label: string
+  /** The start of the stream's id; the new-stream row has none. */
+  id: string
+  /** Whether someone streams to it now; the new-stream row is no stream. */
+  live: boolean
+  disabled?: boolean
+}
+const streamItems = computed<StreamItem[]>(() => [
+  { value: 'new', label: t('terminal.live.newStream'), id: '', live: false },
   ...streams.value.map((stream) => ({
     value: stream.id,
-    label: stream.title || stream.url.replace(/^https?:\/\//u, ''),
+    label: stream.title || t('terminal.live.untitled'),
+    id: stream.id.slice(0, 8),
+    live: stream.live,
+    ...(stream.live ? { disabled: true } : {}),
   })),
 ])
 const ready = computed(() => phase.value === 'ready' && !control.busy.value)
@@ -387,7 +402,17 @@ async function copy(value: string) {
             value-key="value"
             color="neutral"
             :aria-label="t('terminal.live.stream')"
-          />
+          >
+            <template #item-label="{ item }">
+              <span v-if="item.value === 'new'" class="truncate">{{ item.label }}</span>
+              <span v-else class="live-stream">
+                <span class="live-dot" :class="{ 'is-idle': !item.live }" aria-hidden="true" /><span
+                  class="live-stream-id"
+                  >{{ item.id }}</span
+                ><span class="live-stream-title" :title="item.label">{{ item.label }}</span>
+              </span>
+            </template>
+          </USelectMenu>
           <div v-if="streamsFailed" class="live-stream-failed">
             <span>{{ t('terminal.live.streamFailed') }}</span>
             <UButton color="neutral" variant="link" size="xs" class="p-0" @click="loadStreams()">{{
@@ -500,9 +525,34 @@ async function copy(value: string) {
   gap: 0.5rem;
 }
 .live-dot {
+  flex: 0 0 auto;
   width: 0.5rem;
   height: 0.5rem;
+  border-radius: 50%;
   background: var(--ui-success);
+}
+/* Nothing streams to it: the same dot, without its colour. */
+.live-dot.is-idle {
+  background: var(--ui-color-neutral-600);
+}
+.live-stream {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.live-stream-id {
+  flex: 0 0 auto;
+  color: var(--ui-text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs);
+}
+.live-stream-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .live-url {
   flex: 1;

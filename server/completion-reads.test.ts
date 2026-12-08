@@ -218,12 +218,28 @@ test('native projection revisions are local to the intake owner; pane transition
     11,
     'pane sequence protects owner handoff from stale cache',
   )
+  // A connection carries one server generation: a snapshot from another is overtaken, both ways.
   reads.observeSnapshot(source, [completed(1, 'new-boot')], { bootId: 'new-boot', revision: 1 }, {})
+  assert.equal(
+    reads.completion(source, 'left')?.completion.bootId,
+    'boot',
+    'another generation cannot enter a live connection',
+  )
+  reads.observeSnapshot(source, [completed(99)], { bootId: 'boot', revision: 999 }, firstOwner)
+  assert.equal(reads.completion(source, 'left')?.completion.sequence, 99)
+  // A server that starts again drops the connection; the generation after it is taken up afresh.
+  reads.disconnected(source.id)
+  reads.observeSnapshot(source, [completed(1, 'new-boot')], { bootId: 'new-boot', revision: 1 }, {})
+  assert.equal(
+    reads.completion(source, 'left')?.completion.bootId,
+    'new-boot',
+    'a new connection takes in the generation it carries',
+  )
   reads.observeSnapshot(source, [completed(99)], { bootId: 'boot', revision: 999 }, firstOwner)
   assert.equal(
     reads.completion(source, 'left')?.completion.bootId,
     'new-boot',
-    'retired endpoint cannot revive an old herdr boot',
+    'an old generation cannot revive after the connection dropped',
   )
 })
 

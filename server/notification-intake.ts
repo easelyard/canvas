@@ -59,6 +59,12 @@ export class NotificationIntake implements Disposable {
     }
   }
 
+  /** A notice Canvas itself raises: an Asset arrived, a session began, a recording failed. */
+  announce(notification: Omit<CanvasNotification, 'id'>) {
+    if (!this.accepting(notification.sourceId)) return
+    this.notifications.emit({ ...notification, id: randomUUID() })
+  }
+
   /** A notice that one of the source's windows raised. */
   receive(source: Source, window: Window, notification: NativeNotification) {
     if (!this.accepting(source.id) || window.closed) return

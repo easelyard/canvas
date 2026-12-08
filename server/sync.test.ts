@@ -129,7 +129,7 @@ test('slow readers receive the latest state without an unbounded mutation queue'
   assert.equal(latest.revision, 50)
 })
 
-test('live notifications reach authenticated subscribers, bound bursts and retire with their sessions', async (t) => {
+test('live notifications reach authenticated subscribers, coalesce by pane and retire with their sessions', async (t) => {
   const f = fixture(t),
     sourceId = testSourceId()
   f.store.put('source', {
@@ -151,15 +151,22 @@ test('live notifications reach authenticated subscribers, bound bursts and retir
   await first.cancel()
   assert.equal(f.notifications.size, 1)
 
-  for (let index = 0; index < 40; index++) f.notify(event(`burst-${index}`))
+  // A slow browser hears a pane as it last stood: what a burst passed through is not replayed.
+  for (let index = 0; index < 40; index++)
+    f.notify({ ...event(`burst-${index}`), windowId: 'window', paneId: 'pane' })
   const received: string[] = []
-  // One event can already be in the stream; the bounded queue keeps the latest burst.
-  for (let index = 0; index < 33; index++)
-    received.push(((await second.next()).state as unknown as CanvasNotification).id)
-  assert.equal(received[0], 'burst-0')
+  for (let index = 0; index < 40; index++) {
+    const next = (await second.next()).state as unknown as CanvasNotification
+    assert.equal(next.sourceId, sourceId)
+    received.push(next.id)
+    if (next.id === 'burst-39') break
+  }
+  assert.equal(received.at(-1), 'burst-39', 'the pane is heard as it last stood')
+  assert.ok(received.length < 40, 'the notices it passed through are coalesced, not queued')
   assert.deepEqual(
-    received.slice(1),
-    Array.from({ length: 32 }, (_, index) => `burst-${index + 8}`),
+    received.slice(0, -1),
+    Array.from({ length: received.length - 1 }, (_, index) => `burst-${index}`),
+    'what was sent before the last is in order and never repeats',
   )
 
   const returned = await f.subscribe()

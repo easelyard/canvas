@@ -34,6 +34,7 @@ import { captureAddress } from './capture-address.ts'
 import { SourcePreviewService } from './source-preview.ts'
 import { RecordingService } from './recording.ts'
 import { LiveService } from './live.ts'
+import type { CanvasNotification } from '../shared/notification.ts'
 import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
 import { sendComposer } from './composer-send.ts'
 import { buildInfo } from './build-info.ts'
@@ -79,6 +80,8 @@ store.on('change', (normalGeometryChanged: boolean) => {
   if (normalGeometryChanged) terminals.refreshNormalSizes()
   watchers.sync()
 })
+// An Asset's arrival is a notice like any other: one channel says everything worth interrupting for.
+store.on('asset-push', (notice: Omit<CanvasNotification, 'id'>) => terminals.announce(notice))
 const recordings = new RecordingService({
   store,
   assets,

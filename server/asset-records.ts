@@ -14,13 +14,13 @@ import {
   type AssetOrder,
   type AssetPage,
   type AssetProvenance,
-  type AssetPush,
   type AssetSummary,
   type AssetVersionView,
   type AssetView,
   type ProvenanceKind,
   provenanceKinds,
 } from '../shared/assets.ts'
+import type { CanvasNotification } from '../shared/notification.ts'
 import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { Canvas, FileOrigin, Store } from './state.ts'
 
@@ -338,15 +338,15 @@ export class AssetRecords {
     if (result.changes) this.changed()
   }
 
-  /** A terminal sent this Asset's files: every open browser hears of it, as it happens. */
-  private announced(asset: AssetView, pushedAt: number) {
+  /** Material arrived: every browser hears of it as a notice, as it happens. */
+  private announced(asset: AssetView) {
     this.store.emit('asset-push', {
-      id: asset.id,
-      pushedAt,
-      name: asset.name,
-      ...(asset.sourceId ? { sourceId: asset.sourceId } : {}),
+      kind: 'asset',
+      sourceId: asset.sourceId ?? '',
       ...(asset.windowId ? { windowId: asset.windowId } : {}),
-    } satisfies AssetPush)
+      assetId: asset.id,
+      title: asset.name,
+    } satisfies Omit<CanvasNotification, 'id'>)
   }
 
   private transaction<T>(task: () => T): T {
@@ -428,7 +428,7 @@ export class AssetRecords {
     })
     this.changed()
     const asset = this.get(id)!
-    if (input.pushed) this.announced(asset, now)
+    if (input.pushed) this.announced(asset)
     return asset
   }
 
@@ -547,7 +547,7 @@ export class AssetRecords {
     })
     this.changed()
     const asset = this.get(id)!
-    if (changed.length && options.pushed) this.announced(asset, now)
+    if (changed.length && options.pushed) this.announced(asset)
     return { asset, changed, unchanged }
   }
 

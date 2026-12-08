@@ -7,7 +7,17 @@ import {
 } from '../../composables/notifications/notification-settings'
 
 type Focus = { sourceId: string; windowId: string; paneId?: string }
-type Delivery = { backend: string; id: string; sound?: boolean; system?: boolean; quiet?: boolean }
+type Delivery = {
+  backend: string
+  id: string
+  /** When this browser first heard it: only a re-delivery within the window is the same notice. */
+  at: number
+  sound?: boolean
+  system?: boolean
+  quiet?: boolean
+}
+/** How long a notice stays known: far longer than any re-delivery, far shorter than a tab's life. */
+const EFFECT_WINDOW_MS = 10_000
 const effectsKey = 'canvas:notifications:effects'
 const focusKey = 'canvas:notifications:focus'
 const badgeKey = 'canvas:notifications:badge-owner'
@@ -120,28 +130,31 @@ export async function deliverNotificationEffects(
   await locked(effectsKey, async () => {
     if (!options.valid()) return
     const value = read(effectsKey)
-    const recent: Delivery[] = Array.isArray(value?.events)
-      ? value.events
-          .slice(-256)
-          .filter(
-            (item: Delivery) =>
-              item && typeof item.backend === 'string' && typeof item.id === 'string',
-          )
-      : []
-    const record = recent.find((item) => item.backend === instance && item.id === event.id) || {
-      backend: instance,
-      id: event.id,
-    }
-    if (!recent.includes(record)) recent.push(record)
-    if (recent.length > 256) recent.shift()
     const storedFocus = read(focusKey)
     const focus: Focus | undefined =
       storedFocus?.backend === instance && (await ownerAlive(storedFocus.owner))
         ? storedFocus
         : undefined
     if (!options.valid()) return
-    const now = Date.now(),
-      backends = new Set(recent.map((item) => item.backend))
+    // The clock is read once the lookups are done, so a cooldown begins when its effect runs.
+    const now = Date.now()
+    const recent: Delivery[] = Array.isArray(value?.events)
+      ? value.events.filter(
+          (item: Delivery) =>
+            item &&
+            typeof item.backend === 'string' &&
+            typeof item.id === 'string' &&
+            Number.isFinite(item.at) &&
+            now - item.at < EFFECT_WINDOW_MS,
+        )
+      : []
+    const record = recent.find((item) => item.backend === instance && item.id === event.id) || {
+      backend: instance,
+      id: event.id,
+      at: now,
+    }
+    if (!recent.includes(record)) recent.push(record)
+    const backends = new Set(recent.map((item) => item.backend))
     const sounds = new Map(
       Object.entries(value?.sounds || {}).filter(
         (entry): entry is [string, number] =>

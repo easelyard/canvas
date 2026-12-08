@@ -19,6 +19,8 @@ export type ReadMedia = (
   session: string,
   download: boolean,
 ) => Promise<DownloadResponse | undefined>
+// A ticket is a capability URL for one file, good for ten minutes: `<img src>` carries no token,
+// so the URL itself is the grant. Every open sweeps the expired ones, which is the whole bound.
 const lifetime = 10 * 60_000
 
 export class MediaTickets {
@@ -39,7 +41,6 @@ export class MediaTickets {
     const now = this.now()
     for (const [id, ticket] of this.tickets)
       if (ticket.expiresAt <= now || !this.validSession(ticket.session)) this.tickets.delete(id)
-    if (this.tickets.size >= 2048) this.tickets.delete(this.tickets.keys().next().value!)
     const id = randomBytes(32).toString('base64url'),
       expiresAt = now + lifetime
     this.tickets.set(id, { path, session, download, expiresAt })
