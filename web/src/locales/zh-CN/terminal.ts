@@ -23,7 +23,6 @@ export default {
     resize: '调整编辑输入高度',
   },
   live: {
-    link: '链接：',
     title: '直播',
     on: '直播中',
     start: '开始直播',

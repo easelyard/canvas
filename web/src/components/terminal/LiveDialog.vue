@@ -25,6 +25,7 @@ import {
 } from '../../composables/terminal/live'
 import {
   defaultLiveServer,
+  liveStreamShortId,
   type LiveServerSummary,
   type LiveStreamSummary,
 } from '../../../../shared/live'
@@ -98,7 +99,7 @@ const serverItems = computed<DropdownMenuItem[][]>(() => [
 interface StreamItem {
   value: string
   label: string
-  /** The start of the stream's id; the new-stream row has none. */
+  /** The stream's public id, as the server's own pages show it; the new-stream row has none. */
   id: string
   /** Whether someone streams to it now; the new-stream row is no stream. */
   live: boolean
@@ -109,7 +110,7 @@ const streamItems = computed<StreamItem[]>(() => [
   ...streams.value.map((stream) => ({
     value: stream.id,
     label: stream.title || t('terminal.live.untitled'),
-    id: stream.id.slice(0, 8),
+    id: liveStreamShortId(stream.id, stream.url),
     live: stream.live,
     ...(stream.live ? { disabled: true } : {}),
   })),
@@ -270,7 +271,7 @@ async function copy(value: string) {
     :title="t('terminal.live.title')"
     :ui="{
       content: 'terminal-live-dialog [--dialog-width:27rem]',
-      footer: control.state.value ? 'justify-between' : undefined,
+      footer: control.state.value ? 'justify-end' : undefined,
     }"
     @update:open="
       (open) => {
@@ -280,7 +281,6 @@ async function copy(value: string) {
   >
     <template #body>
       <div v-if="control.state.value" class="live-link">
-        <span class="live-label">{{ t('terminal.live.link') }}</span>
         <a
           class="live-url"
           :href="control.state.value.url"
@@ -431,11 +431,6 @@ async function copy(value: string) {
         >{{ t('terminal.live.start') }}</UButton
       >
       <template v-else>
-        <span class="live-status"
-          ><span class="live-dot rounded-full" aria-hidden="true" />{{
-            t('terminal.live.on')
-          }}</span
-        >
         <span class="live-actions">
           <UButton
             :href="control.state.value.url"
@@ -508,13 +503,6 @@ async function copy(value: string) {
 }
 .live-stream-failed {
   display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-}
-.live-status {
-  display: inline-flex;
   align-items: center;
   gap: 0.375rem;
   color: var(--ui-text-muted);
