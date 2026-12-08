@@ -212,6 +212,18 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
 
 /** Close only Canvas-owned socket forwards; no workstation SSH configuration changes. */
 
+/** Why a command failed, in one line. The command itself is never reported: here it can be a
+ * whole remote bootstrap script, and this text is shown wherever the connection is. */
+function failure(
+  file: string,
+  error: { killed?: boolean; code?: string | number | null; signal?: string | null },
+): string {
+  if (error.killed) return `Timed out after ${COMMAND_TIMEOUT / 1000} s`
+  if (typeof error.code === 'number') return `${file} exited with code ${error.code}`
+  if (error.code) return `${file} could not run (${error.code})`
+  return `${file} stopped${error.signal ? ` (${error.signal})` : ''}`
+}
+
 export async function execute(
   command: { file: string; args: string[] },
   env = commandEnvironment(),
@@ -230,7 +242,7 @@ export async function execute(
       },
       (error, stdout, stderr) => {
         if (error) {
-          const detail = stderr.trim().slice(0, 1200) || error.message
+          const detail = stderr.trim().slice(0, 1200) || failure(command.file, error)
           reject(new Error(detail))
         } else resolve(stdout.trimEnd())
       },
