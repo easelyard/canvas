@@ -8,6 +8,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
 import UModal from '../CanvasModal.vue'
+import LiveStreamRow from './LiveStreamRow.vue'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import { errorMessage, notify } from '../../composables/notify'
 import type { useLiveControl } from '../../composables/terminal/live-control'
@@ -115,6 +116,8 @@ const streamItems = computed<StreamItem[]>(() => [
     ...(stream.live ? { disabled: true } : {}),
   })),
 ])
+// The field says what the list said: the chosen stream draws with the same dot, id and title.
+const chosen = computed(() => streamItems.value.find((item) => item.value === streamId.value))
 const ready = computed(() => phase.value === 'ready' && !control.busy.value)
 
 /** The account's streams whose id or title begins with what was typed, newest first. */
@@ -405,12 +408,18 @@ async function copy(value: string) {
           >
             <template #item-label="{ item }">
               <span v-if="item.value === 'new'" class="truncate">{{ item.label }}</span>
-              <span v-else class="live-stream">
-                <span class="live-dot" :class="{ 'is-idle': !item.live }" aria-hidden="true" /><span
-                  class="live-stream-id"
-                  >{{ item.id }}</span
-                ><span class="live-stream-title" :title="item.label">{{ item.label }}</span>
-              </span>
+              <LiveStreamRow v-else :id="item.id" :label="item.label" :live="item.live" />
+            </template>
+            <template #default>
+              <LiveStreamRow
+                v-if="chosen && chosen.value !== 'new'"
+                :id="chosen.id"
+                :label="chosen.label"
+                :live="chosen.live"
+              />
+              <span v-else class="truncate">{{
+                chosen?.label ?? t('terminal.live.newStream')
+              }}</span>
             </template>
           </USelectMenu>
           <div v-if="streamsFailed" class="live-stream-failed">
@@ -511,36 +520,6 @@ async function copy(value: string) {
 .live-actions {
   display: flex;
   gap: 0.5rem;
-}
-.live-dot {
-  flex: 0 0 auto;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--ui-success);
-}
-/* Nothing streams to it: the same dot, without its colour. */
-.live-dot.is-idle {
-  background: var(--ui-color-neutral-600);
-}
-.live-stream {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-.live-stream-id {
-  flex: 0 0 auto;
-  color: var(--ui-text-muted);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--text-xs);
-}
-.live-stream-title {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .live-url {
   flex: 1;
