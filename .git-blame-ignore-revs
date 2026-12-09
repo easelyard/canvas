@@ -1,2 +1,5 @@
 # Repository-wide prettier format
 867ccec4f481235d00e27761e63eaab7e34b92df
+
+# Reformat Vue templates with htmlWhitespaceSensitivity: ignore
+40ceecf9896aa61fb86e5d0d7694365fe72c5de9
