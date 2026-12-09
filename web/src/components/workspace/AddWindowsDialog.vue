@@ -111,15 +111,15 @@ function keepSearching(event: KeyboardEvent) {
       </UForm>
     </template>
     <template #footer>
-      <span class="min-w-0 flex-1 truncate text-xs text-muted">{{
-        t('app.selectedWindows', chosen.length)
-      }}</span>
-      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">{{
-        t('common.cancel')
-      }}</UButton>
-      <UButton type="submit" :form="formId" :loading="busy" :disabled="!chosen.length">{{
-        t('app.addToCanvas')
-      }}</UButton>
+      <span class="min-w-0 flex-1 truncate text-xs text-muted">
+        {{ t('app.selectedWindows', chosen.length) }}
+      </span>
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">
+        {{ t('common.cancel') }}
+      </UButton>
+      <UButton type="submit" :form="formId" :loading="busy" :disabled="!chosen.length">
+        {{ t('app.addToCanvas') }}
+      </UButton>
     </template>
   </UModal>
 </template>

@@ -218,10 +218,10 @@ onBeforeUnmount(() => {
         @reading="(value) => emit('reading', value)"
       />
       <div v-if="truncated" class="file-text-truncated">
-        <span>{{ t('panels.preview.truncated') }}</span
-        ><UButton variant="link" size="xs" class="shrink-0 p-0" @click="download">{{
-          t('panels.file.downloadOriginal')
-        }}</UButton>
+        <span>{{ t('panels.preview.truncated') }}</span>
+        <UButton variant="link" size="xs" class="shrink-0 p-0" @click="download">
+          {{ t('panels.file.downloadOriginal') }}
+        </UButton>
       </div>
     </div>
     <template v-else-if="preview === 'pdf' && pdfPreview && url">

@@ -103,9 +103,9 @@ function removeSource(source: Source) {
     }"
   >
     <template #body>
-      <UButton icon="i-lucide-plus" block @click="editSource()">{{
-        t('app.addConnection')
-      }}</UButton>
+      <UButton icon="i-lucide-plus" block @click="editSource()">
+        {{ t('app.addConnection') }}
+      </UButton>
       <FeatureSkeleton
         v-if="!workspace.state && !workspace.loadFailure"
         variant="row"
@@ -194,9 +194,9 @@ function removeSource(source: Source) {
             >
               <header class="flex items-center gap-1">
                 <UIcon name="i-lucide-layers" class="size-3.5 flex-none text-muted" />
-                <strong class="min-w-0 flex-1 truncate text-sm font-medium">{{
-                  space.name
-                }}</strong>
+                <strong class="min-w-0 flex-1 truncate text-sm font-medium">
+                  {{ space.name }}
+                </strong>
                 <UButton
                   icon="i-lucide-square-plus"
                   color="neutral"

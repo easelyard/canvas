@@ -85,8 +85,8 @@ const icons = {
             layout?.end(id, event.params.width, event.params.height, event.params.x, event.params.y)
         "
       >
-        <span class="layout-resize-glyph"
-          ><UIcon
+        <span class="layout-resize-glyph">
+          <UIcon
             :name="
               position === 'right'
                 ? 'i-lucide-move-horizontal'
@@ -94,7 +94,8 @@ const icons = {
                   ? 'i-lucide-move-vertical'
                   : 'i-lucide-move-diagonal-2'
             "
-        /></span>
+          />
+        </span>
       </NodeResizeControl>
     </template>
   </template>

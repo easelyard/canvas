@@ -37,19 +37,19 @@ const { t } = useI18n()
       class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
     />
     <span class="preview-status-words">
-      <span>{{
-        loading ? t('common.loading') : (message ?? t('panels.preview.unavailable'))
-      }}</span>
-      <span v-if="description" class="preview-status-reason" :title="descriptionTitle">{{
-        description
-      }}</span>
+      <span>
+        {{ loading ? t('common.loading') : (message ?? t('panels.preview.unavailable')) }}
+      </span>
+      <span v-if="description" class="preview-status-reason" :title="descriptionTitle">
+        {{ description }}
+      </span>
     </span>
-    <UButton v-if="retry" variant="link" size="xs" @click="retry()">{{
-      t('common.retry')
-    }}</UButton>
-    <UButton v-if="download" variant="link" size="xs" @click="emit('download')">{{
-      download
-    }}</UButton>
+    <UButton v-if="retry" variant="link" size="xs" @click="retry()">
+      {{ t('common.retry') }}
+    </UButton>
+    <UButton v-if="download" variant="link" size="xs" @click="emit('download')">
+      {{ download }}
+    </UButton>
   </div>
 </template>
 

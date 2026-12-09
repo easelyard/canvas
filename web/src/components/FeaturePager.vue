@@ -29,9 +29,9 @@ const sizes = computed(() =>
 
 <template>
   <template v-if="shown">
-    <span v-if="busy" class="feature-pager-busy" role="status" :aria-label="t('common.loading')"
-      ><UIcon name="i-lucide-loader-circle" class="size-3.5 motion-safe:animate-spin"
-    /></span>
+    <span v-if="busy" class="feature-pager-busy" role="status" :aria-label="t('common.loading')">
+      <UIcon name="i-lucide-loader-circle" class="size-3.5 motion-safe:animate-spin" />
+    </span>
     <UPagination
       v-model:page="page"
       :total="total"

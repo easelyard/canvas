@@ -68,12 +68,10 @@ function move(event: KeyboardEvent) {
         :aria-label="node.label"
         @click="activate(node)"
       >
-        <span class="asset-tile-icon"
-          ><AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" /><FileIcon
-            v-else
-            :name="nodeIcon(node)"
-            :size="48"
-        /></span>
+        <span class="asset-tile-icon">
+          <AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" />
+          <FileIcon v-else :name="nodeIcon(node)" :size="48" />
+        </span>
         <span v-if="captions" class="asset-tile-name">{{ node.label }}</span>
       </button>
     </li>

@@ -27,8 +27,9 @@ const field = settingsField
         <span
           class="w-3 shrink-0 text-center text-xs tabular-nums text-dimmed"
           :title="t(index === 0 ? 'settings.primaryFont' : 'settings.fallbackFont')"
-          >{{ n(index + 1) }}</span
         >
+          {{ n(index + 1) }}
+        </span>
         <UInputMenu
           :model-value="entry.family"
           mode="autocomplete"
@@ -41,8 +42,9 @@ const field = settingsField
           :placeholder="t('settings.fontPlaceholder')"
           :maxlength="100"
           @update:model-value="editor.setFamily(index, $event)"
-          ><template #empty>{{ t('settings.localFont') }}</template></UInputMenu
         >
+          <template #empty>{{ t('settings.localFont') }}</template>
+        </UInputMenu>
         <UFieldGroup>
           <UButton
             type="button"
@@ -84,8 +86,9 @@ const field = settingsField
       :disabled="editor.draft.stack.length >= 12"
       :aria-label="t('settings.addFont')"
       @click="editor.addFont"
-      >{{ t('settings.add') }}</UButton
     >
+      {{ t('settings.add') }}
+    </UButton>
     <UFormField :label="t('settings.ligatures')" orientation="horizontal" :ui="field">
       <USwitch
         :model-value="editor.draft.ligatures"
@@ -97,13 +100,12 @@ const field = settingsField
       :label="t('settings.preview')"
       :ui="{ labelWrapper: 'justify-start gap-2', hint: 'text-xs' }"
     >
-      <template v-if="editor.loading || editor.saving" #hint
-        ><span class="font-loading inline-flex items-center gap-1.5" role="status"
-          ><UIcon name="i-lucide-loader-circle" class="size-3 animate-spin" />{{
-            t(editor.saving ? 'settings.applying' : 'settings.loadingFont')
-          }}</span
-        ></template
-      >
+      <template v-if="editor.loading || editor.saving" #hint>
+        <span class="font-loading inline-flex items-center gap-1.5" role="status">
+          <UIcon name="i-lucide-loader-circle" class="size-3 animate-spin" />
+          {{ t(editor.saving ? 'settings.applying' : 'settings.loadingFont') }}
+        </span>
+      </template>
       <pre
         class="font-preview"
         :style="editor.previewStyle"

@@ -58,10 +58,10 @@ function copy() {
         class="flex flex-col items-center gap-3 p-5 text-center text-sm"
         role="alert"
       >
-        <span>{{ t('account.qrFailed') }}</span
-        ><UButton color="neutral" variant="outline" @click="retry++">{{
-          t('common.retry')
-        }}</UButton>
+        <span>{{ t('account.qrFailed') }}</span>
+        <UButton color="neutral" variant="outline" @click="retry++">
+          {{ t('common.retry') }}
+        </UButton>
       </div>
       <span v-else class="p-5 text-sm" role="status">{{ t('common.loading') }}</span>
     </div>
@@ -69,8 +69,8 @@ function copy() {
       <strong class="max-w-full [overflow-wrap:anywhere]">{{ name }}</strong>
       <span class="max-w-full text-muted [overflow-wrap:anywhere]">{{ username }}</span>
       <div class="mt-2 flex w-full items-center gap-1.5 text-left text-muted">
-        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ base }}</span
-        ><UButton
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ base }}</span>
+        <UButton
           type="button"
           icon="i-lucide-copy"
           color="neutral"

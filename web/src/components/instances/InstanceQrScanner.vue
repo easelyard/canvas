@@ -166,13 +166,15 @@ onBeforeUnmount(() => {
               :name="camera === 'failed' ? 'i-lucide-camera-off' : 'i-lucide-scan-qr-code'"
               class="size-8"
             />
-            <span>{{
-              reading
-                ? t('instances.readingQr')
-                : camera === 'failed'
-                  ? t('instances.cameraUnavailable')
-                  : t('common.loading')
-            }}</span>
+            <span>
+              {{
+                reading
+                  ? t('instances.readingQr')
+                  : camera === 'failed'
+                    ? t('instances.cameraUnavailable')
+                    : t('common.loading')
+              }}
+            </span>
           </div>
         </div>
         <UAlert
@@ -202,8 +204,9 @@ onBeforeUnmount(() => {
         icon="i-lucide-camera"
         :aria-label="t('instances.useCamera')"
         @click="retryCamera"
-        >{{ t('common.retry') }}</UButton
       >
+        {{ t('common.retry') }}
+      </UButton>
       <UButton
         type="button"
         color="neutral"
@@ -211,8 +214,9 @@ onBeforeUnmount(() => {
         icon="i-lucide-image"
         :loading="reading"
         @click="fileInput?.click()"
-        >{{ t('instances.chooseQrImage') }}</UButton
       >
+        {{ t('instances.chooseQrImage') }}
+      </UButton>
     </template>
   </UModal>
 </template>

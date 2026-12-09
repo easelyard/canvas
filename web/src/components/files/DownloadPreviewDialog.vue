@@ -365,12 +365,13 @@ onBeforeUnmount(() => request?.abort())
         :split="mobileHeader"
         :edge="mobileHeader && expanded"
       >
-        <span v-if="preparing" class="download-preview-pending" role="status"
-          ><UIcon
+        <span v-if="preparing" class="download-preview-pending" role="status">
+          <UIcon
             name="i-lucide-loader-circle"
             class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-          />{{ t('common.loading') }}</span
-        >
+          />
+          {{ t('common.loading') }}
+        </span>
         <DialogTitle class="download-preview-title" :class="{ 'sr-only': preparing }">
           <UIcon
             v-if="downloadPreview.preview === 'site'"
@@ -387,8 +388,8 @@ onBeforeUnmount(() => request?.abort())
             +{{ n(downloadPreviewCount - 1) }}
           </span>
         </DialogTitle>
-        <template #actions
-          ><div ref="actions" class="download-preview-actions">
+        <template #actions>
+          <div ref="actions" class="download-preview-actions">
             <UTheme
               :props="{
                 button: {
@@ -404,9 +405,9 @@ onBeforeUnmount(() => request?.abort())
                 },
               }"
             >
-              <ToolTransition :still="mobileHeader"
-                ><template v-for="key in textShortcuts" :key="key"
-                  ><TextPreviewActions
+              <ToolTransition :still="mobileHeader">
+                <template v-for="key in textShortcuts" :key="key">
+                  <TextPreviewActions
                     v-if="showShortcut(key)"
                     v-model:rendered="rendered"
                     v-model:wrap="wrap"
@@ -418,8 +419,10 @@ onBeforeUnmount(() => request?.abort())
                     :preview-busy="previewBusy"
                     :site="sitePagePath !== undefined ? !!site : undefined"
                     @preview="previewSite"
-                    @site="toggleSite" /></template
-              ></ToolTransition>
+                    @site="toggleSite"
+                  />
+                </template>
+              </ToolTransition>
               <FileStepper
                 v-if="siblings.length > 1 && !preparing"
                 :position="position"
@@ -474,8 +477,9 @@ onBeforeUnmount(() => request?.abort())
                 "
                 @click="mobile && expanded ? (expanded = false) : dismissDownloadPreview()"
               />
-            </UTheme></div
-        ></template>
+            </UTheme>
+          </div>
+        </template>
       </CardHeader>
     </template>
     <template #body>

@@ -37,9 +37,9 @@ const button = computed(() => ({
       @pointerdown.prevent
       @click="emit('step', -1)"
     />
-    <span class="file-stepper-count" :class="{ small }" aria-live="polite"
-      >{{ n(position + 1) }} / {{ n(count) }}</span
-    >
+    <span class="file-stepper-count" :class="{ small }" aria-live="polite">
+      {{ n(position + 1) }} / {{ n(count) }}
+    </span>
     <UButton
       v-bind="button"
       icon="i-lucide-chevron-right"

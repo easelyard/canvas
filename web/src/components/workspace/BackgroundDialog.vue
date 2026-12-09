@@ -169,8 +169,9 @@ onBeforeUnmount(() => {
             :loading="inspecting"
             :disabled="saving"
             @click="picker?.click()"
-            >{{ t(preview ? 'panels.background.change' : 'panels.background.choose') }}</UButton
           >
+            {{ t(preview ? 'panels.background.change' : 'panels.background.choose') }}
+          </UButton>
           <UButton
             v-if="preview"
             color="neutral"
@@ -178,8 +179,9 @@ onBeforeUnmount(() => {
             size="sm"
             :disabled="saving || inspecting"
             @click="remove"
-            >{{ t('panels.background.remove') }}</UButton
           >
+            {{ t('panels.background.remove') }}
+          </UButton>
           <span class="ms-auto text-xs text-dimmed">PNG / JPEG / WebP</span>
         </div>
         <UFormField v-if="preview" :label="t('panels.background.opacity')" :hint="opacityLabel">
@@ -206,12 +208,12 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" :disabled="saving" @click="close">{{
-        t('common.cancel')
-      }}</UButton>
-      <UButton :loading="saving" :disabled="!changed || inspecting" @click="save">{{
-        t('common.save')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" :disabled="saving" @click="close">
+        {{ t('common.cancel') }}
+      </UButton>
+      <UButton :loading="saving" :disabled="!changed || inspecting" @click="save">
+        {{ t('common.save') }}
+      </UButton>
     </template>
   </UModal>
 </template>

@@ -121,17 +121,18 @@ async function save() {
         :username="username"
       />
       <form v-else :id="formId" class="account-form" @submit.prevent="save">
-        <UFormField :label="t('app.username')" required
-          ><UInput
+        <UFormField :label="t('app.username')" required>
+          <UInput
             v-model="name"
             name="username"
             autocomplete="username"
             maxlength="200"
             class="w-full"
             :disabled="saving"
-        /></UFormField>
-        <UFormField :label="t('account.currentPassword')" required
-          ><UInput
+          />
+        </UFormField>
+        <UFormField :label="t('account.currentPassword')" required>
+          <UInput
             v-model="currentPassword"
             name="currentPassword"
             type="password"
@@ -139,9 +140,10 @@ async function save() {
             maxlength="1024"
             class="w-full"
             :disabled="saving"
-        /></UFormField>
-        <UFormField :label="t('account.newPassword')" :hint="t('app.optional')"
-          ><UInput
+          />
+        </UFormField>
+        <UFormField :label="t('account.newPassword')" :hint="t('app.optional')">
+          <UInput
             v-model="password"
             name="newPassword"
             type="password"
@@ -150,13 +152,15 @@ async function save() {
             maxlength="1024"
             class="w-full"
             :disabled="saving"
-        /></UFormField>
+          />
+        </UFormField>
         <UFormField
           v-if="password"
           :label="t('account.confirmPassword')"
           :error="mismatch ? t('account.passwordMismatch') : undefined"
           required
-          ><UInput
+        >
+          <UInput
             v-model="confirmation"
             name="confirmPassword"
             type="password"
@@ -164,7 +168,8 @@ async function save() {
             maxlength="1024"
             class="w-full"
             :disabled="saving"
-        /></UFormField>
+          />
+        </UFormField>
         <p v-if="password" class="account-session-hint">{{ t('account.otherSessions') }}</p>
         <p v-if="error" class="account-error" role="alert">{{ error }}</p>
       </form>
@@ -196,12 +201,12 @@ async function save() {
             :disabled="saving"
             @click="showShare(true)"
           />
-          <UButton color="neutral" variant="outline" :disabled="saving" @click="close">{{
-            t('common.cancel')
-          }}</UButton>
-          <UButton type="submit" :form="formId" :loading="saving" :disabled="!ready">{{
-            t('common.save')
-          }}</UButton>
+          <UButton color="neutral" variant="outline" :disabled="saving" @click="close">
+            {{ t('common.cancel') }}
+          </UButton>
+          <UButton type="submit" :form="formId" :loading="saving" :disabled="!ready">
+            {{ t('common.save') }}
+          </UButton>
         </template>
       </div>
     </template>

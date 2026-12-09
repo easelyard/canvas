@@ -219,13 +219,16 @@ function dragNote(event: DragEvent) {
           :title="t('panels.note.color')"
           :aria-label="t('panels.note.color')"
           @click.stop
-          ><span class="grid size-5 place-items-center"
-            ><span
+        >
+          <span class="grid size-5 place-items-center">
+            <span
               class="note-color-dot size-2.5 rounded-full ring ring-scene"
-              :style="{ background: noteColor(color) }" /></span
-        ></UButton>
-        <template #content
-          ><div
+              :style="{ background: noteColor(color) }"
+            />
+          </span>
+        </UButton>
+        <template #content>
+          <div
             class="flex items-center gap-0.5"
             role="group"
             :aria-label="t('panels.note.color')"
@@ -245,9 +248,11 @@ function dragNote(event: DragEvent) {
               :title="t(`panels.note.colors.${item}`)"
               :aria-pressed="color === item"
               @click="setColor(item)"
-              ><span class="size-3.5 rounded-full" :style="{ background: noteColor(item) }"
-            /></UButton></div
-        ></template>
+            >
+              <span class="size-3.5 rounded-full" :style="{ background: noteColor(item) }" />
+            </UButton>
+          </div>
+        </template>
       </UPopover>
       <UInput
         v-if="editingTitle"
@@ -270,12 +275,12 @@ function dragNote(event: DragEvent) {
         @keydown.enter.stop.prevent="titleInput?.blur()"
         @keydown.esc="escapeTitle"
       />
-      <span v-else class="note-title" :title="title || t('panels.note.name')" @dblclick="rename">{{
-        title || t('panels.note.name')
-      }}</span>
+      <span v-else class="note-title" :title="title || t('panels.note.name')" @dblclick="rename">
+        {{ title || t('panels.note.name') }}
+      </span>
       <SaveStatus v-if="!editingRow" :owner="owner.key" size="xs" />
-      <template #actions
-        ><CardHeaderActions
+      <template #actions>
+        <CardHeaderActions
           class="note-actions"
           :items="menu"
           :expanded="!!data.focus"
@@ -289,11 +294,11 @@ function dragNote(event: DragEvent) {
           @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onAction('remove', id)"
         >
-          <template #zoom
-            ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
-          /></template>
-          <template #copy
-            ><UButton
+          <template #zoom>
+            <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
+          </template>
+          <template #copy>
+            <UButton
               class="note-copy"
               icon="i-lucide-copy"
               :disabled="!content"
@@ -302,8 +307,10 @@ function dragNote(event: DragEvent) {
               :aria-label="t('panels.note.copy')"
               @click="copyNote"
               @dragstart="dragNote"
-          /></template> </CardHeaderActions
-      ></template>
+            />
+          </template>
+        </CardHeaderActions>
+      </template>
     </CardHeader>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
     <CardContent class="note-content" :tabindex="null" :read-only="mobilePreview">

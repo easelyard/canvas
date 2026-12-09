@@ -25,8 +25,8 @@ const icons: Record<string, string> = {
     <CardHeader class="cutout-preview" split preview>
       <span class="cutout-preview-control"><i /></span>
       <span class="cutout-preview-title">{{ t('terminal.previewTitle') }}</span>
-      <template #actions
-        ><CardHeaderActions
+      <template #actions>
+        <CardHeaderActions
           :items="[]"
           expanded
           mobile
@@ -35,9 +35,10 @@ const icons: Record<string, string> = {
           :priority="terminalHeaderOrder"
           :trailing="terminalHeaderTrailing"
         >
-          <template v-for="key in shortcuts" :key="key" #[key]
-            ><UButton aria-hidden="true" tabindex="-1" :icon="icons[key]" /></template
-        ></CardHeaderActions>
+          <template v-for="key in shortcuts" :key="key" #[key]>
+            <UButton aria-hidden="true" tabindex="-1" :icon="icons[key]" />
+          </template>
+        </CardHeaderActions>
       </template>
     </CardHeader>
   </div>

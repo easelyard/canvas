@@ -75,7 +75,8 @@ function save(key: keyof RecordingLimits) {
       :label="t(limit.label)"
       @blur="save(limit.key)"
       @enter="save(limit.key)"
-      >{{ t(limit.scale === MINUTE ? 'settings.minutes' : 'settings.mib') }}</SettingNumber
     >
+      {{ t(limit.scale === MINUTE ? 'settings.minutes' : 'settings.mib') }}
+    </SettingNumber>
   </UFormField>
 </template>

@@ -35,8 +35,9 @@ function unpin(element: Element) {
     :css="!reduced && !still"
     @before-leave="pin"
     @leave-cancelled="unpin"
-    ><slot
-  /></TransitionGroup>
+  >
+    <slot />
+  </TransitionGroup>
 </template>
 
 <style>

@@ -89,9 +89,9 @@ async function add() {
         :label="t('automation.terminalAccess')"
         class="me-auto"
       />
-      <UButton color="neutral" variant="outline" @click="emit('close')">{{
-        t('common.cancel')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" @click="emit('close')">
+        {{ t('common.cancel') }}
+      </UButton>
       <UButton
         :disabled="!selected.length"
         :loading="adding"

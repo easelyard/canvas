@@ -43,9 +43,9 @@ const membership = useMembership(scene)
       <p v-else class="text-sm text-muted">{{ t('app.canvasesEmpty') }}</p>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="emit('close')">{{
-        t('common.close')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" @click="emit('close')">
+        {{ t('common.close') }}
+      </UButton>
     </template>
   </UModal>
 </template>

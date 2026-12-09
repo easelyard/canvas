@@ -17,20 +17,19 @@ const { t } = useI18n()
       }
     "
   >
-    <template #body
-      ><p class="truncate text-sm text-muted">{{ trustedPreviewRequest?.title }}</p></template
-    >
-    <template #footer
-      ><div class="flex w-full justify-end gap-2">
+    <template #body>
+      <p class="truncate text-sm text-muted">{{ trustedPreviewRequest?.title }}</p>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
         <UButton
           color="neutral"
           variant="outline"
           :label="t('common.cancel')"
           @click="closeTrustedPreview()"
-        /><UButton
-          :label="t('panels.preview.trustConfirm')"
-          @click="closeTrustedPreview(true)"
-        /></div
-    ></template>
+        />
+        <UButton :label="t('panels.preview.trustConfirm')" @click="closeTrustedPreview(true)" />
+      </div>
+    </template>
   </CanvasModal>
 </template>

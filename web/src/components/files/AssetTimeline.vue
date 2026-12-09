@@ -381,8 +381,8 @@ const when = (asset: AssetView) =>
     @drop="drop"
   >
     <template #tools>
-      <UDropdownMenu v-bind="viewSurface" :items="viewItems"
-        ><UButton
+      <UDropdownMenu v-bind="viewSurface" :items="viewItems">
+        <UButton
           ref="viewTrigger"
           :active="viewOpen"
           icon="i-lucide-ellipsis"
@@ -391,9 +391,10 @@ const when = (asset: AssetView) =>
           :size="buttonSize"
           :aria-label="t('common.more')"
           :title="t('common.more')"
-      /></UDropdownMenu>
-      <UDropdownMenu v-bind="provenanceSurface" :items="provenanceItems"
-        ><UButton
+        />
+      </UDropdownMenu>
+      <UDropdownMenu v-bind="provenanceSurface" :items="provenanceItems">
+        <UButton
           ref="provenanceTrigger"
           icon="i-lucide-list-filter"
           color="neutral"
@@ -404,9 +405,10 @@ const when = (asset: AssetView) =>
           :size="buttonSize"
           :aria-label="t('assets.filter.title')"
           :title="t('assets.filter.title')"
-      /></UDropdownMenu>
-      <UDropdownMenu v-model:open="orderOpen" :items="orderItems" :content="{ align: 'end' }"
-        ><UButton
+        />
+      </UDropdownMenu>
+      <UDropdownMenu v-model:open="orderOpen" :items="orderItems" :content="{ align: 'end' }">
+        <UButton
           :active="orderOpen"
           icon="i-lucide-arrow-down-wide-narrow"
           color="neutral"
@@ -414,7 +416,8 @@ const when = (asset: AssetView) =>
           :size="buttonSize"
           :aria-label="t('assets.order')"
           :title="t('assets.order')"
-      /></UDropdownMenu>
+        />
+      </UDropdownMenu>
       <UButton
         icon="i-lucide-upload"
         color="neutral"
@@ -482,17 +485,19 @@ const when = (asset: AssetView) =>
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>
-          <template v-if="!window && places.get(asset.id)"
-            ><span aria-hidden="true">·</span><AssetPlace :place="places.get(asset.id)!"
-          /></template>
-          <span aria-hidden="true">·</span
-          ><AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
+          <template v-if="!window && places.get(asset.id)">
+            <span aria-hidden="true">·</span>
+            <AssetPlace :place="places.get(asset.id)!" />
+          </template>
+          <span aria-hidden="true">·</span>
+          <AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
           <UDropdownMenu
             :open="rowOpenId === asset.id"
             :items="actions(asset)"
             :content="{ align: 'end' }"
             @update:open="(open: boolean) => (rowOpenId = open ? asset.id : undefined)"
-            ><UButton
+          >
+            <UButton
               class="feature-row-menu"
               :active="rowOpenId === asset.id"
               icon="i-lucide-ellipsis"
@@ -501,7 +506,8 @@ const when = (asset: AssetView) =>
               :size="touch ? 'md' : 'xs'"
               :aria-label="t('common.more')"
               :title="t('common.more')"
-          /></UDropdownMenu>
+            />
+          </UDropdownMenu>
         </div>
         <AssetFileTree
           :id="asset.id"

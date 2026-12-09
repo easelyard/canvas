@@ -76,9 +76,9 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
         <div class="automation-entry-line">
           <time class="automation-entry-time">{{ span(dot) }}</time>
           <!-- A card keeps its dot on one line, cut with an ellipsis when it is long. -->
-          <span v-if="compact" class="automation-summary" :title="summary(dot)">{{
-            summary(dot)
-          }}</span>
+          <span v-if="compact" class="automation-summary" :title="summary(dot)">
+            {{ summary(dot) }}
+          </span>
           <ul v-else class="automation-entry-body">
             <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">
               <span>{{ label(entry) }}</span>

@@ -23,21 +23,22 @@ const { t } = useI18n()
       }
     "
   >
-    <template #description
-      >{{ urlRequest.url
-      }}<span v-if="urlRequest.forwarded" class="block mt-2 text-xs text-muted">{{
-        t('urls.subpath')
-      }}</span></template
-    >
-    <template #footer
-      ><UButton
+    <template #description>
+      {{ urlRequest.url }}
+      <span v-if="urlRequest.forwarded" class="block mt-2 text-xs text-muted">
+        {{ t('urls.subpath') }}
+      </span>
+    </template>
+    <template #footer>
+      <UButton
         :href="urlRequest.url"
         external
         target="_blank"
         rel="noopener noreferrer"
         @click="dismissUrl"
-        >{{ t('urls.open') }}</UButton
-      ></template
-    >
+      >
+        {{ t('urls.open') }}
+      </UButton>
+    </template>
   </UModal>
 </template>

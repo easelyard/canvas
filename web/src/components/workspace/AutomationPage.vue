@@ -251,9 +251,9 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
       <ol v-if="prompts.length" class="feature-list" :aria-label="t('automation.requests')">
         <li v-for="prompt in prompts" :key="prompt.id" class="feature-row highlighted">
           <div class="feature-row-line">
-            <time class="feature-row-time">{{ format.when(prompt.askedAt) }}</time
-            ><span aria-hidden="true">·</span
-            ><PlaceLink
+            <time class="feature-row-time">{{ format.when(prompt.askedAt) }}</time>
+            <span aria-hidden="true">·</span>
+            <PlaceLink
               v-bind="place({ sourceId: prompt.origin.sourceId, windowId: prompt.origin.windowId })"
             />
           </div>
@@ -273,14 +273,16 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
               :items="promptItems(prompt)"
               :content="{ align: 'start' }"
               @update:open="(open: boolean) => (promptOpenId = open ? prompt.id : undefined)"
-              ><UButton
+            >
+              <UButton
                 :active="promptOpenId === prompt.id"
                 color="neutral"
                 variant="outline"
                 size="xs"
                 trailing-icon="i-lucide-chevron-down"
                 :label="t('automation.prompt.more')"
-            /></UDropdownMenu>
+              />
+            </UDropdownMenu>
           </div>
         </li>
       </ol>

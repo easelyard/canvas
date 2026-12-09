@@ -267,8 +267,8 @@ onBeforeUnmount(() => {
     }"
     @update:open="close"
   >
-    <template #actions
-      ><UButton
+    <template #actions>
+      <UButton
         color="neutral"
         variant="ghost"
         square
@@ -277,7 +277,8 @@ onBeforeUnmount(() => {
         :aria-label="t('panels.scan.refresh')"
         :title="t('panels.scan.refresh')"
         @click="scan"
-    /></template>
+      />
+    </template>
     <template #body>
       <UAlert
         v-if="error"
@@ -304,7 +305,8 @@ onBeforeUnmount(() => {
         <UIcon
           name="i-lucide-loader-circle"
           class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-        />{{ t('common.loading') }}
+        />
+        {{ t('common.loading') }}
       </div>
       <section
         v-for="pane in panes"
@@ -313,12 +315,12 @@ onBeforeUnmount(() => {
         :data-scan-pane="pane.id"
       >
         <header class="flex min-w-0 items-center gap-3 px-1.5 pt-1 pb-1.5 text-xs text-muted">
-          <strong class="max-w-[45%] flex-none truncate font-medium text-toned">{{
-            pane.name || t('terminal.pane', { name: pane.id.split(':').at(-1) || pane.id })
-          }}</strong
-          ><span v-if="pane.cwd" class="content-scan-mono min-w-0 truncate" :title="pane.cwd">{{
-            pane.cwd
-          }}</span>
+          <strong class="max-w-[45%] flex-none truncate font-medium text-toned">
+            {{ pane.name || t('terminal.pane', { name: pane.id.split(':').at(-1) || pane.id }) }}
+          </strong>
+          <span v-if="pane.cwd" class="content-scan-mono min-w-0 truncate" :title="pane.cwd">
+            {{ pane.cwd }}
+          </span>
         </header>
         <div
           v-for="item in pane.items"
@@ -348,17 +350,19 @@ onBeforeUnmount(() => {
               v-if="opening === item.id"
               name="i-lucide-loader-circle"
               class="size-4 shrink-0 motion-safe:animate-spin"
-            /><FileIcon v-else class="shrink-0" :name="item.displayLabel" :size="16" />
-            <span class="min-w-0 flex-1"
-              ><span class="content-scan-mono block truncate text-sm text-highlighted">{{
-                item.displayLabel
-              }}</span
-              ><span
+            />
+            <FileIcon v-else class="shrink-0" :name="item.displayLabel" :size="16" />
+            <span class="min-w-0 flex-1">
+              <span class="content-scan-mono block truncate text-sm text-highlighted">
+                {{ item.displayLabel }}
+              </span>
+              <span
                 v-if="item.path !== item.displayLabel"
                 class="block truncate text-xs text-muted"
-                >{{ item.path || t('panels.scan.unresolved') }}</span
-              ></span
-            >
+              >
+                {{ item.path || t('panels.scan.unresolved') }}
+              </span>
+            </span>
           </div>
           <UButton
             v-else
@@ -374,16 +378,17 @@ onBeforeUnmount(() => {
             :title="item.url"
             @click="item.href ? undefined : openLink(item)"
           >
-            <span class="min-w-0 flex-1"
-              ><span class="content-scan-mono block truncate text-sm text-highlighted">{{
-                item.href ? item.label : item.displayLabel
-              }}</span
-              ><span
+            <span class="min-w-0 flex-1">
+              <span class="content-scan-mono block truncate text-sm text-highlighted">
+                {{ item.href ? item.label : item.displayLabel }}
+              </span>
+              <span
                 v-if="!item.href || item.url !== item.label"
                 class="block truncate text-xs text-muted"
-                >{{ item.href ? item.url : t('urls.open') }}</span
-              ></span
-            >
+              >
+                {{ item.href ? item.url : t('urls.open') }}
+              </span>
+            </span>
           </UButton>
           <UButton
             color="neutral"
@@ -442,14 +447,16 @@ onBeforeUnmount(() => {
         v-model:open="addOpen"
         :items="addItems"
         :content="{ side: 'top' }"
-        ><UButton
+      >
+        <UButton
           :active="addOpen"
           color="neutral"
           variant="outline"
           trailing-icon="i-lucide-chevron-up"
           :label="t('assets.addToAsset')"
           :disabled="saving"
-      /></UDropdownMenu>
+        />
+      </UDropdownMenu>
       <UButton
         icon="i-lucide-package-plus"
         :label="`${t('assets.saveAsAsset')} (${n(chosen.length)})`"

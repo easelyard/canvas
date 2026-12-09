@@ -76,18 +76,18 @@ const what = computed(() =>
           ...(terminal.taken ? { icon: 'i-lucide-hand' } : {}),
         }"
       />
-      <span v-if="terminal.taken" class="automation-terminal-state">{{
-        t('automation.terminalHold')
-      }}</span>
-      <span v-else-if="terminal.exclusive" class="automation-terminal-state">{{
-        t('automation.terminalKept')
-      }}</span>
+      <span v-if="terminal.taken" class="automation-terminal-state">
+        {{ t('automation.terminalHold') }}
+      </span>
+      <span v-else-if="terminal.exclusive" class="automation-terminal-state">
+        {{ t('automation.terminalKept') }}
+      </span>
     </header>
     <p class="automation-terminal-line">
       <span v-if="what" class="automation-terminal-what">{{ what }}</span>
-      <span class="automation-terminal-when">{{
-        t('automation.terminalLast', { time: format.when(terminal.lastAt) })
-      }}</span>
+      <span class="automation-terminal-when">
+        {{ t('automation.terminalLast', { time: format.when(terminal.lastAt) }) }}
+      </span>
     </p>
     <footer class="automation-terminal-actions">
       <SegmentedControl v-model="level" :items="levels" :label="t('automation.terminalAccess')" />

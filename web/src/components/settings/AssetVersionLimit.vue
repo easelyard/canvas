@@ -70,11 +70,11 @@ async function save(limit: number) {
 
 <template>
   <UFormField :label="t('settings.assetVersions')" orientation="horizontal" :ui="field">
-    <template v-if="history" #description
-      ><span class="tabular-nums">{{
-        t('settings.oldVersions', { size: formatBytes(history, n) })
-      }}</span></template
-    >
+    <template v-if="history" #description>
+      <span class="tabular-nums">
+        {{ t('settings.oldVersions', { size: formatBytes(history, n) }) }}
+      </span>
+    </template>
     <div class="flex items-center gap-2">
       <SettingNumber
         v-if="saved"

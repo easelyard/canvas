@@ -89,31 +89,33 @@ const content = {
   >
     <template #body>
       <div class="rich-paste-options">
-        <UFormField :label="t('terminal.richPaste.body')"
-          ><UTabs
+        <UFormField :label="t('terminal.richPaste.body')">
+          <UTabs
             v-model="text"
             :items="bodyItems"
             :content="false"
             size="sm"
             :aria-label="t('terminal.richPaste.body')"
-        /></UFormField>
-        <UFormField :label="t('terminal.richPaste.attachments')"
-          ><UTabs
+          />
+        </UFormField>
+        <UFormField :label="t('terminal.richPaste.attachments')">
+          <UTabs
             v-model="attachments"
             :items="attachmentItems"
             :content="false"
             size="sm"
             :aria-label="t('terminal.richPaste.attachments')"
-        /></UFormField>
+          />
+        </UFormField>
       </div>
       <pre data-paste-preview class="rich-paste-preview" tabindex="0">{{ result?.preview }}</pre>
       <p v-if="error" class="rich-paste-error" role="alert">{{ error }}</p>
     </template>
     <template #footer>
       <UButton color="neutral" variant="ghost" @click="close()">{{ t('common.cancel') }}</UButton>
-      <UButton :disabled="!!error || !result?.preview" @click="confirm">{{
-        t('terminal.richPaste.paste')
-      }}</UButton>
+      <UButton :disabled="!!error || !result?.preview" @click="confirm">
+        {{ t('terminal.richPaste.paste') }}
+      </UButton>
     </template>
   </UModal>
 </template>

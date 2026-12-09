@@ -300,53 +300,59 @@ defineExpose({ close })
         >
           <template #local>
             <section class="settings-section">
-              <UFormField :label="t('common.language')" orientation="horizontal" :ui="field"
-                ><LanguageSelect
-              /></UFormField>
-              <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field"
-                ><SegmentedControl
+              <UFormField :label="t('common.language')" orientation="horizontal" :ui="field">
+                <LanguageSelect />
+              </UFormField>
+              <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field">
+                <SegmentedControl
                   v-model="inputMode"
                   :items="inputModes"
                   :label="t('settings.inputMode')"
-              /></UFormField>
-              <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field"
-                ><ZoomStepper
+                />
+              </UFormField>
+              <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field">
+                <ZoomStepper
                   v-model="uiScale"
                   :range="uiScaleLimits"
                   :label="t('settings.uiScale')"
                   @reset="uiScale = 100"
-              /></UFormField>
+                />
+              </UFormField>
               <UFormField
                 :label="t('terminal.settings.defaults')"
                 orientation="horizontal"
                 :ui="field"
-                ><UButton
+              >
+                <UButton
                   color="neutral"
                   variant="outline"
                   size="sm"
                   @click="subdialog = 'terminal'"
-                  >{{ t('common.open') }}</UButton
-                ></UFormField
-              >
-              <UFormField :label="t('settings.features')" orientation="horizontal" :ui="field"
-                ><UButton
+                >
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
+              <UFormField :label="t('settings.features')" orientation="horizontal" :ui="field">
+                <UButton
                   color="neutral"
                   variant="outline"
                   size="sm"
                   @click="subdialog = 'features'"
-                  >{{ t('common.open') }}</UButton
-                ></UFormField
-              >
+                >
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
             </section>
             <template v-if="mobile && hasDisplayCutout">
               <USeparator :label="t('settings.cutout')" :ui="separator" />
               <section class="settings-section" :aria-label="t('settings.cutout')">
-                <UFormField :label="t('settings.position')" orientation="horizontal" :ui="field"
-                  ><SegmentedControl
+                <UFormField :label="t('settings.position')" orientation="horizontal" :ui="field">
+                  <SegmentedControl
                     v-model="cutoutPosition"
                     :items="cutoutPositions"
                     :label="t('settings.position')"
-                /></UFormField>
+                  />
+                </UFormField>
                 <UFormField :label="t('settings.width')" :hint="`${n(displayedCutoutWidth)} px`">
                   <USlider
                     v-model="displayedCutoutWidth"
@@ -370,13 +376,14 @@ defineExpose({ close })
                 :ui="field"
                 class="notification-setting-row"
               >
-                <template v-if="soundStatus" #description
-                  ><span
+                <template v-if="soundStatus" #description>
+                  <span
                     :role="soundError ? 'alert' : 'status'"
                     :class="{ 'text-error': soundError }"
-                    >{{ soundStatus }}</span
-                  ></template
-                >
+                  >
+                    {{ soundStatus }}
+                  </span>
+                </template>
                 <div class="settings-controls">
                   <UButton
                     type="button"
@@ -391,8 +398,9 @@ defineExpose({ close })
                     "
                     :aria-label="t('settings.testSound')"
                     @click="testNotification('sound')"
-                    >{{ t('settings.test') }}</UButton
                   >
+                    {{ t('settings.test') }}
+                  </UButton>
                   <USwitch
                     :model-value="notificationSoundEnabled"
                     :disabled="!notificationSoundSupported"
@@ -407,13 +415,14 @@ defineExpose({ close })
                 :ui="field"
                 class="notification-setting-row"
               >
-                <template v-if="systemStatus" #description
-                  ><span
+                <template v-if="systemStatus" #description>
+                  <span
                     :role="systemError ? 'alert' : 'status'"
                     :class="{ 'text-error': systemError }"
-                    >{{ systemStatus }}</span
-                  ></template
-                >
+                  >
+                    {{ systemStatus }}
+                  </span>
+                </template>
                 <div class="settings-controls">
                   <UButton
                     type="button"
@@ -429,8 +438,9 @@ defineExpose({ close })
                     "
                     :aria-label="t('settings.testSystemNotification')"
                     @click="testNotification('system')"
-                    >{{ t('settings.test') }}</UButton
                   >
+                    {{ t('settings.test') }}
+                  </UButton>
                   <USwitch
                     :model-value="
                       systemNotificationSupported &&
@@ -448,9 +458,9 @@ defineExpose({ close })
             <USeparator :ui="separator" />
             <section class="settings-section">
               <UFormField :label="t('settings.keepAwake')" orientation="horizontal" :ui="field">
-                <template v-if="wakeStatus" #description
-                  ><span role="status">{{ wakeStatus }}</span></template
-                >
+                <template v-if="wakeStatus" #description>
+                  <span role="status">{{ wakeStatus }}</span>
+                </template>
                 <div class="settings-controls">
                   <UButton
                     v-if="wakeRetry"
@@ -460,8 +470,9 @@ defineExpose({ close })
                     size="xs"
                     :aria-label="t('settings.retryWake')"
                     @click="retryScreenWakeLock"
-                    >{{ t('common.retry') }}</UButton
                   >
+                    {{ t('common.retry') }}
+                  </UButton>
                   <USwitch
                     :model-value="!screenWakeLockUnavailable && keepScreenAwake"
                     :disabled="!!screenWakeLockUnavailable"
@@ -483,30 +494,34 @@ defineExpose({ close })
                   label="viewport-fit"
                   orientation="horizontal"
                   :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
-                  ><SegmentedControl
+                >
+                  <SegmentedControl
                     v-model="viewportFit"
                     :items="viewportFits"
                     label="viewport-fit"
-                /></UFormField>
+                  />
+                </UFormField>
                 <UFormField
                   label="interactive-widget"
                   orientation="horizontal"
                   :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
-                  ><USelect
+                >
+                  <USelect
                     v-model="interactiveWidget"
                     :items="interactiveWidgets"
                     color="neutral"
                     class="w-36 max-w-full"
                     aria-label="interactive-widget"
-                /></UFormField>
+                  />
+                </UFormField>
                 <UFormField
                   :label="t('settings.diagnosticLog')"
                   orientation="horizontal"
                   :ui="field"
                 >
-                  <template v-if="diagnosticLog && logSummary" #description
-                    ><span class="tabular-nums">{{ logSummary }}</span></template
-                  >
+                  <template v-if="diagnosticLog && logSummary" #description>
+                    <span class="tabular-nums">{{ logSummary }}</span>
+                  </template>
                   <div class="flex items-center gap-2">
                     <template v-if="diagnosticLog">
                       <UButton
@@ -538,9 +553,9 @@ defineExpose({ close })
                 orientation="horizontal"
                 :ui="field"
               >
-                <template v-if="viewportReloadRequired" #description
-                  ><span role="status">{{ t('settings.reloadRequired') }}</span></template
-                >
+                <template v-if="viewportReloadRequired" #description>
+                  <span role="status">{{ t('settings.reloadRequired') }}</span>
+                </template>
                 <UButton
                   type="button"
                   color="neutral"
@@ -549,27 +564,24 @@ defineExpose({ close })
                   :disabled="!canReload"
                   :title="canReload ? undefined : t('settings.finishFont')"
                   @click="reloadPage"
-                  >{{ t('settings.reloadAction') }}</UButton
                 >
+                  {{ t('settings.reloadAction') }}
+                </UButton>
               </UFormField>
             </section>
           </template>
           <template #global>
             <section class="settings-section">
-              <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field"
-                ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">{{
-                  t('common.open')
-                }}</UButton></UFormField
-              >
-              <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field"
-                ><UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  @click="subdialog = 'assets'"
-                  >{{ t('common.open') }}</UButton
-                ></UFormField
-              >
+              <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field">
+                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
+              <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field">
+                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'assets'">
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
               <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
                  content font do. A group the server does not have (before 0.7.0) has no row. -->
               <UFormField
@@ -577,36 +589,41 @@ defineExpose({ close })
                 :label="t('settings.recording')"
                 orientation="horizontal"
                 :ui="field"
-                ><UButton
+              >
+                <UButton
                   color="neutral"
                   variant="outline"
                   size="sm"
                   @click="subdialog = 'recording'"
-                  >{{ t('common.open') }}</UButton
-                ></UFormField
-              >
+                >
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
               <UFormField
                 v-if="settings.cli"
                 :label="t('settings.cli')"
                 orientation="horizontal"
                 :ui="field"
-                ><UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">{{
-                  t('common.open')
-                }}</UButton></UFormField
               >
+                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
               <UFormField
                 v-if="settings.automation && view.features.includes('automation')"
                 :label="t('automation.title')"
                 orientation="horizontal"
                 :ui="field"
-                ><UButton
+              >
+                <UButton
                   color="neutral"
                   variant="outline"
                   size="sm"
                   @click="subdialog = 'automation'"
-                  >{{ t('common.open') }}</UButton
-                ></UFormField
-              >
+                >
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
             </section>
           </template>
         </UTabs>
@@ -622,18 +639,19 @@ defineExpose({ close })
         :aria-label="`${t('settings.copyFrontendVersion')}: ${fullVersionLabel}`"
         @click="copyVersion"
       >
-        <span class="settings-version-number">{{ frontendBuild.version }}</span
-        ><span
+        <span class="settings-version-number">{{ frontendBuild.version }}</span>
+        <span
           v-if="frontendBuild.revision || frontendBuild.dirty"
           class="settings-version-revision"
-          >{{
-            `${frontendBuild.revision ? `· ${frontendBuild.revision.slice(0, 7)}` : ''}${frontendBuild.dirty ? ' *' : ''}`
-          }}</span
         >
+          {{
+            `${frontendBuild.revision ? `· ${frontendBuild.revision.slice(0, 7)}` : ''}${frontendBuild.dirty ? ' *' : ''}`
+          }}
+        </span>
       </UButton>
-      <UButton color="neutral" variant="outline" class="settings-done" @click="close()">{{
-        t('common.done')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" class="settings-done" @click="close()">
+        {{ t('common.done') }}
+      </UButton>
     </template>
   </UModal>
   <FeaturesDialog v-if="open && subdialog === 'features'" @close="subdialog = undefined" />

@@ -365,8 +365,9 @@ onBeforeUnmount(() => {
         <output
           class="image-preview-scale min-w-10 px-1 text-center text-xs text-muted tabular-nums"
           :aria-label="t('panels.image.scale')"
-          >{{ percentage }}</output
         >
+          {{ percentage }}
+        </output>
         <UButton
           icon="i-lucide-plus"
           :aria-label="t('panels.image.zoomIn')"

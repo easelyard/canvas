@@ -46,10 +46,11 @@ defineProps<
     :title="data.available ? undefined : t('panels.overview.unavailable')"
     @click.stop="data.create()"
   >
-    <template v-if="!data.spaceId" #trailing
-      ><span
+    <template v-if="!data.spaceId" #trailing>
+      <span
         class="ms-1 flex-1 border-t border-dashed border-scene transition-colors group-enabled:group-hover:border-scene-strong group-enabled:group-active:border-scene-strong"
-    /></template>
+      />
+    </template>
   </UButton>
 </template>
 
