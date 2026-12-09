@@ -535,16 +535,29 @@ const when = (asset: AssetView) =>
 </template>
 
 <style scoped>
-/* An Asset a person has not opened since its last change: one bar, in every list of Assets. A
-   row being revealed is marked by FeaturePage's outline, never by this bar. */
-.feature-row {
-  transition: box-shadow var(--duration) ease;
+/* An Asset a person has not opened since its last change: a short bar beside its time, in every
+   list of Assets. It is as tall as that line however much the row shows, so two unread rows read
+   as two, and it stands a step in from the list's edge, apart from the card's own border. A row
+   being revealed is marked by FeaturePage's outline, never by this bar. */
+.feature-row :deep(.feature-row-line) {
+  position: relative;
 }
-.feature-row.unread {
-  box-shadow: inset 2px 0 var(--ui-primary);
+.feature-row :deep(.feature-row-line)::before {
+  content: '';
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: calc(4px - (var(--feature-page-gutter) - var(--asset-row-pad)));
+  width: 2px;
+  border-radius: 999px;
+  background: var(--ui-primary);
+  opacity: 0;
+  transition: opacity var(--duration) ease;
+}
+.feature-row.unread :deep(.feature-row-line)::before {
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .feature-row {
+  .feature-row :deep(.feature-row-line)::before {
     transition: none;
   }
 }
