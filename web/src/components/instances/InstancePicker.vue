@@ -326,10 +326,10 @@ const items = computed<DropdownMenuItem[][]>(() =>
         >
           <dt>{{ t('instances.serverVersion') }}</dt>
           <dd class="m-0 text-default [overflow-wrap:anywhere]">
-            {{ buildLabel(draftBuild.build)
-            }}<span v-if="!draftBuild.fresh" class="ms-1.5 text-muted">{{
-              t('instances.lastSeen')
-            }}</span>
+            <span>{{ buildLabel(draftBuild.build) }}</span>
+            <span v-if="!draftBuild.fresh" class="ms-1.5 text-muted">
+              {{ t('instances.lastSeen') }}
+            </span>
           </dd>
           <template v-if="draftBuild.build.revision"
             ><dt>{{ t('instances.revision') }}</dt>

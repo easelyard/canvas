@@ -371,21 +371,22 @@ onBeforeUnmount(() => request?.abort())
             class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
           />{{ t('common.loading') }}</span
         >
-        <DialogTitle class="download-preview-title" :class="{ 'sr-only': preparing }"
-          ><UIcon
+        <DialogTitle class="download-preview-title" :class="{ 'sr-only': preparing }">
+          <UIcon
             v-if="downloadPreview.preview === 'site'"
             name="i-lucide-globe"
             class="me-2 inline-block size-4 align-middle text-dimmed"
-          /><FileIcon v-else class="me-2" :name="downloadPreview.filename" :size="16" />{{
-            downloadPreview.filename
-          }}<span
+          />
+          <FileIcon v-else class="me-2" :name="downloadPreview.filename" :size="16" />
+          <span>{{ downloadPreview.filename }}</span>
+          <span
             v-if="downloadPreviewCount > 1"
             class="download-preview-count"
             :aria-label="t('panels.preview.remaining', downloadPreviewCount - 1)"
           >
-            +{{ n(downloadPreviewCount - 1) }}</span
-          ></DialogTitle
-        >
+            +{{ n(downloadPreviewCount - 1) }}
+          </span>
+        </DialogTitle>
         <template #actions
           ><div ref="actions" class="download-preview-actions">
             <UTheme
