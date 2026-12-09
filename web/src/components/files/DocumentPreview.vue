@@ -75,9 +75,10 @@ onBeforeUnmount(() => controller.abort())
   <UApp :locale="uiLocale">
     <main class="document-preview" :class="{ 'document-touch': mobile }">
       <header>
-        <span class="document-name" :title="filename"
-          ><FileIcon class="me-2" :name="filename" :size="16" />{{ filename }}</span
-        >
+        <span class="document-name" :title="filename">
+          <FileIcon class="me-2" :name="filename" :size="16" />
+          <span>{{ filename }}</span>
+        </span>
         <TextPreviewActions
           v-if="!compact"
           v-model:rendered="rendered"

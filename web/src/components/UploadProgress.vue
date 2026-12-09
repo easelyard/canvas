@@ -25,7 +25,10 @@ const percentage = computed(() =>
 <template>
   <div v-card-control class="file-transfer-progress" :class="{ 'upload-failed': failed }">
     <div class="file-transfer-row">
-      <span class="file-transfer-name" :title="name">{{ name }}<slot /></span>
+      <span v-if="name || $slots.default" class="file-transfer-name" :title="name">
+        <span v-if="name">{{ name }}</span>
+        <slot />
+      </span>
       <small v-if="queued">+{{ queued }}</small>
       <span
         class="file-transfer-status"
@@ -76,9 +79,6 @@ const percentage = computed(() =>
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.file-transfer-name:empty {
-  display: none;
 }
 .file-transfer-status {
   flex-shrink: 0;

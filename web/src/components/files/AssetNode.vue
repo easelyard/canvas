@@ -380,9 +380,10 @@ const summary = computed(() =>
           :name="single ? filename : 'folder/'"
           :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
       /></span>
-      <span class="file-title" :title="`${title} · ${summary}`"
-        >{{ title }}<span class="file-meta">{{ summary }}</span></span
-      >
+      <span class="file-title" :title="`${title} · ${summary}`">
+        <span>{{ title }}</span>
+        <span class="file-meta">{{ summary }}</span>
+      </span>
       <template #actions
         ><CardHeaderActions
           class="file-actions"
@@ -423,12 +424,16 @@ const summary = computed(() =>
                 variant="ghost"
                 size="xs"
                 :label="t('assets.version', { version: version?.version ?? 0 })"
-                :title="t('assets.versions')" /><template #version-description="{ item }"
-                >{{ item.description }}<span aria-hidden="true"> · </span
-                ><AssetProvenance
-                  :provenance="item.provenance"
-                  :place="place" /></template></UDropdownMenu
-          ></template>
+                :title="t('assets.versions')"
+              />
+              <template #version-description="{ item }">
+                <span class="inline-flex items-center gap-1.5">
+                  <span>{{ item.description }}</span>
+                  <span aria-hidden="true">·</span>
+                  <AssetProvenance :provenance="item.provenance" :place="place" />
+                </span>
+              </template>
+            </UDropdownMenu></template>
           <template #copy
             ><UButton
               class="file-copy"
