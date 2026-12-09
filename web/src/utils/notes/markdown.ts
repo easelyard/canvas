@@ -1,4 +1,5 @@
 import { createMarkdownParser, type ComarkPlugin, type MarkdownExitPlugin } from 'comark'
+import { highlightMarkdown } from '../../../../shared/highlight/markdown'
 import math from 'comark/plugins/math'
 import security from 'comark/plugins/security'
 import { visit } from 'comark/utils'
@@ -115,7 +116,9 @@ function parser(resources?: MarkdownResources) {
   })
 }
 const uploadedFileParser = parser()
-export function parseFileMarkdown(text: string, resources?: MarkdownResources) {
-  return resources ? parser(resources)(text) : uploadedFileParser(text)
+export async function parseFileMarkdown(text: string, resources?: MarkdownResources) {
+  const tree = await (resources ? parser(resources)(text) : uploadedFileParser(text))
+  // The same grammars and themes the file reader colours code with, applied to the parsed tree.
+  return highlightMarkdown(tree)
 }
 export { isMarkdownFile } from './markdown-file'

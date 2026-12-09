@@ -1,29 +1,12 @@
+import { languageOfFile, highlightTokens } from '../../../../shared/highlight'
 import {
-  codeLanguage,
+  parsers,
   textCapabilities,
   type CodePreviewRequest,
   type CodePreviewResult,
-  type CodePreviewToken,
 } from './code-preview-language'
 import type { Plugin } from 'prettier'
-import type { HighlighterCore } from 'shiki/core'
-import { grammars } from './code-preview-grammars'
 
-const parsers: Record<string, string> = {
-  javascript: 'babel',
-  jsx: 'babel',
-  typescript: 'typescript',
-  tsx: 'typescript',
-  json: 'json',
-  jsonc: 'json',
-  vue: 'vue',
-  html: 'html',
-  css: 'css',
-  scss: 'scss',
-  less: 'less',
-  markdown: 'markdown',
-  yaml: 'yaml',
-}
 async function format(text: string, language: string): Promise<string> {
   const { format } = await import('prettier/standalone')
   const plugins: Plugin[] = []
@@ -46,31 +29,14 @@ async function format(text: string, language: string): Promise<string> {
     proseWrap: 'preserve',
   })
 }
+
+/** Bound the DOM spans: long (often formatted) files keep the rest as plain text. */
 export const MAX_HIGHLIGHT_TOKENS = 20_000
-let highlighter: Promise<HighlighterCore> | undefined
-function getHighlighter() {
-  return (highlighter ??= Promise.all([
-    import('shiki/core'),
-    import('shiki/engine/javascript'),
-    import('shiki/themes/github-dark.mjs'),
-  ])
-    .then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, theme]) =>
-      createHighlighterCore({
-        themes: [theme.default],
-        langs: [],
-        engine: createJavaScriptRegexEngine(),
-      }),
-    )
-    .catch((error) => {
-      highlighter = undefined
-      throw error
-    }))
-}
 
 /** No source HTML is returned: consumers render token text through ordinary escaping. */
 export async function processCode(request: CodePreviewRequest): Promise<CodePreviewResult> {
   const capabilities = textCapabilities(request.filename),
-    language = codeLanguage(request.filename)
+    language = languageOfFile(request.filename)
   const result: CodePreviewResult = { text: request.text }
   if (!language) return result
   if (request.format && capabilities.format) {
@@ -82,29 +48,9 @@ export async function processCode(request: CodePreviewRequest): Promise<CodePrev
   }
   if (request.highlight && capabilities.highlight) {
     try {
-      const highlighter = await getHighlighter()
-      if (!highlighter.getLoadedLanguages().includes(language))
-        await highlighter.loadLanguage((await grammars[language]!()).default)
-      const lines = highlighter.codeToTokens(result.text.replace(/\r\n|\r/gu, '\n'), {
-        lang: language,
-        theme: 'github-dark',
-        tokenizeMaxLineLength: 100_000,
-      }).tokens
-      const endings = [...result.text.matchAll(/\r\n|\r|\n/gu)].map((match) => match[0])
-      const tokens: CodePreviewToken[] = []
-      const append = (text: string, color?: string) => {
-        if (!text) return
-        const previous = tokens.at(-1)
-        if (previous && previous.color === color) previous.text += text
-        else tokens.push({ text, ...(color ? { color } : {}) })
-      }
-      lines.forEach((line, index) => {
-        for (const token of line) append(token.content, token.color)
-        if (endings[index]) append(endings[index]!)
-      })
+      const tokens = await highlightTokens(result.text, language)
       if (tokens.map((token) => token.text).join('') !== result.text) result.highlightError = true
       else {
-        // Bound DOM spans: long (often formatted) files keep the rest as plain text.
         const shown = tokens.slice(0, MAX_HIGHLIGHT_TOKENS),
           rest = tokens
             .slice(MAX_HIGHLIGHT_TOKENS)

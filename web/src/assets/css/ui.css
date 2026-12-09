@@ -147,3 +147,9 @@
 .skeleton-raised {
   background: var(--ui-bg-accented);
 }
+
+/* Shiki writes each token's light colour inline and the dark scheme's beside it; the app's dark
+   class picks one. The site preview page, a document of its own, uses its own scheme query. */
+.dark .shiki span {
+  color: var(--shiki-dark);
+}

@@ -6,9 +6,9 @@ import {
   type CodePreviewRequest,
   type CodePreviewResult,
 } from './code-preview'
-import { extensions } from './code-preview-language'
+import { parsers } from './code-preview-language'
 import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process'
-import { grammars } from './code-preview-grammars'
+import { loadGrammar } from '../../../../shared/highlight'
 
 const request = (filename: string, text: string, format = false, highlight = false) => ({
   filename,
@@ -117,7 +117,10 @@ test('HTML formatting includes embedded CSS and JavaScript without changing the 
   assert(result.text.includes('<p>中文 &amp; text</p>'))
   assert.equal(input.text, text)
   assert.equal(result.tokens?.map((token) => token.text).join(''), result.text)
-  assert(new Set(result.tokens?.flatMap((token) => token.color || [])).size > 1)
+  assert(
+    result.tokens?.some((token) => token.style?.includes('color:')),
+    'tokens are coloured',
+  )
 })
 
 test('highlight tokens preserve leading/trailing and mixed newlines plus literal markup', async () => {
@@ -130,7 +133,8 @@ test('highlight tokens preserve leading/trailing and mixed newlines plus literal
   assert(
     result.tokens?.every(
       (token) =>
-        typeof token.text === 'string' && (!token.color || /^#[\da-f]{3,8}$/iu.test(token.color)),
+        typeof token.text === 'string' &&
+        (!token.style || /color:#[\da-f]{3,8}\b/iu.test(token.style)),
     ),
   )
 })
@@ -147,7 +151,7 @@ test('long formatted files highlight a bounded prefix and keep the rest as exact
   assert.equal(result.formatError, undefined)
   assert.equal(result.highlightError, undefined)
   assert.equal(result.tokens?.length, MAX_HIGHLIGHT_TOKENS + 1)
-  assert.equal(result.tokens?.at(-1)?.color, undefined)
+  assert.equal(result.tokens?.at(-1)?.style, undefined)
   assert.equal(result.tokens?.map((token) => token.text).join(''), result.text)
 })
 
@@ -176,15 +180,36 @@ test('common formatters and highlight-only languages stay separate', async () =>
   const result = await processCode(request('example.py', python, true, true))
   assert.equal(result.text, python)
   assert.equal(result.formatError, undefined)
-  assert(result.tokens?.some((token) => token.color))
+  assert(result.tokens?.some((token) => token.style))
 })
 
-test('every mapped language has a matching bundled grammar in the worker', async () => {
-  for (const language of new Set(Object.values(extensions))) {
-    const grammar = await grammars[language]?.()
+test('every formattable language comes from a bundled grammar', async () => {
+  for (const language of Object.keys(parsers)) {
+    const grammar = await loadGrammar(language)
     assert(
-      grammar?.default.some((entry) => entry.name === language),
+      grammar.some((entry) => entry.name === language),
       language,
+    )
+  }
+})
+
+test('languages the reader once left plain now come from Shiki’s own list', async () => {
+  for (const [filename, text] of [
+    ['App.java', 'public class App { int n = 1; }'],
+    ['main.cpp', '#include <cstdio>\nint main() { return 0; }'],
+    ['lib.rb', 'puts "hi"'],
+    ['Cargo.toml', 'name = "x"'],
+  ] as const) {
+    assert.deepEqual(
+      textCapabilities(filename),
+      { format: false, highlight: true, html: false },
+      filename,
+    )
+    const result = await processCode(request(filename, text, false, true))
+    assert.equal(result.highlightError, undefined, filename)
+    assert(
+      result.tokens?.some((token) => token.style),
+      filename,
     )
   }
 })
@@ -200,6 +225,9 @@ test('Kotlin sources and Gradle Kotlin scripts highlight with the Kotlin grammar
     const result = await processCode(request(filename, text, false, true))
     assert.equal(result.highlightError, undefined, filename)
     assert.equal(result.tokens?.map((token) => token.text).join(''), text, filename)
-    assert(new Set(result.tokens?.flatMap((token) => token.color || [])).size > 1, filename)
+    assert(
+      new Set(result.tokens?.flatMap((token) => (token.style ? [token.style] : []))).size > 1,
+      filename,
+    )
   }
 })

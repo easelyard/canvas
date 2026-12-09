@@ -1,3 +1,5 @@
+import { languageOfFile } from '../../../../shared/highlight'
+
 export interface CodePreviewRequest {
   text: string
   filename: string
@@ -6,7 +8,8 @@ export interface CodePreviewRequest {
 }
 export interface CodePreviewToken {
   text: string
-  color?: string
+  /** Light colour inline, dark colour in `--shiki-dark`; see `shared/highlight`. */
+  style?: string
 }
 export interface CodePreviewResult {
   text: string
@@ -15,66 +18,30 @@ export interface CodePreviewResult {
   highlightError?: true
 }
 
-export const extensions: Record<string, string> = {
-  html: 'html',
-  htm: 'html',
-  vue: 'vue',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'jsx',
-  ts: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  tsx: 'tsx',
+/** Languages Prettier formats, and the parser that does it. Highlighting needs no table of its
+ * own: `languageOfFile` reads Shiki's own ids and aliases. */
+const parsers: Record<string, string> = {
+  javascript: 'babel',
+  jsx: 'babel',
+  typescript: 'typescript',
+  tsx: 'typescript',
   json: 'json',
-  jsonc: 'jsonc',
+  jsonc: 'json',
+  vue: 'vue',
+  html: 'html',
   css: 'css',
   scss: 'scss',
   less: 'less',
-  md: 'markdown',
   markdown: 'markdown',
-  mdown: 'markdown',
-  mkd: 'markdown',
-  mkdn: 'markdown',
   yaml: 'yaml',
-  yml: 'yaml',
-  py: 'python',
-  sh: 'shellscript',
-  bash: 'shellscript',
-  sql: 'sql',
-  rs: 'rust',
-  go: 'go',
-  kt: 'kotlin',
-  kts: 'kotlin',
-  xml: 'xml',
-  svg: 'xml',
 }
-const formatted = new Set([
-  'html',
-  'vue',
-  'javascript',
-  'jsx',
-  'typescript',
-  'tsx',
-  'json',
-  'jsonc',
-  'css',
-  'scss',
-  'less',
-  'markdown',
-  'yaml',
-])
-export function codeLanguage(filename: string): string | undefined {
-  const name = filename.split(/[\\/]/u).at(-1)?.toLowerCase() || ''
-  const dot = name.lastIndexOf('.')
-  return dot < 0 ? undefined : extensions[name.slice(dot + 1)]
-}
+
 export function textCapabilities(filename: string) {
-  const language = codeLanguage(filename)
+  const language = languageOfFile(filename)
   return {
-    format: !!language && formatted.has(language),
+    format: !!language && language in parsers,
     highlight: !!language,
     html: language === 'html',
   }
 }
+export { parsers }

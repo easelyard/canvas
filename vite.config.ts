@@ -99,7 +99,17 @@ export default defineConfig({
   build: {
     outDir: '../dist/web',
     emptyOutDir: true,
-    rolldownOptions: { output: { comments: { legal: true } } },
+    rolldownOptions: {
+      output: {
+        comments: { legal: true },
+        // A grammar is fetched by whichever document needs it. Kept beside the reader's worker,
+        // they stay out of the shell precache, which takes only `assets/*.js` at the top level.
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => /\/@shikijs\/langs\/|\/shiki\/dist\/langs\//u.test(id))
+            ? 'assets/code-preview/[name]-[hash].js'
+            : 'assets/[name]-[hash].js',
+      },
+    },
   },
   server: {
     host: '127.0.0.1',
