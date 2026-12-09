@@ -15,9 +15,9 @@ defineProps<{ name: string; muted?: boolean }>()
     class="note-file-chip"
     :class="muted ? 'text-muted' : 'cursor-pointer transition-colors hover:bg-accented/75'"
   >
-    <template #leading
-      ><FileIcon :name="name" size="1.25em" :class="{ 'opacity-50': muted }"
-    /></template>
+    <template #leading>
+      <FileIcon :name="name" size="1.25em" :class="{ 'opacity-50': muted }" />
+    </template>
   </UBadge>
 </template>
 

@@ -16,10 +16,12 @@ defineProps<{ icon: string; label: string; title?: string; go?: () => void }>()
     :title="title ?? label"
     @click="go"
   >
-    <UIcon :name="icon" class="size-3.5 shrink-0" /><span>{{ label }}</span>
+    <UIcon :name="icon" class="size-3.5 shrink-0" />
+    <span>{{ label }}</span>
   </button>
   <span v-else class="place-link" :title="title ?? label">
-    <UIcon :name="icon" class="size-3.5 shrink-0" /><span>{{ label }}</span>
+    <UIcon :name="icon" class="size-3.5 shrink-0" />
+    <span>{{ label }}</span>
   </span>
 </template>
 

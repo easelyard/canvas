@@ -42,11 +42,11 @@ const failed = computed(
     :ui="field"
     class="pwa-settings"
   >
-    <template v-if="status" #description
-      ><span :role="failed ? 'alert' : 'status'" :class="{ 'text-error': failed }">{{
-        status
-      }}</span></template
-    >
+    <template v-if="status" #description>
+      <span :role="failed ? 'alert' : 'status'" :class="{ 'text-error': failed }">
+        {{ status }}
+      </span>
+    </template>
     <div class="flex items-center gap-2">
       <UButton
         v-if="canInstall"
@@ -55,8 +55,9 @@ const failed = computed(
         size="sm"
         :loading="pwaBusy"
         @click="installPwa"
-        >{{ t('settings.installApp') }}</UButton
       >
+        {{ t('settings.installApp') }}
+      </UButton>
       <UButton
         v-if="updateAvailable"
         color="primary"
@@ -65,8 +66,9 @@ const failed = computed(
         :loading="pwaBusy"
         :disabled="props.canReload === false"
         @click="applyPwaUpdate"
-        >{{ t('settings.updateApp') }}</UButton
       >
+        {{ t('settings.updateApp') }}
+      </UButton>
       <UButton
         v-else-if="canCheckUpdate"
         color="neutral"
@@ -75,10 +77,9 @@ const failed = computed(
         :loading="updateCheck === 'checking'"
         :disabled="pwaBusy || updateCheck === 'checking'"
         @click="checkPwaUpdates"
-        >{{
-          t(updateCheck === 'checking' ? 'settings.checkingUpdate' : 'settings.checkUpdate')
-        }}</UButton
       >
+        {{ t(updateCheck === 'checking' ? 'settings.checkingUpdate' : 'settings.checkUpdate') }}
+      </UButton>
     </div>
   </UFormField>
 </template>

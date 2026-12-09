@@ -238,17 +238,18 @@ const items = computed<DropdownMenuItem[][]>(() =>
     :ui="{ content: username === undefined ? 'instance-menu' : 'instance-menu account-menu' }"
   >
     <template #item-label="{ item }">
-      <span class="flex min-w-0 items-center gap-2.5"
-        ><span class="truncate">{{ item.label }}</span
-        ><span
+      <span class="flex min-w-0 items-center gap-2.5">
+        <span class="truncate">{{ item.label }}</span>
+        <span
           v-if="item.server"
           class="max-w-[60%] flex-none truncate text-xs font-normal"
           :class="item.server.fresh ? 'text-muted' : 'text-dimmed'"
           :title="`${t('instances.serverVersion')}: ${item.server.build.version}${item.server.build.revision ? ` · ${item.server.build.revision}` : ''}${!item.server.fresh ? ` · ${t('instances.lastSeen')}` : ''}`"
-          >{{ buildLabel(item.server.build)
-          }}<span v-if="!item.server.fresh"> · {{ t('instances.lastSeen') }}</span></span
-        ></span
-      >
+        >
+          {{ buildLabel(item.server.build) }}
+          <span v-if="!item.server.fresh">· {{ t('instances.lastSeen') }}</span>
+        </span>
+      </span>
     </template>
     <UButton
       v-if="username !== undefined"
@@ -263,9 +264,10 @@ const items = computed<DropdownMenuItem[][]>(() =>
       :aria-label="`${t('account.title')}: ${username}`"
     >
       <span class="avatar" aria-hidden="true">{{ username.slice(0, 1).toUpperCase() || 'C' }}</span>
-      <span
-        >{{ username }}<small>{{ activeInstance.name }}</small></span
-      >
+      <span>
+        {{ username }}
+        <small>{{ activeInstance.name }}</small>
+      </span>
     </UButton>
     <UButton
       v-else
@@ -283,13 +285,14 @@ const items = computed<DropdownMenuItem[][]>(() =>
       :title="activeInstance.base"
       :aria-label="`${t('instances.instance')}: ${activeInstance.name}`"
     >
-      <span class="min-w-0 flex-1 truncate text-left">{{ activeInstance.name }}</span
-      ><span
+      <span class="min-w-0 flex-1 truncate text-left">{{ activeInstance.name }}</span>
+      <span
         v-if="currentBuild"
         class="max-w-[50%] flex-none truncate text-xs font-normal text-muted tabular-nums"
         :title="`${t('instances.serverVersion')}: ${currentBuild.build.version}${currentBuild.fresh ? '' : ` · ${t('instances.lastSeen')}`}`"
-        >{{ currentBuild.build.version }}</span
       >
+        {{ currentBuild.build.version }}
+      </span>
     </UButton>
   </UDropdownMenu>
   <UModal
@@ -300,17 +303,18 @@ const items = computed<DropdownMenuItem[][]>(() =>
   >
     <template #body>
       <form id="instance-form" class="flex flex-col gap-4" @submit.prevent="submit">
-        <UFormField :label="t('instances.name')" name="name" required
-          ><UInput
+        <UFormField :label="t('instances.name')" name="name" required>
+          <UInput
             :model-value="draft.name"
             autofocus
             maxlength="80"
             class="w-full"
             :disabled="working"
             @update:model-value="(value: string | number) => editField('name', value)"
-        /></UFormField>
-        <UFormField :label="t('instances.address')" name="address" required
-          ><UInput
+          />
+        </UFormField>
+        <UFormField :label="t('instances.address')" name="address" required>
+          <UInput
             :model-value="draft.base"
             type="url"
             placeholder="https://canvas.example/"
@@ -319,7 +323,8 @@ const items = computed<DropdownMenuItem[][]>(() =>
             :readonly="!!original?.builtin"
             :disabled="working"
             @update:model-value="(value: string | number) => editField('base', value)"
-        /></UFormField>
+          />
+        </UFormField>
         <dl
           v-if="draftBuild"
           class="instance-build-detail m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs text-muted"
@@ -331,33 +336,37 @@ const items = computed<DropdownMenuItem[][]>(() =>
               {{ t('instances.lastSeen') }}
             </span>
           </dd>
-          <template v-if="draftBuild.build.revision"
-            ><dt>{{ t('instances.revision') }}</dt>
+          <template v-if="draftBuild.build.revision">
+            <dt>{{ t('instances.revision') }}</dt>
             <dd class="instance-revision m-0 font-mono text-default [overflow-wrap:anywhere]">
               {{ draftBuild.build.revision }}
-            </dd></template
-          >
+            </dd>
+          </template>
         </dl>
         <UAlert v-if="error" color="error" variant="subtle" :title="t(error)" role="alert" />
       </form>
     </template>
-    <template #footer
-      ><span class="instance-probe-status min-w-0 flex-1 truncate text-xs text-muted" role="status"
-        ><template v-if="probe.pending.value">{{ t('instances.probing') }}</template
-        ><UButton
+    <template #footer>
+      <span class="instance-probe-status min-w-0 flex-1 truncate text-xs text-muted" role="status">
+        <template v-if="probe.pending.value">{{ t('instances.probing') }}</template>
+        <UButton
           v-else-if="probe.failed.value"
           color="neutral"
           variant="link"
           size="xs"
           class="p-0"
           @click="probe.retry"
-          >{{ t('instances.probeFailed') }} · {{ t('instances.retry') }}</UButton
-        ><span
+        >
+          {{ t('instances.probeFailed') }} · {{ t('instances.retry') }}
+        </UButton>
+        <span
           v-else-if="displayedBuild"
           :title="`${t('instances.serverVersion')}: ${displayedBuild.version}${displayedBuild.revision ? ` · ${displayedBuild.revision}` : ''}`"
-          >{{ buildLabel(displayedBuild) }}</span
-        ></span
-      ><UButton
+        >
+          {{ buildLabel(displayedBuild) }}
+        </span>
+      </span>
+      <UButton
         v-if="!draft.id"
         type="button"
         color="neutral"
@@ -369,10 +378,11 @@ const items = computed<DropdownMenuItem[][]>(() =>
         :title="t('instances.scanQr')"
         :aria-label="t('instances.scanQr')"
         @click="rescan"
-      /><UButton type="submit" form="instance-form" :loading="working" :disabled="!canSubmit">{{
-        t(draft.id ? 'common.save' : 'instances.connect')
-      }}</UButton></template
-    >
+      />
+      <UButton type="submit" form="instance-form" :loading="working" :disabled="!canSubmit">
+        {{ t(draft.id ? 'common.save' : 'instances.connect') }}
+      </UButton>
+    </template>
   </UModal>
   <InstanceQrScanner :open="open && scanning" :accept="scan" @close="scanning = false" />
 </template>

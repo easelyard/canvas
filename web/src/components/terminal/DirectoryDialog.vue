@@ -24,19 +24,20 @@ function openChanged(open: boolean) {
     }"
     @update:open="openChanged"
   >
-    <template #description
-      ><span :data-directory-id="directoryRequest.id">{{ directoryRequest.path }}</span></template
-    >
-    <template #footer
-      ><UButton
+    <template #description>
+      <span :data-directory-id="directoryRequest.id">{{ directoryRequest.path }}</span>
+    </template>
+    <template #footer>
+      <UButton
         :href="directoryRequest.uri"
         external
         target="_self"
         class="no-underline"
         @click="dismissDirectory"
-        >{{ t('panels.directory.openVSCode') }}</UButton
-      ></template
-    >
+      >
+        {{ t('panels.directory.openVSCode') }}
+      </UButton>
+    </template>
   </UModal>
 </template>
 

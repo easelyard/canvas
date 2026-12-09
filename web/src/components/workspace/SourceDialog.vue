@@ -143,16 +143,17 @@ const probeText = computed(() =>
   >
     <template #body>
       <UForm :id="formId" :disabled="busy" class="flex flex-col gap-4" @submit="submit">
-        <UFormField :label="t('app.connectionName')" required
-          ><UInput
+        <UFormField :label="t('app.connectionName')" required>
+          <UInput
             v-model="draft.name"
             name="sourceName"
             :placeholder="t('app.connectionNamePlaceholder')"
             class="w-full"
-        /></UFormField>
-        <UFormField :label="t('app.runtime')"
-          ><USelect v-model="draft.runtime" name="runtime" :items="runtimes" class="w-full"
-        /></UFormField>
+          />
+        </UFormField>
+        <UFormField :label="t('app.runtime')">
+          <USelect v-model="draft.runtime" name="runtime" :items="runtimes" class="w-full" />
+        </UFormField>
         <UTabs
           v-model="draft.transport"
           :items="transports"
@@ -161,20 +162,22 @@ const probeText = computed(() =>
           variant="pill"
           class="w-full"
         />
-        <UFormField v-if="draft.transport === 'ssh'" :label="t('app.sshAddress')" required
-          ><UInput
+        <UFormField v-if="draft.transport === 'ssh'" :label="t('app.sshAddress')" required>
+          <UInput
             v-model="draft.target"
             name="target"
             placeholder="ssh://user@hostname:22"
             class="w-full"
-        /></UFormField>
-        <UFormField :label="t('app.session')" :hint="t('app.optional')"
-          ><UInput
+          />
+        </UFormField>
+        <UFormField :label="t('app.session')" :hint="t('app.optional')">
+          <UInput
             v-model="draft.herdrSession"
             name="herdrSession"
             placeholder="default"
             class="w-full"
-        /></UFormField>
+          />
+        </UFormField>
         <!-- Collapsed fields stay mounted: they belong to the form and keep their values reachable. -->
         <UCollapsible :unmount-on-hide="false" :disabled="busy" class="flex flex-col gap-4">
           <UButton
@@ -187,35 +190,39 @@ const probeText = computed(() =>
               trailingIcon:
                 'group-data-[state=open]:rotate-180 transition-transform duration-200 motion-reduce:transition-none',
             }"
-            >{{ t('app.advanced') }}</UButton
           >
+            {{ t('app.advanced') }}
+          </UButton>
           <template #content>
             <div class="flex flex-col gap-4">
               <template v-if="draft.transport === 'ssh'">
-                <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')"
-                  ><UInput
+                <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')">
+                  <UInput
                     v-model="draft.sshIdentityFile"
                     name="sshIdentityFile"
                     placeholder="/path/to/id_ed25519"
                     class="w-full"
-                /></UFormField>
-                <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')"
-                  ><UInput
+                  />
+                </UFormField>
+                <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')">
+                  <UInput
                     v-model="draft.sshKnownHostsFile"
                     name="sshKnownHostsFile"
                     placeholder="/path/to/known_hosts"
                     class="w-full"
-                /></UFormField>
+                  />
+                </UFormField>
               </template>
-              <UFormField :label="t('app.socketPath')" :hint="t('app.optional')"
-                ><UInput
+              <UFormField :label="t('app.socketPath')" :hint="t('app.optional')">
+                <UInput
                   v-model="draft.herdrSocket"
                   name="herdrSocket"
                   :placeholder="
                     draft.runtime === 'hc' ? '/path/to/default.sock' : '/path/to/herdr.sock'
                   "
                   class="w-full"
-              /></UFormField>
+                />
+              </UFormField>
             </div>
           </template>
         </UCollapsible>
@@ -261,16 +268,17 @@ const probeText = computed(() =>
           @click="retries++"
         />
       </div>
-      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close', false)">{{
-        t('common.cancel')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close', false)">
+        {{ t('common.cancel') }}
+      </UButton>
       <UButton
         type="submit"
         :form="formId"
         :loading="busy"
         :disabled="!ready || !draft.name.trim()"
-        >{{ t('common.save') }}</UButton
       >
+        {{ t('common.save') }}
+      </UButton>
     </template>
   </UModal>
 </template>

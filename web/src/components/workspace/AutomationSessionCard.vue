@@ -86,10 +86,11 @@ const origin = computed(() =>
     </header>
     <!-- When it ran: from its start to its last work, or to its end and why; the id closes it. -->
     <p class="automation-card-line automation-card-when">
-      <span class="automation-card-span"
-        ><time>{{ format.when(session.createdAt) }}</time> <span aria-hidden="true">–</span
-        ><time>{{ last }}</time></span
-      >
+      <span class="automation-card-span">
+        <time>{{ format.when(session.createdAt) }}</time>
+        <span aria-hidden="true">–</span>
+        <time>{{ last }}</time>
+      </span>
       <CopyId :id="session.id" />
     </p>
     <AutomationTimeline

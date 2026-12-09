@@ -147,9 +147,13 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
     @click.stop="toggle"
     @keydown.esc.stop.prevent="close"
   >
-    <span class="grid size-5 place-items-center"
-      ><StatusDot :status="dotStatus" :pulse="live && !masked && needsAttention(status)" decorative
-    /></span>
+    <span class="grid size-5 place-items-center">
+      <StatusDot
+        :status="dotStatus"
+        :pulse="live && !masked && needsAttention(status)"
+        decorative
+      />
+    </span>
   </UButton>
   <UPopover
     :open="open"
@@ -165,8 +169,8 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
       }
     "
   >
-    <template #content
-      ><div
+    <template #content>
+      <div
         :id="panelId"
         ref="panel"
         role="region"
@@ -175,16 +179,16 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
         @keydown.esc.stop.prevent="close"
       >
         <div class="flex items-center gap-2">
-          <StatusDot :status="status" :pulse="live && needsAttention(status)" decorative /><span
-            class="flex-1"
-            >{{ summary }}</span
-          ><UBadge
+          <StatusDot :status="status" :pulse="live && needsAttention(status)" decorative />
+          <span class="flex-1">{{ summary }}</span>
+          <UBadge
             v-if="readOnly && connection === 'connected'"
             color="neutral"
             variant="subtle"
             size="sm"
-            >{{ t('terminal.readOnly') }}</UBadge
           >
+            {{ t('terminal.readOnly') }}
+          </UBadge>
         </div>
         <p v-if="error" class="mt-2 text-error [overflow-wrap:anywhere]">{{ error }}</p>
         <div
@@ -205,21 +209,22 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
               :status="pane.status"
               :pulse="live && needsAttention(pane.status)"
               decorative
-            /><span class="min-w-0 flex-1 truncate"
-              >{{ paneName(pane)
-              }}<span
-                v-if="pane.agent && pane.agent !== pane.name"
-                class="block truncate text-muted"
-                >{{ pane.agent }}</span
-              ></span
-            ><span
+            />
+            <span class="min-w-0 flex-1 truncate">
+              {{ paneName(pane) }}
+              <span v-if="pane.agent && pane.agent !== pane.name" class="block truncate text-muted">
+                {{ pane.agent }}
+              </span>
+            </span>
+            <span
               class="flex-none"
               :class="pane.status === 'unknown' ? 'text-muted' : 'text-(--program-color)'"
-              >{{ statusLabel(pane.status) }}</span
             >
+              {{ statusLabel(pane.status) }}
+            </span>
           </div>
         </div>
-      </div></template
-    >
+      </div>
+    </template>
   </UPopover>
 </template>

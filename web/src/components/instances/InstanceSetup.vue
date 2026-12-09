@@ -108,27 +108,32 @@ function connect() {
       {{ props.message }}
     </p>
     <div class="flex min-w-0 items-center gap-3">
-      <UButton type="submit" size="lg" :disabled="!probe.ready.value">{{
-        t('instances.connect')
-      }}</UButton
-      ><span
+      <UButton type="submit" size="lg" :disabled="!probe.ready.value">
+        {{ t('instances.connect') }}
+      </UButton>
+      <span
         class="instance-probe-status min-w-0 flex-1 truncate text-right text-xs text-muted"
         role="status"
-        ><template v-if="probe.pending.value">{{ t('instances.probing') }}</template
-        ><UButton
+      >
+        <template v-if="probe.pending.value">{{ t('instances.probing') }}</template>
+        <UButton
           v-else-if="probe.failed.value"
           color="neutral"
           variant="link"
           size="xs"
           class="p-0"
           @click="probe.retry"
-          >{{ t('instances.probeFailed') }} · {{ t('instances.retry') }}</UButton
-        ><span
+        >
+          {{ t('instances.probeFailed') }} · {{ t('instances.retry') }}
+        </UButton>
+        <span
           v-else-if="probe.result.value"
           :title="`${t('instances.serverVersion')}: ${probe.result.value.build.version}${probe.result.value.build.revision ? ` · ${probe.result.value.build.revision}` : ''}`"
-          >{{ buildLabel(probe.result.value.build) }}</span
-        ></span
-      ><UButton
+        >
+          {{ buildLabel(probe.result.value.build) }}
+        </span>
+      </span>
+      <UButton
         type="button"
         color="neutral"
         variant="ghost"

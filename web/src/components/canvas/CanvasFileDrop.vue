@@ -228,13 +228,16 @@ onBeforeUnmount(cancel)
 <template>
   <div ref="marker" class="canvas-file-drop-layer">
     <div v-if="dragging" class="canvas-file-drop-mask">
-      <UIcon name="i-lucide-package-plus" class="size-6" /><span>{{
-        t(
-          props.canvasId && isSystemCanvas(props.canvasId)
-            ? 'assets.addToAssets'
-            : 'assets.addToCanvas',
-        )
-      }}</span>
+      <UIcon name="i-lucide-package-plus" class="size-6" />
+      <span>
+        {{
+          t(
+            props.canvasId && isSystemCanvas(props.canvasId)
+              ? 'assets.addToAssets'
+              : 'assets.addToCanvas',
+          )
+        }}
+      </span>
     </div>
     <UploadProgress
       v-if="progress || error"
@@ -247,9 +250,9 @@ onBeforeUnmount(cancel)
       :failed="!!error"
       @cancel="progress ? cancel() : (error = '')"
     >
-      <small v-if="progress && progress.canvasId !== canvasId">{{
-        t('panels.file.uploadingTo', { name: progress.canvasName })
-      }}</small>
+      <small v-if="progress && progress.canvasId !== canvasId">
+        {{ t('panels.file.uploadingTo', { name: progress.canvasName }) }}
+      </small>
     </UploadProgress>
   </div>
 </template>

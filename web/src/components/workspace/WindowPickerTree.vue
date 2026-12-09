@@ -202,53 +202,63 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     :role="single ? 'radiogroup' : undefined"
     @select="select"
   >
-    <template #item-leading="{ item, ui }"
-      ><span v-if="single" class="flex"
-        ><span
+    <template #item-leading="{ item, ui }">
+      <span v-if="single" class="flex">
+        <span
           v-if="picked(item).choice !== undefined"
           class="picker-radio"
           role="radio"
           :aria-checked="chosen(picked(item))"
-          :aria-label="item.label" /><span v-else class="picker-radio-space" /></span
-      ><span v-else class="flex" @click.stop @keydown.stop
-        ><UCheckbox
+          :aria-label="item.label"
+        />
+        <span v-else class="picker-radio-space" />
+      </span>
+      <span v-else class="flex" @click.stop @keydown.stop>
+        <UCheckbox
           :model-value="pickerChecked(picked(item).eligible, selected)"
           :disabled="!picked(item).eligible.length"
           :aria-label="t('windowPicker.selectGroup', { name: item.label })"
           tabindex="-1"
-          @update:model-value="toggle(picked(item), $event === true)" /></span
-      ><UIcon :name="item.icon!" :class="ui.linkLeadingIcon()" class="text-dimmed"
-    /></template>
-    <template #item-label="{ item }"
-      ><span class="truncate" :title="item.label">{{ item.label }}</span
-      ><span v-if="picked(item).count !== undefined" class="flex-none text-dimmed tabular-nums">{{
-        n(picked(item).count || 0)
-      }}</span></template
-    >
-    <template #window-leading="{ item }"
-      ><span
+          @update:model-value="toggle(picked(item), $event === true)"
+        />
+      </span>
+      <UIcon :name="item.icon!" :class="ui.linkLeadingIcon()" class="text-dimmed" />
+    </template>
+    <template #item-label="{ item }">
+      <span class="truncate" :title="item.label">{{ item.label }}</span>
+      <span v-if="picked(item).count !== undefined" class="flex-none text-dimmed tabular-nums">
+        {{ n(picked(item).count || 0) }}
+      </span>
+    </template>
+    <template #window-leading="{ item }">
+      <span
         v-if="single"
         class="picker-radio"
         role="radio"
         :aria-checked="chosen(picked(item))"
-        :aria-label="picked(item).label" /><UCheckbox
+        :aria-label="picked(item).label"
+      />
+      <UCheckbox
         v-else
         :model-value="pickerChecked(picked(item).eligible, selected) === true"
         :disabled="picked(item).disabled"
         :aria-label="picked(item).label"
         tabindex="-1"
-        class="pointer-events-none" /><StatusDot
+        class="pointer-events-none"
+      />
+      <StatusDot
         :status="picked(item).window!.status"
         :pulse="picked(item).live && needsAttention(picked(item).window!.status)"
         decorative
-    /></template>
-    <template #window-label="{ item }"
-      ><WindowTitle class="truncate" :window="picked(item).window!"
-    /></template>
+      />
+    </template>
+    <template #window-label="{ item }">
+      <WindowTitle class="truncate" :window="picked(item).window!" />
+    </template>
     <!-- The operations of the connection's own tree, on its rows: a space from a connection, a
          tab, a rename or a close from a space, and a terminal renamed or closed. -->
-    <template #item-trailing="{ item }"
-      ><span
+    <template #item-trailing="{ item }">
+      <span
         class="flex flex-none items-center gap-0.5"
         :class="
           touch
@@ -256,7 +266,8 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             : 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100'
         "
         @click.stop
-        ><UButton
+      >
+        <UButton
           v-if="picked(item).kind === 'source'"
           icon="i-lucide-plus"
           color="neutral"
@@ -265,22 +276,27 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :title="t('app.newSpace')"
           :aria-label="t('app.newSpace')"
           @click.stop="tree.newSpace(picked(item).sourceId!)"
-        /><template v-else-if="picked(item).kind === 'space'"
-          ><UButton
+        />
+        <template v-else-if="picked(item).kind === 'space'">
+          <UButton
             icon="i-lucide-square-plus"
             color="neutral"
             variant="ghost"
             size="xs"
             :title="t('app.newWindow')"
             :aria-label="t('app.newWindow')"
-            @click.stop="tree.newTab(picked(item).sourceId!, picked(item).spaceId!)" /><UButton
+            @click.stop="tree.newTab(picked(item).sourceId!, picked(item).spaceId!)"
+          />
+          <UButton
             icon="i-lucide-pencil"
             color="neutral"
             variant="ghost"
             size="xs"
             :title="t('app.renameSpace')"
             :aria-label="t('app.renameSpace')"
-            @click.stop="tree.renameSpace(picked(item).sourceId!, picked(item).spaceId!)" /><UButton
+            @click.stop="tree.renameSpace(picked(item).sourceId!, picked(item).spaceId!)"
+          />
+          <UButton
             icon="i-lucide-x"
             color="neutral"
             variant="ghost"
@@ -288,11 +304,12 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             :title="t('app.closeSpace')"
             :aria-label="t('app.closeSpace')"
             @click.stop="tree.closeSpace(picked(item).sourceId!, picked(item).spaceId!)"
-        /></template>
+          />
+        </template>
       </span>
     </template>
-    <template #window-trailing="{ item }"
-      ><span
+    <template #window-trailing="{ item }">
+      <span
         class="flex flex-none items-center gap-0.5"
         :class="
           touch
@@ -300,7 +317,8 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             : 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100'
         "
         @click.stop
-        ><UButton
+      >
+        <UButton
           icon="i-lucide-pencil"
           color="neutral"
           variant="ghost"
@@ -313,7 +331,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
               spaceId: picked(item).spaceId!,
               windowId: picked(item).window!.id,
             })
-          " /><UButton
+          "
+        />
+        <UButton
           icon="i-lucide-x"
           color="neutral"
           variant="ghost"
@@ -327,11 +347,12 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
               windowId: picked(item).window!.id,
             })
           "
-      /></span>
-      <UBadge v-if="picked(item).disabled" color="neutral" variant="subtle" size="sm">{{
-        t('windowPicker.added')
-      }}</UBadge></template
-    >
+        />
+      </span>
+      <UBadge v-if="picked(item).disabled" color="neutral" variant="subtle" size="sm">
+        {{ t('windowPicker.added') }}
+      </UBadge>
+    </template>
   </UTree>
 </template>
 

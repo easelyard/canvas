@@ -25,8 +25,8 @@ const { open, surface } = useCardSurface({
 </script>
 
 <template>
-  <UDropdownMenu v-bind="surface" :items="control.items.value"
-    ><UButton
+  <UDropdownMenu v-bind="surface" :items="control.items.value">
+    <UButton
       ref="trigger"
       class="terminal-record"
       :active="open"
@@ -36,5 +36,6 @@ const { open, surface } = useCardSurface({
       :ui="{ leadingIcon: active ? 'recording-lamp' : undefined }"
       :title="control.label.value"
       :aria-label="control.label.value"
-  /></UDropdownMenu>
+    />
+  </UDropdownMenu>
 </template>

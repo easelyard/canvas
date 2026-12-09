@@ -90,8 +90,8 @@ onBeforeUnmount(() => controller.abort())
           :hide-site="!/\.html?$/i.test(filename)"
           @preview="openOriginal"
         />
-        <UDropdownMenu v-else v-bind="documentSurface" :items="menu"
-          ><UButton
+        <UDropdownMenu v-else v-bind="documentSurface" :items="menu">
+          <UButton
             ref="documentTrigger"
             class="document-action"
             :active="documentOpen"
@@ -99,7 +99,8 @@ onBeforeUnmount(() => controller.abort())
             color="neutral"
             variant="ghost"
             :aria-label="t('common.more')"
-        /></UDropdownMenu>
+          />
+        </UDropdownMenu>
         <UButton
           class="document-action"
           :href="document?.raw.href"
@@ -109,7 +110,8 @@ onBeforeUnmount(() => controller.abort())
           variant="ghost"
           :title="t('panels.preview.raw')"
           :aria-label="t('panels.preview.raw')"
-        /><UButton
+        />
+        <UButton
           class="document-action"
           :href="document?.download.href"
           :disabled="!document"

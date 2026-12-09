@@ -34,8 +34,9 @@ const percentage = computed(() =>
         class="file-transfer-status"
         :class="{ 'file-transfer-message': !name }"
         :role="failed ? 'alert' : 'status'"
-        >{{ status }}</span
       >
+        {{ status }}
+      </span>
       <UButton
         color="neutral"
         variant="ghost"

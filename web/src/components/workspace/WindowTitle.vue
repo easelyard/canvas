@@ -15,10 +15,10 @@ const title = computed(() =>
 </script>
 
 <template>
-  <span class="window-title" :title="title"
-    ><span class="terminal-tab-name">{{ window.name }}</span
-    ><span v-if="terminalTitle" class="terminal-live-title">{{ terminalTitle }}</span></span
-  >
+  <span class="window-title" :title="title">
+    <span class="terminal-tab-name">{{ window.name }}</span>
+    <span v-if="terminalTitle" class="terminal-live-title">{{ terminalTitle }}</span>
+  </span>
 </template>
 
 <style scoped>

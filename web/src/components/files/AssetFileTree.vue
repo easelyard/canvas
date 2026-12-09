@@ -135,40 +135,50 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       }"
       @select="select"
     >
-      <template #item-leading="{ item, expanded: isOpen }"
-        ><template v-if="keys.length"
-          ><UIcon
+      <template #item-leading="{ item, expanded: isOpen }">
+        <template v-if="keys.length">
+          <UIcon
             v-if="item.children"
             name="i-lucide-chevron-right"
             class="asset-twistie"
-            :class="{ open: isOpen }" /><span v-else class="asset-twistie" /></template
-        ><!-- Every leading icon is FileIcon's 16px, the Asset's own too, so labels line up. --><UIcon
+            :class="{ open: isOpen }"
+          />
+          <span v-else class="asset-twistie" />
+        </template>
+        <!-- Every leading icon is FileIcon's 16px, the Asset's own too, so labels line up. -->
+        <UIcon
           v-if="node(item).key === ASSET_ROOT && !node(item).icon"
           name="i-lucide-package"
-          class="asset-row-icon size-[16px] shrink-0 text-dimmed" /><FileIcon
+          class="asset-row-icon size-[16px] shrink-0 text-dimmed"
+        />
+        <FileIcon
           v-else
           class="asset-row-icon"
           :name="nodeIcon(node(item))"
           :open="isOpen"
           :size="16"
-      /></template>
+        />
+      </template>
       <!-- The details end the name's last line, as a chat message's time does: an unseen copy holds
            their room after the name, and they stand at the end of the line the copy lands on. -->
-      <template #item-label="{ item }"
-        ><span class="asset-row-head"
-          ><span
+      <template #item-label="{ item }">
+        <span class="asset-row-head">
+          <span
             v-if="icons && view.trail.value.length && node(item).key === root.key"
             class="asset-crumbs"
-            ><button
+          >
+            <button
               type="button"
               tabindex="-1"
               class="asset-crumb truncate"
               :title="name?.trim() || item.label"
               @click.stop="go('')"
             >
-              {{ item.label }}</button
-            ><template v-for="(folder, index) in view.trail.value" :key="folder.key"
-              ><UIcon name="i-lucide-chevron-right" class="asset-crumb-separator" /><button
+              {{ item.label }}
+            </button>
+            <template v-for="(folder, index) in view.trail.value" :key="folder.key">
+              <UIcon name="i-lucide-chevron-right" class="asset-crumb-separator" />
+              <button
                 v-if="index < view.trail.value.length - 1"
                 type="button"
                 tabindex="-1"
@@ -176,12 +186,14 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
                 :title="folderPath(folder.key)"
                 @click.stop="go(folder.key)"
               >
-                {{ folder.label }}</button
-              ><span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">{{
-                folder.label
-              }}</span></template
-            ></span
-          ><span
+                {{ folder.label }}
+              </button>
+              <span v-else class="asset-crumb-current truncate" :title="folderPath(folder.key)">
+                {{ folder.label }}
+              </span>
+            </template>
+          </span>
+          <span
             v-else
             class="asset-row-name"
             :title="
@@ -190,20 +202,22 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
                 ? name?.trim() || item.label
                 : folderPath(node(item).key))
             "
-            >{{ item.label }}</span
-          ><span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">{{
-            details(node(item))
-          }}</span
-          ><span v-if="details(node(item))" class="asset-row-detail">{{
-            details(node(item))
-          }}</span></span
-        ><span
+          >
+            {{ item.label }}
+          </span>
+          <span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">
+            {{ details(node(item)) }}
+          </span>
+          <span v-if="details(node(item))" class="asset-row-detail">{{ details(node(item)) }}</span>
+        </span>
+        <span
           v-if="!icons && described && node(item).key === rootKey"
           class="asset-row-description"
           :title="described"
-          >{{ described }}</span
-        ></template
-      >
+        >
+          {{ described }}
+        </span>
+      </template>
     </UTree>
     <AssetFileGrid
       v-if="icons && open"

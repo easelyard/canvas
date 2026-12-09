@@ -374,18 +374,16 @@ const summary = computed(() =>
         :aria-label="t('assets.back')"
         @click="shown = null"
       />
-      <span v-else class="file-icon"
-        ><FileIcon
-          v-if="single || folderNamed"
-          :name="single ? filename : 'folder/'"
-          :size="13" /><UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed"
-      /></span>
+      <span v-else class="file-icon">
+        <FileIcon v-if="single || folderNamed" :name="single ? filename : 'folder/'" :size="13" />
+        <UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed" />
+      </span>
       <span class="file-title" :title="`${title} · ${summary}`">
         <span>{{ title }}</span>
         <span class="file-meta">{{ summary }}</span>
       </span>
-      <template #actions
-        ><CardHeaderActions
+      <template #actions>
+        <CardHeaderActions
           class="file-actions"
           :items="menu"
           :expanded="!!data.focus"
@@ -399,8 +397,8 @@ const summary = computed(() =>
           @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
           @remove="data.onRemove(id)"
         >
-          <template v-for="key in textShortcuts" :key="key" #[key]
-            ><TextPreviewActions
+          <template v-for="key in textShortcuts" :key="key" #[key]>
+            <TextPreviewActions
               v-model:rendered="rendered"
               v-model:wrap="wrap"
               v-model:formatted="formatted"
@@ -411,13 +409,14 @@ const summary = computed(() =>
               :preview-busy="previewBusy"
               :hide-site="!version?.sourcePreview"
               @preview="previewSite"
-          /></template>
-          <template #zoom
-            ><ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')"
-          /></template>
-          <template #versions
-            ><UDropdownMenu v-bind="versionSurface" :items="versionItems"
-              ><UButton
+            />
+          </template>
+          <template #zoom>
+            <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
+          </template>
+          <template #versions>
+            <UDropdownMenu v-bind="versionSurface" :items="versionItems">
+              <UButton
                 ref="versionTrigger"
                 :active="versionOpen"
                 color="neutral"
@@ -433,9 +432,10 @@ const summary = computed(() =>
                   <AssetProvenance :provenance="item.provenance" :place="place" />
                 </span>
               </template>
-            </UDropdownMenu></template>
-          <template #copy
-            ><UButton
+            </UDropdownMenu>
+          </template>
+          <template #copy>
+            <UButton
               class="file-copy"
               icon="i-lucide-copy"
               draggable="true"
@@ -443,8 +443,10 @@ const summary = computed(() =>
               :aria-label="t('fileTransfer.copy')"
               @click="copy"
               @dragstart="drag"
-          /></template> </CardHeaderActions
-      ></template>
+            />
+          </template>
+        </CardHeaderActions>
+      </template>
     </CardHeader>
     <FileView
       v-if="file && version"
@@ -513,9 +515,11 @@ const summary = computed(() =>
       <FileStepper :position="position" :count="order.length" small @step="step" />
     </nav>
     <footer v-if="!showingFile || single" class="asset-place">
-      <template v-if="place"
-        ><AssetPlace :place="place" /><span aria-hidden="true">·</span></template
-      ><AssetProvenance :provenance="asset.provenance" :place="place" />
+      <template v-if="place">
+        <AssetPlace :place="place" />
+        <span aria-hidden="true">·</span>
+      </template>
+      <AssetProvenance :provenance="asset.provenance" :place="place" />
     </footer>
     <CardPreview
       v-if="mobilePreview && !editing"

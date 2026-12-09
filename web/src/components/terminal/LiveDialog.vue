@@ -289,8 +289,9 @@ async function copy(value: string) {
           :href="control.state.value.url"
           target="_blank"
           rel="noopener noreferrer"
-          >{{ control.state.value.url }}</a
         >
+          {{ control.state.value.url }}
+        </a>
         <UButton
           icon="i-lucide-copy"
           color="neutral"
@@ -313,11 +314,13 @@ async function copy(value: string) {
             :active="serverMenu"
             :title="currentServer?.url"
           >
-            <span class="min-w-0 flex-1 truncate text-left">{{
-              currentServer
-                ? currentServer.url.replace(/^https?:\/\//u, '')
-                : t('terminal.live.server')
-            }}</span>
+            <span class="min-w-0 flex-1 truncate text-left">
+              {{
+                currentServer
+                  ? currentServer.url.replace(/^https?:\/\//u, '')
+                  : t('terminal.live.server')
+              }}
+            </span>
           </UButton>
         </UDropdownMenu>
         <div v-if="adding" class="live-inline">
@@ -327,9 +330,9 @@ async function copy(value: string) {
             class="live-grow"
             @keydown.enter="add"
           />
-          <UButton color="neutral" variant="outline" :loading="working" @click="add">{{
-            t('terminal.live.add')
-          }}</UButton>
+          <UButton color="neutral" variant="outline" :loading="working" @click="add">
+            {{ t('terminal.live.add') }}
+          </UButton>
         </div>
 
         <div v-if="phase === 'checking'" class="live-waiting" role="status">
@@ -344,8 +347,9 @@ async function copy(value: string) {
               target="_blank"
               rel="noopener noreferrer"
               :title="connectUrl"
-              >{{ connectUrl }}</a
             >
+              {{ connectUrl }}
+            </a>
             <UButton
               icon="i-lucide-copy"
               color="neutral"
@@ -377,9 +381,9 @@ async function copy(value: string) {
               @click="reset"
             />
           </div>
-          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">{{
-            t('terminal.live.recheck')
-          }}</UButton>
+          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">
+            {{ t('terminal.live.recheck') }}
+          </UButton>
         </div>
         <template v-else-if="phase === 'error'">
           <UAlert
@@ -389,9 +393,9 @@ async function copy(value: string) {
             role="alert"
             class="[overflow-wrap:anywhere]"
           />
-          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">{{
-            t('terminal.live.recheck')
-          }}</UButton>
+          <UButton color="neutral" variant="outline" block :loading="checking" @click="check">
+            {{ t('terminal.live.recheck') }}
+          </UButton>
         </template>
         <div v-else class="live-field">
           <span class="live-label">{{ t('terminal.live.stream') }}</span>
@@ -417,16 +421,16 @@ async function copy(value: string) {
                 :label="chosen.label"
                 :live="chosen.live"
               />
-              <span v-else class="truncate">{{
-                chosen?.label ?? t('terminal.live.newStream')
-              }}</span>
+              <span v-else class="truncate">
+                {{ chosen?.label ?? t('terminal.live.newStream') }}
+              </span>
             </template>
           </USelectMenu>
           <div v-if="streamsFailed" class="live-stream-failed">
             <span>{{ t('terminal.live.streamFailed') }}</span>
-            <UButton color="neutral" variant="link" size="xs" class="p-0" @click="loadStreams()">{{
-              t('terminal.live.retry')
-            }}</UButton>
+            <UButton color="neutral" variant="link" size="xs" class="p-0" @click="loadStreams()">
+              {{ t('terminal.live.retry') }}
+            </UButton>
           </div>
         </div>
       </div>
@@ -437,8 +441,9 @@ async function copy(value: string) {
         :disabled="!ready"
         :loading="control.busy.value"
         @click="start"
-        >{{ t('terminal.live.start') }}</UButton
       >
+        {{ t('terminal.live.start') }}
+      </UButton>
       <template v-else>
         <span class="live-actions">
           <UButton
@@ -449,11 +454,12 @@ async function copy(value: string) {
             color="neutral"
             variant="outline"
             icon="i-lucide-external-link"
-            >{{ t('terminal.live.open') }}</UButton
           >
-          <UButton color="error" :loading="control.busy.value" @click="emit('stop')">{{
-            t('terminal.live.stop')
-          }}</UButton>
+            {{ t('terminal.live.open') }}
+          </UButton>
+          <UButton color="error" :loading="control.busy.value" @click="emit('stop')">
+            {{ t('terminal.live.stop') }}
+          </UButton>
         </span>
       </template>
     </template>

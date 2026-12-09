@@ -166,21 +166,22 @@ const content = computed(() => ({
       @click="emit('select')"
     >
       <UIcon :name="icon" class="size-[16px] shrink-0" />
-      <span class="canvas-nav-name"
-        ><span>{{ name }}</span
-        ><small v-if="indicator && indicator.count > 0" class="canvas-nav-count">{{
-          n(indicator.count)
-        }}</small></span
-      >
+      <span class="canvas-nav-name">
+        <span>{{ name }}</span>
+        <small v-if="indicator && indicator.count > 0" class="canvas-nav-count">
+          {{ n(indicator.count) }}
+        </small>
+      </span>
       <span
         v-if="unavailable !== undefined"
         class="canvas-nav-status canvas-nav-unavailable col-start-3 text-dimmed"
         :title="unavailable"
-        ><UIcon name="i-lucide-circle-dashed" class="size-2.5"
-      /></span>
-      <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3"
-        ><StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative
-      /></span>
+      >
+        <UIcon name="i-lucide-circle-dashed" class="size-2.5" />
+      </span>
+      <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3">
+        <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />
+      </span>
     </UButton>
     <UButton
       v-if="indicator && currentAgents.length"
@@ -214,8 +215,8 @@ const content = computed(() => ({
       <template #content>
         <div :id="panelId" ref="panel" class="canvas-agents-panel p-1 outline-none" tabindex="-1">
           <div class="flex items-baseline justify-between px-2 py-1.5 text-sm">
-            <span>{{ t('canvasUi.agents') }}</span
-            ><span class="text-xs text-muted tabular-nums">{{ n(listed.length) }}</span>
+            <span>{{ t('canvasUi.agents') }}</span>
+            <span class="text-xs text-muted tabular-nums">{{ n(listed.length) }}</span>
           </div>
           <UButton
             v-for="agent in listed"
@@ -235,18 +236,16 @@ const content = computed(() => ({
               :pulse="fresh && agent.available && needsAttention(agent.status)"
               decorative
             />
-            <span class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs"
-              ><span class="truncate text-sm font-medium">{{
-                agent.pane.agent || paneName(agent.pane)
-              }}</span
-              ><WindowTitle :window="agent.window" :pane-id="agent.pane.id" /><span
-                class="truncate text-muted"
-                >{{ agent.context }}</span
-              ></span
-            >
-            <span class="flex-none text-xs" :style="{ color: statusColor(agent.status) }">{{
-              agent.available ? statusLabel(agent.status) : t('canvasUi.agentUnavailable')
-            }}</span>
+            <span class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+              <span class="truncate text-sm font-medium">
+                {{ agent.pane.agent || paneName(agent.pane) }}
+              </span>
+              <WindowTitle :window="agent.window" :pane-id="agent.pane.id" />
+              <span class="truncate text-muted">{{ agent.context }}</span>
+            </span>
+            <span class="flex-none text-xs" :style="{ color: statusColor(agent.status) }">
+              {{ agent.available ? statusLabel(agent.status) : t('canvasUi.agentUnavailable') }}
+            </span>
           </UButton>
         </div>
       </template>

@@ -130,14 +130,16 @@ const { open, surface } = useCardSurface({
         },
       }"
     >
-      <ToolTransition :still="mobile"
-        ><template v-for="key in shortcuts" :key="key"
-          ><slot v-if="visible(key) && !trailing?.includes(key)" :name="key" /></template
-      ></ToolTransition>
-      <ToolTransition :still="mobile"
-        ><template v-for="key in trailing" :key="key"
-          ><slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" /></template
-      ></ToolTransition>
+      <ToolTransition :still="mobile">
+        <template v-for="key in shortcuts" :key="key">
+          <slot v-if="visible(key) && !trailing?.includes(key)" :name="key" />
+        </template>
+      </ToolTransition>
+      <ToolTransition :still="mobile">
+        <template v-for="key in trailing" :key="key">
+          <slot v-if="shortcuts?.includes(key) && visible(key)" :name="key" />
+        </template>
+      </ToolTransition>
       <UDropdownMenu v-bind="surface" :items="menu">
         <UButton
           ref="triggerButton"
@@ -147,12 +149,14 @@ const { open, surface } = useCardSurface({
           :active="open"
           :aria-label="moreLabel || t('common.more')"
           :title="moreLabel || t('common.more')"
-          ><span
+        >
+          <span
             v-if="menuAttention('live', 'on')"
             class="card-on-dot"
             :class="{ 'live-pulse': menuAttention('live') }"
             aria-hidden="true"
-        /></UButton>
+          />
+        </UButton>
       </UDropdownMenu>
       <UButton
         class="card-maximize"

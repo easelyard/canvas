@@ -12,10 +12,9 @@ defineProps<{
 
 <template>
   <span class="live-stream">
-    <span class="live-dot" :class="{ 'is-idle': !live }" aria-hidden="true" /><span
-      class="live-stream-id"
-      >{{ id }}</span
-    ><span class="live-stream-title" :title="label">{{ label }}</span>
+    <span class="live-dot" :class="{ 'is-idle': !live }" aria-hidden="true" />
+    <span class="live-stream-id">{{ id }}</span>
+    <span class="live-stream-title" :title="label">{{ label }}</span>
   </span>
 </template>
 

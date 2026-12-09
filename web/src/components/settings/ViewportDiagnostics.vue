@@ -169,9 +169,9 @@ onBeforeUnmount(() => {
             </UFieldGroup>
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span v-if="viewportReloadRequired" class="text-xs text-warning" role="status">{{
-              t('settings.reloadRequired')
-            }}</span>
+            <span v-if="viewportReloadRequired" class="text-xs text-warning" role="status">
+              {{ t('settings.reloadRequired') }}
+            </span>
             <UButton
               color="neutral"
               variant="outline"
@@ -179,8 +179,9 @@ onBeforeUnmount(() => {
               class="debug-reload"
               :disabled="reloadBlocked"
               @click="reloadPage"
-              >{{ t('settings.reload') }}</UButton
             >
+              {{ t('settings.reload') }}
+            </UButton>
           </div>
           <UButton
             color="neutral"
@@ -193,8 +194,9 @@ onBeforeUnmount(() => {
             :aria-pressed="boundsVisible"
             :disabled="!boundsSupported"
             @click="toggleBounds"
-            >Viewport bounds</UButton
           >
+            Viewport bounds
+          </UButton>
         </div>
       </template>
     </UPopover>

@@ -291,17 +291,21 @@ watch(
           <UIcon
             name="i-lucide-loader-circle"
             class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-          />{{ t('common.loading') }}
+          />
+          {{ t('common.loading') }}
         </div>
         <div v-else-if="failed" class="text-preview-status" role="alert">
           {{ t('panels.preview.unavailable') }}
         </div>
-        <Suspense v-else-if="document"
-          ><MarkdownDocument :value="document" :components="prose" /><template #fallback
-            ><UIcon
+        <Suspense v-else-if="document">
+          <MarkdownDocument :value="document" :components="prose" />
+          <template #fallback>
+            <UIcon
               name="i-lucide-loader-circle"
-              class="spinner size-3.5 shrink-0 motion-safe:animate-spin" /></template
-        ></Suspense>
+              class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
+            />
+          </template>
+        </Suspense>
       </div>
     </div>
   </div>

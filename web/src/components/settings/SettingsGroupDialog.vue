@@ -26,9 +26,9 @@ const { t } = useI18n()
       <div class="settings-section"><slot /></div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" class="settings-done" @click="emit('close')">{{
-        t('common.done')
-      }}</UButton>
+      <UButton color="neutral" variant="outline" class="settings-done" @click="emit('close')">
+        {{ t('common.done') }}
+      </UButton>
     </template>
   </UModal>
 </template>

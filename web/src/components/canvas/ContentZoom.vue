@@ -38,8 +38,8 @@ const { open, surface } = useCardSurface({
       @pointerdown.prevent="pointer = true"
       @keydown="pointer = false"
     />
-    <template #content
-      ><ZoomStepper
+    <template #content>
+      <ZoomStepper
         v-model="zoom"
         class="content-zoom-controls"
         data-preserve-content-focus
@@ -51,6 +51,7 @@ const { open, surface } = useCardSurface({
         @pointerdown.stop
         @keydown="pointer = false"
         @reset="reset ? reset() : (zoom = 100)"
-    /></template>
+      />
+    </template>
   </UPopover>
 </template>

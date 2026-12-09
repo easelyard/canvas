@@ -988,8 +988,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :compact="data.mobile"
         />
       </span>
-      <template #actions
-        ><CardHeaderActions
+      <template #actions>
+        <CardHeaderActions
           class="terminal-actions"
           :items="menu"
           :expanded="data.focus"
@@ -1007,8 +1007,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           @toggle="action(data.focus ? 'unfocus' : 'focus')"
           @remove="action('remove')"
         >
-          <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]
-            ><UButton
+          <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]>
+            <UButton
               :class="`card-${jump.direction}-canvas`"
               :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
               data-preserve-content-focus
@@ -1017,9 +1017,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-label="jump.label"
               @pointerdown.prevent
               @click="jumpCanvas(jump.direction, $event)"
-          /></template>
-          <template #keyboard
-            ><UButton
+            />
+          </template>
+          <template #keyboard>
+            <UButton
               class="terminal-keyboard"
               icon="i-lucide-keyboard"
               :title="
@@ -1036,9 +1037,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-pressed="!!status.keyboardRequested"
               @pointerdown.prevent
               @click="toggleKeyboard"
-          /></template>
-          <template #composer
-            ><UButton
+            />
+          </template>
+          <template #composer>
+            <UButton
               class="terminal-composer-toggle"
               icon="i-lucide-square-pen"
               :class="{ 'has-draft': composerDraft }"
@@ -1050,9 +1052,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @focus="prefetchSurfaces"
               @pointerdown.prevent
               @click="toggleComposer"
-          /></template>
-          <template #assets
-            ><UButton
+            />
+          </template>
+          <template #assets>
+            <UButton
               class="terminal-assets-toggle"
               icon="i-lucide-package"
               :class="{ 'has-draft': assetsUnseen }"
@@ -1064,18 +1067,21 @@ async function resized(event: { params: { width: number; height: number; x: numb
               @focus="prefetchSurfaces"
               @pointerdown.prevent
               @click="toggleAssets"
-          /></template>
+            />
+          </template>
           <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
-          <template #zoom
-            ><ContentZoom
+          <template #zoom>
+            <ContentZoom
               v-model="zoom"
               :mobile="data.mobile"
               :disabled="!data.available"
               :label="t('terminal.zoom.title')"
               :reset="resetZoom"
               :reset-label="t('terminal.settings.restoreDefault')"
-          /></template> </CardHeaderActions
-      ></template>
+            />
+          </template>
+        </CardHeaderActions>
+      </template>
     </CardHeader>
     <div
       v-if="app"
@@ -1088,8 +1094,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :class="{ 'capture-error': captureError }"
         :role="captureError ? 'alert' : undefined"
         :title="captureError || app.title"
-        >{{ captureError || app.title }}</span
       >
+        {{ captureError || app.title }}
+      </span>
       <UButton
         type="button"
         color="neutral"
@@ -1151,10 +1158,11 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :tabindex="null"
         :disabled="mobilePreview || editing"
       >
-        <UIcon name="i-lucide-globe" class="size-8" /><span>{{ app?.title }}</span
-        ><UButton v-if="!mobilePreview" color="neutral" variant="outline" @click="activateApp">{{
-          t('terminal.capture.app')
-        }}</UButton>
+        <UIcon name="i-lucide-globe" class="size-8" />
+        <span>{{ app?.title }}</span>
+        <UButton v-if="!mobilePreview" color="neutral" variant="outline" @click="activateApp">
+          {{ t('terminal.capture.app') }}
+        </UButton>
       </CardContent>
       <!-- The terminal's own input holds focus; its wheel goes to the program it runs. -->
       <CardContent
@@ -1173,8 +1181,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </CardContent>
-      <Transition name="terminal-composer"
-        ><TerminalDropDown
+      <Transition name="terminal-composer">
+        <TerminalDropDown
           v-if="assetsOpen && showAssets"
           ref="assetsDropDown"
           class="terminal-assets"
@@ -1182,15 +1190,18 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :label="t('assets.title')"
           :mobile="data.mobile"
           @close="closeAssets(true)"
-          ><AssetTimeline
+        >
+          <AssetTimeline
             class="terminal-assets-list"
             compact
             raised
             :since="assetsShownAt"
-            :window="{ sourceId: data.sourceId, windowId: data.windowId }" /></TerminalDropDown
-      ></Transition>
-      <Transition name="terminal-composer"
-        ><TerminalComposer
+            :window="{ sourceId: data.sourceId, windowId: data.windowId }"
+          />
+        </TerminalDropDown>
+      </Transition>
+      <Transition name="terminal-composer">
+        <TerminalComposer
           v-if="composerOpen && canCompose"
           :target="composerTarget()"
           :can-send="canSendComposer"
@@ -1202,7 +1213,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           @send="sendComposer"
           @edited="composerError = ''"
           @keyboard="composerKeyboard"
-      /></Transition>
+        />
+      </Transition>
       <PaneContextMenu
         :host="host"
         :enabled="
@@ -1254,15 +1266,15 @@ async function resized(event: { params: { width: number; height: number; x: numb
               : noteDropLabel
         }}
       </div>
-      <span v-if="status.upload?.rejected" class="terminal-notice copy-failed" role="alert">{{
-        status.upload.rejected
-      }}</span>
-      <span v-if="status.fileReading && !fileDrag" class="terminal-notice" role="status">{{
-        t('fileTransfer.preparing')
-      }}</span>
-      <span v-if="status.clipboardError" class="terminal-notice" role="status">{{
-        t(`terminal.clipboard.${status.clipboardError}`)
-      }}</span>
+      <span v-if="status.upload?.rejected" class="terminal-notice copy-failed" role="alert">
+        {{ status.upload.rejected }}
+      </span>
+      <span v-if="status.fileReading && !fileDrag" class="terminal-notice" role="status">
+        {{ t('fileTransfer.preparing') }}
+      </span>
+      <span v-if="status.clipboardError" class="terminal-notice" role="status">
+        {{ t(`terminal.clipboard.${status.clipboardError}`) }}
+      </span>
       <UploadProgress
         v-if="status.upload && !status.upload.hidden"
         class="terminal-upload"
@@ -1297,14 +1309,14 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :loading="status.presentationCancelling"
           :disabled="status.status !== 'connected' || status.presentation?.lease === undefined"
           @click.stop="terminal?.cancelMaximized()"
-          >{{ t('terminal.action.cancelMaximized') }}</UButton
         >
+          {{ t('terminal.action.cancelMaximized') }}
+        </UButton>
       </div>
       <div v-if="closed" class="terminal-closed" role="status">{{ t('terminal.closed') }}</div>
       <div v-else-if="!keepTerminal" class="terminal-unavailable">
-        <UIcon name="i-lucide-terminal" class="size-7" /><strong>{{
-          t('terminal.unavailable')
-        }}</strong>
+        <UIcon name="i-lucide-terminal" class="size-7" />
+        <strong>{{ t('terminal.unavailable') }}</strong>
       </div>
       <div
         v-if="!closed && data.available && status.status === 'disconnected'"
@@ -1313,16 +1325,17 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :inert="mobilePreview || undefined"
         :aria-hidden="mobilePreview || undefined"
       >
-        <span>{{ status.error || t('terminal.connection.disconnected') }}</span
-        ><UButton
+        <span>{{ status.error || t('terminal.connection.disconnected') }}</span>
+        <UButton
           color="neutral"
           variant="link"
           size="xs"
           icon="i-lucide-refresh-cw"
           class="terminal-reconnect shrink-0"
           @click.stop="action('reconnect')"
-          >{{ t('terminal.connection.reconnect') }}</UButton
         >
+          {{ t('terminal.connection.reconnect') }}
+        </UButton>
       </div>
       <Transition name="terminal-loading">
         <div
@@ -1333,18 +1346,19 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :class="{ 'terminal-loading-initial mica': firstFrame }"
           role="status"
         >
-          <span class="terminal-loading-label"
-            ><UIcon
+          <span class="terminal-loading-label">
+            <UIcon
               name="i-lucide-loader-circle"
               class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-            />{{
+            />
+            {{
               status.retryAttempt
                 ? t('terminal.connection.reconnecting', { attempt: status.retryAttempt })
                 : status.linkDoubt
                   ? t('terminal.connection.interrupted')
                   : t('common.loading')
-            }}</span
-          >
+            }}
+          </span>
         </div>
       </Transition>
     </div>

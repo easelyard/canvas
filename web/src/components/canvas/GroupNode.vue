@@ -22,16 +22,18 @@ defineProps<
     :style="{ width: `${data.width}px`, height: `${data.height}px` }"
   >
     <header>
-      <span class="source-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span
-      ><strong>{{ data.name }}</strong
-      ><span class="source-count">{{
-        t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0)
-      }}</span
-      ><span class="source-type">{{ data.subtitle }}</span>
+      <span class="source-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span>
+      <strong>{{ data.name }}</strong>
+      <span class="source-count">
+        {{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}
+      </span>
+      <span class="source-type">{{ data.subtitle }}</span>
     </header>
   </div>
   <div v-else class="space-label">
-    <UIcon name="i-lucide-layers" class="size-[15px]" /><strong>{{ data.name }}</strong
-    ><i /><span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
+    <UIcon name="i-lucide-layers" class="size-[15px]" />
+    <strong>{{ data.name }}</strong>
+    <i />
+    <span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
   </div>
 </template>

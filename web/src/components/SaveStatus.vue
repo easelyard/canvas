@@ -30,8 +30,9 @@ const status = computed(() => pendingWrites.status(props.owner))
       :aria-label="t('app.saveFailed')"
       @pointerdown.prevent
       @click.stop="pendingWrites.retry(owner)"
-      ><UIcon name="i-lucide-triangle-exclamation-point" class="size-4"
-    /></UButton>
+    >
+      <UIcon name="i-lucide-triangle-exclamation-point" class="size-4" />
+    </UButton>
     <Transition
       v-else
       leave-active-class="motion-safe:transition-opacity motion-safe:duration-500"

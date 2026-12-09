@@ -202,27 +202,28 @@ const content = computed(() => ({
   >
     <template #body>
       <form :id="form" @submit.prevent="submit">
-        <UFormField v-if="dialog?.kind === 'rename'" :label="t('terminal.paneMenu.name')"
-          ><UInput v-model="name" autofocus maxlength="200" class="w-full" :disabled="busy"
-        /></UFormField>
+        <UFormField v-if="dialog?.kind === 'rename'" :label="t('terminal.paneMenu.name')">
+          <UInput v-model="name" autofocus maxlength="200" class="w-full" :disabled="busy" />
+        </UFormField>
         <p v-else>{{ t('terminal.paneMenu.closeConfirm') }}</p>
         <p v-if="error" class="pane-action-error" role="alert">{{ error }}</p>
       </form>
     </template>
-    <template #footer
-      ><div class="pane-dialog-actions">
-        <UButton color="neutral" variant="outline" :disabled="busy" @click="dialog = undefined">{{
-          t('common.cancel')
-        }}</UButton>
+    <template #footer>
+      <div class="pane-dialog-actions">
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="dialog = undefined">
+          {{ t('common.cancel') }}
+        </UButton>
         <UButton
           type="submit"
           :form="form"
           :color="dialog?.kind === 'close' ? 'error' : 'primary'"
           :loading="busy"
-          >{{ t(dialog?.kind === 'close' ? 'common.close' : 'common.save') }}</UButton
         >
-      </div></template
-    >
+          {{ t(dialog?.kind === 'close' ? 'common.close' : 'common.save') }}
+        </UButton>
+      </div>
+    </template>
   </UModal>
 </template>
 

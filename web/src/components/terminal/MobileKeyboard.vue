@@ -818,23 +818,25 @@ onBeforeUnmount(() => {
           class="mobile-text-status"
           :role="textFailed ? 'alert' : 'status'"
         >
-          <template v-if="loadingText"
-            ><UIcon
+          <template v-if="loadingText">
+            <UIcon
               name="i-lucide-loader-circle"
               class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
-            />{{ t('common.loading') }}</template
-          >
-          <template v-else
-            ><span>{{ t('panels.scan.incomplete') }}</span
-            ><UButton
+            />
+            {{ t('common.loading') }}
+          </template>
+          <template v-else>
+            <span>{{ t('panels.scan.incomplete') }}</span>
+            <UButton
               type="button"
               color="neutral"
               variant="ghost"
               class="min-h-[44px]"
               @click="loadText"
-              >{{ t('common.retry') }}</UButton
-            ></template
-          >
+            >
+              {{ t('common.retry') }}
+            </UButton>
+          </template>
         </div>
         <textarea
           v-else
@@ -858,8 +860,10 @@ onBeforeUnmount(() => {
           :disabled="!selected"
           @pointerdown.prevent
           @click="copy(false)"
-          >{{ t('terminal.keyboard.copySelection') }}</UButton
-        ><UButton
+        >
+          {{ t('terminal.keyboard.copySelection') }}
+        </UButton>
+        <UButton
           type="button"
           color="neutral"
           variant="outline"
@@ -867,8 +871,9 @@ onBeforeUnmount(() => {
           :disabled="!snapshot"
           @pointerdown.prevent
           @click="copy(true)"
-          >{{ t('terminal.keyboard.copyAll') }}</UButton
         >
+          {{ t('terminal.keyboard.copyAll') }}
+        </UButton>
       </template>
     </UModal>
   </section>
