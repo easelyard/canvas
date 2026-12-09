@@ -275,10 +275,10 @@ watch(
       v-else-if="!renderMarkdown"
       ref="readingElement"
       class="text-preview-source outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-      :class="{ 'text-preview-wrap': wrap }"
+      :class="{ 'text-preview-wrap': wrap, shiki: !!code?.tokens }"
       :aria-label="filename"
       tabindex="0"
-    ><span ref="readingContent" class="text-preview-lines"><template v-if="code?.tokens"><span v-for="(token, index) in code.tokens" :key="index" :style="{ color: token.color }">{{ token.text }}</span></template><template v-else>{{ code?.text ?? text }}</template></span></pre>
+    ><span ref="readingContent" class="text-preview-lines"><template v-if="code?.tokens"><span v-for="(token, index) in code.tokens" :key="index" :style="token.style">{{ token.text }}</span></template><template v-else>{{ code?.text ?? text }}</template></span></pre>
     <div
       v-else
       ref="readingElement"

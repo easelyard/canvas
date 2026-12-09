@@ -17,8 +17,7 @@ import linkify from 'comark/plugins/linkify'
 import math from 'comark/plugins/math'
 import taskList from 'comark/plugins/task-list'
 import { sitePreviewFolder } from '../shared/site-preview'
-import { extensions } from '../web/src/utils/files/code-preview-language'
-import { grammars } from '../web/src/utils/files/code-preview-grammars'
+import { highlightMarkdown } from '../shared/highlight/markdown'
 
 /** Lucide icons for GitHub's alerts, read from the icon set when the page is built. */
 declare const __CANVAS_ALERT_ICONS__: Record<string, string>
@@ -88,7 +87,7 @@ const parse = createMarkdownParser({
 const source = JSON.parse(document.getElementById('canvas-markdown')?.textContent || '""')
 const article = document.createElement('article')
 article.className = 'markdown-body'
-article.innerHTML = await renderHtmlFromDocument(await parse(source))
+article.innerHTML = await renderHtmlFromDocument(await highlightMarkdown(await parse(source)))
 for (const quote of article.querySelectorAll('blockquote[as]')) alertBox(quote)
 for (const heading of article.querySelectorAll('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]'))
   heading.prepend(anchor(heading.id))
@@ -105,7 +104,7 @@ try {
 } catch {
   // An address that names no heading stays at the top.
 }
-await Promise.all([highlight(article), typeset(article)])
+await typeset(article)
 
 function alertBox(quote: Element) {
   const kind = quote.getAttribute('as')!
@@ -127,39 +126,6 @@ function anchor(id: string) {
   link.setAttribute('aria-hidden', 'true')
   link.innerHTML = '<span class="octicon octicon-link"></span>'
   return link
-}
-
-/** Fenced code in the grammars Canvas highlights with, coloured for both schemes at once. */
-async function highlight(root: Element) {
-  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')]
-    .map((code) => {
-      const name = /language-(\S+)/u.exec(code.className)![1]!.toLowerCase()
-      return { code, language: name in grammars ? name : extensions[name] }
-    })
-    .filter((block) => block.language && block.language in grammars)
-  if (!blocks.length) return
-  const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] =
-    await Promise.all([
-      import('shiki/core'),
-      import('shiki/engine/javascript'),
-      import('shiki/themes/github-light.mjs'),
-      import('shiki/themes/github-dark.mjs'),
-    ])
-  const highlighter = await createHighlighterCore({
-    themes: [light.default, dark.default],
-    langs: await Promise.all(
-      [...new Set(blocks.map((block) => block.language!))].map(
-        async (language) => (await grammars[language]!()).default,
-      ),
-    ),
-    engine: createJavaScriptRegexEngine(),
-  })
-  for (const { code, language } of blocks)
-    code.parentElement!.outerHTML = highlighter.codeToHtml(code.textContent || '', {
-      lang: language!,
-      themes: { light: 'github-light', dark: 'github-dark' },
-      defaultColor: false,
-    })
 }
 
 /** Math as KaTeX sets it, keeping an invalid formula's source visible as the app does. */
