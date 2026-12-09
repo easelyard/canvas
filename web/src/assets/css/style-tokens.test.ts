@@ -111,6 +111,23 @@ test('transitions share one duration', () => {
   assert.deepEqual(literal.map(where), [])
 })
 
+// An inset shadow moved off its box to draw a bar along one side is cut out by the same box
+// shifted, and where a box edge falls between device pixels the two edges leave a faint line of
+// the bar's colour across the whole box (GPU raster, a fractional scale or zoom). A bar is its own
+// strip; an inset ring that offsets nothing (`inset 0 0 0 2px`) shares no edge and stays.
+test('no inset shadow is offset to draw an edge', () => {
+  const drawn = sheets.filter(
+    (item) =>
+      item.property === 'box-shadow' &&
+      // Each shadow of the list: inset, and either of its first two lengths (the offsets) not 0.
+      item.value.split(/,(?![^(]*\))/).some((shadow) => {
+        const lengths = shadow.match(/(?<![\w.(-])-?\d*\.?\d+(?:px|em|rem)?\b/g) ?? []
+        return /\binset\b/.test(shadow) && lengths.slice(0, 2).some((value) => parseFloat(value) !== 0)
+      }),
+  )
+  assert.deepEqual(drawn.map(where), [])
+})
+
 test('templates use token utilities, not raw colours or arbitrary sizes', () => {
   const palette =
     /\b(?:text|bg|border|ring|fill|stroke|outline|divide|from|via|to|shadow|caret|accent|decoration)-(?:white|black|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b/

@@ -338,7 +338,11 @@ html {
   background: var(--progress-fill);
 }
 .terminal-progress[data-state='error'] .terminal-progress-fill {
-  box-shadow: inset -1px 0 0 var(--progress-edge);
+  /* A mark at the fill's edge: a 1px strip, not an offset inset shadow, whose cut-out edges leave
+     a faint line along the fill's top and bottom when they fall between device pixels. */
+  background:
+    linear-gradient(var(--progress-edge), var(--progress-edge)) right / 1px 100% no-repeat,
+    var(--progress-fill);
 }
 @media (prefers-reduced-motion: no-preference) {
   .terminal-progress-fill {

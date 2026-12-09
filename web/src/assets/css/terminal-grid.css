@@ -74,9 +74,14 @@
 .tg-u5 {
   text-decoration-style: dashed;
 }
-/* An overline as a text decoration sits on the row's top edge and is clipped. */
+/* An overline as a text decoration sits on the row's top edge and is clipped: a 1px band at the
+   top instead, under the text as the underline is (an offset inset shadow would leave a faint
+   line down the cell's sides where they fall between device pixels). */
 .tg-o {
-  box-shadow: inset 0 1px 0 currentColor;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 0;
 }
 .tg-blink {
   animation: tg-blink 1s steps(1) infinite;
