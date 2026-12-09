@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkPwaRegistration, pwaUpdateActions } from './pwa-update.ts'
+import { checkPwaRegistration, followLaunches, pwaUpdateActions } from './pwa-update.ts'
 
 class WorkerFixture extends EventTarget {
   state: ServiceWorkerState = 'installing'
@@ -156,4 +156,32 @@ test('a rejected update leaves later external activations non-disruptive', async
   update.activated()
   assert.equal(reloads, 0)
   assert.equal(notices, 1)
+})
+
+test('a launch brings the one window forward and goes only where it names in this app', () => {
+  const here = () => ({ origin: 'https://canvas.example', pathname: '/', hash: '#/i/a/overview' })
+  let consumer: (params: { targetURL?: string }) => void = () => {}
+  const visited: string[] = []
+  followLaunches((path) => visited.push(path), { setConsumer: (value) => (consumer = value) }, here)
+  // A plain launch, the start page, the address already shown: the window only comes forward.
+  for (const targetURL of [
+    undefined,
+    'https://canvas.example/',
+    'https://canvas.example/#/i/a/overview',
+  ])
+    consumer({ targetURL })
+  // Another app, another page of this origin, or no address at all is never followed.
+  for (const targetURL of [
+    'https://elsewhere.example/#/i/b/overview',
+    'https://canvas.example/api/document/x/#/i/b',
+    'not a url',
+  ])
+    consumer({ targetURL })
+  assert.deepEqual(visited, [])
+  consumer({ targetURL: 'https://canvas.example/#/i/b/cvc_1?view=paged' })
+  assert.deepEqual(visited, ['/i/b/cvc_1?view=paged'])
+})
+
+test('without the Launch Handler API nothing is consumed', () => {
+  assert.doesNotThrow(() => followLaunches(() => assert.fail('no launch'), undefined))
 })

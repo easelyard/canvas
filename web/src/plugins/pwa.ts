@@ -1,7 +1,7 @@
 /// <reference types="vite-plugin-pwa/client" />
 import { computed, ref, shallowRef } from 'vue'
 import { registerSW } from 'virtual:pwa-register'
-import { checkPwaRegistration, pwaUpdateActions } from '../utils/pwa-update'
+import { checkPwaRegistration, followLaunches, pwaUpdateActions } from '../utils/pwa-update'
 import { isBuildInfo, type BuildInfo } from '../../../shared/build-info'
 
 interface InstallPrompt extends Event {
@@ -36,7 +36,7 @@ function updateReady() {
     })
     .catch(() => {})
 }
-export function initializePwa() {
+export function initializePwa(navigate: (path: string) => void) {
   if (
     started ||
     !import.meta.env.PROD ||
@@ -56,6 +56,7 @@ export function initializePwa() {
     installPrompt.value = undefined
     canInstall.value = false
   })
+  followLaunches(navigate)
   updateWorker = registerSW({
     onNeedRefresh: updateReady,
     onNeedReload: () => updates.activated(),

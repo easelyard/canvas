@@ -24,6 +24,9 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     scope: './',
     display: 'standalone',
     display_override: ['window-controls-overlay'],
+    // One window: launching the installed app again brings the open one forward, keeping its
+    // terminals and camera, instead of opening another (`followLaunches` in utils/pwa-update.ts).
+    launch_handler: { client_mode: ['focus-existing', 'auto'] },
     theme_color: '#15191d',
     background_color: '#15191d',
     icons: [

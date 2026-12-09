@@ -6,7 +6,12 @@ import { runInNewContext } from 'node:vm'
 const source = await readFile(new URL('../../../notification-worker.js', import.meta.url), 'utf8')
 async function click(
   url: string,
-  windows: Array<{ url: string; focus(): Promise<void>; postMessage(value: unknown): void }>,
+  windows: Array<{
+    url: string
+    focus(): Promise<void>
+    navigate?(url: string): Promise<unknown>
+    postMessage(value: unknown): void
+  }>,
 ) {
   let listener: (event: unknown) => void = () => {},
     task: Promise<void> | undefined,
@@ -75,4 +80,23 @@ test('a closed matching view opens its safe frontend URL; external destinations 
   const url = 'https://canvas.example/#/i/b/overview'
   assert.deepEqual((await click(url, [])).opened, [url])
   assert.deepEqual(await click('https://elsewhere.example/', []), { opened: [], closed: false })
+})
+test('a click with Canvas open on another instance moves that window instead of opening one', async () => {
+  const focused: string[] = [],
+    navigated: string[] = []
+  const window = {
+    url: 'https://canvas.example/#/i/a/overview',
+    focus: async () => {
+      focused.push('a')
+    },
+    navigate: async (value: string) => {
+      navigated.push(value)
+    },
+    postMessage: () => assert.fail('the window is moved, not told'),
+  }
+  const url = 'https://canvas.example/#/i/b/overview'
+  const result = await click(url, [window])
+  assert.deepEqual(focused, ['a'])
+  assert.deepEqual(navigated, [url])
+  assert.deepEqual(result.opened, [])
 })

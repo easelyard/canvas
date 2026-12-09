@@ -22,7 +22,7 @@ import './assets/css/card-presentation.css'
 document.documentElement.classList.add('dark')
 initializeViewportPolicy()
 initializeUiScale()
-initializePwa()
+initializePwa((path) => void router.push(path))
 initializeStatusPulse()
 watchDocumentLocale()
 const app = createApp(App).use(createPinia()).use(router).use(i18n).use(ui)
