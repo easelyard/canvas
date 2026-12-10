@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
-import { useLocalStorage } from '@vueuse/core'
+import { useEventListener, useLocalStorage } from '@vueuse/core'
 import type { AssetData } from '../../api/types'
 import { assetFileName, assetFolder, type AssetFileView } from '../../../../shared/assets'
 import { blobUrl } from '../../../../shared/blob-url'
@@ -30,6 +30,7 @@ import ContentZoom from '../canvas/ContentZoom.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
+import { cardMenuOpen } from '../../composables/canvas/card-menu'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useSourcePreview } from '../../composables/files/source-preview'
 import { assetSite } from '../../composables/files/site-preview'
@@ -63,6 +64,8 @@ import { notify } from '../../composables/notify'
 import { editAssetDetails, editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import type { FilePreview } from '../../utils/files/file-preview'
+import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
+import { useShellStore } from '../../stores/shell'
 
 const { t, n } = useI18n()
 const format = useTimeFormat()
@@ -134,6 +137,28 @@ const step = (offset: -1 | 1) => {
   const next = order.value[position.value + offset]
   if (next) shown.value = next.path
 }
+const shell = useShellStore()
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (
+    !canStepAssetCard({
+      showingFile: showingFile.value,
+      siblings: order.value.length,
+      mobilePreview: mobilePreview.value,
+      editing: editing.value,
+      blocked: shell.modalOpen || shell.sidebarOpen || shell.connectionsOpen || cardMenuOpen.value,
+      maximized: !!props.data.focus,
+      activeInside:
+        !!layoutRoot.value &&
+        document.activeElement instanceof Node &&
+        layoutRoot.value.contains(document.activeElement),
+    })
+  )
+    return
+  const offset = stepOffset(event)
+  if (!offset || !order.value[position.value + offset]) return
+  event.preventDefault()
+  step(offset)
+})
 
 const kind = ref<FilePreview>('file')
 const markup = computed(

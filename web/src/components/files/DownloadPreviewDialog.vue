@@ -63,6 +63,7 @@ const {
   url: previewUrl,
   error: ticketError,
   retry: retryTicket,
+  retryOnce: retryTicketOnce,
 } = useMediaUrl(() => (ticketless.value ? undefined : downloadPreview.value?.url))
 const text = ref('')
 const loading = ref(false)
@@ -317,6 +318,7 @@ function imageLoaded(id: string, width: number, height: number) {
   if (id === downloadPreview.value?.id) sized({ width, height })
 }
 function mediaFailed() {
+  if (retryTicketOnce()) return
   sized()
   error.value = 'panels.preview.mediaUnavailable'
 }
@@ -325,6 +327,7 @@ function mediaLoaded(width: number, height: number) {
 }
 function imageFailed(id: string) {
   if (id !== downloadPreview.value?.id) return
+  if (retryTicketOnce()) return
   sized()
   error.value = 'panels.preview.unavailable'
 }

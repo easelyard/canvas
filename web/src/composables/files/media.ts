@@ -37,6 +37,7 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
     error = ref<unknown>()
   let request: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined
   let serial = 0
+  let retried = false
   async function renew() {
     request?.abort()
     clearTimeout(timer)
@@ -59,9 +60,25 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
         error.value = reason
     }
   }
+  function retry() {
+    retried = false
+    return renew()
+  }
+  /**
+   * A ticket lives ten minutes and the URL is the whole grant, so a mounted element that fails
+   * against an aged or restarted server ticket earns one fresh ticket before giving up.
+   */
+  function retryOnce() {
+    if (retried || !toValue(path)) return false
+    retried = true
+    url.value = ''
+    void renew()
+    return true
+  }
   watch(
     [() => toValue(path), apiRevision],
     () => {
+      retried = false
       url.value = ''
       void renew()
     },
@@ -72,7 +89,7 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
     request?.abort()
     clearTimeout(timer)
   })
-  return { url: computed(() => url.value), error, retry: renew }
+  return { url: computed(() => url.value), error, retry, retryOnce }
 }
 
 export async function downloadMedia(path: string, filename: string) {
