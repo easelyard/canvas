@@ -142,7 +142,7 @@ const step = (offset: -1 | 1, keepFocus = false) => {
   if (keepFocus && !mobilePreview.value) void nextTick(() => view.value?.focus())
 }
 const shell = useShellStore()
-useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+function onStepKeydown(event: KeyboardEvent) {
   const activeInside =
     !!layoutRoot.value &&
     document.activeElement instanceof Node &&
@@ -165,9 +165,15 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   )
     return
   const offset = stepOffset(event)
-  if (!offset || !order.value[position.value + offset]) return
+  if (!offset) return
+  // Handle stepping before VueFlow's node wrapper consumes arrow keys to nudge selected cards.
+  event.stopPropagation()
+  if (!order.value[position.value + offset]) return
   event.preventDefault()
   step(offset, activeInside || !!props.data.focus)
+}
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (props.data.focus) onStepKeydown(event)
 })
 
 const kind = ref<FilePreview>('file')
@@ -390,6 +396,7 @@ const summary = computed(() =>
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
     @click.capture="read(asset)"
+    @keydown="onStepKeydown"
   >
     <CardHeader
       class="file-header drag-handle"
