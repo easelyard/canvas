@@ -76,6 +76,7 @@ export class CoreStream {
   constructor(
     readonly channel: number,
     private readonly rpc: CoreRpc,
+    private readonly automaticInput = false,
   ) {}
   onData(listener: Listener<Buffer>): Disposable {
     this.dataListeners.add(listener)
@@ -137,6 +138,9 @@ export class CoreStream {
   }
   write(data: Buffer | string): void {
     this.send(0, Buffer.isBuffer(data) ? data : Buffer.from(data))
+  }
+  reply(data: Buffer): void {
+    this.send(this.automaticInput ? 6 : 0, data)
   }
   resize(cols: number, rows: number): void {
     if (!dimension(cols) || !dimension(rows)) throw new Error('Invalid core viewport size')
@@ -518,7 +522,11 @@ export class CoreRpc {
       pending.reject(error)
       throw error
     }
-    const stream = new CoreStream(value.result.channel as number, this)
+    const stream = new CoreStream(
+      value.result.channel as number,
+      this,
+      this.hello.features.includes('automatic_input') && value.result.automatic_input === true,
+    )
     this.streams.set(stream.channel, stream)
     pending.resolve({ result: value.result, stream })
   }

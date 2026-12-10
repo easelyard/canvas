@@ -1,0 +1,19 @@
+--- a/src/build/GhosttyZig.zig
++++ b/src/build/GhosttyZig.zig
+@@ -167 +167 @@
+-        .link_libc = if (cfg.simd) true else null,
++        .link_libc = if (cfg.simd or cfg.target.result.os.tag == .wasi) true else null,
+--- a/src/terminal/kitty/graphics_image.zig
++++ b/src/terminal/kitty/graphics_image.zig
+@@ -206 +206 @@
+-        if (comptime builtin.target.abi.isAndroid() or builtin.target.os.tag == .windows) {
++        if (comptime builtin.target.abi.isAndroid() or builtin.target.os.tag == .windows or builtin.target.os.tag == .wasi) {
+--- a/src/terminal/sys.zig
++++ b/src/terminal/sys.zig
+@@ -19 +19 @@
+-    if (build_options.artifact == .lib) break :png null;
++    if (build_options.artifact == .lib and @import("builtin").target.os.tag != .wasi) break :png null;
+--- a/src/build/GhosttyLibVt.zig
++++ b/src/build/GhosttyLibVt.zig
+@@ -67,0 +68 @@
++    if (target.result.os.tag == .wasi) exe.wasi_exec_model = .reactor;

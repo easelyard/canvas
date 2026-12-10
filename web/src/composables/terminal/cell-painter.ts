@@ -32,6 +32,7 @@ import {
 } from '../../utils/terminal/cell-style'
 import { selectedSpan, type CellRange } from '../../utils/terminal/cell-selection'
 import { layoutRatio, measureCellFont, type CellFont, type CellFontOptions } from './cell-font'
+import { CORE_CELL, type TerminalGraphics } from '../../../../shared/terminal-graphics'
 
 /** The screen a painter shows: the mirror of a window, which the painter only reads. */
 export type CellScreen = Pick<
@@ -155,6 +156,7 @@ function watchRatio() {
  */
 export class CellPainter {
   readonly element: HTMLDivElement
+  private readonly graphicsLayer: HTMLCanvasElement
   private readonly selectionLayer: HTMLDivElement
   private readonly linkLayer: HTMLDivElement
   private readonly cursorElement: HTMLDivElement
@@ -173,6 +175,12 @@ export class CellPainter {
   private palette: readonly number[]
   private rowElements: HTMLDivElement[] = []
   private dirty: boolean[] = []
+  private graphics: TerminalGraphics = { images: [], placements: [] }
+  private graphicsDirty = false
+  private graphicsFont?: CellFont
+  private graphicsCols = 0
+  private graphicsRows = 0
+  private graphicsImages = new Map<string, HTMLCanvasElement>()
 
   private cursorAt = ''
   private cursorPhase = 'a'
@@ -201,6 +209,13 @@ export class CellPainter {
     element.setAttribute('role', 'group')
     element.setAttribute('aria-live', 'off')
     if (options.label) element.setAttribute('aria-label', options.label)
+    this.graphicsLayer = document.createElement('canvas')
+    Object.assign(this.graphicsLayer.style, {
+      position: 'absolute',
+      inset: '0',
+      pointerEvents: 'none',
+    })
+    this.graphicsLayer.setAttribute('aria-hidden', 'true')
     this.selectionLayer = document.createElement('div')
     this.selectionLayer.className = 'tg-selection'
     this.linkLayer = document.createElement('div')
@@ -210,7 +225,7 @@ export class CellPainter {
     this.cursorElement.hidden = true
     for (const overlay of [this.selectionLayer, this.linkLayer, this.cursorElement])
       overlay.setAttribute('aria-hidden', 'true')
-    element.append(this.selectionLayer, this.linkLayer, this.cursorElement)
+    element.append(this.graphicsLayer, this.selectionLayer, this.linkLayer, this.cursorElement)
     element.addEventListener('mousemove', this.pointerMoved)
     element.addEventListener('mouseleave', this.pointerLeft)
     element.addEventListener('click', this.clicked)
@@ -242,12 +257,39 @@ export class CellPainter {
       while (this.rowElements.length < screen.rows) {
         const row = document.createElement('div')
         row.className = 'tg-row'
-        this.selectionLayer.before(row)
+        this.graphicsLayer.before(row)
         this.rowElements.push(row)
       }
       this.dirty = new Array<boolean>(screen.rows).fill(true)
       this.sized = false
     } else for (const y of change.rows) this.dirty[y] = true
+    schedule(this)
+  }
+
+  setGraphics(graphics?: TerminalGraphics) {
+    const next = new Map<string, HTMLCanvasElement>()
+    for (const image of graphics?.images ?? []) {
+      const cached = this.graphicsImages.get(image.id)
+      if (cached) {
+        next.set(image.id, cached)
+        continue
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const pixels = Uint8Array.from(atob(image.pixels), (value) => value.charCodeAt(0))
+      canvas
+        .getContext('2d')!
+        .putImageData(
+          new ImageData(new Uint8ClampedArray(pixels.buffer), image.width, image.height),
+          0,
+          0,
+        )
+      next.set(image.id, canvas)
+    }
+    this.graphics = graphics ?? { images: [], placements: [] }
+    this.graphicsImages = next
+    this.graphicsDirty = true
     schedule(this)
   }
 
@@ -374,9 +416,79 @@ export class CellPainter {
       this.dirty[y] = false
       this.paintRow(y, font)
     }
+    if (
+      this.graphicsDirty ||
+      this.graphicsFont !== font ||
+      this.graphicsCols !== screen.cols ||
+      this.graphicsRows !== screen.rows
+    ) {
+      this.paintGraphics(font)
+      this.graphicsDirty = false
+      this.graphicsFont = font
+      this.graphicsCols = screen.cols
+      this.graphicsRows = screen.rows
+    }
     this.paintCursor()
     this.showHover(true)
     this.options.onPaint?.(screen.revision)
+  }
+
+  private paintGraphics(font: CellFont) {
+    if (!this.graphics.placements.length) {
+      this.graphicsLayer.width = 0
+      this.graphicsLayer.height = 0
+      return
+    }
+    const { screen, graphicsLayer } = this,
+      cssWidth = unitsToCss(columnEdge(screen.cols, font), font.units),
+      cssHeight = screen.rows * font.height,
+      pixelWidth = Math.ceil(cssWidth * font.ratio),
+      pixelHeight = Math.ceil(cssHeight * font.ratio)
+    if (graphicsLayer.width !== pixelWidth) graphicsLayer.width = pixelWidth
+    if (graphicsLayer.height !== pixelHeight) graphicsLayer.height = pixelHeight
+    graphicsLayer.style.width = `${cssWidth}px`
+    graphicsLayer.style.height = `${cssHeight}px`
+    const context = graphicsLayer.getContext('2d')!
+    context.setTransform(font.ratio, 0, 0, font.ratio, 0, 0)
+    context.clearRect(0, 0, cssWidth, cssHeight)
+    for (const placement of this.graphics.placements) {
+      const image = this.graphicsImages.get(placement.imageId)
+      if (!image || !placement.pixelWidth || !placement.pixelHeight) continue
+      const left = unitsToCss(columnEdge(placement.x, font), font.units),
+        top = placement.y * font.height,
+        scaleX = font.width / CORE_CELL.width,
+        scaleY = font.height / CORE_CELL.height
+      context.save()
+      if (placement.clip) {
+        const { x, y, width, height } = placement.clip
+        context.beginPath()
+        context.rect(x * font.width, y * font.height, width * font.width, height * font.height)
+        context.clip()
+      }
+      for (const rect of placement.covered ?? []) {
+        context.beginPath()
+        context.rect(0, 0, cssWidth, cssHeight)
+        context.rect(
+          rect.x * font.width,
+          rect.y * font.height,
+          rect.width * font.width,
+          rect.height * font.height,
+        )
+        context.clip('evenodd')
+      }
+      context.drawImage(
+        image,
+        placement.sourceX,
+        placement.sourceY,
+        placement.sourceWidth,
+        placement.sourceHeight,
+        left + placement.xOffset * scaleX,
+        top + placement.yOffset * scaleY,
+        placement.pixelWidth * scaleX,
+        placement.pixelHeight * scaleY,
+      )
+      context.restore()
+    }
   }
 
   dispose() {

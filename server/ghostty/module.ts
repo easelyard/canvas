@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { brotliDecompressSync } from 'node:zlib'
 
 // libghostty-vt as one WebAssembly instance. Every terminal lives in its linear memory, which
@@ -56,7 +57,13 @@ export class GhosttyModule {
   private io = { ptr: 0, capacity: 0 }
 
   constructor(wasm: BufferSource) {
-    const instance = new WebAssembly.Instance(new WebAssembly.Module(wasm), {})
+    const { WASI } = createRequire(import.meta.url)('node:wasi') as typeof import('node:wasi')
+    const wasi = new WASI({ version: 'preview1', returnOnExit: true })
+    const instance = new WebAssembly.Instance(
+      new WebAssembly.Module(wasm),
+      wasi.getImportObject() as WebAssembly.Imports,
+    )
+    wasi.initialize(instance)
     const exports = instance.exports as Record<string, unknown>
     this.x = exports as Record<string, Fn>
     this.memory = exports.memory as WebAssembly.Memory
@@ -214,7 +221,7 @@ function engineBytes(): Uint8Array<ArrayBuffer> {
   const bytes =
     typeof __CANVAS_GHOSTTY_WASM__ === 'string'
       ? brotliDecompressSync(Buffer.from(__CANVAS_GHOSTTY_WASM__, 'base64'))
-      : readFileSync(new URL('./ghostty-vt.wasm', import.meta.url))
+      : readFileSync(new URL('../../wasm/ghostty/ghostty-vt.wasm', import.meta.url))
   // Node's buffers may share a pool; the module is compiled from bytes of its own.
   return new Uint8Array(bytes)
 }

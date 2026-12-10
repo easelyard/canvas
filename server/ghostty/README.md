@@ -1,22 +1,13 @@
 # libghostty-vt
 
-`ghostty-vt.wasm` is the official libghostty-vt 1.0.1 WebAssembly module (the small build),
-unmodified. It is the server's one terminal engine: one terminal per herdr-core pane, and the
-cell widths of every grid the server sends.
+Canvas builds libghostty-vt 1.0.2 from its upstream source as a WASI module with Kitty Graphics
+enabled. The server uses it as its terminal engine and for the cell widths of every grid it sends.
 
-|         |                                                                                     |
-| ------- | ----------------------------------------------------------------------------------- |
-| Source  | <https://release.files.ghostty.org/libghostty-vt/1.0.1/ghostty-vt-1.0.1-small.wasm> |
-| SHA-256 | `e226900d2126faab515668e5400b69fc78ba3d99aaf9525b325f79707b29bf01`                  |
-| License | MIT                                                                                 |
+Build it with `npm run build:wasm`. The generated module and upstream license are ignored by Git;
+the npm build embeds the module in `canvas.mjs` and includes the license notice in the package.
 
-The module imports nothing and is instantiated once (`module.ts`). `terminal.ts` binds what the
-server uses. Layouts and enum values are read from the module's own manifest at start, so a newer
-1.x module replaces the file without changes here; `ghostty.test.ts` checks the hash above, so
-update it together with the file.
+The module is instantiated once (`module.ts`). `terminal.ts` binds the functions Canvas uses and
+reads layouts and enum values from the module's manifest.
 
 The one-file build (`canvas.mjs`) carries the module inside it, Brotli-compressed
-(`server/cli-bundle.ts`), so the CLI a server copies to a machine is whole on its own. From source
-the module is read from this folder.
-
-This build has no Kitty graphics.
+(`server/cli-bundle.ts`), so the CLI a server copies to a machine is whole on its own. Source mode reads the module from `wasm/ghostty/`.

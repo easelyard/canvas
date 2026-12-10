@@ -45,6 +45,7 @@
 //                     sent when it changes, and on joining when any program takes it
 //   completion-frame  { generation, focusedPaneId, layout, panes }; follows the cell message
 //                     that painted it, when it differs from the one the browser holds
+//   graphics          { graphics: { images, placements } }; follows cells, and is resent on join
 //   capture           { capture }
 //   clipboard         { data }, base64 text copied by a pane or a selection
 //   bell              the window rang; sent only to the browser controlling its input
@@ -65,6 +66,7 @@
 import { CompletionReads } from './completion-reads.ts'
 import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.ts'
 import { sameCompletion, type CompletionToken } from '../shared/completion.ts'
+import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { sourceConnectionKey, type Source } from './state.ts'
 import { openTerminal } from './runtimes.ts'
@@ -124,6 +126,7 @@ interface View {
   /** The completion frame, then the presentation, follow the next cell message. */
   frameDue: boolean
   presentationDue: boolean
+  sentGraphics?: TerminalGraphics
   /** The completion frame its reads refer to, cleared while the browser cannot be showing it. */
   sentFrame?: WindowMetadata
   /** The completion frame message the browser holds, which a FRAME makes it drop. */
@@ -167,6 +170,7 @@ export class LiveTerminal {
   readonly clients = new Map<TerminalChannel, View>()
   /** The grid the herdr client shows; absent until it shows one of the current size. */
   grid?: FrameData
+  private graphics?: TerminalGraphics
   /** A count of the grids the client has shown. */
   private revision = 0
   private readonly known = new Map<string, ViewRecord>()
@@ -267,7 +271,7 @@ export class LiveTerminal {
       }),
     )
     owned.use(
-      proc.screen.subscribe(({ grid, mouse }) => {
+      proc.screen.subscribe(({ grid, mouse, graphics }) => {
         const areas = JSON.stringify(mouse)
         if (areas !== this.mouseAreas) {
           this.mouseAreas = areas
@@ -276,6 +280,7 @@ export class LiveTerminal {
         for (const waiter of this.outputWaiters) waiter()
         this.grid = grid
         this.revision++
+        this.graphics = graphics
         for (const ws of this.clients.keys()) this.pump(ws)
       }),
     )
@@ -388,6 +393,10 @@ export class LiveTerminal {
         view.sending = false
         if (!this.closed) this.pump(ws)
       })
+    }
+    if (view.sentGraphics !== this.graphics) {
+      json(ws, { type: 'graphics', graphics: this.graphics })
+      view.sentGraphics = this.graphics
     }
     if (view.frameDue) {
       view.frameDue = false

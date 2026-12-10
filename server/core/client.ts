@@ -3,6 +3,11 @@ import { sameCompletion, type CompletionToken } from '../../shared/completion.ts
 import type { PaneAction, PaneContext, PanePoint } from '../../shared/pane-context.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
+import type {
+  TerminalGraphicImage,
+  TerminalGraphicPlacement,
+  TerminalGraphics,
+} from '../../shared/terminal-graphics.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import { GhosttyTerminal } from '../ghostty/terminal.ts'
 import { HerdrInputRouter } from '../herdr/input.ts'
@@ -107,6 +112,8 @@ class CoreWindowClient implements WindowTransport {
   private cols: number
   private rows: number
   private revision = 0
+  private graphicsSignature = '[]'
+  private graphicScene?: TerminalGraphics
   /** Highest subscription sequence reflected in the native snapshot. */
   private eventSeq = 0
   private parseQueue: Promise<void> = Promise.resolve()
@@ -399,8 +406,10 @@ class CoreWindowClient implements WindowTransport {
     const firstPaint = new Promise<void>((resolve) => {
       painted = resolve
     })
-    // No reply reaches the program from here: the core answers its queries itself.
     const engine = new GhosttyTerminal(Math.max(1, cols), Math.max(1, rows), HISTORY, {
+      graphicsReply: (bytes) => {
+        if (pane.live) pane.stream?.reply(bytes)
+      },
       clipboard: (text) => {
         if (pane.live) this.clipboard(Buffer.from(text).toString('base64'))
       },
@@ -683,8 +692,10 @@ class CoreWindowClient implements WindowTransport {
       this.renderedContent = { surface, shell, composition, layout: this.layoutToken.token }
       const painted = (this.renderedMetadata = this.paintedMetadata(layers, new Set(owners)))
       if (!painted) this.painted.clear()
+      const graphics = this.graphics(composition)
       this.screen.set({
         grid: this.selection ? markSelection(composition, this.selection) : frame,
+        ...(graphics && { graphics }),
         mouse: mouseAreas(
           surface,
           new Map([...this.attached].map(([id, pane]) => [id, pane.engine.pointer])),
@@ -692,6 +703,36 @@ class CoreWindowClient implements WindowTransport {
       })
       if (painted) this.painted.set(painted)
     })
+  }
+
+  private graphics(composition: Composition): TerminalGraphics | undefined {
+    const images = new Map<string, TerminalGraphicImage>()
+    const placements: TerminalGraphicPlacement[] = []
+    const covered: PaneSurfaceFrame['panes'][number]['rect'][] = []
+    // Surface panes are topmost first. Clip images to the exposed part of their pane.
+    for (const pane of composition.panes) {
+      const scene = this.attached.get(pane.pane_id)?.engine.graphics()
+      if (scene) {
+        for (const image of scene.images) images.set(image.id, image)
+        for (const placement of scene.placements)
+          placements.push({
+            ...placement,
+            x: placement.x + pane.inner_rect.x,
+            y: placement.y + pane.inner_rect.y,
+            clip: pane.inner_rect,
+            covered: covered.slice(),
+          })
+      }
+      covered.push(pane.rect)
+    }
+    const signature = JSON.stringify(placements)
+    if (signature !== this.graphicsSignature) {
+      this.graphicsSignature = signature
+      this.graphicScene = placements.length
+        ? { images: [...images.values()], placements }
+        : undefined
+    }
+    return this.graphicScene
   }
 
   /** The window as herdr's shell describes one: this tab alone, and its panes. */
