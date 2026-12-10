@@ -277,16 +277,19 @@ async function loadText() {
     if (request === current) loading.value = false
   }
 }
+const dialogKey = computed(() => previewDialogKey(downloadPreview.value))
+/**
+ * Dialog-session state resets only when a new preview session starts or the dialog closes;
+ * stepping across sibling files keeps the same dialog key and therefore keeps fullscreen/size.
+ */
+watch(dialogKey, () => {
+  held.value = undefined
+  expanded.value = false
+  menuOpen.value = false
+})
 watch(
   downloadPreview,
-  (preview, before) => {
-    // A step keeps the dialog's size and fullscreen state; a new preview session starts afresh.
-    const sameDialog =
-      !!preview && !!before && previewDialogKey(preview) === previewDialogKey(before)
-    if (!sameDialog) {
-      held.value = undefined
-      expanded.value = false
-    }
+  (preview) => {
     request?.abort()
     request = undefined
     text.value = ''
@@ -350,7 +353,7 @@ onBeforeUnmount(() => request?.abort())
 <template>
   <UModal
     v-if="downloadPreview"
-    :key="downloadPreview.group ?? downloadPreview.id"
+    :key="dialogKey"
     :open="true"
     :title="downloadPreview.filename"
     :fullscreen="expanded"
