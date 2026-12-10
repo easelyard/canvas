@@ -99,3 +99,23 @@ export function previewPreparing(state: {
 }): boolean {
   return !state.expanded && state.sizing && !state.held
 }
+
+/** Whether an Asset card may handle ← and → to step between sibling files. */
+export function canStepAssetCard(state: {
+  showingFile: boolean
+  siblings: number
+  mobilePreview: boolean
+  editing: boolean
+  blocked: boolean
+  maximized: boolean
+  activeInside: boolean
+}): boolean {
+  return (
+    state.showingFile &&
+    state.siblings > 1 &&
+    !state.mobilePreview &&
+    !state.editing &&
+    !state.blocked &&
+    (state.maximized || state.activeInside)
+  )
+}

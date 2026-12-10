@@ -52,7 +52,6 @@ watch(
   () => {
     binary.value = false
     imageFailed.value = false
-    ticketRetried.value = false
   },
 )
 const pdfPreview = navigator.pdfViewerEnabled
@@ -60,18 +59,13 @@ const {
   url,
   error: ticketError,
   retry: retryTicket,
+  retryOnce: retryTicketOnce,
 } = useMediaUrl(() =>
   ['image', 'audio', 'video', 'pdf'].includes(preview.value) ? props.path : undefined,
 )
 const imageFailed = ref(false)
-// A ticket lives ten minutes and the URL is the whole grant, so one the server no longer knows
-// (it restarted, or the ticket aged out under a paused element) earns one fresh ticket before the
-// preview gives up: the new URL makes the element load again by itself.
-const ticketRetried = ref(false)
 function previewFailed() {
-  if (ticketRetried.value) return void (imageFailed.value = true)
-  ticketRetried.value = true
-  retryTicket()
+  if (!retryTicketOnce()) imageFailed.value = true
 }
 function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)

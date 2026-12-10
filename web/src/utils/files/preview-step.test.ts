@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   arrowControls,
+  canStepAssetCard,
   previewDialogKey,
   previewPreparing,
   stepOffset,
@@ -73,4 +74,24 @@ test('fullscreen previews never shrink back into the preparing loading pill whil
   assert.equal(previewPreparing({ expanded: false, sizing: true, held: true }), false)
   assert.equal(previewPreparing({ expanded: true, sizing: true, held: false }), false)
   assert.equal(previewPreparing({ expanded: false, sizing: false, held: false }), false)
+})
+
+test('an Asset card steps with arrows only when showing a multi-file item and holding focus or maximized', () => {
+  const ready = {
+    showingFile: true,
+    siblings: 3,
+    mobilePreview: false,
+    editing: false,
+    blocked: false,
+    maximized: true,
+    activeInside: false,
+  }
+  assert.equal(canStepAssetCard(ready), true)
+  assert.equal(canStepAssetCard({ ...ready, maximized: false, activeInside: true }), true)
+  assert.equal(canStepAssetCard({ ...ready, maximized: false, activeInside: false }), false)
+  assert.equal(canStepAssetCard({ ...ready, showingFile: false }), false)
+  assert.equal(canStepAssetCard({ ...ready, siblings: 1 }), false)
+  assert.equal(canStepAssetCard({ ...ready, mobilePreview: true }), false)
+  assert.equal(canStepAssetCard({ ...ready, editing: true }), false)
+  assert.equal(canStepAssetCard({ ...ready, blocked: true }), false)
 })
