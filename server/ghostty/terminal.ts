@@ -1,6 +1,12 @@
 import type { CellData } from '../herdr/wire.ts'
 import { ghostty, type GhosttyModule, type Pointer } from './module.ts'
 import { rgbBytes, terminalTheme } from '../../shared/terminal-theme.ts'
+import {
+  CORE_CELL,
+  type TerminalGraphicImage,
+  type TerminalGraphicPlacement,
+  type TerminalGraphics,
+} from '../../shared/terminal-graphics.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
 import type { PointerShape } from '../../shared/terminal-mouse.ts'
 import { validCwd } from '../../shared/window-content.ts'
@@ -9,6 +15,7 @@ import { validCwd } from '../../shared/window-content.ts'
 export const MODS = { shift: 1, ctrl: 2, alt: 4, super: 8 } as const
 
 export interface GhosttyEvents {
+  graphicsReply?(bytes: Buffer): void
   /** A program set the clipboard (OSC 52 or OSC 5522) to this text, as herdr accepts it. */
   clipboard?(text: Uint8Array): void
   /** A program status report (OSC 7501) for the record `id`; the root record has no id. */
@@ -140,6 +147,7 @@ interface Kit {
   /** Canvas's pointer for each libghostty mouse shape; none for its default text shape. */
   pointers: Map<number, PointerShape | undefined>
   callbacks: {
+    reply: number
     status: number
     clipboard: number
     bell: number
@@ -214,6 +222,12 @@ function kit(): Kit {
       ]),
     ),
     callbacks: {
+      reply: g.callback(4, (terminal, _userdata, ptr, len) => {
+        const data = g.bytes.subarray(ptr, ptr + len)
+        // Core owns ordinary terminal queries. Viewers answer Kitty APCs.
+        if (data[0] === 27 && data[1] === 95 && data[2] === 71)
+          terminals.get(terminal)?.events.graphicsReply?.(Buffer.from(data))
+      }),
       bell: g.callback(2, (terminal) => terminals.get(terminal)?.events.bell?.()),
       pwd: g.callback(2, (terminal) => {
         const owner = terminals.get(terminal)
@@ -309,6 +323,10 @@ export class GhosttyTerminal {
   private readonly styles = new Map<number, { fg: number; bg: number; modifier: number }>()
   /** The palette before any program changed it, as r, g, b bytes. */
   private readonly palette: Uint8Array
+  private readonly graphicsIterator: Pointer
+  private graphicsGeneration?: bigint
+  private scene?: TerminalGraphics
+  private graphicsImages = new Map<string, TerminalGraphicImage>()
   /**
    * Colours a program changed (OSC 4, 10, 11 and their resets), painted into the cells as RGB the
    * way herdr sends them; the browser's own theme stays the default for everything else.
@@ -328,7 +346,9 @@ export class GhosttyTerminal {
     const { g, callbacks, terminals } = this.k,
       x = g.x
     this.handle = g.handle((slot) => x.ghostty_terminal_new!(0, slot, cols, rows))
+    g.check(x.ghostty_terminal_resize!(this.handle, cols, rows, CORE_CELL.width, CORE_CELL.height))
     this.renderState = g.handle((slot) => x.ghostty_render_state_new!(0, slot))
+    this.graphicsIterator = g.handle((slot) => x.ghostty_render_state_image_iterator_new!(0, slot))
     terminals.set(this.handle, this)
     // Lines bound the history; the byte limit is lifted so that they are the bound that applies.
     this.setSize('SCROLLBACK_MAX_BYTES', 0xffffffff)
@@ -353,7 +373,7 @@ export class GhosttyTerminal {
       this.get('COLOR_PALETTE_DEFAULT', this.k.palette),
       this.k.palette + 768,
     )
-    // No reply callback is installed: the core answers the program's queries itself.
+    if (events.graphicsReply) this.set('WRITE_PTY', callbacks.reply)
     this.set('PROGRAM_STATUS', callbacks.status)
     this.set('CLIPBOARD_WRITE', callbacks.clipboard)
     this.set('BELL', callbacks.bell)
@@ -366,6 +386,7 @@ export class GhosttyTerminal {
     if (!this.handle) return
     const { g, terminals } = this.k
     terminals.delete(this.handle)
+    g.x.ghostty_render_state_image_iterator_free!(this.graphicsIterator)
     g.x.ghostty_render_state_free!(this.renderState)
     g.x.ghostty_terminal_free!(this.handle)
     this.handle = 0
@@ -399,7 +420,9 @@ export class GhosttyTerminal {
   }
   resize(cols: number, rows: number) {
     const { g } = this.k
-    g.check(g.x.ghostty_terminal_resize!(this.handle, cols, rows, 0, 0))
+    g.check(
+      g.x.ghostty_terminal_resize!(this.handle, cols, rows, CORE_CELL.width, CORE_CELL.height),
+    )
   }
   get cols() {
     return this.k.g.view.getUint16(this.get('COLS'), true)
@@ -499,6 +522,101 @@ export class GhosttyTerminal {
     g.check(x.ghostty_render_state_clean!(this.renderState))
     return this.screen
   }
+
+  /** Placements belong to the same render-state update as the rows read above. */
+  graphics(): TerminalGraphics | undefined {
+    const { g } = this.k,
+      x = g.x
+    const state = (name: string) =>
+      g.check(
+        x.ghostty_render_state_get!(
+          this.renderState,
+          g.value('GhosttyRenderStateData', name),
+          g.out,
+        ),
+      )
+    state('IMAGE_PLACEMENTS_GENERATION')
+    const generation = g.view.getBigUint64(g.out, true)
+    if (generation === this.graphicsGeneration) return this.scene
+
+    const storage = g.view.getUint32(this.get('KITTY_GRAPHICS'), true)
+    const iterator = this.graphicsIterator
+    g.view.setUint32(g.out, iterator, true)
+    state('IMAGE_ITERATOR')
+    const field = (name: string) =>
+      g.check(
+        x.ghostty_render_state_image_get!(
+          iterator,
+          g.value('GhosttyRenderStateImageData', name),
+          g.out,
+        ),
+      )
+    const number = (name: string) => {
+      field(name)
+      return g.view.getInt32(g.out, true)
+    }
+    const images = new Map<string, TerminalGraphicImage>()
+    const placements: TerminalGraphicPlacement[] = []
+    while (x.ghostty_render_state_image_iterator_next!(iterator)) {
+      field('IMAGE_GENERATION')
+      const imageId = g.view.getBigUint64(g.out, true).toString()
+      const asset =
+        images.get(imageId) ??
+        this.graphicsImages.get(imageId) ??
+        this.readImage(x.ghostty_kitty_graphics_image!(storage, number('IMAGE_ID')), imageId)
+      if (!asset) continue
+      images.set(imageId, asset)
+      placements.push({
+        imageId,
+        x: number('VIEWPORT_COL'),
+        y: number('VIEWPORT_ROW'),
+        z: number('Z'),
+        xOffset: number('CELL_OFFSET_X'),
+        yOffset: number('CELL_OFFSET_Y'),
+        pixelWidth: number('PIXEL_WIDTH'),
+        pixelHeight: number('PIXEL_HEIGHT'),
+        sourceX: number('SOURCE_X'),
+        sourceY: number('SOURCE_Y'),
+        sourceWidth: number('SOURCE_WIDTH'),
+        sourceHeight: number('SOURCE_HEIGHT'),
+      })
+    }
+    this.graphicsImages = images
+    this.graphicsGeneration = generation
+    this.scene = placements.length ? { images: [...images.values()], placements } : undefined
+    return this.scene
+  }
+
+  private readImage(handle: Pointer, id: string): TerminalGraphicImage | undefined {
+    const { g } = this.k
+    const get = (name: string) =>
+      g.x.ghostty_kitty_graphics_image_get!(
+        handle,
+        g.value('GhosttyKittyGraphicsImageData', name),
+        g.out,
+      )
+    const number = (name: string) => {
+      g.check(get(name))
+      return g.view.getUint32(g.out, true)
+    }
+    const width = number('WIDTH'),
+      height = number('HEIGHT')
+    const format = g.name('GhosttyKittyImageFormat', number('FORMAT'))
+    if (g.check(get('PIXELS'), g.value('GhosttyResult', 'NO_VALUE')) !== 0) return
+    const data = g.stringBytes(g.out)
+    if (format === 'RGBA')
+      return { id, width, height, pixels: Buffer.from(data).toString('base64') }
+    const rgba = Buffer.alloc(width * height * 4)
+    for (let src = 0, dst = 0; dst < rgba.length; dst += 4) {
+      const red = data[src++]!
+      rgba[dst] = red
+      rgba[dst + 1] = format === 'RGB' ? data[src++]! : red
+      rgba[dst + 2] = format === 'RGB' ? data[src++]! : red
+      rgba[dst + 3] = format === 'GRAY_ALPHA' ? data[src++]! : 255
+    }
+    return { id, width, height, pixels: rgba.toString('base64') }
+  }
+
   /** Takes the colours a program changed; true when they differ from the last read. */
   private readTint(): boolean {
     const { g, colours } = this.k,

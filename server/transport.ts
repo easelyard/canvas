@@ -6,11 +6,13 @@ import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { Latest, Subscribable } from './channels.ts'
 import type { PaneMap } from '../shared/window-content.ts'
 import type { FrameData } from './herdr/wire.ts'
+import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
 
 /** A window's composed grid, with where its programs take the mouse. */
 export interface Screen {
   grid: FrameData
   mouse: readonly MouseArea[]
+  graphics?: TerminalGraphics
 }
 export type TransportExit = { exitCode: number; signal?: number; reason?: 'removed' }
 

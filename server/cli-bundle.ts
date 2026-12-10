@@ -16,7 +16,7 @@ let engine: string | undefined
  */
 function embeddedEngine(): string {
   return (engine ??= brotliCompressSync(
-    readFileSync(new URL('ghostty/ghostty-vt.wasm', import.meta.url)),
+    readFileSync(new URL('../wasm/ghostty/ghostty-vt.wasm', import.meta.url)),
     { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } },
   ).toString('base64'))
 }
@@ -45,7 +45,10 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     target: 'node24',
     // CommonJS dependencies (ws) still call require; optional native addons stay out.
     banner: {
-      js: "import { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
+      js:
+        '/* libghostty-vt\n' +
+        readFileSync(new URL('../wasm/ghostty/LICENSE', import.meta.url), 'utf8') +
+        "\n*/\nimport { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
     },
     external: ['bufferutil', 'utf-8-validate', 'esbuild'],
     define: {

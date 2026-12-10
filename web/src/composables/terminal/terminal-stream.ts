@@ -40,6 +40,7 @@ import {
 } from './terminal-session'
 import { receiveUrl } from './urls'
 import { playBellSound } from '../notifications/notification-settings'
+import type { TerminalGraphics } from '../../../../shared/terminal-graphics'
 
 // A session's stream: the connection, what arrives on it, and when the screen shows it.
 
@@ -99,6 +100,7 @@ export function disconnect(session: Session) {
   session.readGesture = false
   session.connectionRevision++
   session.mirror.detach()
+  session.painter.setGraphics()
   session.painter.setMouseAreas([])
   session.shown = -1
   session.awaitingPaint = []
@@ -324,6 +326,8 @@ function receive(
         session.completion = frame
         refreshReadFocus()
       })
+  } else if (message.type === 'graphics') {
+    session.painter.setGraphics(message.graphics as TerminalGraphics)
   } else if (message.type === 'pane-focus')
     setState(session, {
       ...session.state,

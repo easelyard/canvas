@@ -145,6 +145,9 @@ apps must support the forwarded subpath.
 
 ## Development
 
+Source builds and tests use Zig 0.17.1 to build the terminal engine on first use. Set
+`ZIG` if the executable is outside your PATH.
+
 ```sh
 npm ci
 npm run server:dev   # backend on 127.0.0.1:3010

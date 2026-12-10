@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { cellWidth, ghostty } from './module.ts'
@@ -12,13 +11,32 @@ function terminal(cols: number, rows: number, events?: GhosttyEvents) {
   return Object.assign(value, { [Symbol.dispose]: () => value.free() })
 }
 
-test('the vendored module is the recorded upstream release', () => {
-  const wasm = readFileSync(new URL('./ghostty-vt.wasm', import.meta.url))
-  const recorded = /SHA-256 \| `([0-9a-f]{64})`/u.exec(
-    readFileSync(new URL('./README.md', import.meta.url), 'utf8'),
-  )?.[1]
-  assert.equal(createHash('sha256').update(wasm).digest('hex'), recorded)
-  assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(wasm)), [])
+test('the build enables Kitty Graphics in the WASI module', () => {
+  const wasm = readFileSync(new URL('../../wasm/ghostty/ghostty-vt.wasm', import.meta.url))
+  const g = ghostty()
+  g.check(g.x.ghostty_build_info!(g.value('GhosttyBuildInfo', 'KITTY_GRAPHICS'), g.out))
+  assert.equal(g.view.getUint8(g.out), 1)
+  assert.equal(
+    WebAssembly.Module.imports(new WebAssembly.Module(wasm))[0]?.module,
+    'wasi_snapshot_preview1',
+  )
+})
+
+test('inline Kitty PNGs expose decoded pixels and placements', () => {
+  using t = terminal(80, 24)
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwwZGP6DAQBJyAn3FGMynQAAAABJRU5ErkJggg=='
+  t.write(`\x1b[1;1H\x1b_Ga=T,t=d,f=100,c=2,r=2,q=2,i=1,m=0,C=1;${png}\x1b\\`)
+  t.read()
+  const graphics = t.graphics()
+  assert.deepEqual(
+    graphics?.images.map(({ width, height, pixels }) => [width, height, pixels.length]),
+    [[2, 2, 24]],
+  )
+  assert.equal(graphics?.placements.length, 1)
+  assert.equal(graphics?.placements[0]?.pixelWidth, 16)
+  assert.equal(graphics?.placements[0]?.pixelHeight, 32)
+  assert.equal(t.graphics(), graphics, 'the same render state retains its scene')
 })
 
 test('cell widths follow the grapheme rules the terminal prints with', () => {

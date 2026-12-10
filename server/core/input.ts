@@ -3,7 +3,8 @@ import { MODS, type GhosttyTerminal } from '../ghostty/terminal.ts'
 import type { ClientKeyCode, ClientPaneInputEvent } from '../herdr/wire.ts'
 
 /** The cell size the core is told panes have; pixel mouse reports are in these cells. */
-export const CORE_CELL = { width: 8, height: 16 } as const
+export { CORE_CELL } from '../../shared/terminal-graphics.ts'
+import { CORE_CELL } from '../../shared/terminal-graphics.ts'
 
 // Herdr's modifier bits are the engine's: Shift 1, Control 2, Alt 4, Super 8.
 const NAMED: Record<string, { key: string; text?: string; mods?: number }> = {
