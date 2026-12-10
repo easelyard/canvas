@@ -9,7 +9,6 @@ import { capturedApp } from '../../terminal/capture'
 import { focusPane, focusWindow } from '../../terminal/terminals'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity'
 import { resolveAssetPushAction } from '../../../utils/files/asset-push-target'
-import { showSession } from '../../workspace/automation'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas'
 import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus'
 import type { CanvasNotification } from '../../../../../shared/notification'
@@ -330,14 +329,9 @@ export function useWindowReveal(scene: CanvasScene) {
       return
     }
     if (notice.sessionId) {
-      const context = apiContext()
-      if (!(await scene.layout.leave()) || !isCurrentApi(context) || !prepare()) return
-      cancel()
-      const started = intent
-      if (scene.focus.maximized.value) await scene.focus.close()
-      if (!isCurrentApi(context) || started !== intent) return
-      shell.closePanels()
-      showSession(notice.sessionId)
+      if (!available.value) return
+      scene.dialogs.closeSettings()
+      await openFeaturePage('automation', notice.sessionId)
       return
     }
     await open(notice)
