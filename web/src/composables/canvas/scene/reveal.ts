@@ -245,10 +245,17 @@ export function useWindowReveal(scene: CanvasScene) {
     }
   }
   /** Opens a global Feature page cleanly: leaves layout editing, drops hidden focus and closes any overlay. */
-  async function openFeaturePage(feature: 'assets' | 'automation', focusId?: string) {
+  async function openFeaturePage(
+    feature: 'assets' | 'automation',
+    focusId?: string,
+    options?: { fromNotice?: boolean },
+  ) {
     if (!scene.view.features.includes(feature)) return
+    if (options?.fromNotice && !available.value) return
     const context = apiContext()
     if (!(await scene.layout.leave()) || !isCurrentApi(context)) return
+    if (options?.fromNotice && !available.value) return
+    if (options?.fromNotice) scene.dialogs.closeSettings()
     cancel()
     const started = intent
     scene.focus.clearContent()
@@ -294,8 +301,8 @@ export function useWindowReveal(scene: CanvasScene) {
       terminalCanShowAssets,
     })
     if (action.kind === 'ignore') return
-    scene.dialogs.closeSettings()
     if (action.kind === 'terminal-dropdown') {
+      scene.dialogs.closeSettings()
       shell.closePanels()
       if (action.mode === 'canvas' && canvasCard) {
         const started = ++intent
@@ -320,7 +327,7 @@ export function useWindowReveal(scene: CanvasScene) {
       }
       return
     }
-    await openAssetPage(action.assetId)
+    await openFeaturePage('assets', action.assetId, { fromNotice: true })
   }
   /** Opens any notification: an Asset push, an Automation session, or a terminal window. */
   async function openNotice(notice: CanvasNotification) {
@@ -329,9 +336,7 @@ export function useWindowReveal(scene: CanvasScene) {
       return
     }
     if (notice.sessionId) {
-      if (!available.value) return
-      scene.dialogs.closeSettings()
-      await openFeaturePage('automation', notice.sessionId)
+      await openFeaturePage('automation', notice.sessionId, { fromNotice: true })
       return
     }
     await open(notice)

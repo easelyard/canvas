@@ -38,6 +38,7 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
   let request: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined
   let serial = 0
   let retried = false
+  let renewing = false
   async function renew() {
     request?.abort()
     clearTimeout(timer)
@@ -46,9 +47,11 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
       current = ++serial,
       context = apiContext()
     if (!value || !context.token) {
+      renewing = false
       url.value = ''
       return
     }
+    renewing = true
     const controller = (request = new AbortController())
     try {
       const ticket = await mediaTicket(value, false, context, controller.signal)
@@ -58,6 +61,8 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
     } catch (reason) {
       if (current === serial && isCurrentApi(context) && !controller.signal.aborted)
         error.value = reason
+    } finally {
+      if (current === serial) renewing = false
     }
   }
   function retry() {
@@ -69,7 +74,9 @@ export function useMediaUrl(path: MaybeRefOrGetter<string | undefined>) {
    * against an aged or restarted server ticket earns one fresh ticket before giving up.
    */
   function retryOnce() {
-    if (retried || !toValue(path)) return false
+    if (!toValue(path) || !apiContext().token) return false
+    if (renewing) return true
+    if (retried) return false
     retried = true
     url.value = ''
     void renew()
