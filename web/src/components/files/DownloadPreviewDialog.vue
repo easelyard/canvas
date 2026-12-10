@@ -184,8 +184,12 @@ async function keep() {
   }
 }
 const menu = computed<DropdownMenuItem[]>(() => [
-  ...(downloadPreview.value?.preview === 'text' ? textActions.value : []),
-  { label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: download },
+  ...(downloadPreview.value?.preview === 'text' && !loading.value && !error.value
+    ? textActions.value.filter((item) => !item.slot || !showShortcut(item.slot))
+    : []),
+  ...(!showShortcut('download')
+    ? [{ label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: download }]
+    : []),
   ...(staged.value && assetsEnabled.value
     ? [{ label: t('assets.saveAsAsset'), icon: 'i-lucide-package-plus', onSelect: keep }]
     : []),
@@ -212,9 +216,9 @@ const size = computed(() => {
   let height = Math.min(800, visible.height - (narrow ? 24 : 48))
   if (['image', 'video', 'cast'].includes(kind) && imageSize.value) {
     const image = imageSize.value
-    // The header and border. An image's zoom bar and a recording's controls float over the
-    // picture, so neither adds height.
-    const chrome = 46,
+    // The header, border, and (on narrow/touch headers) the bottom stepper bar. An image's zoom
+    // bar and a recording's controls float over the picture, so neither adds height.
+    const chrome = 46 + (mobileHeader.value && siblings.value.length > 1 ? 45 : 0),
       fixed = kind === 'cast' && !error.value ? castControlBar : 0
     const scale = Math.min(
       1,
@@ -435,10 +439,9 @@ onBeforeUnmount(() => request?.abort())
                 </template>
               </ToolTransition>
               <FileStepper
-                v-if="siblings.length > 1 && !preparing"
+                v-if="!mobileHeader && siblings.length > 1 && !preparing"
                 :position="position"
                 :count="siblings.length"
-                :mobile="mobileHeader"
                 @step="step"
               />
               <UButton
@@ -584,6 +587,9 @@ onBeforeUnmount(() => request?.abort())
           </div>
         </template>
       </div>
+      <nav v-if="mobileHeader && siblings.length > 1 && !preparing" class="download-preview-step">
+        <FileStepper :position="position" :count="siblings.length" mobile @step="step" />
+      </nav>
     </template>
   </UModal>
 </template>
@@ -680,7 +686,7 @@ onBeforeUnmount(() => request?.abort())
   height: 44px;
   min-height: 44px;
   padding: 0 8px 0 12px;
-  gap: 0;
+  gap: 8px;
   border-bottom: 1px solid var(--ui-border);
 }
 .download-preview-title {
@@ -711,7 +717,7 @@ onBeforeUnmount(() => request?.abort())
   padding: 0;
 }
 .download-preview-mobile .download-preview-title {
-  padding-left: 12px;
+  padding-inline: 12px 8px;
 }
 /* A touch header's actions fill its trailing half, which decides how many commands show. */
 .download-preview-mobile .download-preview-actions {
@@ -730,10 +736,19 @@ onBeforeUnmount(() => request?.abort())
 }
 .download-preview-body {
   display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   padding: 0;
   overflow: hidden;
+}
+.download-preview-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--ui-border);
+  background: var(--surface);
 }
 /* The picture or the recording sits on a stage of its own: inset from the dialog's edge, rounded,
    on a ground a step away from the dialog's, so the area it plays in reads as a region even where
