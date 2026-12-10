@@ -54,7 +54,7 @@ function loaded() {
   resume = false
 }
 function loadFailed() {
-  if (disposed) return
+  if (disposed || failed.value) return
   failed.value = true
   emit('failed')
 }

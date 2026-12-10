@@ -6,7 +6,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { NodeProps } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
@@ -86,6 +86,7 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 function open(path: string) {
   read(asset.value)
   shown.value = path
+  if (!mobilePreview.value) void nextTick(() => view.value?.focus())
 }
 const shown = useLocalStorage<string | null>(
   () => assetFileKey(props.data.instanceId, props.id),
@@ -133,31 +134,40 @@ const path = computed(() =>
 // them, as a preview's do.
 const order = computed(() => (file.value ? levelFiles(asset.value.files, file.value.path) : []))
 const position = computed(() => order.value.findIndex((item) => item.path === file.value?.path))
-const step = (offset: -1 | 1) => {
+const step = (offset: -1 | 1, keepFocus = false) => {
   const next = order.value[position.value + offset]
-  if (next) shown.value = next.path
+  if (!next) return
+  shown.value = next.path
+  // Keep focus on the persistent CardContent host when stepping replaces the inner preview child.
+  if (keepFocus && !mobilePreview.value) void nextTick(() => view.value?.focus())
 }
 const shell = useShellStore()
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  const activeInside =
+    !!layoutRoot.value &&
+    document.activeElement instanceof Node &&
+    layoutRoot.value.contains(document.activeElement)
   if (
     !canStepAssetCard({
       showingFile: showingFile.value,
       siblings: order.value.length,
       mobilePreview: mobilePreview.value,
       editing: editing.value,
-      blocked: shell.modalOpen || shell.sidebarOpen || shell.connectionsOpen || cardMenuOpen.value,
+      blocked:
+        shell.modalOpen ||
+        shell.sidebarOpen ||
+        shell.connectionsOpen ||
+        !!shell.featurePage ||
+        cardMenuOpen.value,
       maximized: !!props.data.focus,
-      activeInside:
-        !!layoutRoot.value &&
-        document.activeElement instanceof Node &&
-        layoutRoot.value.contains(document.activeElement),
+      activeInside,
     })
   )
     return
   const offset = stepOffset(event)
   if (!offset || !order.value[position.value + offset]) return
   event.preventDefault()
-  step(offset)
+  step(offset, activeInside || !!props.data.focus)
 })
 
 const kind = ref<FilePreview>('file')
