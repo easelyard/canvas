@@ -469,6 +469,9 @@ onMounted(() => {
   else setTimeout(prefetchSurfaces, 1000)
 })
 const assetsOpen = ref(false)
+/** Asset pushed to this terminal and opened from its notice, scrolled into view and expanded. */
+const assetsFocus = ref<string>()
+const assetsFocusSeq = ref(0)
 /** When the list opened: its skeleton counts its wait from here, not from when it mounted. */
 const assetsShownAt = ref(0)
 const assetsUnseen = computed(
@@ -480,10 +483,12 @@ const assetsDropDown = ref<{ focus(): void }>()
 function closeAssets(focusTerminal = false) {
   if (!assetsOpen.value) return
   assetsOpen.value = false
+  assetsFocus.value = undefined
   if (focusTerminal && !props.data.mobile) terminal?.focus()
 }
 function toggleAssets() {
   if (assetsOpen.value) return closeAssets(true)
+  assetsFocus.value = undefined
   assetsShownAt.value = Date.now()
   assetsOpen.value = true
   closeComposer()
@@ -798,6 +803,23 @@ function action(name: string) {
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
 const scene = useCanvasScene()
+watch(scene.reveal.terminalAssets, (request) => {
+  if (
+    !request ||
+    (request.mode === 'maximized' ? !props.data.focus : !!props.data.focus) ||
+    maximizedElsewhere.value ||
+    request.sourceId !== props.data.sourceId ||
+    request.windowId !== props.data.windowId ||
+    !showAssets.value ||
+    mobilePreview.value
+  )
+    return
+  if (!assetsOpen.value) assetsShownAt.value = Date.now()
+  assetsFocus.value = request.assetId
+  assetsFocusSeq.value = request.seq
+  assetsOpen.value = true
+  closeComposer()
+})
 const windowActions = useWindowActions(
   scene,
   () => props.data,
@@ -1195,6 +1217,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
             class="terminal-assets-list"
             compact
             raised
+            :focus="assetsFocus"
+            :focus-seq="assetsFocusSeq"
             :since="assetsShownAt"
             :window="{ sourceId: data.sourceId, windowId: data.windowId }"
           />

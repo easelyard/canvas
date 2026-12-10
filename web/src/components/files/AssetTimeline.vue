@@ -57,6 +57,7 @@ import { provenanceIcons } from '../../utils/files/provenance'
 import { apiContext } from '../../api/api'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useTimeFormat } from '../../composables/time-format'
+import { useFeatureHeader } from '../../composables/workspace/feature-header'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { placeBelow } from '../../utils/workspace/canvas-membership'
 
@@ -67,6 +68,8 @@ const props = defineProps<{
   window?: { sourceId: string; windowId: string }
   /** Scrolled into view and outlined once shown. */
   focus?: string
+  /** Moves on each explicit arrival so repeating the same Asset still scrolls and expands it. */
+  focusSeq?: number
   compact?: boolean
   /** When the surface showing this list appeared, so its skeleton shares that moment's budget. */
   since?: number
@@ -104,23 +107,32 @@ const highlighted = ref(props.focus)
 const ARRIVAL_MS = 2000
 // The arrival mark says "here", then leaves: a list is not a set of bookmarks.
 let arrival: ReturnType<typeof setTimeout> | undefined
+let revealSeq = 0
 function markArrival(id?: string) {
   highlighted.value = id
   clearTimeout(arrival)
   if (id) arrival = setTimeout(() => (highlighted.value = undefined), ARRIVAL_MS)
 }
-onBeforeUnmount(() => clearTimeout(arrival))
-watch(
-  () => props.focus,
-  (id) => {
-    seeking.value = id
-    markArrival(id)
-    if (id) {
-      provenance.value = undefined
-      unreadOnly.value = false
-    }
-  },
-)
+onBeforeUnmount(() => {
+  revealSeq++
+  clearTimeout(arrival)
+})
+/** Brings an arrived Asset into view first, then opens its fold and marks it read. */
+async function revealFocused(id: string, items: readonly AssetView[]) {
+  const current = ++revealSeq
+  await nextTick()
+  if (current !== revealSeq) return
+  markArrival(id)
+  frame.value?.scroller
+    ?.querySelector(`[data-asset="${CSS.escape(id)}"]`)
+    ?.scrollIntoView({ block: 'center' })
+  const root = roots.value.find((row) => row.asset === id)
+  if (root) folders.setOpen(id, [[root.root, true]])
+  // Arriving at an Asset from elsewhere — a push notice's Open, a reveal — opens it: it is read,
+  // as a click on its row reads it. Only the arrival reads it; later changes wait for a person.
+  const focused = items.find((asset) => asset.id === id)
+  if (focused) read(focused)
+}
 if (props.focus) markArrival(props.focus)
 watch([order, size, provenance, unreadOnly], () => (page.value = 1))
 const {
@@ -140,22 +152,33 @@ const {
 const list = computed(() => result.value?.items ?? [])
 const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
 const total = computed(() => result.value?.total ?? 0)
+watch([() => props.focus, () => props.focusSeq], ([id]) => {
+  if (!id) {
+    seeking.value = undefined
+    markArrival(undefined)
+    return
+  }
+  const filtered = !!provenance.value || unreadOnly.value
+  provenance.value = undefined
+  unreadOnly.value = false
+  if (!filtered && !pagePending.value && result.value?.items.some((asset) => asset.id === id)) {
+    seeking.value = undefined
+    void revealFocused(id, result.value.items)
+  } else {
+    const retry = seeking.value === id && !!pageFailure.value
+    seeking.value = id
+    if (retry) refreshPage()
+  }
+})
 watch(
   result,
-  async (value) => {
+  (value) => {
     if (!value) return
     page.value = value.page
     const id = seeking.value
     if (!id) return
     seeking.value = undefined
-    await nextTick()
-    frame.value?.scroller
-      ?.querySelector(`[data-asset="${id}"]`)
-      ?.scrollIntoView({ block: 'center' })
-    // Arriving at an Asset from elsewhere — a push notice's Open, a reveal — opens it: it is read,
-    // as a click on its row reads it. Only the arrival reads it; later changes wait for a person.
-    const focused = value.items.find((asset) => asset.id === id)
-    if (focused) read(focused)
+    void revealFocused(id, value.items)
   },
   { flush: 'post' },
 )
@@ -245,6 +268,7 @@ const { open: provenanceOpen, surface: provenanceSurface } = useCardSurface({
 })
 
 const progress = ref<{ name: string; transferred: number; total: number }>()
+const uploading = computed(() => !!progress.value)
 const failure = ref('')
 let current: AbortController | undefined
 async function upload(files: File[] | DataTransfer, to?: AssetView) {
@@ -370,17 +394,57 @@ function preview(asset: AssetView, file: AssetFileView) {
 }
 const when = (asset: AssetView) =>
   format.when(order.value === 'updated' ? asset.updatedAt : asset.createdAt)
+useFeatureHeader(() =>
+  props.compact
+    ? undefined
+    : {
+        menus: [
+          {
+            key: 'filter',
+            icon: 'i-lucide-list-filter',
+            label: t('assets.filter.title'),
+            active: !!provenance.value || unreadOnly.value,
+            items: provenanceItems.value,
+          },
+          {
+            key: 'order',
+            icon: 'i-lucide-arrow-down-wide-narrow',
+            label: t('assets.order'),
+            items: orderItems.value,
+          },
+        ],
+        more: viewItems.value,
+        primary: {
+          kind: 'menu',
+          icon: 'i-lucide-upload',
+          label: t('common.upload'),
+          disabled: uploading.value,
+          items: [
+            {
+              label: t('assets.upload'),
+              icon: 'i-lucide-upload',
+              onSelect: () => choose('files'),
+            },
+            {
+              label: t('assets.uploadFolder'),
+              icon: 'i-lucide-folder-up',
+              onSelect: () => choose('folder'),
+            },
+          ],
+        },
+      },
+)
 </script>
 
 <template>
   <FeaturePage
     ref="frame"
-    :title="window ? t('assets.viewAssociated') : t('assets.viewAll')"
+    :title="compact ? (window ? t('assets.viewAssociated') : t('assets.viewAll')) : undefined"
     :compact="compact"
     @dragover.prevent
     @drop="drop"
   >
-    <template #tools>
+    <template v-if="compact" #tools>
       <UDropdownMenu v-bind="viewSurface" :items="viewItems">
         <UButton
           ref="viewTrigger"

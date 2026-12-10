@@ -5,8 +5,11 @@ import { activeInstance } from '../../instances/instances'
 import { notificationSurface } from '../../notifications/notification-surface'
 import { notificationTarget } from '../../../utils/notifications/notification-model'
 import { terminalReadFocus } from '../../terminal/terminal-read-focus'
+import { capturedApp } from '../../terminal/capture'
 import { focusPane, focusWindow } from '../../terminal/terminals'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity'
+import { resolveAssetPushAction } from '../../../utils/files/asset-push-target'
+import { showSession } from '../../workspace/automation'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas'
 import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus'
 import type { CanvasNotification } from '../../../../../shared/notification'
@@ -43,12 +46,22 @@ export function useWindowReveal(scene: CanvasScene) {
     focus: JumpFocus
     direction: CanvasDirection
   }>()
+  /** An Asset push opened directly inside its focused or maximized terminal's drop-down. */
+  const terminalAssets = shallowRef<{
+    mode: 'maximized' | 'canvas'
+    sourceId: string
+    windowId: string
+    assetId: string
+    seq: number
+  }>()
+  let assetRevealSeq = 0
   let intent = 0
 
   function cancel() {
     intent++
     reveal.value = undefined
     focus.value = undefined
+    terminalAssets.value = undefined
   }
   /** Whether a notification may take the user elsewhere right now. */
   const available = computed(
@@ -190,6 +203,145 @@ export function useWindowReveal(scene: CanvasScene) {
     const found = notificationTarget(event, workspace.resources)
     if (found) await goToWindow({ sourceId: event.sourceId, windowId: found.window.id })
   }
+  /** Whether a canvas card sits wholly inside the visible stage, so it needs no camera move. */
+  function cardInView(nodeId: string) {
+    const surface = scene.surface.value
+    const card = surface?.querySelector<HTMLElement>(
+      `.vue-flow__node[data-id="${CSS.escape(nodeId)}"]`,
+    )
+    if (!surface || !card) return false
+    const stage = surface.getBoundingClientRect()
+    const box = card.getBoundingClientRect()
+    const pad = 2
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      box.left >= stage.left - pad &&
+      box.right <= stage.right + pad &&
+      box.top >= stage.top - pad &&
+      box.bottom <= stage.bottom + pad
+    )
+  }
+  /** VueFlow never resolves an interrupted glide; bound the wait so opening cannot stall. */
+  function settleCamera(move: Promise<unknown> | undefined, ms: number) {
+    if (!move) return Promise.resolve()
+    if (ms <= 0) return move.then(() => undefined)
+    return Promise.race([
+      move.then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, ms + 30)),
+    ])
+  }
+  async function bringCardIntoView(card: Node, target: WindowFocus) {
+    if (scene.paging.active.value) {
+      if (scene.paging.current.value?.id !== `${target.sourceId}/${target.windowId}`) {
+        scene.paging.showWindow(card.data)
+        await settleCamera(scene.paging.fit(true), scene.reducedMotion.value ? 0 : 200)
+      }
+      return
+    }
+    if (!cardInView(card.id)) {
+      scene.camera.resetGesture()
+      const ms = scene.reducedMotion.value ? 0 : 200
+      await settleCamera(scene.camera.centre(card, ms), ms)
+    }
+  }
+  /** Opens a global Feature page cleanly: leaves layout editing, drops hidden focus and closes any overlay. */
+  async function openFeaturePage(feature: 'assets' | 'automation', focusId?: string) {
+    if (!scene.view.features.includes(feature)) return
+    const context = apiContext()
+    if (!(await scene.layout.leave()) || !isCurrentApi(context)) return
+    cancel()
+    const started = intent
+    scene.focus.clearContent()
+    if (scene.focus.maximized.value) await scene.focus.close()
+    if (!isCurrentApi(context) || started !== intent) return
+    shell.closePanels()
+    shell.featurePage = {
+      feature,
+      ...(focusId ? { focus: focusId, seq: ++assetRevealSeq } : {}),
+    }
+  }
+  /** Opens the global Assets page on `assetId`, closing any maximized overlay first. */
+  async function openAssetPage(assetId: string) {
+    await openFeaturePage('assets', assetId)
+  }
+  /** Opens an Asset push notice in its focused/maximized terminal, or in the global Assets page. */
+  async function openAssetNotice(notice: CanvasNotification) {
+    if (!available.value) return
+    const context = apiContext()
+    const target =
+      notice.sourceId && notice.windowId
+        ? { sourceId: notice.sourceId, windowId: notice.windowId }
+        : undefined
+    const maximizedTerminal = scene.focus.terminal.value
+    const canvasCard =
+      !scene.focus.maximized.value && target ? windowNode(nodes.value, target) : undefined
+    const terminalClosed = maximizedTerminal
+      ? !!scene.graph.terminalData(maximizedTerminal).closed
+      : !!canvasCard?.data.closed
+    const terminalCanShowAssets =
+      !!target && !terminalClosed && !capturedApp(target.sourceId, target.windowId)?.visible
+    const action = resolveAssetPushAction({
+      assetsEnabled: scene.view.features.includes('assets'),
+      notice,
+      maximizedTerminal,
+      maximizedCard: !!scene.focus.cardId.value,
+      selectedTerminal: scene.focus.selected.value,
+      featurePageOpen: !!shell.featurePage,
+      mobile: shell.mobile,
+      layoutEditing: scene.layout.editing.value,
+      panelOpen: shell.sidebarOpen || shell.connectionsOpen,
+      canvasHasTerminal: !!canvasCard,
+      terminalCanShowAssets,
+    })
+    if (action.kind === 'ignore') return
+    scene.dialogs.closeSettings()
+    if (action.kind === 'terminal-dropdown') {
+      shell.closePanels()
+      if (action.mode === 'canvas' && canvasCard) {
+        const started = ++intent
+        await bringCardIntoView(canvasCard, {
+          sourceId: action.sourceId,
+          windowId: action.windowId,
+        })
+        if (
+          !isCurrentApi(context) ||
+          started !== intent ||
+          scene.focus.maximized.value ||
+          shell.featurePage
+        )
+          return
+      }
+      terminalAssets.value = {
+        mode: action.mode,
+        sourceId: action.sourceId,
+        windowId: action.windowId,
+        assetId: action.assetId,
+        seq: ++assetRevealSeq,
+      }
+      return
+    }
+    await openAssetPage(action.assetId)
+  }
+  /** Opens any notification: an Asset push, an Automation session, or a terminal window. */
+  async function openNotice(notice: CanvasNotification) {
+    if (notice.assetId) {
+      await openAssetNotice(notice)
+      return
+    }
+    if (notice.sessionId) {
+      const context = apiContext()
+      if (!(await scene.layout.leave()) || !isCurrentApi(context) || !prepare()) return
+      cancel()
+      const started = intent
+      if (scene.focus.maximized.value) await scene.focus.close()
+      if (!isCurrentApi(context) || started !== intent) return
+      shell.closePanels()
+      showSession(notice.sessionId)
+      return
+    }
+    await open(notice)
+  }
   // Logical focus already accounts for connection and visibility. Reuse its
   // readiness for delayed mounts; automatic reads still wait for painted output.
   watch(
@@ -283,11 +435,15 @@ export function useWindowReveal(scene: CanvasScene) {
 
   return {
     available,
+    terminalAssets,
     cancel,
     goTo,
     goToWindow,
     goToNotification,
     open,
+    openNotice,
+    openAssetPage,
+    openFeaturePage,
     show,
     jump,
     finishJump,

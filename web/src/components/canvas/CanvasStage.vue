@@ -196,7 +196,7 @@ function minimapColor(node: GraphNode) {
       :canvas-name="scene.name.value"
       :enabled="view.features.includes('assets')"
       :get-viewport="getViewport"
-      :open-asset="(id) => (shell.featurePage = { feature: 'assets', focus: id })"
+      :open-asset="(id) => void scene.reveal.openAssetPage(id)"
     />
     <img
       v-if="background && backgroundUrl"
