@@ -74,6 +74,9 @@ defineExpose({ scroller })
   flex: 1;
   min-height: 0;
   overflow: auto;
+  padding: 20px 0 24px;
+}
+.compact .feature-page-scroll {
   padding: 4px 0;
 }
 .feature-page-footer {

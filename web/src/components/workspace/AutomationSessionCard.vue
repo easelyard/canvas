@@ -149,7 +149,7 @@ const origin = computed(() =>
 .automation-card.detail {
   border: 0;
   border-radius: 0;
-  padding: 4px var(--feature-page-gutter) 12px;
+  padding: 0 var(--feature-page-gutter) 12px;
   background: transparent;
 }
 .automation-card-head {
