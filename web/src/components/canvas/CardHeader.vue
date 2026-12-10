@@ -65,6 +65,7 @@ header.card-header.split > .card-header-lead {
   grid-column: 2;
   align-items: center;
   min-width: 0;
+  overflow: hidden;
 }
 header.card-header.split > .card-header-tail {
   display: flex;
@@ -72,6 +73,7 @@ header.card-header.split > .card-header-tail {
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+  overflow: hidden;
 }
 /* Outside fullscreen the status bar is above the screen's top edge. */
 header.card-header.split.edge {

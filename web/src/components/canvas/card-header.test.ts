@@ -41,3 +41,26 @@ test('only useHeaderCapacity decides which shortcuts a header shows', () => {
   )
   assert.deepEqual(using(/--header-actions-width|round\(down,\s*50cqw/, []), [])
 })
+
+test('split CardHeader halves clip overflow so trailing controls cannot cover the title', () => {
+  const header = sources.find(({ name }) => name === 'components/canvas/CardHeader.vue')!.source
+  assert.match(
+    header,
+    /header\.card-header\.split\s*>\s*\.card-header-lead\s*\{[^}]*overflow:\s*hidden/,
+  )
+  assert.match(
+    header,
+    /header\.card-header\.split\s*>\s*\.card-header-tail\s*\{[^}]*overflow:\s*hidden/,
+  )
+})
+
+test('preview dialog keeps FileStepper out of touch split headers', () => {
+  const preview = sources.find(
+    ({ name }) => name === 'components/files/DownloadPreviewDialog.vue',
+  )!.source
+  const actionsBlock = preview.slice(
+    preview.indexOf('class="download-preview-actions"'),
+    preview.indexOf('</template>\n      </CardHeader>'),
+  )
+  assert.match(actionsBlock, /<FileStepper\b[^>]*v-if="[^"]*!mobileHeader/)
+})
