@@ -28,9 +28,6 @@ defineProps<{
 .feature-group {
   padding: 0 var(--feature-page-gutter, 16px) 20px;
 }
-.feature-group:first-child {
-  padding-top: 4px;
-}
 .feature-group-head {
   display: flex;
   align-items: center;
