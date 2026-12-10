@@ -27,7 +27,7 @@ import {
 } from '../../composables/files/downloads'
 import { levelFiles } from '../../utils/files/asset-tree'
 import { castControlBar, castPreloadBytes } from '../../utils/files/cast'
-import { stepOffset } from '../../utils/files/preview-step'
+import { previewDialogKey, previewPreparing, stepOffset } from '../../utils/files/preview-step'
 import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { lazySurface } from '../../utils/lazy-surface'
@@ -102,7 +102,9 @@ const sizing = computed(() => {
  * what the dialog shows, not the dialog, so it neither hides nor jumps meanwhile.
  */
 const held = ref<{ width: number; height: number }>()
-const preparing = computed(() => sizing.value && !held.value)
+const preparing = computed(() =>
+  previewPreparing({ expanded: expanded.value, sizing: sizing.value, held: !!held.value }),
+)
 const { viewport } = useMobileViewport(ref(true))
 const mobileHeader = computed(() => mobile.value || viewport.value.width <= 600)
 function download() {
@@ -278,15 +280,18 @@ async function loadText() {
 watch(
   downloadPreview,
   (preview, before) => {
-    // A step keeps the dialog's size until the next file has its own; anything else starts afresh.
-    if (!preview || !before || (preview.group ?? preview.id) !== (before.group ?? before.id))
+    // A step keeps the dialog's size and fullscreen state; a new preview session starts afresh.
+    const sameDialog =
+      !!preview && !!before && previewDialogKey(preview) === previewDialogKey(before)
+    if (!sameDialog) {
       held.value = undefined
+      expanded.value = false
+    }
     request?.abort()
     request = undefined
     text.value = ''
     error.value = ''
     truncated.value = false
-    expanded.value = false
     site.value =
       preview?.preview === 'site' ? (preview.entry ? { entry: preview.entry } : {}) : undefined
     imageSize.value = undefined

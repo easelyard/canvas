@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrowControls, stepOffset, type StepKey } from './preview-step.ts'
+import {
+  arrowControls,
+  previewDialogKey,
+  previewPreparing,
+  stepOffset,
+  type StepKey,
+} from './preview-step.ts'
 
 const press = (key: string, extra: Partial<StepKey> = {}): StepKey => ({
   key,
@@ -53,4 +59,18 @@ test('a field, player, menu or slider keeps its arrows, as do sideways scrolling
   )
   for (const selector of ['input', 'textarea', 'video', '[role="slider"]', '[role="menuitem"]'])
     assert.ok(arrowControls.split(', ').includes(selector), selector)
+})
+
+test('sibling steps share one preview dialog key while unrelated previews get a new key', () => {
+  assert.equal(previewDialogKey(undefined), '')
+  assert.equal(previewDialogKey({ id: 'a:1' }), 'a:1')
+  assert.equal(previewDialogKey({ id: 'a:2', group: 'a:1' }), 'a:1')
+  assert.notEqual(previewDialogKey({ id: 'b:1' }), previewDialogKey({ id: 'a:2', group: 'a:1' }))
+})
+
+test('fullscreen previews never shrink back into the preparing loading pill while stepping', () => {
+  assert.equal(previewPreparing({ expanded: false, sizing: true, held: false }), true)
+  assert.equal(previewPreparing({ expanded: false, sizing: true, held: true }), false)
+  assert.equal(previewPreparing({ expanded: true, sizing: true, held: false }), false)
+  assert.equal(previewPreparing({ expanded: false, sizing: false, held: false }), false)
 })
