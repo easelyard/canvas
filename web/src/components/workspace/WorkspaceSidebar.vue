@@ -31,7 +31,7 @@ const { workspace, session, shell, view } = scene
 const current = computed(() => (shell.featurePage ? undefined : scene.route.canvasId.value))
 function openPage(feature: FeaturePage['feature']) {
   shell.sidebarOpen = false
-  shell.featurePage = { feature }
+  void scene.reveal.openFeaturePage(feature)
 }
 // Unread Assets count on their row, with the breathing dot of a finished agent.
 const assets = useAssets()
@@ -60,12 +60,18 @@ watch(
   () => shell.sidebarOpen,
   (open) => {
     if (!open) openAgents.value = ''
-    else scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
+    else {
+      scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
+      scene.menus.featureMenu.value = ''
+    }
   },
 )
-watch([scene.menus.display, scene.menus.canvas, scene.menus.create], (menus) => {
-  if (menus.some(Boolean)) shell.sidebarOpen = false
-})
+watch(
+  [scene.menus.display, scene.menus.canvas, scene.menus.create, scene.menus.featureMenu],
+  (menus) => {
+    if (menus.some(Boolean)) shell.sidebarOpen = false
+  },
+)
 
 const resourceOf = (source: Source) => workspace.resources.find((item) => item.id === source.id)
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */

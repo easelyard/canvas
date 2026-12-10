@@ -13,7 +13,7 @@ import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue
 import AssetNode from '../components/files/AssetNode.vue'
 import AssetTimeline from '../components/files/AssetTimeline.vue'
 import AutomationPage from '../components/workspace/AutomationPage.vue'
-import { showSession, useAutomationPrompts } from '../composables/workspace/automation'
+import { useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
@@ -46,9 +46,7 @@ const scene = createCanvasScene()
 const { workspace, session, shell, focus, layout, morph, graph, view } = scene
 // A notice is an ordinary notification whose target is somewhere other than a window.
 function openNotice(notice: CanvasNotification) {
-  if (notice.assetId) shell.featurePage = { feature: 'assets', focus: notice.assetId }
-  else if (notice.sessionId) showSession(notice.sessionId)
-  else void scene.reveal.open(notice)
+  void scene.reveal.openNotice(notice)
 }
 useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
@@ -108,6 +106,7 @@ watch(
           v-if="shell.featurePage.feature === 'assets'"
           class="workspace-page"
           :focus="shell.featurePage.focus"
+          :focus-seq="shell.featurePage.seq"
         />
         <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
       </template>

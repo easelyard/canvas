@@ -23,6 +23,7 @@ import {
   usePromptTitle,
 } from '../../composables/workspace/automation'
 import { confirmAction } from '../../composables/workspace/dialogs'
+import { useFeatureHeader } from '../../composables/workspace/feature-header'
 import { usePageSize } from '../../composables/paged-list'
 import { useWorkspaceStore } from '../../stores/workspace'
 import FeatureEmpty from '../FeatureEmpty.vue'
@@ -143,7 +144,16 @@ const activeTerminal = computed(() => {
 })
 watch(
   () => props.focus,
-  () => (terminal.value = undefined),
+  () => {
+    terminal.value = undefined
+    granting.value = false
+  },
+)
+watch(
+  () => session.value?.ended,
+  (ended) => {
+    if (ended) granting.value = false
+  },
 )
 
 // Requests waiting for a person are answered here too, as in their notices.
@@ -156,37 +166,45 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
     onSelect: () => answerPrompt(prompt, value),
   })),
 ]
+useFeatureHeader(() => {
+  if (props.focus && activeTerminal.value)
+    return {
+      title: activeTerminal.value.window,
+      hideCounts: true,
+      back: {
+        label: session.value?.name || t('automation.viewSessions'),
+        onClick: () => (terminal.value = undefined),
+      },
+    }
+  if (props.focus)
+    return {
+      title: session.value?.name || t('automation.viewSessions'),
+      hideCounts: true,
+      back: {
+        label: t('automation.viewSessions'),
+        onClick: () => showSession(),
+      },
+      ...(session.value && !session.value.ended
+        ? {
+            primary: {
+              kind: 'button' as const,
+              icon: 'i-lucide-plus',
+              label: t('automation.terminalAdd'),
+              disabled: !workspace.resourcesLoaded,
+              onClick: () => (granting.value = true),
+            },
+          }
+        : {}),
+    }
+  return undefined
+})
 </script>
 
 <template>
-  <FeaturePage
-    v-if="focus && activeTerminal"
-    ref="frame"
-    :title="activeTerminal.window"
-    :back="session?.name ?? ''"
-    @back="terminal = undefined"
-  >
+  <FeaturePage v-if="focus && activeTerminal" ref="frame">
     <AutomationTerminalCard v-if="session" :session="session" :terminal="activeTerminal" detail />
   </FeaturePage>
-  <FeaturePage
-    v-else-if="focus"
-    ref="frame"
-    :title="session?.name || t('automation.viewSessions')"
-    :back="t('automation.viewSessions')"
-    @back="showSession()"
-  >
-    <template #tools>
-      <UButton
-        v-if="session && !session.ended"
-        icon="i-lucide-plus"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :label="t('automation.terminalAdd')"
-        :disabled="!workspace.resourcesLoaded"
-        @click="granting = true"
-      />
-    </template>
+  <FeaturePage v-else-if="focus" ref="frame">
     <template #status>
       <FeatureFailure
         v-if="sessionFailure && session"
@@ -232,7 +250,7 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
       <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
     </template>
   </FeaturePage>
-  <FeaturePage v-else ref="frame" :title="t('automation.viewSessions')">
+  <FeaturePage v-else ref="frame">
     <template #status>
       <FeatureFailure
         v-if="sessionsFailure && result"

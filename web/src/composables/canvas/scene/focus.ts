@@ -48,6 +48,7 @@ export function useCardFocus(scene: CanvasScene) {
       activeElement.value?.closest('[role="menu"]') ||
       shell.sidebarOpen ||
       shell.connectionsOpen ||
+      shell.featurePage ||
       cardId.value
     )
       return

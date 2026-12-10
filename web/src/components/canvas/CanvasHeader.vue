@@ -2,10 +2,12 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
+import UChip from '@nuxt/ui/components/Chip.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import BrandMark from '../BrandMark.vue'
 import SaveStatus from '../SaveStatus.vue'
 import { segment, write } from '../../api/api'
+import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { contentFontReady } from '../../composables/settings/content-font'
 import { confirmAction, editCanvasName, editSource } from '../../composables/workspace/dialogs'
@@ -29,7 +31,10 @@ const page = computed(() =>
     ? shell.featurePage.feature
     : undefined,
 )
-const title = computed(() => (page.value ? t(`${page.value}.title`) : scene.name.value))
+const featureHeader = computed(() => (page.value ? scene.featureHeader.current.value : undefined))
+const title = computed(
+  () => featureHeader.value?.title ?? (page.value ? t(`${page.value}.title`) : scene.name.value),
+)
 const refreshed = computed(() =>
   workspace.refreshedAt
     ? t('app.refreshUpdated', {
@@ -41,9 +46,11 @@ const refreshed = computed(() =>
     : t('app.refresh'),
 )
 const counts = computed(() => {
-  if (page.value === 'assets') return t('app.assetCount', workspace.state?.assets.count ?? 0)
-  if (page.value === 'automation')
+  if (page.value) {
+    if (featureHeader.value?.hideCounts) return ''
+    if (page.value === 'assets') return t('app.assetCount', workspace.state?.assets.count ?? 0)
     return t('automation.sessionCount', workspace.state?.automation.sessions.length ?? 0)
+  }
   if (workspace.pending || workspace.undiscoveredSources.length) return ''
   const windows = workspace.allWindows.length
   if (scene.kind.value === 'overview')
@@ -156,7 +163,11 @@ function openAddWindows() {
   if (canvas) void scene.dialogs.addWindows({ canvas })
 }
 const menuItems = computed<DropdownMenuItem[][]>(() => {
-  if (page.value) return [[connectionsItem()]]
+  if (page.value) {
+    const groups = [...(featureHeader.value?.more ?? [])]
+    if (shell.mobile) groups.push([connectionsItem()])
+    return groups
+  }
   const custom = scene.custom.value
   return [
     [
@@ -221,6 +232,21 @@ watch(
     if (was && !editing) void nextTick(() => menuTrigger.value?.$el.focus())
   },
 )
+watch(
+  () => featureHeader.value?.primary?.disabled,
+  (disabled) => {
+    if (disabled) menus.create.value = false
+  },
+)
+const featureMenuUis = computed(() =>
+  Object.fromEntries(
+    (featureHeader.value?.menus ?? []).map((menu) => [menu.key, menuUiFor(undefined, menu.items)]),
+  ),
+)
+function setFeatureMenu(key: string, open: boolean) {
+  if (open) menus.featureMenu.value = key
+  else if (menus.featureMenu.value === key) menus.featureMenu.value = ''
+}
 const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
 const labelled = { label: '@max-[620px]/header:hidden' }
 const menuUi = ref({
@@ -245,6 +271,17 @@ const menuUi = ref({
         aria-controls="canvas-sidebar"
         :aria-expanded="shell.sidebarOpen"
         @click="shell.sidebarOpen = !shell.sidebarOpen"
+      />
+      <UButton
+        v-if="featureHeader?.back"
+        class="header-back"
+        icon="i-lucide-arrow-left"
+        color="neutral"
+        variant="ghost"
+        :size="size"
+        :title="featureHeader.back.label"
+        :aria-label="featureHeader.back.label"
+        @click="featureHeader.back.onClick()"
       />
       <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="title">
         {{ title }}
@@ -277,6 +314,65 @@ const menuUi = ref({
       :inert="workspace.pending || scene.layout.editing.value || undefined"
     >
       <OverviewDisplayMenu v-if="scene.kind.value === 'overview' && !page" :size="size" />
+      <template v-if="page && featureHeader">
+        <UDropdownMenu
+          v-for="menu in featureHeader.menus ?? []"
+          :key="menu.key"
+          :open="menus.featureMenu.value === menu.key"
+          :modal="false"
+          :items="menu.items"
+          :content="{ align: 'end' }"
+          :ui="featureMenuUis[menu.key]"
+          @update:open="(open: boolean) => setFeatureMenu(menu.key, open)"
+        >
+          <UButton
+            class="relative"
+            :active="menus.featureMenu.value === menu.key"
+            :icon="menu.icon"
+            color="neutral"
+            :variant="menu.active ? 'soft' : 'ghost'"
+            :size="size"
+            :title="menu.label"
+            :aria-label="menu.label"
+          >
+            <template v-if="menu.active" #trailing>
+              <UChip standalone inset size="sm" class="absolute right-1 top-1" />
+            </template>
+          </UButton>
+        </UDropdownMenu>
+        <template v-if="shell.mobile && featureHeader.primary">
+          <UDropdownMenu
+            v-if="featureHeader.primary.kind === 'menu'"
+            v-model:open="menus.create.value"
+            :modal="false"
+            :disabled="featureHeader.primary.disabled"
+            :items="featureHeader.primary.items"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              :active="menus.create.value"
+              :icon="featureHeader.primary.icon"
+              color="neutral"
+              variant="ghost"
+              :size="size"
+              :disabled="featureHeader.primary.disabled"
+              :title="featureHeader.primary.label"
+              :aria-label="featureHeader.primary.label"
+            />
+          </UDropdownMenu>
+          <UButton
+            v-else
+            :icon="featureHeader.primary.icon"
+            color="neutral"
+            variant="ghost"
+            :size="size"
+            :disabled="featureHeader.primary.disabled"
+            :title="featureHeader.primary.label"
+            :aria-label="featureHeader.primary.label"
+            @click="featureHeader.primary.onClick()"
+          />
+        </template>
+      </template>
       <template v-if="scene.custom.value && !page">
         <UDropdownMenu
           v-model:open="menus.create.value"
@@ -296,7 +392,7 @@ const menuUi = ref({
         </UDropdownMenu>
       </template>
       <UDropdownMenu
-        v-if="!page || shell.mobile"
+        v-if="menuItems.length"
         v-model:open="menus.canvas.value"
         :modal="false"
         :items="menuItems"
@@ -311,8 +407,8 @@ const menuUi = ref({
           color="neutral"
           variant="ghost"
           :size="size"
-          :title="t('app.canvasSettings')"
-          :aria-label="t('app.canvasSettings')"
+          :title="page ? t('common.more') : t('app.canvasSettings')"
+          :aria-label="page ? t('common.more') : t('app.canvasSettings')"
         />
       </UDropdownMenu>
       <!-- Labelled actions form their own group, set apart from the icon actions. -->
@@ -329,8 +425,42 @@ const menuUi = ref({
           :ui="labelled"
           @click="shell.connectionsOpen = true"
         />
+        <template v-if="page && featureHeader?.primary">
+          <UDropdownMenu
+            v-if="featureHeader.primary.kind === 'menu'"
+            v-model:open="menus.create.value"
+            :modal="false"
+            :disabled="featureHeader.primary.disabled"
+            :items="featureHeader.primary.items"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              :active="menus.create.value"
+              active-color="primary"
+              active-variant="soft"
+              :icon="featureHeader.primary.icon"
+              size="sm"
+              :disabled="featureHeader.primary.disabled"
+              :label="featureHeader.primary.label"
+              :title="featureHeader.primary.label"
+              :aria-label="featureHeader.primary.label"
+              :ui="labelled"
+            />
+          </UDropdownMenu>
+          <UButton
+            v-else
+            :icon="featureHeader.primary.icon"
+            size="sm"
+            :disabled="featureHeader.primary.disabled"
+            :label="featureHeader.primary.label"
+            :title="featureHeader.primary.label"
+            :aria-label="featureHeader.primary.label"
+            :ui="labelled"
+            @click="featureHeader.primary.onClick()"
+          />
+        </template>
         <UButton
-          v-if="scene.kind.value === 'overview' && !page"
+          v-else-if="scene.kind.value === 'overview' && !page"
           icon="i-lucide-plus"
           size="sm"
           :label="t('app.addConnection')"

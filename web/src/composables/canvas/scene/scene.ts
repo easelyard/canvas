@@ -29,6 +29,11 @@ import { useViewStore } from '../../../stores/view'
 import { useWorkspaceStore } from '../../../stores/workspace'
 import { useCanvasControls, type CanvasControls } from '../control-zone'
 import { useMica, type Mica } from '../mica'
+import {
+  createFeatureHeader,
+  provideFeatureHeader,
+  type FeatureHeaderController,
+} from '../../workspace/feature-header'
 import { useCanvasCamera, type CanvasCamera } from './camera'
 import { useCardActions, type CardActions } from './cards'
 import { useCardFocus, type CardFocus } from './focus'
@@ -50,7 +55,7 @@ function stores() {
   }
 }
 function menus() {
-  return { display: ref(false), canvas: ref(false), create: ref(false) }
+  return { display: ref(false), canvas: ref(false), create: ref(false), featureMenu: ref('') }
 }
 
 /**
@@ -70,6 +75,8 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   canvas: Readonly<Ref<ReturnType<typeof useWorkspaceStore>['canvases'][number] | undefined>>
   name: Readonly<Ref<string>>
   menus: ReturnType<typeof menus>
+  /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
+  featureHeader: FeatureHeaderController
   dialogs: {
     settingsDialog: Ref<InstanceType<typeof SettingsDialog> | undefined>
     settings(): void
@@ -115,9 +122,11 @@ export function createCanvasScene(): CanvasScene {
     reducedMotion: useReducedMotion(),
     route: useCanvasRoute(),
     menus: menus(),
+    featureHeader: createFeatureHeader(),
   } as unknown as CanvasScene
   const { workspace, session, edits, shell, route } = scene
   provide(sceneKey, scene)
+  provideFeatureHeader(scene.featureHeader)
   current = scene
   onScopeDispose(() => {
     if (current === scene) current = undefined
@@ -244,6 +253,7 @@ export function createCanvasScene(): CanvasScene {
         scene.layout.endGesture()
         scene.windows.forget()
         scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
+        scene.menus.featureMenu.value = ''
         shell.scanTarget = null
         scene.graph.rebuild()
       } else scene.morph.cancel()
@@ -275,6 +285,17 @@ export function createCanvasScene(): CanvasScene {
   watch(route.canvasId, () => {
     shell.featurePage = null
   })
+  watch(
+    () => shell.featurePage?.feature,
+    (feature) => {
+      scene.menus.display.value = false
+      scene.menus.featureMenu.value = ''
+      scene.menus.create.value = false
+      scene.menus.canvas.value = false
+      // Canvas fullscreen hides the application header, where global Feature pages put their bar.
+      if (feature && shell.fullscreen) void scene.camera.navigation.exitFullscreen()
+    },
+  )
   watch(
     () => scene.view.features,
     (features) => {

@@ -19,6 +19,8 @@ import type { MembershipTarget } from '../composables/workspace/membership-actio
 export interface FeaturePage {
   feature: 'assets' | 'automation'
   focus?: string
+  /** Moves on each explicit arrival so repeating the same focus still reveals it. */
+  seq?: number
 }
 
 export interface ScanTarget {
