@@ -85,3 +85,17 @@ export function stepOffset(
   }
   return selected() ? undefined : offset
 }
+
+/** Stable key of one preview dialog session: sibling steps share `group`, new previews start fresh. */
+export function previewDialogKey(preview?: { id: string; group?: string }): string {
+  return preview ? (preview.group ?? preview.id) : ''
+}
+
+/** Whether the preview dialog waits in its compact loading pill before showing intrinsic-sized media. */
+export function previewPreparing(state: {
+  expanded: boolean
+  sizing: boolean
+  held: boolean
+}): boolean {
+  return !state.expanded && state.sizing && !state.held
+}
