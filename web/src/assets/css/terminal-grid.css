@@ -28,6 +28,17 @@
   pointer-events: none;
   background: var(--tg-bg);
 }
+.tg-images, .tg-backgrounds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.terminal-grid[data-image-underlay='true'] > .tg-row,
+.tg-backgrounds > div {
+  height: var(--tg-h);
+  margin: 0;
+  background: transparent;
+}
 /* Segments tile a row. Cells keep their logical order, as in any terminal. */
 .tg-seg {
   display: inline-block;

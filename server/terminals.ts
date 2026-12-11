@@ -625,7 +625,7 @@ export class LiveTerminal {
     json(ws, { type: 'resume', taken: previous?.taken ?? null })
     const view: View = {
       record,
-      encoder: new GridEncoder(),
+      encoder: new GridEncoder(ws.paneBackground),
       shown: false,
       hidden: false,
       focused: false,

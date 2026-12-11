@@ -65,6 +65,7 @@ export interface CellPaint {
   solid: string
   /** The background, or '' for the default one. */
   paper: string
+  panePaper?: string
   /** Attribute classes for the text's element. */
   className: string
   /** Inline colours for the text's element. */
@@ -118,6 +119,8 @@ export function cellPaint(
     ink: fg || FOREGROUND,
     solid,
     paper: bg,
+    ...(attrs & ATTR.paneBackground &&
+      !(attrs & (ATTR.inverse | ATTR.selected)) && { panePaper: bg }),
     className: classes.filter(Boolean).join(' '),
     css: (fg ? `color:${fg};` : '') + (line ? `text-decoration-color:${line};` : ''),
     face: (bold ? FACE_BOLD : 0) | (attrs & ATTR.italic ? FACE_ITALIC : 0),

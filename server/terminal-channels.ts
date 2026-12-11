@@ -161,6 +161,7 @@ export class TerminalChannel extends EventEmitter<{
     private readonly timed = false,
     /** The names both logs use for the socket and the window. */
     readonly names: Record<string, ReturnType<typeof logIdentifier>> = {},
+    readonly paneBackground = false,
   ) {
     super()
   }
@@ -265,7 +266,16 @@ export function serveTerminalChannels(
       const names = { socket: socketName, w: logWindow({ sourceId, windowId }) }
       const maximized = message.maximized === true,
         timed = message.timed === true
-      const opened = new TerminalChannel(socket, id, view, attempt, maximized, timed, names)
+      const opened = new TerminalChannel(
+        socket,
+        id,
+        view,
+        attempt,
+        maximized,
+        timed,
+        names,
+        message.paneBackground === true,
+      )
       channels.set(id, opened)
       const line = { ...names, channel: id, view: logIdentifier(view), attempt }
       log('link', 'channel', { ...line, state: 'open' })

@@ -53,11 +53,12 @@ export const ATTR = {
   blink: 128,
   rapidBlink: 2048,
   selected: 4096,
+  paneBackground: 8192, // OSC 11 default fill, underneath every image layer.
 } as const
 /** Underline styles: 0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed. */
 export const UNDERLINE_SHIFT = 8
 export const UNDERLINE_MASK = 7 << UNDERLINE_SHIFT
-const ATTR_MASK = 0x1fff
+const ATTR_MASK = 0x3fff
 
 /** A colour is DEFAULT_COLOUR, 0xRRGGBB, or PALETTE_COLOUR | index. */
 export const DEFAULT_COLOUR = -1

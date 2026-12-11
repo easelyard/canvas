@@ -62,6 +62,7 @@ export interface RowTile {
 export interface RowPlan {
   segments: RowSegment[]
   fills: RowFill[]
+  baseFills?: RowFill[]
   tiles: RowTile[]
 }
 
@@ -87,9 +88,11 @@ export function planRow(
   paintOf: (style: number) => CellPaint,
   font: RowFont,
   glyphs: Glyphs,
+  layered = false,
 ): RowPlan {
   const segments: RowSegment[] = []
   const fills: RowFill[] = []
+  const baseFills: RowFill[] = []
   const tiles: RowTile[] = []
   let current: RowSegment | undefined
   let column = 0
@@ -99,13 +102,16 @@ export function planRow(
     segments.push(current)
     return current
   }
-  const fill = (colour: string) => {
+  const fill = (paint: CellPaint) => {
+    const base = paint.panePaper || ''
+    if (layered && baseFills.at(-1)?.colour !== base) baseFills.push({ column, colour: base })
+    const colour = layered && base ? '' : paint.paper
     if (fills.at(-1)?.colour !== colour) fills.push({ column, colour })
   }
   const add = (paint: CellPaint, text: string, cells: number, extra = '', box = 0) => {
     const segment =
       !current || current.hidden || current.nodes.length >= SEGMENT_NODES ? open() : current
-    fill(paint.paper)
+    fill(paint)
     const css = paint.css + extra
     const last = segment.nodes.at(-1)
     if (last && !box && !last.box && last.className === paint.className && last.css === css)
@@ -115,11 +121,11 @@ export function planRow(
     column += cells
   }
   const draw = (paint: CellPaint, code: number, cluster: string) => {
-    const paper = paint.paper || BACKGROUND
+    const paper = layered ? 'transparent' : paint.paper || BACKGROUND
     const blink = paint.className.includes('tg-blink')
     // The row's background cannot blink: a blinking shape is drawn by its segment.
-    const shape = blink ? undefined : glyphs.tiles(code)
-    fill(paint.paper)
+    const shape = blink || layered ? undefined : glyphs.tiles(code)
+    fill(paint)
     if (shape) {
       for (const { ink, ...tile } of shape)
         tiles.push({ column, ...tile, colour: inkMix(ink, paint.solid, paper) })
@@ -200,7 +206,7 @@ export function planRow(
     }
     if (nodes.length) break
   }
-  return { segments, fills, tiles }
+  return { segments, fills, tiles, ...(layered && { baseFills }) }
 }
 
 /** The cluster at a column, with the first column and the cells it covers. */

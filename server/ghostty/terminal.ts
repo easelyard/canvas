@@ -15,6 +15,8 @@ import { validCwd } from '../../shared/window-content.ts'
 export const MODS = { shift: 1, ctrl: 2, alt: 4, super: 8 } as const
 
 export interface GhosttyEvents {
+  /** The next image animation frame is due. */
+  repaint?(): void
   graphicsReply?(bytes: Buffer): void
   /** A program set the clipboard (OSC 52 or OSC 5522) to this text, as herdr accepts it. */
   clipboard?(text: Uint8Array): void
@@ -324,6 +326,8 @@ export class GhosttyTerminal {
   /** The palette before any program changed it, as r, g, b bytes. */
   private readonly palette: Uint8Array
   private readonly graphicsIterator: Pointer
+  private animationTimer?: ReturnType<typeof setTimeout>
+  private animationDue?: number
   private graphicsGeneration?: bigint
   private scene?: TerminalGraphics
   private graphicsImages = new Map<string, TerminalGraphicImage>()
@@ -385,6 +389,7 @@ export class GhosttyTerminal {
   free() {
     if (!this.handle) return
     const { g, terminals } = this.k
+    clearTimeout(this.animationTimer)
     terminals.delete(this.handle)
     g.x.ghostty_render_state_image_iterator_free!(this.graphicsIterator)
     g.x.ghostty_render_state_free!(this.renderState)
@@ -484,10 +489,40 @@ export class GhosttyTerminal {
     g.check(g.x.ghostty_terminal_scroll_viewport!(this.handle, at))
   }
 
+  /** Advance playback before capturing the render state, even when the program is idle. */
+  private tickImages() {
+    const { repaint } = this.events
+    if (!repaint) return
+    const { g } = this.k
+    const storage = g.view.getUint32(this.get('KITTY_GRAPHICS'), true)
+    const tick = g.x.ghostty_kitty_graphics_animation_tick as unknown as (
+      storage: Pointer,
+      now: bigint,
+      next: Pointer,
+    ) => number
+    const now = Math.floor(performance.now())
+    const result = g.check(tick(storage, BigInt(now), g.out), g.value('GhosttyResult', 'NO_VALUE'))
+    const due = result === 0 ? Number(g.view.getBigUint64(g.out, true)) : undefined
+    if (due === this.animationDue) return
+    clearTimeout(this.animationTimer)
+    this.animationDue = due
+    if (due !== undefined) {
+      this.animationTimer = setTimeout(
+        () => {
+          this.animationDue = undefined
+          repaint()
+        },
+        Math.min(0x7fffffff, Math.max(1, due - now)),
+      )
+      this.animationTimer.unref()
+    }
+  }
+
   /** The viewport's rows. Call `cursor()` after it for the cursor of the same moment. */
   read(): readonly ScreenRow[] {
     const { g, iterator, cells } = this.k,
       x = g.x
+    this.tickImages()
     g.check(x.ghostty_render_state_update!(this.renderState, this.handle))
     const DATA = (name: string) => g.value('GhosttyRenderStateData', name),
       ROW = (name: string) => g.value('GhosttyRenderStateRowData', name)
@@ -568,9 +603,13 @@ export class GhosttyTerminal {
       images.set(imageId, asset)
       placements.push({
         imageId,
+        imageNumber: number('IMAGE_ID'),
         x: number('VIEWPORT_COL'),
         y: number('VIEWPORT_ROW'),
         z: number('Z'),
+        layer: g
+          .name('GhosttyImageLayer', number('LAYER'))!
+          .toLowerCase() as TerminalGraphicPlacement['layer'],
         xOffset: number('CELL_OFFSET_X'),
         yOffset: number('CELL_OFFSET_Y'),
         pixelWidth: number('PIXEL_WIDTH'),
@@ -692,7 +731,12 @@ export class GhosttyTerminal {
     const blank =
       this.tint.fg === undefined && this.tint.bg === undefined
         ? BLANK
-        : { ...BLANK, fg: this.paint(0, false), bg: this.paint(0, true) }
+        : {
+            ...BLANK,
+            fg: this.paint(0, false),
+            bg: this.paint(0, true),
+            ...(this.tint.bg !== undefined && { paneBackground: true as const }),
+          }
     for (let column = 0; column < count; column++) {
       const lo = view.getUint32(base + column * 8, true),
         hi = view.getUint32(base + column * 8 + 4, true)
@@ -741,10 +785,12 @@ export class GhosttyTerminal {
         if (uri) (links ??= new Map()).set(column, uri)
         view = g.view
       }
+      // Placeholder codepoints carry image coordinates. Ghostty already projected their pixels.
       cells.push({
-        symbol,
+        symbol: symbol.codePointAt(0) === 0x10eeee ? ' ' : symbol,
         fg: this.paint(style?.fg ?? 0, false),
         bg: this.paint(bg, true),
+        ...(bg === 0 && this.tint.bg !== undefined && { paneBackground: true }),
         modifier: style?.modifier ?? 0,
         skip: wide === layout.wide.tail,
         hyperlink: null,

@@ -231,6 +231,7 @@ export class TerminalChannels {
     const { sourceId, spaceId, windowId } = window
     this.write({
       type: 'open',
+      paneBackground: true,
       channel,
       view: view.id,
       attempt: view.attempt(),

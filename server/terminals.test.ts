@@ -2028,6 +2028,8 @@ test('a moved image sends only placement to an existing viewer and pixels to a n
   const image = { id: '1', width: 1, height: 1, pixels: '/wAA/w==' }
   const placement = {
     imageId: '1',
+    imageNumber: 1,
+    layer: 'above_text' as const,
     x: 0,
     y: 0,
     z: 0,

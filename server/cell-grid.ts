@@ -59,6 +59,7 @@ function sameRow(before: FrameData, after: FrameData, y: number): boolean {
       (a.symbol === b.symbol &&
         a.fg === b.fg &&
         a.bg === b.bg &&
+        a.paneBackground === b.paneBackground &&
         a.modifier === b.modifier &&
         a.skip === b.skip)
     // A link index means its target in that grid's own list.
@@ -93,6 +94,7 @@ const sameCursor = (a: CellCursor, b: CellCursor) =>
  * grid it was last sent to the one given, so grids in between are never encoded.
  */
 export class GridEncoder {
+  constructor(private readonly paneBackground = false) {}
   private sent?: { grid: FrameData; cursor: CellCursor; revision: number }
   private readonly tables = new CellTables()
   private readonly row = new RowEncoder()
@@ -152,11 +154,13 @@ export class GridEncoder {
         !previous ||
         cell.fg !== previous.fg ||
         cell.bg !== previous.bg ||
+        cell.paneBackground !== previous.paneBackground ||
         cell.modifier !== previous.modifier ||
         cell.hyperlink !== previous.hyperlink
       )
         style = this.tables.style(
-          attrs(cell.modifier),
+          attrs(cell.modifier) |
+            (this.paneBackground && cell.paneBackground ? ATTR.paneBackground : 0),
           colour(cell.fg),
           colour(cell.bg),
           DEFAULT_COLOUR,

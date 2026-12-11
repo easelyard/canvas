@@ -407,6 +407,7 @@ class CoreWindowClient implements WindowTransport {
       painted = resolve
     })
     const engine = new GhosttyTerminal(Math.max(1, cols), Math.max(1, rows), HISTORY, {
+      repaint: () => this.render(),
       graphicsReply: (bytes) => {
         if (pane.live) pane.stream?.reply(bytes)
       },
