@@ -1782,6 +1782,9 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     terminal,
     sizes,
     writes,
+    graphics(graphics: Screen['graphics']) {
+      channels.screen.set({ grid: grid(''), mouse: [], graphics })
+    },
     show(text: string, width?: number, height?: number, mouse: readonly MouseArea[] = []) {
       channels.screen.set({ grid: grid(text, width, height), mouse })
     },
@@ -2016,6 +2019,45 @@ test('a window that redraws without pause keeps one message on the shared socket
   socket.flush()
   assert.deepEqual(queued(), [])
   await Promise.all(windows.map(({ terminal }) => terminal.close()))
+})
+
+test('a moved image sends only placement to an existing viewer and pixels to a new viewer', async () => {
+  const f = fakeWindow(),
+    first = new Client(),
+    later = new Client()
+  const image = { id: '1', width: 1, height: 1, pixels: '/wAA/w==' }
+  const placement = {
+    imageId: '1',
+    x: 0,
+    y: 0,
+    z: 0,
+    pixelWidth: 8,
+    pixelHeight: 16,
+    xOffset: 0,
+    yOffset: 0,
+    sourceX: 0,
+    sourceY: 0,
+    sourceWidth: 1,
+    sourceHeight: 1,
+  }
+  const sceneOf = (view: Client) =>
+    messages(view)
+      .filter((m) => m.type === 'graphics')
+      .at(-1)?.graphics
+  f.graphics({ images: [image], placements: [placement] })
+  f.terminal.join(first.socket)
+  await tick()
+  assert.deepEqual(sceneOf(first).images, [image])
+  const moved = { ...placement, x: 3 }
+  f.graphics({ images: [image], placements: [moved] })
+  f.terminal.join(later.socket)
+  await tick()
+  assert.deepEqual(sceneOf(first), { images: [], placements: [moved] })
+  assert.deepEqual(sceneOf(later), { images: [image], placements: [moved] })
+  f.graphics(undefined)
+  await tick()
+  assert.equal(sceneOf(first), undefined)
+  await f.terminal.close()
 })
 
 test('hidden and covered browsers get no cells and resume from a frame', async () => {

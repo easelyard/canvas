@@ -9,6 +9,7 @@ import {
   mouseAreas,
   paneAt,
   validateSurface,
+  popupInnerRect,
   type ScreenSelection,
 } from './screen.ts'
 import {
@@ -28,6 +29,11 @@ import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import type { PaneAction, PaneContext, PanePoint } from '../../shared/pane-context.ts'
 import { isTerminalHoverInput } from '../../shared/terminal-mouse.ts'
+import {
+  CORE_CELL,
+  type TerminalGraphicImage,
+  type TerminalGraphics,
+} from '../../shared/terminal-graphics.ts'
 import { terminalTheme } from '../../shared/terminal-theme.ts'
 import { Events, Latest } from '../channels.ts'
 import {
@@ -114,6 +120,9 @@ class HerdrClient implements WindowTransport {
   private queuedRequests = 0
   private readonly input: HerdrInputRouter
   private snapshot?: ClientShellSnapshot
+  private surfaceImages = new Map<string, TerminalGraphicImage>()
+  private graphics?: TerminalGraphics
+  private graphicsSignature = '[]'
   private surface?: PaneSurfaceFrame
   private renderedMetadata?: WindowMetadata
   private renderedContent?: { surface: PaneSurfaceFrame; snapshot: ClientShellSnapshot }
@@ -180,8 +189,8 @@ class HerdrClient implements WindowTransport {
             kind: 'endpoint.hello.v1',
             data: JSON.stringify({
               generation: 1,
-              cell_width_px: 0,
-              cell_height_px: 0,
+              cell_width_px: CORE_CELL.width,
+              cell_height_px: CORE_CELL.height,
               surface_size: { cols: this.cols, rows: this.rows },
               pixel_mouse: false,
               direct_graphics: false,
@@ -335,6 +344,8 @@ class HerdrClient implements WindowTransport {
           message.surface.surface_revision <= this.surface.surface_revision
         )
           return
+        if (this.surface?.boot_id !== message.surface.boot_id) this.surfaceImages.clear()
+        this.updateGraphics(message.surface)
         this.surface = message.surface
         return this.render()
       case 'patch':
@@ -512,6 +523,43 @@ class HerdrClient implements WindowTransport {
     if (ms >= 1000)
       log('link', 'screen-held', { tab: logIdentifier(this.options.tabId), released: true, ms })
   }
+  /** Herdr sends the complete placement list but only newly needed pixel buffers. */
+  private updateGraphics(surface: PaneSurfaceFrame) {
+    const scene = surface.graphicsScene!
+    for (const image of scene.images) this.surfaceImages.set(image.id, image)
+    const keep = new Set(scene.retained)
+    const popup = popupInnerRect(surface)
+    const images = new Map<string, TerminalGraphicImage>()
+    const placements = []
+    for (const item of scene.placements) {
+      const p = item.placement
+      keep.add(p.imageId)
+      const image = this.surfaceImages.get(p.imageId)
+      if (!image || (item.popup && !popup)) continue
+      images.set(image.id, image)
+      if (item.popup && popup)
+        placements.push({ ...p, x: p.x + popup.x, y: p.y + popup.y, clip: popup })
+      else if (popup)
+        placements.push({
+          ...p,
+          covered: [
+            {
+              x: popup.x - 1,
+              y: popup.y - 1,
+              width: popup.width + (popup.width > 4 ? 3 : 2),
+              height: popup.height + 2,
+            },
+          ],
+        })
+      else placements.push(p)
+    }
+    for (const id of this.surfaceImages.keys()) if (!keep.has(id)) this.surfaceImages.delete(id)
+    const signature = JSON.stringify(placements)
+    if (signature !== this.graphicsSignature) {
+      this.graphicsSignature = signature
+      this.graphics = placements.length ? { images: [...images.values()], placements } : undefined
+    }
+  }
   private render() {
     const surface = this.coherentSurface()
     this.watchHeld(!surface)
@@ -542,7 +590,11 @@ class HerdrClient implements WindowTransport {
         ? this.renderedMetadata
         : undefined
     if (!painted) this.painted.clear()
-    this.screen.set({ grid: composedFrame(surface, this.selection), mouse: mouseAreas(surface) })
+    this.screen.set({
+      grid: composedFrame(surface, this.selection),
+      mouse: mouseAreas(surface),
+      graphics: this.graphics,
+    })
     if (painted) this.painted.set(painted)
     this.flushInput()
   }
@@ -703,8 +755,8 @@ class HerdrClient implements WindowTransport {
     this.selection = undefined
     this.send({
       ClientShellResize: {
-        cell_width_px: 0,
-        cell_height_px: 0,
+        cell_width_px: CORE_CELL.width,
+        cell_height_px: CORE_CELL.height,
         surface_size: { cols, rows },
         pixel_mouse: false,
       },

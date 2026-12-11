@@ -2,10 +2,11 @@
 export const CORE_CELL = { width: 8, height: 16 } as const
 
 export interface TerminalGraphicImage {
-  /** Ghostty assigns image generations across all terminals in the module. */
+  /** Identifies immutable pixels within the terminal channel. */
   id: string
   width: number
   height: number
+  format?: 'png'
   pixels: string
 }
 
