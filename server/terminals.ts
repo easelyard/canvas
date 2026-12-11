@@ -395,7 +395,15 @@ export class LiveTerminal {
       })
     }
     if (view.sentGraphics !== this.graphics) {
-      json(ws, { type: 'graphics', graphics: this.graphics })
+      const scene = this.graphics
+      const known = new Set(view.sentGraphics?.images.map((image) => image.id))
+      json(ws, {
+        type: 'graphics',
+        graphics: scene && {
+          placements: scene.placements,
+          images: scene.images.filter((image) => !known.has(image.id)),
+        },
+      })
       view.sentGraphics = this.graphics
     }
     if (view.frameDue) {

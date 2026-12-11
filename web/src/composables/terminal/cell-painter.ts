@@ -175,12 +175,12 @@ export class CellPainter {
   private palette: readonly number[]
   private rowElements: HTMLDivElement[] = []
   private dirty: boolean[] = []
-  private graphics: TerminalGraphics = { images: [], placements: [] }
+  private placements: TerminalGraphics['placements'] = []
   private graphicsDirty = false
   private graphicsFont?: CellFont
   private graphicsCols = 0
   private graphicsRows = 0
-  private graphicsImages = new Map<string, HTMLCanvasElement>()
+  private graphicsImages = new Map<string, HTMLCanvasElement | HTMLImageElement>()
 
   private cursorAt = ''
   private cursorPhase = 'a'
@@ -267,11 +267,19 @@ export class CellPainter {
   }
 
   setGraphics(graphics?: TerminalGraphics) {
-    const next = new Map<string, HTMLCanvasElement>()
+    const live = new Set(graphics?.placements.map((placement) => placement.imageId))
+    for (const id of this.graphicsImages.keys()) if (!live.has(id)) this.graphicsImages.delete(id)
     for (const image of graphics?.images ?? []) {
-      const cached = this.graphicsImages.get(image.id)
-      if (cached) {
-        next.set(image.id, cached)
+      if (image.format === 'png') {
+        const png = new Image()
+        png.onload = () => {
+          if (!this.disposed && this.graphicsImages.get(image.id) === png) {
+            this.graphicsDirty = true
+            schedule(this)
+          }
+        }
+        png.src = 'data:image/png;base64,' + image.pixels
+        this.graphicsImages.set(image.id, png)
         continue
       }
       const canvas = document.createElement('canvas')
@@ -285,10 +293,9 @@ export class CellPainter {
           0,
           0,
         )
-      next.set(image.id, canvas)
+      this.graphicsImages.set(image.id, canvas)
     }
-    this.graphics = graphics ?? { images: [], placements: [] }
-    this.graphicsImages = next
+    this.placements = graphics?.placements.toSorted((a, b) => a.z - b.z) ?? []
     this.graphicsDirty = true
     schedule(this)
   }
@@ -434,7 +441,7 @@ export class CellPainter {
   }
 
   private paintGraphics(font: CellFont) {
-    if (!this.graphics.placements.length) {
+    if (!this.placements.length) {
       this.graphicsLayer.width = 0
       this.graphicsLayer.height = 0
       return
@@ -451,9 +458,15 @@ export class CellPainter {
     const context = graphicsLayer.getContext('2d')!
     context.setTransform(font.ratio, 0, 0, font.ratio, 0, 0)
     context.clearRect(0, 0, cssWidth, cssHeight)
-    for (const placement of this.graphics.placements) {
+    for (const placement of this.placements) {
       const image = this.graphicsImages.get(placement.imageId)
-      if (!image || !placement.pixelWidth || !placement.pixelHeight) continue
+      if (
+        !image ||
+        (image instanceof HTMLImageElement && !image.naturalWidth) ||
+        !placement.pixelWidth ||
+        !placement.pixelHeight
+      )
+        continue
       const left = unitsToCss(columnEdge(placement.x, font), font.units),
         top = placement.y * font.height,
         scaleX = font.width / CORE_CELL.width,

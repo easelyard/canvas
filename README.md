@@ -24,7 +24,7 @@ layouts and processes.
 - **Custom canvases** with draggable terminal references, notes and files,
   synchronized between browsers.
 - **Native terminals** mirrored from the server as cells, including mouse,
-  clipboard, bracketed paste and pane actions.
+  clipboard, bracketed paste, pane actions and inline Kitty images.
 - **Files and links** from the terminal: `canvas open` previews files, opens
   directories in VS Code Remote SSH and forwards loopback URLs.
 - **Uploads** by pasting or dropping files into a terminal.

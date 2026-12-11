@@ -1,6 +1,11 @@
 // Herdr endpoint generation 1, matching the frozen shell.*.v1 codecs.
 // Transport: u32 little-endian length followed by bincode 2 standard encoding.
 import type { NativeNotification } from '../../shared/notification.ts'
+import {
+  CORE_CELL,
+  type TerminalGraphicImage,
+  type TerminalGraphicPlacement,
+} from '../../shared/terminal-graphics.ts'
 export const MAX_FRAME_BYTES = 32 * 1024 * 1024
 const MAX_CELLS = 1_000_000
 const utf8 = new TextDecoder('utf-8', { fatal: true })
@@ -82,6 +87,7 @@ export interface PaneSurfaceFrame {
   panes: PaneSurfacePane[]
   splits: PaneSurfaceSplit[]
   popup: ClientShellPopupSurface | null
+  graphicsScene?: ReturnType<typeof graphicsScene>
 }
 export interface PaneSurfacePatch {
   boot_id: string
@@ -527,34 +533,80 @@ function popup(r: Reader): ClientShellPopupSurface {
   }
 }
 function graphicsKey(r: Reader) {
-  const source = r.uint(1)
-  if (source === 0) {
-    r.uint(1)
-    r.string(4096)
-    r.uint(0xffffffff)
-  } else {
-    r.string(4096)
-    r.string(4096)
-  }
-  r.uint(0xffffffff)
-  r.uint(0xffffffff)
-  r.uint(2)
-  r.biguint()
-  r.biguint()
+  const terminal = r.uint(1) === 0
+  const popup = terminal && r.uint(1) === 1
+  const owner = r.string(4096)
+  const nativeId = terminal ? r.uint(0xffffffff) : r.string(4096)
+  const width = r.uint(0xffffffff),
+    height = r.uint(0xffffffff),
+    format = r.uint(2)
+  const length = r.biguint().toString(),
+    fingerprint = r.biguint().toString()
+  const id = JSON.stringify([
+    terminal,
+    popup,
+    owner,
+    nativeId,
+    width,
+    height,
+    format,
+    length,
+    fingerprint,
+  ])
+  return { id, popup, width, height, format }
 }
+
 function graphicsScene(r: Reader) {
-  r.list(() => {
-    graphicsKey(r)
-    r.data()
+  const images = r
+    .list((): TerminalGraphicImage | undefined => {
+      const { id, width, height, format } = graphicsKey(r)
+      const data = r.data()
+      if (!data.length || !width || !height) return
+      if (format === 2) return { id, width, height, format: 'png', pixels: data.toString('base64') }
+      const rgb = format === 0
+      if (data.length !== width * height * (rgb ? 3 : 4)) return
+      let pixels = data
+      if (rgb) {
+        pixels = Buffer.alloc(width * height * 4, 255)
+        for (let src = 0, dst = 0; src < data.length; src += 3, dst += 4)
+          pixels.set(data.subarray(src, src + 3), dst)
+      }
+      return { id, width, height, pixels: pixels.toString('base64') }
+    }, 65536)
+    .filter((image) => image !== undefined)
+  const placements = r.list(() => {
+    const key = graphicsKey(r)
+    r.uint(0xffffffff) // Native logical placement ID.
+    const x = r.uint(65535),
+      y = r.uint(65535),
+      cols = r.uint(0xffffffff),
+      rows = r.uint(0xffffffff)
+    const sourceX = r.uint(0xffffffff),
+      sourceY = r.uint(0xffffffff),
+      sourceWidth = r.uint(0xffffffff),
+      sourceHeight = r.uint(0xffffffff)
+    const xOffset = Math.min(r.uint(0xffffffff), CORE_CELL.width - 1),
+      yOffset = Math.min(r.uint(0xffffffff), CORE_CELL.height - 1),
+      signed = r.uint(0xffffffff)
+    r.uint(0xffffffff) // The surface already accounts for scrollback.
+    const placement: TerminalGraphicPlacement = {
+      imageId: key.id,
+      x,
+      y,
+      z: (signed >>> 1) ^ -(signed & 1),
+      pixelWidth: cols * CORE_CELL.width - xOffset,
+      pixelHeight: rows * CORE_CELL.height - yOffset,
+      sourceX,
+      sourceY,
+      sourceWidth: sourceWidth || key.width,
+      sourceHeight: sourceHeight || key.height,
+      xOffset,
+      yOffset,
+    }
+    return { popup: key.popup, placement }
   }, 65536)
-  r.list(() => {
-    graphicsKey(r)
-    r.uint(0xffffffff)
-    r.uint(65535)
-    r.uint(65535)
-    for (let i = 0; i < 10; i++) r.uint(0xffffffff)
-  }, 65536)
-  r.list(() => graphicsKey(r), 65536)
+  const retained = r.list(() => graphicsKey(r).id, 65536)
+  return { images, placements, retained }
 }
 function surface(r: Reader): PaneSurfaceFrame {
   const result = {
@@ -575,8 +627,7 @@ function surface(r: Reader): PaneSurfaceFrame {
     ),
     popup: r.option(() => popup(r)),
   }
-  graphicsScene(r)
-  return result
+  return { ...result, graphicsScene: graphicsScene(r) }
 }
 
 function notification(r: Reader): NativeNotification {
