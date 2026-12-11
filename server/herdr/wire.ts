@@ -17,6 +17,7 @@ export interface SurfaceRect {
   height: number
 }
 export interface CellData {
+  paneBackground?: true
   symbol: string
   fg: number
   bg: number
@@ -553,7 +554,14 @@ function graphicsKey(r: Reader) {
     length,
     fingerprint,
   ])
-  return { id, popup, width, height, format }
+  return {
+    id,
+    popup,
+    width,
+    height,
+    format,
+    imageNumber: typeof nativeId === 'number' ? nativeId : 0,
+  }
 }
 
 function graphicsScene(r: Reader) {
@@ -589,11 +597,14 @@ function graphicsScene(r: Reader) {
       yOffset = Math.min(r.uint(0xffffffff), CORE_CELL.height - 1),
       signed = r.uint(0xffffffff)
     r.uint(0xffffffff) // The surface already accounts for scrollback.
+    const z = (signed >>> 1) ^ -(signed & 1)
     const placement: TerminalGraphicPlacement = {
       imageId: key.id,
+      imageNumber: key.imageNumber,
       x,
       y,
-      z: (signed >>> 1) ^ -(signed & 1),
+      z,
+      layer: z < -(2 ** 30) ? 'below_background' : z < 0 ? 'below_text' : 'above_text',
       pixelWidth: cols * CORE_CELL.width - xOffset,
       pixelHeight: rows * CORE_CELL.height - yOffset,
       sourceX,

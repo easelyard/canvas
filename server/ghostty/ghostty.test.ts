@@ -39,6 +39,30 @@ test('inline Kitty PNGs expose decoded pixels and placements', () => {
   assert.equal(t.graphics(), graphics, 'the same render state retains its scene')
 })
 
+test('Kitty depth boundaries and virtual parents follow the Ghostty render state', () => {
+  using t = terminal(40, 8)
+  const command = (fields: string) => t.write(`\x1b_G${fields}\x1b\\`)
+  for (const [id, z] of [
+    [1, -1073741825],
+    [2, -1073741824],
+    [3, 0],
+  ] as const)
+    command(`a=T,i=${id},z=${z},s=1,v=1,f=24,C=1;/wAA`)
+  command('a=T,U=1,i=4,p=1,s=1,v=1,f=24,c=1,r=1;/wAA')
+  t.write('\x1b[2;3H\x1b[38;5;4m\x1b[58;5;1m\u{10eeee}\u0305\u0305\x1b[0m')
+  command('a=p,i=1,p=2,P=4,Q=1,H=3,V=1,c=1,r=1,z=4')
+  assert.equal(t.read()[1]!.cells[2]!.symbol, ' ')
+  const placements = t.graphics()!.placements
+  for (const [z, layer] of [
+    [-1073741825, 'below_background'],
+    [-1073741824, 'below_text'],
+    [0, 'above_text'],
+  ] as const)
+    assert.equal(placements.find((p) => p.z === z)?.layer, layer)
+  const child = placements.find((p) => p.z === 4)!
+  assert.deepEqual([child.x, child.y], [5, 2])
+})
+
 test('cell widths follow the grapheme rules the terminal prints with', () => {
   for (const [value, width] of [
     ['a', 1],

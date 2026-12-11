@@ -17,11 +17,16 @@ export interface CellRect {
   height: number
 }
 
+export type ImageLayer = 'below_background' | 'below_text' | 'above_text'
+
 export interface TerminalGraphicPlacement {
   imageId: string
+  /** Kitty orders equal-z placements by the program's numeric image ID. */
+  imageNumber: number
   x: number
   y: number
   z: number
+  layer: ImageLayer
   pixelWidth: number
   pixelHeight: number
   xOffset: number

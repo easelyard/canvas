@@ -155,7 +155,10 @@ export function composeWindow(
       focused = projected.id === focusedId
     // Where the program wrote nothing, the pane shows the background it set.
     const background = engine.background,
-      empty = background === undefined ? BLANK : { ...BLANK, bg: 0x2000000 | background }
+      empty =
+        background === undefined
+          ? BLANK
+          : { ...BLANK, bg: 0x2000000 | background, paneBackground: true as const }
     backgrounds.add(background)
     for (let y = rect.y; y < rect.y + rect.height; y++)
       for (let x = rect.x; x < rect.x + rect.width; x++) frame.cells[y * cols + x] = empty
