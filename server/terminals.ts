@@ -15,10 +15,8 @@
 //   the cursor travel as a PATCH; an unchanged grid sends nothing.
 // - The grid size is the FRAME's. After a size change no cells are sent until the client
 //   shows a grid of the new size. There is no separate reset or resize message.
-// - One cell message is in flight per channel. While it is, newer grids are not sent; when it
-//   has gone out to the network the browser gets one message to the latest grid. So the socket
-//   never queues more than one cell message per window, however fast a window redraws, and
-//   that window's next message goes behind what the other windows queued meanwhile.
+// - One screen update (cells, images or both) is in flight per channel. When its last message
+//   drains, the next update sends the latest screen, skipping intermediate redraws.
 // - A browser that is hidden, or covered by another browser's maximized view, gets no cells
 //   or clipboard. `presentation` tells it which.
 // - A browser that cannot apply a cell message has lost the stream: it closes the channel and
@@ -119,7 +117,7 @@ interface View {
   hidden: boolean
   /** The window holds the browser's read focus. */
   focused: boolean
-  /** A cell message is still on its way out; the next one waits for it. */
+  /** A screen update is still on its way out. */
   sending: boolean
   /** Metadata is on its way out; `due` when newer came meanwhile, which follows it. */
   metadata?: { due: boolean }
@@ -377,34 +375,32 @@ export class LiveTerminal {
     view.heldFrame = text
     json(ws, message)
   }
-  /**
-   * Brings a browser up to the current grid unless a cell message is still going out to it;
-   * that message's completion runs this again, so a slow socket skips the grids in between.
-   */
+  /** Send cells before their image placements. The last write gates the whole update. */
   private pump(ws: TerminalChannel) {
     const view = this.clients.get(ws)
     if (!view || view.sending || !this.grid || ws.readyState !== 1 || !this.canRender(ws)) return
-    const message = view.encoder.encode(this.grid, this.revision)
-    if (message) {
-      // A FRAME starts the browser's screen afresh, without a completion frame.
-      if (isFrame(message)) view.heldFrame = undefined
-      view.sending = true
-      ws.send(message, () => {
-        view.sending = false
-        if (!this.closed) this.pump(ws)
-      })
-    }
-    if (view.sentGraphics !== this.graphics) {
-      const scene = this.graphics
+    const cells = view.encoder.encode(this.grid, this.revision)
+    if (cells && isFrame(cells)) view.heldFrame = undefined
+    let last: object | undefined = cells
+    const scene = this.graphics
+    if (view.sentGraphics !== scene) {
+      if (cells) ws.send(cells)
       const known = new Set(view.sentGraphics?.images.map((image) => image.id))
-      json(ws, {
+      last = {
         type: 'graphics',
         graphics: scene && {
           placements: scene.placements,
           images: scene.images.filter((image) => !known.has(image.id)),
         },
+      }
+      view.sentGraphics = scene
+    }
+    if (last) {
+      view.sending = true
+      ws.send(last, () => {
+        view.sending = false
+        if (!this.closed) this.pump(ws)
       })
-      view.sentGraphics = this.graphics
     }
     if (view.frameDue) {
       view.frameDue = false

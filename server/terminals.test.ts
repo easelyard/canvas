@@ -2056,6 +2056,17 @@ test('a moved image sends only placement to an existing viewer and pixels to a n
   await tick()
   assert.deepEqual(sceneOf(first), { images: [], placements: [moved] })
   assert.deepEqual(sceneOf(later), { images: [image], placements: [moved] })
+  first.stalled = []
+  const before = first.received.length
+  for (let n = 1; n <= 100; n++) {
+    const id = String(n + 1)
+    f.graphics({ images: [{ ...image, id }], placements: [{ ...placement, imageId: id }] })
+  }
+  assert.equal(first.received.length - before, 1, 'only the first animation frame is in flight')
+  first.drain()
+  await tick()
+  assert.equal(first.received.length - before, 2)
+  assert.equal(sceneOf(first).images[0].id, '101', 'draining jumps to the latest pixels')
   f.graphics(undefined)
   await tick()
   assert.equal(sceneOf(first), undefined)
