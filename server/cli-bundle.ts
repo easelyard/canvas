@@ -36,6 +36,7 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
         },
       ]
     : []
+  const notices = readFileSync(new URL('../wasm/ghostty/LICENSE', import.meta.url), 'utf8')
   return {
     absWorkingDir: root,
     entryPoints: ['cli/main.ts'],
@@ -46,9 +47,11 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     // CommonJS dependencies (ws) still call require; optional native addons stay out.
     banner: {
       js:
-        '/* libghostty-vt\n' +
-        readFileSync(new URL('../wasm/ghostty/LICENSE', import.meta.url), 'utf8') +
-        "\n*/\nimport { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
+        notices
+          .split('\n')
+          .map((line) => '// ' + line)
+          .join('\n') +
+        "\nimport { createRequire as __canvasRequire } from 'node:module'\nconst require = __canvasRequire(import.meta.url)",
     },
     external: ['bufferutil', 'utf-8-validate', 'esbuild'],
     define: {
