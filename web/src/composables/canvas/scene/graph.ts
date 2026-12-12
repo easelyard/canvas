@@ -576,15 +576,22 @@ export function useCanvasGraph(scene: CanvasScene) {
     else refreshData(layouts[scene.kind.value]())
   }
 
-  // Discovery: new or removed windows change the layout; anything else only refreshes data.
+  // Discovery: new or removed windows change the layout; anything else only refreshes data. The
+  // order connections are listed in is part of it: Overview groups follow it even with no runtimes.
   let resourceSignature = '',
-    layoutSignature = ''
+    layoutSignature = '',
+    orderSignature = ''
   watch(
-    () => workspace.resources,
-    (next) => {
-      const signature = JSON.stringify(next)
+    () => ({
+      order: workspace.orderedConnections.map((connection) => connection.id),
+      resources: workspace.resources,
+    }),
+    ({ order, resources: next }) => {
+      const signature = JSON.stringify([order, next])
       if (signature === resourceSignature) return
       resourceSignature = signature
+      const orderChanged = JSON.stringify(order) !== orderSignature
+      orderSignature = JSON.stringify(order)
       const layout = JSON.stringify(
         next.map((connection) => {
           const config = workspace.connections.find((item) => item.id === connection.id)
@@ -599,7 +606,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       const changed = layout !== layoutSignature
       layoutSignature = layout
       if (scene.layout.gesturing()) return
-      if (scene.kind.value === 'overview') rebuild(changed ? 'order' : 'auto')
+      if (scene.kind.value === 'overview') rebuild(changed || orderChanged ? 'order' : 'auto')
       else if (changed) rebuild()
       else refresh()
     },
@@ -609,7 +616,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   const stateShape = () =>
     JSON.stringify([scene.canvas.value?.nodes, workspace.windowSizes, workspace.connections])
   workspace.onApplied(({ topologyChanged }) => {
-    if (topologyChanged) resourceSignature = layoutSignature = ''
+    if (topologyChanged) resourceSignature = layoutSignature = orderSignature = ''
     const signature = stateShape()
     if (signature === stateSignature || scene.layout.gesturing()) return
     stateSignature = signature

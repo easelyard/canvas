@@ -1,6 +1,6 @@
 import { log, logging } from '../log.ts'
 import { logIdentifier } from '../../shared/log-line.ts'
-import { createConnection } from 'node:net'
+import { createConnection, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { HerdrInputRouter } from './input.ts'
@@ -182,7 +182,7 @@ class HerdrClient implements WindowTransport {
       options.handshakeTimeoutMs ?? 15_000,
     )
     this.deadline.unref()
-    this.socket.once('connect', () => {
+    const hello = () => {
       try {
         this.send({
           EndpointControl: {
@@ -218,7 +218,10 @@ class HerdrClient implements WindowTransport {
       } catch (error) {
         this.fail(error)
       }
-    })
+    }
+    // A TCP socket says hello once it connected; a stream that is already open says it now.
+    if ((this.socket as Socket).connecting) this.socket.once('connect', hello)
+    else hello()
     this.socket.on('data', (bytes) => {
       try {
         for (const message of this.reader.feed(
