@@ -276,7 +276,13 @@ export async function commandConnection(config?: ConnectConfig): Promise<Duplex>
   const socket = dial(current.endpoint)
   const answer = await handshake(socket, current, 'command')
   if ('upgrade' in answer) {
-    const code = await replaceSelf(socket, current, answer.upgrade, answer.frames)
+    const code = await replaceSelf(socket, current, answer.upgrade, answer.frames).catch(
+      (error: unknown) => {
+        // The socket is this process's only other work; nothing may wait on it now.
+        socket.terminate()
+        throw error
+      },
+    )
     process.exit(code)
   }
   return createWebSocketStream(socket, { autoDestroy: true })
@@ -298,6 +304,8 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
       delay = 500
       await serve(socket, current, answer.frames)
     } catch (error) {
+      // The failed socket is this attempt's alone; the next attempt dials a new one.
+      socket.terminate()
       process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
     }
     await new Promise((resolve) => setTimeout(resolve, delay))

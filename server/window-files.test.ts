@@ -113,6 +113,8 @@ async function fixture(
     resources: async () => {
       throw new Error('No remote scan requests')
     },
+    runtimes: () => [],
+    sockets: async () => [],
     recipient: async () => undefined,
   })
   localMachine()

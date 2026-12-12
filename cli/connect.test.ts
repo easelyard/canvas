@@ -218,7 +218,8 @@ async function machineServer(
       }
       // A command's one header line, and the reply it waits for.
       headers.push(frame)
-      if (frame.kind === 'url' || frame.kind === 'directory') socket.send(JSON.stringify({ ok: true }))
+      if (frame.kind === 'url' || frame.kind === 'directory')
+        socket.send(JSON.stringify({ ok: true }) + '\n')
     })
   })
   server.listen(0, '127.0.0.1')

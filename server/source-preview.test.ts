@@ -120,6 +120,8 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     resources: async () => {
       throw new Error('Not used by file previews')
     },
+    runtimes: () => [],
+    sockets: async () => [],
     recipient: async () => undefined,
   })
   const app = createApp(
