@@ -187,18 +187,18 @@ export class Machines {
       await this.ended(child, stopped)
       return
     }
-    const { node, payload, socket } = await this.deploy(connection)
+    const { hash, socket } = await this.deploy(connection)
     const config = JSON.stringify({
       endpoint: { unix: socket },
       token,
       connectionId: connection.id,
       name: connection.name,
     })
-    const child = this.ssh(connection, [BOOTSTRAP, payloadHash(payload), 'connect'], {
+    const child = this.ssh(connection, [BOOTSTRAP, hash, 'connect'], {
       forward: `${socket}:${this.options.host}:${this.options.port}`,
       stdin: config + '\n',
     })
-    this.options.log('launcher', { connection: connection.id, node, state: 'connected' })
+    this.options.log('launcher', { connection: connection.id, state: 'connected' })
     await this.ended(child, stopped)
   }
 
@@ -217,7 +217,7 @@ export class Machines {
       !socket?.startsWith('/')
     )
       throw new Error('Invalid Canvas CLI bootstrap response')
-    return { node, payload, socket }
+    return { hash, node, payload, socket }
   }
 
   private async bootstrap(connection: Connection, args: string[], input?: Buffer) {
@@ -281,8 +281,6 @@ export class Machines {
     })
   }
 }
-
-const payloadHash = (path: string) => path.split('/').at(-2)!
 
 let active: Machines | undefined
 export function setMachines(machines: Machines | undefined) {
