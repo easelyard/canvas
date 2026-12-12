@@ -244,10 +244,13 @@ export class OpenDownloadService {
 
   /** The runtime a command names, by the native socket it reported itself at. */
   private async runtimeAt(connection: Connection, nativeSocket: string) {
+    const matches: RuntimeConnection[] = []
     for (const runtime of this.options.runtimes(connection.id)) {
       const sockets = await this.options.sockets(runtime).catch(() => [] as string[])
-      if (sockets.includes(nativeSocket)) return runtime
+      if (sockets.includes(nativeSocket)) matches.push(runtime)
     }
+    // Runtimes sharing a socket are the same server twice: neither is the one the command meant.
+    return matches.length === 1 ? matches[0] : undefined
   }
 
   /** The window a pane of the runtime names, when exactly one window holds it. */
