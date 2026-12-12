@@ -275,11 +275,15 @@ function serveConnectSocket(ws: WebSocket) {
   let connection: Connection | undefined
   const timer = setTimeout(() => ws.close(1008, 'Authentication required'), 5_000)
   timer.unref()
+  // A protocol error here ends this machine link, never the server.
+  ws.on('error', () => {})
   const receive = (data: Buffer, binary: boolean) => {
     let frame: Record<string, unknown>
     try {
       if (binary) throw new Error()
-      frame = JSON.parse(data.toString())
+      const parsed: unknown = JSON.parse(data.toString())
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error()
+      frame = parsed as Record<string, unknown>
     } catch {
       return ws.close(1008, 'Authentication required')
     }
@@ -435,17 +439,18 @@ function openWindowChannel(
   session: string,
   captureBase?: string,
 ) {
-  const resolved = store.requireRuntime(runtimeId)
-  const connection = resolved.connection
-  const runtime = resolved.runtime
-  if (!connection) {
+  // A tab left open may name a runtime that is gone: it is told so, and the server goes on.
+  const resolved = store.resolveRuntime(runtimeId)
+  const connection = resolved?.connection
+  const runtime = resolved?.runtime
+  if (!connection || !runtime) {
     channel.send({ type: 'status', status: 'error', error: 'Connection not found' })
     channel.close()
     return
   }
   const current = () => {
-    const now = store.requireRuntime(runtimeId).connection
-    return connectionKey(now) === connectionKey(connection)
+    const now = store.resolveRuntime(runtimeId)?.connection
+    return !!now && connectionKey(now) === connectionKey(connection)
   }
   channels.set(channel, { session, captureBase })
   channel.once('close', () => uploads.disconnected(channel))

@@ -26,8 +26,10 @@ import { localCoreSocket } from '../server/core/endpoint.ts'
 import { localHerdrSockets } from '../server/herdr/api.ts'
 import { readFileTo, regularFiles } from './internal/files.ts'
 import { removeInboxFiles, writeInboxFile } from './internal/inbox.ts'
+import { Refusal } from './internal/refusal.ts'
 import { install, payloadRoot } from './internal/install.ts'
 import { CanvasError, UsageError } from './terminal.ts'
+import { isLoopbackHost } from '../shared/loopback.ts'
 import { isSocketPath } from '../shared/socket-path.ts'
 import { quoteSegment, serveStatic } from './static-server.ts'
 
@@ -410,13 +412,61 @@ async function openStream(frame: OpenFrame, config: ConnectConfig) {
   }
 }
 
+/**
+ * The first `size` bytes of a duplex, then nothing more: the reader stops on the declared length
+ * instead of an end a WebSocket cannot send, leaving the stream open for the answer.
+ */
+function exactBytes(stream: Duplex, size: number): AsyncIterable<Uint8Array> {
+  return {
+    [Symbol.asyncIterator]() {
+      let remaining = size
+      const queue: Buffer[] = []
+      let finished = false
+      let failure: Error | undefined
+      let notify: (() => void) | undefined
+      const wake = () => {
+        notify?.()
+        notify = undefined
+      }
+      stream.on('data', (chunk: Buffer) => {
+        if (remaining === 0) return
+        if (chunk.length > remaining) failure = new Refusal('Excess upload bytes')
+        remaining -= Math.min(chunk.length, remaining)
+        queue.push(chunk)
+        if (remaining === 0) stream.pause()
+        wake()
+      })
+      stream.once('end', () => {
+        finished = true
+        wake()
+      })
+      stream.once('error', (error) => {
+        failure = error
+        finished = true
+        wake()
+      })
+      return {
+        async next() {
+          for (;;) {
+            const chunk = queue.shift()
+            if (chunk) return { value: chunk, done: false }
+            if (failure) throw failure
+            if (finished) return { value: undefined, done: true }
+            await new Promise<void>((resolve) => (notify = resolve))
+          }
+        },
+      }
+    },
+  }
+}
+
 async function serveStream(stream: Duplex, request: StreamRequest) {
   try {
     switch (request.kind) {
       case 'socket':
         return await pipeToSocket(stream, socketPath(request.path))
       case 'url':
-        if (!['127.0.0.1', '::1', 'localhost'].includes(request.host))
+        if (!isLoopbackHost(request.host))
           throw new CanvasError('Only loopback previews are served')
         return await pipeToSocket(stream, { host: request.host, port: request.port })
       case 'file':
@@ -424,7 +474,11 @@ async function serveStream(stream: Duplex, request: StreamRequest) {
         // The reader knows the length and treats the end as its only completion signal.
         return stream.end()
       case 'inbox': {
-        const path = await writeInboxFile(request.name, request.size, stream)
+        const path = await writeInboxFile(
+          request.name,
+          request.size,
+          exactBytes(stream, request.size),
+        )
         stream.end(JSON.stringify({ path }) + '\n')
         return
       }

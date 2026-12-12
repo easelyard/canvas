@@ -4,6 +4,7 @@ import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
 import { onRelease } from './lifecycle.ts'
 import type { RuntimeConnection } from './state.ts'
+import { connectionKey } from './state.ts'
 import type { ReadMark } from './sequence.ts'
 
 interface Watch {
@@ -35,7 +36,8 @@ export interface Following extends Disposable {
 
 const FIRST_RETRY_MS = 250
 const LAST_RETRY_MS = 5000
-const runtimeKey = (connection: RuntimeConnection) => `${connection.connectionId}/${connection.id}`
+/** What a follower watches: a runtime's identity, including the endpoint it was pointed at. */
+const runtimeKey = (connection: RuntimeConnection) => connectionKey(connection)
 const asError = (error: unknown) =>
   error instanceof Error ? error : new Error('Connection failed')
 

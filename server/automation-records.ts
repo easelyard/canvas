@@ -543,24 +543,22 @@ export class AutomationRecords {
     return released
   }
   /**
-   * Canvas lost what it knew of a connection's terminals, which may now be others with the same
-   * ids: its sessions end, and every right on its windows goes, whichever session held it. A
-   * person's marks stay: at worst they keep automation from a window that reuses an id.
+   * Canvas lost what it knew of a runtime's terminals, which may now be others with the same ids:
+   * its sessions end, and every right on its windows goes, whichever session held it. A person's
+   * marks stay: at worst they keep automation from a window that reuses an id.
    */
-  lose(connectionId: string): boolean {
-    // The windows it knew may now be others with the same runtime ids: their ids retire with it.
+  loseRuntime(runtimeId: string): boolean {
     this.db
       .prepare(
-        'UPDATE automation_terminals SET retired_at=? WHERE source_id=? AND retired_at IS NULL',
+        'UPDATE automation_terminals SET retired_at=? WHERE runtime_id=? AND retired_at IS NULL',
       )
-      .run(this.now(), connectionId)
-    let changed = !!this.end((session) => session.connectionId === connectionId, 'lost', false)
-      .ended.length
+      .run(this.now(), runtimeId)
+    let changed = !!this.end((session) => session.runtimeId === runtimeId, 'lost', false).ended
+      .length
     for (const takeover of this.takeovers())
-      if (takeover.connectionId === connectionId)
-        changed = this.releaseRow(takeover, 'lost') || changed
+      if (takeover.runtimeId === runtimeId) changed = this.releaseRow(takeover, 'lost') || changed
     changed =
-      this.db.prepare('DELETE FROM automation_grants WHERE source_id=?').run(connectionId).changes >
+      this.db.prepare('DELETE FROM automation_grants WHERE runtime_id=?').run(runtimeId).changes >
         0 || changed
     if (changed) this.changed()
     return changed

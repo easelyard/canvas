@@ -84,7 +84,7 @@ export class ConnectService {
   }
 
   /** Asks the machine to open a stream and resolves with it once the machine dialled back. */
-  openStream(
+  async openStream(
     connectionId: string,
     stream: StreamRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
@@ -141,6 +141,8 @@ export class ConnectService {
     this.foregrounds.get(connectionId)?.streams.delete(id)
     clearTimeout(pending.timer)
     const stream = createWebSocketStream(socket, { autoDestroy: true })
+    // A link that breaks mid-stream ends it; the consumer still learns through its own listener.
+    stream.on('error', () => {})
     const close = () => socket.close(1001, 'Stream closed')
     stream.once('close', close)
     pending.resolve(stream)
@@ -148,7 +150,7 @@ export class ConnectService {
   }
 
   /** Runs a closed-set machine-local operation. */
-  request(
+  async request(
     connectionId: string,
     request: MachineRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},

@@ -253,7 +253,7 @@ export class AutomationService implements Disposable {
     // Nothing followed herdr while Canvas was not running: what was known of its terminals may be
     // of another start of herdr, whose window ids are the old ones again.
     for (const runtime of this.store.list<Runtime>('runtime'))
-      if (runtime.runtime === 'herdr') this.records.lose(runtime.connectionId)
+      if (runtime.runtime === 'herdr') this.records.loseRuntime(runtime.id)
     this.store.on('change', this.reconcile)
     this.reconcile()
     this.sweep()
@@ -465,7 +465,7 @@ export class AutomationService implements Disposable {
           }),
         // A herdr restart always breaks our watch: a broken watch ends every right on its terminals.
         failed: () => {
-          if (!joining) this.records.lose(connection.connectionId)
+          if (!joining) this.records.loseRuntime(connection.id)
         },
         // The watch ended for good, for whatever reason: its connections were released, as an edit
         // saved or not releases them. Nothing watched that connection since, so it is lost as a
@@ -473,7 +473,7 @@ export class AutomationService implements Disposable {
         closed: () => {
           if (this.followed.get(id)?.following !== following) return
           this.followed.delete(id)
-          this.records.lose(connection.connectionId)
+          this.records.loseRuntime(connection.id)
         },
       })
       joining = false

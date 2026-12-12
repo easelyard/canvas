@@ -1,9 +1,17 @@
 import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
+import { CONNECT_PATH } from '../shared/connect.ts'
+import { setMachines, type Machines } from './machine.ts'
+import { writeInboxFile } from './inbox.ts'
 
 const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -139,4 +147,74 @@ assert.equal(await readFile(outside, 'utf8'), 'untouched');
 assert.equal((await stat(empty)).size, 0);
 `,
   )
+})
+
+test('an upload over a dial-back socket completes without a half-close', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-inbox-ws-')),
+    endpoint = join(root, 'connect.sock'),
+    landed = join(root, 'inbox', 'abcd1234_upload.bin'),
+    payload = randomBytes(70_001)
+  const http = createHttpServer(),
+    wss = new WebSocketServer({ server: http, path: CONNECT_PATH })
+  await new Promise<void>((resolve) => http.listen(endpoint, resolve))
+  t.after(async () => {
+    setMachines(undefined)
+    for (const client of wss.clients) client.terminate()
+    wss.close()
+    http.closeAllConnections()
+    http.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  // The machine side: name the stream, then read exactly the declared bytes and answer on the
+  // same socket, as the CLI does. A WebSocket has no half-close, so the server never ends first.
+  let answer: (value: string) => void = () => {}
+  const replied = new Promise<void>((resolve) => (answer = () => resolve()))
+  const received: Buffer[] = []
+  wss.once('connection', (socket) => {
+    let framed = 0,
+      reader: ReturnType<typeof createWebSocketStream> | undefined
+    socket.on('message', () => {
+      if (++framed < 2 || reader) return
+      const stream = (reader = createWebSocketStream(socket, { autoDestroy: true }))
+      let seen = 0
+      stream.on('data', (chunk: Buffer) => {
+        received.push(chunk)
+        seen += chunk.length
+        if (seen < payload.length) return
+        stream.end(JSON.stringify({ path: landed }) + '\n')
+        answer('')
+      })
+    })
+  })
+  setMachines({
+    stream: async (_connection: unknown, request: { kind: string }) => {
+      assert.equal(request.kind, 'inbox')
+      const socket = new WebSocket(`ws://localhost${CONNECT_PATH}`, {
+        createConnection: () => createConnection(endpoint),
+      })
+      await new Promise<void>((resolve, reject) => {
+        socket.once('open', () => resolve())
+        socket.once('error', reject)
+      })
+      socket.send(JSON.stringify({ type: 'auth', token: 'fixture' }))
+      socket.send(JSON.stringify({ type: 'stream', id: 'inbox-stream' }))
+      return createWebSocketStream(socket, { autoDestroy: true })
+    },
+  } as unknown as Machines)
+  const progress: number[] = []
+  async function* bytes() {
+    yield payload.subarray(0, 30_000)
+    yield payload.subarray(30_000)
+  }
+  const path = await writeInboxFile(
+    { id: 'fixture', name: 'Fixture', transport: 'local' },
+    { name: 'upload.bin', size: payload.length },
+    bytes(),
+    new AbortController().signal,
+    (sent) => progress.push(sent),
+  )
+  await replied
+  assert.equal(path, landed)
+  assert.deepEqual(Buffer.concat(received), payload)
+  assert.deepEqual(progress, [30_000, payload.length])
 })

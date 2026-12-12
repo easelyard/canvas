@@ -93,8 +93,9 @@ export async function writeInboxFile(
       if (!settled) progress(sent)
     }
     if (sent !== file.size) throw new Error('incomplete')
-    stream.end()
+    // The machine answers at the declared length: a WebSocket stream has no half-close to wait on.
     const path = await answer.promise
+    stream.destroy()
     return path
   } catch (error) {
     stream.destroy()

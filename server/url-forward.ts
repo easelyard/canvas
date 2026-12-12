@@ -8,7 +8,7 @@ import {
 import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
-import { isLoopbackHost } from './loopback.ts'
+import { isLoopbackHost } from '../shared/loopback.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 
 const PREFIX = '/api/forward/'

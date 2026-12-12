@@ -69,6 +69,8 @@ interface Capture extends CapturePreparation {
   id: string
   connection: Connection
   sourceKey: string
+  /** The runtime's identity where one was named: a repointed runtime is another machine. */
+  runtimeKey?: string
   publicUrl: URL
   path?: string
   lastActivity: number
@@ -111,9 +113,10 @@ export class CaptureService {
     if (!this.store.hasSession(options.session))
       throw new CaptureError('capture-sign-in', 'Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
+    const runtime =
+      options.runtimeId === undefined ? undefined : this.store.resolveRuntime(options.runtimeId)
     const runtimeExists =
-      options.runtimeId === undefined ||
-      this.store.resolveRuntime(options.runtimeId)?.connection.id === connection.id
+      options.runtimeId === undefined || runtime?.connection.id === connection.id
     if (!current || !runtimeExists || connectionKey(current) !== connectionKey(connection))
       throw new CaptureError('capture-connection-changed', 'Connection changed')
     if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
@@ -147,6 +150,7 @@ export class CaptureService {
       id,
       connection: { ...connection },
       sourceKey: connectionKey(connection),
+      ...(runtime ? { runtimeKey: connectionKey(runtime.runtime) } : {}),
       publicUrl,
       cookies: new Map(),
       connections: new Set(),
@@ -220,12 +224,15 @@ export class CaptureService {
   }
   private valid(capture: Capture): boolean {
     const connection = this.store.get<Connection>('connection', capture.connection.id)
+    const runtime =
+      capture.runtimeId === undefined ? undefined : this.store.resolveRuntime(capture.runtimeId)
     return (
       !this.closed &&
       this.captures.get(capture.id) === capture &&
       this.store.hasSession(capture.session) &&
       (capture.runtimeId === undefined ||
-        this.store.resolveRuntime(capture.runtimeId)?.connection.id === capture.connection.id) &&
+        (runtime?.connection.id === capture.connection.id &&
+          connectionKey(runtime.runtime) === capture.runtimeKey)) &&
       !!connection &&
       connectionKey(connection) === capture.sourceKey
     )
