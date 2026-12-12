@@ -91,7 +91,7 @@ export function useAutomationPlace() {
       scene.reveal,
       windowPlace(
         window.runtimeId
-          ? { runtimeId: window.runtimeId, windowId: window.windowId }
+          ? { runtimeId: window.runtimeId, windowId: window.windowId, connectionId }
           : { connectionId },
       ),
       window.connection && window.window
@@ -255,7 +255,11 @@ export function usePromptTitle() {
       origin: placeText(
         place(
           prompt.origin.runtimeId
-            ? { runtimeId: prompt.origin.runtimeId, windowId: prompt.origin.windowId }
+            ? {
+                runtimeId: prompt.origin.runtimeId,
+                windowId: prompt.origin.windowId,
+                connectionId: prompt.origin.connectionId,
+              }
             : { connectionId: prompt.origin.connectionId },
         ),
       ),

@@ -40,22 +40,25 @@ export function usePreferencePruning(retained: () => ReadonlySet<string> | undef
     { flush: 'sync', immediate: true },
   )
   watch(
-    () =>
-      workspace.state &&
-      JSON.stringify([
-        workspace.state.runtimes.map((runtime) => {
-          const connection = workspace.state!.connections.find(
-            (item) => item.id === runtime.connectionId,
-          )!
-          return terminalIdentityKey(activeInstance.value.id, connection, runtime.id, '')
+    () => {
+      const state = workspace.state
+      if (!state) return
+      const connections = new Map(state.connections.map((connection) => [connection.id, connection]))
+      return JSON.stringify([
+        state.runtimes.flatMap((runtime) => {
+          const connection = connections.get(runtime.connectionId)
+          return connection
+            ? [terminalIdentityKey(activeInstance.value.id, connection, runtime.id, '')]
+            : []
         }),
-        workspace.listedResources.map((connection) => [
-          connection.id,
-          connection.status,
-          !!connection.error,
-          connection.spaces.flatMap((space) => space.windows.map((window) => window.id)),
+        workspace.listedResources.map((resource) => [
+          resource.id,
+          resource.status,
+          !!resource.error,
+          resource.spaces.flatMap((space) => space.windows.map((window) => window.id)),
         ]),
-      ]),
+      ])
+    },
     () => {
       const state = workspace.state
       if (!state) return

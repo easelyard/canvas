@@ -4,12 +4,14 @@ import {
   agentIndicator,
   canvasIndicators,
   connectionIndicator,
+  connectionResources,
   windowVisualState,
 } from './canvas-status.ts'
 import type {
   Canvas,
   CanvasNode,
   ProgramStatus,
+  Runtime,
   RuntimeResource,
   WindowResource,
 } from '../../api/types.ts'
@@ -166,36 +168,65 @@ test('online connections count every window across spaces; unavailable ones keep
       { id: 'other', name: 'Other', windows: [window('idle', 'Idle', 'idle')] },
     ],
   }
-  assert.deepEqual(connectionIndicator(connection, 'Connecting'), {
+  assert.deepEqual(connectionIndicator([connection], 'Connecting'), {
     indicator: { count: 4, status: 'attention' },
   })
   assert.deepEqual(
     connectionIndicator(
-      { ...connection, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] },
+      [{ ...connection, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] }],
       'Connecting',
     ),
     { indicator: { count: 0, status: null } },
   )
   assert.deepEqual(
     connectionIndicator(
-      { ...connection, status: 'offline', error: 'Socket missing' },
+      [{ ...connection, status: 'offline', error: 'Socket missing' }],
       'Connecting',
     ),
     { unavailable: 'Socket missing' },
   )
   assert.deepEqual(
-    connectionIndicator({ ...connection, error: 'Discovery failed' }, 'Connecting'),
+    connectionIndicator([{ ...connection, error: 'Discovery failed' }], 'Connecting'),
     { unavailable: 'Discovery failed' },
     'retained live windows of a failing connection are not counted',
   )
-  assert.deepEqual(connectionIndicator({ ...connection, status: 'offline' }, 'Connecting'), {
+  assert.deepEqual(connectionIndicator([{ ...connection, status: 'offline' }], 'Connecting'), {
     unavailable: 'Connecting',
   })
   assert.deepEqual(
-    connectionIndicator(undefined, 'Connecting'),
+    connectionIndicator([], 'Connecting'),
     { unavailable: 'Connecting' },
     'an undiscovered connection is still connecting',
   )
+})
+
+test('a connection summarizes each runtime it has, keyed by runtime id', () => {
+  const runtimes: Runtime[] = [
+    { id: 'runtime-core', connectionId: 'machine', name: 'Core', runtime: 'hc' },
+    { id: 'runtime-tui', connectionId: 'machine', name: 'TUI', runtime: 'herdr' },
+    { id: 'runtime-other', connectionId: 'elsewhere', name: 'Other', runtime: 'herdr' },
+  ]
+  const core: RuntimeResource = {
+    ...resources[0]!,
+    id: 'runtime-core',
+    spaces: [{ id: 'core-space', name: 'Core', windows: [window('core', 'Core', 'done')] }],
+  }
+  const tui: RuntimeResource = { ...resources[0]!, id: 'runtime-tui', status: 'offline' }
+  const listings = connectionResources('machine', runtimes, [tui, core])
+  assert.deepEqual(
+    listings.map((listing) => listing.id),
+    ['runtime-core', 'runtime-tui'],
+    'listings follow the runtime order, never the connection id',
+  )
+  assert.deepEqual(connectionIndicator(listings, 'Connecting'), {
+    indicator: { count: 1, status: 'done' },
+  })
+  assert.deepEqual(connectionResources('runtime-core', runtimes, [core]), [])
+  assert.deepEqual(
+    connectionIndicator([{ ...tui, error: 'No socket' }], 'Connecting'),
+    { unavailable: 'No socket' },
+  )
+  assert.deepEqual(connectionIndicator([], 'No runtimes'), { unavailable: 'No runtimes' })
 })
 
 test('agent indicators count agents and report their highest priority; no agents show nothing', () => {
@@ -208,8 +239,8 @@ test('agent indicators count agents and report their highest priority; no agents
 
 test('quieted terminals and canvases keep their counts but report nothing', () => {
   const masks = {
-    window: (connectionId: string, windowId: string) =>
-      connectionId === 'a' && windowId === 'attention',
+    window: (runtimeId: string, windowId: string) =>
+      runtimeId === 'a' && windowId === 'attention',
     canvas: (canvasId: string) => canvasId === 'attention',
   }
   const result = canvasIndicators(
@@ -224,7 +255,7 @@ test('quieted terminals and canvases keep their counts but report nothing', () =
   assert.deepEqual(result.overview, { count: 3, status: 'done' })
   assert.deepEqual(result.done, { count: 2, status: 'done' })
   assert.deepEqual(result.attention, { count: 1, status: 'unknown' })
-  assert.deepEqual(connectionIndicator(resources[0]!, 'Connecting', masks.window), {
+  assert.deepEqual(connectionIndicator([resources[0]!], 'Connecting', masks.window), {
     indicator: { count: 3, status: 'done' },
   })
   assert.deepEqual(agentIndicator([{ status: 'done' }, { status: 'working' }], true), {

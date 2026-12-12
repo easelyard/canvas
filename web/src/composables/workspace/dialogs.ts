@@ -3,7 +3,7 @@ import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../../components/ActionDialog.vue'
 import AddWindowsDialog from '../../components/workspace/AddWindowsDialog.vue'
 import CanvasNameDialog from '../../components/workspace/CanvasNameDialog.vue'
-import SourceDialog from '../../components/workspace/SourceDialog.vue'
+import ConnectionDialog from '../../components/workspace/ConnectionDialog.vue'
 import AssetDetailsDialog from '../../components/files/AssetDetailsDialog.vue'
 import AssetOwnerDialog from '../../components/files/AssetOwnerDialog.vue'
 import type { Canvas, Connection } from '../../api/types'
@@ -42,7 +42,7 @@ export const confirmAssetReplace = async (paths: readonly string[]) =>
   }))
 /** Name a new canvas or rename one. Resolves with the id of a canvas it created. */
 export const editCanvasName = (canvas?: Canvas) => ask<string>(CanvasNameDialog, { canvas })
-export const editSource = (connection?: Connection) => ask<boolean>(SourceDialog, { connection })
+export const editSource = (connection?: Connection) => ask<boolean>(ConnectionDialog, { connection })
 /** Choose the terminal an Asset belongs to. Resolves true once it changed. */
 export const editAssetOwner = (asset: AssetView) => ask<boolean>(AssetOwnerDialog, { asset })
 /** Name an Asset and say what it is. Resolves true once it changed. */

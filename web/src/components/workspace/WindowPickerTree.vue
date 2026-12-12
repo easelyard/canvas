@@ -59,8 +59,8 @@ const online = computed(
   () =>
     new Set(
       props.resources
-        .filter((connection) => connection.status === 'online' && !connection.error)
-        .map((connection) => connection.id),
+        .filter((listing) => listing.status === 'online' && !listing.error)
+        .map((listing) => listing.id),
     ),
 )
 const items = computed<PickerItem[]>(() => {
@@ -72,7 +72,7 @@ const items = computed<PickerItem[]>(() => {
     props.existing ?? new Set(),
   )
   // A single choice also offers runtimes with nothing open.
-  const connections = props.single
+  const listed = props.single
     ? props.connections
         .filter(
           (connection) =>
@@ -100,22 +100,22 @@ const items = computed<PickerItem[]>(() => {
             ),
         )
     : groups
-  const rows: PickerItem[] = connections.map((connection) => ({
-    key: connection.runtimeId,
-    label: connection.name,
+  const rows: PickerItem[] = listed.map((group) => ({
+    key: group.runtimeId,
+    label: group.name,
     icon: 'i-lucide-server',
-    eligible: connection.eligible,
+    eligible: group.eligible,
     kind: 'runtime' as const,
-    runtimeId: connection.runtimeId,
-    choice: props.single ? connection.runtimeId : undefined,
-    count: connection.spaces.reduce((count, space) => count + space.windows.length, 0),
-    children: connection.spaces.map((space) => ({
-      key: `${connection.runtimeId}/${space.id}`,
+    runtimeId: group.runtimeId,
+    choice: props.single ? group.runtimeId : undefined,
+    count: group.spaces.reduce((count, space) => count + space.windows.length, 0),
+    children: group.spaces.map((space) => ({
+      key: `${group.runtimeId}/${space.id}`,
       label: space.name,
       icon: 'i-lucide-layers',
       eligible: space.eligible,
       kind: 'space' as const,
-      runtimeId: connection.runtimeId,
+      runtimeId: group.runtimeId,
       spaceId: space.id,
       count: space.windows.length,
       children: space.windows.map((window) => ({
@@ -124,11 +124,11 @@ const items = computed<PickerItem[]>(() => {
         slot: 'window' as const,
         disabled: !props.single && window.added,
         eligible: window.added && !props.single ? [] : [window.key],
-        choice: props.single ? pickerWindowChoice(connection.runtimeId, window.id) : undefined,
-        runtimeId: connection.runtimeId,
+        choice: props.single ? pickerWindowChoice(group.runtimeId, window.id) : undefined,
+        runtimeId: group.runtimeId,
         spaceId: space.id,
         window,
-        live: !!props.fresh && online.value.has(connection.runtimeId),
+        live: !!props.fresh && online.value.has(group.runtimeId),
       })),
     })),
   }))

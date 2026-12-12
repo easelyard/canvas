@@ -69,8 +69,8 @@ export async function bridgeFixture(t: TestContext) {
     config = join(root, 'config')
   for (const directory of [home, work, join(config, 'herdr')])
     await mkdir(directory, { recursive: true })
-  // Where herdr puts its socket by default, so a process outside any pane finds it too. Both
-  // herdr sockets exist as Unix sockets: discovery outside a pane checks that they do.
+  // Where herdr puts its sockets by default, so a process outside any pane finds them too. They
+  // exist as Unix sockets, as a real machine's would.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
   const herdrSocket = createNetServer(() => {})
   const herdrClientSocket = createNetServer(() => {})

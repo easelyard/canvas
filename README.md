@@ -4,7 +4,7 @@
 
 <h1 align="center">Canvas</h1>
 
-<p align="center">A browser workspace for local and SSH-connected <a href="https://github.com/herdrdev/herdr">herdr</a> windows.</p>
+<p align="center">A browser workspace for <a href="https://github.com/herdrdev/herdr">herdr</a> windows on local, SSH and Canvas Connect machines.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@easelyard/canvas"><img src="https://img.shields.io/npm/v/@easelyard/canvas?color=edac79" alt="npm version"></a>
@@ -14,8 +14,10 @@
 
 Canvas shows every herdr window from your machines on one zoomable surface.
 Browse them in the overview, or arrange terminals, notes and files on your own
-canvases. Canvas speaks the herdr protocols directly; herdr keeps owning panes,
-layouts and processes.
+canvases. A connection is one machine with zero or more runtimes (herdr-core or
+herdr); the machine runs one `canvas connect`, and the server reaches it only
+through that connection. Canvas speaks the herdr protocols itself; herdr keeps
+owning panes, layouts and processes.
 
 ## Features
 
@@ -35,8 +37,10 @@ layouts and processes.
 
 Requirements: Node.js 24+ on a POSIX host (Linux is tested). Connected machines
 need an existing herdr session and Node.js 24+ as `node` in the user's shell.
-SSH connections use key authentication, verified host keys and OpenSSH
-Unix-socket forwarding. Connected machines need no network access of their own.
+Local and SSH machines need no network access of their own: SSH uses key
+authentication, verified host keys and one reverse OpenSSH Unix-socket forward
+that carries `canvas connect`. Canvas Connect machines reach the server's URL
+directly and pair with it once.
 
 ```sh
 npm install --global @easelyard/canvas
@@ -53,27 +57,36 @@ through your supervisor's secret configuration; they apply only when no account 
 
 ## Connections
 
-Add local or SSH connections from the sidebar. SSH accepts an alias,
-`user@host` or `ssh://user@host:port`. Select the herdr session, or give an
-absolute socket path.
+Add local, SSH or Canvas Connect connections from the sidebar. SSH accepts an
+alias, `user@host` or `ssh://user@host:port`. Each connection lists zero or more
+runtimes (herdr-core or herdr); for a local or SSH runtime, select the herdr
+session or give an absolute socket path. Saving a Canvas Connect connection shows
+a pairing URL: run `canvas connect pair <url>` on that machine once, then
+`canvas connect` to keep it available. A machine belongs to one Canvas instance;
+a second pairing is refused unless it replaces the first with `--replace`.
 
 | Runtime          | Supports                               |
 | ---------------- | -------------------------------------- |
 | Herdr TUI        | herdr 0.9.5                            |
 | Herdr Core / App | herdr-core 0.1.22 and herdr-app 0.1.17 |
 
-No TUI or desktop app process needs to stay open. Configure a separate SSH
-connection for each remote core. While a browser has Canvas open, and for 20
-seconds after, the server keeps one SSH connection to each remote connection and
-follows its changes; window lists are pushed, not polled.
+No TUI or desktop app process needs to stay open. For local and SSH connections
+the server starts and keeps one `canvas connect` running; a Canvas Connect machine
+runs its own. While a browser is open, Canvas follows each machine's changes and
+pushes window lists rather than polling. On Windows, only
+Canvas Connect is supported for now: herdr-core and herdr are reached through
+named pipes, and that path is not yet verified on hardware.
 
 ## Terminal commands
 
-Run these inside a connected herdr pane while its Canvas tab is open. When it
-connects, Canvas copies its own program to each machine over that connection,
-under `~/.local/share/canvas/cli/`, and points `~/.local/bin/canvas` at it; keep
-that directory in `PATH`. Any `canvas` you run hands the command to the version
-of the Canvas server that serves your terminal.
+Run these inside a connected herdr pane on a machine paired with Canvas. Each
+command opens a short-lived command socket to the server; only the foreground
+`canvas connect` serves work the server asks for. SSH machines receive Canvas's
+own program under `~/.local/share/canvas/cli/` and a `~/.local/bin/canvas`
+launcher pointing at it; keep `~/.local/bin` in `PATH`. Every command follows
+the server's build: if it runs a different one, it fetches the server's bundle,
+verifies and installs it under the managed directory (never over an npm global),
+then re-execs.
 
 ```sh
 canvas open ./report.pdf                # preview or download a file
@@ -114,7 +127,7 @@ apps must support the forwarded subpath.
 ## Diagnostics
 
 - `NODE_DEBUG=canvas:link` logs sockets, channels, messages and acknowledgements;
-  `NODE_DEBUG=canvas:source` logs the connections kept to each source, and
+  `NODE_DEBUG=canvas:connection` logs the connection kept to each machine, and
   `canvas:*` logs both. Lines go to stderr as JSON and carry types, sizes and
   times, never what was typed or shown.
 - Problems (a held event loop, a broken tunnel, a replaced terminal socket) are
@@ -127,6 +140,8 @@ apps must support the forwarded subpath.
 
 - An account grants terminal access to every connected machine. Expose Canvas
   only behind TLS, with WebSocket support and unbuffered uploads and SSE.
+- Canvas Connect machines reach the server's URL directly; pair each machine with
+  its own connection URL.
 - A subpath proxy must strip its prefix and send `X-Forwarded-Prefix` and
   `X-Forwarded-Proto`. Preserve the public `Host`, or overwrite `X-Forwarded-Host`
   with it, so captured apps and redirects use the current viewer's endpoint.

@@ -118,9 +118,7 @@ class Frames {
   }
 }
 
-type Handshake =
-  | { ready: ReadyFrame; frames: Frames }
-  | { upgrade: Build; frames: Frames }
+type Handshake = { ready: ReadyFrame; frames: Frames } | { upgrade: Build; frames: Frames }
 
 /** Auth and hello, then the server's answer: ready, or the build this machine should run instead. */
 function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['role']) {
@@ -157,7 +155,9 @@ function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['r
           // A command socket's stream takes over the socket itself; other roles keep this listener
           // as the one dispatcher until their consumer arrives.
           if (frame.type === 'ready' && role === 'command') socket.off('message', receive)
-          resolve(frame.type === 'ready' ? { ready: frame, frames } : { upgrade: frame.server, frames })
+          resolve(
+            frame.type === 'ready' ? { ready: frame, frames } : { upgrade: frame.server, frames },
+          )
           return
         }
         return
@@ -320,7 +320,9 @@ async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run
     value = await operate(frame.request)
     send(socket, { type: 'result', id: frame.id, ok: true, value })
   } catch (error) {
-    send(socket, { type: 'result', id: frame.id, ok: false, error: message(error) })
+    try {
+      send(socket, { type: 'result', id: frame.id, ok: false, error: message(error) })
+    } catch {}
   }
 }
 
@@ -412,8 +414,18 @@ function pipeToSocket(stream: Duplex, target: string | { host: string; port: num
   return new Promise<void>((resolve) => socket.once('close', () => resolve()))
 }
 
+const connectHelp = `Usage: canvas connect [pair <url> [--replace]]
+
+  pair <url>  Pair this machine with a Canvas instance, using the URL its Connections page gives.
+  (no args)   Keep this machine connected to Canvas; Ctrl+C ends the foreground session.
+`
+
 /** `canvas connect [pair <url> [--replace]]`, the entry `canvas` calls. */
 export async function connectCommand(args: string[]): Promise<number> {
+  if (args[0] === '--help' || args[0] === '-h') {
+    process.stdout.write(connectHelp)
+    return 0
+  }
   if (args[0] === 'pair') {
     const url = args[1]
     if (!url) throw new UsageError('Give the connection URL: canvas connect pair <url>')

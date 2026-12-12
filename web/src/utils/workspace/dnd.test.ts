@@ -52,6 +52,16 @@ test('the notice is held back only while every canvas showing the terminal is qu
 })
 
 test('a window and a canvas of the same id keep distinct quiet marks', () => {
-  assert.equal(windowDndKey('connection', 'window'), 'connection/window')
-  assert.notEqual(windowDndKey('connection', 'window'), windowDndKey('connection', 'other'))
+  assert.equal(windowDndKey('runtime', 'window'), 'runtime/window')
+  assert.notEqual(windowDndKey('runtime', 'window'), windowDndKey('runtime', 'other'))
+  assert.notEqual(
+    windowDndKey('runtime-a', 'window'),
+    windowDndKey('runtime-b', 'window'),
+    'the same window id on another runtime keeps its own quiet mark',
+  )
+  assert.notEqual(
+    windowDndKey('runtime', 'window'),
+    windowDndKey('connection', 'window'),
+    'a connection id never stands in for the runtime owning the window',
+  )
 })

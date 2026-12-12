@@ -16,7 +16,8 @@ import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-
 import { webUrl, type OpenedUrl } from './url-forward.ts'
 import { LineSplitter } from './lines.ts'
 
-const MAX_HEADER = 16 * 1024
+/** One request line may name 4096 files; the client's own limit is the real bound. */
+const MAX_HEADER = 4 * 1024 * 1024
 const HANDSHAKE_TIMEOUT = 30_000
 const CONTEXT_TIMEOUT = 10_000
 const STAGED_LIFETIME = 60 * 60_000

@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pickerChecked, pickerGroups, updatePickerSelection } from './window-picker.ts'
+import {
+  pickerChecked,
+  pickerChoice,
+  pickerGroups,
+  pickerWindowChoice,
+  updatePickerSelection,
+} from './window-picker.ts'
 import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types.ts'
 
 const idle = (id: string, name: string): WindowResource => ({
@@ -55,6 +61,14 @@ test('window picker retains configured connection order and excludes added windo
     [],
   )
   assert.equal(pickerGroups(connections, runtimes, resources, 'first machine', new Set()).length, 1)
+})
+
+test('a single choice names a window by its runtime and window, never the space holding it', () => {
+  const choice = pickerWindowChoice('runtime-a', 'window-1')
+  assert.equal(choice, 'runtime-a/window-1')
+  assert.deepEqual(pickerChoice(choice), { runtimeId: 'runtime-a', windowId: 'window-1' })
+  assert.deepEqual(pickerChoice('runtime-a'), { runtimeId: 'runtime-a' })
+  assert.equal(pickerChoice(''), undefined)
 })
 
 test('tri-state bulk selection modifies only eligible visible keys and preserves other selections', () => {

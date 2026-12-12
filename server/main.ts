@@ -481,7 +481,6 @@ function openWindowChannel(
 }
 announceLogging()
 const eventLoop = watchEventLoop()
-machine.sync()
 const servers = hosts.map((host) => {
   const server = createServer((request, response) => {
     // Public path proxies expose the API, never another site's executable UI.
@@ -502,6 +501,8 @@ const servers = hosts.map((host) => {
   )
   return server
 })
+// Machines connect to a server that is already listening.
+machine.sync()
 async function stop() {
   if (stopping) return
   stopping = true

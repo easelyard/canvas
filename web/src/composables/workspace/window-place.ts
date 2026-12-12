@@ -36,29 +36,34 @@ const placeIcons = {
 export function useWindowPlace() {
   const workspace = useWorkspaceStore()
   return function place(
-    target: { runtimeId: string; windowId?: string } | { connectionId: string },
+    target:
+      | { runtimeId: string; windowId?: string; connectionId?: string }
+      | { connectionId: string },
   ): WindowPlace {
     // A target naming a Runtime wins: a session keeps both ids, and its window is the precise place.
     if ('runtimeId' in target) {
       const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
-      const connection =
-        runtime && workspace.connections.find((item) => item.id === runtime.connectionId)
-      if (!runtime || !connection) return { kind: 'removed' }
-      const resource = workspace.resources.find((item) => item.id === runtime.id)
-      const window =
-        target.windowId &&
-        resource?.spaces
-          .flatMap((space) => space.windows)
-          .find((item) => item.id === target.windowId)
-      return window
-        ? {
+      const connection = workspace.connections.find(
+        (item) => item.id === (runtime?.connectionId ?? target.connectionId),
+      )
+      if (!connection) return { kind: 'removed' }
+      if (runtime) {
+        const resource = workspace.resources.find((item) => item.id === runtime.id)
+        const window =
+          target.windowId &&
+          resource?.spaces
+            .flatMap((space) => space.windows)
+            .find((item) => item.id === target.windowId)
+        if (window)
+          return {
             kind: 'terminal',
             runtimeId: runtime.id,
             windowId: window.id,
             name: connection.name,
             window: window.name,
           }
-        : { kind: 'connection', name: connection.name }
+      }
+      return { kind: 'connection', name: connection.name }
     }
     const connection = workspace.state?.connections.find((item) => item.id === target.connectionId)
     return connection

@@ -18,16 +18,17 @@ import { settingsSeparator } from '../../utils/settings/settings-field'
 import { api, apiContext, isCurrentApi, segment, uuid, write } from '../../api/api'
 import { errorMessage, notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
-import { sourceConnection, useWorkspaceStore } from '../../stores/workspace'
+import { connectionIdentity, useWorkspaceStore } from '../../stores/workspace'
 import type { Runtime, Connection } from '../../api/types'
 
-// A Connection identifies the machine. Runtime entries select the native terminal services there.
+// A Connection identifies the machine; its Runtime entries select the terminal services there.
 const props = defineProps<{ connection?: Connection }>()
 const emit = defineEmits<{ close: [saved: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const formId = useId()
 const pairingUrl = ref('')
+const existing = props.connection
 const draft = reactive<Connection>({
   id: '',
   name: '',
@@ -35,22 +36,15 @@ const draft = reactive<Connection>({
   target: '',
   sshIdentityFile: '',
   sshKnownHostsFile: '',
-  ...props.connection,
-  cli: { ...props.connection?.cli },
+  ...existing,
+  cli: { ...existing?.cli },
 })
 type RuntimeDraft = Pick<Runtime, 'id' | 'name' | 'runtime'> &
   Partial<Pick<Runtime, 'herdrSession' | 'herdrSocket'>>
-const savedRuntimeIds = new Set(
-  props.connection
-    ? workspace.runtimes
-        .filter((runtime) => runtime.connectionId === props.connection!.id)
-        .map((runtime) => runtime.id)
-    : [],
-)
 const draftRuntimes = ref<RuntimeDraft[]>(
-  props.connection
+  existing
     ? workspace.runtimes
-        .filter((runtime) => runtime.connectionId === props.connection!.id)
+        .filter((runtime) => runtime.connectionId === existing.id)
         .map(({ id, name, runtime, herdrSession, herdrSocket }) => ({
           id,
           name,
@@ -60,76 +54,70 @@ const draftRuntimes = ref<RuntimeDraft[]>(
         }))
     : [],
 )
+const savedRuntimeIds = new Set(draftRuntimes.value.map((runtime) => runtime.id))
 const runtimeProbeConfig = (runtimes: readonly RuntimeDraft[]) =>
   runtimes.map(({ runtime, herdrSession, herdrSocket }) => ({
     runtime,
     herdrSession: herdrSession || '',
     herdrSocket: herdrSocket || '',
   }))
-const initialProbeKey = props.connection
+const savedKey = existing
   ? JSON.stringify({
-      connection: sourceConnection(props.connection),
+      connection: connectionIdentity(existing),
       runtimes: runtimeProbeConfig(draftRuntimes.value),
     })
   : ''
-const { busy, error, run } = useSubmit()
-
-const PROBE_DELAY_MS = 500
-const probe = ref<{ key: string; pending: boolean; version?: string; error?: string }>({
-  key: '',
-  pending: false,
-})
-const retries = ref(0)
-const probeKey = computed(() =>
+const draftKey = computed(() =>
   JSON.stringify({
-    connection: sourceConnection(draft),
+    connection: connectionIdentity(draft),
     runtimes: runtimeProbeConfig(draftRuntimes.value),
   }),
 )
-/** An existing connection whose address was not edited needs no new check. */
-const unchanged = computed(() => !!props.connection && initialProbeKey === probeKey.value)
-const ready = computed(
-  () =>
-    draft.transport === 'connect' ||
-    !draftRuntimes.value.length ||
-    unchanged.value ||
-    (probe.value.key === probeKey.value && !!probe.value.version),
-)
+/** An existing connection whose form was not edited is checked as it stands; a new one is saved. */
+const unchanged = computed(() => !!existing && draftKey.value === savedKey)
+/** A machine has nothing to check until it is saved: only a saved one can be reached. */
+const { busy, error, run } = useSubmit()
+
+const PROBE_DELAY_MS = 500
+const probe = ref<{ pending: boolean; versions: string[]; error?: string }>({
+  pending: false,
+  versions: [],
+})
+const retries = ref(0)
 watch(
-  [probeKey, retries, unchanged],
-  ([key], _previous, onCleanup) => {
-    probe.value = { key: '', pending: false }
-    if (unchanged.value) {
-      probe.value = { key, pending: false }
-      return
-    }
-    if (draft.transport === 'connect') {
-      probe.value = { key, pending: false }
-      return
-    }
-    if ((draft.transport === 'ssh' && !draft.target?.trim()) || !draftRuntimes.value.length) return
+  [draftKey, retries],
+  (_values, _previous, onCleanup) => {
+    probe.value = { pending: false, versions: [] }
+    if (!existing || existing.transport === 'connect' || !unchanged.value) return
     const controller = new AbortController(),
       context = apiContext()
-    probe.value = { key: '', pending: true }
+    probe.value = { pending: true, versions: [] }
     const timer = setTimeout(async () => {
-      const current = () => !controller.signal.aborted && isCurrentApi(context)
       try {
-        for (const runtime of draftRuntimes.value) {
-          const runtimeConfig = runtimeProbeConfig([runtime])[0]!
-          await api<{ status: string }>(
-            '/api/connections/probe',
-            {
-              method: 'POST',
-              body: JSON.stringify({ ...sourceConnection(draft), ...runtimeConfig }),
-              signal: controller.signal,
-            },
-            context,
-          )
-          if (!current()) return
+        const result = await api<{
+          runtimes: { id: string; status: string; serverVersion?: string }[]
+        }>(
+          `/api/connections/${segment(existing.id)}/probe`,
+          { method: 'POST', signal: controller.signal },
+          context,
+        )
+        if (!isCurrentApi(context)) return
+        const versions = result.runtimes.flatMap((runtime) => {
+          if (runtime.status !== 'online' || !runtime.serverVersion) return []
+          const name =
+            draftRuntimes.value.find((item) => item.id === runtime.id)?.name || runtime.id
+          return [`${name} ${runtime.serverVersion}`]
+        })
+        probe.value = {
+          pending: false,
+          versions,
+          ...(versions.length === result.runtimes.length
+            ? {}
+            : { error: t('app.connectionProbeFailed') }),
         }
-        probe.value = { key, pending: false }
       } catch (reason) {
-        if (current()) probe.value = { key: '', pending: false, error: errorMessage(reason) }
+        if (isCurrentApi(context))
+          probe.value = { pending: false, versions: [], error: errorMessage(reason) }
       }
     }, PROBE_DELAY_MS)
     onCleanup(() => {
@@ -139,9 +127,20 @@ watch(
   },
   { immediate: true },
 )
+const ready = computed(
+  () => !!draft.name.trim() && (draft.transport !== 'ssh' || !!draft.target?.trim()),
+)
+/** The URL a machine pairs with; the server issues its token. */
+function tokenUrl(base: string, token: string) {
+  const url = new URL(base)
+  url.pathname = url.pathname.replace(/\/+$/u, '')
+  url.search = ''
+  url.searchParams.set('token', token)
+  return url.href
+}
 async function submit() {
-  if (!ready.value || !draft.name.trim()) return
-  const saved = await run(async () => {
+  if (!ready.value || busy.value) return
+  const done = await run(async () => {
     let newPairingUrl = ''
     const { id, ...connectionBody } = {
       ...draft,
@@ -150,31 +149,26 @@ async function submit() {
     }
     if (connectionBody.transport === 'ssh' && !connectionBody.target)
       throw new Error(t('app.sshRequired'))
+    const context = apiContext()
     let connectionId = id
     if (connectionId) {
-      await write(`/api/connections/${segment(connectionId)}`, 'PATCH', {
-        id: connectionId,
-        ...connectionBody,
-      })
+      const updated = await api<Connection & { token?: string }>(
+        `/api/connections/${segment(connectionId)}`,
+        { method: 'PATCH', body: JSON.stringify({ id: connectionId, ...connectionBody }) },
+        context,
+      )
+      if (updated.transport === 'connect' && updated.token)
+        newPairingUrl = tokenUrl(context.base, updated.token)
     } else {
-      const context = apiContext()
       const created = await api<Connection & { token?: string }>(
         '/api/connections',
-        {
-          method: 'POST',
-          body: JSON.stringify(connectionBody),
-        },
+        { method: 'POST', body: JSON.stringify(connectionBody) },
         context,
       )
       connectionId = created.id
       draft.id = connectionId
-      if (created.transport === 'connect' && created.token) {
-        const url = new URL(context.base)
-        url.pathname = url.pathname.replace(/\/+$/u, '')
-        url.search = ''
-        url.searchParams.set('token', created.token)
-        newPairingUrl = url.href
-      }
+      if (created.transport === 'connect' && created.token)
+        newPairingUrl = tokenUrl(context.base, created.token)
     }
     for (let index = 0; index < draftRuntimes.value.length; index++) {
       const runtime = draftRuntimes.value[index]!
@@ -210,7 +204,7 @@ async function submit() {
     await workspace.reload()
     pairingUrl.value = newPairingUrl
   })
-  if (!saved) return
+  if (!done) return
   notify.success(t('app.connectionSaved'))
   if (!pairingUrl.value) emit('close', true)
 }
@@ -243,7 +237,7 @@ const probeText = computed(() =>
     ? t('app.checkingConnection')
     : probe.value.error
       ? t('app.connectionProbeFailed')
-      : probe.value.version || '',
+      : probe.value.versions.join(' · '),
 )
 </script>
 
@@ -419,7 +413,9 @@ const probeText = computed(() =>
           name="i-lucide-loader-circle"
           class="size-3.5 shrink-0 motion-safe:animate-spin"
         />
-        <span class="truncate" :title="probe.error || probe.version">{{ probeText }}</span>
+        <span class="truncate" :title="probe.error || probe.versions.join(' · ')">
+          {{ probeText }}
+        </span>
         <UButton
           v-if="probe.error"
           type="button"

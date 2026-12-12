@@ -10,6 +10,7 @@ import type { AssetView } from '../../../../shared/assets'
 import { assetLabel } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { updateAsset } from '../../composables/files/assets'
+import { pickerChoice, pickerWindowChoice } from '../../utils/workspace/window-picker'
 import { useSubmit } from '../../composables/use-submit'
 
 // Which Runtime or window an Asset belongs to, chosen in the shared window tree.
@@ -21,7 +22,7 @@ const search = ref('')
 const choice = ref(
   props.asset.runtimeId
     ? props.asset.windowId
-      ? `${props.asset.runtimeId}/${props.asset.windowId}`
+      ? pickerWindowChoice(props.asset.runtimeId, props.asset.windowId)
       : props.asset.runtimeId
     : '',
 )
@@ -33,10 +34,12 @@ const selected = computed({
 })
 const { busy, error, run } = useSubmit()
 async function submit() {
-  const [runtimeId, windowId] = choice.value.split('/')
+  const target = pickerChoice(choice.value)
   const saved = await run(() =>
     updateAsset(props.asset, {
-      association: runtimeId ? { runtimeId, ...(windowId ? { windowId } : {}) } : null,
+      association: target
+        ? { runtimeId: target.runtimeId, ...(target.windowId ? { windowId: target.windowId } : {}) }
+        : null,
     }),
   )
   if (saved) emit('close', true)

@@ -76,7 +76,7 @@ const resourceOf = (runtimeId: string) => workspace.resources.find((item) => ite
 const runtimesOf = (connectionId: string) =>
   workspace.runtimes.filter((runtime) => runtime.connectionId === connectionId)
 const online = (resource?: RuntimeResource) => resource?.status === 'online' && !resource.error
-function removeSource(connection: Connection) {
+function removeConnection(connection: Connection) {
   void confirmAction({
     title: t('app.removeNamed', { name: connection.name }),
     description: t('app.removeConnectionDescription'),
@@ -167,7 +167,7 @@ function removeSource(connection: Connection) {
             size="sm"
             :title="t('app.removeConnection')"
             :aria-label="t('app.removeConnection')"
-            @click.stop="removeSource(connection)"
+            @click.stop="removeConnection(connection)"
           />
         </div>
         <template #content>
