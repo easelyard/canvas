@@ -1,404 +1,407 @@
+// `canvas connect`: pairing this machine with one Canvas instance, keeping that connection open,
+// and serving what the server asks of the machine.
+import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
-import { homedir, platform } from 'node:os'
-import { dirname, join } from 'node:path'
-import { randomBytes } from 'node:crypto'
+import { mkdir, open, readFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { Readable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
+import { arch, hostname, platform } from 'node:os'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import type { Duplex } from 'node:stream'
 import WebSocket from 'ws'
-import { readFile } from 'node:fs/promises'
+import {
+  CONNECT_PATH,
+  type Build,
+  type ClientFrame,
+  type HelloFrame,
+  type MachineRequest,
+  type OpenFrame,
+  type ReadyFrame,
+  type ServerFrame,
+  type StreamRequest,
+} from '../shared/connect.ts'
+import { buildInfo } from '../server/build-info.ts'
+import {
+  readConfig,
+  saveConfig,
+  type ConnectConfig,
+  type ConnectEndpoint,
+} from './config.ts'
+import { localCoreSocket } from '../server/core/endpoint.ts'
+import { localHerdrSockets } from '../server/herdr/api.ts'
+import { readFileTo, regularFiles } from './internal/files.ts'
+import { removeInboxFiles, writeInboxFile } from './internal/inbox.ts'
+import { install, payloadRoot } from './internal/install.ts'
+import { CanvasError, UsageError } from './terminal.ts'
 
-export interface PairedCanvas {
-  endpoint: string
-  token: string
-  connectionId: string
-  name: string
-}
-
-export function pairUrl(value: string): { endpoint: string; token: string } {
+/** The pairing URL the Connections page gives: the instance's address and this Connection's token. */
+function parsePairUrl(value: string): { endpoint: ConnectEndpoint; token: string } {
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error('Use a Canvas connection URL')
+    throw new UsageError('Use the Canvas connection URL')
   }
+  const token = url.searchParams.get('token') ?? ''
   if (
     !['http:', 'https:'].includes(url.protocol) ||
     url.username ||
     url.password ||
     url.hash ||
     url.searchParams.size !== 1 ||
-    !url.searchParams.has('token')
+    !/^[A-Za-z0-9_-]{32,128}$/u.test(token)
   )
-    throw new Error('Use the complete Canvas connection URL')
-  const token = url.searchParams.get('token')!
-  if (!/^[A-Za-z0-9_-]{32,128}$/u.test(token)) throw new Error('Invalid Canvas connection token')
+    throw new UsageError('Use the complete Canvas connection URL')
   url.search = ''
-  url.pathname = url.pathname.replace(/\/$/u, '')
-  return { endpoint: url.href.replace(/\/$/u, ''), token }
+  return { endpoint: { url: url.href.replace(/\/$/u, '') }, token }
 }
 
-export async function pairCanvas(
-  url: string,
-  options: { configFile?: string; fetch?: typeof fetch } = {},
-): Promise<PairedCanvas> {
-  const { endpoint, token } = pairUrl(url)
-  const response = await (options.fetch ?? fetch)(`${endpoint}/api/connect/pair`, {
+/** `canvas connect pair <url>`: one claim, one saved configuration, no running process. */
+export async function pairCanvas(url: string, options: { replace?: boolean } = {}) {
+  const { endpoint, token } = parsePairUrl(url)
+  const base = 'url' in endpoint ? endpoint.url : undefined
+  if (!base) throw new UsageError('Pair with a Canvas URL')
+  const response = await fetch(`${base}${CONNECT_PATH}/pair`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: '{}',
   })
-  if (!response.ok) throw new Error('Canvas rejected this connection token')
-  const paired = (await response.json()) as Partial<PairedCanvas>
-  if (
-    typeof paired.connectionId !== 'string' ||
-    typeof paired.name !== 'string' ||
-    paired.endpoint !== undefined
-  )
-    throw new Error('Canvas returned an invalid pairing response')
-  const result = { endpoint, token, connectionId: paired.connectionId, name: paired.name }
-  await savePair(result, options.configFile ?? configFile())
-  return result
+  if (!response.ok) throw new CanvasError('Canvas rejected this connection token')
+  const paired = (await response.json()) as { connectionId?: unknown; name?: unknown }
+  if (typeof paired.connectionId !== 'string' || typeof paired.name !== 'string')
+    throw new CanvasError('Canvas returned an invalid pairing response')
+  const existing = await readConfig().catch(() => undefined)
+  if (existing && existing.connectionId !== paired.connectionId && !options.replace)
+    throw new CanvasError(
+      `This machine is connected to another Canvas instance (${existing.name}); pass --replace to move it`,
+    )
+  const config: ConnectConfig = { endpoint, token, connectionId: paired.connectionId, name: paired.name }
+  await saveConfig(config)
+  return config
 }
 
-function configFile() {
-  const config =
-    platform() === 'win32'
-      ? process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')
-      : process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-  return join(config, 'canvas', 'connect.json')
-}
-
-async function readPair(path = configFile()): Promise<PairedCanvas> {
-  let value: unknown
+/** The build this process runs, as the server compares it: a source checkout has none. */
+export async function ownBuild(): Promise<Build> {
+  const entry = process.argv[1] ?? ''
+  if (!entry.endsWith('.mjs') && !entry.endsWith('.js')) return { version: buildInfo.version, hash: '' }
   try {
-    value = JSON.parse(await readFile(path, 'utf8'))
+    const hash = createHash('sha256').update(await readFile(entry)).digest('hex')
+    return { version: buildInfo.version, hash }
   } catch {
-    throw new Error('No Canvas pairing found; run canvas connect pair <url> first')
-  }
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !('endpoint' in value) ||
-    typeof value.endpoint !== 'string' ||
-    !('token' in value) ||
-    typeof value.token !== 'string' ||
-    !('connectionId' in value) ||
-    typeof value.connectionId !== 'string' ||
-    !('name' in value) ||
-    typeof value.name !== 'string'
-  )
-    throw new Error('Canvas pairing is invalid; run canvas connect pair <url> again')
-  return value as PairedCanvas
-}
-
-async function savePair(pair: PairedCanvas, path: string) {
-  const directory = dirname(path)
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  const temporary = join(directory, `.connect.${randomBytes(8).toString('hex')}.tmp`)
-  const file = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-    0o600,
-  )
-  try {
-    await file.writeFile(JSON.stringify(pair) + '\n')
-    await file.sync()
-    await file.close()
-    await rename(temporary, path)
-  } finally {
-    await file.close().catch(() => {})
-    await rm(temporary, { force: true })
+    return { version: buildInfo.version, hash: '' }
   }
 }
 
-interface RunningOperation {
-  child: ChildProcess
-  kill(): void
+function dial(endpoint: ConnectEndpoint): WebSocket {
+  if ('unix' in endpoint)
+    return new WebSocket(`ws://localhost${CONNECT_PATH}`, {
+      createConnection: () => createConnection(endpoint.unix),
+    })
+  const base = endpoint.url.replace(/\/$/u, '')
+  return new WebSocket(`${base.replace(/^http/u, 'ws')}${CONNECT_PATH}`)
 }
 
-interface RunningSocket {
-  socket: Socket
-  remoteClosed: boolean
-}
+type Handshake = { ready: ReadyFrame } | { upgrade: Build }
 
-const lane = { socket: 0, stdout: 1, stderr: 2, stdin: 3 } as const
-
-function binaryFrame(id: number, channel: number, data: Uint8Array): Buffer {
-  const frame = Buffer.allocUnsafe(5 + data.byteLength)
-  frame.writeUInt32BE(id, 0)
-  frame[4] = channel
-  Buffer.from(data.buffer, data.byteOffset, data.byteLength).copy(frame, 5)
-  return frame
-}
-
-function loaderArguments() {
-  const loaders: string[] = []
-  for (let index = 0; index < process.execArgv.length; index++) {
-    const argument = process.execArgv[index]!
-    if (argument === '--import' || argument === '--require')
-      loaders.push(argument, process.execArgv[++index]!)
-    else if (/^--(?:import|require)=/u.test(argument)) loaders.push(argument)
-  }
-  return loaders
-}
-
-function connectUrl(endpoint: string) {
-  const url = new URL(endpoint)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  url.pathname = `${url.pathname.replace(/\/+$/u, '')}/api/connect`
-  url.search = ''
-  return url
-}
-
-export function serveConnection(
-  pair: PairedCanvas,
-  options: { signal: AbortSignal; entry?: string },
-): Promise<'closed' | 'rejected'> {
-  const ws = new WebSocket(connectUrl(pair.endpoint))
-  const operations = new Map<number, RunningOperation>()
-  const sockets = new Map<number, RunningSocket>()
-  let settled = false
-  return new Promise((resolve) => {
-    const finish = (result: 'closed' | 'rejected') => {
-      if (settled) return
-      settled = true
-      options.signal.removeEventListener('abort', aborted)
-      for (const operation of operations.values()) operation.kill()
-      for (const { socket } of sockets.values()) socket.destroy()
-      operations.clear()
-      sockets.clear()
-      ws.removeAllListeners()
-      if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) ws.terminate()
-      resolve(result)
+/** Auth and hello, then the server's answer: ready, or the build this machine should run instead. */
+function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['role']) {
+  return new Promise<Handshake>((resolve, reject) => {
+    let answered = false
+    const fail = (error: Error) => {
+      if (answered) return
+      answered = true
+      socket.off('message', receive)
+      socket.off('close', closed)
+      reject(error)
     }
-    const aborted = () => finish('closed')
-    options.signal.addEventListener('abort', aborted, { once: true })
-
-    const send = (message: object) => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
+    const closed = (code: number, reason: Buffer) => {
+      const text = reason.toString()
+      fail(
+        code === 1008
+          ? new CanvasError(`Canvas rejected this connection: ${text || 'pair it again'}`)
+          : new CanvasError(`Canvas connection closed (${code || 'no answer'})`),
+      )
     }
-
-    ws.once('open', () => send({ type: 'auth', token: pair.token }))
-    ws.on('message', (data, isBinary) => {
-      if (isBinary) {
-        const frame = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
-        if (frame.length < 5) return
-        const id = frame.readUInt32BE(0)
-        const channel = frame[4]!
-        const bytes = frame.subarray(5)
-        if (channel === lane.stdin) {
-          const input = operations.get(id)?.child.stdin
-          if (input?.writable && !input.write(bytes)) {
-            ws.pause()
-            input.once('drain', () => ws.resume())
-          }
-        } else if (channel === lane.socket) {
-          const socket = sockets.get(id)?.socket
-          if (socket?.writable && !socket.write(bytes)) {
-            ws.pause()
-            socket.once('drain', () => ws.resume())
-          }
-        }
-        return
-      }
-
-      let message: Record<string, unknown>
+    const receive = (data: Buffer, binary: boolean) => {
+      let frame: ServerFrame
       try {
-        const parsed: unknown = JSON.parse(data.toString())
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
-        message = parsed as Record<string, unknown>
+        if (binary) throw new Error()
+        frame = JSON.parse(data.toString())
       } catch {
         return
       }
-      if (message.type === 'ready') {
-        if (message.connectionId !== pair.connectionId) finish('rejected')
-        else if (process.stderr.isTTY)
-          process.stderr.write(`Canvas connected: ${pair.name} (${pair.connectionId})\n`)
-      } else if (message.type === 'exec') startOperation(message)
-      else if (message.type === 'exec-stop' && typeof message.id === 'number')
-        operations.get(message.id)?.kill()
-      else if (
-        message.type === 'socket-open' &&
-        typeof message.id === 'number' &&
-        typeof message.path === 'string'
-      )
-        openSocket(message.id, message.path)
-      else if (typeof message.id === 'number' && message.type === 'stream-end') {
-        if (operations.has(message.id)) operations.get(message.id)?.child.stdin?.end()
-        else sockets.get(message.id)?.socket.pause()
-      } else if (typeof message.id === 'number' && message.type === 'stream-close') {
-        operations.get(message.id)?.kill()
-        const running = sockets.get(message.id)
-        if (running) {
-          running.remoteClosed = true
-          running.socket.destroy()
-        }
+      if (frame.type === 'ready' && !answered) {
+        answered = true
+        socket.off('message', receive)
+        socket.off('close', closed)
+        resolve({ ready: frame })
+      } else if (frame.type === 'upgrade' && !answered) {
+        answered = true
+        socket.off('message', receive)
+        socket.off('close', closed)
+        resolve({ upgrade: frame.server })
+      }
+    }
+    socket.on('message', receive)
+    socket.once('close', closed)
+    socket.once('error', fail)
+    socket.once('open', () => {
+      send(socket, { type: 'auth', token: config.token })
+      send(socket, {
+        type: 'hello',
+        role,
+        build: build(),
+        machine: { name: hostname(), platform: platform(), arch: arch() },
+      })
+    })
+  })
+}
+
+let buildPromise: Promise<Build> | undefined
+const build = () => (buildPromise ??= ownBuild())
+
+function send(socket: WebSocket, frame: ClientFrame) {
+  if (socket.readyState !== WebSocket.OPEN) throw new CanvasError('Canvas connection closed')
+  socket.send(JSON.stringify(frame))
+}
+
+/** The server streams its CLI to a machine that runs another build; the machine becomes that build. */
+async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Build) {
+  const opened = new Promise<OpenFrame>((resolve, reject) => {
+    socket.on('message', (data: Buffer, binary: boolean) => {
+      try {
+        if (binary) return
+        const frame = JSON.parse(data.toString()) as ServerFrame
+        if (frame.type === 'open') resolve(frame)
+      } catch {
+        reject(new CanvasError('Invalid Canvas CLI response'))
       }
     })
-    ws.once('close', (code) => finish(code === 1008 ? 'rejected' : 'closed'))
-    ws.once('error', () => finish('closed'))
-
-    function startOperation(message: Record<string, unknown>) {
-      const { id, operation, args } = message
-      if (
-        typeof id !== 'number' ||
-        !Number.isSafeInteger(id) ||
-        typeof operation !== 'string' ||
-        !Array.isArray(args) ||
-        args.some((arg) => typeof arg !== 'string')
-      ) {
-        if (typeof id === 'number') send({ type: 'exec-exit', id, code: 2 })
-        return
-      }
-      const entry =
-        options.entry ??
-        process.argv[1] ??
-        fileURLToPath(new URL('./connection.mjs', import.meta.url))
-      const child = spawn(
-        process.execPath,
-        [...loaderArguments(), entry, 'internal', operation, ...args],
-        {
-          stdio: ['pipe', 'pipe', 'pipe'],
-        },
-      )
-      let killing: ReturnType<typeof setTimeout> | undefined
-      const running: RunningOperation = {
-        child,
-        kill() {
-          if (child.exitCode !== null || child.signalCode !== null) return
-          child.stdin?.destroy()
-          child.kill('SIGTERM')
-          killing ??= setTimeout(() => child.kill('SIGKILL'), 2000)
-          killing.unref()
-        },
-      }
-      operations.set(id, running)
-      const sendOutput = (stream: Readable, channel: number) => {
-        stream.on('data', (chunk: Buffer) => {
-          if (ws.readyState !== WebSocket.OPEN) return
-          ws.send(binaryFrame(id, channel, chunk), (error) => {
-            if (error) stream.destroy?.(error)
-            else if (ws.bufferedAmount < 512 * 1024) stream.resume?.()
-          })
-          if (ws.bufferedAmount > 1024 * 1024) stream.pause?.()
-        })
-      }
-      if (child.stdout) sendOutput(child.stdout, lane.stdout)
-      if (child.stderr) sendOutput(child.stderr, lane.stderr)
-      child.once('close', (code) => {
-        clearTimeout(killing)
-        operations.delete(id)
-        send({ type: 'exec-exit', id, code })
-      })
-    }
-
-    function openSocket(id: number, path: string) {
-      if (!path.startsWith('/') || path.length > 1000 || /[:\x00-\x1f\x7f]/u.test(path)) {
-        send({ type: 'socket-error', id, error: 'Invalid Unix socket path' })
-        return
-      }
-      const socket = createConnection(path)
-      const running: RunningSocket = { socket, remoteClosed: false }
-      sockets.set(id, running)
-      socket.once('connect', () => send({ type: 'socket-opened', id }))
-      socket.on('data', (chunk: Buffer) => {
-        if (ws.readyState !== WebSocket.OPEN) return
-        ws.send(binaryFrame(id, lane.socket, chunk), (error) => {
-          if (error) socket.destroy(error)
-          else ws.resume()
-        })
-        if (ws.bufferedAmount > 1024 * 1024) ws.pause()
-      })
-      socket.once('end', () => send({ type: 'stream-end', id }))
-      socket.once('close', () => {
-        sockets.delete(id)
-        if (!running.remoteClosed) send({ type: 'stream-close', id })
-      })
-      socket.once('error', (error) => {
-        sockets.delete(id)
-        send({ type: 'socket-error', id, error: error.message })
-      })
-    }
+    socket.once('close', () => reject(new CanvasError('Canvas connection closed')))
   })
+  const { id, stream } = await opened
+  if (stream.kind !== 'bundle') throw new CanvasError('Invalid Canvas CLI response')
+  const payload = await collectBundle(dial(config.endpoint), config, id)
+  if (createHash('sha256').update(payload).digest('hex') !== server.hash)
+    throw new CanvasError('Canvas sent a damaged CLI')
+  const incoming = await stageIncoming(payload)
+  const { payload: installed } = await install(server.hash, process.execPath, incoming)
+  return installed
 }
 
-function pause(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
-}
-
-export async function runConnect(
-  options: {
-    configFile?: string
-    entry?: string
-    signal?: AbortSignal
-  } = {},
-) {
-  const pair = await readPair(options.configFile)
-  const controller = options.signal ? undefined : new AbortController()
-  const signal = options.signal ?? controller!.signal
-  const abort = () => controller?.abort()
-  if (!options.signal) {
-    process.once('SIGINT', abort)
-    process.once('SIGTERM', abort)
-  }
-  try {
-    let delay = 250
-    while (!signal.aborted) {
-      const result = await serveConnection(pair, { signal, entry: options.entry })
-      if (result === 'rejected') throw new Error('Canvas rejected this connection')
-      if (signal.aborted) return
-      if (process.stderr.isTTY) process.stderr.write('Canvas disconnected; reconnecting\n')
-      await pause(delay, signal)
-      delay = Math.min(delay * 2, 5000)
-    }
-  } finally {
-    if (!options.signal) {
-      process.off('SIGINT', abort)
-      process.off('SIGTERM', abort)
-    }
-  }
-}
-
-export async function connectCommand(args: string[]): Promise<number> {
-  const [action, url, ...extra] = args
-  if (action === '--help' || action === '-h' || action === 'help') {
-    process.stdout.write('Usage: canvas connect | canvas connect pair <url>\n')
-    return 0
-  }
-  if (action === undefined) {
+function stageIncoming(bytes: Buffer) {
+  return (async () => {
+    const root = payloadRoot()
+    await mkdir(root, { recursive: true, mode: 0o700 })
+    const from = join(root, `.incoming.${randomBytes(8).toString('hex')}`)
+    const handle = await open(from, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
     try {
-      await runConnect()
-      return 0
-    } catch (error) {
-      process.stderr.write(
-        `canvas connect: ${error instanceof Error ? error.message : 'Connection failed'}\n`,
-      )
-      return 1
+      await handle.writeFile(bytes)
+      await handle.sync()
+    } finally {
+      await handle.close()
     }
+    return from
+  })()
+}
+
+/** Dial the stream socket for `id` and read the server's CLI bundle from it. */
+function collectBundle(socket: WebSocket, config: ConnectConfig, id: string) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    socket.once('open', () => send(socket, { type: 'stream', id }))
+    socket.on('message', (data: Buffer, binary: boolean) => {
+      if (!binary) return
+      total += data.length
+      if (total > 64 * 1024 * 1024) {
+        socket.terminate()
+        reject(new CanvasError('Canvas sent an oversized CLI'))
+        return
+      }
+      chunks.push(data)
+    })
+    socket.once('close', () => resolve(Buffer.concat(chunks)))
+    socket.once('error', () => reject(new CanvasError('Canvas connection closed')))
+  })
+}
+
+async function replaceSelf(socket: WebSocket, config: ConnectConfig, server: Build): Promise<number> {
+  const payload = await fetchBuild(socket, config, server)
+  socket.close()
+  const child = spawn(process.execPath, [payload, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+  })
+  return new Promise<number>((resolve) => {
+    child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)))
+    child.once('error', () => resolve(1))
+  })
+}
+
+async function requiredConfig(): Promise<ConnectConfig> {
+  const config = await readConfig()
+  if (!config)
+    throw new CanvasError('This machine is not connected to Canvas; run `canvas connect pair <url>`')
+  return config
+}
+
+/** Opens a socket that carries one short command, once the server accepted it. */
+export async function commandConnection(config = await requiredConfig()): Promise<Duplex> {
+  const socket = dial(config.endpoint)
+  const answer = await handshake(socket, config, 'command')
+  if ('upgrade' in answer) {
+    const code = await replaceSelf(socket, config, answer.upgrade)
+    process.exit(code)
   }
-  if (action !== 'pair' || !url || extra.length) {
-    process.stderr.write('Usage: canvas connect | canvas connect pair <url>\n')
-    return 2
+  return WebSocket.createWebSocketStream(socket, { autoDestroy: true })
+}
+
+/** `canvas connect`: keep this machine's connection open until interrupted. */
+export async function runForeground(config = await requiredConfig()): Promise<never> {
+  let delay = 500
+  for (;;) {
+    const socket = dial(config.endpoint)
+    try {
+      const answer = await handshake(socket, config, 'foreground')
+      if ('upgrade' in answer) {
+        const code = await replaceSelf(socket, config, answer.upgrade)
+        process.exit(code)
+      }
+      process.stderr.write(`canvas: connected to ${answer.ready.connection.name}\n`)
+      delay = 500
+      await serve(socket, config)
+    } catch (error) {
+      process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    delay = Math.min(delay * 2, 30_000)
   }
+}
+
+/** What a foreground socket is asked, until it closes. */
+function serve(socket: WebSocket, config: ConnectConfig) {
+  return new Promise<void>((resolve) => {
+    socket.on('message', (data: Buffer, binary: boolean) => {
+      if (binary) return
+      let frame: ServerFrame
+      try {
+        frame = JSON.parse(data.toString())
+      } catch {
+        return
+      }
+      if (frame.type === 'open') void openStream(frame, config)
+      else if (frame.type === 'run') void runOperation(socket, frame, config)
+    })
+    socket.once('close', resolve)
+    socket.once('error', () => resolve())
+  })
+}
+
+async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run' }, config: ConnectConfig) {
+  let value: unknown
   try {
-    const paired = await pairCanvas(url)
-    process.stdout.write(`Paired ${paired.name} (${paired.connectionId})\n`)
-    return 0
+    value = await operate(frame.request)
+    send(socket, { type: 'result', id: frame.id, ok: true, value })
   } catch (error) {
-    process.stderr.write(
-      `canvas connect: ${error instanceof Error ? error.message : 'Pairing failed'}\n`,
-    )
-    return 1
+    send(socket, { type: 'result', id: frame.id, ok: false, error: message(error) })
   }
+}
+
+const message = (error: unknown) =>
+  error instanceof Error ? error.message.split('\n')[0]! : 'Canvas operation failed'
+
+function operate(request: MachineRequest): Promise<unknown> {
+  switch (request.operation) {
+    case 'discover-runtime': {
+      const location = { herdrSocket: request.socket, herdrSession: request.session }
+      return request.runtime === 'hc'
+        ? localCoreSocket(location).then((socket) => ({ socket }))
+        : localHerdrSockets(location)
+    }
+    case 'check-files':
+      return regularFiles(request.candidates)
+    case 'inbox-remove':
+      return removeInboxFiles(JSON.stringify(request.paths))
+    default:
+      throw new CanvasError('Unknown Canvas operation')
+  }
+}
+
+/** The machine side of one stream: dial it back, then connect, read, write or send what was asked. */
+async function openStream(frame: OpenFrame, config: ConnectConfig) {
+  const socket = dial(config.endpoint)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve())
+      socket.once('close', () => reject(new CanvasError('Canvas connection closed')))
+      socket.once('error', () => reject(new CanvasError('Canvas connection closed')))
+    })
+    send(socket, { type: 'stream', id: frame.id })
+    const stream = WebSocket.createWebSocketStream(socket, { autoDestroy: true })
+    await serveStream(stream, frame.stream)
+  } catch {
+    socket.terminate()
+  }
+}
+
+async function serveStream(stream: Duplex, request: StreamRequest) {
+  try {
+    switch (request.kind) {
+      case 'socket':
+        return await pipeToSocket(stream, socketPath(request.path))
+      case 'url':
+        if (!['127.0.0.1', '::1', 'localhost'].includes(request.host))
+          throw new CanvasError('Only loopback previews are served')
+        return await pipeToSocket(stream, { host: request.host, port: request.port })
+      case 'file':
+        return await readFileTo(request.path, stream)
+      case 'inbox': {
+        const path = await writeInboxFile(request.name, request.size, stream)
+        stream.end(JSON.stringify({ path }) + '\n')
+        return
+      }
+      case 'bundle':
+        throw new CanvasError('Canvas sent its CLI unsolicited')
+    }
+  } catch (error) {
+    if (!stream.destroyed) stream.end(JSON.stringify({ error: message(error) }) + '\n')
+    else throw error
+  }
+}
+
+/** Unix sockets and Windows named pipes, both as a path Node.js connects to. */
+function socketPath(path: string): string | { host: string; port: number } {
+  if (platform() === 'win32' ? path.startsWith('\\\\') : path.startsWith('/')) return path
+  throw new CanvasError('Invalid runtime socket path')
+}
+
+function pipeToSocket(stream: Duplex, target: string | { host: string; port: number }) {
+  const socket: Socket = createConnection(target)
+  stream.on('error', () => socket.destroy())
+  socket.on('error', () => stream.destroy())
+  socket.pipe(stream)
+  stream.pipe(socket)
+  const close = () => {
+    socket.destroy()
+    stream.destroy()
+  }
+  socket.once('close', close)
+  stream.once('close', close)
+  return new Promise<void>((resolve) => socket.once('close', () => resolve()))
+}
+
+/** `canvas connect [pair <url> [--replace]]`, the entry `canvas` calls. */
+export async function connectCommand(args: string[]): Promise<number> {
+  if (args[0] === 'pair') {
+    const url = args[1]
+    if (!url) throw new UsageError('Give the connection URL: canvas connect pair <url>')
+    const unknown = args.slice(2).filter((arg) => arg !== '--replace')
+    if (unknown.length) throw new UsageError(`Unknown option ${unknown[0]}`)
+    const config = await pairCanvas(url, { replace: args.includes('--replace') })
+    process.stdout.write(`canvas: connected to ${config.name}\n`)
+    process.stdout.write('Run `canvas connect` to keep this machine available to Canvas.\n')
+    return 0
+  }
+  if (args.length) throw new UsageError(`Unknown connect command ${args[0]}`)
+  return await runForeground()
 }

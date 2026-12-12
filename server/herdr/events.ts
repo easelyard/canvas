@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
+import type { HerdrEndpoint } from './api.ts'
 
 // One `events.subscribe` stream of a herdr API socket.
 
@@ -19,21 +20,21 @@ export interface HerdrEventHandlers {
 }
 
 export function subscribeHerdrEvents(
-  endpoint: string | Duplex,
+  endpoint: HerdrEndpoint,
   subscriptions: readonly Record<string, string>[],
   handlers: HerdrEventHandlers,
   options: { timeoutMs?: number } = {},
 ): { close(): void } {
   const id = randomUUID(),
-    socket: Duplex = typeof endpoint === 'string' ? createConnection(endpoint) : endpoint
-  const lines = new LineSplitter(MAX_LINE)
-  let started = false,
+    lines = new LineSplitter(MAX_LINE)
+  let socket: Duplex | undefined,
+    started = false,
     done = false
   const close = () => {
     if (done) return
     done = true
     clearTimeout(timer)
-    socket.destroy()
+    socket?.destroy()
   }
   const end = (reason: string, lost = false) => {
     if (done) return
@@ -45,46 +46,58 @@ export function subscribeHerdrEvents(
     options.timeoutMs ?? 15_000,
   )
   timer.unref()
-  const subscribe = () =>
-    socket.write(
-      JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
-    )
-  if (typeof endpoint === 'string') socket.once('connect', subscribe)
-  else subscribe()
-  socket.on('error', (error) => end(`Herdr API connection failed: ${error.message}`))
-  socket.once('close', () => end('Herdr ended the event subscription'))
-  socket.on('data', (chunk: Buffer) => {
-    let complete: Buffer[]
+  void (async () => {
     try {
-      complete = lines.push(chunk)
-    } catch {
-      end('Herdr event is too large')
+      socket =
+        typeof endpoint === 'string'
+          ? createConnection(endpoint)
+          : typeof endpoint === 'function'
+            ? await endpoint()
+            : endpoint
+    } catch (error) {
+      end(`Herdr API connection failed: ${(error as Error).message}`)
       return
     }
-    for (const line of complete) {
-      if (done) return
-      let message
+    if (done) return socket.destroy()
+    socket.on('error', (error) => end(`Herdr API connection failed: ${error.message}`))
+    socket.once('close', () => end('Herdr ended the event subscription'))
+    socket.on('data', (chunk: Buffer) => {
+      let complete: Buffer[]
       try {
-        message = JSON.parse(line.toString('utf8'))
+        complete = lines.push(chunk)
       } catch {
-        end('Invalid herdr event')
+        end('Herdr event is too large')
         return
       }
-      if (message?.id === id) {
-        // After the start this is how herdr says that events were lost.
-        if (started || message.error || message.result?.type !== 'subscription_started') {
-          end(`Herdr ended the event subscription: ${message.error?.code || 'refused'}`, started)
+      for (const line of complete) {
+        if (done) return
+        let message
+        try {
+          message = JSON.parse(line.toString('utf8'))
+        } catch {
+          end('Invalid herdr event')
           return
         }
-        started = true
-        clearTimeout(timer)
-        handlers.started()
-      } else if (started && typeof message?.event === 'string')
-        handlers.event(
-          message.event,
-          message.data && typeof message.data === 'object' ? message.data : {},
-        )
-    }
-  })
+        if (message?.id === id) {
+          // After the start this is how herdr says that events were lost.
+          if (started || message.error || message.result?.type !== 'subscription_started') {
+            end(`Herdr ended the event subscription: ${message.error?.code || 'refused'}`, started)
+            return
+          }
+          started = true
+          clearTimeout(timer)
+          handlers.started()
+        } else if (started && typeof message?.event === 'string')
+          handlers.event(
+            message.event,
+            message.data && typeof message.data === 'object' ? message.data : {},
+          )
+      }
+    })
+    if (typeof endpoint === 'string') socket.once('connect', () =>
+      socket!.write(JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n'),
+    )
+    else socket.write(JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n')
+  })()
   return { close }
 }

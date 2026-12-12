@@ -7,7 +7,7 @@ import {
 } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { prepareLoopback } from './source-connections.ts'
+import { machines } from './machine.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
@@ -73,7 +73,6 @@ interface Capture extends CapturePreparation {
   publicUrl: URL
   path?: string
   lastActivity: number
-  endpoint?: ReturnType<typeof prepareLoopback>
   closing?: Promise<void>
   cookies: Map<string, AppCookie>
   connections: Set<() => void>
@@ -86,7 +85,6 @@ interface AppCookie {
   secure: boolean
 }
 export interface CaptureOptions {
-  prepare?: typeof prepareLoopback
   onChange?(runtimeId: string, windowId: string): void
 }
 
@@ -97,14 +95,12 @@ export interface CaptureOptions {
  */
 export class CaptureService {
   private readonly captures = new Map<string, Capture>()
-  private readonly prepare: typeof prepareLoopback
   private closed = false
   private timer: ReturnType<typeof setInterval>
   constructor(
     private readonly store: Store,
     private readonly options: CaptureOptions = {},
   ) {
-    this.prepare = options.prepare || prepareLoopback
     store.on('sessions', this.prune)
     store.on('change', this.prune)
     this.timer = setInterval(this.prune, 1000)
@@ -164,14 +160,7 @@ export class CaptureService {
       ready: async (bootstrapUrl) => {
         if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
         const url = this.bootstrap(capture, bootstrapUrl)
-        // Open only this connection's declared loopback service; no browser-host or
-        // arbitrary origin input becomes a connection target.
-        try {
-          capture.endpoint ??= this.prepare(capture.connection, '127.0.0.1', capture.port)
-          await capture.endpoint
-        } catch {
-          throw new CaptureError('capture-forward-unavailable', 'Capture forwarding is unavailable')
-        }
+        // Only this capture's declared loopback service is ever reached.
         if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
         capture.path = url.slice(capture.publicUrl.href.length - 1)
         capture.lastActivity = Date.now()
@@ -257,12 +246,7 @@ export class CaptureService {
     capture.connections.clear()
     capture.cookies.clear()
     capture.path = undefined
-    capture.closing = (capture.endpoint || Promise.resolve(undefined))
-      .then(
-        (endpoint) => endpoint?.close(),
-        () => {},
-      )
-      .catch(() => {})
+    capture.closing = Promise.resolve()
     if (capture.runtimeId && capture.windowId)
       this.options.onChange?.(capture.runtimeId, capture.windowId)
     capture.onEnded?.()
@@ -318,6 +302,15 @@ export class CaptureService {
       path: (match![2] || '/') + url.search,
       publicUrl: new URL(`api/capture/${capture.id}/`, base),
     }
+  }
+  /** One request to the captured application: its own stream, closed with the request. */
+  private stream(capture: Capture) {
+    if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
+    return machines().stream(capture.connection, {
+      kind: 'url',
+      host: '127.0.0.1',
+      port: capture.port,
+    })
   }
   private pruneCookies(capture: Capture): void {
     const now = Date.now()
@@ -515,16 +508,15 @@ export class CaptureService {
     const cancel = () => response.destroy()
     capture.connections.add(cancel)
     response.once('close', () => capture.connections.delete(cancel))
-    void capture
-      .endpoint!.then((transport) => {
-        if (response.destroyed || !this.valid(capture)) return cancel()
+    void this.stream(capture)
+      .then((stream) => {
+        if (response.destroyed) return stream.destroy()
         const upstream = httpRequest(
           {
-            ...transport,
-            port: capture.port,
             method: request.method,
             path,
             headers: this.requestHeaders(request, capture, path, publicUrl),
+            createConnection: () => stream,
             timeout: 30_000,
           },
           (incoming) => {
@@ -571,14 +563,13 @@ export class CaptureService {
       capture.connections.delete(cancel)
       upstreamSocket?.destroy()
     })
-    void capture
-      .endpoint!.then((transport) => {
-        if (socket.destroyed || !this.valid(capture)) return cancel()
+    void this.stream(capture)
+      .then((stream) => {
+        if (socket.destroyed) return stream.destroy()
         const upstream = httpRequest({
-          ...transport,
-          port: capture.port,
           path,
           headers: this.requestHeaders(request, capture, path, publicUrl, true),
+          createConnection: () => stream,
           timeout: 10_000,
         })
         socket.once('close', () => upstream.destroy())

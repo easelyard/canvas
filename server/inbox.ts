@@ -1,6 +1,7 @@
+// Files Canvas places on the machine for a terminal to read, and their cleanup.
+import { once } from 'node:events'
 import { LineSplitter } from './lines.ts'
-import { runOperation, connectionOperation } from './source-cli.ts'
-import { runConnectionHelper } from './source-command.ts'
+import { machines } from './machine.ts'
 import type { Connection } from './state.ts'
 
 export interface InboxFile {
@@ -24,6 +25,7 @@ export function validateInboxFile(value: InboxFile): void {
     throw new Error('invalidFile')
 }
 
+/** Streams a file into the machine's private inbox and returns the path it landed on. */
 export async function writeInboxFile(
   connection: Connection,
   file: InboxFile,
@@ -33,110 +35,80 @@ export async function writeInboxFile(
 ): Promise<string> {
   validateInboxFile(file)
   signal.throwIfAborted()
-  const lines = new LineSplitter(32768)
-  let received = 0,
-    path: string | undefined,
-    settled = false
-  const { promise: result, resolve, reject } = Promise.withResolvers<string>()
-  // Attach immediately: a remote process can fail while the caller reads HTTP.
-  void result.catch(() => {})
-  const fail = (error: Error) => {
+  const stream = await machines().stream(
+    connection,
+    { kind: 'inbox', name: file.name, size: file.size },
+    { signal },
+  )
+  const lines = new LineSplitter(32 * 1024)
+  const answer = Promise.withResolvers<string>()
+  let settled = false
+  const settle = (path?: string, error?: Error) => {
     if (settled) return
     settled = true
-    helper.stop()
-    reject(error)
+    if (path !== undefined) answer.resolve(path)
+    else answer.reject(error ?? new Error('failed'))
   }
-  // The same bounded writer runs locally and over SSH; only Canvas's private inbox is writable.
-  const command = await connectionOperation(connection, 'inbox-write', [
-    file.name,
-    String(file.size),
-  ])
-  signal.throwIfAborted()
-  const helper = runConnectionHelper(command, {
-    signal,
-    failed: (reason) => fail(new Error(reason === 'stalled' ? 'timeout' : 'cancelled')),
-  })
-  const { child, renew } = helper,
-    stdin = child.stdin
-  stdin.on('error', () => fail(new Error('interrupted')))
-  child.on('error', () => fail(new Error('unreachable')))
-  child.stderr.on('data', () => {})
-  child.stdout.on('data', (chunk: Buffer) => {
+  void answer.promise.catch(() => {})
+  stream.on('data', (chunk: Buffer) => {
     let complete: Buffer[]
     try {
       complete = lines.push(chunk)
     } catch {
-      fail(new Error('invalidResponse'))
+      settle(undefined, new Error('invalidResponse'))
+      stream.destroy()
       return
     }
     for (const line of complete) {
       try {
-        const message = JSON.parse(line.toString('utf8'))
-        if (message.ready === true) {
-          if (!settled) renew()
-        } else if (
-          Number.isSafeInteger(message.received) &&
-          message.received >= received &&
-          message.received <= file.size
-        ) {
-          received = message.received
-          if (!settled) {
-            renew()
-            progress(received)
-          }
-        } else if (
+        const message = JSON.parse(line.toString('utf8')) as { path?: unknown; error?: unknown }
+        if (typeof message?.error === 'string') settle(undefined, new Error('failed'))
+        else if (
           typeof message.path === 'string' &&
           message.path.startsWith('/') &&
-          !/[\x00-\x1f\x7f]/u.test(message.path) &&
-          message.path.endsWith('_' + file.name)
+          !/[\x00-\x1f\x7f]/u.test(message.path)
         )
-          path = message.path
+          settle(message.path)
         else throw new Error()
       } catch {
-        fail(new Error('invalidResponse'))
+        settle(undefined, new Error('invalidResponse'))
+        stream.destroy()
       }
     }
   })
-  void helper.exited.then((code) => {
-    if (settled) {
-      // Cancellation can race the durable rename and final stdout message.
-      // Reap a reported completed file after the writer has stopped as well.
-      if (path) void removeInboxFiles(connection, [path]).catch(() => {})
-      return
-    }
-    settled = true
-    if (code === 0 && path && received === file.size) resolve(path)
-    else {
-      if (path) void removeInboxFiles(connection, [path]).catch(() => {})
-      reject(new Error('failed'))
-    }
-  })
+  stream.once('error', () => settle(undefined, new Error('interrupted')))
+  stream.once('close', () => settle(undefined, new Error('interrupted')))
+  const cancelled = () => {
+    stream.destroy()
+    settle(undefined, new Error('cancelled'))
+  }
+  signal.addEventListener('abort', cancelled, { once: true })
   try {
-    const sending = (async () => {
-      let sent = 0
-      for await (const chunk of bytes) {
-        signal.throwIfAborted()
-        if (settled) return await result
-        sent += chunk.byteLength
-        if (sent > file.size) throw new Error('sizeMismatch')
-        await new Promise<void>((ok, fail) =>
-          stdin.write(chunk, (error) => (error ? fail(error) : ok())),
-        )
-      }
-      if (sent !== file.size) throw new Error('incomplete')
-      stdin.end()
-      return await result
-    })()
-    return await Promise.race([result, sending])
+    let sent = 0
+    for await (const chunk of bytes) {
+      signal.throwIfAborted()
+      sent += chunk.byteLength
+      if (sent > file.size) throw new Error('sizeMismatch')
+      if (!stream.write(chunk)) await once(stream, 'drain')
+      if (!settled) progress(sent)
+    }
+    if (sent !== file.size) throw new Error('incomplete')
+    stream.end()
+    const path = await answer.promise
+    return path
   } catch (error) {
-    fail(error instanceof Error ? error : new Error('failed'))
-    return await result
+    stream.destroy()
+    throw error instanceof Error ? error : new Error('failed')
+  } finally {
+    signal.removeEventListener('abort', cancelled)
   }
 }
 
 export async function removeInboxFiles(connection: Connection, paths: string[]): Promise<void> {
   if (!paths.length) return
-  await runOperation(connection, 'inbox-remove', [JSON.stringify(paths)]).catch(() => {
-    throw new Error('cleanupFailed')
-  })
+  await machines()
+    .request(connection, { operation: 'inbox-remove', paths }, { timeoutMs: 30_000 })
+    .catch(() => {
+      throw new Error('cleanupFailed')
+    })
 }

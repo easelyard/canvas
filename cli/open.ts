@@ -3,14 +3,13 @@ import { constants, type Stats } from 'node:fs'
 import { open as openFile, realpath, type FileHandle } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import type { Socket } from 'node:net'
+import { commandConnection } from './connect.ts'
 import {
   CanvasError,
-  connectBridge,
   Lines,
   routingError,
   send,
   settingRefusal,
-  terminalBridge,
   terminalIdentity,
   type Runtime,
   type TerminalIdentity,
@@ -276,12 +275,11 @@ function webAddress(value: string): string {
 export async function openUrl(value: string, runtime?: Runtime) {
   const url = webAddress(value)
   const identity = await terminalIdentity(runtime)
-  const bridge = await terminalBridge(identity)
-  const socket = await connectBridge(bridge)
+  const socket = await commandConnection()
   try {
     await openReference(identity, socket, {
       version: 1,
-      secret: bridge.secret,
+      runtime: identity.runtime,
       nativeSocket: identity.nativeSocket,
       paneId: identity.pane,
       kind: 'url',
@@ -316,12 +314,11 @@ export async function openPath(value: string, runtime?: Runtime) {
   }
   try {
     const identity = await terminalIdentity(runtime)
-    const bridge = await terminalBridge(identity)
-    const socket = await connectBridge(bridge)
+    const socket = await commandConnection()
     try {
       const header = {
         version: 1,
-        secret: bridge.secret,
+        runtime: identity.runtime,
         nativeSocket: identity.nativeSocket,
         paneId: identity.pane,
       }

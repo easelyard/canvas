@@ -7,7 +7,10 @@ import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { validateConnection } from './source-command.ts'
 import { readMark } from './sequence.ts'
-import { closeRuntimeConnections, holding } from './source-connections.ts'
+import { releaseConnection } from './lifecycle.ts'
+import { machines } from './machine.ts'
+import { parseCoreSocket } from './core/endpoint.ts'
+import { parseHerdrSockets } from './herdr/api.ts'
 import {
   followRuntime,
   refreshRuntime,
@@ -189,8 +192,26 @@ export async function probeConnectionRuntime(
   try {
     return { status: 'online', serverVersion: await runtimeOf(runtime).version(runtime, signal) }
   } finally {
-    await closeRuntimeConnections(runtime.connectionId)
+    releaseConnection(runtime.connectionId)
   }
+}
+
+/** The native sockets a runtime listens on, as its machine reports them. */
+export async function runtimeSockets(runtime: RuntimeConnection): Promise<string[]> {
+  const value = await machines().request(
+    runtime,
+    {
+      operation: 'discover-runtime',
+      runtime: runtime.runtime,
+      ...(runtime.herdrSession ? { session: runtime.herdrSession } : {}),
+      ...(runtime.herdrSocket ? { socket: runtime.herdrSocket } : {}),
+    },
+    { timeoutMs: 5_000 },
+  )
+  if (runtime.runtime === 'hc')
+    return [parseCoreSocket(JSON.stringify(value))]
+  const paths = parseHerdrSockets(JSON.stringify(value))
+  return [paths.api, paths.client]
 }
 
 export async function listResources(runtime: RuntimeConnection): Promise<RuntimeResource> {
@@ -313,13 +334,11 @@ export const renameWindow = (
 export const closeWindow = (connection: RuntimeConnection, spaceId: string, windowId: string) =>
   changing(connection, (runtime) => runtime.closeWindow(connection, spaceId, windowId))
 
-export function openTerminal(
+export async function openTerminal(
   connection: RuntimeConnection,
   spaceId: string,
   windowId: string,
 ): Promise<TerminalHandle> {
-  return holding(connection, async () => {
-    await requireResource(connection, spaceId, windowId)
-    return runtimeOf(connection).openTerminal(connection, spaceId, windowId)
-  })
+  await requireResource(connection, spaceId, windowId)
+  return runtimeOf(connection).openTerminal(connection, spaceId, windowId)
 }

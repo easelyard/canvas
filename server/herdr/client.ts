@@ -46,9 +46,7 @@ import {
   type WindowTransport,
 } from '../transport.ts'
 
-export interface HerdrClientOptions {
-  socketPath: string
-  socket?: Duplex
+export type HerdrClientOptions = {
   tabId: string
   cols: number
   rows: number
@@ -57,7 +55,7 @@ export interface HerdrClientOptions {
   readSelection?(params: Record<string, unknown>): Promise<unknown>
   /** Pane titles from herdr's API; the endpoint snapshot carries none that are current. */
   titles?: PaneTitleSource
-}
+} & ({ socketPath: string; socket?: undefined } | { socket: Duplex; socketPath?: undefined })
 interface Request {
   boot: string
   chunks: Buffer[]
@@ -805,6 +803,7 @@ class HerdrClient implements WindowTransport {
 }
 
 export async function createHerdrClient(options: HerdrClientOptions): Promise<WindowTransport> {
-  if (!options.socketPath || !options.tabId) throw new Error('Herdr socket and tab are required')
+  if ((!options.socket && !options.socketPath) || !options.tabId)
+    throw new Error('Herdr socket and tab are required')
   return new HerdrClient(options).connected
 }

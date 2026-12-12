@@ -4,15 +4,15 @@ import { constants, createWriteStream } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { formatBytes } from './open.ts'
+import { commandConnection } from './connect.ts'
 import {
   CanvasError,
-  connectBridge,
   Lines,
   routingError,
   send,
-  machineBridge,
+  machineIdentity,
   settingRefusal,
   UsageError,
   writable,
@@ -53,7 +53,7 @@ function rejection(identity: TerminalIdentity, reply: Record<string, unknown>): 
 
 interface Exchange {
   identity: TerminalIdentity
-  socket: Socket
+  socket: Duplex
   lines: Lines
 }
 
@@ -63,22 +63,15 @@ async function exchange<T>(
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
   // Assets need no pane: outside one, they belong to the connection alone.
-  const { identity, bridge } = await machineBridge(runtime)
-  if (!bridge)
-    throw routingError(
-      identity,
-      identity.pane
-        ? 'no Canvas bridge for this herdr socket'
-        : 'no Canvas connection serves this machine',
-    )
-  const socket = await connectBridge(bridge)
+  const identity = await machineIdentity(runtime)
+  const socket = await commandConnection()
   try {
     const lines = new Lines(socket, 64 * 1024 * 1024)
     await send(
       socket,
       {
         version: 1,
-        secret: bridge.secret,
+        runtime: identity.runtime,
         nativeSocket: identity.nativeSocket,
         paneId: identity.pane,
         kind: 'asset',

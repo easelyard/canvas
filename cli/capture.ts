@@ -6,14 +6,13 @@ import { request } from 'node:http'
 import { createConnection, createServer } from 'node:net'
 import { constants as os } from 'node:os'
 import { basename, dirname, relative, sep } from 'node:path'
+import { commandConnection } from './connect.ts'
 import {
   CanvasError,
-  connectBridge,
   Lines,
   selfCommand,
   send,
   settingRefusal,
-  terminalBridge,
   terminalIdentity,
   UsageError,
   type Runtime,
@@ -301,7 +300,6 @@ export async function captureApplication(
   const port = options.port ?? (await availablePort())
 
   const identity = await terminalIdentity(options.runtime)
-  const bridge = await terminalBridge(identity, 'no Canvas bridge for this terminal')
   let child: (ChildProcess & { terminated?: boolean }) | undefined
   let requested: NodeJS.Signals | undefined
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
@@ -316,13 +314,13 @@ export async function captureApplication(
   }
   for (const name of signals) process.on(name, interrupted)
   const signalled = () => 128 + signalNumber(requested!)
-  const connection = await connectBridge(bridge)
+  const connection = await commandConnection()
   const lines = new Lines(connection)
   let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined
   try {
     await send(connection, {
       version: 1,
-      secret: bridge.secret,
+      runtime: identity.runtime,
       nativeSocket: identity.nativeSocket,
       paneId: identity.pane,
       kind: 'capture',

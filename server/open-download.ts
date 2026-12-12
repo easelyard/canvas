@@ -1,8 +1,6 @@
-import { createServer, type Server, type Socket } from 'node:net'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { chmod, lstat, mkdir, mkdtemp, open, readFile, rm, unlink } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import type { Duplex } from 'node:stream'
 import { Writable, type Readable } from 'node:stream'
 import type { TerminalChannel } from './terminal-channels.ts'
 import {
@@ -13,16 +11,13 @@ import {
   type Connection,
   type RuntimeConnection,
 } from './state.ts'
-import { paneAddress, type RuntimeResource } from './runtimes.ts'
+import { paneAddress, runtimeSockets, type RuntimeResource } from './runtimes.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
 import { LineSplitter } from './lines.ts'
 
 const MAX_HEADER = 16 * 1024
-const MAX_TRANSFERS_PER_SOURCE = 4
-/** Automation requests wait on people and programs, in slots of their own. */
-const MAX_AUTOMATION_PER_SOURCE = 32
 const HANDSHAKE_TIMEOUT = 30_000
 const CONTEXT_TIMEOUT = 10_000
 const STAGED_LIFETIME = 60 * 60_000
@@ -36,12 +31,6 @@ interface Upload {
   complete(target: FileAssetContext): Promise<FileAsset & { temporary: boolean }>
   abort(): Promise<void>
 }
-export interface PreparedOpenBridge {
-  nativeSocket: string
-  remoteSocket?: string
-  cleanup(): Promise<void>
-}
-
 export interface DownloadRecipient {
   socket: TerminalChannel
   sessionId: string
@@ -49,9 +38,6 @@ export interface DownloadRecipient {
 }
 
 export interface OpenDownloadOptions {
-  registryDirectory?: string
-  socketDirectory?: string
-  idleTimeoutMs?: number
   contextTimeoutMs?: number
   progressTimeoutMs?: number
   createUpload(metadata: { filename: string; size: number }): Promise<Upload>
@@ -65,7 +51,7 @@ export interface OpenDownloadOptions {
     runtime: RuntimeConnection,
     windowId: string,
     header: Record<string, unknown>,
-    socket: Socket,
+    socket: Duplex,
     recipient: DownloadRecipient,
   ): Promise<void>
   /** Serves `canvas assets` requests of a connection's terminals. */
@@ -74,66 +60,30 @@ export interface OpenDownloadOptions {
     runtimeId: string,
     window: { id: string; name: string } | undefined,
     header: Record<string, unknown>,
-    socket: Socket,
+    socket: Duplex,
   ): Promise<void>
   /** Serves `canvas automation` requests of a connection's terminals. */
   automation?(
     runtime: RuntimeConnection,
     window: { id: string; name: string } | undefined,
     header: Record<string, unknown>,
-    socket: Socket,
+    socket: Duplex,
   ): Promise<void>
   /** Why the connection's CLI settings refuse this kind of request, if they do. */
   refusal?(connection: Connection, kind: HelperRequest['kind']): string | undefined
-  prepare(runtime: RuntimeConnection, localSocket: string): Promise<PreparedOpenBridge>
-  publishRemote?(runtime: RuntimeConnection, record: RegistryRecord): Promise<() => Promise<void>>
-  /** Deploys the CLI on the connection; the bridge record names it so any `canvas` can hand off. */
-  deployCli(connection: Connection): Promise<{ node: string; payload: string }>
   resources(runtime: RuntimeConnection): Promise<RuntimeResource>
+  /** The runtimes a connection configures, to name the one a command came from. */
+  runtimes(connectionId: string): RuntimeConnection[]
+  /** The native sockets a runtime listens on, as the machine reports them. */
+  sockets(runtime: RuntimeConnection): Promise<string[]>
   recipient(runtimeId: string, windowId: string): Promise<DownloadRecipient | undefined>
-}
-
-interface RegistryRecord {
-  version: 2
-  nativeSocket: string
-  socket: string
-  secret: string
-  node: string
-  payload: string
-}
-
-interface Bridge {
-  connection: Connection
-  runtime: RuntimeConnection
-  record: RegistryRecord
-  root: string
-  server: Server
-  sockets: Set<Socket>
-  /** The sockets of automation requests, which the transfer limit leaves out. */
-  automation: Set<Socket>
-  cleanupRuntime: () => Promise<void>
-  cleanupRegistry: () => Promise<void>
-  signature: string
-}
-
-/** One connection's bridge: who uses it, and the bridge itself, started and closed in turn. */
-interface SourceBridge {
-  connectionId: string
-  runtimeId: string
-  users: number
-  idle?: ReturnType<typeof setTimeout>
-  bridge?: Bridge
-  /** The start or close running now; the next waits for it. */
-  changing: Promise<void>
-  /** A start for this connection, which another caller for it joins. */
-  starting?: { signature: string; promise: Promise<void> }
 }
 
 interface DownloadTicket {
   origin?: FileOrigin
   id: string
   sessionId: string
-  socket: Socket
+  socket: Duplex
   connectionId: string
   runtimeId: string
   windowId: string
@@ -148,7 +98,6 @@ interface DownloadTicket {
   lastProgressAt: number
   body?: Writable
   upload?: Upload
-  releaseSource: () => void
   timer?: ReturnType<typeof setTimeout>
   removeCloseListener: () => void
 }
@@ -159,7 +108,7 @@ interface DirectoryTicket {
   connectionId: string
   runtimeId: string
   sessionId: string
-  socket: Socket
+  socket: Duplex
   recipient: TerminalChannel
   timer: ReturnType<typeof setTimeout>
   cleanup(): void
@@ -187,12 +136,8 @@ type HelperRequest = { paneId: string } & (
 /** The helper's header as a request, or undefined for anything not exactly one. */
 function helperRequest(
   header: Record<string, unknown>,
-  secret: string,
-  nativeSocket?: string,
+  nativeSocket: string,
 ): HelperRequest | undefined {
-  const given = Buffer.from(typeof header.secret === 'string' ? header.secret : ''),
-    expected = Buffer.from(secret)
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return
   const { paneId } = header
   // Assets and automation may come from outside any pane: they then belong to the connection alone.
   if (
@@ -250,7 +195,6 @@ function contentDisposition(
 }
 
 export class OpenDownloadService {
-  private runtimes = new Map<string, SourceBridge>()
   private tickets = new Map<string, DownloadTicket>()
   private directories = new Map<string, DirectoryTicket>()
   private staged = new Map<
@@ -258,165 +202,11 @@ export class OpenDownloadService {
     { sessionId: string; assetId: string; timer: ReturnType<typeof setTimeout> }
   >()
   private stopping = false
-  private readonly registryDirectory: string
-  private readonly socketDirectory: string
 
-  constructor(private readonly options: OpenDownloadOptions) {
-    this.registryDirectory =
-      options.registryDirectory ?? join(homedir(), '.local/state/canvas/bridges')
-    this.socketDirectory = options.socketDirectory ?? tmpdir()
-  }
+  constructor(private readonly options: OpenDownloadOptions) {}
 
-  private runtime(runtimeId: string, connectionId: string) {
-    let entry = this.runtimes.get(runtimeId)
-    if (!entry)
-      this.runtimes.set(
-        runtimeId,
-        (entry = { connectionId, runtimeId, users: 0, changing: Promise.resolve() }),
-      )
-    return entry
-  }
-  /** Runs a start or close of a Runtime bridge after the one before it. */
-  private change(entry: SourceBridge, action: () => Promise<void>) {
-    const next = entry.changing.then(action)
-    entry.changing = next.catch(() => {})
-    return next
-  }
-
-  /** A browser or a transfer uses a Runtime bridge until the returned release. */
-  retainRuntime(runtimeId: string, connectionId: string): () => void {
-    const entry = this.runtime(runtimeId, connectionId)
-    clearTimeout(entry.idle)
-    entry.users++
-    let released = false
-    return () => {
-      if (released) return
-      released = true
-      if (--entry.users || this.stopping) return
-      entry.idle = setTimeout(() => {
-        if (!entry.users) void this.closeRuntime(runtimeId)
-      }, this.options.idleTimeoutMs ?? 20_000)
-      entry.idle.unref()
-    }
-  }
-
-  async ensureRuntime(connection: Connection, runtime: RuntimeConnection): Promise<void> {
-    if (this.stopping) throw new Error('File transfer service is stopping')
-    const entry = this.runtime(runtime.id, connection.id),
-      signature = connectionKey(runtime)
-    if (entry.starting?.signature === signature) return await entry.starting.promise
-    const promise = this.change(entry, async () => {
-      if (entry.bridge?.signature === signature) return
-      if (entry.bridge) await this.closeBridge(entry.bridge)
-      await this.startSource(entry, connection, runtime, signature)
-    })
-    const starting = (entry.starting = { signature, promise })
-    try {
-      await promise
-    } finally {
-      if (entry.starting === starting) entry.starting = undefined
-    }
-  }
-
-  private async startSource(
-    entry: SourceBridge,
-    connection: Connection,
-    runtime: RuntimeConnection,
-    signature: string,
-  ) {
-    const cli = await this.options.deployCli(connection)
-
-    const root = await mkdtemp(join(this.socketDirectory, 'cv-open-'))
-    await chmod(root, 0o700)
-    const localSocket = join(root, 'bridge.sock')
-    const secret = randomBytes(32).toString('base64url')
-    const sockets = new Set<Socket>()
-    let prepared: PreparedOpenBridge | undefined
-    let cleanupRegistry = async () => {}
-    const server = createServer({ allowHalfOpen: true }, (socket) => {
-      sockets.add(socket)
-      socket.once('close', () => sockets.delete(socket))
-      socket.on('error', () => socket.destroy())
-      this.accept(connection, runtime, secret, socket)
-    })
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject)
-        server.listen(localSocket, resolve)
-      })
-      await chmod(localSocket, 0o600)
-      prepared = await this.options.prepare(runtime, localSocket)
-      const record: RegistryRecord = {
-        version: 2,
-        nativeSocket: prepared.nativeSocket,
-        socket: connection.transport === 'ssh' ? prepared.remoteSocket! : localSocket,
-        secret,
-        node: cli.node,
-        payload: cli.payload,
-      }
-      if (!record.socket || !record.nativeSocket.startsWith('/'))
-        throw new Error('Native terminal file bridge could not be identified')
-      const bridge: Bridge = {
-        connection,
-        runtime,
-        record,
-        root,
-        server,
-        sockets,
-        automation: new Set(),
-        cleanupRuntime: prepared.cleanup,
-        cleanupRegistry: async () => {},
-        signature,
-      }
-      entry.bridge = bridge
-      if (connection.transport === 'ssh') {
-        if (!this.options.publishRemote)
-          throw new Error('Remote file bridge registry is unavailable')
-        bridge.cleanupRegistry = cleanupRegistry = await this.options.publishRemote(runtime, record)
-      } else bridge.cleanupRegistry = cleanupRegistry = await this.publishLocal(record)
-    } catch (error) {
-      if (entry.bridge?.root === root) entry.bridge = undefined
-      await cleanupRegistry().catch(() => {})
-      if (prepared) await prepared.cleanup().catch(() => {})
-      for (const socket of sockets) socket.destroy()
-      await new Promise<void>((resolve) => server.close(() => resolve())).catch(() => {})
-      await rm(root, { recursive: true, force: true })
-      throw error
-    }
-  }
-
-  private async publishLocal(record: RegistryRecord): Promise<() => Promise<void>> {
-    await mkdir(this.registryDirectory, { recursive: true, mode: 0o700 })
-    const directory = await lstat(this.registryDirectory)
-    const uid = typeof process.getuid === 'function' ? process.getuid() : directory.uid
-    if (
-      !directory.isDirectory() ||
-      directory.isSymbolicLink() ||
-      (directory.mode & 0o777) !== 0o700 ||
-      directory.uid !== uid
-    )
-      throw new Error('Canvas helper registry permissions are unsafe')
-    const filename = join(this.registryDirectory, `${randomUUID()}.json`)
-    const handle = await open(filename, 'wx', 0o600)
-    try {
-      await handle.writeFile(JSON.stringify(record))
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    return async () => {
-      try {
-        if ((await readFile(filename, 'utf8')) === JSON.stringify(record)) await unlink(filename)
-      } catch {}
-    }
-  }
-
-  private accept(
-    connection: Connection,
-    runtime: RuntimeConnection,
-    secret: string,
-    socket: Socket,
-  ): void {
+  /** Serves one command socket of a connection: a kind header, then the request's bytes. */
+  serve(connection: Connection, socket: Duplex): void {
     socket.pause()
     socket.setTimeout(HANDSHAKE_TIMEOUT, () => socket.destroy())
     const lines = new LineSplitter(MAX_HEADER)
@@ -441,21 +231,21 @@ export class OpenDownloadService {
         socket.end(rejected)
         return
       }
-      void this.acceptHeader(connection, runtime, secret, socket, complete[0]!).catch(() =>
-        socket.destroy(),
-      )
+      void this.acceptHeader(connection, socket, complete[0]!).catch(() => socket.destroy())
     }
     socket.on('data', readHeader)
     socket.resume()
   }
 
-  private async acceptHeader(
-    connection: Connection,
-    runtime: RuntimeConnection,
-    secret: string,
-    socket: Socket,
-    line: Buffer,
-  ): Promise<void> {
+  /** The runtime a command names, by the native socket it reported itself at. */
+  private async runtimeAt(connection: Connection, nativeSocket: string) {
+    for (const runtime of this.options.runtimes(connection.id)) {
+      const sockets = await this.options.sockets(runtime).catch(() => [] as string[])
+      if (sockets.includes(nativeSocket)) return runtime
+    }
+  }
+
+  private async acceptHeader(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
     const refuse = (reason?: string) => {
       socket.end(reason ? jsonLine({ ok: false, reason }) : rejected)
     }
@@ -465,25 +255,13 @@ export class OpenDownloadService {
     } catch {
       return refuse()
     }
-    const request =
-      header && typeof header === 'object' && !Array.isArray(header)
-        ? helperRequest(
-            header as Record<string, unknown>,
-            secret,
-            this.runtimes.get(runtime.id)?.bridge?.record.nativeSocket,
-          )
-        : undefined
+    if (!header || typeof header !== 'object' || Array.isArray(header)) return refuse()
+    const nativeSocket = (header as Record<string, unknown>).nativeSocket
+    if (typeof nativeSocket !== 'string') return refuse()
+    const runtime = await this.runtimeAt(connection, nativeSocket).catch(() => undefined)
+    if (!runtime) return refuse()
+    const request = helperRequest(header as Record<string, unknown>, nativeSocket)
     if (!request) return refuse()
-    const bridge = this.runtimes.get(runtime.id)?.bridge
-    if (!bridge || bridge.connection !== connection || bridge.runtime.id !== runtime.id)
-      return refuse()
-    // A session waiting on its workers never takes the slots of the connection's other commands.
-    if (request.kind === 'automation') {
-      if (bridge.automation.size >= MAX_AUTOMATION_PER_SOURCE) return refuse('automation-busy')
-      bridge.automation.add(socket)
-      socket.once('close', () => bridge.automation.delete(socket))
-    } else if (bridge.sockets.size - bridge.automation.size > MAX_TRANSFERS_PER_SOURCE)
-      return refuse()
     const refused = this.options.refusal?.(connection, request.kind)
     if (refused) return refuse(refused)
     // Only a pane is looked for among the windows: a request from outside any pane names none.
@@ -504,7 +282,6 @@ export class OpenDownloadService {
     // Assets and automation need no browser; a pane Canvas cannot name leaves only its connection.
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')
-      socket.once('close', this.retainRuntime(runtime.id, connection.id))
       return this.options.assets(
         connection,
         runtime.id,
@@ -515,7 +292,6 @@ export class OpenDownloadService {
     }
     if (request.kind === 'automation') {
       if (!this.options.automation) return refuse('automation-unavailable')
-      socket.once('close', this.retainRuntime(runtime.id, connection.id))
       return this.options.automation(
         runtime,
         matches.length === 1 ? matches[0] : undefined,
@@ -536,7 +312,6 @@ export class OpenDownloadService {
       return refuse('not-attached')
     if (request.kind === 'capture') {
       if (!this.options.capture) return refuse('capture-unavailable')
-      socket.once('close', this.retainRuntime(runtime.id, connection.id))
       return this.options.capture(
         runtime,
         window.id,
@@ -568,7 +343,6 @@ export class OpenDownloadService {
       transferred: 0,
       recipient: recipient.socket,
       lastProgressAt: 0,
-      releaseSource: this.retainRuntime(runtime.id, connection.id),
       removeCloseListener: () => {},
     }
     const onClose = () => this.finish(ticket, 'failed', 'disconnected')
@@ -586,7 +360,7 @@ export class OpenDownloadService {
     connection: Connection,
     runtime: RuntimeConnection,
     path: string,
-    socket: Socket,
+    socket: Duplex,
     recipient: DownloadRecipient,
     kind: 'directory' | 'url',
   ): Promise<void> {
@@ -597,7 +371,6 @@ export class OpenDownloadService {
       return
     }
     const id = randomBytes(32).toString('base64url')
-    const release = this.retainRuntime(runtime.id, connection.id)
     const onClose = () => this.finishDirectory(id, 'not-attached')
     const onData = () => this.finishDirectory(id, 'invalid-directory')
     const timer = setTimeout(
@@ -619,7 +392,6 @@ export class OpenDownloadService {
         socket.off('close', onClose)
         socket.off('data', onData)
         recipient.socket.off('close', onClose)
-        release()
       },
     }
     this.directories.set(id, ticket)
@@ -705,7 +477,6 @@ export class OpenDownloadService {
     this.tickets.delete(ticket.id)
     clearTimeout(ticket.timer)
     ticket.removeCloseListener()
-    ticket.releaseSource()
     const socket = ticket.socket
     if (!socket.destroyed && !socket.writableEnded) {
       socket.end(
@@ -895,44 +666,16 @@ export class OpenDownloadService {
     }
   }
 
-  async closeRuntime(runtimeId: string): Promise<void> {
-    const entry = this.runtimes.get(runtimeId)
-    if (!entry) return
-    clearTimeout(entry.idle)
-    await this.change(entry, async () => {
-      if (entry.bridge) await this.closeBridge(entry.bridge)
-    })
-    if (!entry.users && !entry.bridge && this.runtimes.get(runtimeId) === entry)
-      this.runtimes.delete(runtimeId)
-  }
-
-  async closeConnection(connectionId: string): Promise<void> {
-    await Promise.all(
-      [...this.runtimes.values()]
-        .filter((entry) => entry.connectionId === connectionId)
-        .map((entry) => this.closeRuntime(entry.runtimeId)),
-    )
-  }
-
-  private async closeBridge(bridge: Bridge): Promise<void> {
-    const { id: runtimeId } = bridge.runtime,
-      entry = this.runtimes.get(runtimeId)
-    if (entry?.bridge === bridge) entry.bridge = undefined
+  /** A connection is gone: what waits on its machine ends. */
+  closeConnection(connectionId: string): void {
     for (const [id, ticket] of this.tickets)
-      if (ticket.runtimeId === runtimeId) this.cancelTicket(id)
+      if (ticket.connectionId === connectionId) this.cancelTicket(id)
     for (const [id, ticket] of this.directories)
-      if (ticket.runtimeId === runtimeId) this.finishDirectory(id, 'not-attached')
-    for (const socket of bridge.sockets) socket.destroy()
-    await bridge.cleanupRegistry().catch(() => {})
-    await bridge.cleanupRuntime().catch(() => {})
-    await new Promise<void>((resolve) => bridge.server.close(() => resolve()))
-    await rm(bridge.root, { recursive: true, force: true })
+      if (ticket.connectionId === connectionId) this.finishDirectory(id, 'not-attached')
   }
 
   async closeAll(): Promise<void> {
     this.stopping = true
-    for (const entry of this.runtimes.values()) entry.users = 0
-    await Promise.all([...this.runtimes.keys()].map((id) => this.closeRuntime(id)))
     for (const id of this.tickets.keys()) this.cancelTicket(id)
     for (const id of this.directories.keys()) this.finishDirectory(id, 'not-attached')
     for (const staged of this.staged.values()) clearTimeout(staged.timer)

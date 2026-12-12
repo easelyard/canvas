@@ -17,7 +17,7 @@ import {
 import { internal } from './internal.ts'
 import { connectCommand } from './connect.ts'
 import { openPath, openUrl } from './open.ts'
-import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
+import { CanvasError, UsageError, type Runtime } from './terminal.ts'
 
 const routing = `Routing uses HERDR_SOCKET_PATH and HERDR_PANE_ID, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID,
 from this process. A daemon must receive the originating pane's values for each invocation.`
@@ -288,7 +288,6 @@ async function run(name: keyof typeof commands, args: string[]): Promise<number>
     return 0
   }
   const runtime = runtimeOf(values.runtime)
-  await handOff(runtime)
   if (name === 'capture') {
     const number = (value: unknown, fallback?: number) => {
       if (value === undefined) return fallback
@@ -378,7 +377,6 @@ async function assetsCommand(argv: string[]): Promise<number> {
     }
     const runtime = runtimeOf(values.runtime)
     // Assets work outside any pane too (a daemon, a tmux-like session): for the connection alone.
-    await handOff(runtime, true)
     const allowed: Record<string, string[]> = {
       push: ['name', 'description', 'to', 'replace', 'runtime'],
       list: ['all', 'runtime'],
@@ -553,7 +551,6 @@ async function automationCommand(argv: string[]): Promise<number> {
       ...(values.force ? { force: true } : {}),
     }
     const runtime = runtimeOf(values.runtime)
-    await handOff(runtime, true)
     const reply = await automationRequest(request, runtime)
     printResult(request.action, reply, !!values.json || !process.stdout.isTTY)
     // The id alone goes to standard output, for a script to keep; how to keep it, to a person.

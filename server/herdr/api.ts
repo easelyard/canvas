@@ -16,6 +16,8 @@ export interface HerdrSockets {
   client: string
 }
 export type HerdrSocketProvider = string | (() => Promise<Duplex>)
+/** A herdr API endpoint: a socket path, a fresh socket per request, or a caller-owned socket. */
+export type HerdrEndpoint = HerdrSocketProvider | Duplex
 
 export function validateHerdrLocation(location: HerdrLocation): void {
   if (
@@ -96,7 +98,7 @@ export function parseHerdrSockets(text: string): HerdrSockets {
 export class HerdrApiError extends Error {}
 
 export async function herdrApiRequest(
-  endpoint: HerdrSocketProvider | Duplex,
+  endpoint: HerdrEndpoint,
   method: string,
   params: Record<string, unknown> = {},
   options: { timeoutMs?: number; maxResponseBytes?: number; signal?: AbortSignal } = {},

@@ -6,8 +6,9 @@ import {
   type OutgoingHttpHeaders,
 } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
-import { prepareLoopback } from './source-connections.ts'
+import { machines } from './machine.ts'
 import { isLoopbackHost } from './loopback.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 
@@ -52,11 +53,6 @@ interface Grant {
   active: number
   connections: Set<() => void>
 }
-interface Endpoint {
-  users: Set<string>
-  ready: ReturnType<typeof prepareLoopback>
-  closing?: Promise<void>
-}
 export interface OpenedUrl {
   url: string
   forwarded: boolean
@@ -65,12 +61,10 @@ export interface OpenedUrl {
 /** Only a registered connection's loopback service is reachable through a scoped grant. */
 export class UrlForwardService {
   private grants = new Map<string, Grant>()
-  private endpoints = new Map<string, Endpoint>()
   private timer: ReturnType<typeof setInterval>
   private closing?: Promise<void>
   constructor(
     private readonly store: Store,
-    private readonly prepare = prepareLoopback,
     private readonly now = Date.now,
   ) {
     store.on('sessions', this.prune)
@@ -117,9 +111,6 @@ export class UrlForwardService {
     grant.used = this.now()
     return { url: `${PREFIX}${grant.id}${url.pathname}${url.search}${url.hash}`, forwarded: true }
   }
-  private key(grant: Grant) {
-    return `${grant.connectionId}:${grant.sourceKey}:${grant.host}:${grant.port}`
-  }
   private valid(grant: Grant) {
     const connection = this.store.get<Connection>('connection', grant.connectionId)
     return (
@@ -129,24 +120,9 @@ export class UrlForwardService {
       (grant.active > 0 || this.now() - grant.used < IDLE)
     )
   }
-  private release(key: string, endpoint: Endpoint) {
-    return (endpoint.closing ??= endpoint.ready
-      .then(
-        (value) => value.close(),
-        () => {},
-      )
-      .catch(() => {})
-      .finally(() => {
-        if (this.endpoints.get(key) === endpoint) this.endpoints.delete(key)
-      }))
-  }
   private remove(grant: Grant) {
     this.grants.delete(grant.id)
     for (const cancel of grant.connections) cancel()
-    const key = this.key(grant),
-      endpoint = this.endpoints.get(key)
-    endpoint?.users.delete(grant.id)
-    if (endpoint && !endpoint.users.size) void this.release(key, endpoint)
   }
   private prune = () => {
     for (const grant of this.grants.values()) if (!this.valid(grant)) this.remove(grant)
@@ -161,7 +137,6 @@ export class UrlForwardService {
       this.store.off('sessions', this.prune)
       this.store.off('change', this.prune)
       for (const grant of [...this.grants.values()]) this.remove(grant)
-      await Promise.all([...this.endpoints].map(([key, endpoint]) => this.release(key, endpoint)))
     })())
   }
   private target(request: IncomingMessage) {
@@ -176,27 +151,19 @@ export class UrlForwardService {
     grant.used = this.now()
     return { grant, path: (match![2] || '/') + url.search }
   }
-  private async endpoint(grant: Grant) {
-    const key = this.key(grant)
-    let endpoint = this.endpoints.get(key)
-    if (endpoint?.closing) {
-      await endpoint.closing
-      endpoint = this.endpoints.get(key)
-    }
-    if (!this.grants.has(grant.id) || !this.valid(grant)) throw new Error('Web service expired')
-    if (!endpoint) {
-      const connection = this.store.get<Connection>('connection', grant.connectionId)
-      if (!connection || !this.valid(grant)) throw new Error('Web service expired')
-      endpoint = { users: new Set(), ready: this.prepare(connection, grant.host, grant.port) }
-      this.endpoints.set(key, endpoint)
-      endpoint.ready.catch(() => {
-        if (this.endpoints.get(key) === endpoint) this.endpoints.delete(key)
-      })
-    }
-    endpoint.users.add(grant.id)
-    const transport = await endpoint.ready
-    if (!this.grants.has(grant.id) || !this.valid(grant)) throw new Error('Web service expired')
-    return transport
+  /** One loopback request on the machine: its own stream, closed with the request. */
+  private stream(grant: Grant) {
+    const connection = this.store.get<Connection>('connection', grant.connectionId)
+    if (!this.grants.has(grant.id) || !this.valid(grant) || !connection)
+      throw new Error('Web service expired')
+    return machines().stream(connection, { kind: 'url', host: grant.host, port: grant.port })
+  }
+  private connect(grant: Grant, stream: Duplex) {
+    if (grant.protocol !== 'https:') return stream
+    return tlsConnect({
+      socket: stream,
+      servername: new URL(grant.origin).hostname.replace(/^\[|\]$/gu, ''),
+    })
   }
   private headers(request: IncomingMessage, grant: Grant, upgrade = false): OutgoingHttpHeaders {
     const headers: OutgoingHttpHeaders = {}
@@ -307,17 +274,15 @@ export class UrlForwardService {
       grant.connections.delete(cancel)
     }
     response.once('close', finish)
-    void this.endpoint(grant)
-      .then((transport) => {
-        if (response.destroyed) return
-        const upstream = (grant.protocol === 'https:' ? httpsRequest : httpRequest)(
+    void this.stream(grant)
+      .then((stream) => {
+        if (response.destroyed) return stream.destroy()
+        const upstream = httpRequest(
           {
-            ...transport,
-            port: grant.port,
-            servername: new URL(grant.origin).hostname.replace(/^\[|\]$/gu, ''),
             method: request.method,
             path,
             headers: this.headers(request, grant),
+            createConnection: () => this.connect(grant, stream),
             timeout: 30_000,
           },
           (incoming) => {
@@ -364,15 +329,13 @@ export class UrlForwardService {
       grant.connections.delete(cancel)
       upstreamSocket?.destroy()
     })
-    void this.endpoint(grant)
-      .then((transport) => {
-        if (socket.destroyed) return
-        const upstream = (grant.protocol === 'https:' ? httpsRequest : httpRequest)({
-          ...transport,
-          port: grant.port,
-          servername: new URL(grant.origin).hostname.replace(/^\[|\]$/gu, ''),
+    void this.stream(grant)
+      .then((stream) => {
+        if (socket.destroyed) return stream.destroy()
+        const upstream = httpRequest({
           path,
           headers: this.headers(request, grant, true),
+          createConnection: () => this.connect(grant, stream),
           timeout: 10_000,
         })
         socket.once('close', () => upstream.destroy())

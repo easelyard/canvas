@@ -76,7 +76,7 @@ export function validateConnection(connection: Connection | RuntimeConnection): 
   }
 }
 
-export function sshOptions(connection: Connection): string[] {
+export function sshOptions(connection: Connection, extra: string[] = []): string[] {
   const ssh = parseSshTarget(connection.target!)
   const options = [
     '-T',
@@ -99,7 +99,7 @@ export function sshOptions(connection: Connection): string[] {
       '-o',
       `UserKnownHostsFile="${connection.sshKnownHostsFile.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`,
     )
-  return [...options, '--', ssh.destination]
+  return [...options, ...extra, '--', ssh.destination]
 }
 
 /** How long a helper on a connection may go without a sign of life. */

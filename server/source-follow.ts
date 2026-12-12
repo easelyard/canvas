@@ -1,9 +1,8 @@
-// One watch of each connection, shared by whoever follows it. While anyone does, the connection's
-// connections are held, so its SSH forward lasts until it breaks.
+// One watch of each connection, shared by whoever follows it.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
-import { holdConnections, onRelease } from './source-connections.ts'
+import { onRelease } from './lifecycle.ts'
 import type { RuntimeConnection } from './state.ts'
 import type { ReadMark } from './sequence.ts'
 
@@ -63,7 +62,6 @@ class Follower<T> {
     return logIdentifier(this.connection.id)
   }
   private async run(start: StartWatch<T>) {
-    await using _held = holdConnections(this.connection)
     const { signal } = this.stopping
     while (!signal.aborted) {
       await this.watchOnce(start)

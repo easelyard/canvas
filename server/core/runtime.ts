@@ -1,23 +1,15 @@
 // The herdr-core runtime: its socket, resources, operations and windows.
-import { ensureSocketTunnel } from '../ssh-tunnels.ts'
-import { connectTransport } from '../connect-transport.ts'
 import type { Duplex } from 'node:stream'
 import type { RuntimeConnection } from '../state.ts'
 import { CoreRpc } from '../core/rpc.ts'
-import { localCoreSocket, parseCoreSocket } from '../core/endpoint.ts'
-import { runOperation } from '../source-cli.ts'
+import { parseCoreSocket } from '../core/endpoint.ts'
 import { CoreLayout } from '../core/layout.ts'
 import { createCoreClient } from '../core/client.ts'
 import { validateConnection } from '../source-command.ts'
 import { watchCore } from './watch.ts'
 import type { StartWatch } from '../source-follow.ts'
-import {
-  forgetEndpoint,
-  holding,
-  rememberEndpoint,
-  trackTerminal,
-  tunnelRequest,
-} from '../source-connections.ts'
+import { machines } from '../machine.ts'
+import { forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
   type Runtime,
@@ -31,27 +23,26 @@ async function discoverCoreSocket(
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted()
-  const location = { herdrSocket: connection.herdrSocket, herdrSession: connection.herdrSession }
-  if (connection.transport === 'local') return localCoreSocket(location)
-  return parseCoreSocket(
-    await runOperation(connection, 'core-socket', [JSON.stringify(location)], { signal }),
+  const value = await machines().request(
+    connection,
+    {
+      operation: 'discover-runtime',
+      runtime: 'hc',
+      ...(connection.herdrSession ? { session: connection.herdrSession } : {}),
+      ...(connection.herdrSocket ? { socket: connection.herdrSocket } : {}),
+    },
+    { signal, timeoutMs: 5_000 },
   )
+  return parseCoreSocket(JSON.stringify(value))
 }
 
 async function connectedCoreSocket(
   connection: RuntimeConnection,
   signal?: AbortSignal,
-): Promise<string | Duplex> {
+): Promise<Duplex> {
   const socket = await rememberEndpoint(connection, () => discoverCoreSocket(connection, signal))
   signal?.throwIfAborted()
-  if (connection.transport === 'connect')
-    return connectTransport.openSocket(connection.connectionId, socket)
-  if (connection.transport === 'local') return socket
-  const tunnel = await ensureSocketTunnel({
-    ...tunnelRequest(connection, { 'core.sock': socket }),
-    signal,
-  })
-  return tunnel.sockets['core.sock']!
+  return machines().stream(connection, { kind: 'socket', path: socket }, { signal })
 }
 
 async function withCore<T>(
@@ -60,22 +51,17 @@ async function withCore<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   validateConnection(connection)
-  return holding(connection, async () => {
-    const rpc = await connectCore(connection, signal)
-    try {
-      return await operation({ layout: new CoreLayout(rpc), rpc })
-    } finally {
-      rpc.close()
-    }
-  })
+  const rpc = await connectCore(connection, signal)
+  try {
+    return await operation({ layout: new CoreLayout(rpc), rpc })
+  } finally {
+    rpc.close()
+  }
 }
 
 async function connectCore(connection: RuntimeConnection, signal?: AbortSignal): Promise<CoreRpc> {
   try {
-    const socket = await connectedCoreSocket(connection, signal)
-    return typeof socket === 'string'
-      ? await CoreRpc.connect(socket, { signal })
-      : await CoreRpc.connectSocket(socket, { signal })
+    return await CoreRpc.connectSocket(await connectedCoreSocket(connection, signal), { signal })
   } catch (error) {
     forgetEndpoint(connection)
     throw error
@@ -215,24 +201,21 @@ export const coreRuntime: Runtime = {
   closeWindow: (connection, spaceId, windowId) =>
     withCore(connection, ({ layout }) => layout.closeWindow(spaceId, windowId)),
   async openTerminal(connection, spaceId, windowId) {
-    const socket = await connectedCoreSocket(connection)
     const controller = new AbortController()
     let rpc: CoreRpc | undefined,
       connecting = false
-    const { cleanup } = trackTerminal(connection, spaceId, windowId, () => {
-      controller.abort()
-      rpc?.close()
-    })
     return {
-      cleanup,
+      cleanup: async () => {
+        controller.abort()
+        rpc?.close()
+      },
       connect: async (cols, rows) => {
         if (controller.signal.aborted || connecting || rpc)
           throw new Error('Core terminal handle is no longer available')
         connecting = true
-        rpc =
-          typeof socket === 'string'
-            ? await CoreRpc.connect(socket, { signal: controller.signal })
-            : await CoreRpc.connectSocket(socket, { signal: controller.signal })
+        rpc = await CoreRpc.connectSocket(await connectedCoreSocket(connection, controller.signal), {
+          signal: controller.signal,
+        })
         if (controller.signal.aborted) {
           rpc.close()
           throw new Error('Core terminal handle was closed')

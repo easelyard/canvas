@@ -4,17 +4,17 @@ import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
   CanvasError,
-  connectBridge,
   Lines,
-  machineBridge,
+  machineIdentity,
   routingError,
-  BRIDGE_LINE_BYTES,
+  REQUEST_LINE_BYTES,
   quoted,
   requestLine,
   send,
   settingRefusal,
   type Runtime,
 } from './terminal.ts'
+import { commandConnection } from './connect.ts'
 
 export const automationActions = [
   'start',
@@ -159,17 +159,10 @@ export async function automationRequest(
   runtime?: Runtime,
 ): Promise<Record<string, unknown>> {
   // Like Assets, a session may be started and used outside any pane, for the connection alone.
-  const { identity, bridge } = await machineBridge(runtime)
-  if (!bridge)
-    throw routingError(
-      identity,
-      identity.pane
-        ? 'no Canvas bridge for this herdr socket'
-        : 'no Canvas connection serves this machine',
-    )
+  const identity = await machineIdentity(runtime)
   const header = {
     version: 1,
-    secret: bridge.secret,
+    runtime: identity.runtime,
     nativeSocket: identity.nativeSocket,
     paneId: identity.pane,
     kind: 'automation',
@@ -177,11 +170,11 @@ export async function automationRequest(
   }
   // What a send types travels in its one request line, escaped as JSON.
   const size = requestLine(header).length
-  if (size > BRIDGE_LINE_BYTES)
+  if (size > REQUEST_LINE_BYTES)
     throw new CanvasError(
-      `this request is ${size} bytes and Canvas reads at most ${BRIDGE_LINE_BYTES}; send the text in parts`,
+      `this request is ${size} bytes and Canvas reads at most ${REQUEST_LINE_BYTES}; send the text in parts`,
     )
-  const socket = await connectBridge(bridge)
+  const socket = await commandConnection()
   try {
     const lines = new Lines(socket, 16 * 1024 * 1024)
     await send(socket, header)

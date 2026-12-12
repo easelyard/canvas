@@ -1,7 +1,5 @@
 // The herdr runtime: its sockets, resources, operations and windows.
-import { ensureSocketTunnel } from '../ssh-tunnels.ts'
 import type { Duplex } from 'node:stream'
-import { connectTransport } from '../connect-transport.ts'
 import type { RuntimeConnection } from '../state.ts'
 import { createHerdrClient } from '../herdr/client.ts'
 import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
@@ -10,23 +8,16 @@ import { followRuntime, type StartWatch } from '../source-follow.ts'
 import {
   HerdrApiError,
   herdrApiRequest,
-  localHerdrSockets,
   parseHerdrSockets,
   validateHerdrLocation,
+  type HerdrEndpoint,
   type HerdrSockets,
 } from '../herdr/api.ts'
 import { aggregateStatus, herdrStatus } from '../../shared/status.ts'
 import { validateConnection } from '../source-command.ts'
-import { runOperation } from '../source-cli.ts'
-import {
-  closeTerminals,
-  forgetEndpoint,
-  holding,
-  onRelease,
-  rememberEndpoint,
-  trackTerminal,
-  tunnelRequest,
-} from '../source-connections.ts'
+import { machines } from '../machine.ts'
+import { onRelease } from '../lifecycle.ts'
+import { forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
   type PaneResource,
@@ -42,43 +33,46 @@ async function discoverHerdrSockets(
 ): Promise<HerdrSockets> {
   signal?.throwIfAborted()
   validateHerdrLocation(connection)
-  if (connection.transport === 'local') return localHerdrSockets(connection)
-  const location = { herdrSocket: connection.herdrSocket, herdrSession: connection.herdrSession }
-  return parseHerdrSockets(
-    await runOperation(connection, 'herdr-sockets', [JSON.stringify(location)], { signal }),
+  const value = await machines().request(
+    connection,
+    {
+      operation: 'discover-runtime',
+      runtime: 'herdr',
+      ...(connection.herdrSession ? { session: connection.herdrSession } : {}),
+      ...(connection.herdrSocket ? { socket: connection.herdrSocket } : {}),
+    },
+    { signal, timeoutMs: 5_000 },
   )
+  return parseHerdrSockets(JSON.stringify(value))
 }
 
-async function connectedHerdrSockets(
+/** The herdr API as a fresh stream per request, so one request's end never closes another's. */
+async function herdrApi(
   connection: RuntimeConnection,
   signal?: AbortSignal,
-): Promise<{ api: string | Duplex; client: string | Duplex }> {
+): Promise<HerdrEndpoint> {
   const paths = await rememberEndpoint(connection, () => discoverHerdrSockets(connection, signal))
   signal?.throwIfAborted()
-  if (connection.transport === 'connect') {
-    const [api, client] = await Promise.all([
-      connectTransport.openSocket(connection.connectionId, paths.api),
-      connectTransport.openSocket(connection.connectionId, paths.client),
-    ])
-    return { api, client }
-  }
-  if (connection.transport === 'local') return paths
-  const tunnel = await ensureSocketTunnel({
-    ...tunnelRequest(connection, { 'herdr.sock': paths.api, 'herdr-client.sock': paths.client }),
-    signal,
-  })
-  return { api: tunnel.sockets['herdr.sock']!, client: tunnel.sockets['herdr-client.sock']! }
+  return () => machines().stream(connection, { kind: 'socket', path: paths.api }, { signal })
+}
+
+async function herdrClientStream(connection: RuntimeConnection, signal?: AbortSignal): Promise<Duplex> {
+  const paths = await rememberEndpoint(connection, () => discoverHerdrSockets(connection, signal))
+  signal?.throwIfAborted()
+  return machines().stream(connection, { kind: 'socket', path: paths.client }, { signal })
 }
 
 /** Pane titles of each followed herdr connection, as its watch is told them. */
 const followedTitles = new Map<string, PaneTitles>()
-onRelease((connectionId) => {
+/** A connection is gone: what was followed for it is forgotten. */
+export function forgetHerdr(connectionId?: string) {
   for (const [id, titles] of followedTitles)
     if (connectionId === undefined || id === connectionId) {
       followedTitles.delete(id)
       titles.clear()
     }
-})
+}
+onRelease(forgetHerdr)
 function titlesOf(connection: RuntimeConnection): PaneTitles {
   let titles = followedTitles.get(connection.id)
   if (!titles) followedTitles.set(connection.id, (titles = new PaneTitles()))
@@ -89,7 +83,7 @@ const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) =
   validateConnection(connection)
   const titles = titlesOf(connection)
   try {
-    const { api } = await connectedHerdrSockets(connection, signal)
+    const api = await herdrApi(connection, signal)
     const watching = watchHerdr(api, {
       snapshot: (result, read) => handlers.snapshot(listing(connection, result), read),
       pane: (record) => titles.update(record),
@@ -123,17 +117,15 @@ async function requestHerdr(
   ready?: () => void,
 ) {
   validateConnection(connection)
-  return holding(connection, async () => {
-    try {
-      const { api } = await connectedHerdrSockets(connection, signal)
-      ready?.()
-      return await herdrApiRequest(api, method, params, { signal, timeoutMs })
-    } catch (error) {
-      // Only a server that was not reached may listen elsewhere now.
-      if (!(error instanceof HerdrApiError) && !signal?.aborted) forgetEndpoint(connection)
-      throw error
-    }
-  })
+  try {
+    const api = await herdrApi(connection, signal)
+    ready?.()
+    return await herdrApiRequest(api, method, params, { signal, timeoutMs })
+  } catch (error) {
+    // Only a server that was not reached may listen elsewhere now.
+    if (!(error instanceof HerdrApiError) && !signal?.aborted) forgetEndpoint(connection)
+    throw error
+  }
 }
 
 function name(value: string): string {
@@ -400,9 +392,6 @@ export const herdrRuntime: Runtime = {
   },
   async closeSpace(connection, spaceId) {
     const space = await requireSpace(connection, spaceId)
-    await closeTerminals(
-      (terminal) => terminal.connectionId === connection.id && terminal.spaceId === spaceId,
-    )
     await requestHerdr(connection, 'workspace.close', { workspace_id: spaceId })
     // Membership can change while the close is in flight. Never remove a tab
     // that survived in another space, or infer removal from a failed discovery.
@@ -434,35 +423,32 @@ export const herdrRuntime: Runtime = {
   },
   async closeWindow(connection, spaceId, windowId) {
     await requireSpace(connection, spaceId, windowId)
-    await closeTerminals(
-      (terminal) => terminal.connectionId === connection.id && terminal.windowId === windowId,
-    )
     await requestHerdr(connection, 'tab.close', { tab_id: windowId })
   },
   async openTerminal(connection, spaceId, windowId) {
-    const sockets = await connectedHerdrSockets(connection)
     // An open window follows its connection for the titles.
     const titles = titlesOf(connection)
     const following = followRuntime(connection, watch, { snapshot() {}, failed() {} })
-    const { cleanup } = trackTerminal(connection, spaceId, windowId, () =>
-      following[Symbol.dispose](),
-    )
+    const controller = new AbortController()
+    let client: Duplex | undefined
     return {
-      connect: (cols, rows) =>
-        createHerdrClient({
-          socketPath: typeof sockets.client === 'string' ? sockets.client : '',
-          ...(typeof sockets.client === 'string' ? {} : { socket: sockets.client }),
+      connect: async (cols, rows) => {
+        const api = await herdrApi(connection, controller.signal)
+        client = await herdrClientStream(connection, controller.signal)
+        return createHerdrClient({
+          socket: client,
           tabId: windowId,
           cols,
           rows,
-          readSelection: (params) => {
-            if (typeof sockets.api !== 'string')
-              throw new Error('herdr API selection is unavailable over Connect')
-            return herdrApiRequest(sockets.api, 'pane.selection.read', params)
-          },
+          readSelection: (params) => herdrApiRequest(api, 'pane.selection.read', params),
           titles,
-        }),
-      cleanup,
+        })
+      },
+      cleanup: async () => {
+        following[Symbol.dispose]()
+        controller.abort()
+        client?.destroy()
+      },
     }
   },
 }

@@ -4,7 +4,6 @@ import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { bridgeRegistry, listening } from '../terminal.ts'
 import { Refusal } from './refusal.ts'
 
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
@@ -84,36 +83,11 @@ async function writeLauncher(node: string, payload: string) {
   }
 }
 
-/** Payloads named by a live bridge, so another Canvas server's CLI is never removed. */
-async function referencedPayloads() {
-  const referenced = new Set<string>()
-  const directory = bridgeRegistry()
-  for (const name of await readdir(directory).catch(() => [] as string[])) {
-    if (!name.endsWith('.json')) continue
-    try {
-      const record = JSON.parse(await readFile(join(directory, name), 'utf8')) as {
-        socket?: unknown
-        payload?: unknown
-      }
-      if (
-        typeof record.payload === 'string' &&
-        typeof record.socket === 'string' &&
-        (await listening(record.socket))
-      )
-        referenced.add(dirname(record.payload))
-    } catch {
-      /* Not a record this CLI can use. */
-    }
-  }
-  return referenced
-}
-
 async function pruneStale(keep: string) {
-  const root = payloadRoot(),
-    referenced = await referencedPayloads()
+  const root = payloadRoot()
   for (const name of await readdir(root).catch(() => [] as string[])) {
     const path = join(root, name)
-    if (path === keep || referenced.has(path)) continue
+    if (path === keep || name.startsWith('.incoming.')) continue
     const info = await lstat(path).catch(() => undefined)
     if (info?.isDirectory() && Date.now() - info.mtimeMs > STALE_MS)
       await rm(path, { recursive: true, force: true })
