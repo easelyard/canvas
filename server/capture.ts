@@ -1,15 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import {
-  request as httpRequest,
-  type IncomingMessage,
-  type OutgoingHttpHeaders,
-  type ServerResponse,
-} from 'node:http'
+import { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
+import { streamRequest } from './stream-http.ts'
 import { LineSplitter } from './lines.ts'
 
 const PREFIX = '/api/capture/'
@@ -517,17 +513,15 @@ export class CaptureService {
     void this.stream(capture)
       .then((stream) => {
         if (response.destroyed) return stream.destroy()
-        const upstream = httpRequest(
+        const upstream = streamRequest(
+          stream,
           {
             method: request.method,
             path,
             headers: this.requestHeaders(request, capture, path, publicUrl),
-            createConnection: () => stream,
-            timeout: 30_000,
+            timeoutMs: 30_000,
           },
           (incoming) => {
-            // The startup timeout must not terminate a healthy idle SSE stream.
-            upstream.setTimeout(0)
             const headers = this.responseHeaders(incoming.headers, capture, path, publicUrl)
             if (capture.preview === 'static' && (mode === 'raw' || mode === 'download')) {
               if (mode === 'raw') headers['content-type'] = 'text/plain; charset=utf-8'
@@ -540,7 +534,6 @@ export class CaptureService {
           },
         )
         response.once('close', () => upstream.destroy())
-        upstream.once('timeout', () => upstream.destroy())
         upstream.once('error', () => {
           if (!response.headersSent) response.writeHead(502).end(unavailable)
           else cancel()
@@ -572,16 +565,20 @@ export class CaptureService {
     void this.stream(capture)
       .then((stream) => {
         if (socket.destroyed) return stream.destroy()
-        const upstream = httpRequest({
-          path,
-          headers: this.requestHeaders(request, capture, path, publicUrl, true),
-          createConnection: () => stream,
-          timeout: 10_000,
-        })
+        const upstream = streamRequest(
+          stream,
+          {
+            path,
+            headers: this.requestHeaders(request, capture, path, publicUrl, true),
+            timeoutMs: 10_000,
+          },
+          (response) => {
+            response.destroy()
+            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+          },
+        )
         socket.once('close', () => upstream.destroy())
         upstream.once('upgrade', (response, peer, remaining) => {
-          upstream.setTimeout(0)
-          peer.setTimeout(0)
           upstreamSocket = peer
           const headers = this.responseHeaders(response.headers, capture, path, publicUrl)
           headers.connection = 'Upgrade'
@@ -603,11 +600,6 @@ export class CaptureService {
           socket.pipe(peer)
           peer.pipe(socket)
         })
-        upstream.once('response', (response) => {
-          response.destroy()
-          socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
-        })
-        upstream.once('timeout', () => upstream.destroy())
         upstream.once('error', cancel)
         upstream.end()
       })

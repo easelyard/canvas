@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket, WebSocketServer, createWebSocketStream } from 'ws'
 import { CaptureError, CaptureService, serveCaptureRequest } from './capture.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
@@ -122,13 +122,35 @@ async function fixture(
   })
   const { base } = await listen(backend)
   let endpointsClosed = 0
+  // The machine carries each request over a WebSocket stream, as `canvas connect` dials back: the
+  // server sees a duplex without socket methods, never the machine's own TCP socket.
+  const relay = createServer()
+  const relaySockets = new WebSocketServer({ noServer: true })
+  relay.on('upgrade', (_request, socket, head) => {
+    relaySockets.handleUpgrade(_request, socket, head, (peer) => {
+      const upstreamSocket = createConnection({ host: '127.0.0.1', port: target.port })
+      const machine = createWebSocketStream(peer, { autoDestroy: true })
+      machine.on('error', () => upstreamSocket.destroy())
+      upstreamSocket.on('error', () => machine.destroy())
+      upstreamSocket.pipe(machine)
+      machine.pipe(upstreamSocket)
+      const close = () => {
+        upstreamSocket.destroy()
+        machine.destroy()
+      }
+      upstreamSocket.once('close', close)
+      machine.once('close', close)
+      upstreamSocket.once('close', () => endpointsClosed++)
+    })
+  })
+  const relayTarget = await listen(relay)
   // The machine opens one loopback stream per request; the fixture dials the local upstream.
   const streams = async (_connection: Connection, request: { host: string; port: number }) => {
     assert.equal(request.host, '127.0.0.1')
     assert.equal(request.port, target.port)
-    const stream: Duplex = createConnection({ host: request.host, port: request.port })
-    stream.once('close', () => endpointsClosed++)
-    return stream
+    const socket = new WebSocket(`ws://127.0.0.1:${relayTarget.port}`)
+    await once(socket, 'open')
+    return createWebSocketStream(socket, { autoDestroy: true }) as Duplex
   }
   setMachines({ stream: streams } as unknown as Machines)
   service = new CaptureService(store, { onChange })
@@ -136,13 +158,17 @@ async function fixture(
     setMachines(undefined)
     await service.close()
     for (const ws of wsServer.clients) ws.terminate()
+    for (const ws of relaySockets.clients) ws.terminate()
     for (const socket of upstreamSockets) socket.destroy()
     wsServer.close()
+    relaySockets.close()
     backend.closeAllConnections()
     upstream.closeAllConnections()
+    relay.closeAllConnections()
     await Promise.all([
       new Promise<void>((resolve) => backend.close(() => resolve())),
       new Promise<void>((resolve) => upstream.close(() => resolve())),
+      new Promise<void>((resolve) => relay.close(() => resolve())),
     ])
     store.close()
     await rm(root, { recursive: true, force: true })

@@ -1,15 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import {
-  request as httpRequest,
-  type IncomingMessage,
-  type ServerResponse,
-  type OutgoingHttpHeaders,
-} from 'node:http'
+import { type IncomingMessage, type ServerResponse, type OutgoingHttpHeaders } from 'node:http'
 import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { isLoopbackHost } from '../shared/loopback.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
+import { streamRequest } from './stream-http.ts'
 
 const PREFIX = '/api/forward/'
 const IDLE = 30 * 60_000
@@ -276,13 +272,13 @@ export class UrlForwardService {
     void this.stream(grant)
       .then((stream) => {
         if (response.destroyed) return stream.destroy()
-        const upstream = httpRequest(
+        const upstream = streamRequest(
+          this.connect(grant, stream),
           {
             method: request.method,
             path,
             headers: this.headers(request, grant),
-            createConnection: () => this.connect(grant, stream),
-            timeout: 30_000,
+            timeoutMs: 30_000,
           },
           (incoming) => {
             response.writeHead(
@@ -294,7 +290,6 @@ export class UrlForwardService {
           },
         )
         response.once('close', () => upstream.destroy())
-        upstream.once('timeout', () => upstream.destroy(new Error('Web service timed out')))
         upstream.once('error', () => {
           if (response.destroyed) return
           if (!response.headersSent) response.writeHead(502).end('Web service unavailable')
@@ -331,12 +326,14 @@ export class UrlForwardService {
     void this.stream(grant)
       .then((stream) => {
         if (socket.destroyed) return stream.destroy()
-        const upstream = httpRequest({
-          path,
-          headers: this.headers(request, grant, true),
-          createConnection: () => this.connect(grant, stream),
-          timeout: 10_000,
-        })
+        const upstream = streamRequest(
+          this.connect(grant, stream),
+          { path, headers: this.headers(request, grant, true), timeoutMs: 10_000 },
+          (response) => {
+            response.destroy()
+            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+          },
+        )
         socket.once('close', () => upstream.destroy())
         upstream.on('upgrade', (response, peer, remaining) => {
           upstreamSocket = peer
@@ -358,11 +355,6 @@ export class UrlForwardService {
           socket.pipe(peer)
           peer.pipe(socket)
         })
-        upstream.once('response', (response) => {
-          response.destroy()
-          socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
-        })
-        upstream.once('timeout', () => upstream.destroy())
         upstream.once('error', () => socket.destroy())
         upstream.end()
       })
