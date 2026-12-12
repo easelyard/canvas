@@ -3,11 +3,11 @@ import { z } from 'zod'
 import { Hono } from 'hono'
 import { requireFileBytes, requireSession, validateRuntimeWindowParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
-import { composerKey, connectionKey } from '../state.ts'
+import { composerKey, connectionKey, type Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshRuntime } from '../source-follow.ts'
 import { parseWriteMark } from '../write-order.ts'
-import type { RouteContext } from './context.ts'
+import type { AppEnv } from './context.ts'
 import {
   nameSchema,
   createWindowSchema,
@@ -23,18 +23,17 @@ import { LAYOUT_TOKEN_MAX } from '../../shared/pane-context.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { AssetConflict } from '../asset-records.ts'
 
-export function windowRoutes({ store, terminals, options, order }: RouteContext) {
-  const app = new Hono()
-  const uploads = new Hono()
-  const runtime = (id: string) => store.requireRuntime(id).runtime
-  const windowTarget = (c: { req: { param(name: string): string } }) => ({
-    runtimeId: c.req.param('runtimeId'),
-    windowId: c.req.param('window'),
-  })
-  const runtimePath = '/api/runtimes/:runtimeId'
-  const windowPath = `${runtimePath}/spaces/:space/windows/:window`
+const runtime = (store: Store, id: string) => store.requireRuntime(id).runtime
+const windowTarget = (c: { req: { param(name: string): string } }) => ({
+  runtimeId: c.req.param('runtimeId'),
+  windowId: c.req.param('window'),
+})
+const runtimePath = '/api/runtimes/:runtimeId'
+const windowPath = `${runtimePath}/spaces/:space/windows/:window`
 
-  app.patch(`${runtimePath}/windows/:window/composer`, async (c) => {
+export const windowsApi = new Hono<AppEnv>()
+  .patch(`${runtimePath}/windows/:window/composer`, async (c) => {
+    const { store, order } = c.var.app
     const target = windowTarget(c)
     const mark = parseWriteMark(c.req.header('canvas-write'))
     const resource = `composer/${composerKey(target)}`
@@ -46,36 +45,8 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
     order.record(mark, resource, ['content'])
     return c.json(view)
   })
-  uploads.post(
-    `${runtimePath}/windows/:window/composer/files`,
-    requireSession(store),
-    requireFileBytes,
-    async (c) => {
-      const target = windowTarget(c)
-      if (!store.acceptsWindow(target) || !options.assets)
-        return c.json({ error: 'Window not found' }, 404)
-      const input = z
-        .object({
-          filename: z.string().min(1).max(255),
-          size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-        })
-        .strict()
-        .parse(c.req.query())
-      return c.json(
-        await receiveFile(
-          store,
-          options.assets,
-          input,
-          { composer: target },
-          () => store.acceptsWindow(target),
-          c.req.raw,
-          c.get('session'),
-        ),
-        201,
-      )
-    },
-  )
-  app.post(`${runtimePath}/windows/:window/composer/file-references`, async (c) => {
+  .post(`${runtimePath}/windows/:window/composer/file-references`, async (c) => {
+    const { store } = c.var.app
     const { files } = z
       .object({ files: storedFilesSchema })
       .strict()
@@ -83,19 +54,20 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
     const assets = store.referenceComposerFiles(windowTarget(c), files)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
-
-  app.get(`${windowPath}/pane-map`, async (c) => {
-    const session = c.get('session')
+  .get(`${windowPath}/pane-map`, async (c) => {
+    const { store, terminals } = c.var.app
+    const session = c.var.session
     const result = await terminals.paneMap(
-      runtime(c.req.param('runtimeId')),
+      runtime(store, c.req.param('runtimeId')),
       c.req.param('space'),
       c.req.param('window'),
     )
     if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
   })
-  app.post(`${windowPath}/pane-context`, async (c) => {
-    const session = c.get('session')
+  .post(`${windowPath}/pane-context`, async (c) => {
+    const { store, terminals } = c.var.app
+    const session = c.var.session
     const point = z
       .object({
         column: z.number().int().min(0).max(4095),
@@ -107,7 +79,7 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
       .strict()
       .parse(await c.req.json())
     const result = await terminals.paneContext(
-      runtime(c.req.param('runtimeId')),
+      runtime(store, c.req.param('runtimeId')),
       c.req.param('space'),
       c.req.param('window'),
       point,
@@ -115,15 +87,16 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
     if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return c.json({ pane: result || null })
   })
-  app.post(`${windowPath}/pane-action`, validateRuntimeWindowParams, async (c) => {
+  .post(`${windowPath}/pane-action`, validateRuntimeWindowParams, async (c) => {
+    const { store, terminals } = c.var.app
     const { runtimeId, space, window: windowId } = c.req.valid('param')
     const { pane, command } = z
       .object({ pane: paneContextSchema, command: paneActionSchema })
       .strict()
       .parse(await c.req.json())
-    const terminal = runtime(runtimeId)
+    const terminal = runtime(store, runtimeId)
     const connection = connectionKey(terminal)
-    const session = c.get('session')
+    const session = c.var.session
     const authorized = () => {
       const current = store.resolveRuntime(terminal.id)?.runtime
       return store.hasSession(session) && !!current && connectionKey(current) === connection
@@ -147,7 +120,8 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
     }
     return c.json({ ok: true })
   })
-  app.post(`${windowPath}/files/check`, async (c) => {
+  .post(`${windowPath}/files/check`, async (c) => {
+    const { options } = c.var.app
     const { paths } = z
       .object({ paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS) })
       .strict()
@@ -156,12 +130,13 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
     const files = await options.windowFiles.check(
       c.req.param('runtimeId'),
       paths,
-      c.get('session'),
+      c.var.session,
       c.req.raw.signal,
     )
     return c.json({ files: Object.fromEntries(files) })
   })
-  app.post(`${windowPath}/files/open`, async (c) => {
+  .post(`${windowPath}/files/open`, async (c) => {
+    const { options } = c.var.app
     const { path } = z
       .object({ path: sourcePathSchema })
       .strict()
@@ -172,12 +147,13 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
         c.req.param('runtimeId'),
         c.req.param('window'),
         path,
-        c.get('session'),
+        c.var.session,
         c.req.raw.signal,
       ),
     )
   })
-  app.post(`${windowPath}/files/save`, async (c) => {
+  .post(`${windowPath}/files/save`, async (c) => {
+    const { options } = c.var.app
     const { paths, to, replace } = z
       .object({
         paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS),
@@ -193,7 +169,7 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
           c.req.param('runtimeId'),
           c.req.param('window'),
           paths,
-          c.get('session'),
+          c.var.session,
           { to, replace },
           c.req.raw.signal,
         ),
@@ -204,12 +180,12 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
       throw error
     }
   })
-
-  app.post(`${runtimePath}/spaces`, async (c) => {
+  .post(`${runtimePath}/spaces`, async (c) => {
+    const { store } = c.var.app
     const { name, sourceSpaceId, referenceWindowId } = createSpaceSchema.parse(await c.req.json())
     return c.json(
       await runtimes.createSpace(
-        runtime(c.req.param('runtimeId')),
+        runtime(store, c.req.param('runtimeId')),
         name,
         sourceSpaceId,
         referenceWindowId,
@@ -217,22 +193,25 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
       201,
     )
   })
-  app.patch(`${runtimePath}/spaces/:space`, async (c) => {
+  .patch(`${runtimePath}/spaces/:space`, async (c) => {
+    const { store } = c.var.app
     const { name } = nameSchema.parse(await c.req.json())
-    await runtimes.renameSpace(runtime(c.req.param('runtimeId')), c.req.param('space'), name)
+    await runtimes.renameSpace(runtime(store, c.req.param('runtimeId')), c.req.param('space'), name)
     return c.json({ ok: true })
   })
-  app.delete(`${runtimePath}/spaces/:space`, async (c) => {
-    const terminal = runtime(c.req.param('runtimeId'))
+  .delete(`${runtimePath}/spaces/:space`, async (c) => {
+    const { store } = c.var.app
+    const terminal = runtime(store, c.req.param('runtimeId'))
     const windows = await runtimes.closeSpace(terminal, c.req.param('space'))
     store.removeWindowReferences(terminal, windows)
     return c.json({ ok: true })
   })
-  app.post(`${runtimePath}/spaces/:space/windows`, async (c) => {
+  .post(`${runtimePath}/spaces/:space/windows`, async (c) => {
+    const { store } = c.var.app
     const { name, referenceWindowId } = createWindowSchema.parse(await c.req.json())
     return c.json(
       await runtimes.createWindow(
-        runtime(c.req.param('runtimeId')),
+        runtime(store, c.req.param('runtimeId')),
         c.req.param('space'),
         name,
         referenceWindowId,
@@ -240,22 +219,54 @@ export function windowRoutes({ store, terminals, options, order }: RouteContext)
       201,
     )
   })
-  app.patch(`${windowPath}`, async (c) => {
+  .patch(`${windowPath}`, async (c) => {
+    const { store } = c.var.app
     const { name } = nameSchema.parse(await c.req.json())
     await runtimes.renameWindow(
-      runtime(c.req.param('runtimeId')),
+      runtime(store, c.req.param('runtimeId')),
       c.req.param('space'),
       c.req.param('window'),
       name,
     )
     return c.json({ ok: true })
   })
-  app.delete(`${windowPath}`, async (c) => {
-    const terminal = runtime(c.req.param('runtimeId'))
+  .delete(`${windowPath}`, async (c) => {
+    const { store } = c.var.app
+    const terminal = runtime(store, c.req.param('runtimeId'))
     const windowId = c.req.param('window')
     await runtimes.closeWindow(terminal, c.req.param('space'), windowId)
     store.removeWindowReferences(terminal, [windowId])
     return c.json({ ok: true })
   })
-  return { routes: app, uploads }
-}
+
+// Composer file bytes are not JSON; the route guards its own session and body type.
+export const windowsUploadApi = new Hono<AppEnv>().post(
+  `${runtimePath}/windows/:window/composer/files`,
+  requireSession,
+  requireFileBytes,
+  async (c) => {
+    const { store, options } = c.var.app
+    const target = windowTarget(c)
+    if (!store.acceptsWindow(target) || !options.assets)
+      return c.json({ error: 'Window not found' }, 404)
+    const input = z
+      .object({
+        filename: z.string().min(1).max(255),
+        size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      })
+      .strict()
+      .parse(c.req.query())
+    return c.json(
+      await receiveFile(
+        store,
+        options.assets,
+        input,
+        { composer: target },
+        () => store.acceptsWindow(target),
+        c.req.raw,
+        c.var.session,
+      ),
+      201,
+    )
+  },
+)

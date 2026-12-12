@@ -20,13 +20,13 @@ import { OpenDownloadService, type OpenDownloadOptions } from './open-download.t
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 import { partials } from './test-blobs.ts'
-import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
   assert.match(result.stderr, reason)
 }
-const connection: Connection = { id: testSourceId(), name: 'Open', transport: 'local' }
+const connection: Connection = { id: testConnectionId(), name: 'Open', transport: 'local' }
 const runtime: RuntimeConnection = connectionRuntime(connection, {
   id: testRuntimeId(),
   connectionId: connection.id,
@@ -1016,7 +1016,7 @@ test('two independent Canvas backends on the same native socket fail closed', as
     }),
   })
   t.after(() => other.closeAll())
-  const secondConnection = { ...connection, id: testSourceId() }
+  const secondConnection = { ...connection, id: testConnectionId() }
   const secondRuntime: RuntimeConnection = {
     ...runtime,
     id: testRuntimeId(),

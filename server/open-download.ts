@@ -56,7 +56,7 @@ export interface OpenDownloadOptions {
   /** Serves `canvas assets` requests of a connection's terminals. */
   assets?(
     connection: Connection,
-    runtimeId: string,
+    runtimeId: string | undefined,
     window: { id: string; name: string } | undefined,
     header: Record<string, unknown>,
     socket: Duplex,
@@ -139,9 +139,10 @@ function helperRequest(
 ): HelperRequest | undefined {
   const { paneId } = header
   // Assets and automation may come from outside any pane: they then belong to the connection alone.
+  const runtimeBound = header.kind !== 'asset' && header.kind !== 'automation'
   if (
     header.version !== 1 ||
-    header.nativeSocket !== nativeSocket ||
+    (runtimeBound && header.nativeSocket !== nativeSocket) ||
     typeof paneId !== 'string' ||
     (!paneId && header.kind !== 'asset' && header.kind !== 'automation') ||
     paneId.length > 256
@@ -245,6 +246,17 @@ export class OpenDownloadService {
     }
   }
 
+  /** The window a pane of the runtime names, when exactly one window holds it. */
+  private async windowAt(runtime: RuntimeConnection, paneId: string) {
+    if (!paneId) return undefined
+    const resources = await this.options.resources(runtime).catch(() => undefined)
+    if (!resources) return undefined
+    const matches = resources.spaces
+      .flatMap((space) => space.windows)
+      .filter((window) => window.panes.some((pane) => paneAddress(runtime, pane) === paneId))
+    return matches.length === 1 ? matches[0] : undefined
+  }
+
   private async acceptHeader(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
     const refuse = (reason?: string) => {
       socket.end(reason ? jsonLine({ ok: false, reason }) : rejected)
@@ -257,50 +269,44 @@ export class OpenDownloadService {
     }
     if (!header || typeof header !== 'object' || Array.isArray(header)) return refuse()
     const nativeSocket = (header as Record<string, unknown>).nativeSocket
-    if (typeof nativeSocket !== 'string') return refuse()
-    const runtime = await this.runtimeAt(connection, nativeSocket).catch(() => undefined)
-    if (!runtime) return refuse()
-    const request = helperRequest(header as Record<string, unknown>, nativeSocket)
+    const runtime =
+      typeof nativeSocket === 'string' && nativeSocket
+        ? await this.runtimeAt(connection, nativeSocket).catch(() => undefined)
+        : undefined
+    const request = helperRequest(
+      header as Record<string, unknown>,
+      typeof nativeSocket === 'string' ? nativeSocket : '',
+    )
     if (!request) return refuse()
     const refused = this.options.refusal?.(connection, request.kind)
     if (refused) return refuse(refused)
-    // Only a pane is looked for among the windows: a request from outside any pane names none.
-    let matches: RuntimeResource['spaces'][number]['windows'] = []
-    if (request.paneId) {
-      let resources: RuntimeResource
-      try {
-        resources = await this.options.resources(runtime)
-      } catch {
-        return refuse()
-      }
-      matches = resources.spaces
-        .flatMap((space) => space.windows)
-        .filter((window) =>
-          window.panes.some((pane) => paneAddress(runtime, pane) === request.paneId),
-        )
-    }
-    // Assets and automation need no browser; a pane Canvas cannot name leaves only its connection.
+    // Assets need no runtime and no pane: without one they belong to the connection alone.
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')
+      const window = runtime ? await this.windowAt(runtime, request.paneId) : undefined
+      if (request.paneId && runtime && !window) return refuse('pane-unavailable')
       return this.options.assets(
         connection,
-        runtime.id,
-        matches.length === 1 ? matches[0] : undefined,
+        runtime?.id,
+        window,
         header as Record<string, unknown>,
         socket,
       )
     }
+    if (!runtime) return refuse('pane-unavailable')
+    const matches = await this.windowAt(runtime, request.paneId)
     if (request.kind === 'automation') {
       if (!this.options.automation) return refuse('automation-unavailable')
       return this.options.automation(
         runtime,
-        matches.length === 1 ? matches[0] : undefined,
+        request.paneId ? matches : undefined,
         header as Record<string, unknown>,
         socket,
       )
     }
-    if (matches.length !== 1) return refuse('pane-unavailable')
-    const [window] = matches as [(typeof matches)[number]]
+    if (!request.paneId) return refuse('pane-unavailable')
+    const window = matches
+    if (!window) return refuse('pane-unavailable')
     const recipient = await this.options.recipient(runtime.id, window.id).catch(() => undefined)
     if (socket.destroyed) return
     if (

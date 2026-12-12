@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { AssetView } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
-import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 const upload = { kind: 'upload' } as const,
   cli = { kind: 'cli' } as const
@@ -24,7 +24,7 @@ async function fixture(t: TestContext) {
   const store = new Store(join(root, 'canvas.db')),
     files = new AssetStore(root, store)
   const connection = store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   })
@@ -373,7 +373,7 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   const f = await fixture(t)
   const [a, b, c] = [await f.blob('a'), await f.blob('b'), await f.blob('c')]
   const other = f.store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Other',
     transport: 'local',
   })

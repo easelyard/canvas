@@ -1,5 +1,5 @@
 // Running commands on a connection: locally or over its SSH target.
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
 import type { RuntimeConnection, Connection } from './state.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
@@ -102,62 +102,6 @@ export function sshOptions(connection: Connection, extra: string[] = []): string
   return [...options, ...extra, '--', ssh.destination]
 }
 
-/** How long a helper on a connection may go without a sign of life. */
-const HELPER_IDLE_MS = 60_000
-/** How long a helper asked to stop has before it is killed. */
-const HELPER_KILL_MS = 2000
-
-/**
- * Runs one Canvas CLI operation on the connection for a transfer. It fails as stalled once `renew` has
- * not been called for a minute, or as cancelled when `signal` aborts; `stop` asks it to end, and
- * kills it if it has not two seconds later. `exited` resolves with its exit code.
- */
-export function runConnectionHelper(
-  command: { file: string; args: string[]; env: NodeJS.ProcessEnv },
-  options: {
-    signal: AbortSignal
-    failed(reason: 'stalled' | 'cancelled'): void
-  },
-) {
-  const child = spawn(command.file, command.args, {
-    env: command.env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  let ended = false,
-    idle: ReturnType<typeof setTimeout> | undefined,
-    killing: ReturnType<typeof setTimeout> | undefined
-  const cancelled = () => options.failed('cancelled')
-  options.signal.addEventListener('abort', cancelled, { once: true })
-  const exited = new Promise<number | null>((resolve) =>
-    child.once('close', (code) => {
-      ended = true
-      clearTimeout(idle)
-      clearTimeout(killing)
-      options.signal.removeEventListener('abort', cancelled)
-      resolve(code)
-    }),
-  )
-  const renew = () => {
-    clearTimeout(idle)
-    if (ended) return
-    idle = setTimeout(() => options.failed('stalled'), HELPER_IDLE_MS)
-    idle.unref()
-  }
-  renew()
-  return {
-    child,
-    exited,
-    renew,
-    stop() {
-      if (ended) return
-      child.stdin.destroy()
-      child.kill('SIGTERM')
-      killing ??= setTimeout(() => child.kill('SIGKILL'), HELPER_KILL_MS)
-      killing.unref()
-    },
-  }
-}
-
 export async function editorAuthority(
   connection: Connection,
 ): Promise<{ hostName: string; user: string; port: number }> {
@@ -190,12 +134,6 @@ export async function editorAuthority(
   if (!hostName || !user || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('SSH editor address could not be resolved')
   return { hostName, user, port }
-}
-
-export async function runRemoteShell(connection: Connection, command: string): Promise<string> {
-  if (connection.transport !== 'ssh')
-    throw new Error('Remote shell is only available for SSH connections')
-  return await execute({ file: 'ssh', args: [...sshOptions(connection), command] })
 }
 
 export function commandEnvironment(): NodeJS.ProcessEnv {

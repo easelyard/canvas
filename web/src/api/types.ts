@@ -20,7 +20,7 @@ export interface Connection {
 }
 export interface Runtime {
   id: string
-  connectionId?: string
+  connectionId: string
   name: string
   runtime: 'herdr' | 'hc'
   herdrSession?: string
@@ -149,7 +149,7 @@ export interface TerminalData {
   height: number
   available: boolean
   closed?: boolean
-  sourceOffline?: boolean
+  connectionOffline?: boolean
   status: ProgramStatus
   statusFresh: boolean
   progress?: WindowProgress

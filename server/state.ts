@@ -80,6 +80,20 @@ export type RuntimeConnection = Runtime & {
   cli?: Connection['cli']
 }
 
+/** The connection fields a joined runtime carries, as the connection record they came from. */
+export function connectionOf(runtime: RuntimeConnection): Connection {
+  return {
+    id: runtime.connectionId,
+    name: runtime.connectionName,
+    transport: runtime.transport,
+    ...(runtime.target !== undefined ? { target: runtime.target } : {}),
+    ...(runtime.sshIdentityFile !== undefined ? { sshIdentityFile: runtime.sshIdentityFile } : {}),
+    ...(runtime.sshKnownHostsFile !== undefined
+      ? { sshKnownHostsFile: runtime.sshKnownHostsFile }
+      : {}),
+    ...(runtime.cli !== undefined ? { cli: runtime.cli } : {}),
+  }
+}
 export function connectionRuntime(connection: Connection, runtime: Runtime): RuntimeConnection {
   if (runtime.connectionId !== connection.id) throw new Error('Runtime not found')
   return {
@@ -399,21 +413,39 @@ export class Store extends EventEmitter {
     this.changed()
     return obj
   }
-  createRuntime(runtime: Omit<Runtime, 'id'>): Runtime {
-    const id = newId('runtime', randomBytes(12))
+  createRuntime(runtime: Omit<Runtime, 'id'> & { id?: string }): Runtime {
+    if (!this.get('connection', runtime.connectionId)) throw new Error('Connection not found')
+    const id = runtime.id ?? newId('runtime', randomBytes(12))
     const created = { ...runtime, id } as Runtime
     this.upsert('runtime', id, created)
     this.changed()
     return created
   }
   updateRuntime(runtime: Runtime) {
-    if (!this.get<Runtime>('runtime', runtime.id)) throw new Error('Runtime not found')
+    const previous = this.get<Runtime>('runtime', runtime.id)
+    if (!previous) throw new Error('Runtime not found')
     this.upsert('runtime', runtime.id, runtime)
+    const identity = (value: Runtime) =>
+      JSON.stringify([
+        value.connectionId,
+        value.runtime,
+        value.herdrSession ?? null,
+        value.herdrSocket ?? null,
+      ])
+    if (identity(previous) !== identity(runtime)) {
+      // Pointed elsewhere, the runtime is another terminal server: restored cards would name
+      // windows of the old one, and nothing that held its windows may carry over.
+      this.cancelRemovals(
+        (item) => item.node.type === 'terminal' && item.node.runtimeId === runtime.id,
+      )
+      this.automation.removeRuntime(runtime.id)
+    }
     this.changed()
     return runtime
   }
   remove(kind: string, id: string) {
     if (kind === 'connection') {
+      this.db.prepare('DELETE FROM connection_tokens WHERE connection_id=?').run(id)
       const runtimes = this.list<Runtime>('runtime').filter(
         (runtime) => runtime.connectionId === id,
       )
@@ -454,27 +486,15 @@ export class Store extends EventEmitter {
     this.changed()
   }
   /** Publish all references of successfully closed native windows as one change. */
-  removeWindowReferences(connection: Connection | RuntimeConnection, windowIds: readonly string[]) {
-    const runtimeId = 'connectionId' in connection ? connection.id : undefined
-    const connectionId = 'connectionId' in connection ? connection.connectionId : connection.id
-    const current = this.get<Connection>('connection', connectionId)
-    const currentRuntime = runtimeId ? this.resolveRuntime(runtimeId)?.runtime : undefined
-    const ownerConnection: Connection =
-      runtimeId && 'connectionId' in connection
-        ? {
-            id: connection.connectionId,
-            name: connection.connectionName,
-            transport: connection.transport,
-            target: connection.target,
-            sshIdentityFile: connection.sshIdentityFile,
-            sshKnownHostsFile: connection.sshKnownHostsFile,
-          }
-        : connection
+  /** Windows of one runtime went away: their cards, sizes, reads, drafts and files go too. */
+  removeWindowReferences(runtime: RuntimeConnection, windowIds: readonly string[]) {
+    const connection = this.get<Connection>('connection', runtime.connectionId)
+    const current = this.resolveRuntime(runtime.id)?.runtime
     if (
+      !connection ||
       !current ||
-      connectionKey(current) !== connectionKey(ownerConnection) ||
-      (runtimeId !== undefined &&
-        (!currentRuntime || connectionKey(currentRuntime) !== connectionKey(connection)))
+      connectionKey(connection) !== connectionKey(connectionOf(runtime)) ||
+      connectionKey(current) !== connectionKey(runtime)
     )
       return
     const closed = new Set(windowIds)
@@ -486,9 +506,7 @@ export class Store extends EventEmitter {
       const nodes = canvas.nodes.filter(
         (node) =>
           !isTerminalNode(node) ||
-          (runtimeId !== undefined
-            ? node.runtimeId !== runtimeId
-            : this.resolveRuntime(node.runtimeId)?.connection.id !== connectionId) ||
+          node.runtimeId !== runtime.id ||
           !closed.has(node.windowId),
       )
       if (nodes.length === canvas.nodes.length) continue
@@ -499,27 +517,24 @@ export class Store extends EventEmitter {
       "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND id=?",
     )
     for (const windowId of closed)
-      if (runtimeId) changed = !!removeWindow.run(`${runtimeId}/${windowId}`).changes || changed
+      changed = !!removeWindow.run(`${runtime.id}/${windowId}`).changes || changed
     changed =
       this.removeComposers(
         (composer) =>
-          this.resolveRuntime(composer.runtimeId)?.connection.id === connectionId &&
-          (runtimeId === undefined || composer.runtimeId === runtimeId) &&
-          closed.has(composer.windowId),
+          composer.runtimeId === runtime.id && closed.has(composer.windowId),
       ) || changed
-    if (runtimeId !== undefined)
-      changed = this.automation.removeWindows(runtimeId, [...closed]) || changed
+    changed = this.automation.removeWindows(runtime.id, [...closed]) || changed
     // Native IDs may be reused later; the guard only outlives in-flight browser writes.
     const until = Date.now() + 120_000
     for (const windowId of closed)
-      this.closedWindows.set(composerKey({ runtimeId: runtimeId ?? '', windowId }), until)
+      this.closedWindows.set(composerKey({ runtimeId: runtime.id, windowId }), until)
     transaction.commit()
-    this.cancelRemovals((item) => {
-      if (item.node.type !== 'terminal' || !closed.has(item.node.windowId)) return false
-      return runtimeId
-        ? item.node.runtimeId === runtimeId
-        : this.resolveRuntime(item.node.runtimeId)?.connection.id === connectionId
-    })
+    this.cancelRemovals(
+      (item) =>
+        item.node.type === 'terminal' &&
+        item.node.runtimeId === runtime.id &&
+        closed.has(item.node.windowId),
+    )
     if (changed) this.changed()
   }
   private cancelRemovals(matches: (item: RemovedCard) => boolean): boolean {

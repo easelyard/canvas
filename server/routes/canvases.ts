@@ -15,7 +15,7 @@ import {
   readBackground,
   storedBackgroundContentType,
 } from '../backgrounds.ts'
-import type { RouteContext } from './context.ts'
+import type { AppEnv } from './context.ts'
 import {
   opacitySchema,
   backgroundOpacitySchema,
@@ -28,15 +28,15 @@ import {
   canvasPatchSchema,
 } from './schemas.ts'
 
-export function canvasRoutes({ store, order, options }: RouteContext) {
-  const app = new Hono()
-  const imageUploads = new Hono()
-  app.post('/api/canvases', async (c) => {
+export const canvasesApi = new Hono<AppEnv>()
+  .post('/api/canvases', async (c) => {
+    const { store } = c.var.app
     const value = canvasSchema.parse(await c.req.json())
     if (value.id) return c.json({ error: 'ID is assigned by the server' }, 400)
     return c.json(store.canvasView(store.put('canvas', value)), 201)
   })
-  app.patch('/api/canvases/:id', async (c) => {
+  .patch('/api/canvases/:id', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const patch = canvasPatchSchema.parse(await c.req.json())
@@ -44,13 +44,15 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     return c.json(store.canvasView(store.put('canvas', { ...canvas, ...patch })))
   })
-  app.delete('/api/canvases/:id', (c) => {
+  .delete('/api/canvases/:id', (c) => {
+    const { store } = c.var.app
     if (isSystemCanvas(c.req.param('id')))
       return c.json({ error: 'System canvases are read-only' }, 403)
     store.remove('canvas', c.req.param('id'))
     return c.json({ ok: true })
   })
-  app.post('/api/canvases/:id/nodes', async (c) => {
+  .post('/api/canvases/:id/nodes', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const { nodes } = nodeListSchema.parse(await c.req.json())
@@ -70,7 +72,8 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
         canvas.nodes.push(node)
     return c.json(store.canvasView(store.put('canvas', canvasSchema.parse(canvas))))
   })
-  app.post('/api/canvases/:id/notes', async (c) => {
+  .post('/api/canvases/:id/notes', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const value = noteCreateSchema.parse(await c.req.json())
@@ -84,7 +87,8 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     canvas.nodes.push(note)
     return c.json(store.canvasView(store.put('canvas', canvasSchema.parse(canvas))), 201)
   })
-  app.post('/api/canvases/:id/references', async (c) => {
+  .post('/api/canvases/:id/references', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     const input = z
       .object({
@@ -108,7 +112,8 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     })
     return c.json(store.canvasView(result.canvas), result.added ? 201 : 200)
   })
-  app.patch('/api/canvases/:id/notes/:node', async (c) => {
+  .patch('/api/canvases/:id/notes/:node', async (c) => {
+    const { store, order } = c.var.app
     const id = c.req.param('id'),
       nodeId = c.req.param('node'),
       mark = parseWriteMark(c.req.header('canvas-write')),
@@ -126,7 +131,8 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     order.record(mark, resource, fresh)
     return c.json(store.canvasView(updated))
   })
-  app.patch('/api/canvases/:id/layout', async (c) => {
+  .patch('/api/canvases/:id/layout', async (c) => {
+    const { store, order } = c.var.app
     const id = c.req.param('id'),
       mark = parseWriteMark(c.req.header('canvas-write'))
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
@@ -167,55 +173,27 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
       throw error
     }
   })
-  app.delete('/api/canvases/:id/nodes/:node', (c) => {
+  .delete('/api/canvases/:id/nodes/:node', (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
-    const result = store.removeCard(id, c.req.param('node'), c.get('session'))
+    const result = store.removeCard(id, c.req.param('node'), c.var.session)
     return result
       ? c.json({ ...result, canvas: store.canvasView(result.canvas) })
       : c.json({ error: 'Canvas not found' }, 404)
   })
-  app.post('/api/canvases/:id/removals/:token/undo', async (c) => {
+  .post('/api/canvases/:id/removals/:token/undo', async (c) => {
+    const { store } = c.var.app
     z.object({})
       .strict()
       .parse(await c.req.json())
-    const canvas = store.restoreCard(c.req.param('id'), c.req.param('token'), c.get('session'))
+    const canvas = store.restoreCard(c.req.param('id'), c.req.param('token'), c.var.session)
     return canvas
       ? c.json(store.canvasView(canvas))
       : c.json({ error: 'Undo expired or unavailable' }, 404)
   })
-  imageUploads.put(
-    '/api/canvases/:id/background',
-    requireSession(store),
-    requireBackgroundImage,
-    async (c) => {
-      const id = c.req.param('id')
-      if (!store.get<Canvas>('canvas', id)) return c.json({ error: 'Canvas not found' }, 404)
-      const rawOpacity = c.req.query('opacity')
-      const opacity =
-        rawOpacity === undefined
-          ? undefined
-          : z.string().trim().min(1).transform(Number).pipe(opacitySchema).parse(rawOpacity)
-      const image = await readBackground(c.req.raw)
-      validateBackground(image, backgroundContentType(c.req.header('content-type')))
-      // A canvas can be deleted while the upload is being read.
-      if (!store.get<Canvas>('canvas', id) || !options.assets)
-        return c.json({ error: 'Canvas not found' }, 404)
-      const canvas = await options.assets.storeBytes(image, (hash) => {
-        const current = store.get<Canvas>('canvas', id)
-        if (!current) return
-        store.setCanvasBackground(
-          id,
-          hash,
-          opacity ?? store.canvasView(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
-        )
-        return current
-      })
-      if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-      return c.json(store.canvasView(canvas))
-    },
-  )
-  app.patch('/api/canvases/:id/background', async (c) => {
+  .patch('/api/canvases/:id/background', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     const canvas = store.get<Canvas>('canvas', id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
@@ -224,14 +202,16 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     store.setCanvasBackgroundOpacity(id, opacity)
     return c.json(store.canvasView(canvas))
   })
-  app.delete('/api/canvases/:id/background', (c) => {
+  .delete('/api/canvases/:id/background', (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     const canvas = store.get<Canvas>('canvas', id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     store.removeCanvasBackground(id)
     return c.json(store.canvasView(canvas))
   })
-  app.get('/api/backgrounds/:id', async (c) => {
+  .get('/api/backgrounds/:id', async (c) => {
+    const { store, options } = c.var.app
     const image = store.getBackground(c.req.param('id'))
     const body = image && (await options.assets?.readBlob(image.hash, image.size))
     if (!image || !body) return c.json({ error: 'Background not found' }, 404)
@@ -241,5 +221,37 @@ export function canvasRoutes({ store, order, options }: RouteContext) {
     c.header('Cross-Origin-Resource-Policy', 'same-origin')
     return c.body(bytes)
   })
-  return { routes: app, imageUploads }
-}
+
+// A background image is bytes, so it is not mounted with the JSON routes above.
+export const canvasImageUploadApi = new Hono<AppEnv>().put(
+  '/api/canvases/:id/background',
+  requireSession,
+  requireBackgroundImage,
+  async (c) => {
+    const { store, options } = c.var.app
+    const id = c.req.param('id')
+    if (!store.get<Canvas>('canvas', id)) return c.json({ error: 'Canvas not found' }, 404)
+    const rawOpacity = c.req.query('opacity')
+    const opacity =
+      rawOpacity === undefined
+        ? undefined
+        : z.string().trim().min(1).transform(Number).pipe(opacitySchema).parse(rawOpacity)
+    const image = await readBackground(c.req.raw)
+    validateBackground(image, backgroundContentType(c.req.header('content-type')))
+    // A canvas can be deleted while the upload is being read.
+    if (!store.get<Canvas>('canvas', id) || !options.assets)
+      return c.json({ error: 'Canvas not found' }, 404)
+    const canvas = await options.assets.storeBytes(image, (hash) => {
+      const current = store.get<Canvas>('canvas', id)
+      if (!current) return
+      store.setCanvasBackground(
+        id,
+        hash,
+        opacity ?? store.canvasView(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
+      )
+      return current
+    })
+    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    return c.json(store.canvasView(canvas))
+  },
+)

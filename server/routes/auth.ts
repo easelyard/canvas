@@ -5,27 +5,28 @@ import { z } from 'zod'
 import { verifyPassword, bearerToken } from '../auth.ts'
 import { accountUsername, accountPassword } from '../account.ts'
 import { buildInfo } from '../build-info.ts'
-import type { RouteContext } from './context.ts'
+import type { AppEnv } from './context.ts'
 import { jsonBodyLimit, requireJson } from './access.ts'
 
-export function authRoutes({ store, account, options }: RouteContext) {
-  const publicRoutes = new Hono()
-  const protectedRoutes = new Hono()
-  // Ten wrong passwords within a minute of the first stop sign-in and account changes until it ends.
-  let attempts: { count: number; until: number } | undefined
-  const blocked = (now: number) => !!attempts && attempts.until > now && attempts.count >= 10
-  const failed = (now: number) => {
-    const current = attempts && attempts.until > now ? attempts : undefined
-    attempts = { count: (current?.count ?? 0) + 1, until: current?.until ?? now + 60_000 }
-  }
-  publicRoutes.get('/api/session', (c) =>
-    c.json({
+// Ten wrong passwords within a minute of the first stop sign-in and account changes until it ends.
+let attempts: { count: number; until: number } | undefined
+const blocked = (now: number) => !!attempts && attempts.until > now && attempts.count >= 10
+const failed = (now: number) => {
+  const current = attempts && attempts.until > now ? attempts : undefined
+  attempts = { count: (current?.count ?? 0) + 1, until: current?.until ?? now + 60_000 }
+}
+
+export const authPublicApi = new Hono<AppEnv>()
+  .get('/api/session', (c) => {
+    const { store, account } = c.var.app
+    return c.json({
       authenticated: store.hasSession(bearerToken(c.req.header('authorization'))),
       username: account.username,
       server: buildInfo,
-    }),
-  )
-  publicRoutes.post('/api/login', requireJson, jsonBodyLimit, async (c) => {
+    })
+  })
+  .post('/api/login', requireJson, jsonBodyLimit, async (c) => {
+    const { store, account } = c.var.app
     const input = z
       .object({ username: z.string().max(200), password: z.string().max(1024) })
       .parse(await c.req.json())
@@ -51,11 +52,14 @@ export function authRoutes({ store, account, options }: RouteContext) {
       server: buildInfo,
     })
   })
-  protectedRoutes.post('/api/logout', requireJson, jsonBodyLimit, async (c) => {
-    store.removeSession(c.get('session'))
+
+export const authApi = new Hono<AppEnv>()
+  .post('/api/logout', async (c) => {
+    c.var.app.store.removeSession(c.var.session)
     return c.json({ ok: true })
   })
-  protectedRoutes.patch('/api/account', requireJson, jsonBodyLimit, async (c) => {
+  .patch('/api/account', async (c) => {
+    const { store, account, options } = c.var.app
     if (!options.updateAccount) return c.json({ error: 'Account settings unavailable' }, 503)
     const input = z
       .object({
@@ -73,9 +77,7 @@ export function authRoutes({ store, account, options }: RouteContext) {
     }
     options.updateAccount(input.username, input.password)
     attempts = undefined
-    if (input.password !== undefined) store.removeOtherSessions(c.get('session'))
+    if (input.password !== undefined) store.removeOtherSessions(c.var.session)
     store.emit('account', account.username)
     return c.json({ username: account.username })
   })
-  return { publicRoutes, protectedRoutes }
-}

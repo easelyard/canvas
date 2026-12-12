@@ -20,7 +20,7 @@ import type { FollowListener, Following } from './source-follow.ts'
 import { Store, type Connection, type RuntimeConnection } from './state.ts'
 import { currentSequence } from './sequence.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
-import { testSourceId } from './test-ids.ts'
+import { testConnectionId } from './test-ids.ts'
 
 const window = (id: string, name: string, more: string[] = []): WindowResource => ({
   id,
@@ -50,7 +50,7 @@ export async function bridgeFixture(t: TestContext) {
     await mkdir(directory, { recursive: true })
   // Where herdr puts its socket by default, so a process outside any pane finds it too.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
-  const connection: Connection = { id: testSourceId(), name: 'Alpha', transport: 'local' }
+  const connection: Connection = { id: testConnectionId(), name: 'Alpha', transport: 'local' }
   const store = new Store(join(root, 'canvas.db'))
   store.put('connection', connection)
   const runtime = store.createRuntime({

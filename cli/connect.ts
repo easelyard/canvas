@@ -183,7 +183,7 @@ async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Buil
   })
   const { id, stream } = await opened
   if (stream.kind !== 'bundle') throw new CanvasError('Invalid Canvas CLI response')
-  const payload = await collectBundle(dial(config.endpoint), id)
+  const payload = await collectBundle(dial(config.endpoint), config, id)
   if (createHash('sha256').update(payload).digest('hex') !== server.hash)
     throw new CanvasError('Canvas sent a damaged CLI')
   const incoming = await stageIncoming(payload)
@@ -208,11 +208,14 @@ function stageIncoming(bytes: Buffer) {
 }
 
 /** Dial the stream socket for `id` and read the server's CLI bundle from it. */
-function collectBundle(socket: WebSocket, id: string) {
+function collectBundle(socket: WebSocket, config: ConnectConfig, id: string) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = []
     let total = 0
-    socket.once('open', () => send(socket, { type: 'stream', id }))
+    socket.once('open', () => {
+      send(socket, { type: 'auth', token: config.token })
+      send(socket, { type: 'stream', id })
+    })
     socket.on('message', (data: Buffer, binary: boolean) => {
       if (!binary) return
       total += data.length
@@ -340,6 +343,8 @@ async function openStream(frame: OpenFrame, config: ConnectConfig) {
       socket.once('close', () => reject(new CanvasError('Canvas connection closed')))
       socket.once('error', () => reject(new CanvasError('Canvas connection closed')))
     })
+    // A stream socket proves its identity first, then names the stream it carries.
+    send(socket, { type: 'auth', token: config.token })
     send(socket, { type: 'stream', id: frame.id })
     const stream = createWebSocketStream(socket, { autoDestroy: true })
     await serveStream(stream, frame.stream)

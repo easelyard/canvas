@@ -10,10 +10,10 @@ import {
   type RuntimeConnection,
 } from './state.ts'
 import { TerminalManager } from './terminals.ts'
-import { testSourceId, testRuntimeId } from './test-ids.ts'
+import { testConnectionId, testRuntimeId } from './test-ids.ts'
 
 const connection: Connection = {
-  id: testSourceId(),
+  id: testConnectionId(),
   name: 'Original',
   transport: 'ssh',
   target: 'ssh://fixture@host-a',

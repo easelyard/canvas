@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { closeRuntimeConnections } from './source-connections.ts'
+import { releaseConnection } from './lifecycle.ts'
 import { followRuntime, refreshRuntime, type StartWatch } from './source-follow.ts'
 import type { ReadMark } from './sequence.ts'
 import { Store, type RuntimeConnection } from './state.ts'
@@ -35,7 +35,7 @@ function fixture(t: TestContext) {
     return { seen, following }
   }
   t.after(async () => {
-    await closeRuntimeConnections(owner.id)
+    releaseConnection(owner.id)
     store.close()
   })
   return { connection, watches, state, follow }
@@ -95,7 +95,7 @@ test("releasing a connection's connections closes its watch for good, and says s
   const left = f.follow({ closed: () => assert.fail('a follower that left is told nothing') })
   left.following[Symbol.dispose]()
   await sleep(1)
-  await closeRuntimeConnections(f.connection.connectionId)
+  releaseConnection(f.connection.connectionId)
   assert.equal(f.watches[0]!.closed, true)
   assert.equal(closed, 1, 'those still following hear it ended for good')
   assert.equal(told.following.closed && seen, seen)

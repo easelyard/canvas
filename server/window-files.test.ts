@@ -25,7 +25,7 @@ import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-c
 import { testCli } from '../cli/test-cli.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
-import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
@@ -43,7 +43,7 @@ async function fixture(
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
   const connection: Connection = {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   }

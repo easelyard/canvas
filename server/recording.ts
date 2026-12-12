@@ -439,7 +439,7 @@ export class RecordingService {
         runtimeId: target.runtimeId,
         spaceId: target.spaceId,
         windowId: target.windowId,
-        connection: connection.name,
+        connection: connection.connectionName,
         window: terminal.name ?? target.windowId,
         startedAt: Date.now(),
       },

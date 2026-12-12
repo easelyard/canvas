@@ -5,13 +5,13 @@ import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
 import type { FollowListener } from './source-follow.ts'
 import { ConnectionWatchers } from './source-watchers.ts'
 import { Store, type Connection, type RuntimeConnection } from './state.ts'
-import { testSourceId } from './test-ids.ts'
+import { testConnectionId } from './test-ids.ts'
 
 function fixture(t: TestContext) {
   const store = new Store(':memory:')
   t.after(() => store.close())
   const connection = store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'One',
     transport: 'local',
   })

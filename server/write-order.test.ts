@@ -14,7 +14,7 @@ import {
 } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
-import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
@@ -30,7 +30,7 @@ function fixture(t: TestContext) {
     rmSync(dir, { recursive: true, force: true })
   })
   const connection = store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   })

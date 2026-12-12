@@ -36,8 +36,6 @@
 //                     { status: 'error', error } | { status: 'removed' | 'closed' }; the server
 //                     closes the channel after the last three
 //   presentation      { maximized, owned, token?, lease? }; after the FRAME when a view resumes
-//   normal-size       { cols, rows }, the window's shared normal grid; sent on join and when it
-//                     changes
 //   focus-resize      { active, owned, token?, reason? }, the maximized viewport lease
 //   pane-focus        { paneId }
 //   metadata          { window, at }, `at` when it was published on the server's clock
@@ -68,7 +66,7 @@ import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.
 import { sameCompletion, type CompletionToken } from '../shared/completion.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
-import { sourceConnectionKey, type Source } from './state.ts'
+import { connectionKey, type RuntimeConnection } from './state.ts'
 import { openTerminal } from './runtimes.ts'
 import { GeometryController, type Size } from './geometry.ts'
 import { serverTime } from './server-time.ts'
@@ -86,7 +84,7 @@ import { bracketedPaste, type PasteSegment } from '../shared/paste.ts'
 import { defaultTerminalCell } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 export type TerminalTarget = {
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
 }
@@ -137,7 +135,7 @@ interface View {
 }
 /** What a live terminal is opened with. */
 export interface LiveTerminalOptions {
-  source: Source
+  connection: RuntimeConnection
   target: TerminalTarget
   handle: Awaited<ReturnType<typeof openTerminal>>
   proc: WindowTransport
@@ -158,11 +156,11 @@ export interface LiveTerminalOptions {
  */
 export interface WindowState {
   /** What a browser holds of it, sent to each as it joins the window. */
-  message(sourceId: string, windowId: string): object
+  message(runtimeId: string, windowId: string): object
   /** Whether people may only read the window while it holds, as during a session's takeover. */
-  locksInput?(sourceId: string, windowId: string): boolean
+  locksInput?(runtimeId: string, windowId: string): boolean
 }
-/** How long a window no browser shows stays open, as its source's watch does. */
+/** How long a window no browser shows stays open, as its connection's watch does. */
 const IDLE_MS = 20_000
 
 export class LiveTerminal {
@@ -215,19 +213,23 @@ export class LiveTerminal {
   cols: number
   rows: number
   private normalSize: Size
-  readonly source: Source
-  readonly sourceId: string
+  readonly connection: RuntimeConnection
+  readonly connectionId: string
+  readonly runtimeId: string
+  readonly runtimeSource: RuntimeConnection
   readonly connectionKey: string
   readonly spaceId: string
   readonly windowId: string
   readonly proc: WindowTransport
   private readonly reads?: CompletionReads
   constructor(private readonly options: LiveTerminalOptions) {
-    const { source, target, proc, reads } = options,
+    const { connection, target, proc, reads } = options,
       { cols, rows } = options.size
-    this.source = source
-    this.sourceId = source.id
-    this.connectionKey = sourceConnectionKey(source)
+    this.connection = connection
+    this.connectionId = connection.connectionId
+    this.runtimeId = target.runtimeId
+    this.runtimeSource = connection
+    this.connectionKey = connectionKey(connection)
     this.spaceId = target.spaceId
     this.windowId = target.windowId
     this.proc = proc
@@ -260,8 +262,8 @@ export class LiveTerminal {
     )
     if (reads)
       owned.use(
-        reads.changes.subscribe((sourceId) => {
-          if (sourceId === this.sourceId) this.publishMetadata()
+        reads.changes.subscribe((connectionId) => {
+          if (connectionId === this.connectionId) this.publishMetadata()
         }),
       )
     owned.use(
@@ -333,7 +335,7 @@ export class LiveTerminal {
   }
   private publishMetadata() {
     if (this.closed || !this.rawMetadata) return
-    this.metadata = this.reads?.project(this.source, this.rawMetadata) || this.rawMetadata
+    this.metadata = this.reads?.project(this.runtimeSource, this.rawMetadata) || this.rawMetadata
     this.metadataAt = serverTime()
     for (const ws of this.clients.keys()) this.sendMetadata(ws)
   }
@@ -359,7 +361,7 @@ export class LiveTerminal {
   }
   private publishFrame(ws: TerminalChannel, view: View) {
     if (!this.frame || view.pendingFence !== undefined) return
-    const frame = this.reads?.project(this.source, this.frame) || this.frame
+    const frame = this.reads?.project(this.runtimeSource, this.frame) || this.frame
     const message = {
       type: 'completion-frame',
       generation: view.readGeneration,
@@ -637,8 +639,7 @@ export class LiveTerminal {
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
     for (const state of this.options.states ?? [])
-      json(ws, state.message(this.sourceId, this.windowId))
-    json(ws, { type: 'normal-size', ...this.normalSize })
+      json(ws, state.message(this.runtimeId, this.windowId))
     this.snapshot(ws)
     this.status()
     json(ws, this.geometry.state(record))
@@ -764,7 +765,7 @@ export class LiveTerminal {
       return
     if (this.proc.acknowledgeCompletion)
       void this.proc.acknowledgeCompletion(pane.id, completion).catch(() => {})
-    else this.reads?.acknowledge(this.source, frame.id, pane.id, completion)
+    else this.reads?.acknowledge(this.runtimeSource, frame.id, pane.id, completion)
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
     const handed = this.maximized
@@ -836,14 +837,13 @@ export class LiveTerminal {
     if (this.closed || (this.normalSize.cols === size.cols && this.normalSize.rows === size.rows))
       return
     this.normalSize = size
-    this.broadcast({ type: 'normal-size', ...size })
     // A shared card/font edit changes the restore size while maximized; it never
     // takes input ownership or replaces an active temporary viewport.
     this.geometry.persistent(size)
   }
   /** A window state leaves people only reading the window. */
   private get locked() {
-    return !!this.options.states?.some((state) => state.locksInput?.(this.sourceId, this.windowId))
+    return !!this.options.states?.some((state) => state.locksInput?.(this.runtimeId, this.windowId))
   }
   /** Whether browsers were last told the window is locked. */
   private lockedSent = false
@@ -871,7 +871,7 @@ export class LiveTerminal {
     this.holders.clear()
     for (const closed of holders) closed(reason === 'removed')
     this.written[Symbol.dispose]()
-    if (reason === 'removed') this.reads?.removeWindow(this.source, this.windowId)
+    if (reason === 'removed') this.reads?.removeWindow(this.runtimeSource, this.windowId)
     if (focused) this.options.onFocusedRemove?.()
     clearTimeout(this.idle)
     // A native snapshot confirmed the tab is gone. Notify before asynchronous
@@ -904,21 +904,31 @@ export class TerminalManager {
   private readonly live = new Set<LiveTerminal>()
   private stopped = false
   private closingSources = new Set<string>()
+  private closingRuntimes = new Set<string>()
   private readonly intake: NotificationIntake
   /** Sources whose open windows changed what Canvas adds to their listing. */
   readonly listingChanges = new Events<string>()
   constructor(
     private readonly reads?: CompletionReads,
-    private readonly onFocusedWindowRemoved?: (source: Source, windowId: string) => void,
-    private readonly normalSize: (sourceId: string, windowId: string) => Size = () =>
+    private readonly onFocusedWindowRemoved?: (
+      connection: RuntimeConnection,
+      windowId: string,
+    ) => void,
+    private readonly normalSize: (runtimeId: string, windowId: string) => Size = () =>
       normalTerminalGrid(defaultWindowSize, defaultTerminalCell()),
-    private readonly onWindowRead?: (source: Source, windowId: string) => void,
+    private readonly onWindowRead?: (connection: RuntimeConnection, windowId: string) => void,
   ) {
     this.intake = new NotificationIntake(
       reads,
-      (source) => this.owner(source),
-      (sourceId) => !this.stopped && !this.closingSources.has(sourceId),
+      (connection) => this.owner(connection),
+      (connectionId, runtimeId) =>
+        !this.stopped &&
+        !this.closingSources.has(connectionId) &&
+        (runtimeId === undefined || !this.closingRuntimes.has(runtimeId)),
     )
+  }
+  private key(runtimeId: string, windowId: string) {
+    return JSON.stringify([runtimeId, windowId])
   }
   /** Native and program notifications to show, each once. */
   get notifications(): Subscribable<CanvasNotification> {
@@ -928,37 +938,38 @@ export class TerminalManager {
   announce(notification: Omit<CanvasNotification, 'id'>) {
     this.intake.announce(notification)
   }
-  /** The progress of the source's open windows, by window. */
-  progress(sourceId: string): Map<string, WindowProgress> {
+  /** The progress of a runtime's open windows, by window. */
+  progress(runtimeId: string): Map<string, WindowProgress> {
     const result = new Map<string, WindowProgress>()
     for (const terminal of this.live)
-      if (!terminal.closed && terminal.sourceId === sourceId && terminal.progress)
+      if (!terminal.closed && terminal.runtimeId === runtimeId && terminal.progress)
         result.set(terminal.windowId, terminal.progress)
     return result
   }
   /** An open window's name now; a write's provenance records it. */
-  windowName(sourceId: string, windowId: string): string | undefined {
+  windowName(runtimeId: string, windowId: string): string | undefined {
     for (const terminal of this.live)
-      if (!terminal.closed && terminal.sourceId === sourceId && terminal.windowId === windowId)
+      if (!terminal.closed && terminal.runtimeId === runtimeId && terminal.windowId === windowId)
         return terminal.name
   }
-  /** The source's open window that takes in its notices and completion state. */
-  private owner(source: Source) {
-    const connection = sourceConnectionKey(source)
+  /** The connection's open window that takes in its notices and completion state. */
+  private owner(connection: RuntimeConnection) {
+    const key = connectionKey(connection)
     return [...this.live].find(
       (terminal) =>
         !terminal.closed &&
-        terminal.sourceId === source.id &&
-        terminal.connectionKey === connection,
+        terminal.connectionId === connection.connectionId &&
+        terminal.runtimeId === connection.id &&
+        terminal.connectionKey === key,
     )
   }
   refreshNormalSizes() {
     if (this.stopped) return
     for (const terminal of this.live)
-      terminal.setNormalSize(this.normalSize(terminal.sourceId, terminal.windowId))
+      terminal.setNormalSize(this.normalSize(terminal.runtimeId, terminal.windowId))
   }
-  async connect(source: Source, target: TerminalTarget, ws: TerminalChannel) {
-    const terminal = await this.open(source, target)
+  async connect(connection: RuntimeConnection, target: TerminalTarget, ws: TerminalChannel) {
+    const terminal = await this.open(connection, target)
     terminal.join(ws)
     // A channel that could not join leaves the window as unwatched as before.
     terminal.closeWhenUnwatched()
@@ -974,41 +985,49 @@ export class TerminalManager {
     this.states.push(state)
   }
   /** Whether a window state leaves people only reading the window. */
-  private inputLocked(sourceId: string, windowId: string) {
-    return this.states.some((state) => state.locksInput?.(sourceId, windowId))
+  private inputLocked(runtimeId: string, windowId: string) {
+    return this.states.some((state) => state.locksInput?.(runtimeId, windowId))
   }
   /**
    * A window's state changed: its normal size, which a state may change (a capture's toolbar),
    * is read again, and every browser on it is told, later ones on joining, with whether they may
    * type when that changed.
    */
-  async publish(sourceId: string, windowId: string, message: object) {
-    const terminal = await this.entry(sourceId, windowId)
+  async publish(runtimeId: string, windowId: string, message: object) {
+    const terminal = await this.entry(runtimeId, windowId)
     if (!terminal) return
-    terminal.setNormalSize(this.normalSize(sourceId, windowId))
+    terminal.setNormalSize(this.normalSize(terminal.runtimeId, windowId))
     terminal.publishState(message)
   }
   /**
    * The window's live terminal, opened with no browser if it was not open. It closes once nothing
    * shows or holds it (LiveTerminal.hold).
    */
-  async open(source: Source, target: TerminalTarget): Promise<LiveTerminal> {
-    if (this.stopped || this.closingSources.has(source.id))
+  async open(connection: RuntimeConnection, target: TerminalTarget): Promise<LiveTerminal> {
+    if (
+      this.stopped ||
+      this.closingSources.has(connection.connectionId) ||
+      this.closingRuntimes.has(connection.id)
+    )
       throw new Error('Terminal service is closing')
-    const key = `${source.id}/${target.windowId}`
+    const key = this.key(connection.id, target.windowId)
     if (!this.entries.has(key)) {
       if (this.entries.size >= 100)
         throw new Error('At most 100 active terminal windows are supported')
       const creating = (async () => {
-        const handle = await openTerminal(source, target.spaceId, target.windowId)
+        const handle = await openTerminal(connection, target.spaceId, target.windowId)
         let transport: WindowTransport | undefined
         try {
-          const { cols, rows } = this.normalSize(source.id, target.windowId)
+          const { cols, rows } = this.normalSize(connection.id, target.windowId)
           transport = await handle.connect(cols, rows)
-          if (this.stopped || this.closingSources.has(source.id))
+          if (
+            this.stopped ||
+            this.closingSources.has(connection.connectionId) ||
+            this.closingRuntimes.has(connection.id)
+          )
             throw new Error('Terminal service is closing')
           const terminal = new LiveTerminal({
-            source,
+            connection,
             target,
             handle,
             proc: transport,
@@ -1017,29 +1036,30 @@ export class TerminalManager {
             onClose: () => {
               this.entries.delete(key)
               this.live.delete(terminal)
-              this.intake.observe(source)
-              this.listingChanges.emit(source.id)
+              this.intake.observe(terminal.runtimeSource)
+              this.listingChanges.emit(connection.connectionId)
             },
-            onFocusedRemove: () => this.onFocusedWindowRemoved?.(source, target.windowId),
+            onFocusedRemove: () => this.onFocusedWindowRemoved?.(connection, target.windowId),
             states: this.states,
-            onReadFocus: () => this.onWindowRead?.(source, target.windowId),
+            onReadFocus: () => this.onWindowRead?.(connection, target.windowId),
           })
           this.live.add(terminal)
           this.opened.emit(terminal)
           // A card/font edit may have committed while the native socket opened.
-          terminal.setNormalSize(this.normalSize(source.id, target.windowId))
+          terminal.setNormalSize(this.normalSize(connection.id, target.windowId))
           transport.snapshots.subscribe(() => {
-            if (this.owner(source) === terminal) this.intake.observe(source)
+            if (this.owner(terminal.runtimeSource) === terminal)
+              this.intake.observe(terminal.runtimeSource)
           })
           transport.notifications.subscribe((notification) =>
-            this.intake.receive(source, terminal, notification),
+            this.intake.receive(terminal.runtimeSource, terminal, notification),
           )
           let progress = JSON.stringify(terminal.progress)
           transport.metadata.subscribe(() => {
             const next = JSON.stringify(terminal.progress)
             if (next === progress) return
             progress = next
-            this.listingChanges.emit(source.id)
+            this.listingChanges.emit(connection.connectionId)
           })
           return terminal
         } catch (error) {
@@ -1052,47 +1072,56 @@ export class TerminalManager {
       creating.catch(() => this.entries.delete(key))
     }
     const terminal = await this.entries.get(key)!
-    if (this.stopped || this.closingSources.has(source.id))
+    if (
+      this.stopped ||
+      this.closingSources.has(connection.connectionId) ||
+      this.closingRuntimes.has(connection.id)
+    )
       throw new Error('Terminal service is closing')
     if (terminal.closed) throw new Error('Terminal is detaching; reconnect in a moment')
-    if (terminal.connectionKey !== sourceConnectionKey(source))
+    if (terminal.connectionKey !== connectionKey(connection))
       throw new Error('Terminal connection changed')
     terminal.closeWhenUnwatched()
     return terminal
   }
   /** The window's live terminal, once it has opened; undefined if it is not open or failed. */
-  private async entry(sourceId: string, windowId: string) {
-    return this.entries.get(`${sourceId}/${windowId}`)?.catch(() => undefined)
+  private async entry(runtimeId: string, windowId: string) {
+    return this.entries.get(this.key(runtimeId, windowId))?.catch(() => undefined)
   }
   async downloadRecipient(
-    sourceId: string,
+    runtimeId: string,
     windowId: string,
   ): Promise<{ socket: TerminalChannel; isCurrent(): boolean } | undefined> {
-    const terminal = await this.entry(sourceId, windowId)
+    const terminal = await this.entry(runtimeId, windowId)
     const socket = terminal?.downloadRecipient()
     if (!terminal || !socket) return
     return { socket, isCurrent: () => terminal.downloadRecipient() === socket }
   }
-  async paneMap(source: Source, spaceId: string, windowId: string) {
-    return (await this.paneClient(source, spaceId, windowId)).paneMap()
+  async paneMap(connection: RuntimeConnection, spaceId: string, windowId: string) {
+    return (await this.paneClient(connection, spaceId, windowId)).paneMap()
   }
-  private async paneClient(source: Source, spaceId: string, windowId: string) {
-    const terminal = await this.entry(source.id, windowId)
+  private async paneClient(connection: RuntimeConnection, spaceId: string, windowId: string) {
+    const terminal = await this.entry(connection.id, windowId)
     if (
       !terminal ||
       terminal.closed ||
       !terminal.clients.size ||
       terminal.spaceId !== spaceId ||
-      terminal.connectionKey !== sourceConnectionKey(source)
+      terminal.connectionKey !== connectionKey(connection)
     )
       throw new Error('Open this window first')
     return terminal.proc
   }
-  async paneContext(source: Source, spaceId: string, windowId: string, point: PanePoint) {
-    return (await this.paneClient(source, spaceId, windowId)).paneContext(point)
+  async paneContext(
+    connection: RuntimeConnection,
+    spaceId: string,
+    windowId: string,
+    point: PanePoint,
+  ) {
+    return (await this.paneClient(connection, spaceId, windowId)).paneContext(point)
   }
   async paneAction(
-    source: Source,
+    connection: RuntimeConnection,
     spaceId: string,
     windowId: string,
     context: PaneContext,
@@ -1100,28 +1129,48 @@ export class TerminalManager {
     authorized: () => boolean,
   ) {
     // A person changes the window's panes only while no session holds it, like its input.
-    const allowed = () => authorized() && !this.inputLocked(source.id, windowId)
+    const allowed = () => authorized() && !this.inputLocked(connection.id, windowId)
     if (!allowed()) throw new Error('takenOver')
-    return (await this.paneClient(source, spaceId, windowId)).paneAction(context, action, allowed)
+    return (await this.paneClient(connection, spaceId, windowId)).paneAction(
+      context,
+      action,
+      allowed,
+    )
   }
-  async captureFilePaste(sourceId: string, windowId: string, ws: TerminalChannel) {
-    return (await this.entry(sourceId, windowId))?.captureFilePaste(ws)
+  async captureFilePaste(runtimeId: string, windowId: string, ws: TerminalChannel) {
+    return (await this.entry(runtimeId, windowId))?.captureFilePaste(ws)
   }
-  /** Keep new viewers out until the caller has retired bridges and committed the source. */
-  async closeSource(sourceId: string, afterClose?: () => void | Promise<void>) {
-    if (this.closingSources.has(sourceId)) throw new Error('Connection is already changing')
-    this.closingSources.add(sourceId)
-    this.intake.forget(sourceId)
+  async closeRuntime(runtimeId: string, afterClose?: () => void | Promise<void>) {
+    if (this.closingRuntimes.has(runtimeId)) throw new Error('Runtime is already changing')
+    this.closingRuntimes.add(runtimeId)
+    this.intake.forgetRuntime(runtimeId)
     try {
       await Promise.all(
-        [...this.entries.values()].map(async (p) => {
-          const t = await p.catch(() => undefined)
-          if (t?.sourceId === sourceId) await t.close()
+        [...this.entries.values()].map(async (pending) => {
+          const terminal = await pending.catch(() => undefined)
+          if (terminal?.runtimeId === runtimeId) await terminal.close()
         }),
       )
       await afterClose?.()
     } finally {
-      this.closingSources.delete(sourceId)
+      this.closingRuntimes.delete(runtimeId)
+    }
+  }
+  /** Keep new viewers out until the caller has retired bridges and committed the connection. */
+  async closeConnection(connectionId: string, afterClose?: () => void | Promise<void>) {
+    if (this.closingSources.has(connectionId)) throw new Error('Connection is already changing')
+    this.closingSources.add(connectionId)
+    this.intake.forget(connectionId)
+    try {
+      await Promise.all(
+        [...this.entries.values()].map(async (p) => {
+          const t = await p.catch(() => undefined)
+          if (t?.connectionId === connectionId) await t.close()
+        }),
+      )
+      await afterClose?.()
+    } finally {
+      this.closingSources.delete(connectionId)
     }
   }
   async closeAll() {

@@ -45,6 +45,16 @@ export interface AppOptions {
     sessionId: string,
   ) => { url: string; forwarded: boolean }
   automation?: AutomationService
+  /** Ends a captured application; false when it is gone. */
+  stopCapture?(id: string, sessionId: string): boolean
+}
+
+/** What every route handler reaches through `c.var`: the app's services and the session. */
+export interface AppEnv {
+  Variables: {
+    app: RouteContext
+    session: string
+  }
 }
 
 /** What every group of routes is given. */

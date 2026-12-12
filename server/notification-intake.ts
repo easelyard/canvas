@@ -39,7 +39,7 @@ export class NotificationIntake implements Disposable {
     /** The open window that takes in the connection's notices, if any. */
     private readonly owner: (connection: RuntimeConnection) => Window | undefined,
     /** Whether the connection's notices are wanted now. */
-    private readonly accepting: (connectionId: string, runtimeId: string) => boolean,
+    private readonly accepting: (connectionId: string, runtimeId?: string) => boolean,
   ) {}
 
   /** The connection's windows or native state changed: read its completions through its owner. */
@@ -65,7 +65,7 @@ export class NotificationIntake implements Disposable {
 
   /** A notice Canvas itself raises: an Asset arrived, a session began, a recording failed. */
   announce(notification: Omit<CanvasNotification, 'id'>) {
-    if (!this.accepting(notification.connectionId, '')) return
+    if (!this.accepting(notification.connectionId)) return
     this.notifications.emit({ ...notification, id: randomUUID() })
   }
 

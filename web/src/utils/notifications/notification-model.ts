@@ -22,10 +22,7 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
 
 /** A notice Canvas raises about something that happened, not about a pane's state. */
 export const isNotice = (event: CanvasNotification) =>
-  event.origin === 'program' ||
-  event.kind === 'asset' ||
-  event.kind === 'session' ||
-  event.kind === 'failure'
+  event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
 
 function notificationLocation(event: CanvasNotification, resources: readonly RuntimeResource[]) {
   const connection = resources.find(
@@ -79,7 +76,6 @@ export function notificationStands(
 ): boolean {
   return (
     notificationPresent(event, resources) &&
-    (event.origin !== 'program' || !!notificationLocation(event, resources)) &&
     (event.kind !== 'attention' || notificationCurrent(event, resources))
   )
 }

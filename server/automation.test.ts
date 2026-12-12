@@ -8,7 +8,7 @@ import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { bridgeFixture } from './test-bridge.ts'
 import type { Connection } from './state.ts'
-import { testSourceId } from './test-ids.ts'
+import { testConnectionId } from './test-ids.ts'
 
 /** Waits for a prompt to show in the shared state, as a browser would see it. */
 async function prompted(f: Awaited<ReturnType<typeof bridgeFixture>>, count = 1) {
@@ -306,7 +306,7 @@ test('automation: a request outside any pane names its session; another connecti
   assert.deepEqual(f.calls.at(-1), { op: 'read', terminal: 'docs-pane', lines: undefined })
   // A session of another connection is not this connection's to use, whatever its trust.
   const other = f.store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Beta',
     transport: 'local',
   })
@@ -553,7 +553,7 @@ test('automation: two agents in two panes of one window keep their own sessions'
 
 test('automation: losing a herdr connection takes every right on its terminals, whoever held it', async (t) => {
   const f = await bridgeFixture(t)
-  const beta: Connection = { id: testSourceId(), name: 'Beta', transport: 'local' }
+  const beta: Connection = { id: testConnectionId(), name: 'Beta', transport: 'local' }
   f.store.put('connection', beta)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const betaRuntime = f.store.createRuntime({
@@ -578,7 +578,7 @@ test('automation: losing a herdr connection takes every right on its terminals, 
 
 test('automation: a herdr watch closed for good, for any reason, is lost as a broken one is', async (t) => {
   const f = await bridgeFixture(t)
-  const beta: Connection = { id: testSourceId(), name: 'Beta', transport: 'local' }
+  const beta: Connection = { id: testConnectionId(), name: 'Beta', transport: 'local' }
   f.store.put('connection', beta)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const betaRuntime = f.store.createRuntime({

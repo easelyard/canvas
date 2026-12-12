@@ -10,8 +10,14 @@ import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../sh
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
-import { nodeLayoutSchema, connectionKey, type Canvas, type Connection } from '../state.ts'
-import type { RouteContext } from './context.ts'
+import {
+  nodeLayoutSchema,
+  connectionKey,
+  type Canvas,
+  type Connection,
+  type Store,
+} from '../state.ts'
+import type { AppEnv } from './context.ts'
 import { captureAddress } from '../capture-address.ts'
 import { SourcePreviewError } from '../source-preview.ts'
 
@@ -34,67 +40,37 @@ const nameSchema = z
   .min(1)
   .refine((value) => assetNameValue(value) !== undefined, 'Invalid Asset name')
 
-export function assetRoutes({ store, options }: RouteContext) {
-  const app = new Hono()
-  const uploads = new Hono()
-  const records = store.assets
-  const association = (value: z.infer<typeof associationSchema> | null | undefined) => {
-    if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
-    return value ?? undefined
-  }
-  const conflict = (error: unknown) =>
-    error instanceof AssetConflict
-      ? { error: error.message, code: 'asset-conflict', paths: error.paths }
-      : undefined
+const associated = (store: Store, value: z.infer<typeof associationSchema> | null | undefined) => {
+  if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
+  return value ?? undefined
+}
+const conflict = (error: unknown) =>
+  error instanceof AssetConflict
+    ? { error: error.message, code: 'asset-conflict', paths: error.paths }
+    : undefined
 
-  // Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.
-  const pageSchema = associationSchema
-    .partial()
-    .extend({
-      order: z.enum(['created', 'updated']).default('created'),
-      size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
-      page: z.coerce.number().int().min(1).optional(),
-      focus: z.string().min(1).max(100).optional(),
-      provenance: z.enum(provenanceKinds).optional(),
-      /** Only unread Assets: `1`, absent for every Asset. */
-      unread: z.literal('1').optional(),
-    })
-    .refine((query) => !query.windowId || query.runtimeId, 'A terminal needs its Runtime')
-  app.get('/api/assets', (c) => {
+// Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.
+const pageSchema = associationSchema
+  .partial()
+  .extend({
+    order: z.enum(['created', 'updated']).default('created'),
+    size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
+    page: z.coerce.number().int().min(1).optional(),
+    focus: z.string().min(1).max(100).optional(),
+    provenance: z.enum(provenanceKinds).optional(),
+    /** Only unread Assets: `1`, absent for every Asset. */
+    unread: z.literal('1').optional(),
+  })
+  .refine((query) => !query.windowId || query.runtimeId, 'A terminal needs its Runtime')
+
+export const assetsApi = new Hono<AppEnv>()
+  .get('/api/assets', (c) => {
     const query = pageSchema.parse(c.req.query())
-    return c.json(records.page({ ...query, unread: query.unread !== undefined }))
+    return c.json(c.var.app.store.assets.page({ ...query, unread: query.unread !== undefined }))
   })
-
-  // Raw bytes first: an Asset names its files' content by hash once every upload is complete.
-  uploads.post('/api/blobs', requireSession(store), requireFileBytes, async (c) => {
-    if (!options.assets) return c.json({ error: 'File storage unavailable' }, 503)
-    const size = z.coerce
-      .number()
-      .int()
-      .min(0)
-      .max(Number.MAX_SAFE_INTEGER)
-      .parse(c.req.query('size'))
-    const session = c.get('session')
-    const controller = new AbortController(),
-      abort = () => controller.abort()
-    const check = () => {
-      if (!store.hasSession(session)) abort()
-    }
-    c.req.raw.signal.addEventListener('abort', abort, { once: true })
-    store.on('sessions', check)
-    try {
-      const body = c.req.raw.body
-      const chunks: AsyncIterable<Uint8Array> = body
-        ? Readable.fromWeb(body as import('node:stream/web').ReadableStream)
-        : Readable.from([])
-      return c.json(await options.assets.receive(chunks, size, controller.signal), 201)
-    } finally {
-      c.req.raw.signal.removeEventListener('abort', abort)
-      store.off('sessions', check)
-    }
-  })
-
-  app.post('/api/assets', async (c) => {
+  .post('/api/assets', async (c) => {
+    const { store } = c.var.app
+    const records = store.assets
     const input = z
       .object({
         files: filesSchema,
@@ -122,7 +98,7 @@ export function assetRoutes({ store, options }: RouteContext) {
         provenance: { kind: 'upload' },
         ...(input.name !== undefined ? { name: input.name } : {}),
         description: input.description,
-        association: association(input.association),
+        association: associated(store, input.association),
         files: input.files,
         ...(input.canvas ? { card: input.canvas } : {}),
       })
@@ -133,8 +109,8 @@ export function assetRoutes({ store, options }: RouteContext) {
       throw error
     }
   })
-
-  app.post('/api/assets/:id/files', async (c) => {
+  .post('/api/assets/:id/files', async (c) => {
+    const records = c.var.app.store.assets
     const input = z
       .object({
         files: filesSchema,
@@ -157,8 +133,9 @@ export function assetRoutes({ store, options }: RouteContext) {
       throw error
     }
   })
-
-  app.patch('/api/assets/:id', async (c) => {
+  .patch('/api/assets/:id', async (c) => {
+    const { store } = c.var.app
+    const records = store.assets
     const input = z
       .object({
         name: nameSchema.optional(),
@@ -172,41 +149,39 @@ export function assetRoutes({ store, options }: RouteContext) {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.association !== undefined
-          ? { association: association(input.association) ?? null }
+          ? { association: associated(store, input.association) ?? null }
           : {}),
       }),
     )
   })
-
-  app.post('/api/assets/:id/restore', async (c) => {
+  .post('/api/assets/:id/restore', async (c) => {
+    const records = c.var.app.store.assets
     const { path, version } = z
       .object({ path: z.string(), version: z.number().int().positive() })
       .strict()
       .parse(await c.req.json())
     return c.json(records.restoreVersion(c.req.param('id'), assetPath(path), version))
   })
-
-  app.post('/api/assets/:id/remove', async (c) => {
+  .post('/api/assets/:id/remove', async (c) => {
+    const records = c.var.app.store.assets
     const { paths } = z
       .object({ paths: z.array(z.string()).min(1).max(4096).optional() })
       .strict()
       .parse(await c.req.json())
     return c.json(records.removeFiles(c.req.param('id'), paths))
   })
-
-  app.post('/api/asset-undo/:token', (c) => {
-    const asset = records.undoDelete(c.req.param('token'))
+  .post('/api/asset-undo/:token', (c) => {
+    const asset = c.var.app.store.assets.undoDelete(c.req.param('token'))
     return asset ? c.json(asset) : c.json({ error: 'Undo expired' }, 404)
   })
-
   // A person opened this Asset: any of its files, its download, its site, a card that shows it.
-  app.post('/api/assets/:id/read', (c) => {
-    records.markRead(c.req.param('id'))
+  .post('/api/assets/:id/read', (c) => {
+    c.var.app.store.assets.markRead(c.req.param('id'))
     return c.body(null, 204)
   })
-
-  app.get('/api/assets/:id/archive', (c) => {
-    const asset = records.get(c.req.param('id'))
+  .get('/api/assets/:id/archive', (c) => {
+    const { store, options } = c.var.app
+    const asset = store.assets.get(c.req.param('id'))
     if (!asset || !options.assets) return c.json({ error: 'Asset not found' }, 404)
     const files = options.assets
     const entries = asset.files.map((file) => ({
@@ -227,8 +202,8 @@ export function assetRoutes({ store, options }: RouteContext) {
       'X-Content-Type-Options': 'nosniff',
     })
   })
-
-  app.post('/api/canvases/:id/assets', async (c) => {
+  .post('/api/canvases/:id/assets', async (c) => {
+    const { store } = c.var.app
     const id = c.req.param('id')
     const input = z
       .object({ assetId: z.string().regex(idPattern('asset')) })
@@ -237,14 +212,15 @@ export function assetRoutes({ store, options }: RouteContext) {
       .parse(await c.req.json())
     if (isSystemCanvas(id) || !store.get<Canvas>('canvas', id))
       return c.json({ error: 'Canvas not found' }, 404)
-    if (!records.get(input.assetId)) return c.json({ error: 'Asset not found' }, 404)
+    if (!store.assets.get(input.assetId)) return c.json({ error: 'Asset not found' }, 404)
     return c.json(
       store.canvasView(store.addAssetCard(id, input.assetId, { x: input.x, y: input.y })),
     )
   })
-
   // A temporary preview of `canvas open` or of a scanned file, kept as an Asset of its terminal.
-  app.post('/api/downloads/:ticket/asset', async (c) => {
+  .post('/api/downloads/:ticket/asset', async (c) => {
+    const { store, options } = c.var.app
+    const records = store.assets
     const { to, replace } = z
       .object({
         to: z.string().regex(idPattern('asset')).optional(),
@@ -252,8 +228,7 @@ export function assetRoutes({ store, options }: RouteContext) {
       })
       .strict()
       .parse(await c.req.json())
-    const session = c.get('session')
-    const id = options.stagedAssetId?.(c.req.param('ticket'), session)
+    const id = options.stagedAssetId?.(c.req.param('ticket'), c.var.session)
     const staged = id ? options.assets?.temporaryAsset(id) : undefined
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
     // Its origin counts only while its connection still has the address it was read at; the
@@ -287,9 +262,9 @@ export function assetRoutes({ store, options }: RouteContext) {
       throw error
     }
   })
-
   // HTML and Markdown files that came from a connection preview from their original directory.
-  app.post('/api/assets/:id/preview', async (c) => {
+  .post('/api/assets/:id/preview', async (c) => {
+    const { store, options } = c.var.app
     const body = z
       .object({
         path: z.string(),
@@ -298,7 +273,7 @@ export function assetRoutes({ store, options }: RouteContext) {
       })
       .strict()
       .parse(await c.req.json())
-    const file = records.file(c.req.param('id'), assetPath(body.path), body.version)
+    const file = store.assets.file(c.req.param('id'), assetPath(body.path), body.version)
     if (!file || !options.previewOrigin)
       return c.json(
         { error: 'Original preview unavailable', code: 'source-preview-unavailable' },
@@ -313,7 +288,7 @@ export function assetRoutes({ store, options }: RouteContext) {
       return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
     }
     try {
-      return c.json(await options.previewOrigin(file.origin, c.get('session'), publicBase))
+      return c.json(await options.previewOrigin(file.origin, c.var.session, publicBase))
     } catch (error) {
       if (error instanceof SourcePreviewError)
         return c.json(
@@ -323,10 +298,42 @@ export function assetRoutes({ store, options }: RouteContext) {
       throw error
     }
   })
-
-  app.get('/api/settings/asset-prune', (c) => {
+  .get('/api/settings/asset-prune', (c) => {
     const limit = z.coerce.number().int().min(0).max(1000).parse(c.req.query('limit'))
-    return c.json(records.prunePreview(limit))
+    return c.json(c.var.app.store.assets.prunePreview(limit))
   })
-  return { routes: app, uploads }
-}
+
+// Raw bytes first: an Asset names its files' content by hash once every upload is complete.
+export const assetsUploadApi = new Hono<AppEnv>().post(
+  '/api/blobs',
+  requireSession,
+  requireFileBytes,
+  async (c) => {
+    const { store, options } = c.var.app
+    if (!options.assets) return c.json({ error: 'File storage unavailable' }, 503)
+    const size = z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .parse(c.req.query('size'))
+    const session = c.var.session
+    const controller = new AbortController(),
+      abort = () => controller.abort()
+    const check = () => {
+      if (!store.hasSession(session)) abort()
+    }
+    c.req.raw.signal.addEventListener('abort', abort, { once: true })
+    store.on('sessions', check)
+    try {
+      const body = c.req.raw.body
+      const chunks: AsyncIterable<Uint8Array> = body
+        ? Readable.fromWeb(body as import('node:stream/web').ReadableStream)
+        : Readable.from([])
+      return c.json(await options.assets.receive(chunks, size, controller.signal), 201)
+    } finally {
+      c.req.raw.signal.removeEventListener('abort', abort)
+      store.off('sessions', check)
+    }
+  },
+)

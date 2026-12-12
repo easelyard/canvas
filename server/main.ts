@@ -12,7 +12,7 @@ import { createApp } from './app.ts'
 import { AccountStore } from './account.ts'
 import { CompletionReads } from './completion-reads.ts'
 import { TerminalManager, type TerminalTarget } from './terminals.ts'
-import { allowedOrigin, parseAllowedOrigins, bearerToken } from './auth.ts'
+import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
 import { followResources, listResources, runtimeSockets, terminalControl, withProgress } from './runtimes.ts'
@@ -208,13 +208,7 @@ const app = createApp(store, account, terminals, {
   previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
   openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   automation,
-})
-app.post('/api/captured-apps/:id/stop', (c) => {
-  const session = bearerToken(c.req.header('authorization'))
-  if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
-  return captures.stop(c.req.param('id'), session)
-    ? c.json({ ok: true })
-    : c.json({ error: 'Captured application unavailable' }, 404)
+  stopCapture: (id, session) => captures.stop(id, session),
 })
 app.get('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 app.use('*', async (c, next) => {

@@ -8,7 +8,7 @@ import { createApp } from './app.ts'
 import { Store, type SharedState, type Canvas, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
 
 /** Ordered writes carry their page and sequence number. */
@@ -132,7 +132,7 @@ test('slow readers receive the latest state without an unbounded mutation queue'
 
 test('live notifications reach authenticated subscribers, coalesce by pane and retire with their sessions', async (t) => {
   const f = fixture(t),
-    connectionId = testSourceId()
+    connectionId = testConnectionId()
   f.store.put('connection', {
     id: connectionId,
     name: 'Synthetic connection',
@@ -215,7 +215,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
 test('concurrent layout, membership and name edits merge against the latest canvas', async (t) => {
   const f = fixture(t)
   const connection = f.store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Shared runtime machine',
     transport: 'local',
   })

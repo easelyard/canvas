@@ -31,9 +31,9 @@ export class CompletionReads {
   /** The connections whose reads changed. */
   readonly changes = new Events<string>()
   constructor(private readonly store: Store) {
-    store.on('change', this.pruneSources)
+    store.on('change', this.pruneRuntimes)
     store.once('close', () => {
-      store.off('change', this.pruneSources)
+      store.off('change', this.pruneRuntimes)
       this.changes[Symbol.dispose]()
       this.known.clear()
     })
@@ -73,7 +73,7 @@ export class CompletionReads {
       ? record
       : undefined
   }
-  private pruneSources = () => {
+  private pruneRuntimes = () => {
     const connected = (id: string, identity: string) =>
       this.store.resolveRuntime(id)?.runtime &&
       this.runtimeConnection(this.store.resolveRuntime(id)!.runtime) === identity

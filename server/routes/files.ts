@@ -13,7 +13,7 @@ import { storedBackgroundContentType } from '../backgrounds.ts'
 import { zipSize, zipStream } from '../zip.ts'
 import { storedFilesSchema } from './schemas.ts'
 import { getMimeType } from 'hono/utils/mime'
-import type { RouteContext } from './context.ts'
+import type { AppEnv, RouteContext } from './context.ts'
 
 function mediaReaders(store: RouteContext['store'], options: RouteContext['options']) {
   async function blob(hash: string, filename: string, download: boolean) {
@@ -116,74 +116,60 @@ function mediaReaders(store: RouteContext['store'], options: RouteContext['optio
   return { blob, read }
 }
 
-export function mediaRoutes({ store, options, origins }: RouteContext) {
-  const publicRoutes = new Hono()
-  const protectedRoutes = new Hono()
-  const { read } = mediaReaders(store, options)
-  const media = new MediaTickets(
-    (token) => store.hasSession(token),
-    async (path, session, download) => {
-      return await read(path, session, download)
-    },
-    origins,
-  )
-  protectedRoutes.post('/api/media-tickets', async (c) => {
-    const input = z
-      .object({ path: z.string().regex(mediaPath), download: z.boolean().optional() })
-      .strict()
-      .parse(await c.req.json())
-    const ticket = await media.create(input.path, c.get('session'), input.download)
-    return ticket ? c.json(ticket) : c.json({ error: 'Media not found' }, 404)
-  })
-  publicRoutes.on(['GET', 'HEAD'], '/api/media/:ticket', async (c) => {
-    const response = await media.open(c.req.param('ticket'), c.req.method, c.req.header('range'))
-    return response || c.json({ error: 'Media link expired' }, 404)
-  })
-  return { publicRoutes, protectedRoutes }
+interface MediaState {
+  readers: ReturnType<typeof mediaReaders>
+  /** Tickets issued by the protected API and opened by the public one. */
+  tickets: MediaTickets
 }
 
-export function fileRoutes({ store, options }: RouteContext) {
-  const app = new Hono()
-  const uploads = new Hono()
-  const { blob, read } = mediaReaders(store, options)
-  uploads.put('/api/uploads/:token', requireSession(store), requireFileBytes, async (c) => {
-    const status =
-      (await options.uploads?.receive(c.req.param('token'), c.get('session'), c.req.raw)) ?? 404
-    return status === 204
-      ? c.body(null, 204)
-      : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
-  })
-  uploads.post(
-    '/api/canvases/:id/notes/:note/files',
-    requireSession(store),
-    requireFileBytes,
-    async (c) => {
-      const id = c.req.param('id'),
-        noteId = c.req.param('note')
-      if (!store.hasNote(id, noteId) || !options.assets)
-        return c.json({ error: 'Note not found' }, 404)
-      const input = z
-        .object({
-          filename: z.string().min(1).max(255),
-          size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-        })
-        .strict()
-        .parse(c.req.query())
-      return c.json(
-        await receiveFile(
-          store,
-          options.assets,
-          input,
-          { canvasId: id, noteId },
-          () => store.hasNote(id, noteId),
-          c.req.raw,
-          c.get('session'),
-        ),
-        201,
-      )
-    },
+// One reader set and one ticket map per app; the route modules themselves stay constants.
+const mediaStates = new WeakMap<RouteContext, MediaState>()
+
+function mediaState(app: RouteContext): MediaState {
+  const existing = mediaStates.get(app)
+  if (existing) return existing
+  const readers = mediaReaders(app.store, app.options)
+  const state: MediaState = {
+    readers,
+    tickets: new MediaTickets(
+      (session) => app.store.hasSession(session),
+      (path, session, download) => readers.read(path, session, download),
+      app.origins,
+    ),
+  }
+  mediaStates.set(app, state)
+  return state
+}
+
+export const mediaApi = new Hono<AppEnv>().post('/api/media-tickets', async (c) => {
+  const input = z
+    .object({ path: z.string().regex(mediaPath), download: z.boolean().optional() })
+    .strict()
+    .parse(await c.req.json())
+  const ticket = await mediaState(c.var.app).tickets.create(
+    input.path,
+    c.var.session,
+    input.download,
   )
-  app.post('/api/canvases/:id/notes/:note/file-references', async (c) => {
+  return ticket ? c.json(ticket) : c.json({ error: 'Media not found' }, 404)
+})
+
+export const mediaPublicApi = new Hono<AppEnv>().on(
+  ['GET', 'HEAD'],
+  '/api/media/:ticket',
+  async (c) => {
+    const response = await mediaState(c.var.app).tickets.open(
+      c.req.param('ticket'),
+      c.req.method,
+      c.req.header('range'),
+    )
+    return response || c.json({ error: 'Media link expired' }, 404)
+  },
+)
+
+export const filesApi = new Hono<AppEnv>()
+  .post('/api/canvases/:id/notes/:note/file-references', async (c) => {
+    const { store } = c.var.app
     const input = z
       .object({ files: storedFilesSchema })
       .strict()
@@ -191,9 +177,9 @@ export function fileRoutes({ store, options }: RouteContext) {
     const assets = store.referenceNoteFiles(c.req.param('id'), c.req.param('note'), input.files)
     return assets ? c.json(assets) : c.json({ error: 'Note or file not found' }, 404)
   })
-  app.get('/api/downloads/:ticket', async (c) => {
-    if (c.req.method !== 'GET') return c.body(null, 405)
-    const download = await options.openDownload?.(c.req.param('ticket'), c.get('session'))
+  .get('/api/downloads/:ticket', async (c) => {
+    const { options } = c.var.app
+    const download = await options.openDownload?.(c.req.param('ticket'), c.var.session)
     if (!download) return c.json({ error: 'Download expired' }, 404)
     const headers =
       c.req.query('preview') === '1' && c.req.query('download') !== '1'
@@ -201,7 +187,8 @@ export function fileRoutes({ store, options }: RouteContext) {
         : download.headers
     return c.newResponse(Readable.toWeb(download.body) as ReadableStream, 200, headers)
   })
-  app.post('/api/downloads/:id/preview', async (c) => {
+  .post('/api/downloads/:id/preview', async (c) => {
+    const { options } = c.var.app
     if (!options.previewFile)
       return c.json(
         { error: 'Original HTML preview unavailable', code: 'source-preview-unavailable' },
@@ -220,7 +207,7 @@ export function fileRoutes({ store, options }: RouteContext) {
       return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
     }
     try {
-      return c.json(await options.previewFile(c.req.param('id'), c.get('session'), publicBase))
+      return c.json(await options.previewFile(c.req.param('id'), c.var.session, publicBase))
     } catch (error) {
       if (error instanceof SourcePreviewError)
         return c.json(
@@ -233,14 +220,18 @@ export function fileRoutes({ store, options }: RouteContext) {
       )
     }
   })
-  app.on(['GET', 'HEAD'], '/api/blobs/:hash/:filename', async (c) => {
+  .on(['GET', 'HEAD'], '/api/blobs/:hash/:filename', async (c) => {
     let filename: string
     try {
       filename = decodeURIComponent(c.req.param('filename'))
     } catch {
       return c.json({ error: 'File not found' }, 404)
     }
-    const file = await blob(c.req.param('hash'), filename, c.req.query('download') === '1')
+    const file = await mediaState(c.var.app).readers.blob(
+      c.req.param('hash'),
+      filename,
+      c.req.query('download') === '1',
+    )
     if (!file) return c.json({ error: 'File not found' }, 404)
     const { body, headers } = file
     if (c.req.method === 'HEAD') {
@@ -249,15 +240,39 @@ export function fileRoutes({ store, options }: RouteContext) {
     }
     return c.newResponse(Readable.toWeb(body) as ReadableStream, 200, headers)
   })
-  app.get('/api/backgrounds/:id', async (c) => {
-    const file = await read(`/api/backgrounds/${c.req.param('id')}`, '', false)
-    if (!file) return c.json({ error: 'Background not found' }, 404)
-    return c.newResponse(Readable.toWeb(file.body) as ReadableStream, 200, file.headers)
+
+export const filesUploadApi = new Hono<AppEnv>()
+  .put('/api/uploads/:token', requireSession, requireFileBytes, async (c) => {
+    const { options } = c.var.app
+    const status =
+      (await options.uploads?.receive(c.req.param('token'), c.var.session, c.req.raw)) ?? 404
+    return status === 204
+      ? c.body(null, 204)
+      : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
   })
-  app.get('/api/assets/:id/archive', async (c) => {
-    const file = await read(`/api/assets/${c.req.param('id')}/archive`, '', true)
-    if (!file) return c.json({ error: 'Asset not found' }, 404)
-    return c.newResponse(Readable.toWeb(file.body) as ReadableStream, 200, file.headers)
+  .post('/api/canvases/:id/notes/:note/files', requireSession, requireFileBytes, async (c) => {
+    const { store, options } = c.var.app
+    const id = c.req.param('id'),
+      noteId = c.req.param('note')
+    if (!store.hasNote(id, noteId) || !options.assets)
+      return c.json({ error: 'Note not found' }, 404)
+    const input = z
+      .object({
+        filename: z.string().min(1).max(255),
+        size: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      })
+      .strict()
+      .parse(c.req.query())
+    return c.json(
+      await receiveFile(
+        store,
+        options.assets,
+        input,
+        { canvasId: id, noteId },
+        () => store.hasNote(id, noteId),
+        c.req.raw,
+        c.var.session,
+      ),
+      201,
+    )
   })
-  return { routes: app, uploads }
-}

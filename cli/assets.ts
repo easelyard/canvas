@@ -37,7 +37,7 @@ const reasons: Record<string, string> = {
   'asset-failed': 'Canvas could not complete this request',
 }
 
-function rejection(identity: TerminalIdentity, reply: Record<string, unknown>): CanvasError {
+function rejection(identity: TerminalIdentity | undefined, reply: Record<string, unknown>): CanvasError {
   const refused = settingRefusal(reply)
   if (refused) return refused
   if (reply.reason === 'asset-conflict' && Array.isArray(reply.paths))
@@ -52,7 +52,7 @@ function rejection(identity: TerminalIdentity, reply: Record<string, unknown>): 
 }
 
 interface Exchange {
-  identity: TerminalIdentity
+  identity: TerminalIdentity | undefined
   socket: Duplex
   lines: Lines
 }
@@ -62,7 +62,7 @@ async function exchange<T>(
   request: Record<string, unknown>,
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
-  // Assets need no pane: outside one, they belong to the connection alone.
+  // Assets need no pane and no runtime: outside one, they belong to the connection alone.
   const identity = await machineIdentity(runtime)
   const socket = await commandConnection()
   try {
@@ -71,10 +71,11 @@ async function exchange<T>(
       socket,
       {
         version: 1,
-        runtime: identity.runtime,
-        nativeSocket: identity.nativeSocket,
-        paneId: identity.pane,
         kind: 'asset',
+        paneId: identity?.pane ?? '',
+        ...(identity
+          ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket }
+          : {}),
         ...request,
       },
       4 * 1024 * 1024,

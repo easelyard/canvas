@@ -1,5 +1,5 @@
+// The HTTP app: one typed environment, public and protected APIs, uploads, and errors.
 import { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { allowedOrigin, bearerToken } from './auth.ts'
 import type { Account } from './account.ts'
@@ -7,19 +7,20 @@ import { BackgroundError } from './backgrounds.ts'
 import { Store, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { WriteOrder } from './write-order.ts'
-import type { AppOptions, RouteContext } from './routes/context.ts'
-import { authRoutes } from './routes/auth.ts'
-import { assetRoutes } from './routes/assets.ts'
-import { automationRoutes } from './routes/automation.ts'
-import { canvasRoutes } from './routes/canvases.ts'
-import { connectionRoutes } from './routes/connections.ts'
-import { eventRoutes } from './routes/events.ts'
-import { fileRoutes, mediaRoutes } from './routes/files.ts'
-import { liveRoutes } from './routes/live.ts'
-import { recordingRoutes } from './routes/recording.ts'
-import { windowRoutes } from './routes/windows.ts'
-import { workspaceRoutes } from './routes/workspace.ts'
-import { requireSession } from './routes/access.ts'
+import type { AppEnv, AppOptions, RouteContext } from './routes/context.ts'
+import { jsonBodyLimit, requireJsonBody, requireSession } from './routes/access.ts'
+import { authApi, authPublicApi } from './routes/auth.ts'
+import { connectionsApi } from './routes/connections.ts'
+import { workspaceApi } from './routes/workspace.ts'
+import { eventsApi } from './routes/events.ts'
+import { canvasesApi, canvasImageUploadApi } from './routes/canvases.ts'
+import { assetsApi, assetsUploadApi } from './routes/assets.ts'
+import { filesApi, filesUploadApi, mediaApi, mediaPublicApi } from './routes/files.ts'
+import { windowsApi, windowsUploadApi } from './routes/windows.ts'
+import { recordingApi } from './routes/recording.ts'
+import { liveApi } from './routes/live.ts'
+import { automationApi } from './routes/automation.ts'
+import { capturesApi } from './routes/captures.ts'
 
 export type { Account } from './account.ts'
 
@@ -29,7 +30,7 @@ export function createApp(
   terminals: TerminalManager,
   options: AppOptions = {},
 ) {
-  const app = new Hono()
+  const app = new Hono<AppEnv>()
   const origins = options.allowedOrigins || new Set<string>()
   const context: RouteContext = {
     store,
@@ -44,17 +45,12 @@ export function createApp(
       return connection
     },
   }
-  const auth = authRoutes(context)
-  const media = mediaRoutes(context)
-  const canvases = canvasRoutes(context)
-  const assets = assetRoutes(context)
-  const files = fileRoutes(context)
-  const windows = windowRoutes(context)
-  const jsonBodyLimit = bodyLimit({
-    maxSize: 1024 * 1024,
-    onError: (c) => c.json({ error: 'Request too large' }, 413),
-  })
 
+  // Every API handler reaches its services through the one typed environment, and only /api.
+  app.use('/api/*', async (c, next) => {
+    c.set('app', context)
+    await next()
+  })
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store')
     c.header('X-Content-Type-Options', 'nosniff')
@@ -78,47 +74,46 @@ export function createApp(
     await next()
   })
 
-  const api = new Hono()
-  const publicApi = new Hono()
+  const publicApi = new Hono<AppEnv>()
   publicApi.post('/api/connect/pair', async (c) => {
     const connection = store.connectionForToken(bearerToken(c.req.header('authorization')))
     if (!connection || connection.transport !== 'connect')
       return c.json({ error: 'Connection token is invalid' }, 401)
     return c.json({ connectionId: connection.id, name: connection.name })
   })
-  publicApi.route('/', auth.publicRoutes)
-  publicApi.route('/', media.publicRoutes)
+  publicApi.route('/', authPublicApi)
+  publicApi.route('/', mediaPublicApi)
 
-  const protectedApi = new Hono()
-  protectedApi.use('*', requireSession(store))
-  protectedApi.use('*', jsonRequest)
-  protectedApi.use('*', jsonBodyLimit)
-  protectedApi.route('/', auth.protectedRoutes)
-  protectedApi.route('/', connectionRoutes(context))
-  protectedApi.route('/', workspaceRoutes(context))
-  protectedApi.route('/', eventRoutes(context))
-  protectedApi.route('/', canvases.routes)
-  protectedApi.route('/', assets.routes)
-  protectedApi.route('/', files.routes)
-  protectedApi.route('/', windows.routes)
-  protectedApi.route('/', recordingRoutes(context))
-  protectedApi.route('/', liveRoutes(context))
-  protectedApi.route('/', automationRoutes(context))
-  protectedApi.route('/', media.protectedRoutes)
+  const protectedApi = new Hono<AppEnv>()
+  protectedApi.use('/api/*', requireSession)
+  protectedApi.use('/api/*', requireJsonBody)
+  protectedApi.use('/api/*', jsonBodyLimit)
+  protectedApi.route('/', authApi)
+  protectedApi.route('/', connectionsApi)
+  protectedApi.route('/', workspaceApi)
+  protectedApi.route('/', eventsApi)
+  protectedApi.route('/', canvasesApi)
+  protectedApi.route('/', assetsApi)
+  protectedApi.route('/', filesApi)
+  protectedApi.route('/', windowsApi)
+  protectedApi.route('/', recordingApi)
+  protectedApi.route('/', liveApi)
+  protectedApi.route('/', automationApi)
+  protectedApi.route('/', capturesApi)
+  protectedApi.route('/', mediaApi)
 
-  const uploads = new Hono()
-  uploads.route('/', assets.uploads)
-  uploads.route('/', files.uploads)
-  uploads.route('/', windows.uploads)
+  // Uploads guard themselves, byte requests are not JSON, and each upload has its own limit.
+  const uploads = new Hono<AppEnv>()
+  uploads.route('/', assetsUploadApi)
+  uploads.route('/', filesUploadApi)
+  uploads.route('/', windowsUploadApi)
+  const imageUploads = new Hono<AppEnv>()
+  imageUploads.route('/', canvasImageUploadApi)
 
-  const imageUploads = new Hono()
-  imageUploads.route('/', canvases.imageUploads)
-
-  api.route('/', publicApi)
-  api.route('/', uploads)
-  api.route('/', imageUploads)
-  api.route('/', protectedApi)
-  app.route('/', api)
+  app.route('/', publicApi)
+  app.route('/', uploads)
+  app.route('/', imageUploads)
+  app.route('/', protectedApi)
 
   app.onError((error, c) => {
     if (error instanceof BackgroundError) return c.json({ error: error.message }, error.status)
@@ -134,12 +129,4 @@ export function createApp(
     return c.json({ error: error.message }, 400)
   })
   return app
-}
-
-async function jsonRequest(c: import('hono').Context, next: () => Promise<void>) {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
-    const contentType = c.req.header('content-type')?.toLowerCase() || ''
-    if (!contentType.startsWith('application/json')) return c.json({ error: 'JSON required' }, 415)
-  }
-  return next()
 }

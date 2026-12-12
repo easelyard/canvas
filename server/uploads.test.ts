@@ -29,7 +29,7 @@ import {
   type PastePart,
   type PasteSegment,
 } from '../shared/paste.ts'
-import { testRuntimeId, testSourceId } from './test-ids.ts'
+import { testRuntimeId, testConnectionId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
 
 class FakeSocket {
@@ -66,7 +66,7 @@ function fixture(
   } = {},
 ) {
   const connection: Connection = {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   }
@@ -757,7 +757,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         LANG: 'C.UTF-8',
       }
       const connection: Connection = {
-        id: testSourceId(),
+        id: testConnectionId(),
         name: 'Native fixture',
         transport: 'local',
       }

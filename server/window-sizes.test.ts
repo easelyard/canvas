@@ -7,7 +7,7 @@ import { createApp } from './app.ts'
 import { Store, type Canvas, type SharedState } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { defaultSettings } from '../shared/settings.ts'
-import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -35,7 +35,7 @@ test('terminal presentation dimensions are shared across canvases while position
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const connectionId = testSourceId(),
+  const connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
     windowId = 'generation:@1',
     key = `${runtimeId}/${windowId}`
@@ -112,7 +112,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
   const dir = mkdtempSync(join(tmpdir(), 'canvas-size-persistence-')),
     path = join(dir, 'state.db')
   let store = new Store(path)
-  const connectionId = testSourceId(),
+  const connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
     windowId = 'tab',
     key = `${runtimeId}/${windowId}`
@@ -229,7 +229,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     rmSync(dir, { recursive: true, force: true })
   })
   const id = testCanvasId(),
-    connectionId = testSourceId(),
+    connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
     windowId = 'tab'
   store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })

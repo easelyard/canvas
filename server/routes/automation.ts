@@ -5,29 +5,33 @@ import { Hono } from 'hono'
 import { automationTrusts } from '../../shared/automation.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
-import type { RouteContext } from './context.ts'
+import type { AppEnv } from './context.ts'
 
 const windowSchema = z.object({
   runtimeId: z.string().regex(idPattern('runtime')),
   windowId: z.string().min(1).max(300),
 })
 
-export function automationRoutes({ options }: RouteContext) {
-  const app = new Hono()
-  const automation = options.automation
-  if (!automation) return app
-  const pageSchema = z.object({
-    size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
-    page: z.coerce.number().int().min(1).optional(),
+const pageSchema = z.object({
+  size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
+  page: z.coerce.number().int().min(1).optional(),
+})
+
+export const automationApi = new Hono<AppEnv>()
+  .get('/api/automation/sessions', (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
+    return c.json(automation.sessions(pageSchema.parse(c.req.query())))
   })
-  app.get('/api/automation/sessions', (c) =>
-    c.json(automation.sessions(pageSchema.parse(c.req.query()))),
-  )
-  app.get('/api/automation/sessions/:id', (c) => {
+  .get('/api/automation/sessions/:id', (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const session = automation.sessionView(c.req.param('id'))
     return session ? c.json(session) : c.json({ error: 'Session not found' }, 404)
   })
-  app.post('/api/automation/prompts/:id', async (c) => {
+  .post('/api/automation/prompts/:id', async (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { answer } = z
       .object({ answer: z.enum(['deny', 'once', 'session', 'trust-read', 'trust-readwrite']) })
       .strict()
@@ -36,7 +40,9 @@ export function automationRoutes({ options }: RouteContext) {
       ? c.json({ ok: true })
       : c.json({ error: 'The request is no longer waiting' }, 404)
   })
-  app.patch('/api/automation/sessions/:id', async (c) => {
+  .patch('/api/automation/sessions/:id', async (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { trust } = z
       .object({ trust: z.enum(automationTrusts) })
       .strict()
@@ -45,20 +51,30 @@ export function automationRoutes({ options }: RouteContext) {
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404)
   })
-  app.post('/api/automation/sessions/:id/end', (c) =>
-    automation.revoke(c.req.param('id'))
+  .post('/api/automation/sessions/:id/end', (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
+    return automation.revoke(c.req.param('id'))
       ? c.json({ ok: true })
-      : c.json({ error: 'Session not found' }, 404),
-  )
+      : c.json({ error: 'Session not found' }, 404)
+  })
   // History is what the page keeps of sessions that ended: a person forgets one, or all of it.
-  app.delete('/api/automation/history', (c) => c.json({ deleted: automation.forgetHistory() }))
-  app.delete('/api/automation/sessions/:id', (c) =>
-    automation.forget(c.req.param('id'))
+  .delete('/api/automation/history', (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
+    return c.json({ deleted: automation.forgetHistory() })
+  })
+  .delete('/api/automation/sessions/:id', (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
+    return automation.forget(c.req.param('id'))
       ? c.json({ ok: true })
-      : c.json({ error: 'Session not found' }, 404),
-  )
+      : c.json({ error: 'Session not found' }, 404)
+  })
   // What a session may do on a window, as a person sets it there: nothing, read it, or take it.
-  app.put('/api/automation/sessions/:id/grant', async (c) => {
+  .put('/api/automation/sessions/:id/grant', async (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { access, ...window } = windowSchema
       .extend({ access: z.enum(['read', 'take']).nullable() })
       .strict()
@@ -67,7 +83,9 @@ export function automationRoutes({ options }: RouteContext) {
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404)
   })
-  app.post('/api/automation/sessions/:id/revoke-grant', async (c) => {
+  .post('/api/automation/sessions/:id/revoke-grant', async (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { access, ...window } = windowSchema
       .extend({ access: z.enum(['read', 'take']) })
       .strict()
@@ -76,7 +94,9 @@ export function automationRoutes({ options }: RouteContext) {
     return c.json({ ok: true })
   })
   // 收回 enters it too: a person keeps the window, and any takeover of it ends.
-  app.post('/api/automation/exclusive', async (c) => {
+  .post('/api/automation/exclusive', async (c) => {
+    const automation = c.var.app.options.automation
+    if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { exclusive, ...window } = windowSchema
       .extend({ exclusive: z.boolean() })
       .strict()
@@ -84,5 +104,3 @@ export function automationRoutes({ options }: RouteContext) {
     automation.setExclusive(window, exclusive)
     return c.json({ ok: true })
   })
-  return app
-}

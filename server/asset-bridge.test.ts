@@ -10,9 +10,9 @@ import { serveAssetRequest } from './asset-bridge.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
-import { testRuntimeId, testSourceId } from './test-ids.ts'
+import { testRuntimeId, testConnectionId } from './test-ids.ts'
 
-const connection: Connection = { id: testSourceId(), name: 'Fixture', transport: 'local' }
+const connection: Connection = { id: testConnectionId(), name: 'Fixture', transport: 'local' }
 
 /** A Canvas server with one connection and no browser at all, and its CLI in one terminal. */
 async function fixture(t: TestContext) {

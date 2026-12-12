@@ -53,11 +53,12 @@ export function notificationKey(
 ) {
   if (event.kind === 'asset' && event.assetId) return `asset:${event.assetId}`
   if (event.kind === 'session' && event.sessionId) return `session:${event.sessionId}`
-  if (event.kind === 'failure' && event.windowId)
-    return `${event.runtimeId || event.connectionId}/window/${event.windowId}`
-  return event.paneId
-    ? `${event.runtimeId || event.connectionId}/pane/${event.paneId}`
-    : event.windowId
-      ? `${event.runtimeId || event.connectionId}/window/${event.windowId}`
+  // Window and pane notices are one window's wherever it lives: its runtime names it alone.
+  if (event.kind === 'failure' && event.windowId && event.runtimeId)
+    return `${event.runtimeId}/window/${event.windowId}`
+  return event.paneId && event.runtimeId
+    ? `${event.runtimeId}/pane/${event.paneId}`
+    : event.windowId && event.runtimeId
+      ? `${event.runtimeId}/window/${event.windowId}`
       : event.id
 }

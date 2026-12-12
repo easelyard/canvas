@@ -1,13 +1,11 @@
 // A connection's runtime, whichever it is: its resources, spaces, windows and terminals.
-import { randomUUID } from 'node:crypto'
-import type { RuntimeConnection, Connection } from './state.ts'
+import type { RuntimeConnection } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { validateConnection } from './source-command.ts'
 import { readMark } from './sequence.ts'
-import { releaseConnection } from './lifecycle.ts'
 import { machines } from './machine.ts'
 import { parseCoreSocket } from './core/endpoint.ts'
 import { parseHerdrSockets } from './herdr/api.ts'
@@ -167,31 +165,16 @@ export interface Runtime {
 const runtimeOf = (connection: RuntimeConnection): Runtime =>
   connection.runtime === 'hc' ? coreRuntime : herdrRuntime
 
-/** A draft probe owns its temporary forward and never joins an existing connection. */
-export async function probeConnectionRuntime(
-  draft: Omit<Connection, 'id' | 'name'> & { runtime: RuntimeConnection['runtime'] } & Partial<
-      Pick<RuntimeConnection, 'herdrSession' | 'herdrSocket'>
-    >,
+/** Whether a configured runtime answers on its machine, and which version it is. */
+export async function probeRuntime(
+  runtime: RuntimeConnection,
   signal?: AbortSignal,
-): Promise<{ status: 'online'; serverVersion: string }> {
-  const runtime: RuntimeConnection = {
-    id: randomUUID(),
-    connectionId: randomUUID(),
-    connectionName: 'Connection probe',
-    name: 'Runtime probe',
-    runtime: draft.runtime,
-    transport: draft.transport,
-    target: draft.target,
-    sshIdentityFile: draft.sshIdentityFile,
-    sshKnownHostsFile: draft.sshKnownHostsFile,
-    herdrSession: draft.herdrSession,
-    herdrSocket: draft.herdrSocket,
-    cli: draft.cli,
-  }
+): Promise<{ status: 'online' | 'offline'; serverVersion?: string }> {
   try {
     return { status: 'online', serverVersion: await runtimeOf(runtime).version(runtime, signal) }
-  } finally {
-    releaseConnection(runtime.connectionId)
+  } catch {
+    if (signal?.aborted) throw signal.reason
+    return { status: 'offline' }
   }
 }
 

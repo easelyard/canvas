@@ -8,10 +8,10 @@ import { Store, type Connection, type Runtime } from './state.ts'
 import { currentSequence } from './sequence.ts'
 import { idPattern } from '../shared/ids.ts'
 import type { AutomationActivityRow, AutomationEventRow } from '../shared/automation.ts'
-import { testRuntimeId, testSourceId } from './test-ids.ts'
+import { testRuntimeId, testConnectionId } from './test-ids.ts'
 
 const minute = 60_000
-const connection: Connection = { id: testSourceId(), name: 'Alpha', transport: 'local' }
+const connection: Connection = { id: testConnectionId(), name: 'Alpha', transport: 'local' }
 const runtime: Runtime = {
   id: testRuntimeId(),
   connectionId: connection.id,

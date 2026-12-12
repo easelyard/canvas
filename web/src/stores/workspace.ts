@@ -43,6 +43,7 @@ import {
   type Canvas,
   type SharedState,
   type Connection,
+  type Runtime,
   type RuntimeResource,
   type TerminalCanvasNode,
   type WindowSize,
@@ -51,8 +52,8 @@ import { useEditsStore } from './edits'
 import { useSessionStore } from './session'
 import { useViewStore } from './view'
 
-/** The connection fields that identify a herdr endpoint; changing one invalidates its windows. */
-export function sourceConnection(connection: Connection) {
+/** The connection fields that identify its endpoint; changing one invalidates its Runtimes' windows. */
+export function connectionIdentity(connection: Connection) {
   return {
     transport: connection.transport,
     ...(connection.transport === 'ssh'
@@ -63,6 +64,17 @@ export function sourceConnection(connection: Connection) {
         }
       : {}),
   }
+}
+/** What identifies a Runtime's endpoint; a rename or a CLI change keeps its live terminals. */
+function runtimeIdentity(runtime: Runtime, connections: readonly Connection[]) {
+  const connection = connections.find((item) => item.id === runtime.connectionId)
+  return JSON.stringify([
+    runtime.connectionId,
+    runtime.runtime,
+    runtime.herdrSession?.trim() || '',
+    runtime.herdrSocket?.trim() || '',
+    connection ? connectionIdentity(connection) : null,
+  ])
 }
 export const windowKey = (window: { runtimeId: string; windowId: string }) =>
   `${window.runtimeId}/${window.windowId}`
@@ -104,13 +116,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     },
     notify.error,
   )
-  const orderedSources = computed(() =>
+  const orderedConnections = computed(() =>
     orderedItems(connections.value, sidebarOrder.value.connections),
   )
   const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.value.canvases))
   /** Runtime resources follow Connection order, then each Connection's Runtime order. */
   const resources = computed(() =>
-    connections.value.flatMap((connection) =>
+    orderedConnections.value.flatMap((connection) =>
       runtimes.value
         .filter((runtime) => runtime.connectionId === connection.id)
         .flatMap((runtime) => {
@@ -232,7 +244,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /** Fires after each applied snapshot, once canvases and sizes reflect it. */
-  const applied = createEventHook<{ sourcesChanged: boolean }>()
+  const applied = createEventHook<{ topologyChanged: boolean }>()
   const notified = createEventHook<unknown>()
   let stateEvents: ReturnType<typeof subscribeState> | undefined
   let resourceRequest: Promise<void> | undefined
@@ -260,6 +272,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases)
+    // Compare against the held snapshot before adopting this one: only an endpoint change clears
+    // a Runtime's live terminals, and a rewritten Runtime name changes none.
+    const changedRuntimes = runtimes.value
+      .filter((previous) => {
+        const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
+        return (
+          next &&
+          runtimeIdentity(previous, connections.value) !==
+            runtimeIdentity(next, snapshot.connections)
+        )
+      })
+      .map((runtime) => runtime.id)
+    const connectionsChanged =
+      JSON.stringify(connections.value) !== JSON.stringify(snapshot.connections)
+    const runtimesChanged = JSON.stringify(runtimes.value) !== JSON.stringify(snapshot.runtimes)
+    const topologyChanged = connectionsChanged || runtimesChanged
     // A hosted frontend also opens servers older than itself. What a snapshot lacks because its
     // server predates it is filled in here, once, so readers need no guard of their own: no
     // automation (before 0.7.0), no drafts (before 0.4.0, which had no composer).
@@ -273,27 +301,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ].flatMap((background) => (background ? [background.url] : [])),
     )
     applyContentFont(snapshot.settings.contentFont)
-    const changedRuntimes = runtimes.value
-      .filter((previous) => {
-        const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
-        const previousConnection = connections.value.find(
-          (connection) => connection.id === previous.connectionId,
-        )
-        const nextConnection = snapshot.connections.find(
-          (connection) => connection.id === next?.connectionId,
-        )
-        return (
-          next &&
-          (JSON.stringify(previous) !== JSON.stringify(next) ||
-            JSON.stringify(sourceConnection(previousConnection!)) !==
-              JSON.stringify(sourceConnection(nextConnection!)))
-        )
-      })
-      .map((runtime) => runtime.id)
-    const connectionsChanged =
-      JSON.stringify(connections.value) !== JSON.stringify(snapshot.connections)
-    const runtimesChanged = JSON.stringify(runtimes.value) !== JSON.stringify(snapshot.runtimes)
-    const sourcesChanged = connectionsChanged || runtimesChanged
     const sizes = { ...snapshot.windowSizes }
     for (const canvas of snapshot.canvases)
       for (const [id, patch] of edits.pendingLayouts.get(canvas.id) || []) {
@@ -325,7 +332,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       })),
     }))
     edits.settle(canvases.value)
-    if (sourcesChanged) {
+    if (topologyChanged) {
       resourcesFresh.value = false
       listedResources.value = listedResources.value.filter(
         (resource) =>
@@ -334,7 +341,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       )
       if (resourcesLoaded.value) void refresh(true)
     }
-    void applied.trigger({ sourcesChanged })
+    void applied.trigger({ topologyChanged })
   }
   async function sync() {
     const previous = state.value
@@ -344,14 +351,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /** An unreachable connection keeps the windows whose terminals are still connected. */
-  function withLiveWindows(connection: RuntimeResource): RuntimeResource {
-    if (!connection.error) return connection
+  function withLiveWindows(listing: RuntimeResource): RuntimeResource {
+    if (!listing.error) return listing
     return {
-      ...connection,
+      ...listing,
       spaces: (
-        resources.value.find((previous) => previous.id === connection.id)?.spaces || []
+        resources.value.find((previous) => previous.id === listing.id)?.spaces || []
       ).flatMap((space) => {
-        const windows = space.windows.filter((window) => hasLiveTerminal(connection.id, window.id))
+        const windows = space.windows.filter((window) => hasLiveTerminal(listing.id, window.id))
         return windows.length ? [{ ...space, windows }] : []
       }),
     }
@@ -506,7 +513,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     listedResources,
     rawResources,
     resources,
-    orderedSources,
+    orderedConnections,
     orderedCanvases,
     sidebarOrder,
     rememberSidebarOrder,

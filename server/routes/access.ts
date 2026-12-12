@@ -1,40 +1,42 @@
 import type { MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { bearerToken } from '../auth.ts'
-import type { Store } from '../state.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { z } from 'zod'
 import { backgroundContentType } from '../backgrounds.ts'
 import { zValidator } from '@hono/zod-validator'
+import type { AppEnv } from './context.ts'
 
-declare module 'hono' {
-  interface ContextVariableMap {
-    session: string
-  }
+export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const session = bearerToken(c.req.header('authorization'))
+  if (!c.var.app.store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+  c.set('session', session)
+  return next()
 }
 
-export const requireSession =
-  (store: Store): MiddlewareHandler =>
-  async (c, next) => {
-    const session = bearerToken(c.req.header('authorization'))
-    if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
-    c.set('session', session)
-    return next()
-  }
-
-export const requireFileBytes: MiddlewareHandler = async (c, next) => {
+export const requireFileBytes: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (c.req.header('content-type') !== 'application/octet-stream')
     return c.json({ error: 'File bytes required' }, 415)
   return next()
 }
 
-export const requireBackgroundImage: MiddlewareHandler = async (c, next) => {
+export const requireBackgroundImage: MiddlewareHandler<AppEnv> = async (c, next) => {
   backgroundContentType(c.req.header('content-type'))
   return next()
 }
 
-export const requireJson: MiddlewareHandler = async (c, next) => {
+export const requireJson: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!c.req.header('content-type')?.toLowerCase().startsWith('application/json'))
+    return c.json({ error: 'JSON required' }, 415)
+  return next()
+}
+
+/** The protected API speaks JSON; reads and preflights carry no body. */
+export const requireJsonBody: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (
+    !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) &&
+    !c.req.header('content-type')?.toLowerCase().startsWith('application/json')
+  )
     return c.json({ error: 'JSON required' }, 415)
   return next()
 }

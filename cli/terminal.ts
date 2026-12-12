@@ -107,7 +107,7 @@ async function runtimeIdentity(runtime: Runtime, env: NodeJS.ProcessEnv) {
 export async function machineIdentity(
   selected?: Runtime,
   env = process.env,
-): Promise<TerminalIdentity> {
+): Promise<TerminalIdentity | undefined> {
   if (carries('hc', env) || carries('herdr', env)) return terminalIdentity(selected, env)
   const found = (
     await Promise.all(
@@ -116,9 +116,7 @@ export async function machineIdentity(
       ),
     )
   ).filter((identity) => identity !== undefined)
-  if (!found.length)
-    throw new CanvasError('no herdr or Core runs on this machine')
-  return found[0]!
+  return found[0]
 }
 
 /** A JSON string with everything outside printable ASCII escaped, so no control reaches a terminal. */
@@ -129,7 +127,11 @@ export const quoted = (value: string) =>
   )
 
 /** An error that names this terminal's identity, so a daemon caller can see what it passed. */
-export function routingError(identity: TerminalIdentity, message: string): CanvasError {
+export function routingError(
+  identity: TerminalIdentity | undefined,
+  message: string,
+): CanvasError {
+  if (!identity) return new CanvasError(message)
   const [socketKey, paneKey] = names(identity.runtime)
   return new CanvasError(
     identity.pane

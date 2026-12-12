@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Store, type Connection, type Runtime } from './state.ts'
-import { testRuntimeId, testSourceId } from './test-ids.ts'
+import { testRuntimeId, testConnectionId } from './test-ids.ts'
 
 test('window read times are ordered, survive restarts and leave with their window or connection', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-window-reads-')),
@@ -16,12 +16,12 @@ test('window read times are ordered, survive restarts and leave with their windo
     rmSync(dir, { recursive: true, force: true })
   })
   const connection = store.put<Connection>('connection', {
-      id: testSourceId(),
+      id: testConnectionId(),
       name: 'A',
       transport: 'local',
     }),
     other = store.put<Connection>('connection', {
-      id: testSourceId(),
+      id: testConnectionId(),
       name: 'B',
       transport: 'local',
     })

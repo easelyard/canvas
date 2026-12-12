@@ -4,6 +4,7 @@ import {
   attentionSummary,
   faviconStatus,
   isCanvasNotification,
+  isNotice,
   notificationCurrent,
   notificationKey,
   notificationPresent,
@@ -179,6 +180,21 @@ test('favicon uses native urgency across panes, excludes offline connections and
   assert.equal(faviconStatus([{ ...resources[0]!, status: 'offline' }]), undefined)
   assert.equal(faviconStatus([{ ...resources[0]!, error: 'offline' }]), undefined)
   assert.equal(faviconStatus([]), undefined)
+})
+
+test('only what Canvas itself raises is a notice; a program message is not', () => {
+  const program: CanvasNotification = {
+    id: 'program',
+    connectionId: 'connection',
+    runtimeId: 'connection',
+    kind: 'custom',
+    origin: 'program',
+    windowId: 'window',
+  }
+  assert.equal(isNotice(program), false)
+  for (const kind of ['asset', 'session', 'failure'] as const)
+    assert(isNotice({ ...program, kind, origin: undefined }))
+  assert.equal(isNotice(event), false)
 })
 
 test("a program's notice stands while its window does; an agent's attention while it still asks", () => {

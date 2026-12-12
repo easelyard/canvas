@@ -2,16 +2,23 @@
 import { z } from 'zod'
 import { Hono } from 'hono'
 import { settingsPatchSchema } from '../settings.ts'
-import type { RouteContext } from './context.ts'
+import type { AppEnv } from './context.ts'
 
-export function workspaceRoutes({ store }: RouteContext) {
-  const app = new Hono()
-  app.get('/api/state', (c) => c.json(store.snapshot()))
-  app.get('/api/settings', (c) => c.json(store.settings()))
-  app.patch('/api/settings', async (c) =>
-    c.json(store.updateSettings(settingsPatchSchema.parse(await c.req.json()))),
-  )
-  app.patch('/api/navigation-order/:kind', async (c) => {
+export const workspaceApi = new Hono<AppEnv>()
+  .get('/api/state', (c) => {
+    const { store } = c.var.app
+    return c.json(store.snapshot())
+  })
+  .get('/api/settings', (c) => {
+    const { store } = c.var.app
+    return c.json(store.settings())
+  })
+  .patch('/api/settings', async (c) => {
+    const { store } = c.var.app
+    return c.json(store.updateSettings(settingsPatchSchema.parse(await c.req.json())))
+  })
+  .patch('/api/navigation-order/:kind', async (c) => {
+    const { store } = c.var.app
     const kind = z.enum(['canvases', 'connections']).parse(c.req.param('kind'))
     const { ids } = z
       .object({ ids: z.array(z.string().min(1).max(200)).max(1000) })
@@ -19,5 +26,3 @@ export function workspaceRoutes({ store }: RouteContext) {
       .parse(await c.req.json())
     return c.json(store.updateNavigationOrder(kind, ids))
   })
-  return app
-}

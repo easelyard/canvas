@@ -162,10 +162,9 @@ export async function automationRequest(
   const identity = await machineIdentity(runtime)
   const header = {
     version: 1,
-    runtime: identity.runtime,
-    nativeSocket: identity.nativeSocket,
-    paneId: identity.pane,
     kind: 'automation',
+    paneId: identity?.pane ?? '',
+    ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
     ...request,
   }
   // What a send types travels in its one request line, escaped as JSON.

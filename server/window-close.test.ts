@@ -20,7 +20,7 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { TerminalManager } from './terminals.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { closeWindow, createSpace, createWindow, listResources } from './runtimes.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
 
 /** Ordered writes carry their page and sequence number. */
@@ -100,14 +100,14 @@ async function fixture(t: TestContext) {
     new Promise<void>((resolve) => client.listen(join(directory, 'herdr-client.sock'), resolve)),
   ])
   const connection = store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Connection',
     transport: 'local',
   })
   const runtime = createTestRuntime(store, connection, { herdrSocket: apiPath })
   const otherSource = store.put<Connection>('connection', {
     ...connection,
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Another connection',
   })
   const otherRuntime = createTestRuntime(store, otherSource)
@@ -527,7 +527,7 @@ test('official herdr window and final-pane closes remove references while nonfin
   const store = new Store(join(directory, 'canvas.db'))
   const manager = new TerminalManager()
   const connection = store.put<Connection>('connection', {
-    id: testSourceId(),
+    id: testConnectionId(),
     name: 'Isolated native',
     transport: 'local',
   })
