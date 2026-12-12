@@ -244,7 +244,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       service.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
     }
     socket.on('message', receive)
-    socket.once('close', (code, reason) => console.error('WS CLOSE', code, reason.toString()))
     socket.once('close', () => clearTimeout(timer))
   })
   await new Promise<void>((resolve, reject) => {
@@ -703,29 +702,40 @@ test('directory resolution cannot deliver after timeout or a browser disconnect'
   assert.deepEqual(f.receiver.messages, [])
 })
 
-test('staging waits for validated helper EOF after all declared bytes arrive', async (t) => {
-  for (const content of [Buffer.alloc(0), Buffer.from('complete bytes awaiting EOF')]) {
+test('staging commits exactly the declared bytes without waiting for more', async (t) => {
+  for (const content of [Buffer.alloc(0), Buffer.from('complete bytes')]) {
     const f = await fixture(t),
       transfer = await sender(t, f, content.length)
     await waitFor(
       () => transfer.responses().some((reply) => reply.ok === true),
       'copy never started',
     )
-    transfer.socket.write(content)
-    await new Promise((resolve) => setTimeout(resolve, 60))
-    assert.equal(f.observations.finalized, 0)
-    assert.equal(await f.service.open(transfer.id(), 'authenticated-session'), undefined)
-    assert.equal(
-      f.receiver.messages.some((message) => message.type === 'download'),
-      false,
-    )
-    transfer.socket.end()
+    if (content.length) transfer.socket.write(content)
     await waitFor(
       () => transfer.responses().some((reply) => reply.state === 'completed'),
-      'copy was not finalized after EOF',
+      'copy was not finalized after the declared bytes',
     )
     assert.equal(f.observations.finalized, 1)
+    assert.equal(f.observations.uploadedBytes, content.length)
+    assert(
+      f.receiver.messages.some((message) => message.type === 'download'),
+      'the browser is told only after the bytes are committed',
+    )
   }
+})
+
+test('bytes beyond the declared length fail the copy instead of extending it', async (t) => {
+  const f = await fixture(t),
+    transfer = await sender(t, f, 4)
+  await waitFor(() => transfer.responses().some((reply) => reply.ok === true), 'copy never started')
+  transfer.socket.write('three')
+  await waitFor(
+    () => transfer.responses().some((reply) => reply.ok === false),
+    'an oversized copy was not refused',
+  )
+  assert.equal(transfer.responses().at(-1).reason, 'invalid-transfer')
+  await waitFor(() => f.observations.aborted === 1, 'oversized staging was not aborted')
+  assert.deepEqual(await partials(f.root), [])
 })
 
 test('cancelling a native HTTP download does not affect the completed CLI copy', async (t) => {

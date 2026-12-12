@@ -276,11 +276,11 @@ async function upload(files: File[] | DataTransfer, to?: AssetView) {
   const request = (current = new AbortController())
   failure.value = ''
   try {
-    const connections = await readAssetSources(files)
+    const sources = await readAssetSources(files)
     const association: AssetAssociation | undefined = props.window
     progress.value = { name: '', transferred: 0, total: 1 }
     await uploadAsset(
-      connections,
+      sources,
       to
         ? { to: to.id, confirmReplace: confirmAssetReplace }
         : { ...(association ? { association } : {}) },

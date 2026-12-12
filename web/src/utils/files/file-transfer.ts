@@ -32,8 +32,8 @@ export function copyCanvasFile(
   instance: { id: string; base: string },
 ): void {
   const reference = fileReference(asset, instance),
-    connection = sourceAccess(reference.instance)
-  if (!connection || connection.base !== reference.base || !connection.token) {
+    source = sourceAccess(reference.instance)
+  if (!source || source.base !== reference.base || !source.token) {
     beginCopyFeedback()('failed')
     return
   }

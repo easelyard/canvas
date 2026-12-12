@@ -51,7 +51,7 @@ const { open: documentOpen, surface: documentSurface } = useCardSurface({
 })
 async function load() {
   try {
-    if (!document) throw new Error('Invalid connection path')
+    if (!document) throw new Error('Invalid source path')
     const result = await readTextPreview(document.raw.href, Infinity, controller.signal)
     text.value = result.text
     truncated.value = result.truncated
@@ -64,7 +64,7 @@ async function load() {
 function openOriginal() {
   requestTrustedPreview(filename, () => {
     if (!document) return
-    window.open(document.connection.href, '_blank', 'noopener,noreferrer')
+    window.open(document.source.href, '_blank', 'noopener,noreferrer')
   })
 }
 window.document.title = filename + ' - Canvas'

@@ -3,7 +3,7 @@ import type { ContentFontFace, ResolvedFont } from './font-catalog.ts'
 interface FontLoaderOptions {
   fonts: FontFaceSet
   url: (file: string) => string
-  createFace?: (family: string, connection: string, descriptors: FontFaceDescriptors) => FontFace
+  createFace?: (family: string, source: string, descriptors: FontFaceDescriptors) => FontFace
   timeout?: number
   timeoutError: () => Error
 }
@@ -14,22 +14,22 @@ export function createFontLoader(options: FontLoaderOptions) {
   const ready = new Set<string>()
   const createFace =
     options.createFace ||
-    ((family, connection, descriptors) => new FontFace(family, connection, descriptors))
+    ((family, source, descriptors) => new FontFace(family, source, descriptors))
 
-  function loadFace(font: ResolvedFont, connection: ContentFontFace): Promise<FontFace> {
-    const key = `${font.family}/${connection.style}/${connection.weight}`
+  function loadFace(font: ResolvedFont, source: ContentFontFace): Promise<FontFace> {
+    const key = `${font.family}/${source.style}/${source.weight}`
     const existing = requests.get(key)
     if (existing) return existing
     // A rejected FontFace cannot be retried. Replace only that face, retaining
     // its immutable URL so successful HTTP/cache entries are never discarded.
-    // CSS declarations can share a failed connection across otherwise unloaded
+    // CSS declarations can share a failed source across otherwise unloaded
     // aliases. An independent face also makes same-URL recovery reliable.
     const face = createFace(
       font.family,
-      `url(${JSON.stringify(options.url(connection.file))}) format("woff2")`,
+      `url(${JSON.stringify(options.url(source.file))}) format("woff2")`,
       {
-        style: connection.style,
-        weight: connection.weight,
+        style: source.style,
+        weight: source.weight,
         ...(font.sizeAdjust ? { sizeAdjust: font.sizeAdjust } : {}),
       },
     )

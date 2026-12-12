@@ -137,13 +137,7 @@ export async function transferFile(
       return
     }
     if (reply.ok === true && state === 'completed') {
-      if (
-        sent !== size ||
-        !socket.writableEnded ||
-        reply.transferred !== size ||
-        reply.size !== size
-      )
-        throw invalid()
+      if (sent !== size || reply.transferred !== size || reply.size !== size) throw invalid()
       progress.update(size, size)
       done = true
       return
@@ -211,7 +205,9 @@ export async function transferFile(
         continue
       }
       if (sent === size) {
-        socket.end()
+        // The declared length is the end of the transfer; the commit reply follows the bytes,
+        // so the socket stays open until it arrives.
+        await sleep()
         continue
       }
       const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, size - sent), sent)
@@ -233,12 +229,11 @@ export async function openReference(
   const noun = header.kind === 'url' ? 'web address' : 'directory'
   if (process.stderr.isTTY) process.stderr.write(`Opening ${noun} in Canvas...\n`)
   const lines = new Lines(socket, 8192)
-  // A bridge that closes at once may fail this write; either way the reply cannot come.
+  // The socket stays open until the server answers: a WebSocket has no half-close to read from.
   await send(socket, header).catch((error) => {
     if (error instanceof CanvasError) throw error
     throw new CanvasError('open connection closed')
   })
-  socket.end()
   const result = await lines.next(openTimeouts.reference, {
     timeout: 'open request timed out',
     closed: 'open connection closed',

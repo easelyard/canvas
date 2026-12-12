@@ -35,10 +35,10 @@ const entryFile = (entry: FileSystemFileEntry) =>
 export async function readAssetSources(
   data: DataTransfer | FileList | File[],
 ): Promise<AssetSource[]> {
-  const connections: AssetSource[] = []
+  const sources: AssetSource[] = []
   const add = (path: string, file: File) => {
-    if (connections.length >= MAX_FILES) throw new Error('assets.tooMany')
-    connections.push({ path, file })
+    if (sources.length >= MAX_FILES) throw new Error('assets.tooMany')
+    sources.push({ path, file })
   }
   const visit = async (entry: FileSystemEntry, path: string) => {
     if (entry.isFile) add(path, await entryFile(entry as FileSystemFileEntry))
@@ -56,15 +56,15 @@ export async function readAssetSources(
       .map((item) => item.webkitGetAsEntry?.())
     if (entries.length && entries.every(Boolean)) {
       for (const entry of entries) await visit(entry!, entry!.name)
-      return connections
+      return sources
     }
     // Without filesystem entries the transfer is read whole: its files, or each item's file.
     const { files, error } = readFileTransfer(data)
     if (error) throw new Error('assets.unreadable')
     for (const file of files) add(file.name, file)
-    return connections
+    return sources
   }
   // A chosen folder names each file by its relative path.
   for (const file of data) add(file.webkitRelativePath || file.name, file)
-  return connections
+  return sources
 }

@@ -6,8 +6,11 @@ import { createServer, request, type IncomingHttpHeaders, type Server } from 'no
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { createConnection } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 import { CaptureError, CaptureService, serveCaptureRequest } from './capture.ts'
+import { setMachines, type Machines } from './machine.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
 import { Store, type Connection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
@@ -119,20 +122,18 @@ async function fixture(
   })
   const { base } = await listen(backend)
   let endpointsClosed = 0
-  service = new CaptureService(store, {
-    onChange,
-    prepare: async (_runtime, host, port) => {
-      assert.equal(host, '127.0.0.1')
-      assert.equal(port, target.port)
-      return {
-        hostname: host,
-        close: async () => {
-          endpointsClosed++
-        },
-      }
-    },
-  })
+  // The machine opens one loopback stream per request; the fixture dials the local upstream.
+  const streams = async (_connection: Connection, request: { host: string; port: number }) => {
+    assert.equal(request.host, '127.0.0.1')
+    assert.equal(request.port, target.port)
+    const stream: Duplex = createConnection({ host: request.host, port: request.port })
+    stream.once('close', () => endpointsClosed++)
+    return stream
+  }
+  setMachines({ stream: streams } as unknown as Machines)
+  service = new CaptureService(store, { onChange })
   t.after(async () => {
+    setMachines(undefined)
     await service.close()
     for (const ws of wsServer.clients) ws.terminate()
     for (const socket of upstreamSockets) socket.destroy()
@@ -654,7 +655,9 @@ test('capture cleanup runs once when its owner also closes the lease from onEnde
   f.store.removeSession('first')
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(ended, 1)
-  assert.equal(f.endpointsClosed(), 1)
+  // Ended once, the capture serves nothing; its lease may still be closed again safely.
+  assert.equal((await fetch(lease.publicUrl)).status, 404)
+  lease.close()
 })
 
 test('only explicit static Markdown document navigations select the frontend, while raw files and HTML remain untouched', async (t) => {
@@ -748,19 +751,34 @@ test('capture failures preserve their specific public category', async (t) => {
     () => f.service.prepareCapture(f.connection, options),
     reason('capture-connection-changed'),
   )
-  const failing = new CaptureService(f.store, {
-    prepare: async () => {
+  setMachines({
+    stream: async () => {
       throw new Error('PRIVATE_FORWARD_DETAIL')
     },
-  })
+  } as unknown as Machines)
+  const failing = new CaptureService(f.store, {})
   t.after(() => failing.close())
   f.store.put('connection', f.connection)
-  await assert.rejects(
-    failing.prepareCapture(f.connection, options).ready(),
-    reason('capture-forward-unavailable'),
+  // The machine is asked for a stream per request: its failure is a plain 502 there, never text.
+  const unreachable = failing.prepareCapture(f.connection, options)
+  await unreachable.ready()
+  const backend = createServer((request, response) => {
+    if (!failing.handle(request, response)) response.writeHead(418).end()
+  })
+  const other = await listen(backend)
+  t.after(
+    () =>
+      new Promise<void>((resolve) => {
+        backend.closeAllConnections()
+        backend.close(() => resolve())
+      }),
   )
+  const refused = await fetch(other.base + new URL(unreachable.publicUrl).pathname + 'x')
+  assert.equal(refused.status, 502)
+  assert(!(await refused.text()).includes('PRIVATE_FORWARD_DETAIL'))
   await failing.close()
   assert.throws(() => failing.prepareCapture(f.connection, options), reason('capture-stopping'))
+  setMachines(undefined)
 })
 
 test('a capture request is prepared, started by one ready line, and refused otherwise', async () => {

@@ -77,21 +77,21 @@ export function captureRichPaste(data: DataTransfer): RichPaste | undefined {
   }
   const references = new Map<string, Set<string>>()
   for (const node of fragment.querySelectorAll('*')) {
-    const connection =
+    const source =
       node.getAttribute('src') || node.getAttribute('href') || node.getAttribute('xlink:href') || ''
-    const name = node.getAttribute('download') || sourceName(connection)
+    const name = node.getAttribute('download') || sourceName(source)
     if (!name) continue
     const targets = references.get(name) || new Set<string>()
-    targets.add(connection)
+    targets.add(source)
     references.set(name, targets)
   }
-  const resolve = (connection: string, fallback: string) => {
-    const name = fallback || sourceName(connection)
+  const resolve = (source: string, fallback: string) => {
+    const name = fallback || sourceName(source)
     const matches = files.filter((file) => file.name === name)
     if (matches.length === 1 && (references.get(name)?.size || 0) <= 1) return matches[0]
-    if (/^data:/iu.test(connection)) {
-      if (!embedded.has(connection)) embedded.set(connection, dataImage(connection))
-      return embedded.get(connection)
+    if (/^data:/iu.test(source)) {
+      if (!embedded.has(source)) embedded.set(source, dataImage(source))
+      return embedded.get(source)
     }
   }
   let imageReferences = 0
@@ -109,11 +109,11 @@ export function captureRichPaste(data: DataTransfer): RichPaste | undefined {
       tag === 'a' && (node.hasAttribute('download') || /^(?:file|cid|blob):/iu.test(href))
     if (!image && !fileLink) continue
     if (image) imageReferences++
-    const connection = image
+    const source = image
       ? node.getAttribute('src') || href || node.getAttribute('xlink:href') || ''
       : href
-    const filename = node.getAttribute('download') || sourceName(connection)
-    const file = resolve(connection, filename)
+    const filename = node.getAttribute('download') || sourceName(source)
+    const file = resolve(source, filename)
     if (file) used.add(file)
     const name = file?.name || filename || (image ? 'image' : 'file')
     const label = image ? node.getAttribute('alt') || name : node.textContent?.trim() || name
@@ -232,10 +232,10 @@ function cleanText(value: string) {
   return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu, '')
 }
 
-function sourceName(connection: string): string {
-  if (!connection || /^(?:data|blob):/iu.test(connection)) return ''
+function sourceName(source: string): string {
+  if (!source || /^(?:data|blob):/iu.test(source)) return ''
   try {
-    const path = new URL(connection, 'https://clipboard.invalid/').pathname
+    const path = new URL(source, 'https://clipboard.invalid/').pathname
     return decodeURIComponent(path.replaceAll('\\', '/').split('/').at(-1) || '')
   } catch {
     return ''
@@ -251,8 +251,8 @@ function substantiveText(text: string, filenames: string[]) {
   return lines.some((line) => !filenames.includes(line))
 }
 
-function dataImage(connection: string): File | undefined {
-  const match = /^data:(image\/[a-z0-9.+-]+)(;base64)?,([\s\S]*)$/iu.exec(connection)
+function dataImage(source: string): File | undefined {
+  const match = /^data:(image\/[a-z0-9.+-]+)(;base64)?,([\s\S]*)$/iu.exec(source)
   if (!match) return
   try {
     const type = match[1]!.toLowerCase()

@@ -1,15 +1,15 @@
 import { onScopeDispose, readonly, ref, watch } from 'vue'
 
 /**
- * `connection`, kept true for at least `minimum` ms once it turns true. A state that would only
+ * `source`, kept true for at least `minimum` ms once it turns true. A state that would only
  * last a frame or two then reads as a transition, not as a flicker.
  */
-export function useHeld(connection: () => boolean, minimum: number) {
-  const held = ref(connection())
+export function useHeld(source: () => boolean, minimum: number) {
+  const held = ref(source())
   let since = 0,
     timer: ReturnType<typeof setTimeout> | undefined
   watch(
-    connection,
+    source,
     (value) => {
       clearTimeout(timer)
       if (!value)

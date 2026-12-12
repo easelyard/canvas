@@ -173,7 +173,7 @@ async function machineServer(
   sockets.on('connection', (socket) => {
     let stage = 'auth'
     socket.on('message', (data: Buffer, binary: boolean) => {
-      assert(!binary)
+      assert(!binary || stage !== 'auth')
       const frame = JSON.parse(data.toString()) as Record<string, unknown>
       if (stage === 'auth') {
         assert.equal(frame.type, 'auth')
