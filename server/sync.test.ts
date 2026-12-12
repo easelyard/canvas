@@ -22,7 +22,6 @@ function fixture(t: TestContext) {
     closeAll: async () => {
       terminalShutdowns++
     },
-    closeSource: async () => {},
     notifications: {
       subscribe: (listener: (notification: CanvasNotification) => void) => {
         notifications.add(listener)

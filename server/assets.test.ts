@@ -36,7 +36,6 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     { username: 'fixture', passwordHash: 'unused' },
     {
       closeAll: async () => {},
-      closeSource: async () => {},
       notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
     } as unknown as TerminalManager,
     { assets },

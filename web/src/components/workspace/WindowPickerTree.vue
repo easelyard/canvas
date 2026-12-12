@@ -71,34 +71,27 @@ const items = computed<PickerItem[]>(() => {
     props.query,
     props.existing ?? new Set(),
   )
-  // A single choice also offers runtimes with nothing open.
+  // A single choice also offers runtimes with nothing open, found by the runtime's own name too.
+  const search = props.query.trim().toLocaleLowerCase()
   const listed = props.single
-    ? props.connections
-        .filter(
-          (connection) =>
-            `${connection.name}`
-              .toLocaleLowerCase()
-              .includes(props.query.trim().toLocaleLowerCase()) ||
-            props.runtimes.some(
-              (runtime) =>
-                runtime.connectionId === connection.id &&
-                groups.some((group) => group.runtimeId === runtime.id),
-            ),
-        )
-        .flatMap((connection) =>
-          props.runtimes
-            .filter((runtime) => runtime.connectionId === connection.id)
-            .map(
-              (runtime) =>
-                groups.find((group) => group.runtimeId === runtime.id) ?? {
-                  id: runtime.id,
-                  name: `${connection.name} / ${runtime.name}`,
-                  runtimeId: runtime.id,
-                  spaces: [],
-                  eligible: [],
-                },
-            ),
-        )
+    ? props.connections.flatMap((connection) =>
+        props.runtimes
+          .filter((runtime) => runtime.connectionId === connection.id)
+          .map(
+            (runtime) =>
+              groups.find((group) => group.runtimeId === runtime.id) ?? {
+                id: runtime.id,
+                name: `${connection.name} / ${runtime.name}`,
+                runtimeId: runtime.id,
+                spaces: [],
+                eligible: [],
+              },
+          )
+          .filter(
+            (group) =>
+              !search || group.spaces.length > 0 || group.name.toLocaleLowerCase().includes(search),
+          ),
+      )
     : groups
   const rows: PickerItem[] = listed.map((group) => ({
     key: group.runtimeId,

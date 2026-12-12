@@ -316,25 +316,27 @@ test('every new connection carries a token that names it, whatever its transport
     rmSync(dir, { recursive: true, force: true })
   })
   store.addSession('token-session')
-  const app = createApp(
-    store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {} as unknown as TerminalManager,
-  )
-  const create = async (body: object) => {
-    const response = await app.request('http://localhost/api/connections', {
-      method: 'POST',
+  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
+    closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+      await afterClose?.()
+    },
+  } as unknown as TerminalManager)
+  const call = async (path: string, method = 'GET', body?: object) => {
+    const response = await app.request(`http://localhost${path}`, {
+      method,
       headers: {
         Host: 'localhost',
         Origin: 'http://localhost',
         Authorization: 'Bearer token-session',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-    assert.equal(response.status, 201)
-    return (await response.json()) as Connection & { token: string }
+    assert.equal(response.status < 300, true, `${method} ${path}: ${await response.clone().text()}`)
+    return response
   }
+  const create = async (body: object) =>
+    (await (await call('/api/connections', 'POST', body)).json()) as Connection & { token: string }
   const created = [
     await create({ name: 'Local', transport: 'local' }),
     await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' }),
@@ -345,12 +347,17 @@ test('every new connection carries a token that names it, whatever its transport
     assert.equal(store.connectionForToken(connection.token)?.id, connection.id)
   }
   assert.equal(new Set(created.map((connection) => connection.token)).size, created.length)
-  const state = (await (
-    await app.request('http://localhost/api/state', {
-      headers: { Authorization: 'Bearer token-session' },
-    })
-  ).json()) as { connections: Connection[] }
-  assert.equal(state.connections.length, created.length)
+  // Moving a connection to Canvas Connect pairs its machine again with a fresh token.
+  const repaired = (await (
+    await call(`/api/connections/${created[0]!.id}`, 'PATCH', { transport: 'connect' })
+  ).json()) as Connection & { token: string }
+  assert.equal(store.connectionForToken(created[0]!.token), undefined)
+  assert.equal(store.connectionForToken(repaired.token)?.id, created[0]!.id)
+  // Removing a connection retires the token it handed out.
+  await call(`/api/connections/${created[1]!.id}`, 'DELETE')
+  assert.equal(store.connectionForToken(created[1]!.token), undefined)
+  const state = (await (await call('/api/state')).json()) as { connections: Connection[] }
+  assert.equal(state.connections.length, 2)
   for (const connection of state.connections)
     assert.equal(Object.hasOwn(connection, 'token'), false, 'tokens are only handed out on write')
 })

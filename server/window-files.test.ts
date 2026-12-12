@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { contentCandidates, scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
@@ -22,11 +23,35 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-content.ts'
-import { testCli } from '../cli/test-cli.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
+import { setMachines, type Machines } from './machine.ts'
+import { readFileTo, regularFiles } from '../cli/internal/files.ts'
+import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
+
+/**
+ * The machine behind a connection on this host: the file metadata check and the one file stream
+ * the window file service asks for, answered from the real filesystem as `canvas connect` does.
+ */
+function localMachine() {
+  setMachines({
+    request: async (_connection: Connection, request: MachineRequest) => {
+      if (request.operation === 'check-files') return regularFiles(request.candidates)
+      throw new Error(`Unexpected machine request: ${request.operation}`)
+    },
+    stream: async (_connection: Connection, request: StreamRequest) => {
+      if (request.kind !== 'file') throw new Error(`Unexpected machine stream: ${request.kind}`)
+      const [server, host] = duplexPair()
+      void readFileTo(request.path, host).catch((error: Error) =>
+        host.end(JSON.stringify({ error: error.message }) + '\n'),
+      )
+      return server
+    },
+  } as unknown as Machines)
+}
+
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -76,17 +101,14 @@ async function fixture(
     ],
   })
   const downloads = new OpenDownloadService({
-    deployCli: testCli,
     createUpload: (input) => assets.begin(input),
     readTemporary: (id) => assets.readTemporary(id),
-    prepare: async () => {
-      throw new Error('No bridge may be created by scanning')
-    },
     resources: async () => {
       throw new Error('No remote scan requests')
     },
     recipient: async () => undefined,
   })
+  localMachine()
   let content: ContentPane[] = [pane(['./report.txt', 'https://example.test/download'], root)]
   let reads = 0
   const service = new WindowFileService({

@@ -19,7 +19,6 @@ function fixture(t: TestContext) {
   const account = { username: 'fixture', passwordHash: 'unused' }
   const terminals = {
     closeAll: async () => {},
-    closeSource: async () => {},
   } as unknown as TerminalManager
   let store = new Store(path)
   const assets = new AssetStore(directory, store)

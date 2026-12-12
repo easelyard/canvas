@@ -162,7 +162,7 @@ test('local and SSH discovery agree on a named session without running a CLI', a
 })
 
 test('herdr runtime discovers sockets and performs resource CRUD without executable dispatch', async (t) => {
-  const { closeRuntimeConnections } = await import('../source-connections.ts')
+  const { releaseConnection } = await import('../lifecycle.ts')
   const {
     closeSpace,
     closeWindow,
@@ -238,7 +238,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     new Promise<void>((resolve) => endpoint.listen(paths.client, resolve)),
   ])
   t.after(async () => {
-    await closeRuntimeConnections('native-api')
+    releaseConnection('native-api')
     for (const client of clients) client.destroy()
     await Promise.all(
       [api, endpoint].map(
@@ -420,7 +420,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
 })
 
 test('an endpoint that answered with an error is kept; one that cannot be reached is looked up again', async (t) => {
-  const { closeRuntimeConnections, holdConnections } = await import('../source-connections.ts')
+  const { releaseConnection } = await import('../lifecycle.ts')
   const { listResources, renameWindow } = await import('../runtimes.ts')
   const root = await mkdtemp(join(tmpdir(), 'cv-endpoint-')),
     clients = new Set<Socket>(),
@@ -474,7 +474,7 @@ test('an endpoint that answered with an error is kept; one that cannot be reache
   }
   await point(first.directory)
   t.after(async () => {
-    await closeRuntimeConnections('remembered-endpoint')
+    releaseConnection('remembered-endpoint')
     for (const client of clients) client.destroy()
     await Promise.all(
       servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
@@ -487,9 +487,6 @@ test('an endpoint that answered with an error is kept; one that cannot be reache
     transport: 'local',
   }
   const runtime = testRuntimeConnection(connection, { herdrSocket: join(root, 'herdr.sock') })
-  // Held, as a watch holds it while a browser listens: an unheld connection forgets everything.
-  const held = holdConnections(runtime)
-  t.after(() => held[Symbol.asyncDispose]())
   const label = async () => {
     const listed = await listResources(runtime)
     return listed.status === 'online' ? listed.spaces[0]?.name : listed.status

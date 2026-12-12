@@ -207,6 +207,9 @@ export class OpenDownloadService {
 
   /** Serves one command socket of a connection: a kind header, then the request's bytes. */
   serve(connection: Connection, socket: Duplex): void {
+    // A CLI may leave mid-reply, as one refusing an existing destination does; its closed stream
+    // reports that as an error, and every request here already checks for a destroyed socket.
+    socket.on('error', () => {})
     socket.pause()
     const handshake = setTimeout(() => socket.destroy(), HANDSHAKE_TIMEOUT)
     handshake.unref()

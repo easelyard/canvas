@@ -21,7 +21,6 @@ function fixture(t: TestContext) {
   const store = new Store(join(dir, 'canvas.db'))
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
     closeAll: async () => {},
-    closeSource: async () => {},
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
   } as unknown as TerminalManager)
   store.addSession('test')

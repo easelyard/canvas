@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { closeRuntimeConnections } from './source-connections.ts'
+import { releaseConnection } from './lifecycle.ts'
 import {
   closeSpace,
   closeWindow,
@@ -13,7 +13,7 @@ import {
   createWindow,
   listResources,
   openTerminal,
-  probeConnectionRuntime,
+  probeRuntime,
   renameSpace,
   renameWindow,
 } from './runtimes.ts'
@@ -130,7 +130,7 @@ test(
     t.after(async () => {
       for (const client of clients) client.kill()
       for (const handle of handles) await handle.cleanup()
-      await closeRuntimeConnections(connection.id)
+      releaseConnection(connection.id)
       try {
         rpc ||= await CoreRpc.connect(socket, { timeoutMs: 1000 })
         const listed = await rpc.call<{ terminals: Array<{ address: string; state: string }> }>(
@@ -153,11 +153,7 @@ test(
       'isolated core did not start',
     )
     rpc = await CoreRpc.connect(socket)
-    assert.equal(
-      (await probeConnectionRuntime({ runtime: 'hc', transport: 'local', herdrSocket: socket }))
-        .serverVersion,
-      rpc.hello.version,
-    )
+    assert.equal((await probeRuntime(runtime)).serverVersion, rpc.hello.version)
     const created = await createSpace(runtime, 'Synthetic')
     const layout = new CoreLayout(rpc)
     let resource = await listResources(runtime),
@@ -488,7 +484,7 @@ test(
     assert.equal(cloneExit, false, 'kept recovery does not close the Canvas window')
     cloneClient.kill()
     await cloneHandle.cleanup()
-    await closeRuntimeConnections(cloned.id)
+    releaseConnection(cloned.id)
     await closeSpace(runtime, created.spaceId)
     assert(!(await listResources(runtime)).spaces.some((item) => item.id === created.spaceId))
     assert.equal(
