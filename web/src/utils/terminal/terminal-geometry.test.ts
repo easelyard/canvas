@@ -23,9 +23,15 @@ test('containment preserves aspect ratio and upscales only on request', () => {
 
 test('a view that asks for the size shows any frame at its font, bottom rows in place', () => {
   const available = { width: 400, height: 35 * 16 },
-    asked = { rows: 35, cellHeight: 16 }
+    target = { width: 400, height: 35 * 16 }
   const place = (width: number, rows: number) =>
-    placeFrame({ frame: { width, height: rows * 16 }, available, asked, upscale: true })
+    placeFrame({
+      frame: { width, height: rows * 16 },
+      available,
+      target,
+      direct: true,
+      upscale: true,
+    })
   // 55 rows shown, 35 asked for as a keyboard opens: the top 20 rows are cut.
   assert.deepEqual(place(400, 55), { scale: 1, top: -20 * 16 })
   // The keyboard closed again: 20 rows of room above a frame of 15.
@@ -34,6 +40,21 @@ test('a view that asks for the size shows any frame at its font, bottom rows in 
   assert.deepEqual(place(400, 35), { scale: 1, top: 0 })
   // The shared window's wider frame, after a reconnect or before the first answer: not scaled.
   assert.deepEqual(place(1080, 40), { scale: 1, top: -5 * 16 })
+})
+
+test('a normal card scales to its target grid and aligns extra top rows off the top edge', () => {
+  const target = { width: 1080, height: 40 * 16 },
+    available = { width: 540, height: 320 }
+  // Exact match: scaled to half, top at 0.
+  assert.deepEqual(
+    placeFrame({ frame: { width: 1080, height: 40 * 16 }, available, target, upscale: false }),
+    { scale: 0.5, top: 0 },
+  )
+  // Taller frame with the same columns: still scales by target (0.5), shifts up 5 rows unscaled.
+  assert.deepEqual(
+    placeFrame({ frame: { width: 1080, height: 45 * 16 }, available, target, upscale: false }),
+    { scale: 0.5, top: -5 * 16 },
+  )
 })
 
 test('a projection shows the whole frame, and grows only in a maximized view', () => {

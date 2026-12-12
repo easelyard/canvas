@@ -1,5 +1,5 @@
 import { uuid } from '../../api/api'
-import { rewraps, showsCover } from '../../utils/terminal/resize-cover'
+import { frameFits, showsCover } from '../../utils/terminal/resize-cover'
 import { log, logging } from '../../utils/diagnostics/log'
 import {
   fitTerminalGrid,
@@ -22,46 +22,63 @@ function proposedSize(session: Session): TerminalGrid | undefined {
   return fitTerminalGrid(available, session.painter.metrics)
 }
 
+/** The grid this view expects: its own maximized size, or the window's shared normal grid. */
+function targetGrid(session: Session): TerminalGrid | undefined {
+  if (!session.magnified) return session.normalSize
+  if (session.focusResize?.suspended) return
+  return proposedSize(session)
+}
+
 /** Places the painted screen in the host, and covers a frame that is not the one to look at. */
 export function present(session: Session) {
   if (!session.host?.isConnected) return
+  const { painted, available } = session
+  // A maximized view asks for the window's size until another view takes the window.
+  const asking = session.magnified && !session.focusResize?.suspended
+  const target = targetGrid(session)
+  const mismatch = !!(
+    painted && (target ? !frameFits(painted, target) : asking && !session.editing)
+  )
   const transitioning = showsCover({
-    connected: session.state.status === 'connected',
     painted: !!session.state.screenReady,
     appShowing: !!session.appShowing,
     dragging: !!session.resizing,
-    awaitingFrame: session.awaitingFrame,
+    mismatch,
   })
   if (session.state.transitioning !== transitioning) {
     log('cover', {
       w: session.logId,
       on: transitioning,
       dragging: !!session.resizing,
-      awaiting: session.awaitingFrame,
+      mismatch,
+      cols: painted?.cols,
+      rows: painted?.rows,
+      targetCols: target?.cols,
+      targetRows: target?.rows,
     })
     setState(session, { ...session.state, transitioning })
   }
-  const { painted, available } = session
   // The host is measured once its ResizeObserver first reports.
   if (paused(session) || !painted || !available) return
-  // A maximized view asks for the window's size until another view takes the window.
-  const asking = session.magnified && !session.focusResize?.suspended
+  const cellWidth = painted.width / painted.cols
+  const cellHeight = painted.height / painted.rows
   const { scale, top } = placeFrame({
     frame: painted,
     available,
-    asked: asking
-      ? {
-          rows: proposedSize(session)?.rows ?? painted.rows,
-          cellHeight: session.painter.metrics.height,
-        }
+    target: target
+      ? { width: target.cols * cellWidth, height: target.rows * cellHeight }
       : undefined,
+    direct: asking,
     upscale: session.magnified,
   })
   if (!(scale > 0)) return
   const { style } = session.surface
   style.width = `${painted.width}px`
   style.height = `${painted.height}px`
-  const transform = top ? `translateY(${top}px)` : scale === 1 ? 'none' : `scale(${scale})`
+  const parts: string[] = []
+  if (scale !== 1) parts.push(`scale(${scale})`)
+  if (top) parts.push(`translateY(${top}px)`)
+  const transform = parts.join(' ') || 'none'
   if (logging() && style.transform !== transform)
     log('place', {
       w: session.logId,
@@ -84,38 +101,6 @@ export function schedulePresentation(session: Session) {
   })
 }
 
-/**
- * The frame on screen is about to be replaced: it is covered until the next one is painted. The
- * answer is a frame from the window's backend, which may hold one back (herdr holds a screen until
- * it is consistent), so the cover is bounded: after `answerLimit`, the frame on screen is shown as
- * it is. A fixed bound cannot tell a slow link from a held frame: on a remote link the answer
- * itself takes longer, and lifting first shows the very frame the cover is over, scaled to the
- * view. The bound is therefore the link's own answer time on top of the backend's allowance; a
- * link in doubt, which cannot answer at all, lifts it at once.
- */
-const answerLimit = 500
-function awaitFrame(session: Session) {
-  session.awaitingFrame = true
-  boundAnswer(session)
-}
-/**
- * Starts the wait for the answer, or stops it. A view the server holds hidden is sent no frame,
- * so its wait starts when it shows again.
- */
-export function boundAnswer(session: Session) {
-  clearTimeout(session.answerLimit)
-  session.answerLimit =
-    session.awaitingFrame && session.reportedVisible
-      ? setTimeout(() => frameSettled(session), answerLimit + (session.connection?.answerTime ?? 0))
-      : undefined
-}
-export function frameSettled(session: Session) {
-  if (!session.awaitingFrame) return
-  session.awaitingFrame = false
-  boundAnswer(session)
-  present(session)
-}
-
 /** Asks for the grid that fills a maximized view, or for another when the view changed. */
 export function updateFocusSize(session: Session) {
   if (!session.magnified || session.focusResize?.suspended || !online(session)) return
@@ -132,8 +117,6 @@ export function updateFocusSize(session: Session) {
       ...proposed,
     })
     log('ask', { w: session.logId, ...proposed })
-    // The mirror holds this connection's frame: the server sends one before it says connected.
-    if (rewraps(session.mirror, proposed)) awaitFrame(session)
     return
   }
   const request = session.focusResize
@@ -141,7 +124,6 @@ export function updateFocusSize(session: Session) {
   request.requested = proposed
   session.connection!.send({ type: 'focus-resize-update', token: request.token, ...proposed })
   log('ask', { w: session.logId, ...proposed })
-  if (rewraps(session.mirror, proposed)) awaitFrame(session)
 }
 export function endFocusSize(session: Session) {
   const request = session.focusResize,
@@ -152,11 +134,7 @@ export function endFocusSize(session: Session) {
     return
   }
   session.focusResize = undefined
-  if (session.connection?.send({ type: 'focus-resize-end', token: request.token })) {
-    // The server answers the owner's release with a frame of the window at its shared size.
-    // The view stays covered until that arrives, whatever size it has.
-    if (!request.suspended) awaitFrame(session)
-  }
+  session.connection?.send({ type: 'focus-resize-end', token: request.token })
   // The release the server reports next is this view's own, not another view taking the window.
   setState(session, {
     ...session.state,
@@ -182,6 +160,7 @@ function applyFont(session: Session, size: number) {
   session.painter.setFont(terminalFont(size))
   // Ask for the new grid now, so the old frame is covered before the new font is painted.
   updateFocusSize(session)
+  present(session)
 }
 export function setTerminalFont(font: typeof contentFont) {
   if (font.family === contentFont.family && font.ligatures === contentFont.ligatures) return

@@ -20,9 +20,7 @@ import {
   updateMetadata,
 } from './terminal-metadata'
 import {
-  boundAnswer,
   endFocusSize,
-  frameSettled,
   present,
   schedulePresentation,
   updateFocusSize,
@@ -111,8 +109,7 @@ export function disconnect(session: Session) {
     connection.close()
   }
   session.uploads.disconnected()
-  session.awaitingFrame = false
-  boundAnswer(session)
+  session.resizing = false
   session.presentationRevision = (session.presentationRevision || 0) + 1
   setState(session, {
     ...session.state,
@@ -230,10 +227,6 @@ function cells(session: Session, bytes: Uint8Array) {
   session.readCompletion = undefined
   refreshReadFocus()
   if (session.resuming) afterPaint(session, () => resumed(session))
-  // A grid on the way to the one this view asked for stays covered.
-  const asked = session.focusResize?.suspended ? undefined : session.focusResize?.requested
-  if (session.awaitingFrame && (!asked || sameTerminalGrid(asked, session.mirror)))
-    afterPaint(session, () => frameSettled(session))
 }
 /** The painter put a revision on screen. */
 export function painted(session: Session, revision: number) {
@@ -394,6 +387,21 @@ function receive(
       )
         claimFocus(session)
     }
+  } else if (message.type === 'normal-size') {
+    if (
+      typeof message.cols === 'number' &&
+      Number.isSafeInteger(message.cols) &&
+      message.cols > 0 &&
+      typeof message.rows === 'number' &&
+      Number.isSafeInteger(message.rows) &&
+      message.rows > 0
+    ) {
+      const next = { cols: message.cols, rows: message.rows }
+      if (!sameTerminalGrid(session.normalSize, next)) {
+        session.normalSize = next
+        present(session)
+      }
+    }
   } else if (message.type === 'focus-resize') {
     const request = session.focusResize
     if (!request) return
@@ -402,8 +410,8 @@ function receive(
     const revoked = !message.owned && message.reason === 'superseded'
     if (message.token !== request.token && !revoked) return
     request.suspended = message.owned !== true
-    if (request.suspended) frameSettled(session)
     setState(session, { ...session.state, focusResize: { owned: message.owned === true } })
+    present(session)
     schedulePresentation(session)
   }
 }
@@ -464,8 +472,6 @@ export async function connect(session: Session, probe: boolean) {
         if (session.connection !== connection || session.state.linkDoubt === on) return
         log('channel', { w: session.logId, state: on ? 'doubt' : 'clear' })
         setState(session, { ...session.state, linkDoubt: on })
-        // No answer can come on a link in doubt: the frame on screen is shown, under its notice.
-        if (on) frameSettled(session)
       },
     },
   )

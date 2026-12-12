@@ -126,7 +126,7 @@ export function mountTerminal(
     usable,
     () => session.settings.rightClick,
     (event, action) => {
-      if (!usable()) return false
+      if (!usable() || session.state.transitioning) return false
       if (action === 'down') focusTerminal(session)
       if (session.state.readOnly) return false
       sendInput(
@@ -198,6 +198,7 @@ export function mountTerminal(
       const settled = () =>
         !!session.completion?.layout &&
         !session.resizing &&
+        !session.state.transitioning &&
         session.shown === session.mirror.revision
       for (let frames = 0; !settled() && frames < 60 && !signal.aborted; frames++)
         await new Promise(requestAnimationFrame)

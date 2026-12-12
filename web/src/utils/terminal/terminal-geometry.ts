@@ -39,21 +39,24 @@ export function containTerminalScale(
 /**
  * Where a frame goes in its host, from its top left corner.
  *
- * A view that asks for the window's size shows text at its own font, whatever frame it has: the
- * frame's bottom row sits where the bottom row of the asked grid will be, a taller frame is cut
- * at the top and a wider one at the right, and the frame that answers lands on the same rows.
- *
- * Every other view is a projection of a window sized elsewhere: the whole frame, scaled to fit.
+ * When a view expects a target grid (a maximized view's own size, or a card's shared normal
+ * grid), the frame's bottom row sits where the target's bottom row will be — extra top rows clip
+ * above the top edge — and any scaling fits the target grid rather than the taller frame. A view
+ * asking for its own size stays at 1:1 in its own font; every other view scales to fit.
  */
 export function placeFrame(view: {
   frame: { width: number; height: number }
   available: { width: number; height: number }
-  /** The rows of the grid a view asks for, with its cell's height; none for a projection. */
-  asked?: { rows: number; cellHeight: number }
+  /** The grid this view expects, in the frame's own pixels; none for an unowned projection. */
+  target?: { width: number; height: number }
+  /** Whether the view asks for its own size and stays unscaled at its own font. */
+  direct?: boolean
   /** A projection may grow to fill a maximized view; a card shows it at most at its size. */
   upscale: boolean
 }): { scale: number; top: number } {
-  return view.asked
-    ? { scale: 1, top: view.asked.rows * view.asked.cellHeight - view.frame.height }
-    : { scale: containTerminalScale(view.available, view.frame, view.upscale), top: 0 }
+  const scale = view.direct
+    ? 1
+    : containTerminalScale(view.available, view.target ?? view.frame, view.upscale)
+  const top = view.target ? view.target.height - view.frame.height : 0
+  return { scale, top }
 }

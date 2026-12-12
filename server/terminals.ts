@@ -36,6 +36,8 @@
 //                     { status: 'error', error } | { status: 'removed' | 'closed' }; the server
 //                     closes the channel after the last three
 //   presentation      { maximized, owned, token?, lease? }; after the FRAME when a view resumes
+//   normal-size       { cols, rows }, the window's shared normal grid; sent on join and when it
+//                     changes
 //   focus-resize      { active, owned, token?, reason? }, the maximized viewport lease
 //   pane-focus        { paneId }
 //   metadata          { window, at }, `at` when it was published on the server's clock
@@ -636,6 +638,7 @@ export class LiveTerminal {
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
     for (const state of this.options.states ?? [])
       json(ws, state.message(this.sourceId, this.windowId))
+    json(ws, { type: 'normal-size', ...this.normalSize })
     this.snapshot(ws)
     this.status()
     json(ws, this.geometry.state(record))
@@ -833,6 +836,7 @@ export class LiveTerminal {
     if (this.closed || (this.normalSize.cols === size.cols && this.normalSize.rows === size.rows))
       return
     this.normalSize = size
+    this.broadcast({ type: 'normal-size', ...size })
     // A shared card/font edit changes the restore size while maximized; it never
     // takes input ownership or replaces an active temporary viewport.
     this.geometry.persistent(size)

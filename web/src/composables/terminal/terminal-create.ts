@@ -54,13 +54,18 @@ export function createSession(
     onMetrics: () => schedulePresentation(session),
     // A selection gesture ending on a link selects; a tap of the virtual pointer never selects.
     onLink: (uri, event) => {
-      if (session.host?.isConnected && (!event.isTrusted || !session.selection.active))
+      if (
+        session.host?.isConnected &&
+        !session.state.transitioning &&
+        (!event.isTrusted || !session.selection.active)
+      )
         openTerminalLink(session, uri)
     },
   })
   const selection = new TerminalSelection(mirror, painter)
   /** May send pointer input: the user controls the window from this view. */
-  const pointing = () => operable(session) && !session.state.readOnly
+  const pointing = () =>
+    operable(session) && !session.state.readOnly && !session.state.transitioning
   const cell = (x: number, y: number) => painter.cellAt(x, y)
   const send = (data: string) => sendInput(session, data)
   const rowHeight = () =>
@@ -99,7 +104,6 @@ export function createSession(
     shown: -1,
     awaitingPaint: [],
     resuming: false,
-    awaitingFrame: false,
     magnified: false,
     mobile: false,
     connectionRevision: 0,

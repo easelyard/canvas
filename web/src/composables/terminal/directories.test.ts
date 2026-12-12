@@ -13,7 +13,6 @@ test('structured directory delivery builds its browser link and acknowledges rec
   const replies: unknown[] = [],
     socket = {
       open: true,
-      answerTime: 0,
       send(value: object) {
         replies.push(value)
         return true
@@ -48,7 +47,6 @@ test('malformed directory targets neither appear nor acknowledge successful deli
   t.after(clearDirectories)
   const socket = {
     open: true,
-    answerTime: 0,
     send(): boolean {
       assert.fail('Invalid directory was acknowledged')
     },
