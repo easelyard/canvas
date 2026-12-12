@@ -143,8 +143,11 @@ test('a connection aggregates agents from every runtime it has, by runtime id', 
   const core = { ...resources[0]!, id: 'runtime-a', name: 'Core' }
   const tui = { ...resources[0]!, id: 'runtime-b', name: 'TUI' }
   const listings = [core, tui]
-  const agents = canvasAgents(undefined, listings, 'native', (runtimeId, windowId) =>
-    runtimeId === 'runtime-b' && windowId === 'w',
+  const agents = canvasAgents(
+    undefined,
+    listings,
+    'native',
+    (runtimeId, windowId) => runtimeId === 'runtime-b' && windowId === 'w',
   )
   assert.deepEqual(
     agents.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
@@ -165,7 +168,10 @@ test('a connection aggregates agents from every runtime it has, by runtime id', 
   )
   assert.equal(agents[0]!.context, 'Core / Space')
   assert.equal(
-    canvasAgents(undefined, listings.filter((listing) => listing.id === 'machine')).length,
+    canvasAgents(
+      undefined,
+      listings.filter((listing) => listing.id === 'machine'),
+    ).length,
     0,
     'a connection id is not a runtime id',
   )

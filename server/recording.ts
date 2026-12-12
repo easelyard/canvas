@@ -324,7 +324,7 @@ class Recorder {
     if (this.failed) return
     this.failed = true
     warn('CANVAS_RECORDING', 'recording', {
-      w: logWindow({ connectionId: this.meta.runtimeId, windowId: this.meta.windowId }),
+      w: logWindow({ runtimeId: this.meta.runtimeId, windowId: this.meta.windowId }),
       state: 'failed',
       code: error instanceof Error && 'code' in error ? logType(error.code) : undefined,
     })
@@ -611,7 +611,7 @@ export class RecordingService {
       })().catch(() =>
         // A save that failed leaves the recording on disk: the next start saves it.
         warn('CANVAS_RECORDING', 'recording', {
-          w: logWindow({ connectionId: recorder.meta.runtimeId, windowId: recorder.meta.windowId }),
+          w: logWindow({ runtimeId: recorder.meta.runtimeId, windowId: recorder.meta.windowId }),
           state: 'failed',
         }),
       ),
@@ -784,7 +784,7 @@ export class RecordingService {
       } catch {
         // It stays on disk for the next start to try again.
         warn('CANVAS_RECORDING', 'recording', {
-          w: logWindow({ connectionId: meta.runtimeId, windowId: meta.windowId }),
+          w: logWindow({ runtimeId: meta.runtimeId, windowId: meta.windowId }),
           state: 'failed',
         })
       }

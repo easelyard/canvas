@@ -59,11 +59,12 @@ through your supervisor's secret configuration; they apply only when no account 
 
 Add local, SSH or Canvas Connect connections from the sidebar. SSH accepts an
 alias, `user@host` or `ssh://user@host:port`. Each connection lists zero or more
-runtimes (herdr-core or herdr); for a local or SSH runtime, select the herdr
-session or give an absolute socket path. Saving a Canvas Connect connection shows
-a pairing URL: run `canvas connect pair <url>` on that machine once, then
-`canvas connect` to keep it available. A machine belongs to one Canvas instance;
-a second pairing is refused unless it replaces the first with `--replace`.
+runtimes (herdr-core or herdr); for a local or SSH runtime you may set a herdr
+session or an absolute socket path, and the machine finds the default otherwise.
+Creating a Canvas Connect connection shows a pairing URL: run
+`canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
+available. A machine belongs to one Canvas instance; a second pairing is refused
+unless it replaces the first with `--replace`.
 
 | Runtime          | Supports                               |
 | ---------------- | -------------------------------------- |

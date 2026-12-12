@@ -222,10 +222,9 @@ test('a connection summarizes each runtime it has, keyed by runtime id', () => {
     indicator: { count: 1, status: 'done' },
   })
   assert.deepEqual(connectionResources('runtime-core', runtimes, [core]), [])
-  assert.deepEqual(
-    connectionIndicator([{ ...tui, error: 'No socket' }], 'Connecting'),
-    { unavailable: 'No socket' },
-  )
+  assert.deepEqual(connectionIndicator([{ ...tui, error: 'No socket' }], 'Connecting'), {
+    unavailable: 'No socket',
+  })
   assert.deepEqual(connectionIndicator([], 'No runtimes'), { unavailable: 'No runtimes' })
 })
 
@@ -239,8 +238,7 @@ test('agent indicators count agents and report their highest priority; no agents
 
 test('quieted terminals and canvases keep their counts but report nothing', () => {
   const masks = {
-    window: (runtimeId: string, windowId: string) =>
-      runtimeId === 'a' && windowId === 'attention',
+    window: (runtimeId: string, windowId: string) => runtimeId === 'a' && windowId === 'attention',
     canvas: (canvasId: string) => canvasId === 'attention',
   }
   const result = canvasIndicators(

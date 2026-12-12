@@ -60,7 +60,7 @@ function entry(manager: TerminalManager, currentRuntime = runtime) {
 }
 
 for (const method of ['PATCH', 'DELETE'] as const)
-  test(`${method} retires a connection through bridge cleanup and configuration commit`, async (t) => {
+  test(`${method} retires a connection through machine cleanup and configuration commit`, async (t) => {
     const store = new Store(':memory:'),
       manager = new TerminalManager()
     t.after(async () => {

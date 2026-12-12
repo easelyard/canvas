@@ -73,7 +73,8 @@ export function pickerGroups(
   )
 }
 /** The one value a single choice emits for a window: its runtime and window, never its space. */
-export const pickerWindowChoice = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
+export const pickerWindowChoice = (runtimeId: string, windowId: string) =>
+  `${runtimeId}/${windowId}`
 
 /** What a single choice value says: the runtime chosen, or one of its windows. */
 export function pickerChoice(value: string): { runtimeId: string; windowId?: string } | undefined {

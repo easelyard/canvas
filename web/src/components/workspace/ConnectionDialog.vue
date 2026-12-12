@@ -73,9 +73,8 @@ const draftKey = computed(() =>
     runtimes: runtimeProbeConfig(draftRuntimes.value),
   }),
 )
-/** An existing connection whose form was not edited is checked as it stands; a new one is saved. */
+/** An existing connection whose form was not edited can report what its runtimes answer. */
 const unchanged = computed(() => !!existing && draftKey.value === savedKey)
-/** A machine has nothing to check until it is saved: only a saved one can be reached. */
 const { busy, error, run } = useSubmit()
 
 const PROBE_DELAY_MS = 500
@@ -254,7 +253,7 @@ const probeText = computed(() =>
           <UFormField :label="t('app.connectionName')" required>
             <UInput
               v-model="draft.name"
-              name="sourceName"
+              name="connectionName"
               :placeholder="t('app.connectionNamePlaceholder')"
               class="w-full"
             />
@@ -437,12 +436,7 @@ const probeText = computed(() =>
       >
         {{ t(pairingUrl ? 'app.pairingDone' : 'common.cancel') }}
       </UButton>
-      <UButton
-        type="submit"
-        :form="formId"
-        :loading="busy"
-        :disabled="!ready || !draft.name.trim()"
-      >
+      <UButton type="submit" :form="formId" :loading="busy" :disabled="!ready">
         {{ t('common.save') }}
       </UButton>
     </template>

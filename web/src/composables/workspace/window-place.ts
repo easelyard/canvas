@@ -37,8 +37,7 @@ export function useWindowPlace() {
   const workspace = useWorkspaceStore()
   return function place(
     target:
-      | { runtimeId: string; windowId?: string; connectionId?: string }
-      | { connectionId: string },
+      { runtimeId: string; windowId?: string; connectionId?: string } | { connectionId: string },
   ): WindowPlace {
     // A target naming a Runtime wins: a session keeps both ids, and its window is the precise place.
     if ('runtimeId' in target) {
@@ -66,9 +65,7 @@ export function useWindowPlace() {
       return { kind: 'connection', name: connection.name }
     }
     const connection = workspace.state?.connections.find((item) => item.id === target.connectionId)
-    return connection
-      ? { kind: 'connection', name: connection.name }
-      : { kind: 'removed' }
+    return connection ? { kind: 'connection', name: connection.name } : { kind: 'removed' }
   }
 }
 

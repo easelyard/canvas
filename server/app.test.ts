@@ -52,6 +52,11 @@ test('authentication, CSRF rejection and persistent canvas CRUD', async () => {
     })
     assert.equal((await call('/api/state')).status, 401)
     assert.equal(
+      (await app.request('http://localhost/')).status,
+      404,
+      'only the API requires a session',
+    )
+    assert.equal(
       (
         await call('/api/login', 'POST', {
           username: 'test',
@@ -216,6 +221,11 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
     assert.equal(body.name, 'Herdr runtime')
   }
   assert.deepEqual(closedRuntimes, [originalRuntime.id, originalRuntime.id])
+  assert.deepEqual(
+    Object.keys(store.get<Record<string, unknown>>('runtime', originalRuntime.id)!).sort(),
+    ['connectionId', 'id', 'name', 'runtime'],
+    'a runtime is stored with its own fields only, never the connection join',
+  )
   const state = await (await call('/api/state')).json()
   const connection = state.connections.find((value: { id: string }) => value.id === original.id)
   const runtime = state.runtimes.find((value: { id: string }) => value.id === originalRuntime.id)
@@ -296,6 +306,53 @@ test('connection identity preserves transport and SSH endpoint settings', () => 
     { transport: 'local' as const },
   ])
     assert.notEqual(connectionKey(remote), connectionKey({ ...remote, ...patch }))
+})
+
+test('every new connection carries a token that names it, whatever its transport', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-connection-token-'))
+  const store = new Store(join(dir, 'state.db'))
+  t.after(() => {
+    store.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  store.addSession('token-session')
+  const app = createApp(
+    store,
+    { username: 'fixture', passwordHash: 'unused' },
+    {} as unknown as TerminalManager,
+  )
+  const create = async (body: object) => {
+    const response = await app.request('http://localhost/api/connections', {
+      method: 'POST',
+      headers: {
+        Host: 'localhost',
+        Origin: 'http://localhost',
+        Authorization: 'Bearer token-session',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    assert.equal(response.status, 201)
+    return (await response.json()) as Connection & { token: string }
+  }
+  const created = [
+    await create({ name: 'Local', transport: 'local' }),
+    await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' }),
+    await create({ name: 'Paired', transport: 'connect' }),
+  ]
+  for (const connection of created) {
+    assert.match(connection.token, /^[A-Za-z0-9_-]{43}$/u)
+    assert.equal(store.connectionForToken(connection.token)?.id, connection.id)
+  }
+  assert.equal(new Set(created.map((connection) => connection.token)).size, created.length)
+  const state = (await (
+    await app.request('http://localhost/api/state', {
+      headers: { Authorization: 'Bearer token-session' },
+    })
+  ).json()) as { connections: Connection[] }
+  assert.equal(state.connections.length, created.length)
+  for (const connection of state.connections)
+    assert.equal(Object.hasOwn(connection, 'token'), false, 'tokens are only handed out on write')
 })
 
 test('wrong sign-ins stop sign-in for their own app only', async (t) => {

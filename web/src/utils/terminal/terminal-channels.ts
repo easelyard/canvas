@@ -146,7 +146,7 @@ export class TerminalChannels {
       events,
       resumed: false,
       timed: logging(),
-      w: logWindow({ connectionId: window.runtimeId, windowId: window.windowId }),
+      w: logWindow({ runtimeId: window.runtimeId, windowId: window.windowId }),
     }
     this.channels.set(channel, target)
     const live = () => this.channels.has(channel) && this.socket.readyState === this.socket.OPEN

@@ -102,9 +102,7 @@ function connectionTitle(connection: Connection) {
     .filter((runtime) => runtime.connectionId === connection.id)
     .flatMap((runtime) => {
       const version = workspace.resources.find((item) => item.id === runtime.id)?.serverVersion
-      return version
-        ? [`${runtime.runtime === 'hc' ? 'herdr-core' : 'herdr'} ${version}`]
-        : []
+      return version ? [`${runtime.runtime === 'hc' ? 'herdr-core' : 'herdr'} ${version}`] : []
     })
   const address =
     connection.transport === 'local'

@@ -133,12 +133,12 @@ test('slow readers receive the latest state without an unbounded mutation queue'
 test('live notifications reach authenticated subscribers, coalesce by pane and retire with their sessions', async (t) => {
   const f = fixture(t),
     connectionId = testConnectionId()
-  f.store.put('connection', {
+  const connection = f.store.put<Connection>('connection', {
     id: connectionId,
     name: 'Synthetic connection',
-    runtime: 'herdr',
     transport: 'local',
   })
+  const runtime = createTestRuntime(f.store, connection)
   const first = await f.subscribe(),
     second = await f.subscribe('second')
   await first.next()
@@ -159,7 +159,12 @@ test('live notifications reach authenticated subscribers, coalesce by pane and r
 
   // A slow browser hears a pane as it last stood: what a burst passed through is not replayed.
   for (let index = 0; index < 40; index++)
-    f.notify({ ...event(`burst-${index}`), windowId: 'window', paneId: 'pane' })
+    f.notify({
+      ...event(`burst-${index}`),
+      runtimeId: runtime.id,
+      windowId: 'window',
+      paneId: 'pane',
+    })
   const received: string[] = []
   for (let index = 0; index < 40; index++) {
     const next = (await second.next()).state as unknown as CanvasNotification

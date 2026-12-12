@@ -263,7 +263,7 @@ export function serveTerminalChannels(
         socket.send({ type: 'close', channel: id, ack: 0 })
         return
       }
-      const names = { socket: socketName, w: logWindow({ connectionId: runtimeId, windowId }) }
+      const names = { socket: socketName, w: logWindow({ runtimeId, windowId }) }
       const maximized = message.maximized === true,
         timed = message.timed === true
       const opened = new TerminalChannel(

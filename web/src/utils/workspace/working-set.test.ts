@@ -173,8 +173,7 @@ test('a quieted window keeps its membership and reports nothing', () => {
       { id: 'stale', name: 'Stale', status: 'idle', panes: [pane('idle', 'idle', 'claude')] },
     ]),
   ]
-  const muted = (runtimeId: string, windowId: string) =>
-    runtimeId === 'a' && windowId === 'busy'
+  const muted = (runtimeId: string, windowId: string) => runtimeId === 'a' && windowId === 'busy'
   assert.deepEqual(
     workingSet(resources, { 'a/busy': 3, 'a/stale': 1 }, 3_600_000, muted).map((entry) => [
       entry.windowId,

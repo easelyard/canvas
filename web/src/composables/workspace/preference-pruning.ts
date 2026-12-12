@@ -43,7 +43,9 @@ export function usePreferencePruning(retained: () => ReadonlySet<string> | undef
     () => {
       const state = workspace.state
       if (!state) return
-      const connections = new Map(state.connections.map((connection) => [connection.id, connection]))
+      const connections = new Map(
+        state.connections.map((connection) => [connection.id, connection]),
+      )
       return JSON.stringify([
         state.runtimes.flatMap((runtime) => {
           const connection = connections.get(runtime.connectionId)

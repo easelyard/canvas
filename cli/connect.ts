@@ -1,10 +1,11 @@
 // `canvas connect`: pairing this machine with one Canvas instance, keeping that connection open,
 // and serving what the server asks of the machine.
-import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
+import type { Server } from 'node:http'
 import { arch, hostname, platform } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream } from 'ws'
@@ -27,6 +28,7 @@ import { readFileTo, regularFiles } from './internal/files.ts'
 import { removeInboxFiles, writeInboxFile } from './internal/inbox.ts'
 import { install, payloadRoot } from './internal/install.ts'
 import { CanvasError, UsageError } from './terminal.ts'
+import { quoteSegment, serveStatic } from './static-server.ts'
 
 /** The pairing URL the Connections page gives: the instance's address and this Connection's token. */
 function parsePairUrl(value: string): { endpoint: ConnectEndpoint; token: string } {
@@ -329,6 +331,34 @@ async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run
 const message = (error: unknown) =>
   error instanceof Error ? error.message.split('\n')[0]! : 'Canvas operation failed'
 
+/** Static previews this machine serves for Canvas, by the id it named them. */
+const previews = new Map<string, Server>()
+
+async function startPreview(file: string) {
+  if (previews.size >= 32) throw new CanvasError('Too many previews are open')
+  const target = await realpath(file).catch(() => '')
+  const info = target ? await stat(target).catch(() => undefined) : undefined
+  if (!info?.isFile()) throw new CanvasError('Not a file')
+  const server = await serveStatic(dirname(target), 0)
+  const address = server.address()
+  if (!address || typeof address === 'string') {
+    server.close()
+    throw new CanvasError('Preview did not start')
+  }
+  const id = randomUUID()
+  previews.set(id, server)
+  return { id, port: address.port, path: '/' + quoteSegment(basename(target)) }
+}
+
+function stopPreview(id: string) {
+  const server = previews.get(id)
+  if (!server) return { stopped: false }
+  previews.delete(id)
+  server.close()
+  server.closeAllConnections()
+  return { stopped: true }
+}
+
 function operate(request: MachineRequest): Promise<unknown> {
   switch (request.operation) {
     case 'discover-runtime': {
@@ -341,6 +371,10 @@ function operate(request: MachineRequest): Promise<unknown> {
       return regularFiles(request.candidates)
     case 'inbox-remove':
       return removeInboxFiles(request.paths)
+    case 'preview-start':
+      return startPreview(request.file)
+    case 'preview-stop':
+      return Promise.resolve(stopPreview(request.id))
     default:
       throw new CanvasError('Unknown Canvas operation')
   }
