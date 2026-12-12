@@ -56,7 +56,10 @@ async function herdrApi(
   return () => machines().stream(connection, { kind: 'socket', path: paths.api }, { signal })
 }
 
-async function herdrClientStream(connection: RuntimeConnection, signal?: AbortSignal): Promise<Duplex> {
+async function herdrClientStream(
+  connection: RuntimeConnection,
+  signal?: AbortSignal,
+): Promise<Duplex> {
   const paths = await rememberEndpoint(connection, () => discoverHerdrSockets(connection, signal))
   signal?.throwIfAborted()
   return machines().stream(connection, { kind: 'socket', path: paths.client }, { signal })

@@ -114,6 +114,9 @@ export const connectionsApi = new Hono<AppEnv>()
       connectionSchema.parse({ ...getConnection(id), ...patch, id }),
     )
     options.watchers?.sync()
+    // A connection moved to Canvas Connect is paired with a fresh token, as creation hands one out.
+    if (previous.transport !== 'connect' && updated.transport === 'connect')
+      return c.json({ ...updated, token: store.issueConnectionToken(id) })
     return c.json(updated)
   })
   .delete('/api/connections/:id', async (c) => {

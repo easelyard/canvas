@@ -236,14 +236,14 @@ html {
 .vue-flow__minimap svg {
   display: block;
 }
-.source-group {
+.connection-group {
   border: 1px solid var(--scene-line);
   border-radius: calc(var(--ui-radius) * 4);
   background: var(--scene-panel);
   box-shadow: none;
   overflow: hidden;
 }
-.source-group > header {
+.connection-group > header {
   height: 51px;
   display: flex;
   align-items: center;
@@ -251,21 +251,21 @@ html {
   padding: 0 24px;
   border-bottom: 1px solid var(--scene-line);
 }
-.source-group strong {
+.connection-group strong {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ui-text-toned);
 }
-.source-symbol {
+.connection-symbol {
   color: var(--ui-text-muted);
   display: flex;
 }
-.source-count {
+.connection-count {
   font-size: var(--text-2xs);
   color: var(--ui-text-dimmed);
   margin-left: 5px;
 }
-.source-type {
+.connection-type {
   font-family: monospace;
   font-size: var(--text-2xs);
   letter-spacing: 1px;
@@ -275,6 +275,7 @@ html {
   border-radius: var(--ui-radius);
   padding: 3px 5px;
 }
+.runtime-label,
 .space-label {
   height: 24px;
   display: flex;
@@ -282,15 +283,18 @@ html {
   gap: 8px;
   color: var(--ui-text-dimmed);
 }
+.runtime-label strong,
 .space-label strong {
   font-size: var(--text-2xs);
   font-weight: 500;
   color: var(--ui-text-toned);
 }
+.runtime-label > span,
 .space-label > span {
   font-size: var(--text-2xs);
   color: var(--ui-text-dimmed);
 }
+.runtime-label i,
 .space-label i {
   flex: 1;
   border-top: 1px solid var(--scene-line);

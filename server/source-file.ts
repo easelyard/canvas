@@ -30,10 +30,14 @@ export async function regularSourceFiles(
   })
   let indexes: unknown
   try {
-    indexes = await machines().request(connection, { operation: 'check-files', candidates }, {
-      signal,
-      timeoutMs: 5_000,
-    })
+    indexes = await machines().request(
+      connection,
+      { operation: 'check-files', candidates },
+      {
+        signal,
+        timeoutMs: 5_000,
+      },
+    )
   } catch {
     throw new Error(signal.aborted ? 'Scan cancelled' : 'Could not check connection files')
   }

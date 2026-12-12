@@ -133,7 +133,7 @@ const empty = computed(() => {
         },
       }
 })
-const pageId = (node: Node) => `${node.data.connectionId}/${node.data.windowId}`
+const pageId = (node: Node) => `${node.data.runtimeId}/${node.data.windowId}`
 /** A node by its kind, so a check against a kind that no longer exists does not compile. */
 type GraphNode = Node & { type: GraphNodeType }
 function minimapClass(node: GraphNode) {
@@ -141,7 +141,7 @@ function minimapClass(node: GraphNode) {
     return [
       'minimap-card minimap-window',
       node.data.statusFresh &&
-        !dnd.windowMuted(node.data.connectionId, node.data.windowId) &&
+        !dnd.windowMuted(node.data.runtimeId, node.data.windowId) &&
         needsAttention(node.data.status) &&
         'minimap-pulse',
       paging.active.value && paging.current.value?.id === pageId(node) && 'minimap-current',
@@ -153,7 +153,7 @@ function minimapClass(node: GraphNode) {
 function minimapColor(node: GraphNode) {
   if (node.type === 'terminal')
     return statusColor(
-      dnd.windowMuted(node.data.connectionId, node.data.windowId) ? 'unknown' : node.data.status,
+      dnd.windowMuted(node.data.runtimeId, node.data.windowId) ? 'unknown' : node.data.status,
     )
   if (node.type === 'note') return noteColor(node.data.color)
   return node.type === 'asset' ? '#8796b3' : 'transparent'

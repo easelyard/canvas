@@ -1,6 +1,6 @@
 // What a connection tree offers on its rows, shared by the connections panel and the window
-// picker: a connection makes a space, a space makes a tab in it or is renamed or closed, a
-// terminal is renamed or closed. One implementation, so a tree behaves alike wherever it shows.
+// picker: a runtime makes a space, a space makes a tab in it or is renamed or closed, a terminal
+// is renamed or closed. One implementation, so a tree behaves alike wherever it shows.
 import { useCanvasScene } from '../canvas/scene/scene'
 
 export function useTreeActions() {
@@ -10,11 +10,11 @@ export function useTreeActions() {
   return {
     newSpace: (runtimeId: string) => scene.windows.createSpace(runtimeId),
     newTab: (runtimeId: string, spaceId: string) => scene.windows.createTab(runtimeId, spaceId),
-    renameSpace(spaceId: string, runtimeId: string) {
+    renameSpace(runtimeId: string, spaceId: string) {
       const runtime = resource(runtimeId)
       if (runtime) scene.windows.editSpace(runtime, spaceId, 'rename')
     },
-    closeSpace(spaceId: string, runtimeId: string) {
+    closeSpace(runtimeId: string, spaceId: string) {
       const runtime = resource(runtimeId)
       if (runtime) scene.windows.editSpace(runtime, spaceId, 'close')
     },

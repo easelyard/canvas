@@ -213,9 +213,12 @@ export const coreRuntime: Runtime = {
         if (controller.signal.aborted || connecting || rpc)
           throw new Error('Core terminal handle is no longer available')
         connecting = true
-        rpc = await CoreRpc.connectSocket(await connectedCoreSocket(connection, controller.signal), {
-          signal: controller.signal,
-        })
+        rpc = await CoreRpc.connectSocket(
+          await connectedCoreSocket(connection, controller.signal),
+          {
+            signal: controller.signal,
+          },
+        )
         if (controller.signal.aborted) {
           rpc.close()
           throw new Error('Core terminal handle was closed')

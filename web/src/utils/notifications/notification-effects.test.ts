@@ -116,7 +116,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
   await settings.unlockNotificationSound()
   const event = (id: string) => ({
     id,
-    connectionId: 'connection',
+    connectionId: 'machine',
     runtimeId: 'runtime',
     windowId: 'window',
     paneId: 'pane',
@@ -160,6 +160,14 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       await Promise.all([deliver('backend-a', 'shared'), deliver('backend-a', 'shared')])
       assert.equal(sounds, 1)
       assert.equal(shown.length, 1)
+      assert.deepEqual(shown[0]?.options.data, {
+        type: 'canvas-notification',
+        url: 'https://fixture.invalid/',
+        instance: 'backend-a',
+        runtimeId: 'runtime',
+        connectionId: 'machine',
+        windowId: 'window',
+      })
       await deliver('backend-b', 'shared')
       assert.equal(sounds, 2)
       assert.equal(shown.length, 2)

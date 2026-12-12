@@ -42,7 +42,7 @@ export default {
       '这会执行原目录中的脚本，并允许页面访问 Canvas 服务端同源内容。请只运行你信任的内容。',
     trustConfirm: '信任并打开',
     raw: '打开原始文件',
-    connection: '显示源码',
+    source: '显示源码',
     rendered: '渲染文档',
     wrap: '自动换行',
     close: '关闭预览',

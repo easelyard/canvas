@@ -200,17 +200,13 @@ async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
   const snapshot = result.value,
     context = apiContext()
   if (!snapshot || opening.value || props.target !== snapshot.target) return
+  const runtime = workspace.runtimes.find((item) => item.id === snapshot.target.runtimeId)
+  if (!runtime) return
   const current = (fileRequest = new AbortController())
   opening.value = item.id
   error.value = ''
   try {
-    const opened = await forwardSourceUrl(
-      workspace.runtimes.find((runtime) => runtime.id === snapshot.target.runtimeId)
-        ?.connectionId || '',
-      item.url,
-      context,
-      current.signal,
-    )
+    const opened = await forwardSourceUrl(runtime.connectionId, item.url, context, current.signal)
     if (current.signal.aborted || result.value !== snapshot || props.target !== snapshot.target)
       return
     fileRequest = undefined

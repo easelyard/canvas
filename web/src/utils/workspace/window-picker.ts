@@ -12,7 +12,8 @@ export interface PickerSpace {
   windows: PickerWindow[]
   eligible: string[]
 }
-export interface PickerSource {
+/** A runtime group: a connection's runtime with the spaces its listing shows. */
+export interface PickerGroup {
   id: string
   name: string
   runtimeId: string
@@ -26,7 +27,7 @@ export function pickerGroups(
   resources: readonly RuntimeResource[],
   query: string,
   existing: ReadonlySet<string>,
-): PickerSource[] {
+): PickerGroup[] {
   const search = query.trim().toLocaleLowerCase()
   return connections.flatMap((connection) =>
     runtimes
@@ -70,6 +71,15 @@ export function pickerGroups(
           : []
       }),
   )
+}
+/** The one value a single choice emits for a window: its runtime and window, never its space. */
+export const pickerWindowChoice = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
+
+/** What a single choice value says: the runtime chosen, or one of its windows. */
+export function pickerChoice(value: string): { runtimeId: string; windowId?: string } | undefined {
+  const [runtimeId, windowId] = value.split('/')
+  if (!runtimeId) return
+  return { runtimeId, ...(windowId ? { windowId } : {}) }
 }
 export function pickerChecked(
   keys: readonly string[],

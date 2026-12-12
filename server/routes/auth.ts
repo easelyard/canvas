@@ -5,15 +5,28 @@ import { z } from 'zod'
 import { verifyPassword, bearerToken } from '../auth.ts'
 import { accountUsername, accountPassword } from '../account.ts'
 import { buildInfo } from '../build-info.ts'
-import type { AppEnv } from './context.ts'
+import type { AppEnv, RouteContext } from './context.ts'
 import { jsonBodyLimit, requireJson } from './access.ts'
 
+interface LoginAttempts {
+  count: number
+  until: number
+}
+
 // Ten wrong passwords within a minute of the first stop sign-in and account changes until it ends.
-let attempts: { count: number; until: number } | undefined
-const blocked = (now: number) => !!attempts && attempts.until > now && attempts.count >= 10
-const failed = (now: number) => {
-  const current = attempts && attempts.until > now ? attempts : undefined
-  attempts = { count: (current?.count ?? 0) + 1, until: current?.until ?? now + 60_000 }
+// The route modules stay constants; each app keeps its own count.
+const loginAttempts = new WeakMap<RouteContext, LoginAttempts>()
+const blocked = (app: RouteContext, now: number) => {
+  const attempts = loginAttempts.get(app)
+  return !!attempts && attempts.until > now && attempts.count >= 10
+}
+const failed = (app: RouteContext, now: number) => {
+  const current = loginAttempts.get(app)
+  const withinWindow = current && current.until > now ? current : undefined
+  loginAttempts.set(app, {
+    count: (withinWindow?.count ?? 0) + 1,
+    until: withinWindow?.until ?? now + 60_000,
+  })
 }
 
 export const authPublicApi = new Hono<AppEnv>()
@@ -31,15 +44,16 @@ export const authPublicApi = new Hono<AppEnv>()
       .object({ username: z.string().max(200), password: z.string().max(1024) })
       .parse(await c.req.json())
     const now = Date.now()
-    if (blocked(now)) return c.json({ error: 'Too many attempts. Try again in a minute.' }, 429)
+    if (blocked(c.var.app, now))
+      return c.json({ error: 'Too many attempts. Try again in a minute.' }, 429)
     if (
       input.username !== account.username ||
       !verifyPassword(input.password, account.passwordHash)
     ) {
-      failed(now)
+      failed(c.var.app, now)
       return c.json({ error: 'Incorrect username or password' }, 401)
     }
-    attempts = undefined
+    loginAttempts.delete(c.var.app)
     const old = bearerToken(c.req.header('authorization'))
     if (old) store.removeSession(old)
     const token = randomBytes(32).toString('base64url')
@@ -70,13 +84,14 @@ export const authApi = new Hono<AppEnv>()
       .strict()
       .parse(await c.req.json())
     const now = Date.now()
-    if (blocked(now)) return c.json({ error: 'Too many attempts. Try again in a minute.' }, 429)
+    if (blocked(c.var.app, now))
+      return c.json({ error: 'Too many attempts. Try again in a minute.' }, 429)
     if (!verifyPassword(input.currentPassword, account.passwordHash)) {
-      failed(now)
+      failed(c.var.app, now)
       return c.json({ error: 'Current password is incorrect', code: 'incorrect-password' }, 403)
     }
     options.updateAccount(input.username, input.password)
-    attempts = undefined
+    loginAttempts.delete(c.var.app)
     if (input.password !== undefined) store.removeOtherSessions(c.var.session)
     store.emit('account', account.username)
     return c.json({ username: account.username })

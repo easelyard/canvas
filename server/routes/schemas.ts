@@ -2,8 +2,6 @@
 import { z } from 'zod'
 import {
   canvasSchema,
-  connectionSchema,
-  runtimeSchema,
   itemSchema,
   nodeLayoutSchema,
   noteNodeSchema,
@@ -15,15 +13,6 @@ import { MAX_CANVAS_ITEMS } from '../../shared/system-canvases.ts'
 export const nameSchema = z.object({ name: z.string().trim().min(1).max(100) }).strict()
 /** What a canvas's own settings may change; its cards change through their own routes. */
 export const canvasPatchSchema = canvasSchema.pick({ name: true, snapToGrid: true }).partial()
-export const connectionProbeSchema = z
-  .object(connectionSchema.shape)
-  .omit({ id: true, name: true })
-  .extend({ runtime: z.enum(['hc', 'herdr']) })
-  .extend({
-    herdrSession: runtimeSchema.shape.herdrSession,
-    herdrSocket: runtimeSchema.shape.herdrSocket,
-  })
-  .strict()
 export const createWindowSchema = z
   .object({
     name: z.string().trim().max(100).optional(),

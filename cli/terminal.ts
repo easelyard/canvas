@@ -127,10 +127,7 @@ export const quoted = (value: string) =>
   )
 
 /** An error that names this terminal's identity, so a daemon caller can see what it passed. */
-export function routingError(
-  identity: TerminalIdentity | undefined,
-  message: string,
-): CanvasError {
+export function routingError(identity: TerminalIdentity | undefined, message: string): CanvasError {
   if (!identity) return new CanvasError(message)
   const [socketKey, paneKey] = names(identity.runtime)
   return new CanvasError(

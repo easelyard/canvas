@@ -6,6 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
 import { readConfig, saveConfig } from '../cli/config.ts'
+import { ready } from '../cli/internal/install.ts'
 import type { ConnectService } from './connect.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import { cliPayload } from './cli-payload.ts'
@@ -80,11 +81,19 @@ export class Machines {
 
   constructor(private readonly options: MachineOptions) {}
 
-  request(connection: Connection, request: MachineRequest, options: { signal?: AbortSignal; timeoutMs?: number } = {}) {
+  request(
+    connection: Connection,
+    request: MachineRequest,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  ) {
     return this.options.connect.request(connection.id, request, options)
   }
 
-  stream(connection: Connection, request: StreamRequest, options: { signal?: AbortSignal; timeoutMs?: number } = {}) {
+  stream(
+    connection: Connection,
+    request: StreamRequest,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  ) {
     return this.options.connect.openStream(connection.id, request, options)
   }
 
@@ -160,6 +169,9 @@ export class Machines {
         connectionId: connection.id,
         name: connection.name,
       })
+      // The machine's own shell finds the same build the server runs: the managed launcher.
+      const payload = await cliPayload()
+      await ready(process.execPath, payload.path)
       const bundled = typeof __CANVAS_BUNDLE__ !== 'undefined'
       const args = bundled
         ? [fileURLToPath(import.meta.url), 'connect']
@@ -215,7 +227,8 @@ export class Machines {
     }
     const code = await new Promise<number | null>((resolve) => child.once('close', resolve))
     if (code !== 0) {
-      const stderr = (await child.stderrText()).trim().split('\n').pop() || 'Canvas CLI setup failed'
+      const stderr =
+        (await child.stderrText()).trim().split('\n').pop() || 'Canvas CLI setup failed'
       throw new Error(stderr)
     }
     // Startup files may print first; the bootstrap's own lines come last.

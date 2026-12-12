@@ -1,8 +1,7 @@
 // `canvas connect`: pairing this machine with one Canvas instance, keeping that connection open,
 // and serving what the server asks of the machine.
-import { createHash, randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
-import { mkdir, open, readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import { arch, hostname, platform } from 'node:os'
 import { join } from 'node:path'
@@ -21,12 +20,7 @@ import {
   type StreamRequest,
 } from '../shared/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
-import {
-  readConfig,
-  saveConfig,
-  type ConnectConfig,
-  type ConnectEndpoint,
-} from './config.ts'
+import { readConfig, saveConfig, type ConnectConfig, type ConnectEndpoint } from './config.ts'
 import { localCoreSocket } from '../server/core/endpoint.ts'
 import { localHerdrSockets } from '../server/herdr/api.ts'
 import { readFileTo, regularFiles } from './internal/files.ts'
@@ -75,7 +69,12 @@ export async function pairCanvas(url: string, options: { replace?: boolean } = {
     throw new CanvasError(
       `This machine is connected to another Canvas instance (${existing.name}); pass --replace to move it`,
     )
-  const config: ConnectConfig = { endpoint, token, connectionId: paired.connectionId, name: paired.name }
+  const config: ConnectConfig = {
+    endpoint,
+    token,
+    connectionId: paired.connectionId,
+    name: paired.name,
+  }
   await saveConfig(config)
   return config
 }
@@ -83,9 +82,12 @@ export async function pairCanvas(url: string, options: { replace?: boolean } = {
 /** The build this process runs, as the server compares it: a source checkout has none. */
 export async function ownBuild(): Promise<Build> {
   const entry = process.argv[1] ?? ''
-  if (!entry.endsWith('.mjs') && !entry.endsWith('.js')) return { version: buildInfo.version, hash: '' }
+  if (!entry.endsWith('.mjs') && !entry.endsWith('.js'))
+    return { version: buildInfo.version, hash: '' }
   try {
-    const hash = createHash('sha256').update(await readFile(entry)).digest('hex')
+    const hash = createHash('sha256')
+      .update(await readFile(entry))
+      .digest('hex')
     return { version: buildInfo.version, hash }
   } catch {
     return { version: buildInfo.version, hash: '' }
@@ -101,10 +103,28 @@ function dial(endpoint: ConnectEndpoint): WebSocket {
   return new WebSocket(`${base.replace(/^http/u, 'ws')}${CONNECT_PATH}`)
 }
 
-type Handshake = { ready: ReadyFrame } | { upgrade: Build }
+/** Frames that arrived after the handshake's answer, kept in order for whoever takes over. */
+class Frames {
+  private queue: ServerFrame[] = []
+  private consumer?: (frame: ServerFrame) => void
+  push(frame: ServerFrame) {
+    if (this.consumer) this.consumer(frame)
+    else this.queue.push(frame)
+  }
+  /** The next owner of the socket; whatever arrived meanwhile is replayed to it first. */
+  consume(consumer: (frame: ServerFrame) => void) {
+    this.consumer = consumer
+    for (const frame of this.queue.splice(0)) consumer(frame)
+  }
+}
+
+type Handshake =
+  | { ready: ReadyFrame; frames: Frames }
+  | { upgrade: Build; frames: Frames }
 
 /** Auth and hello, then the server's answer: ready, or the build this machine should run instead. */
 function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['role']) {
+  const frames = new Frames()
   return new Promise<Handshake>((resolve, reject) => {
     let answered = false
     const fail = (error: Error) => {
@@ -130,17 +150,19 @@ function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['r
       } catch {
         return
       }
-      if (frame.type === 'ready' && !answered) {
-        answered = true
-        socket.off('message', receive)
-        socket.off('close', closed)
-        resolve({ ready: frame })
-      } else if (frame.type === 'upgrade' && !answered) {
-        answered = true
-        socket.off('message', receive)
-        socket.off('close', closed)
-        resolve({ upgrade: frame.server })
+      if (!answered) {
+        if (frame.type === 'ready' || frame.type === 'upgrade') {
+          answered = true
+          socket.off('close', closed)
+          // A command socket's stream takes over the socket itself; other roles keep this listener
+          // as the one dispatcher until their consumer arrives.
+          if (frame.type === 'ready' && role === 'command') socket.off('message', receive)
+          resolve(frame.type === 'ready' ? { ready: frame, frames } : { upgrade: frame.server, frames })
+          return
+        }
+        return
       }
+      frames.push(frame)
     }
     socket.on('message', receive)
     socket.once('close', closed)
@@ -168,18 +190,12 @@ function send(socket: WebSocket, frame: ClientFrame) {
 }
 
 /** The server streams its CLI to a machine that runs another build; the machine becomes that build. */
-async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Build) {
+async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Build, frames: Frames) {
   const opened = new Promise<OpenFrame>((resolve, reject) => {
-    socket.on('message', (data: Buffer, binary: boolean) => {
-      try {
-        if (binary) return
-        const frame = JSON.parse(data.toString()) as ServerFrame
-        if (frame.type === 'open') resolve(frame)
-      } catch {
-        reject(new CanvasError('Invalid Canvas CLI response'))
-      }
-    })
     socket.once('close', () => reject(new CanvasError('Canvas connection closed')))
+    frames.consume((frame) => {
+      if (frame.type === 'open') resolve(frame)
+    })
   })
   const { id, stream } = await opened
   if (stream.kind !== 'bundle') throw new CanvasError('Invalid Canvas CLI response')
@@ -191,20 +207,14 @@ async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Buil
   return installed
 }
 
-function stageIncoming(bytes: Buffer) {
-  return (async () => {
-    const root = payloadRoot()
-    await mkdir(root, { recursive: true, mode: 0o700 })
-    const from = join(root, `.incoming.${randomBytes(8).toString('hex')}`)
-    const handle = await open(from, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
-    try {
-      await handle.writeFile(bytes)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    return from
-  })()
+/** Stages a downloaded build as the bootstrap does: a private incoming directory holding canvas.mjs. */
+async function stageIncoming(bytes: Buffer) {
+  const root = payloadRoot()
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  const directory = await mkdtemp(join(root, '.incoming.'))
+  const path = join(directory, 'canvas.mjs')
+  await writeFile(path, bytes, { mode: 0o600 })
+  return path
 }
 
 /** Dial the stream socket for `id` and read the server's CLI bundle from it. */
@@ -231,8 +241,13 @@ function collectBundle(socket: WebSocket, config: ConnectConfig, id: string) {
   })
 }
 
-async function replaceSelf(socket: WebSocket, config: ConnectConfig, server: Build): Promise<number> {
-  const payload = await fetchBuild(socket, config, server)
+async function replaceSelf(
+  socket: WebSocket,
+  config: ConnectConfig,
+  server: Build,
+  frames: Frames,
+): Promise<number> {
+  const payload = await fetchBuild(socket, config, server, frames)
   socket.close()
   const child = spawn(process.execPath, [payload, ...process.argv.slice(2)], {
     stdio: 'inherit',
@@ -246,7 +261,9 @@ async function replaceSelf(socket: WebSocket, config: ConnectConfig, server: Bui
 async function requiredConfig(): Promise<ConnectConfig> {
   const config = await readConfig()
   if (!config)
-    throw new CanvasError('This machine is not connected to Canvas; run `canvas connect pair <url>`')
+    throw new CanvasError(
+      'This machine is not connected to Canvas; run `canvas connect pair <url>`',
+    )
   return config
 }
 
@@ -256,7 +273,7 @@ export async function commandConnection(config?: ConnectConfig): Promise<Duplex>
   const socket = dial(current.endpoint)
   const answer = await handshake(socket, current, 'command')
   if ('upgrade' in answer) {
-    const code = await replaceSelf(socket, current, answer.upgrade)
+    const code = await replaceSelf(socket, current, answer.upgrade, answer.frames)
     process.exit(code)
   }
   return createWebSocketStream(socket, { autoDestroy: true })
@@ -271,12 +288,12 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
     try {
       const answer = await handshake(socket, current, 'foreground')
       if ('upgrade' in answer) {
-        const code = await replaceSelf(socket, current, answer.upgrade)
+        const code = await replaceSelf(socket, current, answer.upgrade, answer.frames)
         process.exit(code)
       }
       process.stderr.write(`canvas: connected to ${answer.ready.connection.name}\n`)
       delay = 500
-      await serve(socket, current)
+      await serve(socket, current, answer.frames)
     } catch (error) {
       process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
     }
@@ -286,16 +303,9 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
 }
 
 /** What a foreground socket is asked, until it closes. */
-function serve(socket: WebSocket, config: ConnectConfig) {
+function serve(socket: WebSocket, config: ConnectConfig, frames: Frames) {
   return new Promise<void>((resolve) => {
-    socket.on('message', (data: Buffer, binary: boolean) => {
-      if (binary) return
-      let frame: ServerFrame
-      try {
-        frame = JSON.parse(data.toString())
-      } catch {
-        return
-      }
+    frames.consume((frame) => {
       if (frame.type === 'open') void openStream(frame, config)
       else if (frame.type === 'run') void runOperation(socket, frame)
     })

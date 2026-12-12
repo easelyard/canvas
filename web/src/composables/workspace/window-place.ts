@@ -9,8 +9,8 @@ import type { PlaceNames } from '../../utils/files/provenance'
 import type { WindowReveal } from '../canvas/scene/reveal'
 
 export type WindowPlace =
-  | { kind: 'removed'; connectionId: string }
-  | { kind: 'connection'; connectionId: string; name: string }
+  | { kind: 'removed' }
+  | { kind: 'connection'; name: string }
   | {
       kind: 'terminal'
       runtimeId: string
@@ -38,32 +38,32 @@ export function useWindowPlace() {
   return function place(
     target: { runtimeId: string; windowId?: string } | { connectionId: string },
   ): WindowPlace {
-    if ('connectionId' in target) {
-      const connection = workspace.state?.connections.find(
-        (item) => item.id === target.connectionId,
-      )
-      return connection
-        ? { kind: 'connection', connectionId: connection.id, name: connection.name }
-        : { kind: 'removed', connectionId: target.connectionId }
+    // A target naming a Runtime wins: a session keeps both ids, and its window is the precise place.
+    if ('runtimeId' in target) {
+      const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
+      const connection =
+        runtime && workspace.connections.find((item) => item.id === runtime.connectionId)
+      if (!runtime || !connection) return { kind: 'removed' }
+      const resource = workspace.resources.find((item) => item.id === runtime.id)
+      const window =
+        target.windowId &&
+        resource?.spaces
+          .flatMap((space) => space.windows)
+          .find((item) => item.id === target.windowId)
+      return window
+        ? {
+            kind: 'terminal',
+            runtimeId: runtime.id,
+            windowId: window.id,
+            name: connection.name,
+            window: window.name,
+          }
+        : { kind: 'connection', name: connection.name }
     }
-    const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
-    const connection =
-      runtime && workspace.connections.find((item) => item.id === runtime.connectionId)
-    if (!runtime || !connection)
-      return { kind: 'removed', connectionId: runtime?.connectionId ?? '' }
-    const resource = workspace.resources.find((item) => item.id === runtime.id)
-    const window =
-      target.windowId &&
-      resource?.spaces.flatMap((space) => space.windows).find((item) => item.id === target.windowId)
-    return window
-      ? {
-          kind: 'terminal',
-          runtimeId: runtime.id,
-          windowId: window.id,
-          name: connection.name,
-          window: window.name,
-        }
-      : { kind: 'connection', connectionId: connection.id, name: connection.name }
+    const connection = workspace.state?.connections.find((item) => item.id === target.connectionId)
+    return connection
+      ? { kind: 'connection', name: connection.name }
+      : { kind: 'removed' }
   }
 }
 

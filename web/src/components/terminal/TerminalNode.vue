@@ -213,7 +213,7 @@ const keepTerminal = computed(
   () =>
     (!!closed.value && !!cachedTerminalView(props.data.runtimeId, props.data.windowId)) ||
     props.data.available ||
-    (!!props.data.sourceOffline && (status.value.status === 'connected' || reconnecting.value)),
+    (!!props.data.connectionOffline && (status.value.status === 'connected' || reconnecting.value)),
 )
 const maximizedElsewhere = computed(
   () =>
@@ -286,7 +286,7 @@ const inputFocused = computed(
 const frameStatus = computed(() =>
   muted.value
     ? 'unknown'
-    : !closed.value && !props.data.sourceOffline
+    : !closed.value && !props.data.connectionOffline
       ? props.data.status
       : 'unknown',
 )
@@ -999,7 +999,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :connection="closed ? 'closed' : status.status"
         :error="status.error"
         :read-only="status.readOnly"
-        :fresh="data.statusFresh && !data.sourceOffline"
+        :fresh="data.statusFresh && !data.connectionOffline"
         :masked="muted"
       />
       <WindowTitle

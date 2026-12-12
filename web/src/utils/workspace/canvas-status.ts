@@ -3,6 +3,7 @@ import {
   isTerminalNode,
   type Canvas,
   type CanvasNode,
+  type Runtime,
   type RuntimeResource,
   type WindowResource,
 } from '../../api/types'
@@ -19,7 +20,7 @@ export const needsAttention = (status: ProgramStatus) => status === 'attention' 
 
 /** What a quieted terminal or canvas reports: nothing, wherever its status is summarized. */
 export interface StatusMask {
-  window?: (connectionId: string, windowId: string) => boolean
+  window?: (runtimeId: string, windowId: string) => boolean
   canvas?: (canvasId: string) => boolean
 }
 
@@ -77,20 +78,37 @@ export function canvasIndicators(
   return result
 }
 
-/** An online connection summarizes its windows; otherwise only its failure, or the connecting label, remains. */
+/** The listings of one connection's runtimes, in the order its runtimes are shown. */
+export function connectionResources(
+  connectionId: string,
+  runtimes: readonly Runtime[],
+  resources: readonly RuntimeResource[],
+): RuntimeResource[] {
+  return runtimes
+    .filter((runtime) => runtime.connectionId === connectionId)
+    .flatMap((runtime) => resources.find((resource) => resource.id === runtime.id) ?? [])
+}
+
+/**
+ * A connection summarizes every runtime it has: the windows of those that answer, else the first
+ * failure, or the connecting label while none has been listed.
+ */
 export function connectionIndicator(
-  connection: RuntimeResource | undefined,
+  listings: readonly RuntimeResource[],
   connecting: string,
-  mask?: (connectionId: string, windowId: string) => boolean,
+  mask?: (runtimeId: string, windowId: string) => boolean,
 ): { indicator: CanvasIndicator } | { unavailable: string } {
-  if (connection?.status !== 'online' || connection.error)
-    return { unavailable: connection?.error || connecting }
+  const online = listings.filter((listing) => listing.status === 'online' && !listing.error)
+  if (!online.length)
+    return { unavailable: listings.find((listing) => listing.error)?.error || connecting }
   return {
     indicator: indicator(
-      connection.spaces.flatMap((space) =>
-        space.windows.map(
-          (window) =>
-            windowVisualState(connection, window, true, mask?.(connection.id, window.id)).status,
+      online.flatMap((listing) =>
+        listing.spaces.flatMap((space) =>
+          space.windows.map(
+            (window) =>
+              windowVisualState(listing, window, true, mask?.(listing.id, window.id)).status,
+          ),
         ),
       ),
     ),

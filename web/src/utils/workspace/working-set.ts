@@ -12,7 +12,7 @@ export function workingSet(
   resources: readonly RuntimeResource[],
   reads: Readonly<Record<string, number>>,
   now = Date.now(),
-  masked?: (connectionId: string, windowId: string) => boolean,
+  masked?: (runtimeId: string, windowId: string) => boolean,
 ): CanvasAgent[] {
   const read = (agent: CanvasAgent) => reads[`${agent.runtimeId}/${agent.windowId}`]
   const entries = canvasAgents(undefined, resources)

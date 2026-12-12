@@ -505,9 +505,7 @@ export class Store extends EventEmitter {
     for (const canvas of this.list<Canvas>('canvas')) {
       const nodes = canvas.nodes.filter(
         (node) =>
-          !isTerminalNode(node) ||
-          node.runtimeId !== runtime.id ||
-          !closed.has(node.windowId),
+          !isTerminalNode(node) || node.runtimeId !== runtime.id || !closed.has(node.windowId),
       )
       if (nodes.length === canvas.nodes.length) continue
       update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
@@ -520,8 +518,7 @@ export class Store extends EventEmitter {
       changed = !!removeWindow.run(`${runtime.id}/${windowId}`).changes || changed
     changed =
       this.removeComposers(
-        (composer) =>
-          composer.runtimeId === runtime.id && closed.has(composer.windowId),
+        (composer) => composer.runtimeId === runtime.id && closed.has(composer.windowId),
       ) || changed
     changed = this.automation.removeWindows(runtime.id, [...closed]) || changed
     // Native IDs may be reused later; the guard only outlives in-flight browser writes.

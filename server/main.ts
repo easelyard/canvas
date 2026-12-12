@@ -15,7 +15,13 @@ import { TerminalManager, type TerminalTarget } from './terminals.ts'
 import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
-import { followResources, listResources, runtimeSockets, terminalControl, withProgress } from './runtimes.ts'
+import {
+  followResources,
+  listResources,
+  runtimeSockets,
+  terminalControl,
+  withProgress,
+} from './runtimes.ts'
 import { ConnectionWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
 import { OpenDownloadService } from './open-download.ts'
@@ -62,7 +68,8 @@ const machine = new Machines({
   connect,
   host: machineHost(hosts),
   port,
-  log: (event, fields) => log('connection', event as Parameters<typeof log>[1], fields as Parameters<typeof log>[2]),
+  log: (event, fields) =>
+    log('connection', event as Parameters<typeof log>[1], fields as Parameters<typeof log>[2]),
 })
 setMachines(machine)
 const urlForwards = new UrlForwardService(store)
@@ -317,9 +324,14 @@ async function hello(connection: Connection, ws: WebSocket, frame: Record<string
   if (!sameBuild(build, server)) {
     const upgrade: UpgradeFrame = { type: 'upgrade', server }
     ws.send(JSON.stringify(upgrade))
-    const stream = await connect.offer(ws, connection.id, { kind: 'bundle' }, {
-      timeoutMs: 30_000,
-    })
+    const stream = await connect.offer(
+      ws,
+      connection.id,
+      { kind: 'bundle' },
+      {
+        timeoutMs: 30_000,
+      },
+    )
     stream.end((await cliPayload()).bytes)
     return
   }
@@ -328,9 +340,16 @@ async function hello(connection: Connection, ws: WebSocket, frame: Record<string
     server,
     connection: { id: connection.id, name: connection.name },
   }
+  // The socket is taken over before the machine is told to speak: nothing it sends can fall
+  // between the answer and its reader.
+  if (frame.role === 'foreground') {
+    connect.register(connection.id, ws)
+    ws.send(JSON.stringify(ready))
+    return
+  }
+  const stream = createWebSocketStream(ws, { autoDestroy: true })
   ws.send(JSON.stringify(ready))
-  if (frame.role === 'foreground') return connect.register(connection.id, ws)
-  downloads.serve(connection, createWebSocketStream(ws, { autoDestroy: true }))
+  downloads.serve(connection, stream)
 }
 
 const upgrade = (
@@ -455,12 +474,10 @@ function openWindowChannel(
     else if (message.type === 'url-received') downloads.urlReceived(id, channel, session)
   })
   channel.send({ type: 'status', status: 'connecting' })
-  void terminals
-    .connect(runtime, { runtimeId, spaceId, windowId }, channel)
-    .catch((error) => {
-      channel.send({ type: 'status', status: 'error', error: error.message })
-      channel.close()
-    })
+  void terminals.connect(runtime, { runtimeId, spaceId, windowId }, channel).catch((error) => {
+    channel.send({ type: 'status', status: 'error', error: error.message })
+    channel.close()
+  })
 }
 announceLogging()
 const eventLoop = watchEventLoop()

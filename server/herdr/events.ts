@@ -94,10 +94,16 @@ export function subscribeHerdrEvents(
           )
       }
     })
-    if (typeof endpoint === 'string') socket.once('connect', () =>
-      socket!.write(JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n'),
-    )
-    else socket.write(JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n')
+    if (typeof endpoint === 'string')
+      socket.once('connect', () =>
+        socket!.write(
+          JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
+        ),
+      )
+    else
+      socket.write(
+        JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
+      )
   })()
   return { close }
 }

@@ -18,7 +18,7 @@ export function canvasAgents(
   canvas: Canvas | undefined,
   resources: readonly RuntimeResource[],
   order: OverviewOrder = 'native',
-  masked?: (connectionId: string, windowId: string) => boolean,
+  masked?: (runtimeId: string, windowId: string) => boolean,
 ): CanvasAgent[] {
   const windows =
     canvas &&
@@ -28,23 +28,23 @@ export function canvasAgents(
       ),
     )
   const agents = new Map<string, CanvasAgent>()
-  for (const connection of resources)
-    for (const space of connection.spaces)
+  for (const resource of resources)
+    for (const space of resource.spaces)
       for (const window of space.windows) {
-        if (windows && !windows.has(`${connection.id}/${window.id}`)) continue
+        if (windows && !windows.has(`${resource.id}/${window.id}`)) continue
         for (const pane of window.panes) {
           if (!pane.agent?.trim() && pane.status === 'unknown') continue
-          const key = `${connection.id}/${window.id}/${pane.id}`
-          const available = connection.status === 'online' && !connection.error
+          const key = `${resource.id}/${window.id}/${pane.id}`
+          const available = resource.status === 'online' && !resource.error
           if (!agents.has(key))
             agents.set(key, {
               key,
-              runtimeId: connection.id,
+              runtimeId: resource.id,
               windowId: window.id,
               pane,
               window,
-              context: [connection.name, space.name].filter(Boolean).join(' / '),
-              status: available && !masked?.(connection.id, window.id) ? pane.status : 'unknown',
+              context: [resource.name, space.name].filter(Boolean).join(' / '),
+              status: available && !masked?.(resource.id, window.id) ? pane.status : 'unknown',
               available,
             })
         }

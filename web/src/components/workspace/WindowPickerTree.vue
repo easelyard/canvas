@@ -11,6 +11,7 @@ import type { Connection, Runtime, RuntimeResource } from '../../api/types'
 import {
   pickerChecked,
   pickerGroups,
+  pickerWindowChoice,
   updatePickerSelection,
   type PickerWindow,
 } from '../../utils/workspace/window-picker'
@@ -24,13 +25,13 @@ type PickerItem = TreeItem & {
   key: string
   eligible: string[]
   /** A runtime group or space row, which takes operations on that group. */
-  kind?: 'connection' | 'space'
+  kind?: 'runtime' | 'space'
   runtimeId?: string
   spaceId?: string
   count?: number
   window?: PickerWindow
   live?: boolean
-  /** In single choice, what choosing this row picks: a connection or a terminal. */
+  /** In single choice, what choosing this row picks: a runtime or a terminal. */
   choice?: string
   children?: PickerItem[]
 }
@@ -104,7 +105,7 @@ const items = computed<PickerItem[]>(() => {
     label: connection.name,
     icon: 'i-lucide-server',
     eligible: connection.eligible,
-    kind: 'connection' as const,
+    kind: 'runtime' as const,
     runtimeId: connection.runtimeId,
     choice: props.single ? connection.runtimeId : undefined,
     count: connection.spaces.reduce((count, space) => count + space.windows.length, 0),
@@ -123,7 +124,7 @@ const items = computed<PickerItem[]>(() => {
         slot: 'window' as const,
         disabled: !props.single && window.added,
         eligible: window.added && !props.single ? [] : [window.key],
-        choice: props.single ? `${connection.runtimeId}/${space.id}/${window.id}` : undefined,
+        choice: props.single ? pickerWindowChoice(connection.runtimeId, window.id) : undefined,
         runtimeId: connection.runtimeId,
         spaceId: space.id,
         window,
@@ -306,7 +307,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.renameSpace')"
             :aria-label="t('app.renameSpace')"
-            @click.stop="tree.renameSpace(picked(item).spaceId!, picked(item).runtimeId!)"
+            @click.stop="tree.renameSpace(picked(item).runtimeId!, picked(item).spaceId!)"
           />
           <UButton
             icon="i-lucide-x"
@@ -315,7 +316,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.closeSpace')"
             :aria-label="t('app.closeSpace')"
-            @click.stop="tree.closeSpace(picked(item).spaceId!, picked(item).runtimeId!)"
+            @click.stop="tree.closeSpace(picked(item).runtimeId!, picked(item).spaceId!)"
           />
         </template>
       </span>

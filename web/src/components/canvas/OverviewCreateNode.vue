@@ -8,7 +8,7 @@ const { t } = useI18n()
 
 defineProps<
   NodeProps<{
-    connectionId: string
+    runtimeId: string
     spaceId?: string
     context: string
     available: boolean
@@ -33,7 +33,7 @@ defineProps<
     :icon="data.spaceId ? 'i-lucide-square-plus' : 'i-lucide-layers'"
     :label="t(data.spaceId ? 'panels.overview.newTab' : 'panels.overview.newSpace')"
     :ui="{ label: 'flex-none', leadingIcon: data.spaceId ? 'size-6' : undefined }"
-    :data-connection-id="data.connectionId"
+    :data-runtime-id="data.runtimeId"
     :data-space-id="data.spaceId"
     :aria-label="
       t('panels.overview.createIn', {

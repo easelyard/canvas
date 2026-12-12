@@ -190,8 +190,7 @@ export async function runtimeSockets(runtime: RuntimeConnection): Promise<string
     },
     { timeoutMs: 5_000 },
   )
-  if (runtime.runtime === 'hc')
-    return [parseCoreSocket(JSON.stringify(value))]
+  if (runtime.runtime === 'hc') return [parseCoreSocket(JSON.stringify(value))]
   const paths = parseHerdrSockets(JSON.stringify(value))
   return [paths.api, paths.client]
 }

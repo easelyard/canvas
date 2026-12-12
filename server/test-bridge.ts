@@ -1,10 +1,19 @@
-// Test helpers: a Canvas server's CLI bridge for one connection, with no browser and no runtime,
-// and the CLI run from connection in its terminals.
+// Test helpers: one machine's `canvas connect` for a connection, with no browser and no runtime
+// process, and the CLI run from that connection in its terminals.
+//
+// The machine side is a real `/api/connect` endpoint over a Unix socket: command sockets
+// authenticate with the connection's token and are handed to the one OpenDownloadService, so the
+// CLI speaks the same command line protocol it would against a deployed server. `serve` offers the
+// same command socket in-process, for tests that ask without starting a process.
 import type { TestContext } from 'node:test'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
+import { createServer as createNetServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { duplexPair, type Duplex } from 'node:stream'
+import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
 import { AutomationService, type AutomationOptions } from './automation.ts'
@@ -17,10 +26,13 @@ import type {
   WindowResource,
 } from './runtimes.ts'
 import type { FollowListener, Following } from './source-follow.ts'
-import { Store, type Connection, type RuntimeConnection } from './state.ts'
+import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
+import { buildInfo } from './build-info.ts'
 import { currentSequence } from './sequence.ts'
-import { cliArgs, testCli } from '../cli/test-cli.ts'
-import { testConnectionId } from './test-ids.ts'
+import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
+import { cliArgs } from '../cli/test-cli.ts'
+import { saveConfig } from '../cli/config.ts'
+import { testConnectionId, testRuntimeId } from './test-ids.ts'
 
 const window = (id: string, name: string, more: string[] = []): WindowResource => ({
   id,
@@ -37,23 +49,38 @@ const window = (id: string, name: string, more: string[] = []): WindowResource =
   ],
 })
 
-/** One herdr connection with an origin terminal and two others, and a CLI in its panes. */
+/** Waits for a server's socket to be listenable. */
+const listening = (server: Server, path: string) =>
+  new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(path, () => {
+      server.off('error', reject)
+      resolve()
+    })
+  })
+
+/** One machine, its connection and runtime, and the CLI that runs from it. */
 export async function bridgeFixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-cli-bridge-'))
-  const registry = join(root, 'registry'),
-    sockets = join(root, 'sockets'),
-    home = join(root, 'home'),
+  // Herdr's discovery canonicalizes its sockets; so does the CLI before naming one, and the
+  // server matches what the machine reports. All paths are canonical from the start.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'canvas-machine-')))
+  const home = join(root, 'home'),
     work = join(root, 'work'),
     config = join(root, 'config')
-  for (const directory of [registry, sockets]) await mkdir(directory, { mode: 0o700 })
   for (const directory of [home, work, join(config, 'herdr')])
     await mkdir(directory, { recursive: true })
-  // Where herdr puts its socket by default, so a process outside any pane finds it too.
+  // Where herdr puts its socket by default, so a process outside any pane finds it too. Both
+  // herdr sockets exist as Unix sockets: discovery outside a pane checks that they do.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
+  const herdrSocket = createNetServer(() => {})
+  const herdrClientSocket = createNetServer(() => {})
+  await listening(herdrSocket, nativeSocket)
+  await listening(herdrClientSocket, join(config, 'herdr', 'herdr-client.sock'))
   const connection: Connection = { id: testConnectionId(), name: 'Alpha', transport: 'local' }
   const store = new Store(join(root, 'canvas.db'))
   store.put('connection', connection)
   const runtime = store.createRuntime({
+    id: testRuntimeId(),
     connectionId: connection.id,
     name: 'herdr',
     runtime: 'herdr',
@@ -182,29 +209,97 @@ export async function bridgeFixture(t: TestContext) {
     recordings: { mark: (_connectionId, windowId, label) => void marks.push({ windowId, label }) },
   } satisfies AutomationOptions
   const automation = new AutomationService(automationOptions)
+  // The machine's runtimes, as the server names the one a command came from.
+  const runtimes = (connectionId: string): RuntimeConnection[] =>
+    store
+      .list<Runtime>('runtime')
+      .filter((item) => item.connectionId === connectionId)
+      .flatMap((item) => store.resolveRuntime(item.id)?.runtime ?? [])
   const service = new OpenDownloadService({
-    registryDirectory: registry,
-    socketDirectory: sockets,
-    deployCli: testCli,
     createUpload: (metadata) => files.begin(metadata),
-    readTemporary: (id) => files.readTemporary(id),
-    prepare: async (_runtime, localSocket) => ({
-      nativeSocket,
-      remoteSocket: localSocket,
-      cleanup: async () => {},
-    }),
-    resources: async () => await resources(),
+    readTemporary: (id, range) => files.readTemporary(id, range),
+    directoryAuthority: async () => ({ hostName: '192.0.2.10', user: 'fixture', port: 22 }),
+    resources,
     recipient: async () => undefined,
-    assets: (connection, runtimeId, window, header, socket) =>
-      serveAssetRequest({ store, files, connection, runtimeId, window }, header, socket),
+    assets: (owner, runtimeId, window, header, socket) =>
+      serveAssetRequest({ store, files, connection: owner, runtimeId, window }, header, socket),
     automation: (target, window, header, socket) =>
       automation.serve(target, window, header, socket),
-    refusal: (connection, kind) => bridgeRefusal(cliSettingsOf(store, connection), kind),
+    refusal: (target, kind) => bridgeRefusal(cliSettingsOf(store, target), kind),
+    runtimes,
+    // This machine has one herdr listening at the path discovery names.
+    sockets: async () => [nativeSocket],
   })
-  await service.ensureRuntime(connection, runtimeConnection)
+  /** The machines `canvas connect` the fixture runs: command sockets over one Unix socket. */
+  const commands = new Set<WebSocket>()
+  const endpoint = join(root, 'connect.sock')
+  const server = createHttpServer((_request, response) => response.writeHead(404).end())
+  const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 128 * 1024 })
+  sockets.on('connection', (socket) => {
+    commands.add(socket)
+    socket.once('close', () => commands.delete(socket))
+    let owner: Connection | undefined
+    const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
+    timer.unref()
+    const receive = (data: Buffer, binary: boolean) => {
+      let frame: Record<string, unknown>
+      try {
+        if (binary) throw new Error()
+        frame = JSON.parse(data.toString())
+      } catch {
+        return socket.close(1008, 'Authentication required')
+      }
+      if (!owner) {
+        if (frame.type !== 'auth' || typeof frame.token !== 'string')
+          return socket.close(1008, 'Authentication required')
+        owner = store.connectionForToken(frame.token)
+        if (!owner) return socket.close(1008, 'Connection token rejected')
+        timer.refresh()
+        return
+      }
+      if (frame.type !== 'hello' || frame.role !== 'command')
+        return socket.close(1008, 'Invalid hello')
+      socket.off('message', receive)
+      clearTimeout(timer)
+      // A source CLI has no bundle hash, so every build is the server's build.
+      const ready: ReadyFrame = {
+        type: 'ready',
+        server: { version: buildInfo.version, hash: '' },
+        connection: { id: owner.id, name: owner.name },
+      }
+      socket.send(JSON.stringify(ready))
+      service.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
+    }
+    socket.on('message', receive)
+    socket.once('close', () => clearTimeout(timer))
+  })
+  await listening(server, endpoint)
+  const token = store.issueConnectionToken(connection.id)
+  // This machine is paired with the fixture's Canvas, as `canvas connect pair` would leave it.
+  await saveConfig(
+    { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
+    join(config, 'canvas', 'connect.json'),
+  )
+  /** The other end of a command socket served in this process, for tests that need no CLI. */
+  const served = new Set<Duplex>()
+  const serve = (target: Connection = connection): Duplex => {
+    const [client, host] = duplexPair()
+    served.add(client)
+    served.add(host)
+    client.once('close', () => served.delete(client))
+    host.once('close', () => served.delete(host))
+    service.serve(target, host)
+    return client
+  }
   t.after(async () => {
     automation[Symbol.dispose]()
     await service.closeAll()
+    for (const socket of commands) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    for (const socket of served) socket.destroy()
+    await new Promise<void>((resolve) => herdrSocket.close(() => resolve()))
+    await new Promise<void>((resolve) => herdrClientSocket.close(() => resolve()))
     await files.close()
     store.close()
     await rm(root, { recursive: true, force: true })
@@ -255,7 +350,6 @@ export async function bridgeFixture(t: TestContext) {
           LANG: 'C.UTF-8',
           XDG_CONFIG_HOME: config,
           ...(pane === null ? {} : { HERDR_SOCKET_PATH: nativeSocket, HERDR_PANE_ID: pane }),
-          CANVAS_BRIDGE_REGISTRY_DIR: registry,
           ...env,
         },
       })
@@ -284,6 +378,8 @@ export async function bridgeFixture(t: TestContext) {
     marks,
     follows,
     watch,
+    /** The command socket the machine's server answers, served in this process. */
+    serve,
     /** A fake window's stable id, as `ls` prints it. */
     terminalId: (windowId: string) => store.automation.terminalId(runtime.id, windowId, undefined),
     /** A new service over the same records, as after Canvas restarts. */

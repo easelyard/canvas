@@ -145,7 +145,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       subtitle: `${found.connection?.name || config?.name || t('app.unknownConnection')} / ${found.space?.name || t('app.space')}`,
       available: !!found.window && !found.connection?.error,
       closed,
-      sourceOffline: !!found.connection?.error,
+      connectionOffline: !!found.connection?.error,
       panes: found.window?.panes || [],
       overview: system,
       focus: false,
@@ -327,7 +327,7 @@ export function useCanvasGraph(scene: CanvasScene) {
         selectable: false,
         style: { width: `${width}px`, height: `${height}px`, zIndex: '-1', pointerEvents: 'none' },
       })
-      let groupY = y + 36
+      let groupY = y + 51
       for (const {
         runtime,
         resource,
@@ -340,7 +340,7 @@ export function useCanvasGraph(scene: CanvasScene) {
           type: 'group',
           position: { x: 24, y: groupY },
           data: {
-            kind: 'space',
+            kind: 'runtime',
             name: `${config.name} / ${runtime.name}`,
             count: rows.reduce((sum, row) => sum + row.space.windows.length, 0),
             width: runtimeWidth - 48,
@@ -608,8 +608,8 @@ export function useCanvasGraph(scene: CanvasScene) {
   let stateSignature = ''
   const stateShape = () =>
     JSON.stringify([scene.canvas.value?.nodes, workspace.windowSizes, workspace.connections])
-  workspace.onApplied(({ sourcesChanged }) => {
-    if (sourcesChanged) resourceSignature = layoutSignature = ''
+  workspace.onApplied(({ topologyChanged }) => {
+    if (topologyChanged) resourceSignature = layoutSignature = ''
     const signature = stateShape()
     if (signature === stateSignature || scene.layout.gesturing()) return
     stateSignature = signature

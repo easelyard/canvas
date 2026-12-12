@@ -297,3 +297,26 @@ test('connection identity preserves transport and SSH endpoint settings', () => 
   ])
     assert.notEqual(connectionKey(remote), connectionKey({ ...remote, ...patch }))
 })
+
+test('wrong sign-ins stop sign-in for their own app only', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-sign-in-limit-'))
+  const store = new Store(join(dir, 'state.db'))
+  t.after(() => {
+    store.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const account = { username: 'test', passwordHash: hashPassword('fixture-password') }
+  const terminals = {} as unknown as TerminalManager
+  const first = createApp(store, account, terminals),
+    second = createApp(store, account, terminals)
+  const login = (app: ReturnType<typeof createApp>, password: string) =>
+    app.request('http://localhost/api/login', {
+      method: 'POST',
+      headers: { Host: 'localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'test', password }),
+    })
+  for (let index = 0; index < 10; index++) assert.equal((await login(first, 'wrong')).status, 401)
+  assert.equal((await login(first, 'fixture-password')).status, 429)
+  assert.equal((await login(second, 'fixture-password')).status, 200)
+  assert.equal((await login(first, 'fixture-password')).status, 429)
+})

@@ -37,7 +37,10 @@ const reasons: Record<string, string> = {
   'asset-failed': 'Canvas could not complete this request',
 }
 
-function rejection(identity: TerminalIdentity | undefined, reply: Record<string, unknown>): CanvasError {
+function rejection(
+  identity: TerminalIdentity | undefined,
+  reply: Record<string, unknown>,
+): CanvasError {
   const refused = settingRefusal(reply)
   if (refused) return refused
   if (reply.reason === 'asset-conflict' && Array.isArray(reply.paths))
@@ -73,9 +76,7 @@ async function exchange<T>(
         version: 1,
         kind: 'asset',
         paneId: identity?.pane ?? '',
-        ...(identity
-          ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket }
-          : {}),
+        ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
         ...request,
       },
       4 * 1024 * 1024,

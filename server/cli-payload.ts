@@ -39,4 +39,3 @@ export function cliPayload(): Promise<Payload> {
     throw error
   }))
 }
-

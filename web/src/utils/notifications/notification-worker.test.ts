@@ -42,7 +42,8 @@ async function click(
         type: 'canvas-notification',
         url,
         instance: 'backend',
-        connectionId: 'connection',
+        connectionId: 'machine',
+        runtimeId: 'runtime',
         windowId: 'window',
       },
       close() {
@@ -58,7 +59,7 @@ async function click(
 }
 test('notification click focuses the matching saved instance without switching another client', async () => {
   const focused: string[] = [],
-    messages: Array<{ type: string; windowId: string }> = []
+    messages: Array<{ type: string; runtimeId: string; windowId: string }> = []
   const client = (instance: string) => ({
     url: `https://canvas.example/#/i/${instance}/overview`,
     focus: async () => {
@@ -75,6 +76,7 @@ test('notification click focuses the matching saved instance without switching a
   assert.deepEqual(focused, ['b'])
   assert.equal(messages.length, 1)
   assert.equal(messages[0].type, 'canvas:notification-open')
+  assert.equal(messages[0].runtimeId, 'runtime', 'the click keeps the Runtime it names')
   assert.equal(messages[0].windowId, 'window')
   assert(result.closed)
   assert.deepEqual(result.opened, [])

@@ -59,15 +59,15 @@ function agentNotice(event: CanvasNotification) {
   return (event.kind === 'attention' || event.kind === 'done') && event.origin !== 'program'
 }
 /** A quieted terminal interrupts nothing; one awake canvas showing it is enough to push. */
-function agentMuted(connectionId: string, windowId: string) {
+function agentMuted(runtimeId: string, windowId: string) {
   return !agentNotificationAllowed({
-    windowMuted: dnd.windowMuted(connectionId, windowId),
-    canvases: workspace.windowCanvases(connectionId, windowId).map((canvas) => canvas.id),
+    windowMuted: dnd.windowMuted(runtimeId, windowId),
+    canvases: workspace.windowCanvases(runtimeId, windowId).map((canvas) => canvas.id),
     canvasMuted: dnd.canvasMuted,
   })
 }
 const agentAllowed = (event: CanvasNotification) =>
-  !agentMuted(event.connectionId, event.windowId ?? '')
+  !event.runtimeId || !agentMuted(event.runtimeId, event.windowId ?? '')
 const owner = uuid(),
   toastPrefix = `notification:${context.revision}:${props.backendId}:`
 let releaseOwner = holdNotificationOwner(owner),
@@ -123,6 +123,12 @@ onMounted(() =>
 function current() {
   return !disposed && pageActive && isCurrentApi(context)
 }
+/** Whether the Runtime a terminal notice names is there and reachable now. */
+function online(runtimeId?: string) {
+  return props.resources.some(
+    (runtime) => runtime.id === runtimeId && runtime.status === 'online' && !runtime.error,
+  )
+}
 function syncFocus() {
   void syncNotificationFocus(props.backendId, owner, props.focus, current)
 }
@@ -130,11 +136,9 @@ function syncFocus() {
 onMounted(syncFocus)
 function interacting(event: CanvasNotification) {
   const focus = props.focus
-  const target = notificationTarget(event, props.resources)
   return (
     !!focus &&
-    !!target &&
-    focus.runtimeId === target.connection.id &&
+    focus.runtimeId === event.runtimeId &&
     focus.windowId === event.windowId &&
     (!event.paneId || focus.paneId === event.paneId)
   )
@@ -284,7 +288,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
     instance: props.instanceId,
     canvas: 'overview',
     view: 'paged',
-    page: `${event.connectionId}/${event.windowId}`,
+    page: `${event.runtimeId}/${event.windowId}`,
   })
   void deliverNotificationEffects(props.backendId, event, {
     title: heading,
@@ -332,16 +336,7 @@ function reconcile() {
         continue
       pending.delete(key)
       show({ ...item.event, windowId: target.window.id, spaceId: target.space.id }, item.focus)
-    } else if (
-      item.notBefore !== undefined ||
-      !props.resources.some(
-        (connection) =>
-          connection.id === item.event.connectionId &&
-          connection.status === 'online' &&
-          !connection.error,
-      )
-    )
-      pending.delete(key)
+    } else if (item.notBefore !== undefined || !online(item.event.runtimeId)) pending.delete(key)
   }
   if (pending.size)
     timer = setTimeout(
@@ -361,14 +356,7 @@ function reconcile() {
 function receive(value: unknown) {
   if (!current() || !isCanvasNotification(value)) return
   // A fact Canvas raised is shown whatever its window shows now; a pane's notice waits for it.
-  if (
-    !isNotice(value) &&
-    !props.resources.some(
-      (connection) =>
-        connection.id === value.connectionId && connection.status === 'online' && !connection.error,
-    )
-  )
-    return
+  if (!isNotice(value) && !online(value.runtimeId)) return
   if (value.kind === 'attention' || value.kind === 'done') {
     // A quieted agent is not pushed at all; the notice is history, not an interruption.
     if (agentNotice(value) && !agentAllowed(value)) return
@@ -440,6 +428,7 @@ if ('serviceWorker' in navigator)
       data?.type !== 'canvas:notification-open' ||
       data.instance !== props.backendId ||
       typeof data.connectionId !== 'string' ||
+      typeof data.runtimeId !== 'string' ||
       typeof data.windowId !== 'string'
     )
       return
@@ -448,6 +437,7 @@ if ('serviceWorker' in navigator)
       kind: 'custom',
       title: '',
       connectionId: data.connectionId,
+      runtimeId: data.runtimeId,
       windowId: data.windowId,
     }
     if (current() && notificationTarget(notice, props.resources)) emit('open', notice)

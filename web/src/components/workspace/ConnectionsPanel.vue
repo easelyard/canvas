@@ -27,8 +27,8 @@ const { workspace, shell } = scene
 const dnd = useDnd()
 const tree = useTreeActions()
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
-const shownStatus = (status: ProgramStatus, connectionId: string, windowId: string) =>
-  dnd.windowMuted(connectionId, windowId) ? 'unknown' : status
+const shownStatus = (status: ProgramStatus, runtimeId: string, windowId: string) =>
+  dnd.windowMuted(runtimeId, windowId) ? 'unknown' : status
 const expanded = ref('')
 /** A click elsewhere closes the panel and keeps the focus that click gave. */
 let clickedOutside = false
@@ -119,7 +119,7 @@ function removeSource(connection: Connection) {
         @retry="workspace.refresh()"
       />
       <UCollapsible
-        v-for="connection in workspace.orderedSources"
+        v-for="connection in workspace.orderedConnections"
         :key="connection.id"
         :open="expanded === connection.id"
         class="connection-detail border-b border-default"
@@ -239,7 +239,7 @@ function removeSource(connection: Connection) {
                     size="xs"
                     :title="t('app.renameSpace')"
                     :aria-label="t('app.renameSpace')"
-                    @click="tree.renameSpace(space.id, runtime.id)"
+                    @click="tree.renameSpace(runtime.id, space.id)"
                   />
                   <UButton
                     icon="i-lucide-x"
@@ -248,7 +248,7 @@ function removeSource(connection: Connection) {
                     size="xs"
                     :title="t('app.closeSpace')"
                     :aria-label="t('app.closeSpace')"
-                    @click="tree.closeSpace(space.id, runtime.id)"
+                    @click="tree.closeSpace(runtime.id, space.id)"
                   />
                 </header>
                 <div

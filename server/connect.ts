@@ -6,7 +6,13 @@
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import WebSocket, { createWebSocketStream } from 'ws'
-import type { MachineRequest, OpenFrame, ResultFrame, RunFrame, StreamRequest } from '../shared/connect.ts'
+import type {
+  MachineRequest,
+  OpenFrame,
+  ResultFrame,
+  RunFrame,
+  StreamRequest,
+} from '../shared/connect.ts'
 
 /** The machine has no foreground connection to ask. */
 export class ConnectionOffline extends Error {
@@ -107,12 +113,16 @@ export class ConnectService {
       const pending: Pending<Duplex> = { connectionId, resolve, reject, timer }
       this.streams.set(id, pending)
       foreground?.streams.set(id, pending)
-      options.signal?.addEventListener('abort', () => {
-        if (!this.streams.delete(id)) return
-        foreground?.streams.delete(id)
-        clearTimeout(timer)
-        reject(options.signal!.reason)
-      }, { once: true })
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          if (!this.streams.delete(id)) return
+          foreground?.streams.delete(id)
+          clearTimeout(timer)
+          reject(options.signal!.reason)
+        },
+        { once: true },
+      )
       socket.send(JSON.stringify(frame), (error) => {
         if (!error) return
         this.streams.delete(id)
@@ -154,11 +164,15 @@ export class ConnectService {
       }, options.timeoutMs ?? RUN_MS)
       timer.unref()
       foreground.runs.set(id, { connectionId, resolve, reject, timer })
-      options.signal?.addEventListener('abort', () => {
-        if (!foreground.runs.delete(id)) return
-        clearTimeout(timer)
-        reject(options.signal!.reason)
-      }, { once: true })
+      options.signal?.addEventListener(
+        'abort',
+        () => {
+          if (!foreground.runs.delete(id)) return
+          clearTimeout(timer)
+          reject(options.signal!.reason)
+        },
+        { once: true },
+      )
       foreground.socket.send(JSON.stringify(frame), (error) => {
         if (!error) return
         foreground.runs.delete(id)

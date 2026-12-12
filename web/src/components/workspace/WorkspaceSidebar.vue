@@ -14,7 +14,11 @@ import { contentFontReady } from '../../composables/settings/content-font'
 import type { Canvas, Connection } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
-import { connectionIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import {
+  connectionIndicator,
+  connectionResources,
+  type CanvasIndicator,
+} from '../../utils/workspace/canvas-status'
 import { useAssets } from '../../composables/files/assets'
 import { useAutomation } from '../../composables/workspace/automation'
 import type { FeaturePage } from '../../stores/shell'
@@ -73,8 +77,8 @@ watch(
   },
 )
 
-const resourceOf = (connection: Connection) =>
-  workspace.resources.find((item) => item.id === connection.id)
+const resourcesOf = (connection: Connection) =>
+  connectionResources(connection.id, workspace.runtimes, workspace.resources)
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
 const dnd = useDnd()
 function agentsOf(canvas?: Canvas, resources = workspace.resources) {
@@ -82,8 +86,8 @@ function agentsOf(canvas?: Canvas, resources = workspace.resources) {
     canvas,
     resources,
     view.order,
-    (connectionId, windowId) =>
-      dnd.windowMuted(connectionId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+    (runtimeId, windowId) =>
+      dnd.windowMuted(runtimeId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
   )
 }
 /** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
@@ -93,15 +97,34 @@ function workingSetAgents() {
     ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
     : entries
 }
-function sourceTitle(connection: Connection) {
-  const version = resourceOf(connection)?.serverVersion
+function connectionTitle(connection: Connection) {
+  const versions = workspace.runtimes
+    .filter((runtime) => runtime.connectionId === connection.id)
+    .flatMap((runtime) => {
+      const version = workspace.resources.find((item) => item.id === runtime.id)?.serverVersion
+      return version
+        ? [`${runtime.runtime === 'hc' ? 'herdr-core' : 'herdr'} ${version}`]
+        : []
+    })
   const address =
-    connection.transport === 'local' ? t('app.local') : connection.target?.replace(/^ssh:\/\//, '')
-  return `${connection.name} · ${address}${version ? ` · herdr ${version}` : ''}`
+    connection.transport === 'local'
+      ? t('app.local')
+      : connection.transport === 'ssh'
+        ? connection.target?.replace(/^ssh:\/\//, '') || t('app.remoteSsh')
+        : t('app.canvasConnect')
+  return `${connection.name} · ${address}${versions.length ? ` · ${versions.join(' · ')}` : ''}`
 }
-function showSource(id: string) {
+function showConnection(id: string) {
   shell.connectionsOpen = false
   void scene.visit('overview', { fitNodeId: `connection:${id}` })
+}
+function connectionStatusOf(connection: Connection) {
+  const configured = workspace.runtimes.some((runtime) => runtime.connectionId === connection.id)
+  return connectionIndicator(
+    resourcesOf(connection),
+    t(configured ? 'terminal.connection.connecting' : 'app.noRuntimes'),
+    dnd.windowMuted,
+  )
 }
 async function newCanvas() {
   shell.sidebarOpen = false
@@ -229,7 +252,7 @@ function addConnection() {
       <div class="connection-nav">
         <SidebarList
           :key="activeInstanceId"
-          :items="workspace.orderedSources"
+          :items="workspace.orderedConnections"
           @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
         >
           <template #default="{ item: connection, hint }">
@@ -238,27 +261,17 @@ function addConnection() {
               icon="i-lucide-server"
               :fresh="workspace.freshStatuses"
               :name="connection.name"
-              :title="sourceTitle(connection)"
+              :title="connectionTitle(connection)"
               v-bind="{
-                ...connectionIndicator(
-                  resourceOf(connection),
-                  t('terminal.connection.connecting'),
-                  dnd.windowMuted,
-                ),
+                ...connectionStatusOf(connection),
                 ...agentList(`connection:${connection.id}`),
               }"
-              :agents="
-                () =>
-                  agentsOf(
-                    undefined,
-                    workspace.resources.filter((item) => item.id === connection.id),
-                  )
-              "
+              :agents="() => agentsOf(undefined, resourcesOf(connection))"
               :actions-available="scene.reveal.available.value"
               :aria-description="hint"
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
               @go="(target) => scene.reveal.goTo('overview', target)"
-              @select="showSource(connection.id)"
+              @select="showConnection(connection.id)"
             />
           </template>
         </SidebarList>

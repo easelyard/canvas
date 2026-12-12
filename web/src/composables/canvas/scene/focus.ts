@@ -148,7 +148,7 @@ export function useCardFocus(scene: CanvasScene) {
       event.target.matches('.vue-flow__node')
         ? event.target.querySelector<HTMLElement>('.terminal-card')
         : undefined)
-    if (element?.dataset.connectionId && element.dataset.windowId) {
+    if (element?.dataset.runtimeId && element.dataset.windowId) {
       if (
         element.classList.contains('terminal-mobile-preview') ||
         element.dataset.presentation === 'paused' ||
@@ -156,8 +156,7 @@ export function useCardFocus(scene: CanvasScene) {
       )
         return
       const target = {
-        connectionId: element.dataset.connectionId,
-        runtimeId: element.dataset.runtimeId || '',
+        runtimeId: element.dataset.runtimeId,
         windowId: element.dataset.windowId,
       }
       if (event instanceof PointerEvent && event.target.closest('.terminal-host'))

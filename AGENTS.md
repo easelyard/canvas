@@ -3,7 +3,17 @@
 Single-account terminal canvas for existing herdr windows.
 
 - Use Node.js 24+, npm, TypeScript, Vue 3, VueFlow and xterm.js.
-- Canvas connects directly to herdr sockets. Herdr owns pane layout and runtime.
+- A Connection is one machine (one OS user) with 0..N Runtimes (herdr-core or herdr TUI). Herdr
+  owns pane layout and runtime. Every window, terminal and automation reference carries only its
+  runtime id (`cvu_…`); `Store.resolveRuntime` is the one reverse lookup to its connection.
+- The machine runs one `canvas connect`; the server reaches the machine only through it, over the
+  `/api/connect` WebSocket: JSON control frames and, for every byte stream (terminal, file, inbox,
+  loopback preview), one dial-back WebSocket per stream. No other path reads a machine's files,
+  opens its sockets or runs its commands. `server/machine.ts` starts the launcher (Local child,
+  `ssh -T -R <sock>:<host>:<port> <target> canvas connect`, or the user's own pair).
+- Each Connection has one remote token; a machine belongs to one Canvas instance. The machine's CLI
+  always follows the server's CLI build (hash), installed only under the managed directory — never
+  over an npm global.
 - Canvas is not yet in production use. Keep the implementation clean; do not add compatibility layers or data migrations.
 - Never attach tests to real user sessions. Use isolated sockets and synthetic data.
 - Place unit tests beside their modules; keep server integration tests in `server/`.

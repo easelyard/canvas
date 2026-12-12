@@ -13,10 +13,12 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
     ['attention', 'done', 'update', 'custom', 'asset', 'session', 'failure'].includes(event.kind) &&
     (event.completion === undefined || isCompletionToken(event.completion)) &&
     (event.failure === undefined || event.failure === 'recording' || event.failure === 'live') &&
-    ['body', 'agent', 'spaceId', 'windowId', 'paneId', 'assetId', 'sessionId'].every((key) => {
-      const field = event[key as keyof CanvasNotification]
-      return field === undefined || typeof field === 'string'
-    })
+    ['body', 'agent', 'spaceId', 'windowId', 'paneId', 'assetId', 'sessionId', 'runtimeId'].every(
+      (key) => {
+        const field = event[key as keyof CanvasNotification]
+        return field === undefined || typeof field === 'string'
+      },
+    )
   )
 }
 
@@ -25,15 +27,13 @@ export const isNotice = (event: CanvasNotification) =>
   event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
 
 function notificationLocation(event: CanvasNotification, resources: readonly RuntimeResource[]) {
-  const connection = resources.find(
-    (runtime) => runtime.id === (event.runtimeId ?? event.connectionId),
-  )
-  if (!connection) return
-  for (const space of connection.spaces)
+  const runtime = resources.find((runtime) => runtime.id === event.runtimeId)
+  if (!runtime) return
+  for (const space of runtime.spaces)
     for (const window of space.windows) {
       const pane = event.paneId ? window.panes.find((pane) => pane.id === event.paneId) : undefined
       if (event.paneId ? !!pane : event.windowId === window.id)
-        return { connection, space, window, pane }
+        return { connection: runtime, space, window, pane }
     }
 }
 
@@ -53,13 +53,11 @@ export function notificationPresent(
 ): boolean {
   if (isNotice(event)) return true
   if (event.origin === 'program') return !!notificationLocation(event, resources)
-  const connection = resources.find(
-    (runtime) => runtime.id === (event.runtimeId ?? event.connectionId),
-  )
+  const runtime = resources.find((runtime) => runtime.id === event.runtimeId)
   return (
-    !!connection &&
-    (connection.status !== 'online' ||
-      !!connection.error ||
+    !!runtime &&
+    (runtime.status !== 'online' ||
+      !!runtime.error ||
       (event.kind === 'done'
         ? notificationCurrent(event, resources)
         : !!notificationLocation(event, resources)))
@@ -82,7 +80,7 @@ export function notificationStands(
 
 export function attentionSummary(
   resources: readonly RuntimeResource[],
-  masked?: (connectionId: string, windowId: string) => boolean,
+  masked?: (runtimeId: string, windowId: string) => boolean,
 ) {
   const windows = new Map<string, 'attention' | 'done'>()
   for (const connection of resources) {
@@ -114,7 +112,7 @@ export function attentionSummary(
 /** Favicon reflects every native state; the badge only counts actionable windows. */
 export function faviconStatus(
   resources: readonly RuntimeResource[],
-  masked?: (connectionId: string, windowId: string) => boolean,
+  masked?: (runtimeId: string, windowId: string) => boolean,
 ): ProgramStatus | undefined {
   const statuses = resources
     .filter((connection) => connection.status === 'online' && !connection.error)

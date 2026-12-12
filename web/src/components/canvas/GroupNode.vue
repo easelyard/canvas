@@ -8,7 +8,7 @@ defineProps<
   NodeProps<{
     name: string
     subtitle?: string
-    kind: 'connection' | 'space'
+    kind: 'connection' | 'runtime' | 'space'
     count?: number
     width?: number
     height?: number
@@ -29,6 +29,12 @@ defineProps<
       </span>
       <span class="connection-type">{{ data.subtitle }}</span>
     </header>
+  </div>
+  <div v-else-if="data.kind === 'runtime'" class="runtime-label">
+    <UIcon name="i-lucide-cpu" class="size-[15px]" />
+    <strong>{{ data.name }}</strong>
+    <i />
+    <span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
   </div>
   <div v-else class="space-label">
     <UIcon name="i-lucide-layers" class="size-[15px]" />
