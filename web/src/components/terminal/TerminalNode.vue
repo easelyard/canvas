@@ -905,9 +905,10 @@ function resizeStarted(event: { params: { x: number; y: number; width: number; h
   props.data.onResizeStart(props.id, event.params)
 }
 async function resized(event: { params: { width: number; height: number; x: number; y: number } }) {
-  if (props.data.overview || props.data.focus || !resizable.value) return
+  if (props.data.overview || props.data.focus) return
   await nextTick()
-  if (!editing.value) terminal?.setResizing(false)
+  terminal?.setResizing(false)
+  if (!resizable.value) return
   const { width, height, x, y } = event.params
   props.data.onResize(props.id, width, height, x, y)
 }
@@ -1247,6 +1248,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           !mobilePreview &&
           !closed &&
           !maximizedElsewhere &&
+          !status.transitioning &&
           status.status === 'connected'
         "
         :allows-menu="allowsContextMenu"
@@ -1461,6 +1463,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
 
 .terminal-host {
   position: relative;
+  isolation: isolate;
 }
 .terminal-composer-enter-active,
 .terminal-composer-leave-active {
@@ -1506,6 +1509,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
 }
 .terminal-transition :deep(.terminal-grid) {
   opacity: 0;
+  pointer-events: none;
 }
 .terminal-card:not(.card-active) .terminal-host :deep(.terminal-grid) {
   cursor: inherit;
@@ -1609,6 +1613,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   position: absolute;
   inset: 0;
   z-index: 4;
+  border-radius: inherit;
   pointer-events: auto;
   cursor: pointer;
   touch-action: none;

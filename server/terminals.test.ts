@@ -1825,6 +1825,7 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   assert.deepEqual(kinds(client), [
     'resume',
     'capture',
+    'normal-size',
     'pane-focus',
     'FRAME',
     'presentation',
@@ -1838,7 +1839,7 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   assert.equal(client.mirror.revision, 1, 'an unchanged grid sends nothing')
   f.show('two')
   await tick()
-  assert.deepEqual(kinds(client, 7), ['PATCH'])
+  assert.deepEqual(kinds(client, 8), ['PATCH'])
   assert.deepEqual([client.mirror.revision, mirrorText(client.mirror)[0]], [3, 'two'])
   await f.terminal.close()
 })
@@ -2127,7 +2128,14 @@ test('a new size drops the old grid and every browser waits for a frame of the n
   assert.deepEqual(f.sizes, [{ cols: 10, rows: 3 }])
   f.terminal.join(late.socket)
   assert.deepEqual(cells(late.received), [])
-  assert.deepEqual(kinds(late), ['resume', 'capture', 'pane-focus', 'status', 'focus-resize'])
+  assert.deepEqual(kinds(late), [
+    'resume',
+    'capture',
+    'normal-size',
+    'pane-focus',
+    'status',
+    'focus-resize',
+  ])
   f.show('new', 10, 3)
   await tick()
   for (const viewer of [client, late]) {
@@ -2390,4 +2398,34 @@ test('a takeover refuses a person’s pane actions on the window, as it does the
   locked = false
   await assert.rejects(act(), /Open this window first/u)
   await manager.closeAll()
+})
+
+test('normal-size arrives before the first frame on join and broadcasts on shared size changes', async () => {
+  const f = fakeWindow(120, 36)
+  f.show('screen')
+  const viewer = new Client()
+  f.terminal.join(viewer.socket)
+  const normalIndex = viewer.received.findIndex(
+    (entry) => typeof entry === 'string' && JSON.parse(entry).type === 'normal-size',
+  )
+  const frameIndex = viewer.received.findIndex((entry) => typeof entry !== 'string' && entry.frame)
+  assert(normalIndex >= 0, 'normal-size was not sent on join')
+  assert(frameIndex > normalIndex, 'normal-size must precede the initial frame')
+  assert.deepEqual(JSON.parse(viewer.received[normalIndex] as string), {
+    type: 'normal-size',
+    cols: 120,
+    rows: 36,
+  })
+  // Even while maximized, viewers learn of a shared normal-size change immediately.
+  viewer.command({ type: 'focus-resize-begin', token: 'max', cols: 45, rows: 42 })
+  await f.terminal.geometry.drain()
+  const mark = viewer.received.length
+  f.terminal.setNormalSize({ cols: 140, rows: 38 })
+  const updates = viewer.received
+    .slice(mark)
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => JSON.parse(entry))
+    .filter((entry) => entry.type === 'normal-size')
+  assert.deepEqual(updates, [{ type: 'normal-size', cols: 140, rows: 38 }])
+  await f.terminal.close()
 })
