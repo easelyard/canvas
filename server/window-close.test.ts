@@ -42,7 +42,6 @@ function localMachine(api: string, client: string) {
   } as unknown as Machines)
 }
 
-
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
 async function fixture(t: TestContext) {

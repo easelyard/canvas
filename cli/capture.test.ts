@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createServer, type Socket } from 'node:net'
+import { createServer } from 'node:net'
 import { createServer as createHttpServer } from 'node:http'
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { cliArgs, cliEntry } from './test-cli.ts'
+import type { Duplex } from 'node:stream'
+import { cliArgs, machineEndpoint } from './test-cli.ts'
 import { randomBytes } from 'node:crypto'
 
 const delay = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -26,86 +26,65 @@ async function unusedPort() {
   await new Promise<void>((resolve) => server.close(() => resolve()))
   return address.port
 }
+
+/**
+ * A machine whose Canvas endpoint prepares captures for one Core terminal, as the server does: the
+ * header prepares and is answered `prepared`; the helper's `ready` line starts it and is answered
+ * `ready`; a `stop` action ends it.
+ */
 async function fixture(
   t: TestContext,
   holdPrepare = false,
   rejection?: { stage: 'prepare' | 'ready'; reason: unknown },
 ) {
-  const root = await mkdtemp(join(tmpdir(), 'cv-capture-cli-')),
-    registry = join(root, 'bridges'),
-    nativeSocket = join(root, 'native.sock')
-  await mkdir(registry, { mode: 0o700 })
-  const endpoint = join(root, 'bridge.sock'),
-    secret = randomBytes(24).toString('base64url')
+  const machine = await machineEndpoint(t)
+  const root = machine.root,
+    nativeSocket = machine.nativeSocket
   const publicUrl = `http://127.0.0.1:31500/api/capture/${'x'.repeat(43)}/`
   const children: ChildProcess[] = [],
-    sockets = new Set<Socket>(),
     messages: Record<string, unknown>[] = []
-  let peer: Socket | undefined
+  let peer: Duplex | undefined
   let prepare: (() => void) | undefined
-  const server = createServer((socket) => {
-    sockets.add(socket)
-    socket.once('close', () => sockets.delete(socket))
-    socket.on('error', () => {})
+  machine.onCommand((stream) => {
+    stream.on('error', () => {})
     let bytes = ''
-    socket.on('data', (data) => {
-      bytes += data.toString()
+    const send = (message: object) => {
+      if (!stream.destroyed && !stream.writableEnded) stream.write(JSON.stringify(message) + '\n')
+    }
+    const end = (message: unknown) => {
+      if (!stream.destroyed && !stream.writableEnded) stream.end(JSON.stringify(message) + '\n')
+    }
+    stream.on('data', (chunk: Buffer) => {
+      bytes += chunk.toString()
       while (bytes.includes('\n')) {
         const at = bytes.indexOf('\n'),
-          value = JSON.parse(bytes.slice(0, at))
+          value = JSON.parse(bytes.slice(0, at)) as Record<string, unknown>
         bytes = bytes.slice(at + 1)
         if (value.kind === 'capture') {
-          assert(
-            value.secret === secret,
-            'the helper authenticates through the private connection bridge',
-          )
+          assert.equal(value.version, 1)
+          assert.equal(value.runtime, 'hc')
           assert.equal(value.nativeSocket, nativeSocket)
           assert.equal(value.paneId, 't7')
-          delete value.secret
           messages.push(value)
-          peer = socket
+          peer = stream
           prepare = () =>
             rejection?.stage === 'prepare'
-              ? socket.end(
-                  JSON.stringify({
-                    ok: false,
-                    reason: rejection.reason,
-                    message: 'PRIVATE_BRIDGE_ERROR\u001b[2J',
-                  }) + '\n',
-                )
-              : socket.write(
-                  JSON.stringify({ ok: true, state: 'prepared', id: 'x'.repeat(43), publicUrl }) +
-                    '\n',
-                )
+              ? end({
+                  ok: false,
+                  reason: rejection.reason,
+                  message: 'PRIVATE_BRIDGE_ERROR\u001b[2J',
+                })
+              : send({ ok: true, state: 'prepared', id: 'x'.repeat(43), publicUrl })
           if (!holdPrepare) prepare()
         } else {
           messages.push(value)
           if (rejection?.stage === 'ready')
-            socket.end(
-              JSON.stringify({
-                ok: false,
-                reason: rejection.reason,
-                message: 'PRIVATE_BRIDGE_ERROR\u001b[2J',
-              }) + '\n',
-            )
-          else socket.write(JSON.stringify({ ok: true, state: 'ready' }) + '\n')
+            end({ ok: false, reason: rejection.reason, message: 'PRIVATE_BRIDGE_ERROR\u001b[2J' })
+          else send({ ok: true, state: 'ready' })
         }
       }
     })
   })
-  await new Promise<void>((resolve) => server.listen(endpoint, resolve))
-  await writeFile(
-    join(registry, 'bridge.json'),
-    JSON.stringify({
-      version: 2,
-      nativeSocket,
-      socket: endpoint,
-      secret,
-      node: process.execPath,
-      payload: cliEntry,
-    }),
-    { mode: 0o600 },
-  )
   t.after(async () => {
     for (const child of children)
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
@@ -114,20 +93,17 @@ async function fixture(
         () => child.exitCode !== null || child.signalCode !== null,
         'capture helper cleanup',
       )
-    for (const socket of sockets) socket.destroy()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    await rm(root, { recursive: true, force: true })
   })
   const run = (args: string[], extra: NodeJS.ProcessEnv = {}, command = 'capture') => {
     const child = spawn(process.execPath, cliArgs([command, ...args]), {
       cwd: root,
       env: {
         PATH: '/usr/bin:/bin',
-        HOME: root,
+        HOME: machine.home,
         LANG: 'C.UTF-8',
+        XDG_CONFIG_HOME: machine.configDirectory,
         HC_TERMINAL_SOCKET: nativeSocket,
         HC_TERMINAL_ID: 't7',
-        CANVAS_BRIDGE_REGISTRY_DIR: registry,
         ...extra,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -151,7 +127,7 @@ async function fixture(
 }
 
 test(
-  'capture runs the selected command, keeps bootstrap credentials private and stops only through its owned bridge',
+  'capture runs the selected command, keeps bootstrap credentials private and stops only through its machine connection',
   { timeout: 15000 },
   async (t) => {
     if (process.platform === 'win32') {
@@ -616,7 +592,7 @@ test('capture enforces the declared port contract before starting a child', asyn
   assert.equal(await zero.exit, 2)
 })
 
-test('cancellation before bridge preparation never launches the command', async (t) => {
+test('cancellation before the machine prepares never launches the command', async (t) => {
   const f = await fixture(t, true),
     marker = join(f.root, 'must-not-start')
   const run = f.run(['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`])
@@ -662,7 +638,7 @@ test(
   },
 )
 
-test('capture explains known preparation limits without starting the command or echoing bridge text', async (t) => {
+test('capture explains known preparation limits without starting the command or echoing server text', async (t) => {
   const reasons: Array<[unknown, RegExp]> = [
     ['capture-unavailable', /not enabled/u],
     ['capture-address-unavailable', /API address; reload Canvas/u],
@@ -878,7 +854,7 @@ test(
     for (const target of [join(f.root, 'images/one.txt'), join(docs, 'outside/one.txt')]) {
       const invalid = f.run(['--preview', '--preview-root', docs, target], {}, 'open')
       assert.equal(await invalid.exit, 1)
-      assert.match(invalid.stderr(), /inside the selected preview root/)
+      assert.match(invalid.stderr(), /inside the selected preview root/u)
     }
   },
 )

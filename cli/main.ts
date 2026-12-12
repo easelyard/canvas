@@ -589,7 +589,20 @@ async function main(argv: string[]): Promise<number> {
     return -1
   }
   if (command === 'internal') return internal(args)
-  if (command === 'connect') return connectCommand(args)
+  if (command === 'connect') {
+    try {
+      return await connectCommand(args)
+    } catch (error) {
+      if (error instanceof UsageError) {
+        process.stderr.write(`canvas connect: error: ${error.message}\n`)
+        return 2
+      }
+      process.stderr.write(
+        `canvas: ${error instanceof CanvasError ? error.message : 'connect failed'}\n`,
+      )
+      return 1
+    }
+  }
   if (command === 'assets') return assetsCommand(args)
   if (command === 'automation') return automationCommand(args)
   if (

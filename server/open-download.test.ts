@@ -386,11 +386,7 @@ test('unacknowledged URL receipt exits within the context deadline', async (t) =
 })
 
 /** Opens one command socket in this process and writes a version 1 header line to it. */
-async function sender(
-  t: TestContext,
-  f: Awaited<ReturnType<typeof fixture>>,
-  size: number,
-) {
+async function sender(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, size: number) {
   const messageMark = f.receiver.messages.length
   const socket = f.serve()
   t.after(() => socket.destroy())
@@ -916,9 +912,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
   await waitFor(() => f.observations.uploadedBytes === 9, 'second copy chunk was not staged')
   assert.equal((await patch({ transport: 'ssh', target: 'different.invalid' })).status, 200)
   await waitFor(
-    () =>
-      f.observations.aborted > 0 &&
-      interrupted.responses().some((reply) => reply.ok === false),
+    () => f.observations.aborted > 0 && interrupted.responses().some((reply) => reply.ok === false),
     'endpoint edit did not cancel the old copy',
   )
   assert.equal(f.observations.connectionCloses, 1)

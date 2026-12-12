@@ -11,7 +11,16 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
   await writeFile(join(f.work, 'site/index.html'), '<h1>v1</h1>')
   await writeFile(join(f.work, 'site/img/logo.svg'), '<svg/>')
   await writeFile(join(f.work, 'notes.md'), '# Notes')
-  const pushed = await f.canvas(['assets', 'push', 'site', 'notes.md', '-n', 'Landing page', '-d', 'A push'])
+  const pushed = await f.canvas([
+    'assets',
+    'push',
+    'site',
+    'notes.md',
+    '-n',
+    'Landing page',
+    '-d',
+    'A push',
+  ])
   assert.equal(pushed.code, 0, pushed.stderr)
   const id = pushed.stdout.trim()
   const asset = f.store.assets.get(id)!
@@ -69,7 +78,10 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     '',
     "another window's terminal lists its own",
   )
-  assert.match((await f.canvas(['assets', 'list', '--all'], 'build-pane')).stdout, new RegExp(id, 'u'))
+  assert.match(
+    (await f.canvas(['assets', 'list', '--all'], 'build-pane')).stdout,
+    new RegExp(id, 'u'),
+  )
   const shown = await f.canvas(['assets', 'show', id])
   assert.match(shown.stdout, /site\/index\.html {2}v2 .*\n {2}v1 /u)
 

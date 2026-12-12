@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { execFile } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { cliArgs } from '../../cli/test-cli.ts'
 import {
   localCoreSocket,
   parseCoreSocket,
@@ -41,17 +39,9 @@ test('core discovery follows explicit, environment, TOML, runtime and session en
     ...['default', 'scratch', 'from-env'].map((name) => join(run, `${name}.sock`)),
   ])
     await listen(t, path)
-  // Runs the CLI operation the way the SSH transport does, with a synthetic environment.
-  const discover = (location: CoreLocation, environment: Record<string, string>) =>
-    new Promise<string>((resolve, reject) =>
-      execFile(
-        process.execPath,
-        cliArgs(['internal', 'core-socket', JSON.stringify(location)]),
-        { env: environment },
-        (error, stdout, stderr) =>
-          error ? reject(new Error(stderr)) : resolve(parseCoreSocket(stdout)),
-      ),
-    )
+  // The CLI machine runs this with the machine's own environment, as a connected foreground does.
+  const discover = (location: CoreLocation, environment: NodeJS.ProcessEnv) =>
+    localCoreSocket(location, environment)
   assert.equal(await discover({}, env), join(run, 'default.sock'))
   assert.equal(
     await discover({ herdrSession: 'scratch' }, { ...env, HC_SESSION: 'other' }),

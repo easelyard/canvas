@@ -34,9 +34,13 @@ export const cliArgs = (args: string[], hooks?: string) => [
  */
 export function cliHooks(options: { timeouts?: { start: number; idle: number }; tty?: boolean }) {
   const { timeouts, tty } = options
-  return `${timeouts ? `const { openTimeouts } = await import(${JSON.stringify(new URL('./open.ts', import.meta.url).href)})
+  return `${
+    timeouts
+      ? `const { openTimeouts } = await import(${JSON.stringify(new URL('./open.ts', import.meta.url).href)})
 openTimeouts.start = openTimeouts.reference = ${timeouts.start * 1000}
-openTimeouts.idle = ${timeouts.idle * 1000}` : ''}
+openTimeouts.idle = ${timeouts.idle * 1000}`
+      : ''
+  }
 ${tty ? "Object.defineProperty(process.stderr, 'isTTY', { value: true })" : ''}
 `
 }
@@ -53,7 +57,6 @@ export interface RunOptions {
   /** The herdr pane this process runs in, or null outside any (a daemon, a tmux-like session). */
   pane?: string | null
   cwd?: string
-  stop?: AbortSignal
   timeouts?: { start: number; idle: number }
   tty?: boolean
 }
@@ -74,21 +77,17 @@ const listening = (server: ReturnType<typeof createHttpServer>, path: string) =>
  * each command socket over in order. The CLI runs against a saved configuration, as a paired
  * machine's does.
  */
-export async function machineEndpoint(
-  t: TestContext,
-  options: { connection?: { id: string; name: string } } = {},
-) {
+export async function machineEndpoint(t: TestContext) {
   // Herdr and the CLI canonicalize socket paths; keep every fixture path canonical from the start.
   const root = await realpath(await mkdtemp(join(tmpdir(), 'canvas-cli-')))
   const home = join(root, 'home'),
     work = join(root, 'work'),
     configDirectory = join(root, 'config')
-  for (const directory of [home, work, configDirectory])
-    await mkdir(directory, { recursive: true })
+  for (const directory of [home, work, configDirectory]) await mkdir(directory, { recursive: true })
   const nativeSocket = join(root, 'herdr.sock')
   const endpoint = join(root, 'connect.sock')
   const token = randomBytes(32).toString('base64url')
-  const connection = options.connection ?? { id: 'cnx_fixture', name: 'Fixture' }
+  const connection = { id: 'cnx_fixture', name: 'Fixture' }
   let handler: ((stream: Duplex) => void) | undefined
   const queued: Duplex[] = []
   const waiting: Array<(stream: Duplex) => void> = []
@@ -151,9 +150,7 @@ export async function machineEndpoint(
   const run = (args: string[], runOptions: RunOptions = {}) =>
     new Promise<CliRun>((resolve, reject) => {
       const hooks =
-        runOptions.timeouts || runOptions.tty
-          ? join(root, `hooks-${++runs}.mjs`)
-          : undefined
+        runOptions.timeouts || runOptions.tty ? join(root, `hooks-${++runs}.mjs`) : undefined
       const start = async () => {
         if (hooks)
           await writeFile(
@@ -166,7 +163,6 @@ export async function machineEndpoint(
         const pane = runOptions.pane === undefined ? 'w1:p1' : runOptions.pane
         const child = spawn(process.execPath, cliArgs(args, hooks), {
           cwd: runOptions.cwd ?? work,
-          ...(runOptions.stop ? { signal: runOptions.stop } : {}),
           env: {
             PATH: process.env.PATH,
             HOME: home,
@@ -180,9 +176,7 @@ export async function machineEndpoint(
           stderr = ''
         child.stdout.on('data', (data) => (stdout += data))
         child.stderr.on('data', (data) => (stderr += data))
-        child.once('error', (error) => {
-          if (!runOptions.stop?.aborted) reject(error)
-        })
+        child.once('error', reject)
         child.once('close', (code) => resolve({ code, stdout, stderr }))
       }
       void start().catch(reject)
@@ -214,7 +208,6 @@ export async function machineEndpoint(
     config,
     configFile,
     endpoint,
-    token,
     nativeSocket,
     run,
     next,

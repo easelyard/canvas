@@ -95,10 +95,7 @@ test('pairing validates the Canvas response and saves the credential privately',
   assert.equal((await stat(join(home.root, 'config', 'canvas'))).mode & 0o777, 0o700)
 
   const invalid = await pairServer(t, () => ({ status: 200, body: { connectionId } }))
-  await assert.rejects(
-    pairCanvas(`${invalid.url}/?token=${token}`),
-    /invalid pairing response/u,
-  )
+  await assert.rejects(pairCanvas(`${invalid.url}/?token=${token}`), /invalid pairing response/u)
   const rejected = await pairServer(t, () => ({ status: 401, body: {} }))
   await assert.rejects(pairCanvas(`${rejected.url}/?token=${token}`), /rejected this connection/u)
 })
@@ -127,11 +124,11 @@ test('one machine stays paired with one Canvas instance unless moved on purpose'
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-own-build-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const report = (extension: '.mjs' | '.mts') =>
+  const report = () =>
     `import { ownBuild } from ${JSON.stringify(new URL('./connect.ts', import.meta.url).href)}\nconsole.log(JSON.stringify(await ownBuild()))\n`
   const run = async (extension: '.mjs' | '.mts') => {
     const shim = join(root, `own-build${extension}`)
-    await writeFile(shim, report(extension))
+    await writeFile(shim, report())
     const child = spawn(process.execPath, ['--import', cliLoader, shim], {
       cwd: root,
       env: { PATH: process.env.PATH, HOME: root },
@@ -148,7 +145,9 @@ test('a source CLI has no build hash, and a built one hashes its own entry', asy
   assert.equal(built.build.version, buildInfo.version)
   assert.equal(
     built.build.hash,
-    createHash('sha256').update(await readFile(built.shim)).digest('hex'),
+    createHash('sha256')
+      .update(await readFile(built.shim))
+      .digest('hex'),
     'a deployed .mjs CLI names itself by its content',
   )
   // A source entry is TypeScript, which no build hash names: the server's build is the machine's.
@@ -160,9 +159,7 @@ test('a source CLI has no build hash, and a built one hashes its own entry', asy
 /** A Canvas machine endpoint the CLI dials: it answers auth and hello, then one command or a build. */
 async function machineServer(
   t: import('node:test').TestContext,
-  options:
-    | { mode: 'ready'; run?: { request: unknown; value: unknown } }
-    | { mode: 'upgrade'; bytes: Buffer; hash: string },
+  options: { mode: 'ready' } | { mode: 'upgrade'; bytes: Buffer; hash: string },
 ) {
   const server = createHttpServer((_request, response) => response.writeHead(404).end())
   const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 16 * 1024 * 1024 })
@@ -191,9 +188,7 @@ async function machineServer(
               server: { version: buildInfo.version, hash: options.hash },
             }),
           )
-          socket.send(
-            JSON.stringify({ type: 'open', id: 'bundle-1', stream: { kind: 'bundle' } }),
-          )
+          socket.send(JSON.stringify({ type: 'open', id: 'bundle-1', stream: { kind: 'bundle' } }))
           return
         }
         stage = 'command'
@@ -237,7 +232,6 @@ async function machineServer(
 function runCli(
   home: string,
   configDirectory: string,
-  endpoint: string,
   args: string[],
   env: NodeJS.ProcessEnv = {},
 ) {
@@ -278,7 +272,7 @@ async function pairMachine(t: import('node:test').TestContext, url: string) {
 test('a matching build runs the command over the machine connection', async (t) => {
   const server = await machineServer(t, { mode: 'ready' })
   const machine = await pairMachine(t, server.url)
-  const result = await runCli(machine.home, machine.configDirectory, server.url, [
+  const result = await runCli(machine.home, machine.configDirectory, [
     'open',
     'https://example.test/page',
   ])
@@ -296,13 +290,11 @@ test('a matching build runs the command over the machine connection', async (t) 
 })
 
 test('another build is fetched, installed under its hash and re-executed with the same arguments', async (t) => {
-  const bytes = Buffer.from(
-    "console.log(JSON.stringify(process.argv.slice(2)))\nprocess.exit(7)\n",
-  )
+  const bytes = Buffer.from('console.log(JSON.stringify(process.argv.slice(2)))\nprocess.exit(7)\n')
   const hash = createHash('sha256').update(bytes).digest('hex')
   const server = await machineServer(t, { mode: 'upgrade', bytes, hash })
   const machine = await pairMachine(t, server.url)
-  const result = await runCli(machine.home, machine.configDirectory, server.url, [
+  const result = await runCli(machine.home, machine.configDirectory, [
     'open',
     'https://example.test/page',
   ])
@@ -316,7 +308,7 @@ test('a damaged build is refused before anything runs', async (t) => {
   const bytes = Buffer.from('console.log("must never run")\nprocess.exit(7)\n')
   const server = await machineServer(t, { mode: 'upgrade', bytes, hash: 'a'.repeat(64) })
   const machine = await pairMachine(t, server.url)
-  const result = await runCli(machine.home, machine.configDirectory, server.url, [
+  const result = await runCli(machine.home, machine.configDirectory, [
     'open',
     'https://example.test/page',
   ])
@@ -367,4 +359,16 @@ test('a foreground connection answers the machine operations the server asks for
   assert.equal(server.hellos[0]!.role, 'foreground')
   child.kill('SIGTERM')
   await new Promise<void>((resolve) => child.once('close', () => resolve()))
+})
+
+test('the connect command refuses an incomplete pairing URL without a stack trace', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'canvas-connect-pair-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const result = await runCli(home, join(home, 'config'), [
+    'connect',
+    'pair',
+    'https://canvas.example/?token=short',
+  ])
+  assert.equal(result.code, 2)
+  assert.equal(result.stderr, 'canvas connect: error: Use the complete Canvas connection URL\n')
 })

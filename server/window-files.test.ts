@@ -59,7 +59,6 @@ function localMachine() {
   } as unknown as Machines)
 }
 
-
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
 }

@@ -1,77 +1,41 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomBytes } from 'node:crypto'
-import { cliArgs, cliEntry } from './test-cli.ts'
+import type { Duplex } from 'node:stream'
+import { machineEndpoint } from './test-cli.ts'
 
 /**
- * A Canvas bridge that answers each `canvas automation` request with the lines a test gives it,
- * and the CLI run in a herdr pane beside it.
+ * A Canvas machine endpoint that answers each `canvas automation` request with the lines a test
+ * gives it, and the CLI run in a herdr pane of that machine.
  */
 async function fixture(t: TestContext, answer: (header: Record<string, unknown>) => unknown[]) {
-  const root = await mkdtemp(join(tmpdir(), 'cv-automation-cli-'))
-  const registry = join(root, 'bridges')
-  await mkdir(registry, { mode: 0o700 })
-  const nativeSocket = join(root, 'herdr.sock'),
-    socket = join(root, 'bridge.sock')
-  const secret = randomBytes(32).toString('base64url')
+  const machine = await machineEndpoint(t)
   const headers: Record<string, unknown>[] = []
-  const server = createServer((client) => {
+  machine.onCommand((stream: Duplex) => {
     let data = ''
-    client.on('error', () => {})
-    client.on('data', (chunk) => {
-      data += chunk
+    stream.on('data', (chunk: Buffer) => {
+      data += chunk.toString()
       const end = data.indexOf('\n')
       if (end < 0) return
-      const { secret: given, ...header } = JSON.parse(data.slice(0, end))
-      if (given !== secret) return void client.end('{"ok":false}\n')
+      const header = JSON.parse(data.slice(0, end)) as Record<string, unknown>
       headers.push(header)
       const lines = answer(header)
-      client.end(lines.map((line) => JSON.stringify(line) + '\n').join(''))
+      stream.end(lines.map((line) => JSON.stringify(line) + '\n').join(''))
     })
   })
-  await new Promise<void>((resolve) => server.listen(socket, resolve))
-  await writeFile(
-    join(registry, 'bridge.json'),
-    JSON.stringify({
-      version: 2,
-      nativeSocket,
-      socket,
-      secret,
-      node: process.execPath,
-      payload: cliEntry,
-    }),
-    { mode: 0o600 },
-  )
-  t.after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    await rm(root, { recursive: true, force: true })
-  })
-  const canvas = (args: string[], env: NodeJS.ProcessEnv = {}, cwd = root) =>
-    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, cliArgs(['automation', ...args]), {
-        cwd,
-        env: {
-          PATH: process.env.PATH,
-          LANG: 'C.UTF-8',
-          CANVAS_BRIDGE_REGISTRY_DIR: registry,
-          HERDR_SOCKET_PATH: nativeSocket,
-          HERDR_PANE_ID: 'w1:p1',
-          ...env,
-        },
-      })
-      let stdout = '',
-        stderr = ''
-      child.stdout.on('data', (data) => (stdout += data))
-      child.stderr.on('data', (data) => (stderr += data))
-      child.on('error', reject)
-      child.on('close', (code) => resolve({ code, stdout, stderr }))
-    })
-  return { headers, canvas, nativeSocket }
+  const canvas = (args: string[], env: NodeJS.ProcessEnv = {}, cwd?: string) =>
+    machine.run(['automation', ...args], { env, ...(cwd ? { cwd } : {}) })
+  return { headers, canvas, machine }
+}
+
+const session = {
+  id: 'cvs_aaaaaaaaaaaa',
+  name: 'builder',
+  trust: 'none',
+  grants: [],
+  takeovers: [],
 }
 
 test('canvas automation sends one request per command, as the options name it', async (t) => {
@@ -104,9 +68,7 @@ test('canvas automation sends one request per command, as the options name it', 
   // A flag beats the environment, and an id reads in any case, I and L as 1, O as 0.
   const read = await f.canvas(
     ['read', '--session', 'CVS_7K3Q9M2XFDAB', 'Alpha/build', '--lines', '20'],
-    {
-      CANVAS_AUTOMATION_SESSION: SESSION,
-    },
+    { CANVAS_AUTOMATION_SESSION: SESSION },
   )
   assert.deepEqual([read.code, read.stdout], [0, 'screen\n'], 'a person was asked, then it read')
   const sent = await f.canvas(['send', 'Alpha/build/2', 'make test', '--wait', '--timeout', '30'], {
@@ -131,7 +93,13 @@ test('canvas automation sends one request per command, as the options name it', 
     ).code,
     0,
   )
-  const frame = { version: 1, nativeSocket: f.nativeSocket, paneId: 'w1:p1', kind: 'automation' }
+  const frame = {
+    version: 1,
+    runtime: 'herdr',
+    nativeSocket: f.machine.nativeSocket,
+    paneId: 'w1:p1',
+    kind: 'automation',
+  }
   assert.deepEqual(f.headers, [
     { ...frame, action: 'start', name: 'builder' },
     { ...frame, action: 'read', session: STARTED, target: 'Alpha/build', lines: 20 },
@@ -156,7 +124,7 @@ test('canvas automation sends one request per command, as the options name it', 
 })
 
 test('canvas automation reads its session from the nearest .env up, after the environment', async (t) => {
-  const f = await fixture(t, () => [{ ok: true }])
+  const f = await fixture(t, () => [{ ok: true, session }])
   const top = await mkdtemp(join(tmpdir(), 'canvas-dotenv-'))
   t.after(() => rm(top, { recursive: true, force: true }))
   const deeper = join(top, 'project', 'src')

@@ -1,11 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { createServer, type Socket } from 'node:net'
+import { createConnection, createServer, type Socket } from 'node:net'
 import { mkdtemp, mkdir, rm, symlink, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cliArgs } from '../../cli/test-cli.ts'
 import {
   herdrApiRequest,
   herdrSocketPaths,
@@ -14,9 +12,30 @@ import {
   validateHerdrLocation,
 } from './api.ts'
 import { createApp } from '../app.ts'
+import { setMachines, type Machines } from '../machine.ts'
 import { Store, type Connection } from '../state.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
 import type { TerminalManager } from '../terminals.ts'
+
+/** A machine that is this test host: discovery reads its herdr sockets and streams connect here. */
+function useLocalMachine(t: test.TestContext) {
+  setMachines({
+    request: async (
+      _connection: Connection,
+      request: { operation: string; runtime: string; socket?: string; session?: string },
+    ) => {
+      if (request.operation !== 'discover-runtime' || request.runtime !== 'herdr')
+        throw new Error(`Unsupported ${request.operation} ${request.runtime}`)
+      return localHerdrSockets({ herdrSocket: request.socket, herdrSession: request.session })
+    },
+    stream: async (_connection: Connection, request: { kind: string; path?: string }) => {
+      if (request.kind !== 'socket' || !request.path)
+        throw new Error(`Unsupported ${request.kind} stream`)
+      return createConnection(request.path)
+    },
+  } as unknown as Machines)
+  t.after(() => setMachines(undefined))
+}
 
 test('herdr socket paths follow release session/XDG rules with explicit overrides', () => {
   const environment = { HOME: '/fixture/user', XDG_CONFIG_HOME: '/fixture/config' }
@@ -110,7 +129,7 @@ test('direct herdr JSON API handles fragmented responses, errors, bounds and tim
   await assert.rejects(herdrApiRequest(socketPath, 'timeout', {}, { timeoutMs: 40 }), /timed out/u)
 })
 
-test('local and SSH discovery agree on a named session without running a CLI', async (t) => {
+test('local discovery follows a named session and reports a missing one', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'cv-discover-')),
     config = join(root, "config ' custom"),
     location = { herdrSession: '_work.1' }
@@ -136,19 +155,6 @@ test('local and SSH discovery agree on a named session without running a CLI', a
   try {
     process.env.XDG_CONFIG_HOME = config
     assert.deepEqual(await localHerdrSockets(location), paths)
-    assert.deepEqual(
-      parseHerdrSockets(
-        execFileSync(
-          process.execPath,
-          cliArgs(['internal', 'herdr-sockets', JSON.stringify(location)]),
-          {
-            env: { HOME: root, XDG_CONFIG_HOME: config },
-            encoding: 'utf8',
-          },
-        ),
-      ),
-      paths,
-    )
     await assert.rejects(
       localHerdrSockets({ herdrSession: 'missing' }),
       (error: Error) =>
@@ -253,17 +259,8 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     transport: 'local',
   }
   const runtime = testRuntimeConnection(connection, { herdrSocket: paths.api })
+  useLocalMachine(t)
   assert.deepEqual(await localHerdrSockets(runtime), paths)
-  assert.deepEqual(
-    parseHerdrSockets(
-      execFileSync(
-        process.execPath,
-        cliArgs(['internal', 'herdr-sockets', JSON.stringify({ herdrSocket: paths.api })]),
-        { encoding: 'utf8' },
-      ),
-    ),
-    paths,
-  )
   assert.equal(await nativeSocketForRuntime(runtime), paths.api)
   const resources = await listResources(runtime)
   assert.equal(resources.status, 'online')
@@ -487,6 +484,7 @@ test('an endpoint that answered with an error is kept; one that cannot be reache
     transport: 'local',
   }
   const runtime = testRuntimeConnection(connection, { herdrSocket: join(root, 'herdr.sock') })
+  useLocalMachine(t)
   const label = async () => {
     const listed = await listResources(runtime)
     return listed.status === 'online' ? listed.spaces[0]?.name : listed.status

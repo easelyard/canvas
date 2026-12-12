@@ -3,9 +3,8 @@ import test, { type TestContext } from 'node:test'
 import { createServer, type Server } from 'node:http'
 import { createConnection, type AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { mkdtemp, mkdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { getRequestListener } from '@hono/node-server'
 import { AssetStore } from './assets.ts'
@@ -13,53 +12,20 @@ import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { SourcePreviewService } from './source-preview.ts'
-import {
-  Store,
-  connectionKey,
-  type Canvas,
-  type FileOrigin,
-  type Connection,
-} from './state.ts'
+import { Store, connectionKey, type Canvas, type FileOrigin, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { Readable } from 'node:stream'
 import { setMachines, type Machines } from './machine.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
-
-/** A path a preview URL may carry: only unreserved characters, everything else percent-encoded. */
-const previewPath = (name: string) =>
-  '/' + encodeURIComponent(name).replace(/[!'()*]/gu, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+import { quoteSegment, serveStatic } from '../cli/static-server.ts'
 
 /**
- * The machine side of previews: a private static server over the file's directory, its one URL
+ * The machine side of previews: the same private static server `canvas connect` runs, its one URL
  * stream per browser request, and the preview's own start/stop operations.
  */
 function previewMachine() {
   const started = new Map<string, Server>()
   const requests: MachineRequest[] = []
-  const listen = (server: Server) =>
-    new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  const staticServer = async (file: string) => {
-    const root = await realpath(dirname(file))
-    const server = createServer(async (request, response) => {
-      let name: string
-      try {
-        name = decodeURIComponent(new URL(request.url || '/', 'http://machine').pathname)
-      } catch {
-        return response.writeHead(400).end()
-      }
-      const among = (path: string) =>
-        path === root || path.startsWith(root + sep)
-      const target = resolve(root, '.' + name)
-      const real = await realpath(target).catch(() => undefined)
-      const info = real ? await stat(real).catch(() => undefined) : undefined
-      if (!among(target) || !real || !among(real) || !info?.isFile())
-        return response.writeHead(404).end()
-      response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
-      createReadStream(real).pipe(response)
-    })
-    await listen(server)
-    return server
-  }
   setMachines({
     request: async (_connection: Connection, request: MachineRequest) => {
       requests.push(request)
@@ -69,17 +35,22 @@ function previewMachine() {
             ? join(homedir(), request.file.slice(2))
             : request.file
           const info = await stat(file).catch(() => undefined)
-          if (!info?.isFile()) throw new Error('File not found')
-          const server = await staticServer(file)
+          if (!info?.isFile()) throw new Error('Not a file')
+          const server = await serveStatic(dirname(file), 0)
           const id = randomUUID()
           started.set(id, server)
-          return { id, port: (server.address() as AddressInfo).port, path: previewPath(basename(file)) }
+          return {
+            id,
+            port: (server.address() as AddressInfo).port,
+            path: '/' + quoteSegment(basename(file)),
+          }
         }
         case 'preview-stop': {
           const server = started.get(request.id)
           started.delete(request.id)
-          await new Promise<void>((done) => (server ? server.close(() => done()) : done()))
-          return {}
+          server?.close()
+          server?.closeAllConnections()
+          return { stopped: !!server }
         }
         default:
           throw new Error(`Unexpected machine request: ${request.operation}`)

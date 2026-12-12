@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import type { Server } from 'node:http'
-import { arch, hostname, platform } from 'node:os'
+import { arch, homedir, hostname, platform } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { Duplex } from 'node:stream'
@@ -345,7 +345,9 @@ const previews = new Map<string, Server>()
 
 async function startPreview(file: string) {
   if (previews.size >= 32) throw new CanvasError('Too many previews are open')
-  const target = await realpath(file).catch(() => '')
+  // A scanned path may name this machine's home, as file reads do.
+  const path = file.startsWith('~/') ? join(homedir(), file.slice(2)) : file
+  const target = await realpath(path).catch(() => '')
   const info = target ? await stat(target).catch(() => undefined) : undefined
   if (!info?.isFile()) throw new CanvasError('Not a file')
   const server = await serveStatic(dirname(target), 0)
