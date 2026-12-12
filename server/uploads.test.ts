@@ -19,7 +19,7 @@ import { PASTE_SETTLE_QUIET_MS, TerminalManager, terminalKey } from './terminals
 import { gridText } from './test-grid.ts'
 import type { RuntimeResource } from './runtimes.ts'
 import { closeWindow, createSpace, listResources } from './runtimes.ts'
-import { shellQuote } from './source-command.ts'
+import { shellQuote } from './connection-command.ts'
 import { stubMachines } from './test-machines.ts'
 import type { writeInboxFile } from './inbox.ts'
 import {
@@ -475,7 +475,7 @@ test('connection renames preserve active uploads and future uploads from the sam
     } as unknown as TerminalManager,
     {
       uploads: f.service,
-      closeOpenBridge: async (id) => f.service.closeConnection(id),
+      closeOpenCommands: async (id) => f.service.closeConnection(id),
     },
   )
   const patch = (body: unknown) =>

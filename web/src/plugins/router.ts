@@ -2,10 +2,10 @@ import { watch } from 'vue'
 import { createRouter, createWebHashHistory, type RouteLocationRaw } from 'vue-router'
 import {
   canvasPattern,
-  instancePattern,
   locationQuery,
   recallLastCanvasLocation,
 } from '../utils/canvas/canvas-location'
+import { instancePattern } from '../utils/instances/instance-id'
 import {
   activeInstance,
   hasActiveInstance,

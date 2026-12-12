@@ -10,13 +10,13 @@ import type { OverviewInteraction } from '../../../utils/canvas/overview'
 import type { Canvas, RuntimeResource, TerminalCanvasNode } from '../../../api/types'
 import type { CanvasScene } from './scene'
 
-/** Where a new tab's card goes when it is created from a card on a custom canvas. */
-export interface TabDestination {
+/** Where a new window's card goes when it is created from a card on a custom canvas. */
+export interface WindowDestination {
   canvasId: string
   anchor: TerminalCanvasNode
-  /** The maximized window the tab was created from; the new tab takes its place. */
+  /** The maximized window the new window was created from; it takes its place. */
   focusedId?: string
-  /** The native result, kept so retrying a failed canvas write cannot create another tab. */
+  /** The native result, kept so retrying a failed canvas write cannot create another window. */
   created?: TerminalCanvasNode
 }
 type CreatedWindow = {
@@ -43,7 +43,7 @@ export function useCanvasWindows(scene: CanvasScene) {
   let lastInteraction: OverviewInteraction | undefined
 
   const creationId = (runtimeId: string, spaceId?: string) =>
-    spaceId ? `create-tab:${runtimeId}:${spaceId}` : `create-space:${runtimeId}`
+    spaceId ? `create-window:${runtimeId}:${spaceId}` : `create-space:${runtimeId}`
   function cancelReveal() {
     intent++
     pendingCreated.value = undefined
@@ -52,12 +52,12 @@ export function useCanvasWindows(scene: CanvasScene) {
     if (interaction) lastInteraction = interaction
   }
 
-  /** Create a space (no `spaceId`) or a tab, then show and focus it if the user is still here. */
+  /** Create a space (no `spaceId`) or a window, then show and focus it if the user is still here. */
   async function create(
     runtimeId: string,
     spaceId?: string,
     name?: string,
-    destination?: TabDestination,
+    destination?: WindowDestination,
   ) {
     const id = creationId(runtimeId, spaceId)
     if (creating.has(id)) return
@@ -158,20 +158,20 @@ export function useCanvasWindows(scene: CanvasScene) {
   function createSpace(runtimeId: string) {
     void create(runtimeId).catch(notify.error)
   }
-  /** Ask for an optional name, then create a tab in the space. */
-  function createTab(runtimeId: string, spaceId: string, destination?: TabDestination) {
+  /** Ask for an optional name, then create a window in the space. */
+  function createWindow(runtimeId: string, spaceId: string, destination?: WindowDestination) {
     if (creating.has(creationId(runtimeId, spaceId))) return
     const resource = workspace.resources.find((item) => item.id === runtimeId)
     const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
     const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
     void confirmAction({
-      title: t('app.newTab'),
+      title: t('app.newWindow'),
       description: [connection?.name, resource?.spaces.find((space) => space.id === spaceId)?.name]
         .filter(Boolean)
         .join(' / '),
       label: t('app.name'),
       optional: true,
-      button: t('app.newTab'),
+      button: t('app.newWindow'),
       submit: (name) => create(runtimeId, spaceId, name, destination),
     })
   }
@@ -203,12 +203,12 @@ export function useCanvasWindows(scene: CanvasScene) {
     node: Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>,
     operation: 'rename' | 'close',
   ) {
-    const { connection, space, window } = workspace.resourceFor(node)
+    const { runtime, space, window } = workspace.resourceFor(node)
     const rename = operation === 'rename'
     void confirmAction({
       title: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
       description: rename
-        ? `${connection?.name || ''} / ${space?.name || ''}`
+        ? `${runtime?.name || ''} / ${space?.name || ''}`
         : t('app.closeWindowDescription', { name: window?.name || '' }),
       label: rename ? t('app.windowName') : undefined,
       value: rename ? window?.name : undefined,
@@ -350,7 +350,7 @@ export function useCanvasWindows(scene: CanvasScene) {
       lastInteraction = undefined
     },
     createSpace,
-    createTab,
+    createWindow,
     editSpace,
     editWindow,
     focusCreated,

@@ -4,7 +4,7 @@ import type { RuntimeConnection } from '../state.ts'
 import { createHerdrClient } from '../herdr/client.ts'
 import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
 import { watchHerdr } from './watch.ts'
-import { followRuntime, type StartWatch } from '../source-follow.ts'
+import { followRuntime, type StartWatch } from '../runtime-follow.ts'
 import {
   HerdrApiError,
   herdrApiRequest,
@@ -14,10 +14,10 @@ import {
   type HerdrSockets,
 } from '../herdr/api.ts'
 import { aggregateStatus, herdrStatus } from '../../shared/status.ts'
-import { validateConnection } from '../source-command.ts'
+import { validateConnection } from '../connection-command.ts'
 import { machines } from '../machine.ts'
 import { onRelease } from '../lifecycle.ts'
-import { forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
+import { discoverRuntime, forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
   type PaneResource,
@@ -33,17 +33,11 @@ async function discoverHerdrSockets(
 ): Promise<HerdrSockets> {
   signal?.throwIfAborted()
   validateHerdrLocation(connection)
-  const value = await machines().request(
-    connection,
-    {
-      operation: 'discover-runtime',
-      runtime: 'herdr',
-      ...(connection.herdrSession ? { session: connection.herdrSession } : {}),
-      ...(connection.herdrSocket ? { socket: connection.herdrSocket } : {}),
-    },
-    { signal, timeoutMs: 5_000 },
-  )
-  return parseHerdrSockets(JSON.stringify(value))
+  const value = await machines().request(connection, discoverRuntime(connection), {
+    signal,
+    timeoutMs: 5_000,
+  })
+  return parseHerdrSockets(value)
 }
 
 /** The herdr API as a fresh stream per request, so one request's end never closes another's. */

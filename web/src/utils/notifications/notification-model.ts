@@ -33,7 +33,7 @@ function notificationLocation(event: CanvasNotification, resources: readonly Run
     for (const window of space.windows) {
       const pane = event.paneId ? window.panes.find((pane) => pane.id === event.paneId) : undefined
       if (event.paneId ? !!pane : event.windowId === window.id)
-        return { connection: runtime, space, window, pane }
+        return { runtime, space, window, pane }
     }
 }
 
@@ -42,7 +42,7 @@ export function notificationTarget(
   resources: readonly RuntimeResource[],
 ) {
   const target = notificationLocation(event, resources)
-  return target?.connection.status === 'online' && !target.connection.error ? target : undefined
+  return target?.runtime.status === 'online' && !target.runtime.error ? target : undefined
 }
 
 /** Read acknowledgements retain Done; a newer task invalidates its notification. A fact Canvas

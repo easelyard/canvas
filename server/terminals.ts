@@ -216,10 +216,9 @@ export class LiveTerminal {
   cols: number
   rows: number
   private normalSize: Size
-  readonly connection: RuntimeConnection
   readonly connectionId: string
   readonly runtimeId: string
-  readonly runtimeSource: RuntimeConnection
+  readonly runtime: RuntimeConnection
   readonly connectionKey: string
   readonly spaceId: string
   readonly windowId: string
@@ -228,10 +227,9 @@ export class LiveTerminal {
   constructor(private readonly options: LiveTerminalOptions) {
     const { connection, target, proc, reads } = options,
       { cols, rows } = options.size
-    this.connection = connection
     this.connectionId = connection.connectionId
     this.runtimeId = target.runtimeId
-    this.runtimeSource = connection
+    this.runtime = connection
     this.connectionKey = connectionKey(connection)
     this.spaceId = target.spaceId
     this.windowId = target.windowId
@@ -338,7 +336,7 @@ export class LiveTerminal {
   }
   private publishMetadata() {
     if (this.closed || !this.rawMetadata) return
-    this.metadata = this.reads?.project(this.runtimeSource, this.rawMetadata) || this.rawMetadata
+    this.metadata = this.reads?.project(this.runtime, this.rawMetadata) || this.rawMetadata
     this.metadataAt = serverTime()
     for (const ws of this.clients.keys()) this.sendMetadata(ws)
   }
@@ -364,7 +362,7 @@ export class LiveTerminal {
   }
   private publishFrame(ws: TerminalChannel, view: View) {
     if (!this.frame || view.pendingFence !== undefined) return
-    const frame = this.reads?.project(this.runtimeSource, this.frame) || this.frame
+    const frame = this.reads?.project(this.runtime, this.frame) || this.frame
     const message = {
       type: 'completion-frame',
       generation: view.readGeneration,
@@ -768,7 +766,7 @@ export class LiveTerminal {
       return
     if (this.proc.acknowledgeCompletion)
       void this.proc.acknowledgeCompletion(pane.id, completion).catch(() => {})
-    else this.reads?.acknowledge(this.runtimeSource, frame.id, pane.id, completion)
+    else this.reads?.acknowledge(this.runtime, frame.id, pane.id, completion)
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
     const handed = this.maximized
@@ -874,11 +872,11 @@ export class LiveTerminal {
     this.holders.clear()
     for (const closed of holders) closed(reason === 'removed')
     this.written[Symbol.dispose]()
-    if (reason === 'removed') this.reads?.removeWindow(this.runtimeSource, this.windowId)
+    if (reason === 'removed') this.reads?.removeWindow(this.runtime, this.windowId)
     if (focused) this.options.onFocusedRemove?.()
     clearTimeout(this.idle)
     // A native snapshot confirmed the tab is gone. Notify before asynchronous
-    // viewport/tunnel cleanup so viewers never treat that cleanup as an outage.
+    // viewport cleanup so viewers never treat that cleanup as an outage.
     if (reason === 'removed')
       for (const ws of this.clients.keys()) {
         json(ws, { type: 'status', status: 'removed', at: serverTime() })
@@ -906,10 +904,10 @@ export class TerminalManager {
   entries = new Map<string, Promise<LiveTerminal>>()
   private readonly live = new Set<LiveTerminal>()
   private stopped = false
-  private closingSources = new Set<string>()
+  private closingConnections = new Set<string>()
   private closingRuntimes = new Set<string>()
   private readonly intake: NotificationIntake
-  /** Sources whose open windows changed what Canvas adds to their listing. */
+  /** Connections whose open windows changed what Canvas adds to their listing. */
   readonly listingChanges = new Events<string>()
   constructor(
     private readonly reads?: CompletionReads,
@@ -926,7 +924,7 @@ export class TerminalManager {
       (connection) => this.owner(connection),
       (connectionId, runtimeId) =>
         !this.stopped &&
-        !this.closingSources.has(connectionId) &&
+        !this.closingConnections.has(connectionId) &&
         (runtimeId === undefined || !this.closingRuntimes.has(runtimeId)),
     )
   }
@@ -1009,7 +1007,7 @@ export class TerminalManager {
   async open(connection: RuntimeConnection, target: TerminalTarget): Promise<LiveTerminal> {
     if (
       this.stopped ||
-      this.closingSources.has(connection.connectionId) ||
+      this.closingConnections.has(connection.connectionId) ||
       this.closingRuntimes.has(connection.id)
     )
       throw new Error('Terminal service is closing')
@@ -1025,7 +1023,7 @@ export class TerminalManager {
           transport = await handle.connect(cols, rows)
           if (
             this.stopped ||
-            this.closingSources.has(connection.connectionId) ||
+            this.closingConnections.has(connection.connectionId) ||
             this.closingRuntimes.has(connection.id)
           )
             throw new Error('Terminal service is closing')
@@ -1039,7 +1037,7 @@ export class TerminalManager {
             onClose: () => {
               this.entries.delete(key)
               this.live.delete(terminal)
-              this.intake.observe(terminal.runtimeSource)
+              this.intake.observe(terminal.runtime)
               this.listingChanges.emit(connection.connectionId)
             },
             onFocusedRemove: () => this.onFocusedWindowRemoved?.(connection, target.windowId),
@@ -1051,11 +1049,10 @@ export class TerminalManager {
           // A card/font edit may have committed while the native socket opened.
           terminal.setNormalSize(this.normalSize(connection.id, target.windowId))
           transport.snapshots.subscribe(() => {
-            if (this.owner(terminal.runtimeSource) === terminal)
-              this.intake.observe(terminal.runtimeSource)
+            if (this.owner(terminal.runtime) === terminal) this.intake.observe(terminal.runtime)
           })
           transport.notifications.subscribe((notification) =>
-            this.intake.receive(terminal.runtimeSource, terminal, notification),
+            this.intake.receive(terminal.runtime, terminal, notification),
           )
           let progress = JSON.stringify(terminal.progress)
           transport.metadata.subscribe(() => {
@@ -1077,7 +1074,7 @@ export class TerminalManager {
     const terminal = await this.entries.get(key)!
     if (
       this.stopped ||
-      this.closingSources.has(connection.connectionId) ||
+      this.closingConnections.has(connection.connectionId) ||
       this.closingRuntimes.has(connection.id)
     )
       throw new Error('Terminal service is closing')
@@ -1159,10 +1156,10 @@ export class TerminalManager {
       this.closingRuntimes.delete(runtimeId)
     }
   }
-  /** Keep new viewers out until the caller has retired bridges and committed the connection. */
+  /** Keep new viewers out until the caller has retired command sockets and committed the connection. */
   async closeConnection(connectionId: string, afterClose?: () => void | Promise<void>) {
-    if (this.closingSources.has(connectionId)) throw new Error('Connection is already changing')
-    this.closingSources.add(connectionId)
+    if (this.closingConnections.has(connectionId)) throw new Error('Connection is already changing')
+    this.closingConnections.add(connectionId)
     this.intake.forget(connectionId)
     try {
       await Promise.all(
@@ -1173,7 +1170,7 @@ export class TerminalManager {
       )
       await afterClose?.()
     } finally {
-      this.closingSources.delete(connectionId)
+      this.closingConnections.delete(connectionId)
     }
   }
   async closeAll() {

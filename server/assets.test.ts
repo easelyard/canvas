@@ -243,7 +243,7 @@ test('aborting while completion is awaiting disk sync leaves neither a file nor 
   const failed = assert.rejects(complete, /Upload is closed|closed|file descriptor/iu)
   await upload.abort()
   await failed
-  assert.deepEqual(f.store.fileAssetIds(), [])
+  assert.deepEqual(f.store.attachmentIds(), [])
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [])
 })
@@ -269,7 +269,7 @@ test('overview uploads stage complete bytes while a removed custom canvas fails 
   await deleted.write(Buffer.from('abc'))
   f.store.remove('canvas', f.canvas.id)
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
-  assert.deepEqual(f.store.fileAssetIds(), [])
+  assert.deepEqual(f.store.attachmentIds(), [])
   assert.equal(f.store.get('canvas', f.canvas.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [staged.hash], 'only the staged copy owns these bytes')
@@ -359,7 +359,7 @@ test('identical content is stored once, and its blob outlives every owner but th
   const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
   f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
   await f.assets.collect()
-  assert.equal(f.store.fileAsset(first.id), undefined)
+  assert.equal(f.store.attachment(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')
   f.assets.discardTemporary(staged.id)
   await f.assets.collect()

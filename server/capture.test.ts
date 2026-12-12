@@ -13,6 +13,7 @@ import { CaptureError, CaptureService, serveCaptureRequest } from './capture.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
 import { Store, type Connection } from './state.ts'
+import { testConnectionId, testRuntimeId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 
 async function listen(server: Server) {
@@ -808,7 +809,7 @@ test('capture failures preserve their specific public category', async (t) => {
 })
 
 test('a capture request is prepared, started by one ready line, and refused otherwise', async () => {
-  class Helper extends EventEmitter {
+  class CommandChannel extends EventEmitter {
     written: Record<string, unknown>[] = []
     destroyed = false
     ended = false
@@ -844,18 +845,18 @@ test('a capture request is prepared, started by one ready line, and refused othe
     },
   }
   const context = {
-    connection: { id: 's', name: 'S', transport: 'local' } as Connection,
-    runtimeId: 'cvr_000000000001',
+    connection: { id: testConnectionId(), name: 'S', transport: 'local' } as Connection,
+    runtimeId: testRuntimeId(),
     windowId: 'w',
     session: 'session',
     publicBase: 'https://canvas.example/api/',
   }
   const serve = (header: Record<string, unknown>, overrides: { publicBase?: string } = {}) => {
-    const helper = new Helper()
-    serveCaptureRequest(captures as never, helper as never, header, { ...context, ...overrides })
-    return helper
+    const channel = new CommandChannel()
+    serveCaptureRequest(captures as never, channel as never, header, { ...context, ...overrides })
+    return channel
   }
-  const refused = (helper: Helper) => [helper.ended, helper.written.at(-1)?.reason]
+  const refused = (channel: CommandChannel) => [channel.ended, channel.written.at(-1)?.reason]
   assert.deepEqual(refused(serve({ port: 80, title: 'App' }, { publicBase: undefined })), [
     true,
     'capture-address-unavailable',
@@ -868,8 +869,8 @@ test('a capture request is prepared, started by one ready line, and refused othe
   assert.deepEqual(refused(serve({ port: 2, title: 'App' })), [true, 'capture-limit'])
   assert.equal(leases.length, 0)
 
-  const helper = serve({ port: 80, title: 'App' })
-  assert.deepEqual(helper.written, [
+  const channel = serve({ port: 80, title: 'App' })
+  assert.deepEqual(channel.written, [
     {
       ok: true,
       state: 'prepared',
@@ -877,14 +878,14 @@ test('a capture request is prepared, started by one ready line, and refused othe
       publicUrl: 'https://canvas.example/api/capture/lease/',
     },
   ])
-  helper.say('{"action":"ready","bootstrap')
-  helper.say('Url":"https://app/login"}\n')
+  channel.say('{"action":"ready","bootstrap')
+  channel.say('Url":"https://app/login"}\n')
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(leases[0]!.ready, 'https://app/login')
-  assert.deepEqual(helper.written.at(-1), { ok: true, state: 'ready' })
-  helper.say('{"action":"ready"}\n')
-  assert.equal(helper.destroyed, true, 'one ready only')
-  helper.emit('close')
+  assert.deepEqual(channel.written.at(-1), { ok: true, state: 'ready' })
+  channel.say('{"action":"ready"}\n')
+  assert.equal(channel.destroyed, true, 'one ready only')
+  channel.emit('close')
   assert.equal(leases[0]!.closed, 1, 'the capture ends with the socket')
 
   for (const line of ['not json\n', '{"action":"ready","port":1}\n', 'x'.repeat(33 * 1024)]) {

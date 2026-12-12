@@ -5,12 +5,23 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
-import { readConfig, saveConfig } from '../cli/config.ts'
+import { alreadyPaired, readConfig, saveConfig } from '../cli/config.ts'
 import { ready } from '../cli/internal/install.ts'
 import type { ConnectService } from './connect.ts'
-import { connectionKey, type Connection, type RuntimeConnection, type Store } from './state.ts'
+import {
+  connectionIdOf,
+  connectionKey,
+  type Connection,
+  type RuntimeConnection,
+  type Store,
+} from './state.ts'
 import { cliPayload } from './cli-payload.ts'
-import { commandEnvironment, shellQuote, sshOptions, validateConnection } from './source-command.ts'
+import {
+  commandEnvironment,
+  shellQuote,
+  sshOptions,
+  validateConnection,
+} from './connection-command.ts'
 
 declare const __CANVAS_BUNDLE__: boolean | undefined
 
@@ -67,10 +78,6 @@ else
 fi
 exec "$node" "$payload" connect`
 
-/** The Connection a machine request is for: a joined runtime names its owner, never itself. */
-const ownerId = (connection: Connection | RuntimeConnection) =>
-  'connectionId' in connection ? connection.connectionId : connection.id
-
 interface Launcher {
   key: string
   stopped: boolean
@@ -98,7 +105,7 @@ export class Machines {
     request: MachineRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ) {
-    return this.options.connect.request(ownerId(connection), request, options)
+    return this.options.connect.request(connectionIdOf(connection), request, options)
   }
 
   stream(
@@ -106,7 +113,7 @@ export class Machines {
     request: StreamRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ) {
-    return this.options.connect.openStream(ownerId(connection), request, options)
+    return this.options.connect.openStream(connectionIdOf(connection), request, options)
   }
 
   /** A launcher runs for every local or SSH connection; Connect machines run their own. */
@@ -181,10 +188,7 @@ export class Machines {
       const existing = await readConfig().catch(() => undefined)
       if (launcher.stopped) return
       const other = this.otherConnection(connection, existing?.connectionId)
-      if (other)
-        throw new Error(
-          `This machine is already connected to ${other.name}; only one Canvas instance may use it`,
-        )
+      if (other) throw new Error(alreadyPaired(other.name))
       await saveConfig({
         endpoint,
         token,
@@ -214,10 +218,7 @@ export class Machines {
     const { hash, socket, configured } = await this.deploy(connection)
     if (launcher.stopped) return
     const other = this.otherConnection(connection, configured)
-    if (other)
-      throw new Error(
-        `This machine is already connected to ${other.name}; only one Canvas instance may use it`,
-      )
+    if (other) throw new Error(alreadyPaired(other.name))
     const config = JSON.stringify({
       endpoint: { unix: socket },
       token,

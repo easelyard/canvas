@@ -269,7 +269,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     } as unknown as TerminalManager,
     {
       openDownload: (ticket, session) => service.open(ticket, session),
-      closeOpenBridge: (id) => service.closeConnection(id),
+      closeOpenCommands: (id) => service.closeConnection(id),
       assets,
     },
   )
@@ -307,7 +307,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       child.once('close', (code) => resolve({ code, stderr }))
       const timer = setTimeout(() => {
         child.kill()
-        reject(new Error('helper timed out'))
+        reject(new Error('CLI timed out'))
       }, 10_000)
       child.once('close', () => clearTimeout(timer))
     })
@@ -448,12 +448,12 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
   assert.equal(f.observations.uploadedBytes, content.length)
   const notice = f.receiver.messages.find((message) => message.type === 'download')!
   assert(notice, 'native download starts only after server staging completes')
-  assert.equal(notice.sourcePreview, true)
+  assert.equal(notice.originPreview, true)
   const stagedId = f.service.stagedAssetId(String(notice.id), 'authenticated-session')
   assert(stagedId)
-  assert.equal(f.assets.temporaryAsset(stagedId)?.origin?.path, join(f.root, '风景 文件.bin'))
+  assert.equal(f.assets.temporaryAttachment(stagedId)?.origin?.path, join(f.root, '风景 文件.bin'))
   // Kept as an Asset, it is a CLI upload of the pane's window, named as it was when read.
-  const { kind, window } = f.assets.temporaryAsset(stagedId)!.from
+  const { kind, window } = f.assets.temporaryAttachment(stagedId)!.from
   assert.deepEqual([kind, window], ['cli', 'Window'])
   assert.equal(f.service.stagedAssetId(String(notice.id), 'other-session'), undefined)
   assert.equal('path' in notice, false, 'browser messages never expose connection provenance')
@@ -617,7 +617,7 @@ test('directories reach only their controlling browser and do not stage file byt
   assert.equal(f.observations.uploadedBytes, 0)
   assert.equal(f.observations.aborted, 0)
   assert.equal(f.observations.finalized, 0)
-  assert.deepEqual(f.store.fileAssetIds(), [])
+  assert.deepEqual(f.store.attachmentIds(), [])
 })
 
 test('directory completion requires acknowledgement from the original socket and session', async (t) => {
@@ -919,7 +919,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
   assert.equal(await f.service.open(interrupted.id(), 'authenticated-session'), undefined)
 })
 
-test('staging creation, write and commit failures fail the helper and clean partial data', async (t) => {
+test('staging creation, write and commit failures fail the CLI and clean partial data', async (t) => {
   for (const uploadFailure of ['create', 'write', 'complete'] as const) {
     await t.test(uploadFailure, async (t) => {
       const f = await fixture(t, { uploadFailure })
@@ -936,12 +936,12 @@ test('staging creation, write and commit failures fail the helper and clean part
         assert.deepEqual(await partials(f.root), [])
         assert.deepEqual(await partials(f.root), [])
       }
-      assert.deepEqual(f.store.fileAssetIds(), [])
+      assert.deepEqual(f.store.attachmentIds(), [])
     })
   }
 })
 
-test('truncated and disconnected helpers cannot publish a file', async (t) => {
+test('truncated and disconnected CLIs cannot publish a file', async (t) => {
   for (const abrupt of [false, true]) {
     const f = await fixture(t),
       transfer = await sender(t, f, 10)

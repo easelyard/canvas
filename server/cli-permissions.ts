@@ -1,5 +1,5 @@
 // What a connection's terminals may do through the Canvas CLI. Enforced on the server, at the
-// bridge: a CLI can claim anything, so every request is decided here before it touches a store.
+// A CLI can claim anything, so every request is decided here before it touches a store.
 import { resolveCli, type CliSettings } from '../shared/settings.ts'
 import type { Connection, Store } from './state.ts'
 
@@ -8,14 +8,14 @@ export function cliSettingsOf(store: Store, connection: Connection): CliSettings
   return resolveCli(store.get<Connection>('connection', connection.id)?.cli, store.settings().cli)
 }
 
-/** What a bridge request is for, by the setting that decides it. */
-type BridgeKind = 'file' | 'directory' | 'url' | 'capture' | 'asset' | 'automation'
+/** What a CLI request is for, by the setting that decides it. */
+type CliRequestKind = 'file' | 'directory' | 'url' | 'capture' | 'asset' | 'automation'
 
 /**
  * Why a request is refused, naming the setting: `canvas open` of files, links and directories is
  * file preview; `canvas preview`, `capture` and `open --preview` are web preview.
  */
-export function bridgeRefusal(settings: CliSettings, kind: BridgeKind): string | undefined {
+export function cliRefusal(settings: CliSettings, kind: CliRequestKind): string | undefined {
   switch (kind) {
     case 'file':
     case 'directory':

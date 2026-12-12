@@ -8,7 +8,7 @@ import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { contentCandidates, scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
-import { readSourceFile, regularSourceFiles } from './source-file.ts'
+import { readConnectionFile, regularConnectionFiles } from './connection-files.ts'
 import { WindowFileService, type WindowFileOptions } from './window-files.ts'
 import { OpenDownloadService } from './open-download.ts'
 import {
@@ -121,7 +121,7 @@ async function fixture(
     registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
     readFile: (connection, path, signal) => {
       reads++
-      return (readFileOverride || readSourceFile)(connection, path, signal)
+      return (readFileOverride || readConnectionFile)(connection, path, signal)
     },
   })
   const app = createApp(
@@ -477,10 +477,10 @@ test('file checks and opens authenticate, check only metadata and stage download
   assert.match(opened.url, /^\/api\/downloads\//u, 'an open is always a staged preview')
   assert.equal('preview' in opened, false)
   assert.equal(f.reads(), 1)
-  assert.equal(opened.sourcePreview, true)
+  assert.equal(opened.originPreview, true)
   const stagedId = f.downloads.stagedAssetId(opened.id, 'first-session')
   assert(stagedId)
-  assert.equal(f.assets.temporaryAsset(stagedId)?.origin?.path, join(f.root, 'report.txt'))
+  assert.equal(f.assets.temporaryAttachment(stagedId)?.origin?.path, join(f.root, 'report.txt'))
   const download = await f.app.request(`http://canvas.test${opened.url}`, {
     headers: { Authorization: 'Bearer first-session' },
   })
@@ -578,7 +578,7 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     path: join(f.root, 'report.txt'),
   })
   assert(
-    asset.files.every((file) => file.current.sourcePreview),
+    asset.files.every((file) => file.current.originPreview),
     'each file keeps its origin',
   )
   assert.equal(
@@ -649,7 +649,7 @@ test('connection file reader streams exact binary bytes and treats names literal
   for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251
   const path = join(f.root, 'literal "quotes" $(nothing) 中文.bin')
   await writeFile(path, bytes)
-  const file = await readSourceFile(f.connection, path, new AbortController().signal)
+  const file = await readConnectionFile(f.connection, path, new AbortController().signal)
   const chunks: Buffer[] = []
   for await (const chunk of file.chunks) {
     assert(chunk.byteLength <= 64 * 1024)
@@ -666,11 +666,11 @@ test('connection file reader rejects directories and FIFOs without waiting for w
     fifo = join(f.root, 'pipe')
   execFileSync('mkfifo', [fifo])
   await assert.rejects(
-    readSourceFile(f.connection, f.root, new AbortController().signal),
+    readConnectionFile(f.connection, f.root, new AbortController().signal),
     /regular file/,
   )
   await assert.rejects(
-    readSourceFile(f.connection, fifo, new AbortController().signal),
+    readConnectionFile(f.connection, fifo, new AbortController().signal),
     /regular file/,
   )
 })
@@ -690,7 +690,7 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
     name,
   ]
   assert.deepEqual(
-    await regularSourceFiles(f.connection, paths, new AbortController().signal),
+    await regularConnectionFiles(f.connection, paths, new AbortController().signal),
     new Map([
       [paths[0], paths[0]],
       [name, name],
@@ -714,7 +714,7 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
   assert.equal(f.reads(), 0)
   const aborted = new AbortController()
   aborted.abort()
-  await assert.rejects(regularSourceFiles(f.connection, paths, aborted.signal))
+  await assert.rejects(regularConnectionFiles(f.connection, paths, aborted.signal))
 })
 
 test('OSC 8 file hostnames are metadata and paths are checked on the selected SSH connection', async (t) => {
@@ -723,7 +723,7 @@ test('OSC 8 file hostnames are metadata and paths are checked on the selected SS
     assert.equal(connection.transport, 'ssh')
     assert.equal(connection.target, 'configured-alias')
     checked = true
-    return regularSourceFiles({ ...connection, transport: 'local' }, paths, signal)
+    return regularConnectionFiles({ ...connection, transport: 'local' }, paths, signal)
   })
   f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'configured-alias' })
   const content = pane([], f.root)

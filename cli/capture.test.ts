@@ -29,7 +29,7 @@ async function unusedPort() {
 
 /**
  * A machine whose Canvas endpoint prepares captures for one Core terminal, as the server does: the
- * header prepares and is answered `prepared`; the helper's `ready` line starts it and is answered
+ * header prepares and is answered `prepared`; the CLI's `ready` line starts it and is answered
  * `ready`; a `stop` action ends it.
  */
 async function fixture(

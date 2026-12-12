@@ -2,11 +2,12 @@
 import { readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
+import { isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
 
 /** How to run this CLI again: the same Node.js, loader flags and entry file. */
 export const selfCommand = () => [process.execPath, ...process.execArgv, process.argv[1]!]
 
-/** A failure the CLI reports as `canvas: <message>`; never server text or bridge details. */
+/** A failure the CLI reports as `canvas: <message>`; never server text or socket details. */
 export class CanvasError extends Error {}
 /** A wrong invocation, reported with its command's usage and exit status 2. */
 export class UsageError extends Error {}
@@ -83,11 +84,11 @@ export async function terminalIdentity(
   if (
     socket &&
     pane &&
-    socket.startsWith('/') &&
+    isSocketPath(socket) &&
     pane.length <= 256 &&
     !/[\x00-\x1f\x7f]/u.test(pane)
   )
-    return { runtime, nativeSocket: await canonical(socket), pane }
+    return { runtime, nativeSocket: isNamedPipe(socket) ? socket : await canonical(socket), pane }
   throw new CanvasError('run this command inside a connected herdr pane')
 }
 
@@ -141,7 +142,7 @@ export const REQUEST_LINE_BYTES = 16384
 /** A request's line, as `send` writes it. */
 export const requestLine = (value: object) => Buffer.from(JSON.stringify(value) + '\n')
 
-/** Writes one request line, refusing one that is too long for the bridge to read. */
+/** Writes one request line, refusing one that is too long for the server to read. */
 export function send(socket: Duplex, value: object, limit = REQUEST_LINE_BYTES): Promise<void> {
   const payload = requestLine(value)
   if (payload.length > limit) throw new CanvasError('Canvas request is too long')

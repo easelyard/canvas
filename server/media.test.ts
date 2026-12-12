@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { MediaTickets } from './media.ts'
 import { AssetStore } from './assets.ts'
-import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
+import { testCanvasId } from './test-ids.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { blobUrl } from './test-blobs.ts'
@@ -206,7 +206,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     await rm(directory, { recursive: true, force: true })
   })
   const canvas = store.put('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Seek fixture',
     nodes: [
       {

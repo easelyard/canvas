@@ -1,3 +1,4 @@
+import { connectionIdentity } from '../shared/connection-endpoint.ts'
 import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
@@ -7,10 +8,11 @@ import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { idPattern, newId } from '../shared/ids.ts'
+import { isSocketPath } from '../shared/socket-path.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
-import { AssetRecords, assetNameSchema, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
@@ -59,10 +61,7 @@ export const runtimeSchema = z
         .string()
         .trim()
         .max(1000)
-        .refine(
-          (value) => value.startsWith('/') && !/[:\x00-\x1f\x7f]/u.test(value),
-          'Use an absolute herdr socket path',
-        )
+        .refine(isSocketPath, 'Use an absolute socket path or a named pipe')
         .optional(),
     ),
   })
@@ -112,21 +111,15 @@ export interface ResolvedRuntime {
   runtime: RuntimeConnection
 }
 
+/** The Connection a joined record belongs to: a runtime names its owner, never itself. */
+export const connectionIdOf = (connection: Connection | RuntimeConnection): string =>
+  'connectionId' in connection ? connection.connectionId : connection.id
+
 export function connectionKey(connection: Connection | RuntimeConnection): string {
-  // Empty form fields select defaults. Nonempty paths remain literal, including
-  // spaces; local connections do not use any of the retained SSH form fields.
   const runtime = 'connectionId' in connection
-  const owner = runtime ? connection.connectionId : connection.id
   return JSON.stringify([
-    owner,
-    connection.transport,
-    ...(connection.transport === 'ssh'
-      ? [
-          connection.target || null,
-          connection.sshIdentityFile || null,
-          connection.sshKnownHostsFile || null,
-        ]
-      : []),
+    connectionIdOf(connection),
+    ...Object.values(connectionIdentity(connection)),
     ...(runtime
       ? [
           connection.id,
@@ -179,7 +172,7 @@ export type TerminalNode = z.infer<typeof terminalNodeSchema>
 export type NoteNode = z.infer<typeof noteNodeSchema>
 export type AssetNode = z.infer<typeof assetNodeSchema>
 export type CanvasNode = z.infer<typeof itemSchema>
-export type FileAsset = {
+export type Attachment = {
   id: string
   filename: string
   size: number
@@ -187,16 +180,16 @@ export type FileAsset = {
   hash: string
   mime: string
   createdAt: number
-  sourcePreview?: boolean
+  originPreview?: boolean
 }
 /** Connection provenance stays server-side; browsers receive only the capability. */
 export interface FileOrigin {
   connectionId: string
-  sourceKey: string
+  connectionKey: string
   path: string
 }
 export type AssetNodeView = AssetNode & { asset: AssetView }
-export type NoteNodeView = NoteNode & { attachments: FileAsset[] }
+export type NoteNodeView = NoteNode & { attachments: Attachment[] }
 /**
  * A staged download's terminal, and how its file was read there: by `canvas open` (the CLI) or a
  * scan's open. An Asset made from it belongs to that terminal and records it as its provenance.
@@ -208,7 +201,7 @@ export interface StagedFrom extends ComposerTarget {
   window?: string
 }
 /** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
-export type FileAssetContext = { origin?: FileOrigin } & (
+export type AttachmentContext = { origin?: FileOrigin } & (
   { canvasId: string; noteId: string } | { composer: ComposerTarget } | { staged: StagedFrom }
 )
 /** Stored content under a filename, as a pasted file names it. */
@@ -226,7 +219,7 @@ export interface Composer extends ComposerTarget {
   content: string
   version: number
 }
-export type ComposerView = Composer & { attachments: FileAsset[] }
+export type ComposerView = Composer & { attachments: Attachment[] }
 export const composerKey = (target: ComposerTarget) => `${target.runtimeId}/${target.windowId}`
 export const isTerminalNode = (node: CanvasNode): node is TerminalNode => node.type === 'terminal'
 export const canvasSchema = z
@@ -250,7 +243,7 @@ interface RemovedCard {
   index: number
   sessionId: string
   expiresAt: number
-  sourceKey?: string
+  connectionKey?: string
   restored: boolean
   timer: ReturnType<typeof setTimeout>
 }
@@ -306,8 +299,6 @@ export class Store extends EventEmitter {
         ...AUTOMATION_SCHEMA,
       ].join('; '),
     )
-    // A database from before Asset names gives every Asset one derived from its first file.
-    assetNameSchema(this.db)
     // A system canvas only owns its background. Its name and generated window
     // layout never enter the editable canvas collection.
     const system = this.db.prepare(
@@ -398,11 +389,11 @@ export class Store extends EventEmitter {
         (item) =>
           item.node.type === 'terminal' &&
           this.resolveRuntime(item.node.runtimeId)?.connection.id === result.id &&
-          item.sourceKey !== key,
+          item.connectionKey !== key,
       )
       // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
       if (previous && connectionKey(previous) !== key)
-        this.automation.removeSource(result.id, 'changed')
+        this.automation.removeConnection(result.id, 'changed')
     }
     this.changed()
     return result
@@ -450,7 +441,7 @@ export class Store extends EventEmitter {
         (runtime) => runtime.connectionId === id,
       )
       for (const runtime of runtimes) this.remove('runtime', runtime.id)
-      this.automation.removeSource(id)
+      this.automation.removeConnection(id)
       for (const key of this.closedWindows.keys())
         if (runtimes.some((runtime) => key.startsWith(`${runtime.id}/`)))
           this.closedWindows.delete(key)
@@ -574,7 +565,7 @@ export class Store extends EventEmitter {
       expiresAt,
       timer,
       restored: false,
-      ...(ownerConnection ? { sourceKey: connectionKey(ownerConnection) } : {}),
+      ...(ownerConnection ? { connectionKey: connectionKey(ownerConnection) } : {}),
     })
     canvas.nodes.splice(index, 1)
     try {
@@ -614,7 +605,7 @@ export class Store extends EventEmitter {
     const node = item.node
     if (node.type === 'terminal') {
       const ownerConnection = this.resolveRuntime(node.runtimeId)?.connection
-      if (!ownerConnection || connectionKey(ownerConnection) !== item.sourceKey) return
+      if (!ownerConnection || connectionKey(ownerConnection) !== item.connectionKey) return
     } else if (node.type === 'asset' && !this.assets.get(node.assetId)) return
     const collision = canvas.nodes.find((current) => current.id === node.id)
     if (
@@ -948,7 +939,7 @@ export class Store extends EventEmitter {
   }
 
   /** Records an attachment with its owning note or composer; false once that owner is gone. */
-  commitFileAsset(asset: FileAsset, context: FileAssetContext): boolean {
+  commitAttachment(attachment: Attachment, context: AttachmentContext): boolean {
     if ('staged' in context) return false
     using transaction = this.begin()
     let owner: string
@@ -962,10 +953,10 @@ export class Store extends EventEmitter {
     }
     this.db
       .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
-      .run(asset.id, asset.filename, asset.hash, asset.createdAt)
+      .run(attachment.id, attachment.filename, attachment.hash, attachment.createdAt)
     this.db
       .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
-      .run(owner, asset.id)
+      .run(owner, attachment.id)
     transaction.commit()
     this.changed()
     return true
@@ -1007,7 +998,7 @@ export class Store extends EventEmitter {
   }
 
   /** New attachments of stored content, without copying bytes; undefined if some content is gone. */
-  private referenceFiles(owner: string, files: readonly StoredFile[]): FileAsset[] | undefined {
+  private referenceFiles(owner: string, files: readonly StoredFile[]): Attachment[] | undefined {
     if (files.some((file) => !this.hasBlob(file.hash))) return
     const insert = this.db.prepare(
       'INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)',
@@ -1017,7 +1008,7 @@ export class Store extends EventEmitter {
       const id = randomUUID()
       insert.run(id, safeFilename(file.filename), file.hash, Date.now())
       link.run(owner, id)
-      return this.fileAsset(id)!
+      return this.attachment(id)!
     })
   }
 
@@ -1025,7 +1016,7 @@ export class Store extends EventEmitter {
     canvasId: string,
     noteId: string,
     files: readonly StoredFile[],
-  ): FileAsset[] | undefined {
+  ): Attachment[] | undefined {
     using transaction = this.begin()
     if (!this.hasNote(canvasId, noteId)) return
     const assets = this.referenceFiles(noteId, files)
@@ -1131,7 +1122,7 @@ export class Store extends EventEmitter {
   referenceComposerFiles(
     target: ComposerTarget,
     files: readonly StoredFile[],
-  ): FileAsset[] | undefined {
+  ): Attachment[] | undefined {
     using transaction = this.begin()
     if (!this.acceptsWindow(target)) return
     const assets = this.referenceFiles(this.ensureComposer(target).id, files)
@@ -1163,13 +1154,13 @@ export class Store extends EventEmitter {
     return true
   }
 
-  noteAttachments(noteId: string): FileAsset[] {
+  noteAttachments(noteId: string): Attachment[] {
     return this.db
       .prepare(
         'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash JOIN note_attachments n ON n.attachment_id=f.id WHERE n.note_id=? ORDER BY f.rowid',
       )
       .all(noteId)
-      .map((row) => this.fileAssetFromRow(row))
+      .map((row) => this.attachmentFromRow(row))
   }
 
   private assetNoteIds(assetId: string): Set<string> {
@@ -1184,24 +1175,24 @@ export class Store extends EventEmitter {
     return node.type === 'note' && noteIds.has(node.id)
   }
 
-  fileAsset(id: string): FileAsset | undefined {
+  attachment(id: string): Attachment | undefined {
     const row = this.db
       .prepare(
         'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash WHERE f.id=?',
       )
       .get(id)
-    return row ? this.fileAssetFromRow(row) : undefined
+    return row ? this.attachmentFromRow(row) : undefined
   }
 
-  fileAssetForCanvas(id: string, canvasId: string): FileAsset | undefined {
+  attachmentForCanvas(id: string, canvasId: string): Attachment | undefined {
     const canvas = this.get<Canvas>('canvas', canvasId)
     const owners = this.assetNoteIds(id)
     return canvas?.nodes.some((node) => this.nodeReferencesAsset(node, owners))
-      ? this.fileAsset(id)
+      ? this.attachment(id)
       : undefined
   }
 
-  private fileAssetFromRow(row: Record<string, unknown>): FileAsset {
+  private attachmentFromRow(row: Record<string, unknown>): Attachment {
     return {
       id: String(row.id),
       filename: String(row.filename),
@@ -1212,14 +1203,14 @@ export class Store extends EventEmitter {
     }
   }
 
-  fileAssetIds(): string[] {
+  attachmentIds(): string[] {
     return this.db
       .prepare('SELECT id FROM attachments')
       .all()
       .map((row) => String(row.id))
   }
 
-  fileAssetReferenced(id: string): boolean {
+  attachmentReferenced(id: string): boolean {
     const owners = this.assetNoteIds(id)
     if (
       this.db
@@ -1247,8 +1238,8 @@ export class Store extends EventEmitter {
     )
   }
 
-  removeFileAssetIfUnreferenced(id: string): boolean {
-    if (this.fileAssetReferenced(id)) return false
+  removeAttachmentIfUnreferenced(id: string): boolean {
+    if (this.attachmentReferenced(id)) return false
     return this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
   }
 

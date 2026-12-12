@@ -3,7 +3,7 @@ import type { AssetStore } from '../assets.ts'
 import type { AutomationService } from '../automation.ts'
 import type { CompletionReads } from '../completion-reads.ts'
 import type { DownloadResponse } from '../media.ts'
-import type { ConnectionWatchers } from '../source-watchers.ts'
+import type { ConnectionWatchers } from '../connection-watchers.ts'
 import type { FileOrigin, Connection, Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
 import type { RecordingService } from '../recording.ts'
@@ -25,7 +25,7 @@ export interface AppOptions {
     sessionId: string,
     publicBase: string,
   ) => Promise<{ id: string; url: string }>
-  closeOpenBridge?: (connectionId: string) => void | Promise<void>
+  closeOpenCommands?: (connectionId: string) => void | Promise<void>
   assets?: AssetStore
   /** The staged file a download ticket of this session names. */
   stagedAssetId?: (ticket: string, sessionId: string) => string | undefined

@@ -11,7 +11,7 @@ import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { OpenDownloadService } from './open-download.ts'
-import { SourcePreviewService } from './source-preview.ts'
+import { OriginPreviewService } from './origin-preview.ts'
 import { Store, connectionKey, type Canvas, type FileOrigin, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { Readable } from 'node:stream'
@@ -66,7 +66,7 @@ function previewMachine() {
 }
 
 async function fixture(t: TestContext, idleTtlMs?: number) {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-source-preview-'))
+  const root = await mkdtemp(join(tmpdir(), 'canvas-origin-preview-'))
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
   store.addSession('owner')
@@ -79,7 +79,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   store.put('connection', connection)
   const machine = previewMachine()
   const captures = new CaptureService(store)
-  const previews = new SourcePreviewService(store, captures, idleTtlMs)
+  const previews = new OriginPreviewService(store, captures, idleTtlMs)
   const runtime = store.createRuntime({
     connectionId: connection.id,
     name: 'Herdr',
@@ -105,7 +105,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       assets,
       previewFile: (ticket, session, base) => {
         const id = downloads.stagedAssetId(ticket, session)
-        return previews.open(id ? assets.temporaryAsset(id)?.origin : undefined, session, base)
+        return previews.open(id ? assets.temporaryAttachment(id)?.origin : undefined, session, base)
       },
       previewOrigin: (origin, session, base) => previews.open(origin, session, base),
     },
@@ -128,7 +128,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'Fixture', nodes: [] })
   const origin: FileOrigin = {
     connectionId: connection.id,
-    sourceKey: connectionKey(connection),
+    connectionKey: connectionKey(connection),
     path: file,
   }
   const name = '演示 (one).html'
@@ -147,7 +147,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
         ...(includeOrigin ? { origin } : {}),
       })
       const id = downloads.registerStaged(staged.id, 'owner')
-      return { id, sourcePreview: !!staged.sourcePreview, endpoint: `/api/downloads/${id}/preview` }
+      return { id, originPreview: !!staged.originPreview, endpoint: `/api/downloads/${id}/preview` }
     }
     const { hash } = await assets.receive(Readable.from([Buffer.from('copy')]), 4)
     const kept = store.assets.create({
@@ -160,7 +160,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
             ? {
                 origin: {
                   connectionId: connection.id,
-                  sourceKey: connectionKey(connection),
+                  connectionKey: connectionKey(connection),
                   path: file,
                 },
               }
@@ -170,7 +170,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     })
     return {
       id: kept.id,
-      sourcePreview: !!kept.files[0]!.current.sourcePreview,
+      originPreview: !!kept.files[0]!.current.originPreview,
       endpoint: `/api/assets/${kept.id}/preview`,
     }
   }
@@ -236,7 +236,7 @@ async function waitFor(check: () => boolean | Promise<boolean>, message: string)
 test('HTML connection preview serves the original directory through capture and reuses one preview', async (t) => {
   const f = await fixture(t),
     opened = await f.asset()
-  assert.equal(opened.sourcePreview, true)
+  assert.equal(opened.originPreview, true)
   assert.deepEqual(f.store.assets.file(opened.id, f.name)?.origin, f.origin)
   assert(
     !JSON.stringify(f.store.snapshot()).includes(f.file),

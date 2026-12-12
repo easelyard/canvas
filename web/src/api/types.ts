@@ -79,9 +79,9 @@ export interface NoteCanvasNode extends NodeLayout {
   title: string
   content: string
   color: NoteColor
-  attachments?: FileAsset[]
+  attachments?: Attachment[]
 }
-export interface FileAsset {
+export interface Attachment {
   id: string
   filename: string
   size: number
@@ -89,7 +89,7 @@ export interface FileAsset {
   hash: string
   mime: string
   createdAt: number
-  sourcePreview?: boolean
+  originPreview?: boolean
 }
 export interface AssetCanvasNode extends NodeLayout {
   type: 'asset'
@@ -118,7 +118,7 @@ export interface ComposerView {
   windowId: string
   content: string
   version: number
-  attachments: FileAsset[]
+  attachments: Attachment[]
 }
 export interface SharedState {
   instanceId: string
@@ -149,7 +149,7 @@ export interface TerminalData {
   height: number
   available: boolean
   closed?: boolean
-  connectionOffline?: boolean
+  runtimeOffline?: boolean
   status: ProgramStatus
   statusFresh: boolean
   progress?: WindowProgress
@@ -158,7 +158,7 @@ export interface TerminalData {
   focus: boolean
   mobile?: boolean
   /** `spaceId` is the space that holds the window now, where the new tab opens. */
-  newTab?: { spaceId: string; pending(): boolean; create(): void }
+  newWindow?: { spaceId: string; pending(): boolean; create(): void }
   canvasJump?: {
     /** The canvases beside this one that also hold the window. */
     previous?: CanvasEntry
@@ -185,7 +185,7 @@ export interface NoteData extends NoteCanvasNode {
 }
 export interface AssetData extends AssetCanvasNode {
   zoomKey: string
-  instanceId: string
+  instanceKey: string
   canvasId: string
   canPersistView: () => boolean
   mobile?: boolean

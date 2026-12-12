@@ -3,7 +3,7 @@ import { machines } from './machine.ts'
 import { withoutFileLocation } from '../shared/content-candidates.ts'
 import type { Connection } from './state.ts'
 
-export interface SourceFile {
+export interface ConnectionFile {
   filename: string
   size: number
   chunks: AsyncIterable<Uint8Array>
@@ -16,7 +16,7 @@ const validPath = (path: string) =>
   !/[\x00-\x1f\x7f-\x9f]/u.test(path)
 
 /** A single bounded metadata check; no candidate file is opened or read. */
-export async function regularSourceFiles(
+export async function regularConnectionFiles(
   connection: Connection,
   paths: string[],
   signal: AbortSignal,
@@ -62,11 +62,11 @@ export async function regularSourceFiles(
 }
 
 /** One user-selected file over the configured connection transport; no shell expansion. */
-export async function readSourceFile(
+export async function readConnectionFile(
   connection: Connection,
   path: string,
   signal: AbortSignal,
-): Promise<SourceFile> {
+): Promise<ConnectionFile> {
   if (!validPath(path)) throw new Error('Invalid file path')
   signal.throwIfAborted()
   const stream = await machines().stream(connection, { kind: 'file', path }, { signal })

@@ -106,7 +106,7 @@ export default {
     colors: { yellow: 'Yellow', blue: 'Blue', green: 'Green', pink: 'Pink', neutral: 'Gray' },
   },
   overview: {
-    newTab: 'New tab',
+    newWindow: 'New window',
     newSpace: 'New space',
     createIn: '{action} · {context}',
     unavailable: 'Connection unavailable',

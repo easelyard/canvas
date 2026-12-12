@@ -31,7 +31,7 @@ import {
   withProgress,
   type RuntimeResource,
 } from './runtimes.ts'
-import { parseSshTarget, shellQuote, sshOptions } from './source-command.ts'
+import { parseSshTarget, shellQuote, sshOptions } from './connection-command.ts'
 import { releaseConnection } from './lifecycle.ts'
 import type { Connection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'

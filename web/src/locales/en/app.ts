@@ -56,7 +56,6 @@ export default {
   saving: 'Saving…',
   saved: 'Saved',
   saveFailed: 'Save failed – retry',
-  newTab: 'New tab',
   name: 'Name',
   windowName: 'Window name',
   renameSpace: 'Rename space',

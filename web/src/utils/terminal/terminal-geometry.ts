@@ -1,3 +1,5 @@
+import { cells } from '../../../../shared/window-size'
+
 export interface TerminalGrid {
   cols: number
   rows: number
@@ -17,10 +19,9 @@ export function fitTerminalGrid(
   available: { width: number; height: number },
   cell: { width: number; height: number },
 ): TerminalGrid {
-  const count = (length: number, each: number) => Math.floor(length / each + 1e-6)
   return {
-    cols: Math.max(2, Math.min(500, count(available.width, cell.width))),
-    rows: Math.max(1, Math.min(200, count(available.height, cell.height))),
+    cols: Math.max(2, Math.min(500, cells(available.width, cell.width))),
+    rows: Math.max(1, Math.min(200, cells(available.height, cell.height))),
   }
 }
 

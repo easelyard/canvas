@@ -18,6 +18,8 @@ export const idDigits = 12
 const alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
 /** The digits Crockford's alphabet allows, as a pattern. */
 const digits = '[0-9a-hjkmnp-tv-z]'
+/** The digit class, for a key of this encoding outside the `cv…` families. */
+export const idDigitsPattern = digits
 
 /** A kind's prefix, `cvs_` for a session and so on: what a person reads first. */
 export const idPrefix = (kind: IdKind) => `cv${idKinds[kind]}_`
@@ -33,6 +35,8 @@ export function idPattern(kind: IdKind): RegExp {
   return pattern
 }
 export const isId = (kind: IdKind, value: string) => idPattern(kind).test(value)
+/** A kind's id without anchors, for embedding inside a larger pattern. */
+export const idSource = (kind: IdKind) => `${idPrefix(kind)}${digits}{${idDigits}}`
 
 /** Twelve Crockford digits from random bytes, shared by the record and browser-local families. */
 export const randomDigits = (random: Uint8Array) =>

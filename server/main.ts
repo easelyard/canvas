@@ -22,19 +22,19 @@ import {
   terminalControl,
   withProgress,
 } from './runtimes.ts'
-import { ConnectionWatchers } from './source-watchers.ts'
-import { editorAuthority } from './source-command.ts'
+import { ConnectionWatchers } from './connection-watchers.ts'
+import { editorAuthority } from './connection-command.ts'
 import { MAX_HEADER, OpenDownloadService } from './open-download.ts'
-import { serveAssetRequest } from './asset-bridge.ts'
+import { serveAssetRequest } from './cli-assets.ts'
 import { AutomationService } from './automation.ts'
-import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
+import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { AssetStore } from './assets.ts'
 import { UploadService } from './uploads.ts'
 import { WindowFileService } from './window-files.ts'
 import { UrlForwardService } from './url-forward.ts'
 import { CaptureService, serveCaptureRequest } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
-import { SourcePreviewService } from './source-preview.ts'
+import { OriginPreviewService } from './origin-preview.ts'
 import { RecordingService } from './recording.ts'
 import { LiveService } from './live.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
@@ -134,7 +134,7 @@ const automation = new AutomationService({
 })
 watchers.changes.subscribe((resource) => automation.observe(resource))
 const uploads = new UploadService(terminals)
-const sourcePreviews = new SourcePreviewService(store, captures)
+const originPreviews = new OriginPreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
 const socketSessions = new WeakMap<import('ws').WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
@@ -152,7 +152,7 @@ const downloads = new OpenDownloadService({
     serveAssetRequest({ store, files: assets, connection, runtimeId, window }, header, socket),
   automation: (runtime, window, header, socket) =>
     automation.serve(runtime, window, header, socket),
-  refusal: (connection, kind) => bridgeRefusal(cliSettingsOf(store, connection), kind),
+  refusal: (connection, kind) => cliRefusal(cliSettingsOf(store, connection), kind),
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
@@ -191,13 +191,13 @@ const app = createApp(store, account, terminals, {
   openDownload: (ticket, session) => downloads.open(ticket, session),
   previewFile: (ticket, session, publicBase) => {
     const id = downloads.stagedAssetId(ticket, session)
-    return sourcePreviews.open(
-      id ? assets.temporaryAsset(id)?.origin : undefined,
+    return originPreviews.open(
+      id ? assets.temporaryAttachment(id)?.origin : undefined,
       session,
       publicBase,
     )
   },
-  closeOpenBridge: (connectionId) => {
+  closeOpenCommands: (connectionId) => {
     machine.stop(connectionId)
     releaseConnection(connectionId)
     uploads.closeConnection(connectionId)
@@ -212,7 +212,7 @@ const app = createApp(store, account, terminals, {
   recordings,
   live,
   stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
-  previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
+  previewOrigin: (origin, session, base) => originPreviews.open(origin, session, base),
   openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   automation,
   stopCapture: (id, session) => captures.stop(id, session),
@@ -521,7 +521,7 @@ async function stop() {
   automation[Symbol.dispose]()
   windowFiles.close()
   await captures.close()
-  await sourcePreviews.close()
+  await originPreviews.close()
   await urlForwards.close()
   await uploads.closeAll()
   // A stream ends before its window does, so the server is told it finished rather than lost.

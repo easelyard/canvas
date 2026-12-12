@@ -10,7 +10,7 @@ import { segment, write } from '../../api/api'
 import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { contentFontReady } from '../../composables/settings/content-font'
-import { confirmAction, editCanvasName, editSource } from '../../composables/workspace/dialogs'
+import { confirmAction, editCanvasName, editConnection } from '../../composables/workspace/dialogs'
 import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -466,7 +466,7 @@ const menuUi = ref({
           :label="t('app.addConnection')"
           :title="t('app.addConnection')"
           :ui="labelled"
-          @click="editSource()"
+          @click="editConnection()"
         />
         <UButton
           v-else-if="scene.custom.value && !page"

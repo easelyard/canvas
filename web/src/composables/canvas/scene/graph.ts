@@ -106,9 +106,9 @@ export function useCanvasGraph(scene: CanvasScene) {
     const config = workspace.connections.find((item) => item.id === runtime?.connectionId)
     const canvasId = scene.canvas.value?.id
     const canvases = workspace.windowCanvases(node.runtimeId, node.windowId)
-    const visual = windowVisualState(found.connection, found.window, workspace.freshStatuses)
+    const visual = windowVisualState(found.runtime, found.window, workspace.freshStatuses)
     const closed = windowIsClosed(
-      found.connection,
+      found.runtime,
       node.windowId,
       liveTerminalMetadata.value.get(windowKey(node)),
     )
@@ -117,13 +117,13 @@ export function useCanvasGraph(scene: CanvasScene) {
       preferenceKey: config
         ? terminalIdentityKey(activeInstance.value.id, config, runtime?.id || '', node.windowId)
         : '',
-      newTab: canvasId
+      newWindow: canvasId
         ? {
             spaceId: found.spaceId,
             pending: () =>
               scene.windows.creating.has(scene.windows.creationId(node.runtimeId, found.spaceId)),
             create: () =>
-              scene.windows.createTab(node.runtimeId, found.spaceId, {
+              scene.windows.createWindow(node.runtimeId, found.spaceId, {
                 canvasId,
                 anchor: { ...node },
                 focusedId: scene.focus.terminal.value?.id,
@@ -142,10 +142,10 @@ export function useCanvasGraph(scene: CanvasScene) {
         found.window?.name ||
         cachedTerminalView(node.runtimeId, node.windowId)?.name ||
         t(closed ? 'app.closedWindow' : 'app.window'),
-      subtitle: `${found.connection?.name || config?.name || t('app.unknownConnection')} / ${found.space?.name || t('app.space')}`,
-      available: !!found.window && !found.connection?.error,
+      subtitle: `${found.runtime?.name || config?.name || t('app.unknownConnection')} / ${found.space?.name || t('app.space')}`,
+      available: !!found.window && !found.runtime?.error,
       closed,
-      connectionOffline: !!found.connection?.error,
+      runtimeOffline: !!found.runtime?.error,
       panes: found.window?.panes || [],
       overview: system,
       focus: false,
@@ -197,11 +197,11 @@ export function useCanvasGraph(scene: CanvasScene) {
     }
   }
   function assetData(node: AssetCanvasNode, focus = false): AssetData {
-    const instanceId = activeInstance.value.id
+    const instanceKey = activeInstance.value.id
     return {
       ...node,
-      zoomKey: cardZoomKey(instanceId, node.id),
-      instanceId,
+      zoomKey: cardZoomKey(instanceKey, node.id),
+      instanceKey,
       canvasId: scene.route.canvasId.value,
       mobile: shell.mobile,
       focus,
@@ -262,7 +262,7 @@ export function useCanvasGraph(scene: CanvasScene) {
         pending: () => scene.windows.creating.has(id),
         create: () =>
           spaceId
-            ? scene.windows.createTab(resource.id, spaceId)
+            ? scene.windows.createWindow(resource.id, spaceId)
             : scene.windows.createSpace(resource.id),
       },
     }

@@ -7,6 +7,8 @@ export type PastePart =
       image?: boolean
     }
 
+import { attachmentTokens } from './attachment.ts'
+
 // Keep the complete begin message comfortably below the 128 KiB socket limit.
 export const MAX_UPLOAD_BEGIN_BYTES = 120 * 1024
 export const MAX_PASTE_PARTS = 2048
@@ -72,7 +74,6 @@ export function renderPasteParts(parts: readonly PastePart[], paths: readonly st
     .join('')
 }
 
-const attachmentTokens = /￼([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})￼/giu
 /**
  * Note content becomes terminal paste parts: repeated files are delivered once,
  * and attachments without surrounding text are separated like a native drop.

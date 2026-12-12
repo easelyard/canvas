@@ -14,7 +14,7 @@ import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
 import type { ProgramStatus, Connection, RuntimeResource } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import { confirmAction, editSource } from '../../composables/workspace/dialogs'
+import { confirmAction, editConnection } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowActionsMenu from './WindowActionsMenu.vue'
@@ -104,7 +104,7 @@ function removeConnection(connection: Connection) {
     }"
   >
     <template #body>
-      <UButton icon="i-lucide-plus" block @click="editSource()">
+      <UButton icon="i-lucide-plus" block @click="editConnection()">
         {{ t('app.addConnection') }}
       </UButton>
       <FeatureSkeleton
@@ -158,7 +158,7 @@ function removeConnection(connection: Connection) {
             size="sm"
             :title="t('app.editConnection')"
             :aria-label="t('app.editConnection')"
-            @click.stop="editSource(connection)"
+            @click.stop="editConnection(connection)"
           />
           <UButton
             icon="i-lucide-trash"
@@ -230,7 +230,7 @@ function removeConnection(connection: Connection) {
                     size="xs"
                     :title="t('app.newWindow')"
                     :aria-label="t('app.newWindow')"
-                    @click="tree.newTab(runtime.id, space.id)"
+                    @click="tree.newWindow(runtime.id, space.id)"
                   />
                   <UButton
                     icon="i-lucide-pencil"

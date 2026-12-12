@@ -41,7 +41,7 @@ import canvasIcon from '../../../public/icons/canvas.svg?raw'
 
 const props = defineProps<{
   instanceId: string
-  backendId: string
+  serverInstanceId: string
   resources: RuntimeResource[]
   displayResources: RuntimeResource[]
   focus?: PaneFocus
@@ -53,7 +53,7 @@ const { t } = useI18n()
 const toast = useToast(),
   context = apiContext()
 const workspace = useWorkspaceStore()
-const dnd = useDnd(props.backendId)
+const dnd = useDnd(props.instanceId)
 /** An agent's own status change, as opposed to a notice a program asked for or an update. */
 function agentNotice(event: CanvasNotification) {
   return (event.kind === 'attention' || event.kind === 'done') && event.origin !== 'program'
@@ -69,7 +69,7 @@ function agentMuted(runtimeId: string, windowId: string) {
 const agentAllowed = (event: CanvasNotification) =>
   !event.runtimeId || !agentMuted(event.runtimeId, event.windowId ?? '')
 const owner = uuid(),
-  toastPrefix = `notification:${context.revision}:${props.backendId}:`
+  toastPrefix = `notification:${context.revision}:${props.serverInstanceId}:`
 let releaseOwner = holdNotificationOwner(owner),
   pageActive = true
 interface Notice {
@@ -130,7 +130,7 @@ function online(runtimeId?: string) {
   )
 }
 function syncFocus() {
-  void syncNotificationFocus(props.backendId, owner, props.focus, current)
+  void syncNotificationFocus(props.serverInstanceId, owner, props.focus, current)
 }
 // A page already in front records its focus for this backend now, not at its next change.
 onMounted(syncFocus)
@@ -194,7 +194,7 @@ function description(event: CanvasNotification) {
   const target = notificationTarget(event, props.resources)
   return [
     target
-      ? [target.connection.name, target.space.name, target.pane?.name].filter(Boolean).join(' / ')
+      ? [target.runtime.name, target.space.name, target.pane?.name].filter(Boolean).join(' / ')
       : undefined,
     event.body,
   ]
@@ -216,7 +216,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
   if (event.kind === 'attention' && interacting(event)) {
     if (previous?.toast) toast.remove(previous.toast)
     active.set(key, { event, focus, dismissed: true })
-    void deliverNotificationEffects(props.backendId, event, {
+    void deliverNotificationEffects(props.serverInstanceId, event, {
       title: '',
       body: '',
       url: '',
@@ -290,7 +290,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
     view: 'paged',
     page: `${event.runtimeId}/${event.windowId}`,
   })
-  void deliverNotificationEffects(props.backendId, event, {
+  void deliverNotificationEffects(props.serverInstanceId, event, {
     title: heading,
     body,
     url: url.href,
@@ -410,7 +410,7 @@ useEventListener(window, 'pagehide', () => {
   clearTimeout(timer)
   pending.clear()
   releaseOwner()
-  void syncNotificationFocus(props.backendId, owner, undefined, () => false)
+  void syncNotificationFocus(props.serverInstanceId, owner, undefined, () => false)
   void updateNotificationBadge(owner, 0, false, true)
 })
 useEventListener(window, 'pageshow', () => {
@@ -426,7 +426,7 @@ if ('serviceWorker' in navigator)
     const data = event.data
     if (
       data?.type !== 'canvas:notification-open' ||
-      data.instance !== props.backendId ||
+      data.instance !== props.serverInstanceId ||
       typeof data.connectionId !== 'string' ||
       typeof data.runtimeId !== 'string' ||
       typeof data.windowId !== 'string'
@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
     icon.href = originalIcon
     icon.type = 'image/svg+xml'
   }
-  void syncNotificationFocus(props.backendId, owner, undefined, () => false)
+  void syncNotificationFocus(props.serverInstanceId, owner, undefined, () => false)
   void updateNotificationBadge(owner, 0, false, true)
   releaseOwner()
 })

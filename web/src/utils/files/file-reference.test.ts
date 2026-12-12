@@ -11,9 +11,9 @@ import {
 
 const connection = { base: 'https://connection.example/prefix/', token: 'DUMMY_SOURCE_TOKEN' }
 const reference = {
-  instance: '11111111-1111-4111-8111-111111111111',
+  instance: 'i_111111111111',
   base: connection.base,
-  assetId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  attachmentId: '11111111-1111-4111-8111-111111111111',
   hash: 'abababababababababababababababababababababababababababababababab',
   filename: 'report 1.txt',
 }
@@ -46,6 +46,16 @@ test('file drag payload binds the saved connection identity without a token or f
     parseFileReference(JSON.stringify({ ...reference, url: 'https://ignored.example' })),
     reference,
   )
+})
+
+test('a reference names a browser instance and a stored asset by their own id shapes', () => {
+  assert.deepEqual(parseFileReference(JSON.stringify(reference)), reference)
+  for (const broken of [
+    { ...reference, instance: '11111111-1111-4111-8111-111111111111' },
+    { ...reference, instance: 'https://unknown.example' },
+    { ...reference, attachmentId: 'cva_222222222222' },
+  ])
+    assert.equal(parseFileReference(JSON.stringify(broken)), undefined)
 })
 
 test('explicit cross-instance reads use only connection credentials and preserve bytes, filename and MIME', async () => {

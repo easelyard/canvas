@@ -106,7 +106,7 @@ export default {
     colors: { yellow: '黄色', blue: '蓝色', green: '绿色', pink: '粉色', neutral: '灰色' },
   },
   overview: {
-    newTab: '新建 Tab',
+    newWindow: '新建窗口',
     newSpace: '新建 Space',
     createIn: '{action} · {context}',
     unavailable: '连接不可用',

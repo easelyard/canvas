@@ -62,7 +62,7 @@ export default {
   empty: '请至少选择一个文件',
   tooMany: '一个资源最多 4096 个文件',
   unreadable: '有拖入的文件无法读取',
-  otherInstance: '此资源属于另一个 Canvas',
+  otherInstance: '此资源属于另一个 Canvas 实例',
   back: '返回文件列表',
   previewSite: '作为站点预览',
   previous: '上一个文件',

@@ -13,7 +13,7 @@ test('the Source/Rendered toggle keeps its place while the text tools come and g
     highlighted: ref(true),
   }
   const slots = (filename: string) =>
-    useTextPreviewActions(filename, view, { sourcePreview: true, preview() {} }).value.map(
+    useTextPreviewActions(filename, view, { originPreview: true, preview() {} }).value.map(
       (item) => item.slot,
     )
   view.rendered.value = true
@@ -63,7 +63,7 @@ test('a page of a site toggles the site in place, and the text tools go while it
   )
   assert.equal(actions.value[0]!.checked, true)
   const original = useTextPreviewActions('index.html', view, {
-    sourcePreview: true,
+    originPreview: true,
     preview() {},
     site: true,
   })

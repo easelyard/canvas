@@ -1,7 +1,7 @@
 // The terminal socket: one per browser tab, carrying a channel for each window it shows.
 //
 // The first message authenticates the socket (websocket-auth.ts). After that:
-//   browser to server   { type: 'open', channel, view, attempt, maximized, connectionId, spaceId,
+//   browser to server   { type: 'open', channel, view, attempt, maximized, runtimeId, spaceId,
 //                         windowId }
 //                       { type: 'close', channel }
 //                       { channel, seq, ...message }, a window message (terminals.ts)

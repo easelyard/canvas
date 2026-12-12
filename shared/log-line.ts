@@ -26,7 +26,6 @@ export type LogEvent =
   | 'long-task'
   | 'frame-gap'
   | 'event-loop'
-  | 'tunnel'
   | 'watch'
   | 'network'
   | 'send'

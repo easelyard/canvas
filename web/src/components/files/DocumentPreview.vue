@@ -37,7 +37,7 @@ const menu = useTextPreviewActions(
   filename,
   { rendered, wrap, formatted, highlighted },
   {
-    sourcePreview: () => /\.html?$/i.test(filename),
+    originPreview: () => /\.html?$/i.test(filename),
     hideSite: () => !/\.html?$/i.test(filename),
     preview: openOriginal,
   },
@@ -86,7 +86,7 @@ onBeforeUnmount(() => controller.abort())
           v-model:formatted="formatted"
           v-model:highlighted="highlighted"
           :filename="filename"
-          :source-preview="/\.html?$/i.test(filename)"
+          :origin-preview="/\.html?$/i.test(filename)"
           :hide-site="!/\.html?$/i.test(filename)"
           @preview="openOriginal"
         />

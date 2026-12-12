@@ -73,9 +73,6 @@ export interface AutomationSummary {
   sessions: Array<{ id: string; name: string; state: AutomationSessionState }>
   prompts: AutomationPrompt[]
 }
-/** The summary of no automation: no sessions, nothing waiting. */
-export const noAutomation = (): AutomationSummary => ({ revision: 0, sessions: [], prompts: [] })
-
 /** A window's automation, as every viewer of it holds it: a window state, like its recording. */
 export interface AutomationWindowState {
   type: 'automation'

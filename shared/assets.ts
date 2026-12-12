@@ -33,7 +33,7 @@ export interface AssetVersionView {
   createdAt: number
   provenance: AssetProvenance
   /** Read from a connection, so HTML can be previewed from its original directory. */
-  sourcePreview?: true
+  originPreview?: true
 }
 
 export interface AssetFileView {

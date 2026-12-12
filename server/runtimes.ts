@@ -4,10 +4,11 @@ import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
-import { validateConnection } from './source-command.ts'
+import { validateConnection } from './connection-command.ts'
 import { readMark } from './sequence.ts'
 import { machines } from './machine.ts'
 import { parseCoreSocket } from './core/endpoint.ts'
+import { discoverRuntime } from './runtime-endpoints.ts'
 import { parseHerdrSockets } from './herdr/api.ts'
 import {
   followRuntime,
@@ -15,7 +16,7 @@ import {
   type FollowListener,
   type Following,
   type StartWatch,
-} from './source-follow.ts'
+} from './runtime-follow.ts'
 import { coreRuntime } from './core/runtime.ts'
 import { herdrRuntime } from './herdr/runtime.ts'
 
@@ -133,7 +134,7 @@ export interface Runtime {
   resources(connection: RuntimeConnection): Promise<RuntimeListing>
   /** Reports what `resources` would list, whenever it may have changed. */
   watch: StartWatch<RuntimeListing>
-  /** The socket a canvas helper on the connection talks to. */
+  /** The command socket the canvas CLI on the connection talks to. */
   nativeSocket(connection: RuntimeConnection): Promise<string>
   createSpace(
     connection: RuntimeConnection,
@@ -180,18 +181,9 @@ export async function probeRuntime(
 
 /** The native sockets a runtime listens on, as its machine reports them. */
 export async function runtimeSockets(runtime: RuntimeConnection): Promise<string[]> {
-  const value = await machines().request(
-    runtime,
-    {
-      operation: 'discover-runtime',
-      runtime: runtime.runtime,
-      ...(runtime.herdrSession ? { session: runtime.herdrSession } : {}),
-      ...(runtime.herdrSocket ? { socket: runtime.herdrSocket } : {}),
-    },
-    { timeoutMs: 5_000 },
-  )
-  if (runtime.runtime === 'hc') return [parseCoreSocket(JSON.stringify(value))]
-  const paths = parseHerdrSockets(JSON.stringify(value))
+  const value = await machines().request(runtime, discoverRuntime(runtime), { timeoutMs: 5_000 })
+  if (runtime.runtime === 'hc') return [parseCoreSocket(value)]
+  const paths = parseHerdrSockets(value)
   return [paths.api, paths.client]
 }
 

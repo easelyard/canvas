@@ -46,7 +46,7 @@ import {
   type Runtime,
   type Store,
 } from './state.ts'
-import type { FollowListener, Following } from './source-follow.ts'
+import type { FollowListener, Following } from './runtime-follow.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { RecordingService } from './recording.ts'
 
@@ -116,7 +116,7 @@ async function waitForQuiet(
   }
 }
 
-/** What a bridge request may ask; the frame (secret, socket, pane) is checked before this. */
+/** What a CLI request may ask; the frame (secret, socket, pane) is checked before this. */
 const requestSchema = z.object({
   action: z.enum([
     'start',
@@ -138,7 +138,7 @@ const requestSchema = z.object({
   timeout: z.number().finite().min(0).max(86_400).optional(),
   output: z.string().min(1).max(4096).optional(),
   quiet: z.number().finite().positive().max(86_400).optional(),
-  // The bridge reads one line of at most 16 KiB, which bounds it.
+  // The CLI reads one line of at most 16 KiB, which bounds it.
   text: z.string().optional(),
   keys: z.array(z.string().min(1).max(64)).min(1).max(256).optional(),
   wait: z.boolean().optional(),
@@ -532,7 +532,7 @@ export class AutomationService implements Disposable {
     }
   }
 
-  // A terminal's request, over its connection's bridge.
+  // A terminal's request, over its connection's command socket.
   async serve(
     connection: RuntimeConnection,
     window: { id: string; name: string } | undefined,
@@ -544,7 +544,7 @@ export class AutomationService implements Disposable {
     socket.on('data', () => socket.destroy())
     socket.once('end', () => abort.abort())
     socket.once('close', () => abort.abort())
-    // A CLI may have gone while the bridge matched its pane: then nothing it asked is done.
+    // A CLI may have gone while its request was matched to a pane: then nothing it asked is done.
     if (socket.destroyed || socket.readableEnded) abort.abort()
     socket.resume()
     const reply = (value: object) => {
@@ -552,7 +552,7 @@ export class AutomationService implements Disposable {
     }
     const parsed = requestSchema.safeParse(header)
     if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
-    // The bridge names the pane's window only when its connection lists the pane: a pane it does
+    // The CLI names the pane's window only when its connection lists the pane: a pane it does
     // not know, whatever the CLI says, is outside any pane ('').
     const pane = window && typeof header.paneId === 'string' ? header.paneId : ''
     try {

@@ -117,7 +117,7 @@ async function fixture(t: TestContext) {
       if (end < 0) return
       header = JSON.parse(data.subarray(0, end).toString()) as Header
       headers.push(header)
-      assert.equal(data.length, end + 1, 'helper waits before transferring bytes')
+      assert.equal(data.length, end + 1, 'the CLI waits before transferring bytes')
       if (options.closeWithoutReply) {
         stream.destroy()
         return

@@ -26,18 +26,18 @@ defineProps<
     class="overview-create size-full"
     :class="
       data.spaceId
-        ? 'overview-create-tab flex-col justify-center gap-2.5 border border-dashed border-scene text-muted enabled:hover:border-scene-strong enabled:hover:bg-scene-tint enabled:hover:text-highlighted enabled:active:border-scene-strong enabled:active:bg-scene-tint enabled:active:text-highlighted'
+        ? 'overview-create-window flex-col justify-center gap-2.5 border border-dashed border-scene text-muted enabled:hover:border-scene-strong enabled:hover:bg-scene-tint enabled:hover:text-highlighted enabled:active:border-scene-strong enabled:active:bg-scene-tint enabled:active:text-highlighted'
         : 'overview-create-space group text-muted hover:bg-transparent active:bg-transparent enabled:hover:text-highlighted enabled:active:text-highlighted'
     "
     :size="data.spaceId ? 'md' : 'xs'"
     :icon="data.spaceId ? 'i-lucide-square-plus' : 'i-lucide-layers'"
-    :label="t(data.spaceId ? 'panels.overview.newTab' : 'panels.overview.newSpace')"
+    :label="t(data.spaceId ? 'panels.overview.newWindow' : 'panels.overview.newSpace')"
     :ui="{ label: 'flex-none', leadingIcon: data.spaceId ? 'size-6' : undefined }"
     :data-runtime-id="data.runtimeId"
     :data-space-id="data.spaceId"
     :aria-label="
       t('panels.overview.createIn', {
-        action: t(data.spaceId ? 'panels.overview.newTab' : 'panels.overview.newSpace'),
+        action: t(data.spaceId ? 'panels.overview.newWindow' : 'panels.overview.newSpace'),
         context: data.context,
       })
     "

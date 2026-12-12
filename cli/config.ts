@@ -35,6 +35,14 @@ export function configPath() {
   return join(base, 'canvas', 'connect.json')
 }
 
+/** Whether another Canvas instance already owns this machine. */
+export const pairsAnotherInstance = (existing: ConnectConfig | undefined, connectionId: string) =>
+  !!existing && existing.connectionId !== connectionId
+
+/** The one refusal every layer repeats for that rule, naming the instance that holds the machine. */
+export const alreadyPaired = (name: string) =>
+  `This machine is already connected to ${name}; pass --replace to move it`
+
 /** The saved configuration, or undefined when this machine is not connected. */
 export async function readConfig(path = configPath()): Promise<ConnectConfig | undefined> {
   let value: unknown

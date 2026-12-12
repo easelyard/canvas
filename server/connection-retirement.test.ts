@@ -73,7 +73,7 @@ for (const method of ['PATCH', 'DELETE'] as const)
       release = gate()
     t.after(release.resolve)
     const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
-      closeOpenBridge: async () => {
+      closeOpenCommands: async () => {
         cleaning.resolve()
         await release.promise
       },
@@ -138,7 +138,7 @@ test('failed connection cleanup retains configuration and releases the retiremen
   store.put('connection', connection)
   store.addSession('fixture')
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
-    closeOpenBridge: async () => {
+    closeOpenCommands: async () => {
       throw new Error('Fixture cleanup failed')
     },
   })

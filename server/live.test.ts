@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { Events, Latest } from './channels.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { LiveError, LiveService, type LiveSocket } from './live.ts'
@@ -11,7 +10,7 @@ import { Store, type Connection, type Runtime } from './state.ts'
 import type { LiveTerminal, TerminalManager, WindowState } from './terminals.ts'
 import type { LiveState } from '../shared/live.ts'
 import { connectionRuntime } from './state.ts'
-import { testRuntimeId } from './test-ids.ts'
+import { testConnectionId, testRuntimeId } from './test-ids.ts'
 
 /** A producer socket that takes what the service sends and lets a test open or drop it. */
 class TestSocket implements LiveSocket {
@@ -89,7 +88,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'canvas-live-'))
   const store = new Store(join(root, 'canvas.db'))
   const connection = store.put<Connection>('connection', {
-    id: randomUUID(),
+    id: testConnectionId(),
     name: 'Server',
     transport: 'local',
   })

@@ -1,13 +1,10 @@
 // Assets: 1–N files with relative paths, each with retained versions, associated with a terminal.
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
 import { posix } from 'node:path'
 import { getMimeType } from 'hono/utils/mime'
 import { newId } from '../shared/ids.ts'
 import {
   assetDefaultName,
-  MAX_ASSET_NAME,
-  assetFileName,
   assetNameValue,
   type AssetAssociation,
   type AssetFileView,
@@ -48,48 +45,17 @@ export const ASSET_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS asset_entries (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(asset_id,path))',
   // A version read from a connection keeps where, for previews: that connection, its address and
   // the path. Its provenance is the record of the write, kept whatever becomes of the connection.
-  `CREATE TABLE IF NOT EXISTS asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, ${provenanceColumnsSql}, origin_source_id TEXT, origin_source_key TEXT, origin_path TEXT, CHECK((origin_path IS NULL) = (origin_source_id IS NULL) AND (origin_path IS NULL) = (origin_source_key IS NULL)), PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS asset_versions (asset_id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0), blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL, ${provenanceColumnsSql}, origin_connection_id TEXT, origin_connection_key TEXT, origin_path TEXT, CHECK((origin_path IS NULL) = (origin_connection_id IS NULL) AND (origin_path IS NULL) = (origin_connection_key IS NULL)), PRIMARY KEY(asset_id,path,version), FOREIGN KEY(asset_id,path) REFERENCES asset_entries(asset_id,path) ON DELETE CASCADE)`,
   immutable('assets'),
   immutable('asset_versions'),
   'CREATE INDEX IF NOT EXISTS asset_versions_blob ON asset_versions(blob_hash)',
   // The last number each path was given, kept when the path is removed: numbers are never reused.
   'CREATE TABLE IF NOT EXISTS asset_version_numbers (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, last INTEGER NOT NULL CHECK(last > 0), PRIMARY KEY(asset_id,path))',
-  // Lists marked everything they showed read until 0.7.0; an Asset is read by opening it now.
-  'DROP TABLE IF EXISTS asset_seen',
   // Timelines page through live Assets newest first, by creation or by last change.
   'CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at) WHERE deleted_at IS NULL',
   'CREATE INDEX IF NOT EXISTS assets_updated ON assets(updated_at) WHERE deleted_at IS NULL',
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
-
-/**
- * A database from before names: the column is added, and every Asset takes its first file's name,
- * with a short suffix where two would share one, so every Asset is named once, everywhere.
- */
-export function assetNameSchema(db: DatabaseSync) {
-  const columns = db.prepare('PRAGMA table_info(assets)').all() as Array<{ name: string }>
-  if (columns.some((column) => column.name === 'name')) return
-  db.exec("ALTER TABLE assets ADD COLUMN name TEXT NOT NULL DEFAULT ''")
-  const rows = db
-    .prepare(
-      `SELECT a.id AS id, (SELECT e.path FROM asset_entries e WHERE e.asset_id = a.id ORDER BY e.position LIMIT 1) AS path FROM assets a ORDER BY a.created_at, a.rowid`,
-    )
-    .all() as Array<{ id: string; path?: string | null }>
-  const taken = new Set<string>()
-  const update = db.prepare('UPDATE assets SET name = ? WHERE id = ?')
-  for (const row of rows) {
-    const base = assetNameValue(row.path ? assetFileName(String(row.path)) : '') ?? 'Asset'
-    let name = base
-    if (taken.has(name)) {
-      const suffix = String(row.id)
-        .replace(/[^0-9a-z]/gu, '')
-        .slice(-6)
-      name = `${base.slice(0, MAX_ASSET_NAME - suffix.length - 1)}-${suffix}`
-    }
-    taken.add(name)
-    update.run(name, String(row.id))
-  }
-}
 
 export const MAX_ASSET_FILES = 4096
 const MAX_PATH = 4096
@@ -128,13 +94,13 @@ export interface NewFile {
   /** Where on a connection this content was read, so HTML can be previewed from its directory. */
   origin?: FileOrigin
   /** The path on the connection it was read from, which its provenance records for good. */
-  sourcePath?: string
+  originPath?: string
 }
 
 /**
  * A write as its caller names it: its kind, and the names of the connection and window it came
  * from as they are when it is made (as last seen, when one is gone by then). A path is each
- * file's own (`NewFile.sourcePath`).
+ * file's own (`NewFile.originPath`).
  */
 export type ProvenanceWrite = Omit<AssetProvenance, 'path' | 'restoredFrom'>
 
@@ -293,7 +259,7 @@ export class AssetRecords {
         size: Number(row.size),
         createdAt: Number(row.created_at),
         provenance: provenanceOf(row),
-        ...(row.origin_path ? { sourcePreview: true as const } : {}),
+        ...(row.origin_path ? { originPreview: true as const } : {}),
       }
       const file = list.at(-1)?.path === path ? list.at(-1)! : undefined
       if (file) file.versions.push(version)
@@ -404,7 +370,7 @@ export class AssetRecords {
       // The Asset's provenance is its first files': the write, and a path when it was one file.
       const [only, ...more] = input.files
       const columns = provenanceColumns(
-        withPath(provenance, more.length ? undefined : only!.sourcePath),
+        withPath(provenance, more.length ? undefined : only!.originPath),
       )
       this.db
         .prepare(
@@ -444,7 +410,7 @@ export class AssetRecords {
     this.db
       .prepare('INSERT INTO asset_entries(asset_id,path,position) VALUES(?,?,?)')
       .run(id, file.path, position)
-    this.appendVersion(id, file, now, withPath(provenance, file.sourcePath))
+    this.appendVersion(id, file, now, withPath(provenance, file.originPath))
   }
 
   /**
@@ -528,7 +494,7 @@ export class AssetRecords {
           changed.push(file.path)
         } else if (current.hash === file.hash) unchanged.push(file.path)
         else {
-          this.appendVersion(id, file, now, withPath(provenance, file.sourcePath))
+          this.appendVersion(id, file, now, withPath(provenance, file.originPath))
           changed.push(file.path)
         }
       }
@@ -572,7 +538,7 @@ export class AssetRecords {
     const columns = provenanceColumns(provenance)
     this.db
       .prepare(
-        `INSERT INTO asset_versions(asset_id,path,version,blob_hash,created_at,origin_source_id,origin_source_key,origin_path,${columns.names}) VALUES(?,?,?,?,?,?,?,?,${columns.holders})`,
+        `INSERT INTO asset_versions(asset_id,path,version,blob_hash,created_at,origin_connection_id,origin_connection_key,origin_path,${columns.names}) VALUES(?,?,?,?,?,?,?,?,${columns.holders})`,
       )
       .run(
         id,
@@ -581,7 +547,7 @@ export class AssetRecords {
         hash,
         now,
         origin?.connectionId ?? null,
-        origin?.sourceKey ?? null,
+        origin?.connectionKey ?? null,
         origin?.path ?? null,
         ...columns.values,
       )
@@ -595,7 +561,7 @@ export class AssetRecords {
       this.live(id)
       const row = this.db
         .prepare(
-          'SELECT blob_hash, origin_source_id, origin_source_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
+          'SELECT blob_hash, origin_connection_id, origin_connection_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
         )
         .get(id, path, version)
       if (!row) throw new Error('Version not found')
@@ -772,7 +738,7 @@ export class AssetRecords {
   file(id: string, path: string, version?: number) {
     const row = this.db
       .prepare(
-        `SELECT v.version, v.blob_hash, b.size, v.origin_source_id, v.origin_source_key, v.origin_path FROM asset_versions v JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=v.asset_id WHERE a.deleted_at IS NULL AND v.asset_id=? AND v.path=? ${version ? 'AND v.version=?' : ''} ORDER BY v.version DESC LIMIT 1`,
+        `SELECT v.version, v.blob_hash, b.size, v.origin_connection_id, v.origin_connection_key, v.origin_path FROM asset_versions v JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=v.asset_id WHERE a.deleted_at IS NULL AND v.asset_id=? AND v.path=? ${version ? 'AND v.version=?' : ''} ORDER BY v.version DESC LIMIT 1`,
       )
       .get(...(version ? [id, path, version] : [id, path]))
     return row
@@ -820,8 +786,8 @@ const provenanceColumns = (provenance: AssetProvenance) => ({
 const versionOrigin = (row: Record<string, unknown>): FileOrigin | undefined =>
   row.origin_path
     ? {
-        connectionId: String(row.origin_source_id),
-        sourceKey: String(row.origin_source_key),
+        connectionId: String(row.origin_connection_id),
+        connectionKey: String(row.origin_connection_key),
         path: String(row.origin_path),
       }
     : undefined

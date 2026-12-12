@@ -1,13 +1,17 @@
 import type { WindowContentOpen } from '../shared/window-content.ts'
 import type { AssetStore } from './assets.ts'
-import { readSourceFile, regularSourceFiles, type SourceFile } from './source-file.ts'
+import {
+  readConnectionFile,
+  regularConnectionFiles,
+  type ConnectionFile,
+} from './connection-files.ts'
 import { assetPath, type NewFile } from './asset-records.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 
 interface Access {
   sessionId: string
   runtimeId: string
-  sourceKey: string
+  runtimeKey: string
 }
 
 export interface WindowFileOptions {
@@ -16,7 +20,7 @@ export interface WindowFileOptions {
   /** The name a window has now, while it is open; a scan's provenance records it. */
   windowName(runtimeId: string, windowId: string): string | undefined
   registerStaged(assetId: string, sessionId: string): string
-  readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<SourceFile>
+  readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<ConnectionFile>
   regularFiles?(
     connection: Connection,
     paths: string[],
@@ -40,7 +44,7 @@ export class WindowFileService {
     const resolved = this.options.store.resolveRuntime(access.runtimeId)
     return (
       !!resolved &&
-      connectionKey(resolved.runtime) === access.sourceKey &&
+      connectionKey(resolved.runtime) === access.runtimeKey &&
       this.options.store.hasSession(access.sessionId)
     )
   }
@@ -58,7 +62,7 @@ export class WindowFileService {
   ): Promise<T> {
     if (!this.options.store.hasSession(sessionId)) throw new Error('Please sign in')
     const runtime = this.options.store.requireRuntime(runtimeId).runtime
-    const access = { sessionId, runtimeId, sourceKey: connectionKey(runtime) }
+    const access = { sessionId, runtimeId, runtimeKey: connectionKey(runtime) }
     if (
       transfer &&
       [...this.active.values()].filter((item) => item.transfer && item.runtimeId === runtimeId)
@@ -85,7 +89,7 @@ export class WindowFileService {
   check(runtimeId: string, paths: string[], sessionId: string, signal: AbortSignal) {
     return this.run(runtimeId, sessionId, false, signal, async (signal, current) => {
       const connection = this.options.store.requireRuntime(runtimeId).connection
-      const files = await (this.options.regularFiles || regularSourceFiles)(
+      const files = await (this.options.regularFiles || regularConnectionFiles)(
         connection,
         paths,
         signal,
@@ -105,9 +109,10 @@ export class WindowFileService {
   ): Promise<WindowContentOpen> {
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
-      let file: SourceFile | undefined, upload: Awaited<ReturnType<AssetStore['begin']>> | undefined
+      let file: ConnectionFile | undefined,
+        upload: Awaited<ReturnType<AssetStore['begin']>> | undefined
       try {
-        file = await (this.options.readFile || readSourceFile)(connection, path, signal)
+        file = await (this.options.readFile || readConnectionFile)(connection, path, signal)
         current()
         upload = await this.options.assets.begin({ filename: file.filename, size: file.size })
         for await (const bytes of file.chunks) {
@@ -124,7 +129,7 @@ export class WindowFileService {
               connection: connection.name,
               window: this.options.windowName(runtimeId, windowId),
             },
-            origin: { connectionId: connection.id, sourceKey: connectionKey(connection), path },
+            origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },
           },
           signal,
         )
@@ -134,7 +139,7 @@ export class WindowFileService {
           filename: asset.filename,
           size: asset.size,
           mime: asset.mime,
-          sourcePreview: asset.sourcePreview,
+          originPreview: asset.originPreview,
           url: `/api/downloads/${id}`,
         }
       } catch (error) {
@@ -162,15 +167,15 @@ export class WindowFileService {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       const files: NewFile[] = []
       for (const path of paths) {
-        const file = await (this.options.readFile || readSourceFile)(connection, path, signal)
+        const file = await (this.options.readFile || readConnectionFile)(connection, path, signal)
         try {
           current()
           const { hash } = await this.options.assets.receive(file.chunks, file.size, signal)
           files.push({
             path: assetPath(file.filename),
             hash,
-            sourcePath: path,
-            origin: { connectionId: connection.id, sourceKey: connectionKey(connection), path },
+            originPath: path,
+            origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },
           })
         } finally {
           await file.close()

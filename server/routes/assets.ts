@@ -19,7 +19,7 @@ import {
 } from '../state.ts'
 import type { AppEnv } from './context.ts'
 import { captureAddress } from '../capture-address.ts'
-import { SourcePreviewError } from '../source-preview.ts'
+import { OriginPreviewError } from '../origin-preview.ts'
 
 const hashSchema = z.string().refine(isBlobHash, 'Invalid content hash')
 const fileSchema = z
@@ -229,17 +229,17 @@ export const assetsApi = new Hono<AppEnv>()
       .strict()
       .parse(await c.req.json())
     const id = options.stagedAssetId?.(c.req.param('ticket'), c.var.session)
-    const staged = id ? options.assets?.temporaryAsset(id) : undefined
+    const staged = id ? options.assets?.temporaryAttachment(id) : undefined
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
     // Its origin counts only while its connection still has the address it was read at; the
     // provenance records where it was read whatever became of that.
     const connection =
       staged.origin && store.get<Connection>('connection', staged.origin.connectionId)
     const file: NewFile = {
-      path: assetPath(staged.asset.filename),
-      hash: staged.asset.hash,
-      ...(staged.origin ? { sourcePath: staged.origin.path } : {}),
-      ...(connection && connectionKey(connection) === staged.origin!.sourceKey
+      path: assetPath(staged.attachment.filename),
+      hash: staged.attachment.hash,
+      ...(staged.origin ? { originPath: staged.origin.path } : {}),
+      ...(connection && connectionKey(connection) === staged.origin!.connectionKey
         ? { origin: staged.origin }
         : {}),
     }
@@ -276,7 +276,7 @@ export const assetsApi = new Hono<AppEnv>()
     const file = store.assets.file(c.req.param('id'), assetPath(body.path), body.version)
     if (!file || !options.previewOrigin)
       return c.json(
-        { error: 'Original preview unavailable', code: 'source-preview-unavailable' },
+        { error: 'Original preview unavailable', code: 'origin-preview-unavailable' },
         404,
       )
     let publicBase: string
@@ -285,15 +285,15 @@ export const assetsApi = new Hono<AppEnv>()
       url.searchParams.set('apiBase', body.apiBase)
       publicBase = captureAddress(url, c.req.header('x-forwarded-prefix'))!
     } catch {
-      return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
+      return c.json({ error: 'Invalid Canvas API base', code: 'origin-preview-invalid-base' }, 400)
     }
     try {
       return c.json(await options.previewOrigin(file.origin, c.var.session, publicBase))
     } catch (error) {
-      if (error instanceof SourcePreviewError)
+      if (error instanceof OriginPreviewError)
         return c.json(
           { error: error.message, code: error.code },
-          error.code === 'source-preview-unavailable' ? 404 : 502,
+          error.code === 'origin-preview-unavailable' ? 404 : 502,
         )
       throw error
     }

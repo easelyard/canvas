@@ -8,16 +8,13 @@ export const defaultWindowSize = {
   height: 40 * cell.height + normalTerminalChrome.height,
 } as const
 
+/** The most `each`-long cells that fit `length`; float division must not lose a whole cell. */
+export const cells = (length: number, each: number) => Math.floor(length / each + 1e-6)
+
 /** The shared normal viewport is independent of any browser's input ownership. */
 export function normalTerminalGrid(size: { width: number; height: number }, cell: TerminalCell) {
   return {
-    cols: Math.max(
-      2,
-      Math.min(500, Math.floor((size.width - normalTerminalChrome.width) / cell.width)),
-    ),
-    rows: Math.max(
-      1,
-      Math.min(200, Math.floor((size.height - normalTerminalChrome.height) / cell.height)),
-    ),
+    cols: Math.max(2, Math.min(500, cells(size.width - normalTerminalChrome.width, cell.width))),
+    rows: Math.max(1, Math.min(200, cells(size.height - normalTerminalChrome.height, cell.height))),
   }
 }

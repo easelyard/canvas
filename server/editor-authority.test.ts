@@ -43,7 +43,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostname, userInfo } from 'node:os';
-import { editorAuthority } from './server/source-command.ts';
+import { editorAuthority } from './server/connection-command.ts';
 const root = process.env.CANVAS_AUTHORITY_TEST_ROOT;
 const connection = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'ssh' };
 ${body}

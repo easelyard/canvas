@@ -39,7 +39,7 @@ export function receiveDirectory(
     if (ids.size > 256) ids.delete(ids.values().next().value!)
     received.set(connection, ids)
   }
-  // Receipt, not editor launch, releases the terminal helper.
+  // Receipt, not editor launch, releases the terminal CLI.
   connection.send({ type: 'directory-received', id: message.id })
   return true
 }

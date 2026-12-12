@@ -9,7 +9,8 @@ export function useTreeActions() {
     scene.workspace.resources.find((item) => item.id === runtimeId)
   return {
     newSpace: (runtimeId: string) => scene.windows.createSpace(runtimeId),
-    newTab: (runtimeId: string, spaceId: string) => scene.windows.createTab(runtimeId, spaceId),
+    newWindow: (runtimeId: string, spaceId: string) =>
+      scene.windows.createWindow(runtimeId, spaceId),
     renameSpace(runtimeId: string, spaceId: string) {
       const runtime = resource(runtimeId)
       if (runtime) scene.windows.editSpace(runtime, spaceId, 'rename')

@@ -181,7 +181,7 @@ export function useWindowReveal(scene: CanvasScene) {
     await scene.focus.close()
     if (!isCurrentApi(context) || started !== intent) return
     const window = {
-      runtimeId: found.connection.id,
+      runtimeId: found.runtime.id,
       windowId: found.window.id,
     }
     const placed = scene.canvas.value?.nodes.find(
@@ -206,7 +206,7 @@ export function useWindowReveal(scene: CanvasScene) {
     const found = notificationTarget(event, workspace.resources)
     if (found)
       await goToWindow({
-        runtimeId: found.connection.id,
+        runtimeId: found.runtime.id,
         windowId: found.window.id,
       })
   }

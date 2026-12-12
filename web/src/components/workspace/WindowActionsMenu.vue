@@ -43,7 +43,7 @@ const actions = useWindowActions(
   scene,
   () => props.window,
   () => ({
-    available: !!resource.value.window && !resource.value.connection?.error,
+    available: !!resource.value.window && !resource.value.runtime?.error,
     closed: !resource.value.window,
     scannable: hasLiveTerminal(props.window.runtimeId, props.window.windowId),
   }),

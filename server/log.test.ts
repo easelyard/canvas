@@ -49,16 +49,16 @@ log('connection', 'probe', { state: 'ok' });`
 
 test('problems are CanvasWarnings, shown by default and silenced by disabling that type', async () => {
   const body = `process.on('warning', (w) => console.log(w.name + ' ' + w.code));
-warn('CANVAS_TUNNEL', 'socket', { state: 'close' });`
+warn('CANVAS_STALL', 'socket', { state: 'close' });`
   const shown = await server(body)
-  assert.equal(shown.stdout.trim(), 'CanvasWarning CANVAS_TUNNEL')
+  assert.equal(shown.stdout.trim(), 'CanvasWarning CANVAS_STALL')
   assert.match(
     shown.stderr,
-    /\[CANVAS_TUNNEL\] CanvasWarning: \{"t":.*"e":"socket","state":"close"\}/u,
+    /\[CANVAS_STALL\] CanvasWarning: \{"t":.*"e":"socket","state":"close"\}/u,
   )
   const silenced = await server(body, {}, ['--disable-warning=CanvasWarning'])
   // The warning is still raised for whoever listens; only its printing stops.
-  assert.equal(silenced.stdout.trim(), 'CanvasWarning CANVAS_TUNNEL')
+  assert.equal(silenced.stdout.trim(), 'CanvasWarning CANVAS_STALL')
   assert.equal(silenced.stderr, '')
 })
 

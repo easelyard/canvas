@@ -1,5 +1,11 @@
 // `canvas internal <operation>`: what launchers and local previews run on this machine.
-import { configSchema, readConfig, saveConfig } from './config.ts'
+import {
+  alreadyPaired,
+  configSchema,
+  pairsAnotherInstance,
+  readConfig,
+  saveConfig,
+} from './config.ts'
 import { install, ready } from './internal/install.ts'
 import { Refusal } from './internal/refusal.ts'
 import { serveStatic } from './static-server.ts'
@@ -32,12 +38,10 @@ const operations: Record<string, (args: string[]) => Promise<void>> = {
     const existing = await readConfig().catch(() => undefined)
     if (
       existing &&
-      existing.connectionId !== parsed.data.connectionId &&
+      pairsAnotherInstance(existing, parsed.data.connectionId) &&
       !args.includes('--replace')
     )
-      throw new Refusal(
-        `This machine is already connected to ${existing.name}; only one Canvas instance may use it`,
-      )
+      throw new Refusal(alreadyPaired(existing.name))
     await saveConfig(parsed.data)
   },
   /** The connection this machine is configured for, as launchers check one instance per machine. */

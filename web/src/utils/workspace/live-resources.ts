@@ -5,17 +5,17 @@ export type LiveWindowMetadata = WindowMetadata | null
 
 /** A failed or pending discovery cannot prove that a native window is closed. */
 export function windowIsClosed(
-  connection: RuntimeResource | undefined,
+  runtime: RuntimeResource | undefined,
   windowId: string,
   live?: LiveWindowMetadata,
 ) {
   return (
     live === null ||
-    (!!connection &&
+    (!!runtime &&
       !live &&
-      connection.status === 'online' &&
-      !connection.error &&
-      !connection.spaces.some((space) => space.windows.some((window) => window.id === windowId)))
+      runtime.status === 'online' &&
+      !runtime.error &&
+      !runtime.spaces.some((space) => space.windows.some((window) => window.id === windowId)))
   )
 }
 
@@ -46,17 +46,17 @@ export function newerListings(
 
 /** Live endpoint metadata wins over a listing read before it. */
 export function mergeLiveResources(
-  connections: readonly RuntimeResource[],
+  runtimes: readonly RuntimeResource[],
   metadata: ReadonlyMap<string, LiveWindowMetadata>,
 ): RuntimeResource[] {
-  return connections.map((connection) => ({
-    ...connection,
-    spaces: connection.spaces.map((space) => ({
+  return runtimes.map((runtime) => ({
+    ...runtime,
+    spaces: runtime.spaces.map((space) => ({
       ...space,
       windows: space.windows
-        .filter((window) => metadata.get(`${connection.id}/${window.id}`) !== null)
+        .filter((window) => metadata.get(`${runtime.id}/${window.id}`) !== null)
         .map((window) => {
-          const live = metadata.get(`${connection.id}/${window.id}`)
+          const live = metadata.get(`${runtime.id}/${window.id}`)
           if (!live) return window
           return {
             ...live,

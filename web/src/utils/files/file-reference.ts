@@ -1,11 +1,13 @@
 import { blobUrl } from '../../../../shared/blob-url'
+import { isAttachmentId } from '../../../../shared/attachment'
+import { isBrowserInstance } from '../instances/instance-id'
 import { resolveApiUrl } from '../instances/instance-url'
 
 export interface CanvasFileReference {
   instance: string
   base: string
   /** The note attachment it was copied from, which that same note can reuse as it is. */
-  assetId?: string
+  attachmentId?: string
   /** The content, which any instance's browser reads by hash. */
   hash: string
   filename: string
@@ -15,7 +17,6 @@ export interface FileSourceAccess {
   token: string
 }
 export const CANVAS_FILE_TYPE = 'application/x-canvas-file'
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
 export function parseFileReference(value: string): CanvasFileReference | undefined {
   if (value.length > 4096) return
@@ -23,11 +24,11 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
     const data = JSON.parse(value)
     if (
       typeof data?.instance === 'string' &&
-      uuid.test(data.instance) &&
+      isBrowserInstance(data.instance) &&
       typeof data.base === 'string' &&
       data.base.length <= 2048 &&
-      (data.assetId === undefined ||
-        (typeof data.assetId === 'string' && uuid.test(data.assetId))) &&
+      (data.attachmentId === undefined ||
+        (typeof data.attachmentId === 'string' && isAttachmentId(data.attachmentId))) &&
       typeof data.hash === 'string' &&
       /^[0-9a-f]{64}$/u.test(data.hash) &&
       typeof data.filename === 'string' &&
@@ -37,7 +38,7 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
       return {
         instance: data.instance,
         base: data.base,
-        ...(data.assetId ? { assetId: data.assetId } : {}),
+        ...(data.attachmentId ? { attachmentId: data.attachmentId } : {}),
         hash: data.hash,
         filename: data.filename,
       }

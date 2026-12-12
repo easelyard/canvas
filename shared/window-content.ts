@@ -61,7 +61,7 @@ export interface WindowContentOpen {
   size: number
   mime: string
   url: string
-  sourcePreview?: boolean
+  originPreview?: boolean
 }
 
 /** At most this many paths are checked on the connection for one scan. */

@@ -13,7 +13,7 @@ const props = withDefaults(
     wrap: boolean
     formatted: boolean
     highlighted: boolean
-    sourcePreview?: boolean
+    originPreview?: boolean
     previewBusy?: boolean
     hideSite?: boolean
     /** Whether the site this file is a page of shows; absent when it is no such page. */
@@ -32,7 +32,7 @@ const emit = defineEmits<{
 }>()
 const models = useVModels(props, emit)
 const actions = useTextPreviewActions(() => props.filename, models, {
-  sourcePreview: () => props.sourcePreview,
+  originPreview: () => props.originPreview,
   busy: () => props.previewBusy || false,
   hideSite: () => props.hideSite || false,
   preview: () => emit('preview'),

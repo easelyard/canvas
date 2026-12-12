@@ -21,8 +21,20 @@ export class ConnectionOffline extends Error {
   }
 }
 
+type Run = {
+  connectionId: string
+  resolve(value: unknown): void
+  reject(error: Error): void
+  timer: ReturnType<typeof setTimeout>
+}
+
 type Pending<T> = {
   connectionId: string
+  /** The socket the offer was sent on; a stream dialled back for it dies with that socket. */
+  socket: WebSocket
+  /** The foreground whose socket carried the offer, when the offer was a foreground one. */
+  foreground?: Foreground
+  onClose(): void
   resolve(value: T): void
   reject(error: Error): void
   timer: ReturnType<typeof setTimeout>
@@ -32,7 +44,7 @@ type Foreground = {
   socket: WebSocket
   alive: boolean
   streams: Map<string, Pending<Duplex>>
-  runs: Map<string, Pending<unknown>>
+  runs: Map<string, Run>
 }
 
 const STREAM_OPEN_MS = 15_000
@@ -117,21 +129,40 @@ export class ConnectService {
     const id = randomUUID()
     const frame: OpenFrame = { type: 'open', id, stream }
     return new Promise<Duplex>((resolve, reject) => {
+      // Only a foreground's own socket owns its offers; a client upgrading a request keeps its
+      // offer on the socket it was sent on, whatever foreground the connection has meanwhile.
+      const owner = socket === foreground?.socket ? foreground : undefined
       const timer = setTimeout(() => {
         this.streams.delete(id)
-        foreground?.streams.delete(id)
+        owner?.streams.delete(id)
+        socket.removeListener('close', pending.onClose)
         reject(new Error('Connection stream timed out'))
       }, options.timeoutMs ?? STREAM_OPEN_MS)
       timer.unref()
-      const pending: Pending<Duplex> = { connectionId, resolve, reject, timer }
+      const pending: Pending<Duplex> = {
+        connectionId,
+        socket,
+        ...(owner ? { foreground: owner } : {}),
+        onClose: () => {
+          if (!this.streams.delete(id)) return
+          owner?.streams.delete(id)
+          clearTimeout(timer)
+          reject(new ConnectionOffline())
+        },
+        resolve,
+        reject,
+        timer,
+      }
       this.streams.set(id, pending)
-      foreground?.streams.set(id, pending)
+      owner?.streams.set(id, pending)
+      socket.once('close', pending.onClose)
       options.signal?.addEventListener(
         'abort',
         () => {
           if (!this.streams.delete(id)) return
-          foreground?.streams.delete(id)
+          owner?.streams.delete(id)
           clearTimeout(timer)
+          socket.removeListener('close', pending.onClose)
           reject(options.signal!.reason)
         },
         { once: true },
@@ -139,8 +170,9 @@ export class ConnectService {
       socket.send(JSON.stringify(frame), (error) => {
         if (!error) return
         this.streams.delete(id)
-        foreground?.streams.delete(id)
+        owner?.streams.delete(id)
         clearTimeout(timer)
+        socket.removeListener('close', pending.onClose)
         reject(error)
       })
     })
@@ -151,8 +183,9 @@ export class ConnectService {
     const pending = this.streams.get(id)
     if (!pending || pending.connectionId !== connectionId) return false
     this.streams.delete(id)
-    this.foregrounds.get(connectionId)?.streams.delete(id)
+    pending.foreground?.streams.delete(id)
     clearTimeout(pending.timer)
+    pending.socket.removeListener('close', pending.onClose)
     const stream = createWebSocketStream(socket, { autoDestroy: true })
     // A link that breaks mid-stream ends it; the consumer still learns through its own listener.
     stream.on('error', () => {})
@@ -223,6 +256,7 @@ export class ConnectService {
     for (const [id, pending] of foreground.streams) {
       this.streams.delete(id)
       clearTimeout(pending.timer)
+      pending.socket.removeListener('close', pending.onClose)
       pending.reject(error)
     }
     foreground.streams.clear()

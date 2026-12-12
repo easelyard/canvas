@@ -35,7 +35,7 @@ import { reportDownloadError } from '../../composables/files/downloads'
 import { apiFetch } from '../../api/api'
 import { useMobileViewport } from '../../composables/viewport'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
-import { useSourcePreview } from '../../composables/files/source-preview'
+import { useOriginPreview } from '../../composables/files/origin-preview'
 import { assetSite, downloadSite } from '../../composables/files/site-preview'
 import { sitePage } from '../../utils/files/site-preview'
 import { useMobileLayout } from '../../composables/mobile-layout'
@@ -74,12 +74,12 @@ const rendered = ref(true),
   wrap = ref(false),
   formatted = ref(false),
   highlighted = ref(true)
-const sitePreview = useSourcePreview()
+const sitePreview = useOriginPreview()
 const assetsEnabled = computed(() => useViewStore().features.includes('assets'))
 const previewBusy = sitePreview.busy
 function previewSite() {
   const item = downloadPreview.value
-  if (item?.sourcePreview) void sitePreview.open(item.url, item.filename)
+  if (item?.originPreview) void sitePreview.open(item.url, item.filename)
 }
 const menuOpen = ref(false),
   menuTrigger = ref<InstanceType<typeof UButton>>()
@@ -117,7 +117,7 @@ function download() {
 const site = ref<{ entry?: string }>()
 const sitePagePath = computed(() => {
   const item = downloadPreview.value
-  return item?.asset && item.path && !item.sourcePreview
+  return item?.asset && item.path && !item.originPreview
     ? sitePage(assetSite(item.asset), item.path)
     : undefined
 })
@@ -128,7 +128,7 @@ const textActions = useTextPreviewActions(
   () => downloadPreview.value?.filename || '',
   { rendered, wrap, formatted, highlighted },
   {
-    sourcePreview: () => downloadPreview.value?.sourcePreview,
+    originPreview: () => downloadPreview.value?.originPreview,
     busy: previewBusy,
     preview: previewSite,
     site: () => (sitePagePath.value !== undefined ? !!site.value : undefined),
@@ -430,7 +430,7 @@ onBeforeUnmount(() => request?.abort())
                     v-model:highlighted="highlighted"
                     :only="key"
                     :filename="downloadPreview.filename"
-                    :source-preview="downloadPreview.sourcePreview"
+                    :origin-preview="downloadPreview.originPreview"
                     :preview-busy="previewBusy"
                     :site="sitePagePath !== undefined ? !!site : undefined"
                     @preview="previewSite"

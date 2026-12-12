@@ -67,7 +67,7 @@ export interface UpgradeFrame {
 export type StreamRequest =
   /** A native runtime socket: the machine connects to `path` and pipes its bytes. */
   | { kind: 'socket'; path: string }
-  /** A file read: the machine sends {type:'file', filename, size}, then the bytes. */
+  /** A file read: the machine sends {filename, size} then the bytes, or {error} instead. */
   | { kind: 'file'; path: string }
   /** A private inbox file: the server sends `size` bytes, the machine replies {path} or {error}. */
   | { kind: 'inbox'; name: string; size: number }

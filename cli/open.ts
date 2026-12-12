@@ -15,7 +15,7 @@ import {
   type TerminalIdentity,
 } from './terminal.ts'
 
-/** Bridge refusals become fixed messages: server text could hold controls or the bridge secret. */
+/** Command refusals become fixed messages: server text could hold controls or the command token. */
 export function rejectedResponse(
   identity: TerminalIdentity,
   result: Record<string, unknown>,

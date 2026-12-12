@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:f
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { getMimeType } from 'hono/utils/mime'
-import type { Store, FileAsset, FileAssetContext, FileOrigin, StagedFrom } from './state.ts'
+import type { Store, Attachment, AttachmentContext, FileOrigin, StagedFrom } from './state.ts'
 
 function safeFilename(value: string): string {
   if (
@@ -52,12 +52,12 @@ export interface BlobWrite {
   abort(): Promise<void>
 }
 
-export interface AssetUpload {
+export interface AttachmentUpload {
   write(chunk: Uint8Array): Promise<void>
   complete(
-    context: FileAssetContext,
+    context: AttachmentContext,
     signal?: AbortSignal,
-  ): Promise<FileAsset & { temporary: boolean }>
+  ): Promise<Attachment & { temporary: boolean }>
   abort(): Promise<void>
 }
 
@@ -80,7 +80,7 @@ export class AssetStore {
   private stagedFiles = new Map<
     string,
     {
-      asset: FileAsset
+      attachment: Attachment
       origin?: FileOrigin
       /** The terminal it came from and how, which an Asset made from it belongs to and records. */
       from: StagedFrom
@@ -242,7 +242,7 @@ export class AssetStore {
   }
 
   /** An attachment upload: one blob with a filename, owned by a note, a composer or a download. */
-  async begin(input: { filename: string; size: number }): Promise<AssetUpload> {
+  async begin(input: { filename: string; size: number }): Promise<AttachmentUpload> {
     const filename = safeFilename(input.filename)
     if (!Number.isSafeInteger(input.size) || input.size < 0) throw new Error('Invalid file size')
     const blob = await this.beginBlob()
@@ -264,19 +264,19 @@ export class AssetStore {
           return await blob.commit((hash, size) => {
             signal?.throwIfAborted()
             if (this.closed) throw new Error('Upload is closed')
-            const asset: FileAsset = {
+            const attachment: Attachment = {
               id: randomUUID(),
               filename,
               size,
               hash,
               mime: getMimeType(filename) || 'application/octet-stream',
               createdAt: Date.now(),
-              ...(context.origin ? { sourcePreview: true } : {}),
+              ...(context.origin ? { originPreview: true } : {}),
             }
-            if (temporary) this.stage(asset, context.origin, context.staged)
-            else if (!this.store.commitFileAsset(asset, context))
+            if (temporary) this.stage(attachment, context.origin, context.staged)
+            else if (!this.store.commitAttachment(attachment, context))
               throw new Error('File destination no longer exists')
-            return { ...asset, temporary }
+            return { ...attachment, temporary }
           })
         } catch (error) {
           await blob.abort()
@@ -287,12 +287,12 @@ export class AssetStore {
     }
   }
 
-  private stage(asset: FileAsset, origin: FileOrigin | undefined, from: StagedFrom) {
+  private stage(attachment: Attachment, origin: FileOrigin | undefined, from: StagedFrom) {
     const ttl = this.options.temporaryTtlMs ?? 60 * 60_000
-    const timer = setTimeout(() => this.discardTemporary(asset.id), ttl)
+    const timer = setTimeout(() => this.discardTemporary(attachment.id), ttl)
     timer.unref()
-    this.stagedFiles.set(asset.id, {
-      asset,
+    this.stagedFiles.set(attachment.id, {
+      attachment,
       origin,
       from,
       expiresAt: Date.now() + ttl,
@@ -333,18 +333,18 @@ export class AssetStore {
   async read(
     id: string,
     range?: { start: number; end: number },
-  ): Promise<{ body: Readable; asset: FileAsset } | undefined> {
+  ): Promise<{ body: Readable; attachment: Attachment } | undefined> {
     if (this.closed) return undefined
     await this.initialize()
-    const asset = this.store.fileAsset(id)
-    const body = asset && (await this.readBlob(asset.hash, asset.size, range))
-    return body ? { body, asset } : undefined
+    const attachment = this.store.attachment(id)
+    const body = attachment && (await this.readBlob(attachment.hash, attachment.size, range))
+    return body ? { body, attachment } : undefined
   }
 
   async readTemporary(
     id: string,
     range?: { start: number; end: number },
-  ): Promise<{ body: Readable; asset: FileAsset } | undefined> {
+  ): Promise<{ body: Readable; attachment: Attachment } | undefined> {
     if (this.closed) return undefined
     await this.initialize()
     const staged = this.stagedFiles.get(id)
@@ -353,15 +353,15 @@ export class AssetStore {
       this.discardTemporary(id)
       return undefined
     }
-    const body = await this.readBlob(staged.asset.hash, staged.asset.size, range)
-    return body ? { body, asset: staged.asset } : undefined
+    const body = await this.readBlob(staged.attachment.hash, staged.attachment.size, range)
+    return body ? { body, attachment: staged.attachment } : undefined
   }
 
   /** A staged download's file, for turning a temporary preview into a stored one. */
-  temporaryAsset(id: string) {
+  temporaryAttachment(id: string) {
     const staged = this.stagedFiles.get(id)
     return staged && staged.expiresAt > Date.now()
-      ? { asset: staged.asset, origin: staged.origin, from: staged.from }
+      ? { attachment: staged.attachment, origin: staged.origin, from: staged.from }
       : undefined
   }
 
@@ -384,9 +384,9 @@ export class AssetStore {
 
   /** Removes attachments nothing owns, then blobs nothing references, each under its lock. */
   async collect() {
-    for (const id of this.store.fileAssetIds()) {
+    for (const id of this.store.attachmentIds()) {
       if (this.closed) return
-      this.store.removeFileAssetIfUnreferenced(id)
+      this.store.removeAttachmentIfUnreferenced(id)
     }
     for (const hash of this.store.unreferencedBlobs()) {
       if (this.closed) return
@@ -398,7 +398,7 @@ export class AssetStore {
   /** Removes content no record and no staged download owns; callers hold its lock. */
   private async releaseIfUnowned(hash: string) {
     if (this.holds.has(hash)) return
-    if ([...this.stagedFiles.values()].some((staged) => staged.asset.hash === hash)) return
+    if ([...this.stagedFiles.values()].some((staged) => staged.attachment.hash === hash)) return
     if (this.store.removeBlobIfUnreferenced(hash)) await rm(this.blobPath(hash), { force: true })
   }
 

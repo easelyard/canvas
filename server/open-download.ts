@@ -4,8 +4,8 @@ import { Writable, type Readable } from 'node:stream'
 import type { TerminalChannel } from './terminal-channels.ts'
 import {
   connectionKey,
-  type FileAsset,
-  type FileAssetContext,
+  type Attachment,
+  type AttachmentContext,
   type FileOrigin,
   type Connection,
   type RuntimeConnection,
@@ -28,7 +28,7 @@ type DownloadReason =
   'cancelled' | 'timed-out' | 'disconnected' | 'invalid-transfer' | 'not-attached'
 interface Upload {
   write(chunk: Buffer): Promise<void>
-  complete(target: FileAssetContext): Promise<FileAsset & { temporary: boolean }>
+  complete(target: AttachmentContext): Promise<Attachment & { temporary: boolean }>
   abort(): Promise<void>
 }
 export interface DownloadRecipient {
@@ -44,7 +44,7 @@ export interface OpenDownloadOptions {
   readTemporary(
     id: string,
     range?: { start: number; end: number },
-  ): Promise<{ body: Readable; asset: FileAsset } | undefined>
+  ): Promise<{ body: Readable; attachment: Attachment } | undefined>
   directoryAuthority?(connection: Connection): Promise<EditorAuthority>
   openUrl?(connection: Connection, url: string, sessionId: string): Promise<OpenedUrl> | OpenedUrl
   capture?(
@@ -70,7 +70,7 @@ export interface OpenDownloadOptions {
     socket: Duplex,
   ): Promise<void>
   /** Why the connection's CLI settings refuse this kind of request, if they do. */
-  refusal?(connection: Connection, kind: HelperRequest['kind']): string | undefined
+  refusal?(connection: Connection, kind: OpenRequest['kind']): string | undefined
   resources(runtime: RuntimeConnection): Promise<RuntimeResource>
   /** The runtimes a connection configures, to name the one a command came from. */
   runtimes(connectionId: string): RuntimeConnection[]
@@ -125,19 +125,19 @@ function safeFilename(value: unknown): string | undefined {
   return value
 }
 
-/** What a helper asks for over the bridge, once its header is read and checked. */
-type HelperRequest = { paneId: string } & (
+/** What the `canvas open` CLI asks for over its command socket, once its header is read. */
+type OpenRequest = { paneId: string } & (
   | { kind: 'capture' }
   | { kind: 'asset' }
   | { kind: 'automation' }
   | { kind: 'directory' | 'url'; path: string }
   | { kind: 'file'; filename: string; size: number; path?: string }
 )
-/** The helper's header as a request, or undefined for anything not exactly one. */
-function helperRequest(
+/** The CLI's header as a request, or undefined for anything not exactly one. */
+function openRequest(
   header: Record<string, unknown>,
   nativeSocket: string,
-): HelperRequest | undefined {
+): OpenRequest | undefined {
   const { paneId } = header
   // Assets and automation may come from outside any pane: they then belong to the connection alone.
   const runtimeBound = header.kind !== 'asset' && header.kind !== 'automation'
@@ -280,7 +280,7 @@ export class OpenDownloadService {
       typeof nativeSocket === 'string' && nativeSocket
         ? await this.runtimeAt(connection, nativeSocket).catch(() => undefined)
         : undefined
-    const request = helperRequest(
+    const request = openRequest(
       header as Record<string, unknown>,
       typeof nativeSocket === 'string' ? nativeSocket : '',
     )
@@ -348,7 +348,9 @@ export class OpenDownloadService {
       connectionName: connection.name,
       windowName: window.name,
       ...(path
-        ? { origin: { connectionId: connection.id, sourceKey: connectionKey(connection), path } }
+        ? {
+            origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },
+          }
         : {}),
       filename,
       size,
@@ -559,7 +561,7 @@ export class OpenDownloadService {
               filename: ticket.filename,
               size: ticket.size,
               mime: asset.mime,
-              sourcePreview: asset.sourcePreview,
+              originPreview: asset.originPreview,
             })
           } catch {}
         }
@@ -654,8 +656,8 @@ export class OpenDownloadService {
     }
     const headers = {
       'Cache-Control': 'private, no-store',
-      'Content-Disposition': contentDisposition(file.asset.filename),
-      'Content-Length': String(file.asset.size),
+      'Content-Disposition': contentDisposition(file.attachment.filename),
+      'Content-Length': String(file.attachment.size),
       'Content-Type': 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'same-origin',
@@ -665,10 +667,10 @@ export class OpenDownloadService {
     // The ticket stays bound to its owner.
     const previewHeaders = {
       ...headers,
-      'Content-Type': file.asset.mime,
-      'Content-Disposition': contentDisposition(file.asset.filename, 'inline'),
+      'Content-Type': file.attachment.mime,
+      'Content-Disposition': contentDisposition(file.attachment.filename, 'inline'),
       'Content-Security-Policy':
-        file.asset.mime === 'application/pdf'
+        file.attachment.mime === 'application/pdf'
           ? "default-src 'none'; frame-ancestors 'self'"
           : "default-src 'none'; sandbox; frame-ancestors 'self'",
     }

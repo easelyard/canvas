@@ -163,7 +163,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       assert.deepEqual(shown[0]?.options.data, {
         type: 'canvas-notification',
         url: 'https://fixture.invalid/',
-        instance: 'backend-a',
+        serverInstanceId: 'backend-a',
         runtimeId: 'runtime',
         connectionId: 'machine',
         windowId: 'window',

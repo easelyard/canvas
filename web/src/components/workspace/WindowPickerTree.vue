@@ -291,7 +291,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.newWindow')"
             :aria-label="t('app.newWindow')"
-            @click.stop="tree.newTab(picked(item).runtimeId!, picked(item).spaceId!)"
+            @click.stop="tree.newWindow(picked(item).runtimeId!, picked(item).spaceId!)"
           />
           <UButton
             icon="i-lucide-pencil"

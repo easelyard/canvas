@@ -1,10 +1,18 @@
 // Where a runtime on a connection listens, remembered until connecting there fails.
-import { connectionKey, type Connection, type RuntimeConnection } from './state.ts'
+import type { MachineRequest } from '../shared/connect.ts'
+import { connectionIdOf, connectionKey, type Connection, type RuntimeConnection } from './state.ts'
+
+/** The machine request that finds a runtime's native sockets. */
+export const discoverRuntime = (
+  runtime: RuntimeConnection,
+): Extract<MachineRequest, { operation: 'discover-runtime' }> => ({
+  operation: 'discover-runtime',
+  runtime: runtime.runtime,
+  ...(runtime.herdrSession ? { session: runtime.herdrSession } : {}),
+  ...(runtime.herdrSocket ? { socket: runtime.herdrSocket } : {}),
+})
 
 const discovered = new Map<string, { connectionId: string; value: unknown }>()
-
-const owner = (connection: Connection | RuntimeConnection) =>
-  'connectionId' in connection ? connection.connectionId : connection.id
 
 export async function rememberEndpoint<T>(
   connection: Connection | RuntimeConnection,
@@ -14,7 +22,7 @@ export async function rememberEndpoint<T>(
   const known = discovered.get(key)
   if (known) return known.value as T
   const value = await discover()
-  discovered.set(key, { connectionId: owner(connection), value })
+  discovered.set(key, { connectionId: connectionIdOf(connection), value })
   return value
 }
 

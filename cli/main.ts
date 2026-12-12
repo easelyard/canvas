@@ -67,8 +67,8 @@ Keep files from this terminal in Canvas, and take them back.
 Examples:
   canvas assets push -n site ./site
   canvas assets push -n build -d 'release 1.2' ./dist
-  canvas assets push --to cvsa_7k2m9q1x4v6n -d 'nightly' ./log
-  canvas assets pull cvsa_7k2m9q1x4v6n -o ./restored
+  canvas assets push --to cva_7k2m9q1x4v6n -d 'nightly' ./log
+  canvas assets pull cva_7k2m9q1x4v6n -o ./restored
 
 Each command accepts --runtime {hc,herdr}. ${routing.replace('\n', ' ')}
 `

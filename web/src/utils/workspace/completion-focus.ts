@@ -34,11 +34,10 @@ export function focusedCompletionStatus(
   previous?: FocusedStatus,
 ): FocusedStatus | undefined {
   if (!focus) return
-  const connection = resources.find(
-    (connection) =>
-      connection.id === focus.runtimeId && connection.status === 'online' && !connection.error,
+  const runtime = resources.find(
+    (runtime) => runtime.id === focus.runtimeId && runtime.status === 'online' && !runtime.error,
   )
-  const pane = connection?.spaces
+  const pane = runtime?.spaces
     .flatMap((space) => space.windows)
     .find((window) => window.id === focus.windowId)
     ?.panes.find((pane) => pane.id === focus.paneId)
@@ -57,12 +56,12 @@ export function projectFocusedResources(
   focus?: FocusedStatus,
 ): RuntimeResource[] {
   if (!focus) return resources as RuntimeResource[]
-  return resources.map((connection) =>
-    connection.id !== focus.runtimeId
-      ? connection
+  return resources.map((runtime) =>
+    runtime.id !== focus.runtimeId
+      ? runtime
       : {
-          ...connection,
-          spaces: connection.spaces.map((space) => ({
+          ...runtime,
+          spaces: runtime.spaces.map((space) => ({
             ...space,
             windows: space.windows.map((window) =>
               window.id !== focus.windowId || !window.panes.length

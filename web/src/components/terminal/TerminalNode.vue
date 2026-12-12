@@ -213,7 +213,7 @@ const keepTerminal = computed(
   () =>
     (!!closed.value && !!cachedTerminalView(props.data.runtimeId, props.data.windowId)) ||
     props.data.available ||
-    (!!props.data.connectionOffline && (status.value.status === 'connected' || reconnecting.value)),
+    (!!props.data.runtimeOffline && (status.value.status === 'connected' || reconnecting.value)),
 )
 const maximizedElsewhere = computed(
   () =>
@@ -286,7 +286,7 @@ const inputFocused = computed(
 const frameStatus = computed(() =>
   muted.value
     ? 'unknown'
-    : !closed.value && !props.data.connectionOffline
+    : !closed.value && !props.data.runtimeOffline
       ? props.data.status
       : 'unknown',
 )
@@ -860,13 +860,13 @@ const menu = computed<DropdownMenuItem[]>(() => [
         resetLabel: t('terminal.settings.restoreDefault'),
       })
     : []),
-  ...(props.data.newTab
+  ...(props.data.newWindow
     ? [
         {
-          label: t('app.newTab'),
+          label: t('app.newWindow'),
           icon: 'i-lucide-square-plus',
-          disabled: !props.data.available || closed.value || props.data.newTab.pending(),
-          onSelect: () => props.data.newTab?.create(),
+          disabled: !props.data.available || closed.value || props.data.newWindow.pending(),
+          onSelect: () => props.data.newWindow?.create(),
         },
       ]
     : []),
@@ -999,7 +999,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :connection="closed ? 'closed' : status.status"
         :error="status.error"
         :read-only="status.readOnly"
-        :fresh="data.statusFresh && !data.connectionOffline"
+        :fresh="data.statusFresh && !data.runtimeOffline"
         :masked="muted"
       />
       <WindowTitle

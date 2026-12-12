@@ -1,4 +1,4 @@
-// Test helpers: one machine's `canvas connect` for a connection, with no browser and no runtime
+// Test fixtures: one machine's `canvas connect` for a connection, with no browser and no runtime
 // process, and the CLI run from that connection in its terminals.
 //
 // The machine side is a real `/api/connect` endpoint over a Unix socket: command sockets
@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
-import { serveAssetRequest } from './asset-bridge.ts'
+import { serveAssetRequest } from './cli-assets.ts'
 import { AutomationService, type AutomationOptions } from './automation.ts'
-import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
+import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
 import type {
   RuntimeListing,
@@ -24,7 +24,7 @@ import type {
   TerminalControl,
   WindowResource,
 } from './runtimes.ts'
-import type { FollowListener, Following } from './source-follow.ts'
+import type { FollowListener, Following } from './runtime-follow.ts'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
 import { buildInfo } from './build-info.ts'
 import { currentSequence } from './sequence.ts'
@@ -59,7 +59,7 @@ const listening = (server: Server, path: string) =>
   })
 
 /** One machine, its connection and runtime, and the CLI that runs from it. */
-export async function bridgeFixture(t: TestContext) {
+export async function connectFixture(t: TestContext) {
   // Herdr's discovery canonicalizes its sockets; so does the CLI before naming one, and the
   // server matches what the machine reports. All paths are canonical from the start.
   const root = await realpath(await mkdtemp(join(tmpdir(), 'canvas-machine-')))
@@ -224,7 +224,7 @@ export async function bridgeFixture(t: TestContext) {
       serveAssetRequest({ store, files, connection: owner, runtimeId, window }, header, socket),
     automation: (target, window, header, socket) =>
       automation.serve(target, window, header, socket),
-    refusal: (target, kind) => bridgeRefusal(cliSettingsOf(store, target), kind),
+    refusal: (target, kind) => cliRefusal(cliSettingsOf(store, target), kind),
     runtimes,
     // This machine has one herdr listening at the path discovery names.
     sockets: async () => [nativeSocket],

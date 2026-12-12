@@ -1,37 +1,37 @@
 import { parseFileReference, type CanvasFileReference } from '../files/file-reference'
-import type { FileAsset } from '../../api/types'
+import type { Attachment } from '../../api/types'
 import type { PastePart } from '../../../../shared/paste'
 import { attachmentToken } from './note-document'
+import { attachmentTokens as attachmentPattern } from '../../../../shared/attachment'
 import { clipboardFormat } from '../clipboard-formats'
 
 export const NOTE_CLIPBOARD_TYPE = 'application/x-canvas-note'
 export interface NoteClipboard {
   parts: Array<string | { reference: CanvasFileReference; filename: string }>
 }
-const tokens = /\uFFFC([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\uFFFC/giu
 
 /** Preserve exactly the selected text and files; never put account tokens in the clipboard. */
 export function noteClipboard(
   content: string,
-  assets: FileAsset[],
+  attachments: Attachment[],
   instance: { id: string; base: string },
 ): NoteClipboard {
-  const byId = new Map(assets.map((asset) => [asset.id, asset])),
+  const byId = new Map(attachments.map((attachment) => [attachment.id, attachment])),
     parts: NoteClipboard['parts'] = []
   let offset = 0
-  for (const match of content.matchAll(tokens)) {
+  for (const match of content.matchAll(attachmentPattern)) {
     if (match.index > offset) parts.push(content.slice(offset, match.index))
-    const asset = byId.get(match[1]!)
-    if (!asset) throw new Error('fileTransfer.fileMissing')
+    const attachment = byId.get(match[1]!)
+    if (!attachment) throw new Error('fileTransfer.fileMissing')
     parts.push({
       reference: {
         instance: instance.id,
         base: instance.base,
-        assetId: asset.id,
-        hash: asset.hash,
-        filename: asset.filename,
+        attachmentId: attachment.id,
+        hash: attachment.hash,
+        filename: attachment.filename,
       },
-      filename: asset.filename,
+      filename: attachment.filename,
     })
     offset = match.index + match[0].length
   }
@@ -121,26 +121,28 @@ export function terminalNoteClipboard(value: { files: File[]; parts: PastePart[]
 export function reusedNoteClipboard(
   note: NoteClipboard,
   base: string,
-  assets: readonly FileAsset[],
+  attachments: readonly Attachment[],
 ) {
-  const owned = new Map(assets.map((asset) => [asset.id, asset]))
+  const owned = new Map(attachments.map((attachment) => [attachment.id, attachment]))
   if (
     note.parts.some(
       (part) =>
         typeof part !== 'string' &&
         (part.reference.base !== base ||
-          !part.reference.assetId ||
-          !owned.has(part.reference.assetId)),
+          !part.reference.attachmentId ||
+          !owned.has(part.reference.attachmentId)),
     )
   )
     return
   const ids = new Set(
-    note.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.reference.assetId!])),
+    note.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.reference.attachmentId!])),
   )
   return {
     content: note.parts
-      .map((part) => (typeof part === 'string' ? part : attachmentToken(part.reference.assetId!)))
+      .map((part) =>
+        typeof part === 'string' ? part : attachmentToken(part.reference.attachmentId!),
+      )
       .join(''),
-    assets: [...ids].map((id) => owned.get(id)!),
+    attachments: [...ids].map((id) => owned.get(id)!),
   }
 }

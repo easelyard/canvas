@@ -5,10 +5,10 @@ import { normalizeCapturePublicBase } from './capture-address.ts'
 import { machines } from './machine.ts'
 import { connectionKey, type FileOrigin, type Connection, type Store } from './state.ts'
 
-export class SourcePreviewError extends Error {
-  constructor(readonly code: 'source-preview-unavailable' | 'source-preview-start-failed') {
+export class OriginPreviewError extends Error {
+  constructor(readonly code: 'origin-preview-unavailable' | 'origin-preview-start-failed') {
     super(
-      code === 'source-preview-unavailable'
+      code === 'origin-preview-unavailable'
         ? 'Original connection is unavailable; open the file again from its connection'
         : 'Could not start the original preview',
     )
@@ -25,7 +25,7 @@ interface Preview {
 }
 
 /** A browser preview owns a small static server on the machine that holds the file. */
-export class SourcePreviewService {
+export class OriginPreviewService {
   private previews = new Map<string, Preview>()
   private closed = false
   constructor(
@@ -42,9 +42,9 @@ export class SourcePreviewService {
       this.closed ||
       !this.store.hasSession(session) ||
       !connection ||
-      connectionKey(connection) !== origin.sourceKey
+      connectionKey(connection) !== origin.connectionKey
     )
-      throw new SourcePreviewError('source-preview-unavailable')
+      throw new OriginPreviewError('origin-preview-unavailable')
     return connection
   }
   private prune = () => {
@@ -62,17 +62,17 @@ export class SourcePreviewService {
     publicBase: string,
   ): Promise<{ id: string; url: string }> {
     if (!origin || !/\.(?:html?|md|markdown|mdown|mkdn?|mdx)$/iu.test(origin.path))
-      throw new SourcePreviewError('source-preview-unavailable')
+      throw new OriginPreviewError('origin-preview-unavailable')
     const connection = this.connection(origin, session),
       base = normalizeCapturePublicBase(publicBase)
-    const key = JSON.stringify([session, origin.sourceKey, origin.path, base])
+    const key = JSON.stringify([session, origin.connectionKey, origin.path, base])
     const existing = this.previews.get(key)
     if (existing) {
       const result = await existing.ready
       await existing.lease!.ready(result.url)
       return result
     }
-    if (this.previews.size >= 32) throw new SourcePreviewError('source-preview-start-failed')
+    if (this.previews.size >= 32) throw new OriginPreviewError('origin-preview-start-failed')
     // The entry is reserved before the machine is asked, so a second browser request waits for
     // this preview instead of starting another server beside it.
     let stopped = false
@@ -112,11 +112,11 @@ export class SourcePreviewService {
           typeof value.path !== 'string' ||
           !/^\/(?:[A-Za-z0-9_.~-]|%[A-Fa-f0-9]{2})+$/u.test(value.path)
         )
-          throw new SourcePreviewError('source-preview-start-failed')
+          throw new OriginPreviewError('origin-preview-start-failed')
         started = value as { id: string; port: number; path: string }
       } catch (error) {
-        if (error instanceof SourcePreviewError) throw error
-        throw new SourcePreviewError('source-preview-start-failed')
+        if (error instanceof OriginPreviewError) throw error
+        throw new OriginPreviewError('origin-preview-start-failed')
       }
       start.id = started.id
       preview.server = started.id
@@ -125,7 +125,7 @@ export class SourcePreviewService {
         void machines()
           .request(connection, { operation: 'preview-stop', id: started.id }, { timeoutMs: 5_000 })
           .catch(() => {})
-        throw new SourcePreviewError('source-preview-start-failed')
+        throw new OriginPreviewError('origin-preview-start-failed')
       }
       this.connection(origin, session)
       preview.lease = this.captures.prepareCapture(connection, {
@@ -144,8 +144,8 @@ export class SourcePreviewService {
       return await preview.ready
     } catch (error) {
       preview.stop()
-      if (error instanceof SourcePreviewError) throw error
-      throw new SourcePreviewError('source-preview-start-failed')
+      if (error instanceof OriginPreviewError) throw error
+      throw new OriginPreviewError('origin-preview-start-failed')
     }
   }
   async close(): Promise<void> {

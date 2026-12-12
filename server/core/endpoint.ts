@@ -2,7 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { isSocketPath } from '../../shared/socket-path.ts'
+import { isNamedPipe, isSocketPath } from '../../shared/socket-path.ts'
 
 export interface CoreLocation {
   herdrSocket?: string
@@ -19,12 +19,14 @@ export function validateCoreLocation(location: CoreLocation): void {
     throw new Error('Invalid core session name')
 }
 
-export function parseCoreSocket(text: string): string {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    throw new Error('Invalid core socket discovery response')
+export function parseCoreSocket(reply: unknown): string {
+  let value = reply
+  if (typeof reply === 'string') {
+    try {
+      value = JSON.parse(reply)
+    } catch {
+      throw new Error('Invalid core socket discovery response')
+    }
   }
   if (
     !value ||
@@ -44,8 +46,8 @@ export function parseCoreSocket(text: string): string {
 /**
  * Where a Core session listens on this machine: the explicit socket, then HC_SOCKET, the
  * `socket` of herdr-core's config.toml, and the runtime default. It reads one named config field
- * and never starts or changes Core. The server runs it here for a local connection and through the
- * Canvas CLI for an SSH one.
+ * and never starts or changes Core. It runs on the connection's own machine, local or SSH, through
+ * that machine's `canvas connect`.
  */
 export async function localCoreSocket(
   location: CoreLocation,
@@ -94,8 +96,9 @@ export async function localCoreSocket(
           `${session}.sock`,
         )
   }
-  if (!chosen.startsWith('/') || chosen.length > 1000 || /[\x00-\x1f\x7f:]/u.test(chosen))
-    throw new Error('Core socket must be an absolute Unix socket path')
+  if (!isSocketPath(chosen)) throw new Error('Core socket must be an absolute path or a named pipe')
+  // A named pipe is resolved by the machine's own client, not by this filesystem.
+  if (isNamedPipe(chosen)) return chosen
   let resolved: string
   try {
     resolved = await realpath(chosen)

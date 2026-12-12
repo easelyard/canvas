@@ -7,7 +7,7 @@ export class LineTooLong extends Error {
 
 /**
  * Splits bytes into newline-ended lines as they arrive, for the newline-delimited JSON that
- * Canvas speaks with its helpers, herdr and herdr-core. Neither a line nor what waits for its
+ * Canvas speaks with its CLI, herdr and herdr-core. Neither a line nor what waits for its
  * newline may be longer than `max` bytes.
  */
 export class LineSplitter {

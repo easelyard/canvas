@@ -15,7 +15,7 @@ import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
 import { useDnd } from '../../composables/workspace/dnd'
 import { uiZoom } from '../../composables/ui-scale'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import { editSource } from '../../composables/workspace/dialogs'
+import { editConnection } from '../../composables/workspace/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
 import CanvasMiniMap from './CanvasMiniMap.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
@@ -129,7 +129,7 @@ const empty = computed(() => {
         action: {
           label: t('app.addConnection'),
           icon: 'i-lucide-plus',
-          onClick: () => void editSource(),
+          onClick: () => void editConnection(),
         },
       }
 })

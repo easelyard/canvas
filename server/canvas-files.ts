@@ -1,12 +1,12 @@
-import type { AssetStore, AssetUpload } from './assets.ts'
-import type { FileAssetContext, Store } from './state.ts'
+import type { AssetStore, AttachmentUpload } from './assets.ts'
+import type { AttachmentContext, Store } from './state.ts'
 
 /** A browser file becomes persistent only after all bytes are committed to a still-valid owner. */
 export async function receiveFile(
   store: Store,
   assets: AssetStore,
   input: { filename: string; size: number },
-  context: FileAssetContext,
+  context: AttachmentContext,
   valid: () => boolean,
   request: Request,
   session: string,
@@ -24,7 +24,7 @@ export async function receiveFile(
   store.on('sessions', check)
   store.on('change', check)
   store.once('close', abort)
-  let upload: AssetUpload | undefined
+  let upload: AttachmentUpload | undefined
   try {
     if (request.signal.aborted) abort()
     check()

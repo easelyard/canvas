@@ -5,9 +5,10 @@ import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
 import { MediaTickets } from '../media.ts'
 import { mediaPath } from '../../shared/blob-url.ts'
+import { idSource } from '../../shared/ids.ts'
 import { receiveFile } from '../canvas-files.ts'
 import { captureAddress } from '../capture-address.ts'
-import { SourcePreviewError } from '../source-preview.ts'
+import { OriginPreviewError } from '../origin-preview.ts'
 import { isBlobHash } from '../assets.ts'
 import { storedBackgroundContentType } from '../backgrounds.ts'
 import { zipSize, zipStream } from '../zip.ts'
@@ -84,7 +85,7 @@ function mediaReaders(store: RouteContext['store'], options: RouteContext['optio
         },
       }
     }
-    const archiveMatch = /^\/api\/assets\/(cva_[0-9a-hjkmnp-tv-z]{12})\/archive$/u.exec(path)
+    const archiveMatch = new RegExp(`^/api/assets/(${idSource('asset')})/archive$`, 'u').exec(path)
     if (!archiveMatch || !options.assets) return
     const asset = store.assets.get(archiveMatch[1]!)
     if (!asset) return
@@ -191,7 +192,7 @@ export const filesApi = new Hono<AppEnv>()
     const { options } = c.var.app
     if (!options.previewFile)
       return c.json(
-        { error: 'Original HTML preview unavailable', code: 'source-preview-unavailable' },
+        { error: 'Original HTML preview unavailable', code: 'origin-preview-unavailable' },
         404,
       )
     let publicBase: string
@@ -204,18 +205,18 @@ export const filesApi = new Hono<AppEnv>()
       url.searchParams.set('apiBase', body.apiBase)
       publicBase = captureAddress(url, c.req.header('x-forwarded-prefix'))!
     } catch {
-      return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
+      return c.json({ error: 'Invalid Canvas API base', code: 'origin-preview-invalid-base' }, 400)
     }
     try {
       return c.json(await options.previewFile(c.req.param('id'), c.var.session, publicBase))
     } catch (error) {
-      if (error instanceof SourcePreviewError)
+      if (error instanceof OriginPreviewError)
         return c.json(
           { error: error.message, code: error.code },
-          error.code === 'source-preview-unavailable' ? 404 : 502,
+          error.code === 'origin-preview-unavailable' ? 404 : 502,
         )
       return c.json(
-        { error: 'Could not start the original HTML preview', code: 'source-preview-start-failed' },
+        { error: 'Could not start the original HTML preview', code: 'origin-preview-start-failed' },
         502,
       )
     }

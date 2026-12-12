@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { Events } from './channels.ts'
 import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
-import type { FollowListener, Following } from './source-follow.ts'
+import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
 import {
   connectionKey,

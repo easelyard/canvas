@@ -18,7 +18,8 @@ import { settingsSeparator } from '../../utils/settings/settings-field'
 import { api, apiContext, isCurrentApi, segment, uuid, write } from '../../api/api'
 import { errorMessage, notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
-import { connectionIdentity, useWorkspaceStore } from '../../stores/workspace'
+import { useWorkspaceStore } from '../../stores/workspace'
+import { connectionIdentity } from '../../../../shared/connection-endpoint'
 import type { Runtime, Connection } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
@@ -39,13 +40,16 @@ const draft = reactive<Connection>({
   ...existing,
   cli: { ...existing?.cli },
 })
-type RuntimeDraft = Pick<Runtime, 'id' | 'name' | 'runtime'> &
-  Partial<Pick<Runtime, 'herdrSession' | 'herdrSocket'>>
+type RuntimeDraft = { key: string } & Partial<
+  Pick<Runtime, 'id' | 'herdrSession' | 'herdrSocket'>
+> &
+  Pick<Runtime, 'name' | 'runtime'>
 const draftRuntimes = ref<RuntimeDraft[]>(
   existing
     ? workspace.runtimes
         .filter((runtime) => runtime.connectionId === existing.id)
         .map(({ id, name, runtime, herdrSession, herdrSocket }) => ({
+          key: id,
           id,
           name,
           runtime,
@@ -54,7 +58,9 @@ const draftRuntimes = ref<RuntimeDraft[]>(
         }))
     : [],
 )
-const savedRuntimeIds = new Set(draftRuntimes.value.map((runtime) => runtime.id))
+const savedRuntimeIds = new Set(
+  draftRuntimes.value.flatMap((runtime) => (runtime.id ? [runtime.id] : [])),
+)
 const runtimeProbeConfig = (runtimes: readonly RuntimeDraft[]) =>
   runtimes.map(({ runtime, herdrSession, herdrSocket }) => ({
     runtime,
@@ -171,13 +177,17 @@ async function submit() {
     }
     for (let index = 0; index < draftRuntimes.value.length; index++) {
       const runtime = draftRuntimes.value[index]!
-      const { id: runtimeId, ...runtimeBody } = {
+      const {
+        key,
+        id: runtimeId,
+        ...runtimeBody
+      } = {
         ...runtime,
         name: runtime.name.trim(),
         herdrSession: runtime.herdrSession?.trim() || '',
         herdrSocket: runtime.herdrSocket?.trim() || '',
       }
-      if (savedRuntimeIds.has(runtimeId)) {
+      if (runtimeId && savedRuntimeIds.has(runtimeId)) {
         await write(`/api/runtimes/${segment(runtimeId)}`, 'PATCH', runtimeBody)
       } else {
         const created = await api<Runtime>(`/api/connections/${segment(connectionId)}/runtimes`, {
@@ -185,6 +195,7 @@ async function submit() {
           body: JSON.stringify(runtimeBody),
         })
         draftRuntimes.value[index] = {
+          key,
           id: created.id,
           name: created.name,
           runtime: created.runtime,
@@ -194,7 +205,9 @@ async function submit() {
         savedRuntimeIds.add(created.id)
       }
     }
-    const remainingIds = new Set(draftRuntimes.value.map((runtime) => runtime.id))
+    const remainingIds = new Set(
+      draftRuntimes.value.flatMap((runtime) => (runtime.id ? [runtime.id] : [])),
+    )
     for (const runtimeId of savedRuntimeIds)
       if (!remainingIds.has(runtimeId)) {
         await write(`/api/runtimes/${segment(runtimeId)}`, 'DELETE')
@@ -220,10 +233,10 @@ const runtimeOptions = [
   { label: 'herdr', value: 'herdr' },
 ]
 function addRuntime(kind: Runtime['runtime'] = 'hc') {
-  draftRuntimes.value.push({ id: uuid(), name: kind === 'hc' ? 'Core' : 'herdr', runtime: kind })
+  draftRuntimes.value.push({ key: uuid(), name: kind === 'hc' ? 'Core' : 'herdr', runtime: kind })
 }
-function removeRuntime(id: string) {
-  draftRuntimes.value = draftRuntimes.value.filter((runtime) => runtime.id !== id)
+function removeRuntime(key: string) {
+  draftRuntimes.value = draftRuntimes.value.filter((runtime) => runtime.key !== key)
 }
 const transports = computed(() => [
   { label: t('app.local'), value: 'local', icon: 'i-lucide-server', disabled: busy.value },
@@ -318,7 +331,7 @@ const probeText = computed(() =>
               @click="addRuntime('herdr')"
             />
           </div>
-          <div v-for="runtime in draftRuntimes" :key="runtime.id" class="flex items-start gap-2">
+          <div v-for="runtime in draftRuntimes" :key="runtime.key" class="flex items-start gap-2">
             <USelect v-model="runtime.runtime" :items="runtimeOptions" class="w-32 shrink-0" />
             <div class="grid min-w-0 flex-1 gap-2">
               <UInput v-model="runtime.name" :placeholder="t('app.runtimeName')" class="w-full" />
@@ -344,7 +357,7 @@ const probeText = computed(() =>
               size="sm"
               :title="t('app.removeRuntime')"
               :aria-label="t('app.removeRuntime')"
-              @click="removeRuntime(runtime.id)"
+              @click="removeRuntime(runtime.key)"
             />
           </div>
           <UCollapsible :unmount-on-hide="false" :disabled="busy" class="flex flex-col gap-4">

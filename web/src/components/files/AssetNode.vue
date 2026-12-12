@@ -32,7 +32,7 @@ import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { cardMenuOpen } from '../../composables/canvas/card-menu'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
-import { useSourcePreview } from '../../composables/files/source-preview'
+import { useOriginPreview } from '../../composables/files/origin-preview'
 import { assetSite } from '../../composables/files/site-preview'
 import { sitePage } from '../../utils/files/site-preview'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
@@ -89,19 +89,19 @@ function open(path: string) {
   if (!mobilePreview.value) void nextTick(() => view.value?.focus())
 }
 const shown = useLocalStorage<string | null>(
-  () => assetFileKey(props.data.instanceId, props.id),
+  () => assetFileKey(props.data.instanceKey, props.id),
   null,
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const versionShown = ref<number>()
 // How this card lists its files, icons by default, and the folder its icons stand in.
 const display = useLocalStorage<AssetDisplay>(
-  () => `${assetFileKey(props.data.instanceId, props.id)}:display`,
+  () => `${assetFileKey(props.data.instanceKey, props.id)}:display`,
   'icons',
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const folder = useLocalStorage<string>(
-  () => `${assetFileKey(props.data.instanceId, props.id)}:folder`,
+  () => `${assetFileKey(props.data.instanceKey, props.id)}:folder`,
   '',
   { writeDefaults: false, listenToStorageChanges: false },
 )
@@ -183,16 +183,16 @@ const markup = computed(
 )
 const viewKey = computed(() => `${props.id}:${file.value?.path ?? ''}`)
 const { rendered, wrap, formatted, highlighted, reading, remember } = useFileView(
-  () => props.data.instanceId,
+  () => props.data.instanceKey,
   () => props.data.canvasId,
   viewKey,
   markup,
   () => props.data.canPersistView(),
 )
-const sitePreview = useSourcePreview()
+const sitePreview = useOriginPreview()
 const previewBusy = sitePreview.busy
 function previewSite() {
-  if (version.value?.sourcePreview && file.value)
+  if (version.value?.originPreview && file.value)
     sitePreview.open(`/api/assets/${encodeURIComponent(asset.value.id)}`, filename.value, {
       path: file.value.path,
       version: version.value?.version,
@@ -202,7 +202,7 @@ function previewSite() {
 // shown is one (a page shown at an older version, or read from a connection, has its own previews).
 const plan = computed(() => assetSite(asset.value))
 const page = computed(() =>
-  file.value && versionShown.value === undefined && !version.value?.sourcePreview
+  file.value && versionShown.value === undefined && !version.value?.originPreview
     ? sitePage(plan.value, file.value.path)
     : undefined,
 )
@@ -210,11 +210,11 @@ const textActions = useTextPreviewActions(
   () => filename.value,
   { rendered, wrap, formatted, highlighted },
   {
-    sourcePreview: () => !!version.value?.sourcePreview,
+    originPreview: () => !!version.value?.originPreview,
     busy: previewBusy,
     // An Asset's own page previews as its site from the menu; only a file read from a connection
     // previews from its original directory.
-    hideSite: () => !version.value?.sourcePreview,
+    hideSite: () => !version.value?.originPreview,
     preview: previewSite,
   },
 )
@@ -447,9 +447,9 @@ const summary = computed(() =>
               v-model:highlighted="highlighted"
               :only="key"
               :filename="filename"
-              :source-preview="!!version?.sourcePreview"
+              :origin-preview="!!version?.originPreview"
               :preview-busy="previewBusy"
-              :hide-site="!version?.sourcePreview"
+              :hide-site="!version?.originPreview"
               @preview="previewSite"
             />
           </template>
@@ -498,7 +498,7 @@ const summary = computed(() =>
       :path="path"
       :filename="filename"
       :size="version.size"
-      :frame-key="`${data.instanceId}:${version.hash}`"
+      :frame-key="`${data.instanceKey}:${version.hash}`"
       :read-only="mobilePreview"
       :mobile="data.mobile"
       :zoom="data.focus ? zoom : 100"

@@ -68,12 +68,14 @@ export async function localHerdrSockets(location: HerdrLocation): Promise<HerdrS
   return { api, client }
 }
 
-export function parseHerdrSockets(text: string): HerdrSockets {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    throw new Error('Invalid herdr socket discovery response')
+export function parseHerdrSockets(reply: unknown): HerdrSockets {
+  let value = reply
+  if (typeof reply === 'string') {
+    try {
+      value = JSON.parse(reply)
+    } catch {
+      throw new Error('Invalid herdr socket discovery response')
+    }
   }
   if (!value || typeof value !== 'object')
     throw new Error('Invalid herdr socket discovery response')

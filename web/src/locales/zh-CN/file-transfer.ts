@@ -4,7 +4,7 @@ export default {
   preparing: '正在读取文件…',
   sourceMissing: '来源实例已移除',
   loginRequired: '请先登录来源实例',
-  sourceChanged: '来源连接已变更，请重新复制文件',
+  sourceChanged: '来源实例已变更，请重新复制文件',
   fileMissing: '来源文件已删除',
   failed: '无法读取文件',
 }

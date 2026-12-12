@@ -1,9 +1,12 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
-import type { FileAsset } from '../../api/types'
+import type { Attachment } from '../../api/types'
 
-const attachmentPattern = /\uFFFC([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\uFFFC/giu
-export const attachmentToken = (id: string) => `\uFFFC${id}\uFFFC`
+import {
+  attachmentToken,
+  attachmentTokens as attachmentPattern,
+} from '../../../../shared/attachment'
+export { attachmentToken }
 
 /** Plain paragraphs and atomic references keep note storage independent of editor internals. */
 export function noteDocument(content: string): JSONContent {
@@ -34,9 +37,9 @@ export function serializeNote(document: JSONContent): string {
   return document.content?.map(inline).join('\n') ?? ''
 }
 
-export function noteText(content: string, attachments: FileAsset[] = []): string {
-  const assets = new Map(attachments.map((asset) => [asset.id, asset]))
-  return content.replace(attachmentPattern, (_, id) => assets.get(id)?.filename ?? '[file]')
+export function noteText(content: string, attachments: Attachment[] = []): string {
+  const byId = new Map(attachments.map((attachment) => [attachment.id, attachment]))
+  return content.replace(attachmentPattern, (_, id) => byId.get(id)?.filename ?? '[file]')
 }
 
 /** Map the plain storage offset to an editor position, including atomic references. */

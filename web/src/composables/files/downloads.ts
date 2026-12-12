@@ -14,7 +14,7 @@ export interface DownloadPreview {
   filename: string
   size: number
   mime: string
-  sourcePreview?: boolean
+  originPreview?: boolean
   /** An Asset's site shows in place of a file; a file with no preview shows only after a step. */
   preview: FilePreview | 'site'
   url: string
@@ -140,7 +140,7 @@ export function receiveDownload(
     filename: message.filename,
     size: message.size as number,
     mime: message.mime,
-    sourcePreview: message.sourcePreview === true,
+    originPreview: message.originPreview === true,
     url: path,
   }).catch(reportDownloadError)
   return true

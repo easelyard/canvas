@@ -1,4 +1,4 @@
-// Test helpers: what a browser shows of a grid, read back through the cell wire.
+// Test fixtures: what a browser shows of a grid, read back through the cell wire.
 import { CellMirror } from '../shared/cell-wire.ts'
 import { GridEncoder } from './cell-grid.ts'
 import type { WindowTransport } from './transport.ts'

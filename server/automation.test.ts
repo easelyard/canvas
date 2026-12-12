@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { idPattern } from '../shared/ids.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
-import { bridgeFixture } from './test-bridge.ts'
+import { connectFixture } from './test-connect.ts'
 import type { Connection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
 
 /** Waits for a prompt to show in the shared state, as a browser would see it. */
-async function prompted(f: Awaited<ReturnType<typeof bridgeFixture>>, count = 1) {
+async function prompted(f: Awaited<ReturnType<typeof connectFixture>>, count = 1) {
   for (let i = 0; i < 400; i++) {
     const prompts = f.store.snapshot().automation.prompts
     if (prompts.length >= count) return prompts
@@ -20,7 +20,7 @@ async function prompted(f: Awaited<ReturnType<typeof bridgeFixture>>, count = 1)
   assert.fail('no prompt reached the browsers')
 }
 const target = (
-  f: Awaited<ReturnType<typeof bridgeFixture>>,
+  f: Awaited<ReturnType<typeof connectFixture>>,
   windowId: string,
   names?: { connection: string; window: string },
 ) => ({
@@ -31,7 +31,7 @@ const target = (
 })
 
 test('automation: reads ask a person, each answer applies as named, and silence denies', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.store.updateSettings({ automation: { promptSeconds: 5 } })
   const started = await f.canvas(['automation', 'start', '--name', 'builder'])
   assert.equal(started.code, 0, started.stderr)
@@ -109,7 +109,7 @@ test('automation: reads ask a person, each answer applies as named, and silence 
 })
 
 test('automation: trust from a prompt covers every terminal; only a takeover lets a session type', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const typed = await f.canvas(['automation', 'send', f.terminalId('build'), 'make'])
   assert.equal(typed.code, 1)
@@ -181,7 +181,7 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
 })
 
 test('automation: a quiet wait ends once the screen settles, and times out while it keeps changing', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await f.canvas(['automation', 'start'])
   const target = f.terminalId('build')
   // A wait reads by the session's rights like a read: a person's answer covers it, and the screen
@@ -210,7 +210,7 @@ test('automation: a quiet wait ends once the screen settles, and times out while
 })
 
 test('automation: a takeover is exclusive across sessions, and a kept window refuses it outright', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const first = (await f.canvas(['automation', 'start', '--name', 'first'])).stdout.trim()
   // Another terminal of the connection starts its own session.
   const second = (
@@ -251,7 +251,7 @@ test('automation: a takeover is exclusive across sessions, and a kept window ref
 })
 
 test('automation: a session ends with end, revoke, or its terminal; idle takeovers are released', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const run = (args: string[], pane?: string | null) => f.canvas(['automation', ...args], pane)
   let session = (await run(['start'])).stdout.trim()
   assert.equal((await run(['end'])).code, 0)
@@ -295,7 +295,7 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
 })
 
 test('automation: a request outside any pane names its session; another connection’s is refused', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'], null)).stdout.trim()
   assert.equal(f.store.automation.session(session)?.windowId, undefined)
   f.automation.setTrust(session, 'read')
@@ -341,7 +341,7 @@ test('automation: a request outside any pane names its session; another connecti
 })
 
 test('automation: a prompt says where its session started, which its own name cannot change', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await f.canvas(['automation', 'start', '--name', 'agent‮ (Alpha/docs)\nfake'], 'docs-pane')
   const reading = f.canvas(['automation', 'read', f.terminalId('build')], 'docs-pane')
   const [prompt] = await prompted(f)
@@ -356,7 +356,7 @@ test('automation: a prompt says where its session started, which its own name ca
 })
 
 test('automation: turning it off for a connection ends its sessions and their takeovers', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -366,7 +366,7 @@ test('automation: turning it off for a connection ends its sessions and their ta
 })
 
 test('automation: a person taking the window back stops a send the runtime has not typed yet', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -401,7 +401,7 @@ test('automation: a person taking the window back stops a send the runtime has n
 })
 
 test('automation: waiting requests never take the slots of the connection’s other commands', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const reads = await Promise.all(
     Array.from({ length: 6 }, async (_, index) => {
       const pane = ['origin-pane', 'build-pane', 'docs-pane'][index % 3]!
@@ -418,7 +418,7 @@ test('automation: waiting requests never take the slots of the connection’s ot
 })
 
 test('automation: a request in flight stops when its session ends, and says why', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'read')
   f.slow.read = new Promise(() => {})
@@ -436,7 +436,7 @@ test('automation: a request in flight stops when its session ends, and says why'
 })
 
 test('automation: sessions in one pane or outside any run side by side, each named by its id', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const one = (await f.canvas(['automation', 'start'], null)).stdout.trim()
   const two = (await f.canvas(['automation', 'start'], null)).stdout.trim()
   const pane = (await f.canvas(['automation', 'start'])).stdout.trim()
@@ -451,7 +451,7 @@ test('automation: sessions in one pane or outside any run side by side, each nam
 })
 
 test('automation: a connection runs a few sessions at once; one more is refused and told which', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.store.updateSettings({ automation: { sessionLimit: 2 } })
   const one = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
   const two = (await f.canvas(['automation', 'start', '--name', 'two'], null)).stdout.trim()
@@ -481,7 +481,7 @@ test('automation: a connection runs a few sessions at once; one more is refused 
 })
 
 test('automation: a session named in a .env here or above is the one later commands use', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'kept'])).stdout.trim()
   await writeFile(
     join(f.work, '.env'),
@@ -496,7 +496,7 @@ test('automation: a session named in a .env here or above is the one later comma
 })
 
 test('automation: every way a takeover ends tells the browsers, an ended session’s included', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -530,7 +530,7 @@ test('automation: every way a takeover ends tells the browsers, an ended session
 })
 
 test('automation: two agents in two panes of one window keep their own sessions', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const first = (await f.canvas(['automation', 'start', '--name', 'one'])).stdout.trim()
   const second = (
     await f.canvas(['automation', 'start', '--name', 'two'], 'origin-second')
@@ -552,7 +552,7 @@ test('automation: two agents in two panes of one window keep their own sessions'
 })
 
 test('automation: losing a herdr connection takes every right on its terminals, whoever held it', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const beta: Connection = { id: testConnectionId(), name: 'Beta', transport: 'local' }
   f.store.put('connection', beta)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
@@ -577,7 +577,7 @@ test('automation: losing a herdr connection takes every right on its terminals, 
 })
 
 test('automation: a herdr watch closed for good, for any reason, is lost as a broken one is', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const beta: Connection = { id: testConnectionId(), name: 'Beta', transport: 'local' }
   f.store.put('connection', beta)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
@@ -604,7 +604,7 @@ test('automation: a herdr watch closed for good, for any reason, is lost as a br
 })
 
 test('automation: “only this time” allows one of the requests waiting on it; the rest ask again', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const reads = [
     f.canvas(['automation', 'read', f.terminalId('docs')]),
@@ -621,7 +621,7 @@ test('automation: “only this time” allows one of the requests waiting on it;
 })
 
 test('automation: a request whose CLI has gone takes no “only this time” from one still waiting', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.store.updateSettings({ automation: { promptSeconds: 5 } })
   await f.canvas(['automation', 'start'])
   const stop = new AbortController()
@@ -653,7 +653,7 @@ test('automation: a request whose CLI has gone takes no “only this time” fro
 })
 
 test('automation: a start is of the boot listed, and one whose CLI has gone replaces nothing', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.watch.boot = 'first'
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   // The terminal server started again: what was started under the first boot is gone with it.
@@ -662,7 +662,7 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
   assert.equal(status.stderr, 'canvas: this automation session has ended: its terminal closed\n')
   assert.equal(f.store.automation.endedBecause(session), 'terminal')
   const kept = (await f.canvas(['automation', 'start'])).stdout.trim()
-  // A start lists the connection twice: the bridge finds its pane, then the start reads it.
+  // A start lists the connection twice: the CLI finds its pane, then the start reads it.
   let lists = 0,
     listed!: () => void
   const looking = new Promise<void>((resolve) => (listed = resolve))
@@ -690,7 +690,7 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
 })
 
 test('automation: a takeover goes with the rights that allowed it, unless a person allowed that take', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -716,7 +716,7 @@ test('automation: a takeover goes with the rights that allowed it, unless a pers
 })
 
 test('automation: the page revokes a grant as the page lists it', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.store.automation.grant(session, target(f, 'docs'), 'read')
   f.store.addSession('fixture')
@@ -749,7 +749,7 @@ test('automation: the page revokes a grant as the page lists it', async (t) => {
 })
 
 test('automation: a broken watch on herdr ends its sessions with their rights; a person’s mark stays', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -777,7 +777,7 @@ test('automation: a broken watch on herdr ends its sessions with their rights; a
 })
 
 test('automation: every running session shows, only ended ones page, and each session has its own page', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.store.updateSettings({ automation: { sessionLimit: 32 } })
   const ids: string[] = []
   for (let index = 0; index < 20; index++)
@@ -808,7 +808,7 @@ test('automation: every running session shows, only ended ones page, and each se
 })
 
 test('automation: a session ends when its pane closes, and a pane nobody lists is outside any', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const second = (
     await f.canvas(['automation', 'start', '--name', 'two'], 'origin-second')
   ).stdout.trim()
@@ -838,7 +838,7 @@ test('automation: a session ends when its pane closes, and a pane nobody lists i
 })
 
 test('automation: a takeover idles from its last input; a send waiting on its outcome reads on', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -875,7 +875,7 @@ test('automation: a takeover idles from its last input; a send waiting on its ou
 })
 
 test('automation: input is counted where it happens, and whatever stops it after says it went', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
@@ -895,7 +895,7 @@ test('automation: input is counted where it happens, and whatever stops it after
   assert.equal(writes(), 1)
   f.slow.fails = false
   // A take whose CLI went away while its target was looked up takes nothing. A take lists the
-  // connection three times: the bridge finds the pane, the session its terminal, and the target.
+  // connection three times: the CLI finds the pane, the session its terminal, and the target.
   const other = (await f.canvas(['automation', 'start'], 'docs-pane')).stdout.trim()
   f.automation.setTrust(other, 'readwrite')
   let lists = 0,
@@ -925,7 +925,7 @@ test('automation: input is counted where it happens, and whatever stops it after
 })
 
 test('automation: a wait holds no takeover, and stops when the session may no longer read', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   f.automation.setTrust(session, 'readwrite')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)

@@ -2,13 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bridgeFixture } from './test-bridge.ts'
+import { connectFixture } from './test-connect.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 const SETTINGS = 'Canvas: Edit connection › CLI'
 
 test('file preview decides canvas open of files, folders and links; a connection overrides the default', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await writeFile(join(f.work, 'notes.md'), '# Notes')
   await mkdir(join(f.work, 'site'))
   f.store.updateSettings({ cli: { filePreview: false } })
@@ -27,7 +27,7 @@ test('file preview decides canvas open of files, folders and links; a connection
 })
 
 test('web preview decides canvas preview, capture and open --preview', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await mkdir(join(f.work, 'site'))
   await writeFile(join(f.work, 'site/index.html'), '<h1>Site</h1>')
   f.setCli({ webPreview: false })
@@ -46,7 +46,7 @@ test('web preview decides canvas preview, capture and open --preview', async (t)
 })
 
 test('the Assets scope: none refuses even a push, a connection reaches only its own', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   const other = createTestConnection(f.store, { name: 'Beta' })
   const otherRuntime = createTestRuntime(f.store, other, { runtime: 'hc' })
   const theirs = await f.addAsset('theirs', { runtimeId: otherRuntime.id })
@@ -109,7 +109,7 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
 })
 
 test('automation off for a connection refuses every automation command from it', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   f.store.updateSettings({ cli: { automation: false } })
   const refused = await f.canvas(['automation', 'start'])
   assert.equal(refused.code, 1)

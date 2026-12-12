@@ -110,7 +110,7 @@ test('one machine stays paired with one Canvas instance unless moved on purpose'
   await pairCanvas(`${first.url}/?token=${token}`)
   await assert.rejects(
     pairCanvas(`${second.url}/?token=${token}`),
-    /another Canvas instance \(Laptop\); pass --replace/u,
+    /already connected to Laptop; pass --replace/u,
   )
   assert.equal(JSON.parse(await readFile(home.configFile, 'utf8')).name, 'Laptop')
   // --replace moves the machine; the configuration names the new instance.

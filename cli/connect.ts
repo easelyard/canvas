@@ -21,7 +21,14 @@ import {
   type StreamRequest,
 } from '../shared/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
-import { readConfig, saveConfig, type ConnectConfig, type ConnectEndpoint } from './config.ts'
+import {
+  alreadyPaired,
+  pairsAnotherInstance,
+  readConfig,
+  saveConfig,
+  type ConnectConfig,
+  type ConnectEndpoint,
+} from './config.ts'
 import { localCoreSocket } from '../server/core/endpoint.ts'
 import { localHerdrSockets } from '../server/herdr/api.ts'
 import { readFileTo, regularFiles } from './internal/files.ts'
@@ -70,10 +77,8 @@ export async function pairCanvas(url: string, options: { replace?: boolean } = {
   if (typeof paired.connectionId !== 'string' || typeof paired.name !== 'string')
     throw new CanvasError('Canvas returned an invalid pairing response')
   const existing = await readConfig().catch(() => undefined)
-  if (existing && existing.connectionId !== paired.connectionId && !options.replace)
-    throw new CanvasError(
-      `This machine is connected to another Canvas instance (${existing.name}); pass --replace to move it`,
-    )
+  if (existing && pairsAnotherInstance(existing, paired.connectionId) && !options.replace)
+    throw new CanvasError(alreadyPaired(existing.name))
   const config: ConnectConfig = {
     endpoint,
     token,

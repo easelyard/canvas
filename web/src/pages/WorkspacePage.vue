@@ -83,7 +83,7 @@ watch(
       v-if="workspace.state"
       :key="workspace.state.instanceId"
       :instance-id="activeInstance.id"
-      :backend-id="workspace.state.instanceId"
+      :server-instance-id="workspace.state.instanceId"
       :resources="workspace.rawResources"
       :display-resources="workspace.resources"
       :focus="terminalReadFocus"

@@ -62,7 +62,7 @@ export default {
   empty: 'Choose at least one file',
   tooMany: 'An Asset holds at most 4096 files',
   unreadable: 'Could not read every dropped file',
-  otherInstance: 'This Asset is on another Canvas',
+  otherInstance: 'This Asset is on another Canvas instance',
   back: 'Back to the files',
   previewSite: 'Preview as site',
   previous: 'Previous file',

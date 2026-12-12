@@ -1,4 +1,4 @@
-// Test helpers: where stored content lives under a data directory.
+// Test fixtures: where stored content lives under a data directory.
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 

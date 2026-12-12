@@ -143,7 +143,7 @@ test('a removed canvas resolves to Overview; system canvases always exist', () =
 
 test('paged restoration follows the named window, else the nearest surviving one', () => {
   const page = (id: string, x: number) => ({ id, row: 'r', x, y: 0, width: 100, height: 100 })
-  const pages = [page('a/1', 0), page('a/2', 1000), page('create-tab:a:s', 2000)]
+  const pages = [page('a/1', 0), page('a/2', 1000), page('create-window:a:s', 2000)]
   const frame = { width: 800, height: 600 }
   assert.equal(
     restoreCanvasPage({ instance, canvas: 'overview', page: 'a/2' }, pages, frame)?.id,

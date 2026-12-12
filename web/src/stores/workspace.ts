@@ -9,6 +9,7 @@ import {
 } from '@vueuse/core'
 import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api'
 import { subscribeState } from '../api/state-events'
+import { connectionIdentity } from '../../../shared/connection-endpoint'
 import { t } from '../plugins/i18n'
 import { notify } from '../composables/notify'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status'
@@ -37,7 +38,6 @@ import {
 import { closeTrustedPreview } from '../composables/files/trusted-preview'
 import { applyContentFont, resetContentFont } from '../composables/settings/content-font'
 import { defaultWindowSize } from '../../../shared/window-size'
-import { noAutomation } from '../../../shared/automation'
 import {
   isTerminalNode,
   type Canvas,
@@ -52,19 +52,6 @@ import { useEditsStore } from './edits'
 import { useSessionStore } from './session'
 import { useViewStore } from './view'
 
-/** The connection fields that identify its endpoint; changing one invalidates its Runtimes' windows. */
-export function connectionIdentity(connection: Connection) {
-  return {
-    transport: connection.transport,
-    ...(connection.transport === 'ssh'
-      ? {
-          target: connection.target?.trim() || '',
-          sshIdentityFile: connection.sshIdentityFile || '',
-          sshKnownHostsFile: connection.sshKnownHostsFile || '',
-        }
-      : {}),
-  }
-}
 /** What identifies a Runtime's endpoint; a rename or a CLI change keeps its live terminals. */
 function runtimeIdentity(runtime: Runtime, connections: readonly Connection[]) {
   const connection = connections.find((item) => item.id === runtime.connectionId)
@@ -217,17 +204,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return windowSizes.value[windowKey(node)] || defaultWindowSize
   }
   function resourceFor(node: Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>) {
-    const connection = resources.value.find((item) => item.id === node.runtimeId)
-    const space = connection?.spaces.find((item) => item.id === node.spaceId)
+    const runtime = resources.value.find((item) => item.id === node.runtimeId)
+    const space = runtime?.spaces.find((item) => item.id === node.spaceId)
     // A window can move to another space while remaining on a canvas.
     const home =
       space?.windows.some((item) => item.id === node.windowId) === true
         ? space
-        : connection?.spaces.find((item) =>
-            item.windows.some((window) => window.id === node.windowId),
-          )
+        : runtime?.spaces.find((item) => item.windows.some((window) => window.id === node.windowId))
     return {
-      connection,
+      runtime,
       space,
       window: home?.windows.find((item) => item.id === node.windowId),
       /** The space that holds the window now. */
@@ -288,11 +273,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       JSON.stringify(connections.value) !== JSON.stringify(snapshot.connections)
     const runtimesChanged = JSON.stringify(runtimes.value) !== JSON.stringify(snapshot.runtimes)
     const topologyChanged = connectionsChanged || runtimesChanged
-    // A hosted frontend also opens servers older than itself. What a snapshot lacks because its
-    // server predates it is filled in here, once, so readers need no guard of their own: no
-    // automation (before 0.7.0), no drafts (before 0.4.0, which had no composer).
-    state.value = { ...snapshot, automation: snapshot.automation ?? noAutomation() }
-    applyComposers(snapshot.composers ?? {})
+    state.value = snapshot
+    applyComposers(snapshot.composers)
     retainBackgrounds(
       [
         snapshot.overviewBackground,

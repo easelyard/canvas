@@ -6,6 +6,9 @@ import type { CompletionReads } from './completion-reads.ts'
 import type { RuntimeConnection } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 
+/** A completion is one runtime's pane, the same pair every reader here names it by. */
+const completionKey = (runtimeId: string, paneId: string) => `${runtimeId}/${paneId}`
+
 /** What the intake asks of an open window. */
 interface Window {
   readonly closed: boolean
@@ -56,7 +59,7 @@ export class NotificationIntake implements Disposable {
         for (const window of snapshot.windows)
           for (const pane of window.panes) {
             const token = this.reads?.completion(connection, pane.id)?.completion || pane.completion
-            if (token) this.delivered.set(`${connection.id}/${pane.id}`, token)
+            if (token) this.delivered.set(completionKey(connection.id, pane.id), token)
           }
       }
       this.flush(connection)
@@ -97,7 +100,7 @@ export class NotificationIntake implements Disposable {
       return
     }
     if (!notification.paneId) return
-    const key = `${connection.connectionId}/${connection.id}/${notification.paneId}`
+    const key = completionKey(connection.id, notification.paneId)
     clearTimeout(this.pending.get(key)?.timer)
     const timer = setTimeout(() => this.pending.delete(key), 1000)
     timer.unref()
@@ -130,7 +133,7 @@ export class NotificationIntake implements Disposable {
         this.pending.delete(key)
       }
     for (const key of this.delivered.keys())
-      if (key.includes(`/${runtimeId}/`)) this.delivered.delete(key)
+      if (key.startsWith(`${runtimeId}/`)) this.delivered.delete(key)
   }
 
   private flush(connection: RuntimeConnection) {

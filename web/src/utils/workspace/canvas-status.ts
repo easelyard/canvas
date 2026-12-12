@@ -26,12 +26,12 @@ export interface StatusMask {
 
 /** Freshness gates attention animation; a background tab keeps its known status. */
 export function windowVisualState(
-  connection: RuntimeResource | undefined,
+  runtime: RuntimeResource | undefined,
   window: WindowResource | undefined,
   fresh: boolean,
   masked = false,
 ): WindowVisualState {
-  const available = !!window && connection?.status === 'online' && !connection.error
+  const available = !!window && runtime?.status === 'online' && !runtime.error
   const current = fresh && available && !masked
   const status = available && !masked && window.status !== 'error' ? window.status : 'unknown'
   return { status, fresh: current }
@@ -53,13 +53,12 @@ export function canvasIndicators(
   mask: StatusMask = {},
 ): Record<string, CanvasIndicator> {
   const windows = new Map<string, ProgramStatus>()
-  for (const connection of resources)
-    for (const space of connection.spaces)
+  for (const runtime of resources)
+    for (const space of runtime.spaces)
       for (const window of space.windows) {
         windows.set(
-          `${connection.id}/${window.id}`,
-          windowVisualState(connection, window, true, mask.window?.(connection.id, window.id))
-            .status,
+          `${runtime.id}/${window.id}`,
+          windowVisualState(runtime, window, true, mask.window?.(runtime.id, window.id)).status,
         )
       }
   /** A quieted canvas keeps its count but reports nothing of its own. */

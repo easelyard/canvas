@@ -47,7 +47,7 @@ import {
 } from '../../utils/notes/note-clipboard'
 import { beginCopyFeedback } from '../../utils/copy-feedback'
 import { notify } from '../../composables/notify'
-import type { FileAsset } from '../../api/types'
+import type { Attachment } from '../../api/types'
 import NoteAttachment from './NoteAttachment.vue'
 import NoteUploadPlaceholder from './NoteUploadPlaceholder.vue'
 import UploadProgress from '../UploadProgress.vue'
@@ -55,7 +55,7 @@ import { useNoteScroll } from '../../composables/notes/note-scroll'
 
 const props = defineProps<{
   content: string
-  attachments: FileAsset[]
+  attachments: Attachment[]
   owner: NoteOwner
   scrollKey: string
   placeholder?: string
@@ -76,10 +76,12 @@ useNoteScroll(
   () => props.scrollKey,
   () => props.canPersist?.() !== false,
 )
-const uploaded = shallowRef<FileAsset[]>([])
-const assets = computed(() => [
+const uploaded = shallowRef<Attachment[]>([])
+const allAttachments = computed(() => [
   ...props.attachments,
-  ...uploaded.value.filter((asset) => !props.attachments.some((item) => item.id === asset.id)),
+  ...uploaded.value.filter(
+    (attachment) => !props.attachments.some((item) => item.id === attachment.id),
+  ),
 ])
 const task = computed(() => noteUpload(props.owner))
 const pending = computed(() => !!task.value)
@@ -101,11 +103,12 @@ const extension = Node.create({
   group: 'inline',
   atom: true,
   selectable: false,
-  addOptions: () => ({ assets: () => assets.value }),
+  addOptions: () => ({ attachments: () => allAttachments.value }),
   addAttributes: () => ({ id: { default: null } }),
   parseHTML: () => [],
   renderText: ({ node }) =>
-    assets.value.find((asset) => asset.id === node.attrs.id)?.filename ?? '[file]',
+    allAttachments.value.find((attachment) => attachment.id === node.attrs.id)?.filename ??
+    '[file]',
   renderHTML: ({ node }) => ['span', { 'data-note-attachment': node.attrs.id }, '[file]'],
   addNodeView: () => VueNodeViewRenderer(NoteAttachment, { stopEvent: () => false }),
 })
@@ -114,9 +117,10 @@ const attachmentTarget = (event: Event) =>
     .closest?.('[data-note-attachment]')
     ?.getAttribute('data-note-attachment')
 function preview(id: string) {
-  const asset = assets.value.find((item) => item.id === id)
-  if (asset) void presentDownload({ ...asset, url: blobUrl(asset) }).catch(reportDownloadError)
-  return !!asset
+  const attachment = allAttachments.value.find((item) => item.id === id)
+  if (attachment)
+    void presentDownload({ ...attachment, url: blobUrl(attachment) }).catch(reportDownloadError)
+  return !!attachment
 }
 // Keyboard users select a capsule, as with Shift+Arrow, and press Enter to preview it.
 function previewSelected(view: EditorView, event: KeyboardEvent) {
@@ -248,7 +252,7 @@ watch(
 function insert(value: NoteInsertion) {
   const current = editor()
   if (!current || current.isDestroyed) return false
-  uploaded.value = [...uploaded.value, ...value.assets]
+  uploaded.value = [...uploaded.value, ...value.attachments]
   const tr = replaceNoteRange(current.state, value)
   closeHistory(tr)
   current.view.dispatch(tr)
@@ -301,7 +305,7 @@ function copy(event: ClipboardEvent, cut = false) {
     node.type.name === 'noteAttachment' ? attachmentToken(node.attrs.id) : '\n',
   )
   try {
-    const note = noteClipboard(content, assets.value, apiContext())
+    const note = noteClipboard(content, allAttachments.value, apiContext())
     data.setData('text/plain', clipboardText(note))
     if (note.parts.some((part) => typeof part !== 'string'))
       data.setData(
@@ -350,7 +354,7 @@ function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) 
       (value) => {
         if (!insert(value)) props.insertAttachment(value)
       },
-      assets.value,
+      allAttachments.value,
     )
     return true
   }

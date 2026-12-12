@@ -67,7 +67,7 @@ test('upload associates an asset with a shared note without replacing its curren
     assert.equal((canvas.nodes[0] as NoteNode).content, 'Typing while uploading')
     const view = f.store.canvasView(canvas).nodes[0] as NoteNodeView
     assert.equal(view.attachments?.[0]?.id, asset.id)
-    assert.equal(f.store.fileAssetForCanvas(asset.id, id)?.id, asset.id)
+    assert.equal(f.store.attachmentForCanvas(asset.id, id)?.id, asset.id)
   }
   assert.equal(
     (
@@ -78,7 +78,7 @@ test('upload associates an asset with a shared note without replacing its curren
     200,
   )
   assert.equal((await f.upload(randomUUID())).status, 404)
-  assert.equal(f.store.fileAssetIds().length, 1)
+  assert.equal(f.store.attachmentIds().length, 1)
 })
 
 test('removing capsules keeps bytes for editor undo; shared and removed-card references retain note assets', async (t) => {
@@ -86,21 +86,21 @@ test('removing capsules keeps bytes for editor undo; shared and removed-card ref
     response = await f.upload(),
     asset = await response.json()
   f.store.updateNote(f.canvas.id, f.note.id, { content: '' })
-  assert(f.store.fileAssetReferenced(asset.id), 'capsule content is not asset ownership')
+  assert(f.store.attachmentReferenced(asset.id), 'capsule content is not asset ownership')
   const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 0, y: 0 })
   f.store.remove('canvas', f.canvas.id)
-  assert(f.store.fileAssetReferenced(asset.id))
+  assert(f.store.attachmentReferenced(asset.id))
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const removed = f.store.removeCard(peer.id, f.note.id, 'fixture')!
-  assert(f.store.fileAssetReferenced(asset.id), 'last card remains recoverable during undo grace')
+  assert(f.store.attachmentReferenced(asset.id), 'last card remains recoverable during undo grace')
   assert(f.store.restoreCard(peer.id, removed.undo!.token, 'fixture'))
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
-  assert(f.store.fileAssetReferenced(asset.id), 'restored card owns the asset')
+  assert(f.store.attachmentReferenced(asset.id), 'restored card owns the asset')
   f.store.removeCard(peer.id, f.note.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
-  assert.equal(f.store.fileAssetReferenced(asset.id), false)
-  assert(f.store.removeFileAssetIfUnreferenced(asset.id))
+  assert.equal(f.store.attachmentReferenced(asset.id), false)
+  assert(f.store.removeAttachmentIfUnreferenced(asset.id))
   assert.deepEqual(f.store.noteAttachments(f.note.id), [], 'association is removed with its asset')
 })
 
@@ -135,7 +135,7 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
       if (reason === 'note') f.store.removeCard(f.canvas.id, f.note.id, 'fixture')
       else f.store.removeSession('fixture')
       await assert.rejects(pending)
-      assert.deepEqual(f.store.fileAssetIds(), [])
+      assert.deepEqual(f.store.attachmentIds(), [])
       assert.deepEqual(await storedBlobs(f.root), [])
     })
 })
@@ -169,15 +169,15 @@ test('references share existing bytes across notes and preserve them until the l
   assert.deepEqual([first!.hash, first!.filename], [asset.hash, 'linked.png'])
   assert.notEqual(first!.id, second!.id, 'each pasted capsule is its own attachment')
   assert.equal(changes, 1, 'one paste is one change')
-  assert.equal(f.store.fileAssetIds().length, 3)
+  assert.equal(f.store.attachmentIds().length, 3)
   assert.deepEqual(await storedBlobs(f.root), [asset.hash], 'all of them share one stored copy')
   assert.equal(
     (f.store.get<Canvas>('canvas', canvas.id)!.nodes[0] as NoteNode).content,
     'Second note',
   )
   f.store.remove('canvas', f.canvas.id)
-  assert(!f.store.fileAssetReferenced(asset.id))
-  assert(f.store.fileAssetReferenced(first!.id), 'the receiving note owns the same bytes')
+  assert(!f.store.attachmentReferenced(asset.id))
+  assert(f.store.attachmentReferenced(first!.id), 'the receiving note owns the same bytes')
   assert.equal(
     (
       await f.app.request(`http://canvas.test${blobUrl(asset)}`, {
@@ -187,14 +187,14 @@ test('references share existing bytes across notes and preserve them until the l
     200,
   )
   f.store.updateNote(canvas.id, peer.id, { content: '' })
-  assert(f.store.fileAssetReferenced(first!.id), 'deleting a capsule keeps editor undo available')
+  assert(f.store.attachmentReferenced(first!.id), 'deleting a capsule keeps editor undo available')
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const removed = f.store.removeCard(canvas.id, peer.id, 'fixture')!
-  assert(f.store.fileAssetReferenced(first!.id))
+  assert(f.store.attachmentReferenced(first!.id))
   assert(f.store.restoreCard(canvas.id, removed.undo!.token, 'fixture'))
   f.store.removeCard(canvas.id, peer.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
-  assert.equal(f.store.fileAssetReferenced(first!.id), false)
+  assert.equal(f.store.attachmentReferenced(first!.id), false)
 })
 
 test('note references require authentication and validate the whole destination batch before linking', async (t) => {
@@ -229,5 +229,5 @@ test('note references require authentication and validate the whole destination 
     [],
     'invalid batches leave no partial ownership',
   )
-  assert.equal(f.store.fileAssetIds().length, 1)
+  assert.equal(f.store.attachmentIds().length, 1)
 })

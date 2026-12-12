@@ -583,13 +583,8 @@ defineExpose({ close })
                 </UButton>
               </UFormField>
               <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
-                 content font do. A group the server does not have (before 0.7.0) has no row. -->
-              <UFormField
-                v-if="settings.recording"
-                :label="t('settings.recording')"
-                orientation="horizontal"
-                :ui="field"
-              >
+                 content font do. -->
+              <UFormField :label="t('settings.recording')" orientation="horizontal" :ui="field">
                 <UButton
                   color="neutral"
                   variant="outline"
@@ -599,18 +594,13 @@ defineExpose({ close })
                   {{ t('common.open') }}
                 </UButton>
               </UFormField>
-              <UFormField
-                v-if="settings.cli"
-                :label="t('settings.cli')"
-                orientation="horizontal"
-                :ui="field"
-              >
+              <UFormField :label="t('settings.cli')" orientation="horizontal" :ui="field">
                 <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">
                   {{ t('common.open') }}
                 </UButton>
               </UFormField>
               <UFormField
-                v-if="settings.automation && view.features.includes('automation')"
+                v-if="view.features.includes('automation')"
                 :label="t('automation.title')"
                 orientation="horizontal"
                 :ui="field"
@@ -681,25 +671,21 @@ defineExpose({ close })
     :title="t('settings.recording')"
     @close="subdialog = undefined"
   >
-    <RecordingLimits v-if="settings.recording" :field="field" />
+    <RecordingLimits :field="field" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'cli'"
     :title="t('settings.cli')"
     @close="subdialog = undefined"
   >
-    <CliSettingsFields
-      v-if="settings.cli"
-      :model-value="settings.cli"
-      @update:model-value="saveCli"
-    />
+    <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'automation'"
     :title="t('automation.title')"
     @close="subdialog = undefined"
   >
-    <AutomationSettings v-if="settings.automation" :field="field" :settings="settings.automation" />
+    <AutomationSettings :field="field" :settings="settings.automation" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'assets'"

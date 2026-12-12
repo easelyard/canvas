@@ -11,11 +11,11 @@ import {
 } from '../../utils/notes/note-clipboard'
 import { pendingWrites } from '../pending-writes'
 import type { PastePart } from '../../../../shared/paste'
-import type { FileAsset } from '../../api/types'
+import type { Attachment } from '../../api/types'
 
 export interface NoteInsertion extends NoteRange {
   content: string
-  assets: FileAsset[]
+  attachments: Attachment[]
 }
 /** The server resource owning a note's files: a canvas note or a terminal composer. */
 export interface NoteOwner {
@@ -53,7 +53,7 @@ async function upload(
   end: number,
   replaced: string,
   filenames: string[],
-  prepare: (signal: AbortSignal) => Promise<{ files: (File | FileAsset)[]; parts: PastePart[] }>,
+  prepare: (signal: AbortSignal) => Promise<{ files: (File | Attachment)[]; parts: PastePart[] }>,
   insert: (value: NoteInsertion) => void,
   uploading = true,
 ) {
@@ -75,7 +75,7 @@ async function upload(
   try {
     const signal = AbortSignal.any([context.signal, task.controller.signal])
     const { files, parts } = await prepare(signal),
-      assets: FileAsset[] = []
+      attachments: Attachment[] = []
     const incoming = files.filter((file) => file instanceof File)
     task.name = incoming.length === 1 ? incoming[0]!.name : ''
     task.fileCount = incoming.length
@@ -85,12 +85,12 @@ async function upload(
       requireCurrentApi(context)
       signal.throwIfAborted()
       if (!(file instanceof File)) {
-        assets.push(file)
+        attachments.push(file)
         continue
       }
       const query = new URLSearchParams({ filename: file.name, size: String(file.size) })
-      assets.push(
-        await apiUpload<FileAsset>(
+      attachments.push(
+        await apiUpload<Attachment>(
           `${owner.path}/files?${query}`,
           file,
           (loaded) => {
@@ -108,9 +108,11 @@ async function upload(
     if (pending.get(owner.key) !== task) return
     const value: NoteInsertion = {
       content: parts
-        .map((part) => (typeof part === 'string' ? part : attachmentToken(assets[part.file]!.id)))
+        .map((part) =>
+          typeof part === 'string' ? part : attachmentToken(attachments[part.file]!.id),
+        )
         .join(''),
-      assets,
+      attachments,
       offset: task.offset,
       end: task.end,
       replaced: task.replaced,
@@ -152,16 +154,16 @@ export function pasteNoteAttachments(
   end: number,
   replaced: string,
   insert: (value: NoteInsertion) => void,
-  ownedAssets: readonly FileAsset[] = [],
+  ownedAttachments: readonly Attachment[] = [],
 ) {
   if (pending.has(owner.key)) return
   const context = apiContext(),
-    reused = reusedNoteClipboard(note, context.base, ownedAssets)
+    reused = reusedNoteClipboard(note, context.base, ownedAttachments)
   if (reused) {
     insert({ ...reused, offset, end, replaced })
     return
   }
-  const owned = new Map(ownedAssets.map((asset) => [asset.id, asset]))
+  const owned = new Map(ownedAttachments.map((attachment) => [attachment.id, attachment]))
   const key = (file: { hash: string; filename: string }) => `${file.hash}/${file.filename}`
   // This instance stores the content already: attach it by hash, without copying bytes.
   const local = [
@@ -169,7 +171,7 @@ export function pasteNoteAttachments(
       note.parts.flatMap((part) =>
         typeof part !== 'string' &&
         part.reference.base === context.base &&
-        !(part.reference.assetId && owned.has(part.reference.assetId))
+        !(part.reference.attachmentId && owned.has(part.reference.attachmentId))
           ? [
               [
                 key(part.reference),
@@ -180,7 +182,7 @@ export function pasteNoteAttachments(
       ),
     ).values(),
   ]
-  const linked = new Map<string, FileAsset>()
+  const linked = new Map<string, Attachment>()
   const uploading = note.parts.some(
     (part) => typeof part !== 'string' && part.reference.base !== context.base,
   )
@@ -193,19 +195,22 @@ export function pasteNoteAttachments(
     filenames,
     async (signal) => {
       if (local.length) {
-        const assets = await api<FileAsset[]>(
+        const attachments = await api<Attachment[]>(
           `${owner.path}/file-references`,
           { method: 'POST', body: JSON.stringify({ files: local }), signal },
           context,
         )
-        local.forEach((file, index) => assets[index] && linked.set(key(file), assets[index]))
+        local.forEach(
+          (file, index) => attachments[index] && linked.set(key(file), attachments[index]),
+        )
       }
-      return loadNoteClipboard<File | FileAsset>(note, (reference) => {
+      return loadNoteClipboard<File | Attachment>(note, (reference) => {
         if (reference.base !== context.base) return loadCanvasFile(reference, signal)
-        const asset =
-          (reference.assetId && owned.get(reference.assetId)) || linked.get(key(reference))
-        if (!asset) throw new Error('fileTransfer.fileMissing')
-        return Promise.resolve(asset)
+        const attachment =
+          (reference.attachmentId && owned.get(reference.attachmentId)) ||
+          linked.get(key(reference))
+        if (!attachment) throw new Error('fileTransfer.fileMissing')
+        return Promise.resolve(attachment)
       })
     },
     insert,

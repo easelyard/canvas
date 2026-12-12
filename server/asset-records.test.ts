@@ -9,8 +9,7 @@ import { createApp } from './app.ts'
 import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
-import { AssetConflict, assetNameSchema, UNDO_MS } from './asset-records.ts'
-import { DatabaseSync } from 'node:sqlite'
+import { AssetConflict, UNDO_MS } from './asset-records.ts'
 import type { AssetView } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
@@ -383,8 +382,12 @@ test('pushes are dated apart from edits, and each version keeps the connection i
     name: 'herdr',
     runtime: 'herdr',
   })
-  const fromA = { connectionId: f.connection.id, sourceKey: 'key-a', path: '/a/site/page.html' },
-    fromB = { connectionId: other.id, sourceKey: 'key-b', path: '/b/page.html' }
+  const fromA = {
+      connectionId: f.connection.id,
+      connectionKey: 'key-a',
+      path: '/a/site/page.html',
+    },
+    fromB = { connectionId: other.id, connectionKey: 'key-b', path: '/b/page.html' }
   const asset = f.records.create({
     provenance: cli,
     pushed: true,
@@ -410,8 +413,8 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   assert.equal(f.records.file(asset.id, 'notes.txt')?.origin, undefined)
   const restored = f.records.restoreVersion(asset.id, 'page.html', 1)
   assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromA, 'its origin comes back')
-  assert.equal(restored.files[0]!.current.sourcePreview, true)
-  assert.equal(restored.files[1]!.current.sourcePreview, undefined)
+  assert.equal(restored.files[0]!.current.originPreview, true)
+  assert.equal(restored.files[1]!.current.originPreview, undefined)
   const uploaded = f.records.create({ provenance: upload, files: [{ path: 'x', hash: c }] })
   assert.equal(uploaded.pushedAt, undefined)
 })
@@ -556,7 +559,7 @@ test('provenance records each write with its names then, and nothing can change 
   const asset = f.records.create({
     provenance: { kind: 'cli', connection: 'Fixture', window: 'Build' },
     association: { runtimeId: f.runtime.id, windowId: 'w1' },
-    files: [{ path: 'notes.md', hash: a, sourcePath: '/home/u/notes.md' }],
+    files: [{ path: 'notes.md', hash: a, originPath: '/home/u/notes.md' }],
   })
   const pushed = { kind: 'cli', connection: 'Fixture', window: 'Build', path: '/home/u/notes.md' }
   assert.deepEqual(asset.provenance, pushed)
@@ -583,8 +586,8 @@ test('provenance records each write with its names then, and nothing can change 
   const several = f.records.create({
     provenance: { kind: 'scan', connection: 'Renamed' },
     files: [
-      { path: 'one.txt', hash: a, sourcePath: '/srv/one.txt' },
-      { path: 'two.txt', hash: b, sourcePath: '/srv/two.txt' },
+      { path: 'one.txt', hash: a, originPath: '/srv/one.txt' },
+      { path: 'two.txt', hash: b, originPath: '/srv/two.txt' },
     ],
   })
   assert.deepEqual(several.provenance, { kind: 'scan', connection: 'Renamed' })
@@ -728,29 +731,4 @@ test('an Asset nobody opened is still unread when the server starts again', asyn
   assert.equal(second.assets.get(created.id)!.unread, true)
   second.assets.markRead(created.id)
   assert.equal(second.assets.get(created.id)!.unread, false)
-})
-
-test('a database from before names gives every Asset one, marked apart where two would share it', () => {
-  // The shape a 0.7.0 server left: no name column, and Assets with files, or with none.
-  const db = new DatabaseSync(':memory:')
-  db.exec(`
-    CREATE TABLE assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, deleted_at INTEGER);
-    CREATE TABLE asset_entries (asset_id TEXT NOT NULL, path TEXT NOT NULL, position INTEGER NOT NULL);
-    INSERT INTO assets VALUES ('cvsa_aaaaaaaaaaaa', 1, NULL);
-    INSERT INTO assets VALUES ('cvsa_bbbbbbbbbbbb', 2, NULL);
-    INSERT INTO assets VALUES ('cvsa_cccccccccccc', 3, NULL);
-    INSERT INTO asset_entries VALUES ('cvsa_aaaaaaaaaaaa', 'notes.md', 0);
-    INSERT INTO asset_entries VALUES ('cvsa_bbbbbbbbbbbb', 'notes.md', 0);
-    INSERT INTO asset_entries VALUES ('cvsa_bbbbbbbbbbbb', 'other.md', 1);
-  `)
-  assetNameSchema(db)
-  assetNameSchema(db)
-  const rows = db.prepare('SELECT id, name FROM assets ORDER BY created_at').all() as Array<{
-    id: string
-    name: string
-  }>
-  assert.equal(rows[0]!.name, 'notes.md')
-  // Two Assets keep two names: the second one says which it is, its own id's tail.
-  assert.match(rows[1]!.name, /^notes\.md-bbbbbb$/u)
-  assert.equal(rows[2]!.name, 'Asset', 'an Asset with no file still has a name')
 })

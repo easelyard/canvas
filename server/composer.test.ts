@@ -13,7 +13,7 @@ import type { TerminalManager } from './terminals.ts'
 import type { RuntimeResource } from './runtimes.ts'
 import type { PasteSegment } from '../shared/paste.ts'
 import { blobFile } from './test-blobs.ts'
-import { testRuntimeId } from './test-ids.ts'
+import { testCanvasId, testConnectionId, testRuntimeId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
 
 class FakeSocket {
@@ -32,7 +32,7 @@ async function fixture(t: TestContext) {
   const assets = new AssetStore(root, store)
   store.addSession('fixture')
   const owner = store.put<Connection>('connection', {
-    id: randomUUID(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   })
@@ -181,9 +181,12 @@ test('composer attachments survive garbage collection, link into notes without c
   const f = await fixture(t),
     asset = await f.upload()
   await f.edit(`see ${token(asset.id)}`)
-  assert(f.store.fileAssetReferenced(asset.id), 'a composer owns its attachment without any canvas')
+  assert(
+    f.store.attachmentReferenced(asset.id),
+    'a composer owns its attachment without any canvas',
+  )
   await f.edit('cut away')
-  assert(f.store.fileAssetReferenced(asset.id), 'a cut attachment stays available for pasting')
+  assert(f.store.attachmentReferenced(asset.id), 'a cut attachment stays available for pasting')
   const note: NoteNode = {
     id: randomUUID(),
     type: 'note',
@@ -195,8 +198,8 @@ test('composer attachments survive garbage collection, link into notes without c
     width: 320,
     height: 240,
   }
-  const canvas = f.store.put<Canvas>('canvas', { id: randomUUID(), name: 'A', nodes: [note] })
-  const stored = f.store.fileAsset(asset.id)!
+  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
+  const stored = f.store.attachment(asset.id)!
   const [inNote] = f.store.referenceNoteFiles(canvas.id, note.id, [stored])!
   assert.equal(inNote!.hash, stored.hash, 'pasting into a note links the same bytes')
   const linked = await (
@@ -208,9 +211,9 @@ test('composer attachments survive garbage collection, link into notes without c
   assert.equal(linked[0].hash, stored.hash)
   f.store.removeWindowReferences(f.connection, ['window-a'])
   assert.equal(f.store.composer(f.target), undefined)
-  assert(f.store.fileAssetReferenced(inNote!.id), 'the note keeps its own reference')
+  assert(f.store.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.remove('canvas', canvas.id)
-  assert(!f.store.fileAssetReferenced(inNote!.id))
+  assert(!f.store.attachmentReferenced(inNote!.id))
 })
 
 test('sending delivers the seen version once from stored bytes, then clears it and releases sent files', async (t) => {
@@ -234,7 +237,7 @@ test('sending delivers the seen version once from stored bytes, then clears it a
     kept.id,
     'only delivered files are released; an unsent cut file stays linked',
   )
-  assert(!f.store.fileAssetReferenced(log.id))
+  assert(!f.store.attachmentReferenced(log.id))
 })
 
 test('a draft changed on another device or emptied is never sent', async (t) => {
@@ -290,7 +293,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
     404,
   )
   assert.deepEqual(f.store.snapshot().composers, {})
-  assert(!f.store.fileAssetReferenced(asset.id))
+  assert(!f.store.attachmentReferenced(asset.id))
   const other = { runtimeId: f.connection.id, windowId: 'window-b' },
     kept = f.store.updateComposer(other, 'draft')
   assert(kept.id)
@@ -346,10 +349,10 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
   assert.equal(socket.messages.at(-1)?.state, 'completed')
   assert.equal(f.pasted.length, 1)
   assert.equal(f.store.composer(f.target)?.content, 'typed during delivery')
-  assert(f.store.fileAssetReferenced(asset.id), 'files stay with the newer draft')
+  assert(f.store.attachmentReferenced(asset.id), 'files stay with the newer draft')
   const missing = await f.upload('gone.txt', 'g')
   await f.edit(token(missing.id))
-  await rm(blobFile(f.root, f.store.fileAsset(missing.id)!.hash))
+  await rm(blobFile(f.root, f.store.attachment(missing.id)!.hash))
   const failed = await f.send('missing')
   assert.equal(failed.at(-1)?.state, 'failed')
   assert.equal(f.pasted.length, 1, 'nothing is pasted without every file')

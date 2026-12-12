@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { bridgeFixture } from '../server/test-bridge.ts'
+import { connectFixture } from '../server/test-connect.ts'
 
 test('assets push, list, show, pull and rm work from a terminal with no browser open', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await mkdir(join(f.work, 'site/img'), { recursive: true })
   await writeFile(join(f.work, 'site/index.html'), '<h1>v1</h1>')
   await writeFile(join(f.work, 'site/img/logo.svg'), '<svg/>')
@@ -145,7 +145,7 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
 })
 
 test('a named pane the runtime does not list is refused, never guessed at', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await writeFile(join(f.work, 'log.txt'), 'output')
   const refused = await f.canvas(['assets', 'push', 'log.txt'], 'unknown-pane')
   assert.equal(refused.code, 1)
@@ -154,7 +154,7 @@ test('a named pane the runtime does not list is refused, never guessed at', asyn
 })
 
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   await writeFile(join(f.work, 'daemon.log'), 'from a daemon')
   const pushed = await f.canvas(['assets', 'push', 'daemon.log', '-d', 'Daemon output'], null)
   assert.equal(pushed.code, 0, pushed.stderr)
@@ -179,7 +179,7 @@ test('outside any pane, as in a daemon, every assets command works for the conne
 })
 
 test('assets commands refuse bad usage before contacting Canvas', async (t) => {
-  const f = await bridgeFixture(t)
+  const f = await connectFixture(t)
   for (const args of [
     ['push'],
     ['pull'],

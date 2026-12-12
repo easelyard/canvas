@@ -12,7 +12,7 @@ import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from 
 
 const id = '11111111-1111-4111-8111-111111111111',
   instance = {
-    id: '22222222-2222-4222-8222-222222222222',
+    id: 'i_222222222222',
     base: 'https://connection.example/subpath/',
   }
 const asset = {
@@ -35,7 +35,7 @@ test('selected note clipboard preserves whitespace and attachment positions with
     reference: {
       instance: instance.id,
       base: instance.base,
-      assetId: id,
+      attachmentId: id,
       hash: asset.hash,
       filename: 'image.png',
     },
@@ -63,7 +63,7 @@ test('clipboard rejects malformed references, excess files and oversized data', 
     reference: {
       instance: instance.id,
       base: instance.base,
-      assetId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+      attachmentId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     },
   }))
   assert.equal(parseNoteClipboard(JSON.stringify({ parts: unique })), undefined)
@@ -154,7 +154,7 @@ test('owned same-endpoint clipboard assets are reused locally with exact text an
   )
   assert.deepEqual(reusedNoteClipboard(note, instance.base, [asset]), {
     content: `Before ${attachmentToken(id)}\n${attachmentToken(id)} after`,
-    assets: [asset],
+    attachments: [asset],
   })
   assert.equal(reusedNoteClipboard(note, 'https://different.example/', [asset]), undefined)
   assert.equal(reusedNoteClipboard(note, instance.base, []), undefined)

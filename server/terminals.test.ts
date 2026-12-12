@@ -22,7 +22,8 @@ import type { FrameData } from './herdr/wire.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import { createSpace, createWindow, listResources } from './runtimes.ts'
-import { shellQuote } from './source-command.ts'
+import { shellQuote } from './connection-command.ts'
+import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { type Connection } from './state.ts'
 import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
 import { herdrApiRequest } from './herdr/api.ts'
@@ -144,7 +145,7 @@ async function fixture(
   }
   const session = 'terminal-test'
   const machineConnection: Connection = {
-    id: randomUUID(),
+    id: testConnectionId(),
     name: 'Fixture',
     transport: 'local',
   }
@@ -687,9 +688,9 @@ function addWindowReferences(store: Store, runtimeId: string, spaceId: string, w
     width: 900,
     height: 600,
   }
-  store.put<Canvas>('canvas', { id: randomUUID(), name: 'First', nodes: [node] })
+  store.put<Canvas>('canvas', { id: testCanvasId(), name: 'First', nodes: [node] })
   store.put<Canvas>('canvas', {
-    id: randomUUID(),
+    id: testCanvasId(),
     name: 'Second',
     nodes: [{ ...node, id: 'second' }],
   })

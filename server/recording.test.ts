@@ -23,7 +23,7 @@ import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
 import type { RecordingState } from '../shared/recording.ts'
 import { blobFile } from './test-blobs.ts'
-import { testRuntimeId } from './test-ids.ts'
+import { testConnectionId, testRuntimeId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
 
 /** A native window that shows whatever grid a test gives it, as the herdr client would. */
@@ -555,7 +555,7 @@ test('a held window stays open with nobody watching until it is let go', async (
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const store = new Store(':memory:')
   t.after(() => store.close())
-  const connection: Connection = { id: randomUUID(), name: 'S', transport: 'local' }
+  const connection: Connection = { id: testConnectionId(), name: 'S', transport: 'local' }
   const runtime: Runtime = {
     id: testRuntimeId(),
     connectionId: connection.id,

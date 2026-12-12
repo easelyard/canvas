@@ -1,5 +1,6 @@
 import type { CanvasViewport } from '../../composables/mobile-layout'
-import { idPattern, isId } from '../../../../shared/ids'
+import { idSource, isId } from '../../../../shared/ids'
+import { isBrowserInstance } from '../instances/instance-id'
 import { retainPage, type OverviewPage } from './overview-paging'
 import { systemCanvases, type SystemCanvas } from '../../../../shared/system-canvases'
 
@@ -23,13 +24,8 @@ export interface CameraFrame {
   height: number
 }
 /** A custom canvas's typed id, without the anchors a route embeds inside its own group. */
-const canvasIdPattern = idPattern('canvas').source.slice(1, -1)
-/**
- * Route parameter patterns: a saved instance and a system or custom canvas. The instance is the
- * browser's own `i_` key, deliberately outside the `cv…` record namespace: no server resolves it.
- */
-export const instancePattern = 'i_[0-9a-hjkmnp-tv-z]{12}'
-const browserInstance = new RegExp(`^${instancePattern}$`, 'i')
+const canvasIdPattern = idSource('canvas')
+/** A system or custom canvas, as the route's second parameter. */
 export const canvasPattern = `${systemCanvases.join('|')}|${canvasIdPattern}`
 export const isSystemCanvas = (canvas: string): canvas is SystemCanvas =>
   (systemCanvases as readonly string[]).includes(canvas)
@@ -74,7 +70,7 @@ export function parseLocation(
   query: Readonly<Record<string, unknown>> = {},
 ): CanvasLocation | undefined {
   if (
-    !browserInstance.test(instance) ||
+    !isBrowserInstance(instance) ||
     !(isSystemCanvas(canvas) || isId('canvas', canvas.toLowerCase()))
   )
     return

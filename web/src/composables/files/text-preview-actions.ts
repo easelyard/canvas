@@ -16,7 +16,7 @@ export function useTextPreviewActions(
   filename: MaybeRefOrGetter<string>,
   view: View,
   options: {
-    sourcePreview?: MaybeRefOrGetter<boolean | undefined>
+    originPreview?: MaybeRefOrGetter<boolean | undefined>
     busy?: MaybeRefOrGetter<boolean>
     hideSite?: MaybeRefOrGetter<boolean>
     preview(): void
@@ -29,7 +29,7 @@ export function useTextPreviewActions(
     const name = toValue(filename),
       capabilities = textCapabilities(name),
       markup = isMarkdownFile(name) || capabilities.html,
-      site = toValue(options.sourcePreview) ? undefined : toValue(options.site)
+      site = toValue(options.originPreview) ? undefined : toValue(options.site)
     return [
       ...(site ? [] : textTools(markup, capabilities, view)),
       ...(site !== undefined
@@ -50,11 +50,11 @@ export function useTextPreviewActions(
                 label: t('panels.preview.site'),
                 icon: 'i-lucide-square-arrow-out-up-right',
                 title: t(
-                  toValue(options.sourcePreview)
+                  toValue(options.originPreview)
                     ? 'panels.preview.site'
                     : 'panels.preview.noSource',
                 ),
-                disabled: !toValue(options.sourcePreview) || toValue(options.busy),
+                disabled: !toValue(options.originPreview) || toValue(options.busy),
                 loading: !!toValue(options.busy),
                 onSelect: options.preview,
               },

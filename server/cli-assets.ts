@@ -1,10 +1,10 @@
-// `canvas assets` over a terminal's bridge: push, list, show, pull and rm, without any browser.
+// `canvas assets` over a terminal's command socket: push, list, show, pull and rm, no browser.
 import type { Duplex } from 'node:stream'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import { assetNameValue, assetSize, type AssetView } from '../shared/assets.ts'
-import { assetInScope, bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
+import { assetInScope, cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 
@@ -56,7 +56,7 @@ class ByteReader {
   }
 }
 
-export interface AssetBridgeContext {
+export interface CliAssetsContext {
   store: Store
   files: AssetStore
   connection: Connection
@@ -99,13 +99,13 @@ const writable = (socket: Duplex) =>
 
 /** Serves one request; every reply is one JSON line, then file bytes for a pull. */
 export async function serveAssetRequest(
-  context: AssetBridgeContext,
+  context: CliAssetsContext,
   header: Record<string, unknown>,
   socket: Duplex,
 ): Promise<void> {
   const { store, connection } = context,
     records = store.assets
-  // Which Assets the connection's CLI may reach; with none, the bridge refused it already.
+  // Which Assets the connection's CLI may reach; with none, the CLI was refused already.
   const scope = cliSettingsOf(store, connection).assets
   const reply = (value: unknown) => {
     if (!socket.destroyed) socket.write(line(value))
@@ -176,7 +176,7 @@ export async function serveAssetRequest(
       case 'pull': {
         const found = reach(header.id)
         if (!found) return
-        // `version` is the bridge protocol's; the file's is its own field.
+        // `version` is the CLI protocol's; the file's is its own field.
         const version = header.fileVersion
         const wanted = header.paths
         if (
@@ -274,20 +274,20 @@ export async function serveAssetRequest(
           list as Array<{ path: string; size: number; originPath?: unknown }>
         ).entries()) {
           const { hash } = await context.files.receive(reader.take(file.size), file.size)
-          const sourcePath =
+          const originPath =
             typeof file.originPath === 'string' && file.originPath.startsWith('/')
               ? file.originPath.slice(0, 8192)
               : undefined
           files.push({
             path: paths[index]!,
             hash,
-            ...(sourcePath
+            ...(originPath
               ? {
-                  sourcePath,
+                  originPath,
                   origin: {
                     connectionId: connection.id,
-                    sourceKey: connectionKey(connection),
-                    path: sourcePath,
+                    connectionKey: connectionKey(connection),
+                    path: originPath,
                   },
                 }
               : {}),
@@ -298,7 +298,7 @@ export async function serveAssetRequest(
           return fail('connection-changed')
         // A transfer takes time: what the connection's CLI may do is asked again as it writes.
         const settings = cliSettingsOf(store, current)
-        const refused = bridgeRefusal(settings, 'asset')
+        const refused = cliRefusal(settings, 'asset')
         if (refused) return fail(refused)
         if (header.to !== undefined) {
           const target = records.get(header.to as string)

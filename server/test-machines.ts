@@ -1,4 +1,4 @@
-// Test helpers: the machine layer with no `canvas connect` process behind it.
+// Test fixtures: the machine layer with no `canvas connect` process behind it.
 //
 // Requests are answered as the CLI answers them on this host (runtime discovery), and a stream is a
 // socket to the path the machine named, so adapters speak the same code as against a real machine.

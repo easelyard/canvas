@@ -64,7 +64,7 @@ export interface CaptureLease {
 interface Capture extends CapturePreparation {
   id: string
   connection: Connection
-  sourceKey: string
+  connectionKey: string
   /** The runtime's identity where one was named: a repointed runtime is another machine. */
   runtimeKey?: string
   publicUrl: URL
@@ -145,7 +145,7 @@ export class CaptureService {
       title,
       id,
       connection: { ...connection },
-      sourceKey: connectionKey(connection),
+      connectionKey: connectionKey(connection),
       ...(runtime ? { runtimeKey: connectionKey(runtime.runtime) } : {}),
       publicUrl,
       cookies: new Map(),
@@ -230,7 +230,7 @@ export class CaptureService {
         (runtime?.connection.id === capture.connection.id &&
           connectionKey(runtime.runtime) === capture.runtimeKey)) &&
       !!connection &&
-      connectionKey(connection) === capture.sourceKey
+      connectionKey(connection) === capture.connectionKey
     )
   }
   private prune = () => {
@@ -620,8 +620,8 @@ export interface CaptureRequestContext {
 const MAX_CAPTURE_LINE = 32 * 1024
 
 /**
- * Serves one `canvas capture` over the helper's socket, as newline-delimited JSON: the header
- * prepares a capture and is answered `prepared`; the helper's one `ready` line starts it and is
+ * Serves one `canvas capture` over the CLI's command socket, as newline-delimited JSON: the
+ * header prepares a capture and is answered `prepared`; the CLI's one `ready` line starts it and
  * answered `ready`. Any refusal is `{ ok: false, reason }` and ends the socket; the capture ends
  * with it.
  */

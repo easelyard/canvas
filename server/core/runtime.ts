@@ -5,11 +5,11 @@ import { CoreRpc } from '../core/rpc.ts'
 import { parseCoreSocket } from '../core/endpoint.ts'
 import { CoreLayout } from '../core/layout.ts'
 import { createCoreClient } from '../core/client.ts'
-import { validateConnection } from '../source-command.ts'
+import { validateConnection } from '../connection-command.ts'
 import { watchCore } from './watch.ts'
-import type { StartWatch } from '../source-follow.ts'
+import type { StartWatch } from '../runtime-follow.ts'
 import { machines } from '../machine.ts'
-import { forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
+import { discoverRuntime, forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
   type Runtime,
@@ -23,17 +23,11 @@ async function discoverCoreSocket(
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted()
-  const value = await machines().request(
-    connection,
-    {
-      operation: 'discover-runtime',
-      runtime: 'hc',
-      ...(connection.herdrSession ? { session: connection.herdrSession } : {}),
-      ...(connection.herdrSocket ? { socket: connection.herdrSocket } : {}),
-    },
-    { signal, timeoutMs: 5_000 },
-  )
-  return parseCoreSocket(JSON.stringify(value))
+  const value = await machines().request(connection, discoverRuntime(connection), {
+    signal,
+    timeoutMs: 5_000,
+  })
+  return parseCoreSocket(value)
 }
 
 async function connectedCoreSocket(

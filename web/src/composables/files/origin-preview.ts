@@ -5,7 +5,7 @@ import { notify } from '../notify'
 import { requestTrustedPreview } from './trusted-preview'
 
 /** Open synchronously so an authenticated request cannot consume the browser's user gesture. */
-export function useSourcePreview() {
+export function useOriginPreview() {
   const busy = ref(false)
   /** `body` names which of a resource's files to preview, beside the API base. */
   function open(path: string, filename: string, body: Record<string, unknown> = {}) {

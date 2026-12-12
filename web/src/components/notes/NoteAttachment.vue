@@ -2,11 +2,11 @@
 import { computed } from 'vue'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/vue-3'
 import NoteFileChip from './NoteFileChip.vue'
-import type { FileAsset } from '../../api/types'
+import type { Attachment } from '../../api/types'
 
 const props = defineProps<NodeViewProps>()
-const asset = computed<FileAsset | undefined>(() =>
-  props.extension.options.assets().find((item: FileAsset) => item.id === props.node.attrs.id),
+const attachment = computed<Attachment | undefined>(() =>
+  props.extension.options.attachments().find((item: Attachment) => item.id === props.node.attrs.id),
 )
 </script>
 
@@ -18,11 +18,11 @@ const asset = computed<FileAsset | undefined>(() =>
     :data-note-attachment="node.attrs.id"
   >
     <NoteFileChip
-      :name="asset?.filename || '[file]'"
-      :muted="!asset"
-      :title="asset?.filename"
+      :name="attachment?.filename || '[file]'"
+      :muted="!attachment"
+      :title="attachment?.filename"
       role="button"
-      :aria-disabled="!asset || undefined"
+      :aria-disabled="!attachment || undefined"
       class="note-attachment-button select-all"
     />
   </NodeViewWrapper>

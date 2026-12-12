@@ -61,7 +61,7 @@ function read(key: string) {
 
 /** Remember only the currently interacting pane, scoped to this frontend origin. */
 export function syncNotificationFocus(
-  instance: string,
+  serverInstanceId: string,
   owner: string,
   focus?: Focus,
   valid = () => true,
@@ -70,7 +70,7 @@ export function syncNotificationFocus(
     // A foreground page with no terminal focus still replaces the preceding
     // page's attention. Its later blur may remove only its own record.
     if (valid() && document.hasFocus() && !document.hidden)
-      localStorage.setItem(focusKey, JSON.stringify({ backend: instance, owner, ...focus }))
+      localStorage.setItem(focusKey, JSON.stringify({ backend: serverInstanceId, owner, ...focus }))
     else if (read(focusKey)?.owner === owner) localStorage.removeItem(focusKey)
   })
 }
@@ -106,7 +106,7 @@ export function isBadgeOwnerChange(event: StorageEvent) {
 
 /** Serialize each channel separately, so a muted tab cannot consume another's sound. */
 export async function deliverNotificationEffects(
-  instance: string,
+  serverInstanceId: string,
   event: CanvasNotification,
   options: {
     title: string
@@ -132,7 +132,7 @@ export async function deliverNotificationEffects(
     const value = read(effectsKey)
     const storedFocus = read(focusKey)
     const focus: Focus | undefined =
-      storedFocus?.backend === instance && (await ownerAlive(storedFocus.owner))
+      storedFocus?.backend === serverInstanceId && (await ownerAlive(storedFocus.owner))
         ? storedFocus
         : undefined
     if (!options.valid()) return
@@ -148,8 +148,10 @@ export async function deliverNotificationEffects(
             now - item.at < EFFECT_WINDOW_MS,
         )
       : []
-    const record = recent.find((item) => item.backend === instance && item.id === event.id) || {
-      backend: instance,
+    const record = recent.find(
+      (item) => item.backend === serverInstanceId && item.id === event.id,
+    ) || {
+      backend: serverInstanceId,
       id: event.id,
       at: now,
     }
@@ -178,9 +180,9 @@ export async function deliverNotificationEffects(
       canPlayNotificationSound() &&
       (event.kind === 'attention' || event.kind === 'done')
     ) {
-      if (!sounds.has(instance)) {
+      if (!sounds.has(serverInstanceId)) {
         playNotificationSound(event.kind)
-        sounds.set(instance, now)
+        sounds.set(serverInstanceId, now)
       }
       record.sound = true
     }
@@ -198,11 +200,11 @@ export async function deliverNotificationEffects(
       try {
         await showSystemNotification(registration, options.title, {
           body: options.body,
-          tag: `canvas:${instance}:${event.runtimeId || event.connectionId}:${event.paneId || event.windowId || event.id}`,
+          tag: `canvas:${serverInstanceId}:${event.runtimeId || event.connectionId}:${event.paneId || event.windowId || event.id}`,
           data: {
             type: 'canvas-notification',
             url: options.url,
-            instance,
+            serverInstanceId,
             ...(event.runtimeId ? { runtimeId: event.runtimeId } : {}),
             connectionId: event.connectionId,
             windowId: event.windowId,

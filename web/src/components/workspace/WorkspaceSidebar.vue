@@ -23,7 +23,7 @@ import { useAssets } from '../../composables/files/assets'
 import { useAutomation } from '../../composables/workspace/automation'
 import type { FeaturePage } from '../../stores/shell'
 import CanvasNavItem from './CanvasNavItem.vue'
-import { editCanvasName, editSource } from '../../composables/workspace/dialogs'
+import { editCanvasName, editConnection } from '../../composables/workspace/dialogs'
 import SidebarList from './SidebarList.vue'
 import '../../assets/css/sidebar.css'
 
@@ -131,7 +131,7 @@ async function newCanvas() {
 }
 function addConnection() {
   shell.sidebarOpen = false
-  void editSource()
+  void editConnection()
 }
 </script>
 

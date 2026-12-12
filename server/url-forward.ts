@@ -39,7 +39,7 @@ interface Grant {
   id: string
   session: string
   connectionId: string
-  sourceKey: string
+  connectionKey: string
   origin: string
   host: string
   port: number
@@ -77,13 +77,13 @@ export class UrlForwardService {
     const url = webUrl(value),
       host = loopbackHost(url)
     if (!host) return { url: url.href, forwarded: false }
-    const sourceKey = connectionKey(connection),
+    const key = connectionKey(connection),
       port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
     let grant = [...this.grants.values()].find(
       (g) =>
         g.session === session &&
         g.connectionId === connection.id &&
-        g.sourceKey === sourceKey &&
+        g.connectionKey === key &&
         g.origin === url.origin,
     )
     if (!grant) {
@@ -92,7 +92,7 @@ export class UrlForwardService {
         id: randomBytes(32).toString('base64url'),
         session,
         connectionId: connection.id,
-        sourceKey,
+        connectionKey: key,
         origin: url.origin,
         host,
         port,
@@ -111,7 +111,7 @@ export class UrlForwardService {
     return (
       this.store.hasSession(grant.session) &&
       !!connection &&
-      connectionKey(connection) === grant.sourceKey &&
+      connectionKey(connection) === grant.connectionKey &&
       (grant.active > 0 || this.now() - grant.used < IDLE)
     )
   }

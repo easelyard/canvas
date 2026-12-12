@@ -10,7 +10,7 @@ import {
 } from '../state.ts'
 import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
-import { validateConnection } from '../source-command.ts'
+import { validateConnection } from '../connection-command.ts'
 import type { AppEnv } from './context.ts'
 
 export const connectionsApi = new Hono<AppEnv>()
@@ -108,7 +108,7 @@ export const connectionsApi = new Hono<AppEnv>()
     validateConnection(input)
     if (connectionKey(input) !== connectionKey(previous)) {
       await terminals.closeConnection(id, async () => {
-        await options.closeOpenBridge?.(id)
+        await options.closeOpenCommands?.(id)
       })
     }
     // Saved once the old connection released, so a name-only edit racing the close still wins.
@@ -127,7 +127,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const id = c.req.param('id')
     getConnection(id)
     await terminals.closeConnection(id, async () => {
-      await options.closeOpenBridge?.(id)
+      await options.closeOpenCommands?.(id)
       store.revokeConnectionToken(id)
       store.remove('connection', id)
     })

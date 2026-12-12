@@ -56,7 +56,7 @@ const reasons: Record<string, string> = {
     "Canvas could not establish forwarding to this connection's loopback service; check the connection and application port",
 }
 
-/** Only known reason codes become diagnostics; bridge text and URLs are never printed. */
+/** Only known reason codes become diagnostics; server text and URLs are never printed. */
 function captureRejected(
   identity: TerminalIdentity,
   response: Record<string, unknown>,
@@ -71,8 +71,8 @@ function captureRejected(
 }
 
 const lineMessages = {
-  timeout: 'capture bridge timed out',
-  closed: 'capture bridge closed',
+  timeout: 'capture stream timed out',
+  closed: 'capture stream closed',
   invalid: 'invalid capture response',
   tooLarge: 'capture response is too large',
 }
@@ -367,7 +367,7 @@ export async function captureApplication(
     })
     child = started
     started.once('exit', (code, signal) => (exit = { code, signal }))
-    /** The bridge has a message, or closed: either way the next read decides. */
+    /** The stream has a message, or closed: either way the next read decides. */
     const heard = () => lines.ready || connectionClosed(connection)
     const deadline = Date.now() + options.timeout * 1000
     let ready: string | false | undefined = false

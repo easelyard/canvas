@@ -5,7 +5,7 @@ import { requireFileBytes, requireSession, validateRuntimeWindowParams } from '.
 import { receiveFile } from '../canvas-files.ts'
 import { composerKey, connectionKey, type Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
-import { refreshRuntime } from '../source-follow.ts'
+import { refreshRuntime } from '../runtime-follow.ts'
 import { parseWriteMark } from '../write-order.ts'
 import type { AppEnv } from './context.ts'
 import {
@@ -15,7 +15,7 @@ import {
   paneContextSchema,
   paneActionSchema,
   composerSchema,
-  sourcePathSchema,
+  connectionPathSchema,
   storedFilesSchema,
 } from './schemas.ts'
 import { MAX_CHECKED_PATHS } from '../../shared/window-content.ts'
@@ -123,7 +123,7 @@ export const windowsApi = new Hono<AppEnv>()
   .post(`${windowPath}/files/check`, async (c) => {
     const { options } = c.var.app
     const { paths } = z
-      .object({ paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS) })
+      .object({ paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS) })
       .strict()
       .parse(await c.req.json())
     if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
@@ -138,7 +138,7 @@ export const windowsApi = new Hono<AppEnv>()
   .post(`${windowPath}/files/open`, async (c) => {
     const { options } = c.var.app
     const { path } = z
-      .object({ path: sourcePathSchema })
+      .object({ path: connectionPathSchema })
       .strict()
       .parse(await c.req.json())
     if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
@@ -156,7 +156,7 @@ export const windowsApi = new Hono<AppEnv>()
     const { options } = c.var.app
     const { paths, to, replace } = z
       .object({
-        paths: z.array(sourcePathSchema).min(1).max(MAX_CHECKED_PATHS),
+        paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS),
         to: z.string().regex(idPattern('asset')).optional(),
         replace: z.boolean().optional(),
       })
