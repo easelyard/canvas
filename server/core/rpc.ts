@@ -1,4 +1,4 @@
-import { createConnection, type Socket } from 'node:net'
+import { createConnection, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 
@@ -194,7 +194,7 @@ interface Pending {
 }
 export class CoreRpc {
   hello!: CoreHello
-  private readonly socket: Socket
+  private readonly socket: Duplex
   private input: Buffer = Buffer.alloc(0)
   private framed = false
   private closed = false
@@ -216,7 +216,7 @@ export class CoreRpc {
       this.resolveReady = resolve
       this.rejectReady = reject
     })
-    this.socket = socket as Socket
+    this.socket = socket
     this.deadline = setTimeout(
       () => this.fail(new Error('Core handshake timed out')),
       options.timeoutMs ?? 15000,
@@ -240,7 +240,7 @@ export class CoreRpc {
       )
     }
     // A TCP socket says hello once it connected; a stream that is already open says it now.
-    if ((this.socket as Socket).connecting) this.socket.once('connect', hello)
+    if (this.socket instanceof Socket && this.socket.connecting) this.socket.once('connect', hello)
     else hello()
     this.socket.on('data', (data) => {
       try {
