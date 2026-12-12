@@ -458,7 +458,8 @@ function exactBytes(stream: Duplex, size: number): AsyncIterable<Uint8Array> {
             const chunk = queue.shift()
             if (chunk) return { value: chunk, done: false }
             if (failure) throw failure
-            if (finished) return { value: undefined, done: true }
+            // The declared length is the end: nothing more is waited for.
+            if (finished || remaining === 0) return { value: undefined, done: true }
             await new Promise<void>((resolve) => (notify = resolve))
           }
         },
