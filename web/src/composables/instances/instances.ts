@@ -5,15 +5,13 @@ import { canvasHref } from '../../utils/canvas/canvas-location'
 import { removeSessionToken } from '../../utils/instances/instance-session'
 import { instanceConfiguration, type CanvasInstance } from '../../utils/instances/instance-config'
 import { clearInstancePreferences, pruneInstancePreferences } from '../../utils/local-preferences'
+import { randomDigits } from '../../../../shared/ids'
 import { forgetInstanceBuild } from './instance-builds'
 
 export type { CanvasInstance } from '../../utils/instances/instance-config'
+/** A browser-local key, in its own namespace: no Canvas API ever resolves it. */
 function identity() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6]! & 15) | 64
-  bytes[8] = (bytes[8]! & 63) | 128
-  const value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`
+  return 'i_' + randomDigits(crypto.getRandomValues(new Uint8Array(12)))
 }
 export const sameOriginBase = normalizeApiBase(
   new URL(import.meta.env.BASE_URL, location.href).href,

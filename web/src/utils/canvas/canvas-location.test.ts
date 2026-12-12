@@ -15,8 +15,8 @@ import {
   viewportFromCamera,
 } from './canvas-location.ts'
 
-const instance = '11111111-1111-4111-8111-111111111111'
-const other = '22222222-2222-4222-8222-222222222222'
+const instance = 'i_111111111111'
+const other = 'i_222222222222'
 const canvas = 'cvc_2n4w8k7p1q3r'
 function storage() {
   const values = new Map<string, string>()
@@ -72,6 +72,7 @@ test('a custom canvas is named by its typed id; the UUID shape it once had names
 
 test('malformed values are ignored while a valid identity remains usable', () => {
   assert.equal(parseLocation('not-an-instance', 'overview'), undefined)
+  assert.equal(parseLocation('11111111-1111-4111-8111-111111111111', 'overview'), undefined)
   assert.equal(parseLocation(instance, 'elsewhere'), undefined)
   for (const query of [
     { center: '1', zoom: '1' },

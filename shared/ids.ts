@@ -34,13 +34,16 @@ export function idPattern(kind: IdKind): RegExp {
 }
 export const isId = (kind: IdKind, value: string) => idPattern(kind).test(value)
 
+/** Twelve Crockford digits from random bytes, shared by the record and browser-local families. */
+export const randomDigits = (random: Uint8Array) =>
+  Array.from(random.subarray(0, idDigits), (byte) => alphabet[byte & 31]).join('')
+
 /**
  * A new id of this kind, from twelve random bytes. Each byte's low five bits are one digit, so
  * every digit is equally likely (256 is a multiple of 32); a caller passes fresh bytes and draws
  * again on a collision.
  */
-export const newId = (kind: IdKind, random: Uint8Array) =>
-  idPrefix(kind) + Array.from(random.subarray(0, idDigits), (byte) => alphabet[byte & 31]).join('')
+export const newId = (kind: IdKind, random: Uint8Array) => idPrefix(kind) + randomDigits(random)
 
 /**
  * An id as a person or a program may write it: any case, I and L for 1, O for 0, as Crockford
