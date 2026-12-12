@@ -10,19 +10,21 @@ import { fileURLToPath } from 'node:url'
 // closed menu gave focus back to) left the card looking inactive while the user worked in it.
 // These tests read every component and stylesheet for a card active state of another making.
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+const connections = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => /\.(vue|css)$/.test(name))
-  .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
+  .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))
 
 test('every card is active by useCardActive alone', () => {
-  const cards = sources.filter(({ source }) => /'card-active'\s*:/.test(source))
+  const cards = connections.filter(({ connection }) => /'card-active'\s*:/.test(connection))
   assert.ok(cards.length >= 3, 'the terminal, note and Asset cards mark it')
-  for (const { name, source } of cards) {
-    const bound = [...source.matchAll(/'card-active'\s*:\s*([^,\n}]+)/g)].map((m) => m[1]!.trim())
+  for (const { name, connection } of cards) {
+    const bound = [...connection.matchAll(/'card-active'\s*:\s*([^,\n}]+)/g)].map((m) =>
+      m[1]!.trim(),
+    )
     for (const expression of bound) {
       assert.match(expression, /^\w+$/, `${name}: 'card-active' is one value, not a list of parts`)
       assert.match(
-        source,
+        connection,
         new RegExp(`const ${expression} = useCardActive\\(`),
         `${name}: 'card-active' comes from useCardActive`,
       )
@@ -31,11 +33,15 @@ test('every card is active by useCardActive alone', () => {
 })
 
 test('nothing shows a card as active by a rule of its own', () => {
-  for (const { name, source } of sources) {
+  for (const { name, connection } of connections) {
     // The class a card's activity once had, and focus-within on a card, which misses its popups.
-    assert.doesNotMatch(source, /\.input-focused\b|'input-focused'/, `${name}: use .card-active`)
     assert.doesNotMatch(
-      source,
+      connection,
+      /\.input-focused\b|'input-focused'/,
+      `${name}: use .card-active`,
+    )
+    assert.doesNotMatch(
+      connection,
       /(terminal|note|file)-card[^{]*:focus-within/,
       `${name}: a card's focus is .card-active, which counts its popups`,
     )

@@ -52,7 +52,7 @@ export async function readWindowText(
   return windowText((await readWindowPanes(windowPath, shown, context, signal)).panes)
 }
 
-/** Files and links on a window's screen; only paths its source confirms as regular files remain. */
+/** Files and links on a window's screen; only paths its connection confirms as regular files remain. */
 export async function scanWindow(
   windowPath: string,
   shown: () => ShownScreen | undefined,
@@ -75,7 +75,7 @@ export async function scanWindow(
   )
 }
 
-/** Stage one source file as a temporary preview; only its download URL is accepted. */
+/** Stage one connection file as a temporary preview; only its download URL is accepted. */
 export async function openWindowFile(
   windowPath: string,
   path: string,
@@ -97,7 +97,7 @@ export async function openWindowFile(
   return file
 }
 
-/** A terminal file link names its path on the window's own source; preview it from there. */
+/** A terminal file link names its path on the window's own connection; preview it from there. */
 export async function previewWindowFile(windowPath: string, path: string, context: ApiContext) {
   await presentDownload(await openWindowFile(windowPath, path, context))
 }

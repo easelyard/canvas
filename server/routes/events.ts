@@ -1,13 +1,14 @@
-// The live event stream of state changes, what the sources list, and notifications.
-import { bearerToken } from '../auth.ts'
-import { type Source } from '../state.ts'
+// The live event stream of state changes, what the connections list, and notifications.
+import { Hono } from 'hono'
+import { type Connection } from '../state.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
-import type { SourceResource } from '../runtimes.ts'
+import type { RuntimeResource } from '../runtimes.ts'
 import type { RouteContext } from './context.ts'
 
-export function eventRoutes({ app, store, account, terminals, options }: RouteContext) {
+export function eventRoutes({ store, account, terminals, options }: RouteContext) {
+  const app = new Hono()
   app.get('/api/events', (c) => {
-    const session = bearerToken(c.req.header('authorization'))
+    const session = c.get('session')
     const encoder = new TextEncoder()
     let controller: ReadableStreamDefaultController<Uint8Array>
     let pending: string | undefined
@@ -15,7 +16,7 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
     const notificationQueue = new Map<string, string>()
     let heartbeat: ReturnType<typeof setInterval> | undefined
     let notifications: Disposable | undefined
-    // A browser that is slow is sent each source as last read, not the readings in between.
+    // A browser that is slow is sent each connection as last read, not the readings in between.
     const listings = new Map<string, string>()
     let listed: Disposable | undefined
     let viewing: Disposable | undefined
@@ -86,7 +87,12 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
         )
     }
     const publishNotification = (notification: CanvasNotification) => {
-      if (closed || !checkSession() || !store.get<Source>('source', notification.sourceId)) return
+      if (
+        closed ||
+        !checkSession() ||
+        !store.get<Connection>('connection', notification.connectionId)
+      )
+        return
       // One notice per subject: the newest state of a pane wins over what it passed through.
       notificationQueue.set(
         notificationKey(notification),
@@ -94,7 +100,7 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
       )
       flush()
     }
-    const publishListing = (resource: SourceResource) => {
+    const publishListing = (resource: RuntimeResource) => {
       if (closed || !checkSession()) return
       listings.set(resource.id, `event: resources\ndata: ${JSON.stringify(resource)}\n\n`)
       flush()
@@ -133,4 +139,5 @@ export function eventRoutes({ app, store, account, terminals, options }: RouteCo
     c.header('Connection', 'keep-alive')
     return c.body(stream)
   })
+  return app
 }

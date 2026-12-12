@@ -2,11 +2,11 @@ import type { WindowContentOpen } from '../shared/window-content.ts'
 import type { AssetStore } from './assets.ts'
 import { readSourceFile, regularSourceFiles, type SourceFile } from './source-file.ts'
 import { assetPath, type NewFile } from './asset-records.ts'
-import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import { connectionKey, type Connection, type Store } from './state.ts'
 
 interface Access {
   sessionId: string
-  sourceId: string
+  runtimeId: string
   sourceKey: string
 }
 
@@ -14,14 +14,18 @@ export interface WindowFileOptions {
   store: Store
   assets: AssetStore
   /** The name a window has now, while it is open; a scan's provenance records it. */
-  windowName(sourceId: string, windowId: string): string | undefined
+  windowName(runtimeId: string, windowId: string): string | undefined
   registerStaged(assetId: string, sessionId: string): string
-  readFile?(source: Source, path: string, signal: AbortSignal): Promise<SourceFile>
-  regularFiles?(source: Source, paths: string[], signal: AbortSignal): Promise<Map<string, string>>
+  readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<SourceFile>
+  regularFiles?(
+    connection: Connection,
+    paths: string[],
+    signal: AbortSignal,
+  ): Promise<Map<string, string>>
 }
 
 /**
- * Files a browser found on a window's screen, read on that window's source for the signed-in
+ * Files a browser found on a window's screen, read on that window's connection for the signed-in
  * session. A session that can type into the terminal can name any of its files; every request
  * ends when the session signs out or the connection changes.
  */
@@ -33,10 +37,10 @@ export class WindowFileService {
   }
 
   private valid(access: Access) {
-    const source = this.options.store.get<Source>('source', access.sourceId)
+    const resolved = this.options.store.resolveRuntime(access.runtimeId)
     return (
-      !!source &&
-      sourceConnectionKey(source) === access.sourceKey &&
+      !!resolved &&
+      connectionKey(resolved.runtime) === access.sourceKey &&
       this.options.store.hasSession(access.sessionId)
     )
   }
@@ -46,17 +50,18 @@ export class WindowFileService {
   }
 
   private async run<T>(
-    source: Source,
+    runtimeId: string,
     sessionId: string,
     transfer: boolean,
     signal: AbortSignal,
     task: (signal: AbortSignal, current: () => void) => Promise<T>,
   ): Promise<T> {
     if (!this.options.store.hasSession(sessionId)) throw new Error('Please sign in')
-    const access = { sessionId, sourceId: source.id, sourceKey: sourceConnectionKey(source) }
+    const runtime = this.options.store.requireRuntime(runtimeId).runtime
+    const access = { sessionId, runtimeId, sourceKey: connectionKey(runtime) }
     if (
       transfer &&
-      [...this.active.values()].filter((item) => item.transfer && item.sourceId === source.id)
+      [...this.active.values()].filter((item) => item.transfer && item.runtimeId === runtimeId)
         .length >= 4
     )
       throw new Error('Too many file transfers; try again when one finishes')
@@ -77,26 +82,32 @@ export class WindowFileService {
   }
 
   /** Which of these paths name regular files, each mapped to the path it was found at. */
-  check(source: Source, paths: string[], sessionId: string, signal: AbortSignal) {
-    return this.run(source, sessionId, false, signal, async (signal, current) => {
-      const files = await (this.options.regularFiles || regularSourceFiles)(source, paths, signal)
+  check(runtimeId: string, paths: string[], sessionId: string, signal: AbortSignal) {
+    return this.run(runtimeId, sessionId, false, signal, async (signal, current) => {
+      const connection = this.options.store.requireRuntime(runtimeId).connection
+      const files = await (this.options.regularFiles || regularSourceFiles)(
+        connection,
+        paths,
+        signal,
+      )
       current()
       return files
     })
   }
 
-  /** Copies one source file to Canvas as a staged download of this window. */
+  /** Copies one connection file to Canvas as a staged download of this window. */
   open(
-    source: Source,
+    runtimeId: string,
     windowId: string,
     path: string,
     sessionId: string,
     signal: AbortSignal,
   ): Promise<WindowContentOpen> {
-    return this.run(source, sessionId, true, signal, async (signal, current) => {
+    return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
+      const { connection } = this.options.store.requireRuntime(runtimeId)
       let file: SourceFile | undefined, upload: Awaited<ReturnType<AssetStore['begin']>> | undefined
       try {
-        file = await (this.options.readFile || readSourceFile)(source, path, signal)
+        file = await (this.options.readFile || readSourceFile)(connection, path, signal)
         current()
         upload = await this.options.assets.begin({ filename: file.filename, size: file.size })
         for await (const bytes of file.chunks) {
@@ -108,12 +119,12 @@ export class WindowFileService {
           {
             staged: {
               kind: 'scan',
-              sourceId: source.id,
+              runtimeId,
               windowId,
-              connection: source.name,
-              window: this.options.windowName(source.id, windowId),
+              connection: connection.name,
+              window: this.options.windowName(runtimeId, windowId),
             },
-            origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
+            origin: { connectionId: connection.id, sourceKey: connectionKey(connection), path },
           },
           signal,
         )
@@ -136,21 +147,22 @@ export class WindowFileService {
   }
 
   /**
-   * Copies chosen source files into one Asset of this window: a new one, or `to`. Every file is
+   * Copies chosen connection files into one Asset of this window: a new one, or `to`. Every file is
    * stored before the Asset changes, so a failed copy changes nothing.
    */
   save(
-    source: Source,
+    runtimeId: string,
     windowId: string,
     paths: string[],
     sessionId: string,
     options: { to?: string; replace?: boolean },
     signal: AbortSignal,
   ) {
-    return this.run(source, sessionId, true, signal, async (signal, current) => {
+    return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
+      const { connection } = this.options.store.requireRuntime(runtimeId)
       const files: NewFile[] = []
       for (const path of paths) {
-        const file = await (this.options.readFile || readSourceFile)(source, path, signal)
+        const file = await (this.options.readFile || readSourceFile)(connection, path, signal)
         try {
           current()
           const { hash } = await this.options.assets.receive(file.chunks, file.size, signal)
@@ -158,7 +170,7 @@ export class WindowFileService {
             path: assetPath(file.filename),
             hash,
             sourcePath: path,
-            origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path },
+            origin: { connectionId: connection.id, sourceKey: connectionKey(connection), path },
           })
         } finally {
           await file.close()
@@ -167,25 +179,26 @@ export class WindowFileService {
       current()
       // A scan's save records the window it was read in, as that window is called now.
       const records = this.options.store.assets,
-        window = this.options.windowName(source.id, windowId),
+        window = this.options.windowName(runtimeId, windowId),
         provenance = {
           kind: 'scan' as const,
-          connection: source.name,
+          connection: connection.name,
           ...(window ? { window } : {}),
         }
       if (options.to)
         return records.addFiles(options.to, files, { replace: options.replace, provenance }).asset
       return records.create({
         provenance,
-        association: { sourceId: source.id, windowId },
+        association: { runtimeId, windowId },
         files,
       })
     })
   }
 
-  closeSource(sourceId: string) {
+  closeConnection(connectionId: string) {
     for (const [controller, access] of this.active)
-      if (access.sourceId === sourceId) controller.abort()
+      if (this.options.store.resolveRuntime(access.runtimeId)?.connection.id === connectionId)
+        controller.abort()
   }
 
   close() {

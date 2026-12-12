@@ -7,7 +7,7 @@ import { focusWindow } from '../../terminal/terminals'
 import { confirmAction } from '../../workspace/dialogs'
 import { pageViewport } from '../../../utils/canvas/overview-paging'
 import type { OverviewInteraction } from '../../../utils/canvas/overview'
-import type { Canvas, SourceResource, TerminalCanvasNode } from '../../../api/types'
+import type { Canvas, RuntimeResource, TerminalCanvasNode } from '../../../api/types'
 import type { CanvasScene } from './scene'
 
 /** Where a new tab's card goes when it is created from a card on a custom canvas. */
@@ -19,9 +19,14 @@ export interface TabDestination {
   /** The native result, kept so retrying a failed canvas write cannot create another tab. */
   created?: TerminalCanvasNode
 }
-type CreatedWindow = { canvasId: string; sourceId: string; spaceId: string; windowId: string }
+type CreatedWindow = {
+  canvasId: string
+  runtimeId: string
+  spaceId: string
+  windowId: string
+}
 const FOCUS_ATTEMPTS = 30
-const sourcePath = (sourceId: string) => `/api/sources/${segment(sourceId)}`
+const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
 
 /** Native spaces and windows: creating them, and bringing a new one into view. */
 export function useCanvasWindows(scene: CanvasScene) {
@@ -37,8 +42,8 @@ export function useCanvasWindows(scene: CanvasScene) {
   /** The last window used in Overview; a new space is created beside its space. */
   let lastInteraction: OverviewInteraction | undefined
 
-  const creationId = (sourceId: string, spaceId?: string) =>
-    spaceId ? `create-tab:${sourceId}:${spaceId}` : `create-space:${sourceId}`
+  const creationId = (runtimeId: string, spaceId?: string) =>
+    spaceId ? `create-tab:${runtimeId}:${spaceId}` : `create-space:${runtimeId}`
   function cancelReveal() {
     intent++
     pendingCreated.value = undefined
@@ -49,12 +54,12 @@ export function useCanvasWindows(scene: CanvasScene) {
 
   /** Create a space (no `spaceId`) or a tab, then show and focus it if the user is still here. */
   async function create(
-    sourceId: string,
+    runtimeId: string,
     spaceId?: string,
     name?: string,
     destination?: TabDestination,
   ) {
-    const id = creationId(sourceId, spaceId)
+    const id = creationId(runtimeId, spaceId)
     if (creating.has(id)) return
     creating.add(id)
     cancelReveal()
@@ -63,20 +68,20 @@ export function useCanvasWindows(scene: CanvasScene) {
       pageBefore = scene.paging.current.value?.id
     const context = scene.graph.interaction.value || lastInteraction
     const reference =
-      context?.sourceId === sourceId
+      context?.runtimeId === runtimeId
         ? context.windowId
         : nodes.value.find(
             (node) =>
-              `${node.data.sourceId}/${node.data.windowId}` === pageBefore &&
-              node.data.sourceId === sourceId,
+              `${node.data.runtimeId}/${node.data.windowId}` === pageBefore &&
+              node.data.runtimeId === runtimeId,
           )?.data.windowId
     const sourceSpaceId =
-      reference && workspace.resourceFor({ sourceId, spaceId: '', windowId: reference }).spaceId
+      reference && workspace.resourceFor({ runtimeId, spaceId: '', windowId: reference }).spaceId
     try {
       const created =
         destination?.created ||
         (await write<{ spaceId: string; windowId: string }>(
-          `${sourcePath(sourceId)}/spaces${spaceId ? `/${segment(spaceId)}/windows` : ''}`,
+          `${runtimePath(runtimeId)}/spaces${spaceId ? `/${segment(spaceId)}/windows` : ''}`,
           'POST',
           {
             ...(name?.trim() ? { name: name.trim() } : {}),
@@ -88,7 +93,7 @@ export function useCanvasWindows(scene: CanvasScene) {
         destination.created ||= {
           type: 'terminal',
           id: uuid(),
-          sourceId,
+          runtimeId,
           spaceId: created.spaceId,
           windowId: created.windowId,
           ...freeSlot(origin, destination.anchor),
@@ -98,7 +103,7 @@ export function useCanvasWindows(scene: CanvasScene) {
         })
         await workspace.sync()
       }
-      const target = { canvasId: origin, sourceId, ...created }
+      const target = { canvasId: origin, runtimeId, ...created }
       const wanted = () =>
         started === intent &&
         origin === scene.route.canvasId.value &&
@@ -118,7 +123,7 @@ export function useCanvasWindows(scene: CanvasScene) {
         scene.focus.terminal.value = destination.created
       await nextTick()
       const page = scene.paging.pages.value.find(
-        (page) => page.id === `${sourceId}/${created.windowId}`,
+        (page) => page.id === `${runtimeId}/${created.windowId}`,
       )
       const frame = scene.paging.frame()
       if (!scene.focus.terminal.value && page && frame) {
@@ -150,31 +155,35 @@ export function useCanvasWindows(scene: CanvasScene) {
         x = node.x + node.width + 24
     return { x, y: anchor.y, width: anchor.width, height: anchor.height }
   }
-  function createSpace(sourceId: string) {
-    void create(sourceId).catch(notify.error)
+  function createSpace(runtimeId: string) {
+    void create(runtimeId).catch(notify.error)
   }
   /** Ask for an optional name, then create a tab in the space. */
-  function createTab(sourceId: string, spaceId: string, destination?: TabDestination) {
-    if (creating.has(creationId(sourceId, spaceId))) return
-    const source = workspace.resources.find((item) => item.id === sourceId)
+  function createTab(runtimeId: string, spaceId: string, destination?: TabDestination) {
+    if (creating.has(creationId(runtimeId, spaceId))) return
+    const resource = workspace.resources.find((item) => item.id === runtimeId)
+    const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
+    const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
     void confirmAction({
       title: t('app.newTab'),
-      description: [source?.name, source?.spaces.find((space) => space.id === spaceId)?.name]
+      description: [connection?.name, resource?.spaces.find((space) => space.id === spaceId)?.name]
         .filter(Boolean)
         .join(' / '),
       label: t('app.name'),
       optional: true,
       button: t('app.newTab'),
-      submit: (name) => create(sourceId, spaceId, name, destination),
+      submit: (name) => create(runtimeId, spaceId, name, destination),
     })
   }
-  function editSpace(source: SourceResource, spaceId: string, operation: 'rename' | 'close') {
-    const space = source.spaces.find((item) => item.id === spaceId)
+  function editSpace(resource: RuntimeResource, spaceId: string, operation: 'rename' | 'close') {
+    const space = resource.spaces.find((item) => item.id === spaceId)
+    const runtime = workspace.runtimes.find((item) => item.id === resource.id)
+    const machine = workspace.connections.find((item) => item.id === runtime?.connectionId)
     const rename = operation === 'rename'
     void confirmAction({
       title: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
       description: rename
-        ? source.name
+        ? machine?.name || resource.name
         : t('app.closeSpaceDescription', { name: space?.name || '' }),
       label: rename ? t('app.name') : undefined,
       value: rename ? space?.name : undefined,
@@ -182,24 +191,24 @@ export function useCanvasWindows(scene: CanvasScene) {
       button: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
       submit: async (name) => {
         await write(
-          `${sourcePath(source.id)}/spaces/${segment(spaceId)}`,
+          `${runtimePath(resource.id)}/spaces/${segment(spaceId)}`,
           rename ? 'PATCH' : 'DELETE',
-          rename ? { name } : undefined,
+          { ...(rename ? { name } : {}) },
         )
         await workspace.refresh()
       },
     })
   }
   function editWindow(
-    node: Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>,
+    node: Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>,
     operation: 'rename' | 'close',
   ) {
-    const { source, space, window } = workspace.resourceFor(node)
+    const { connection, space, window } = workspace.resourceFor(node)
     const rename = operation === 'rename'
     void confirmAction({
       title: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
       description: rename
-        ? `${source?.name || ''} / ${space?.name || ''}`
+        ? `${connection?.name || ''} / ${space?.name || ''}`
         : t('app.closeWindowDescription', { name: window?.name || '' }),
       label: rename ? t('app.windowName') : undefined,
       value: rename ? window?.name : undefined,
@@ -207,9 +216,9 @@ export function useCanvasWindows(scene: CanvasScene) {
       button: t(rename ? 'app.renameWindow' : 'app.closeWindow'),
       submit: async (name) => {
         await write(
-          `${sourcePath(node.sourceId)}/spaces/${segment(node.spaceId)}/windows/${segment(node.windowId)}`,
+          `${runtimePath(node.runtimeId)}/spaces/${segment(node.spaceId)}/windows/${segment(node.windowId)}`,
           rename ? 'PATCH' : 'DELETE',
-          rename ? { name } : undefined,
+          { ...(rename ? { name } : {}) },
         )
         await workspace.refresh()
       },
@@ -230,9 +239,9 @@ export function useCanvasWindows(scene: CanvasScene) {
     }
     if (shell.modalOpen) return retry()
     const focused = scene.focus.terminal.value
-    if (focused?.sourceId !== target.sourceId || focused.windowId !== target.windowId) {
+    if (focused?.runtimeId !== target.runtimeId || focused.windowId !== target.windowId) {
       const page = scene.paging.pages.value.find(
-        (page) => page.id === `${target.sourceId}/${target.windowId}`,
+        (page) => page.id === `${target.runtimeId}/${target.windowId}`,
       )
       if (!page || Math.abs(page.height - workspace.windowSize(target).height) > 0.02)
         return retry()
@@ -240,11 +249,11 @@ export function useCanvasWindows(scene: CanvasScene) {
       if (!scene.paging.active.value && frame) void setViewport(pageViewport(page, frame))
     }
     const card = document.querySelector<HTMLElement>(
-      `[data-source-id="${target.sourceId}"][data-window-id="${target.windowId}"].terminal-card`,
+      `[data-runtime-id="${target.runtimeId}"][data-window-id="${target.windowId}"].terminal-card`,
     )
     if (
       !card?.checkVisibility() ||
-      !(shell.mobile || focusWindow(target.sourceId, target.spaceId, target.windowId))
+      !(shell.mobile || focusWindow(target.runtimeId, target.spaceId, target.windowId))
     )
       return retry()
     if (shell.mobile) card.focus({ preventScroll: true })
@@ -319,8 +328,8 @@ export function useCanvasWindows(scene: CanvasScene) {
           ? event.target.closest<HTMLElement>('.overview-create')
           : null
       if (
-        control?.dataset.sourceId &&
-        creating.has(creationId(control.dataset.sourceId, control.dataset.spaceId)) &&
+        control?.dataset.runtimeId &&
+        creating.has(creationId(control.dataset.runtimeId, control.dataset.spaceId)) &&
         (event.type === 'pointerdown' ||
           (event instanceof KeyboardEvent && ['Enter', ' '].includes(event.key)))
       )

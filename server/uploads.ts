@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { Readable } from 'node:stream'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { z } from 'zod'
-import type { Source } from './state.ts'
+import type { Connection, RuntimeConnection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { listResources } from './runtimes.ts'
 import { validateInboxFile, writeInboxFile, removeInboxFiles, type InboxFile } from './inbox.ts'
@@ -47,7 +47,9 @@ export interface StoredFile extends InboxFile {
 interface Batch {
   key: string
   id: string
-  source: Source
+  connection: Connection
+  runtime: RuntimeConnection
+  runtimeId: string
   windowId: string
   session: string
   socket: TerminalChannel
@@ -112,7 +114,8 @@ export class UploadService {
     batch.timer.unref()
   }
   async begin(
-    source: Source,
+    connection: Connection,
+    runtime: RuntimeConnection,
     windowId: string,
     socket: TerminalChannel,
     session: string,
@@ -135,7 +138,7 @@ export class UploadService {
         )
           throw new Error('invalidReference')
       }
-      const batch = await this.open(source, windowId, socket, session, {
+      const batch = await this.open(connection, runtime, windowId, socket, session, {
         id,
         files: request.files,
         parts: request.parts ?? filePasteParts(request.files.length),
@@ -177,7 +180,8 @@ export class UploadService {
    * from the browser that controls the window, and none while its connection is being edited.
    */
   private async open(
-    source: Source,
+    connection: Connection,
+    runtime: RuntimeConnection,
     windowId: string,
     socket: TerminalChannel,
     session: string,
@@ -185,18 +189,20 @@ export class UploadService {
   ): Promise<Batch> {
     const total = request.files.reduce((sum, file) => sum + file.size, 0)
     if (!Number.isSafeInteger(total)) throw new Error('invalidSize')
-    const key = `${source.id}/${windowId}`
+    const key = `${runtime.id}/${windowId}`
     if (this.stopped || this.batches.has(key)) throw new Error('busy')
-    const generation = this.sourceGenerations.get(source.id) || 0
-    const paste = await this.terminals.captureFilePaste(source.id, windowId, socket)
-    if (this.stopped || (this.sourceGenerations.get(source.id) || 0) !== generation)
+    const generation = this.sourceGenerations.get(connection.id) || 0
+    const paste = await this.terminals.captureFilePaste(runtime.id, windowId, socket)
+    if (this.stopped || (this.sourceGenerations.get(connection.id) || 0) !== generation)
       throw new Error('closed')
     if (!paste || socket.readyState !== 1) throw new Error('notConnected')
     if (this.batches.has(key)) throw new Error('busy')
     const batch: Batch = {
       ...request,
       key,
-      source,
+      connection,
+      runtime,
+      runtimeId: runtime.id,
       windowId,
       socket,
       session,
@@ -224,7 +230,8 @@ export class UploadService {
   }
   /** Deliver Canvas-held files and text through the same ordered native paste as browser uploads. */
   async sendStored(
-    source: Source,
+    connection: Connection,
+    runtime: RuntimeConnection,
     windowId: string,
     socket: TerminalChannel,
     session: string,
@@ -242,7 +249,7 @@ export class UploadService {
         0,
       )
       if (text > MAX_TERMINAL_PASTE_BYTES) throw new Error('tooLarge')
-      const current = (batch = await this.open(source, windowId, socket, session, {
+      const current = (batch = await this.open(connection, runtime, windowId, socket, session, {
         id,
         files: request.files,
         parts: request.parts,
@@ -257,7 +264,7 @@ export class UploadService {
         try {
           if (this.batches.get(current.key) !== current) return
           path = await this.options.write(
-            source,
+            connection,
             file,
             bytes,
             current.controller.signal,
@@ -266,7 +273,7 @@ export class UploadService {
         } finally {
           bytes.destroy()
         }
-        if (this.batches.get(current.key) !== current) return this.cleanup(source, [path])
+        if (this.batches.get(current.key) !== current) return this.cleanup(connection, [path])
         this.wrote(current, path)
       }
       if (await this.deliver(current)) request.delivered()
@@ -291,8 +298,9 @@ export class UploadService {
   }
   /** Paste all segments once every file is in the inbox; returns whether this batch was delivered. */
   private async deliver(batch: Batch): Promise<boolean> {
-    const native = await this.options.resources(batch.source)
+    const native = await this.options.resources(batch.runtime)
     if (
+      !native ||
       !native.spaces.some((space) => space.windows.some((window) => window.id === batch.windowId))
     )
       throw new Error('windowClosed')
@@ -323,9 +331,9 @@ export class UploadService {
     for (const token of batch.tokens) this.tokens.delete(token)
     if (this.batches.get(batch.key) === batch) this.batches.delete(batch.key)
   }
-  private cleanup(source: Source, paths: string[]) {
+  private cleanup(connection: Connection, paths: string[]) {
     const cleaning = this.options
-      .remove(source, paths)
+      .remove(connection, paths)
       .catch(() => {})
       .finally(() => this.closing.delete(cleaning))
     this.closing.add(cleaning)
@@ -337,7 +345,7 @@ export class UploadService {
     this.progress(batch, cancelled ? 'cancelled' : 'failed', error, failedFile)
     // A failed browser file never pastes a partial batch or deletes earlier successes.
     // Canvas still holds stored files, so their partial inbox copies are only waste.
-    if (cancelled || batch.stored) this.cleanup(batch.source, [...batch.paths])
+    if (cancelled || batch.stored) this.cleanup(batch.connection, [...batch.paths])
   }
   failed(socket: TerminalChannel, id: string) {
     for (const batch of this.batches.values())
@@ -353,10 +361,10 @@ export class UploadService {
       if (batch.socket === socket)
         this.fail(batch, 'interrupted', false, batch.files[batch.next]?.name)
   }
-  closeSource(sourceId: string) {
-    this.sourceGenerations.set(sourceId, (this.sourceGenerations.get(sourceId) || 0) + 1)
+  closeConnection(connectionId: string) {
+    this.sourceGenerations.set(connectionId, (this.sourceGenerations.get(connectionId) || 0) + 1)
     for (const batch of this.batches.values())
-      if (batch.source.id === sourceId) this.fail(batch, 'connectionRemoved')
+      if (batch.connection.id === connectionId) this.fail(batch, 'connectionRemoved')
   }
   async receive(token: string, session: string, request: Request): Promise<204 | 404 | 409> {
     const entry = this.tokens.get(token)
@@ -384,7 +392,7 @@ export class UploadService {
     try {
       if (request.signal.aborted) throw new Error('cancelled')
       const path = await this.options.write(
-        batch.source,
+        batch.connection,
         batch.files[index]!,
         chunks(),
         batch.controller.signal,
@@ -392,7 +400,7 @@ export class UploadService {
       )
       written = true
       if (this.batches.get(batch.key) !== batch) {
-        this.cleanup(batch.source, [path])
+        this.cleanup(batch.connection, [path])
         return 409
       }
       this.wrote(batch, path)

@@ -88,7 +88,7 @@ export function createSession(
   const transfer = `terminal-upload:${uuid()}`
   const session: Session = {
     resource: { ...resource },
-    logId: logWindow(resource),
+    logId: logWindow({ connectionId: resource.runtimeId, windowId: resource.windowId }),
     view: new TerminalView(uuid(), () => session.magnified),
     state: { status: 'connecting' },
     listeners: new Set(),

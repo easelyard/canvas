@@ -11,7 +11,7 @@ const canvases: Canvas[] = [
       {
         type: 'terminal',
         id: 'card',
-        sourceId: 'source-a',
+        runtimeId: 'runtime-a',
         spaceId: 'space',
         windowId: 'window',
         x: 0,
@@ -26,27 +26,27 @@ const canvases: Canvas[] = [
 test('last-used navigation accepts only a surviving reference to the same native window', () => {
   const saved = { getItem: () => 'canvas-a' }
   assert.equal(
-    lastWindowCanvas('backend-window', 'source-a', 'window', canvases, saved),
+    lastWindowCanvas('backend-window', 'runtime-a', 'window', canvases, saved),
     'canvas-a',
   )
   assert.equal(
-    lastWindowCanvas('backend-window', 'source-b', 'window', canvases, saved),
+    lastWindowCanvas('backend-window', 'runtime-b', 'window', canvases, saved),
     'overview',
   )
   assert.equal(
-    lastWindowCanvas('backend-window', 'source-a', 'another', canvases, saved),
+    lastWindowCanvas('backend-window', 'runtime-a', 'another', canvases, saved),
     'overview',
   )
-  assert.equal(lastWindowCanvas('backend-window', 'source-a', 'window', [], saved), 'overview')
+  assert.equal(lastWindowCanvas('backend-window', 'runtime-a', 'window', [], saved), 'overview')
 })
 
 test('new identities and inaccessible browser storage safely fall back to Overview', () => {
   const values = new Map([['canvas:window-canvas:backend-a', 'canvas-a']])
   const saved = { getItem: (key: string) => values.get(key) ?? null }
-  assert.equal(lastWindowCanvas('backend-a', 'source-a', 'window', canvases, saved), 'canvas-a')
-  assert.equal(lastWindowCanvas('backend-b', 'source-a', 'window', canvases, saved), 'overview')
+  assert.equal(lastWindowCanvas('backend-a', 'runtime-a', 'window', canvases, saved), 'canvas-a')
+  assert.equal(lastWindowCanvas('backend-b', 'runtime-a', 'window', canvases, saved), 'overview')
   assert.equal(
-    lastWindowCanvas('backend-a', 'source-a', 'window', canvases, {
+    lastWindowCanvas('backend-a', 'runtime-a', 'window', canvases, {
       getItem() {
         throw Error('Unavailable')
       },
@@ -54,7 +54,7 @@ test('new identities and inaccessible browser storage safely fall back to Overvi
     'overview',
   )
   assert.equal(
-    lastWindowCanvas('backend-a', 'source-a', 'window', canvases, { getItem: () => 'overview' }),
+    lastWindowCanvas('backend-a', 'runtime-a', 'window', canvases, { getItem: () => 'overview' }),
     'overview',
   )
 })

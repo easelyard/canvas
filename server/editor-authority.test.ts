@@ -45,7 +45,7 @@ import { join } from 'node:path';
 import { hostname, userInfo } from 'node:os';
 import { editorAuthority } from './server/source-command.ts';
 const root = process.env.CANVAS_AUTHORITY_TEST_ROOT;
-const source = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'ssh' };
+const connection = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'ssh' };
 ${body}
 `
   await new Promise<void>((resolve, reject) => {
@@ -79,11 +79,11 @@ ${body}
   })
 }
 
-test("literal SSH targets resolve their username and port through the source's scoped SSH options", async (t) => {
+test("literal SSH targets resolve their username and port through the connection's scoped SSH options", async (t) => {
   await isolated(
     t,
     `
-const actual = await editorAuthority({ ...source, target: 'ssh://alice@host.example:2201',
+const actual = await editorAuthority({ ...connection, target: 'ssh://alice@host.example:2201',
   sshIdentityFile: '/fixture/private key', sshKnownHostsFile: '/fixture/known hosts' });
 assert.deepEqual(actual, { hostName: 'host.example', user: 'alice', port: 2201 });
 const args = JSON.parse(await readFile(join(root, 'ssh-arguments.json'), 'utf8'));
@@ -106,7 +106,7 @@ test('literal IPv6 targets use their SSH port and return an unbracketed hostname
   await isolated(
     t,
     `
-const actual = await editorAuthority({ ...source, target: 'ssh://dev@[2001:db8::20]:2222' });
+const actual = await editorAuthority({ ...connection, target: 'ssh://dev@[2001:db8::20]:2222' });
 assert.deepEqual(actual, { hostName: '2001:db8::20', user: 'dev', port: 2222 });
 `,
     {
@@ -121,7 +121,7 @@ test('existing SSH aliases expand server-side defaults without exposing other co
   await isolated(
     t,
     `
-const actual = await editorAuthority({ ...source, target: 'workstation-alias' });
+const actual = await editorAuthority({ ...connection, target: 'workstation-alias' });
 assert.deepEqual(actual, { hostName: 'workstation.example', user: 'remote-user', port: 2022 });
 assert.deepEqual(Object.keys(actual).sort(), ['hostName', 'port', 'user']);
 `,
@@ -142,14 +142,14 @@ test('missing or invalid effective SSH address fields reject rather than exposin
     await isolated(
       t,
       `
-await assert.rejects(editorAuthority({ ...source, target: 'bad-alias' }), /could not be resolved/);
+await assert.rejects(editorAuthority({ ...connection, target: 'bad-alias' }), /could not be resolved/);
 `,
       { destination: 'bad-alias', output },
     )
   }
 })
 
-test('local sources advertise the Canvas machine instead of a browser-local filesystem', async (t) => {
+test('local connections advertise the Canvas machine instead of a browser-local filesystem', async (t) => {
   for (const [env, expected] of [
     [{ CANVAS_HOST: '192.0.2.40' }, '192.0.2.40'],
     [{ CANVAS_HOST: '2001:db8::40' }, '2001:db8::40'],
@@ -168,7 +168,7 @@ test('local sources advertise the Canvas machine instead of a browser-local file
     await isolated(
       t,
       `
-const actual = await editorAuthority({ ...source, transport: 'local' });
+const actual = await editorAuthority({ ...connection, transport: 'local' });
 assert.deepEqual(actual, { hostName: ${expected ? JSON.stringify(expected) : 'hostname()'},
   user: userInfo().username, port: ${'CANVAS_PUBLIC_SSH_PORT' in env ? 2022 : 22} });
 assert.equal(await readFile(join(root, 'ssh-arguments.json')).then(() => true, () => false), false);

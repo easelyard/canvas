@@ -1,8 +1,8 @@
 import type { Page } from './paging.ts'
 
-/** The terminal an Asset belongs to: a connection, optionally one of its windows. */
+/** The Runtime window an Asset belongs to. */
 export interface AssetAssociation {
-  sourceId: string
+  runtimeId: string
   windowId?: string
 }
 
@@ -59,7 +59,7 @@ export interface AssetView {
   /** The write that created it: its first files' provenance, with a path when it was one file. */
   provenance: AssetProvenance
   description: string
-  sourceId?: string
+  runtimeId?: string
   windowId?: string
   files: AssetFileView[]
 }
@@ -123,6 +123,6 @@ export interface AssetSummary {
   count: number
   /** Assets that came or changed since a person last opened them. */
   unread: number
-  /** Terminals, as `sourceId/windowId`, holding an unread Asset. */
+  /** Terminals, as `runtimeId/windowId`, holding an unread Asset. */
   unseen: string[]
 }

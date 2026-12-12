@@ -36,7 +36,7 @@ async function servePreview(root: string | undefined, managedPath: string | unde
   await new Promise((resolve) => server.once('close', resolve))
 }
 
-/** Serves a file's directory, naming the file's own path, for an HTML or Markdown source preview. */
+/** Serves a file's directory, naming the file's own path, for an HTML or Markdown connection preview. */
 async function serveFilePreview(file: string | undefined) {
   let target: string
   try {
@@ -44,7 +44,7 @@ async function serveFilePreview(file: string | undefined) {
     target = await realpath(path)
     if (!(await stat(target)).isFile()) throw new Error()
   } catch {
-    throw new Refusal('Source file unavailable')
+    throw new Refusal('Connection file unavailable')
   }
   await servePreview(dirname(target), '/' + quoteSegment(basename(target)))
 }

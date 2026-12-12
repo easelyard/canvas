@@ -44,7 +44,7 @@ import { randomBytes } from 'node:crypto';
 import { writeInboxFile, removeInboxFiles, validateInboxFile } from './server/inbox.ts';
 const root = process.env.CANVAS_INBOX_TEST_ROOT;
 const inbox = join(root, 'inbox-home', '.local/share/canvas/inbox');
-const source = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'local' };
+const connection = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'local' };
 async function* chunks(bytes, size = 17003) { for (let offset = 0; offset < bytes.length; offset += size) yield bytes.subarray(offset, offset + size); }
 async function waitFor(check) { for (let i = 0; i < 200; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 5)); } assert.fail('cleanup did not finish'); }
 ${body}
@@ -86,7 +86,7 @@ test('real inbox writes preserve quoted Unicode names, arbitrary bytes and priva
     `
 const name = "原始 O'Brian (final).bin", bytes = randomBytes(300000);
 const progress = [];
-const path = await writeInboxFile(source, { name, size: bytes.length }, chunks(bytes), new AbortController().signal, received => {
+const path = await writeInboxFile(connection, { name, size: bytes.length }, chunks(bytes), new AbortController().signal, received => {
   let observed = false;
   for (let attempt = 0; attempt < 2 && !observed; attempt++) {
     const candidates = readdirSync(inbox).filter(entry => entry.endsWith('.part') ||
@@ -114,7 +114,7 @@ assert.equal((await stat(inbox)).mode & 0o777, 0o700);
 assert.equal(progress.at(-1), bytes.length);
 assert(progress.every((value, i) => i === 0 || value > progress[i - 1]));
 assert.equal((await readdir(inbox)).some(name => name.endsWith('.part')), false);
-await removeInboxFiles(source, [path]);
+await removeInboxFiles(connection, [path]);
 assert.deepEqual(await readdir(inbox), []);
 `,
   )
@@ -126,13 +126,13 @@ test('real inbox handles empty files and independently prefixes duplicate origin
     `
 const paths = [];
 for (const content of [Buffer.alloc(0), Buffer.from('first'), Buffer.from('second')]) {
-  const path = await writeInboxFile(source, { name: 'same.txt', size: content.length }, chunks(content), new AbortController().signal, () => {});
+  const path = await writeInboxFile(connection, { name: 'same.txt', size: content.length }, chunks(content), new AbortController().signal, () => {});
   paths.push(path);
   assert.deepEqual(await readFile(path), content);
 }
 assert.equal(new Set(paths).size, 3);
-await removeInboxFiles(source, paths);
-await removeInboxFiles(source, paths);
+await removeInboxFiles(connection, paths);
+await removeInboxFiles(connection, paths);
 assert.deepEqual(await readdir(inbox), []);
 `,
   )
@@ -143,7 +143,7 @@ test('real inbox rejects short and oversized streams and removes partial bytes',
     t,
     `
 for (const [declared, bytes] of [[10, Buffer.from('short')], [1, Buffer.from('oversized')]]) {
-  await assert.rejects(writeInboxFile(source, { name: 'bad.bin', size: declared }, chunks(bytes), new AbortController().signal, () => {}));
+  await assert.rejects(writeInboxFile(connection, { name: 'bad.bin', size: declared }, chunks(bytes), new AbortController().signal, () => {}));
   await waitFor(async () => !(await readdir(inbox).catch(() => [])).some(name => name.endsWith('.part')));
   assert.deepEqual(await readdir(inbox).catch(() => []), []);
 }
@@ -157,11 +157,11 @@ test('real inbox cancellation interrupts a blocked upload and removes its partia
     `
 const controller = new AbortController();
 async function* blocked() { yield Buffer.alloc(65536, 7); await new Promise(() => {}); }
-await assert.rejects(writeInboxFile(source, { name: 'cancel.bin', size: 131072 }, blocked(), controller.signal, () => controller.abort()), /cancelled/);
+await assert.rejects(writeInboxFile(connection, { name: 'cancel.bin', size: 131072 }, blocked(), controller.signal, () => controller.abort()), /cancelled/);
 await waitFor(async () => (await readdir(inbox)).length === 0);
 assert.deepEqual(await readdir(inbox), []);
 const already = new AbortController(); already.abort();
-await assert.rejects(writeInboxFile(source, { name: 'never.bin', size: 0 }, chunks(Buffer.alloc(0)), already.signal, () => {}));
+await assert.rejects(writeInboxFile(connection, { name: 'never.bin', size: 0 }, chunks(Buffer.alloc(0)), already.signal, () => {}));
 assert.deepEqual(await readdir(inbox), []);
 `,
   )
@@ -174,12 +174,12 @@ test('inbox validation and cleanup cannot target paths outside its private direc
 for (const name of ['', '../escape', 'part/name', 'part\\\\name', '.', '..', 'line\\nname', 'x'.repeat(247)])
   assert.throws(() => validateInboxFile({ name, size: 0 }));
 for (const size of [-1, Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => validateInboxFile({ name: 'file', size }));
-const empty = await writeInboxFile(source, { name: 'keep.txt', size: 0 }, chunks(Buffer.alloc(0)), new AbortController().signal, () => {});
+const empty = await writeInboxFile(connection, { name: 'keep.txt', size: 0 }, chunks(Buffer.alloc(0)), new AbortController().signal, () => {});
 const outside = join(root, 'outside.txt'); await writeFile(outside, 'untouched');
-await assert.rejects(removeInboxFiles(source, [outside]));
+await assert.rejects(removeInboxFiles(connection, [outside]));
 assert.equal(await readFile(outside, 'utf8'), 'untouched');
 const link = join(inbox, 'deadbeef_link.txt'); await symlink(outside, link);
-await assert.rejects(removeInboxFiles(source, [link]));
+await assert.rejects(removeInboxFiles(connection, [link]));
 assert.equal(await readFile(outside, 'utf8'), 'untouched');
 assert.equal((await stat(empty)).size, 0);
 `,
@@ -193,7 +193,7 @@ test('cancellation reaps a durably written file whose path arrives before or aft
         t,
         `
 const controller = new AbortController(), progress = [];
-const operation = writeInboxFile(source, { name: 'committed.bin', size: 4 }, chunks(Buffer.from('done')), controller.signal, bytes => progress.push(bytes));
+const operation = writeInboxFile(connection, { name: 'committed.bin', size: 4 }, chunks(Buffer.from('done')), controller.signal, bytes => progress.push(bytes));
 const rejected = assert.rejects(operation, /cancelled/);
 await waitFor(async () => !!(await stat(join(root, 'completed-race-ready')).catch(() => undefined)));
 const committed = (await readdir(inbox)).filter(name => !name.endsWith('.part'));

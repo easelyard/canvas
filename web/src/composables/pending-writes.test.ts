@@ -144,9 +144,7 @@ test('closing prompts only while something is unsaved and sends it immediately',
 test('hiding or leaving the page sends pending writes as keepalive requests', async () => {
   const writes = createPendingWrites(),
     { view, document, hide } = page()
-  const fetch = mock.fn(
-    async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}'),
-  )
+  const fetch = mock.fn<typeof globalThis.fetch>(async () => new Response('{}'))
   const send = keepaliveFetch(fetch)
   let draft: string | undefined = 'unsaved text'
   writes.onFlush((keepalive) => {
@@ -181,8 +179,8 @@ test('hiding or leaving the page sends pending writes as keepalive requests', as
 
 test('keepalive stays within the browser budget and larger writes still go out', async () => {
   const pending: (() => void)[] = []
-  const fetch = mock.fn(
-    (_input: RequestInfo | URL, _init?: RequestInit) =>
+  const fetch = mock.fn<typeof globalThis.fetch>(
+    () =>
       new Promise<Response>((resolve) => {
         pending.push(() => resolve(new Response('{}')))
       }),

@@ -46,7 +46,7 @@ interface Channel {
   w: LogId
 }
 export interface TerminalWindow {
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
 }
@@ -146,7 +146,7 @@ export class TerminalChannels {
       events,
       resumed: false,
       timed: logging(),
-      w: logWindow(window),
+      w: logWindow({ connectionId: window.runtimeId, windowId: window.windowId }),
     }
     this.channels.set(channel, target)
     const live = () => this.channels.has(channel) && this.socket.readyState === this.socket.OPEN
@@ -219,7 +219,7 @@ export class TerminalChannels {
   }
   /** Only the target is sent: a caller's window may be a larger object. */
   private announce(channel: number, { window, view, timed }: Channel) {
-    const { sourceId, spaceId, windowId } = window
+    const { runtimeId, spaceId, windowId } = window
     this.write({
       type: 'open',
       paneBackground: true,
@@ -228,7 +228,7 @@ export class TerminalChannels {
       attempt: view.attempt(),
       maximized: view.maximized(),
       ...(timed ? { timed } : {}),
-      sourceId,
+      runtimeId,
       spaceId,
       windowId,
     })

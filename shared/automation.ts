@@ -16,7 +16,7 @@ export const trustCovers = (trust: AutomationTrust, access: AutomationAccess) =>
 
 /** One terminal window, as the shared state names it. */
 export interface AutomationWindow {
-  sourceId: string
+  runtimeId: string
   windowId: string
 }
 
@@ -33,7 +33,7 @@ export interface AutomationPrompt extends AutomationWindow {
   sessionId: string
   /** The name the session gave itself; where it started is what identifies it. */
   name: string
-  origin: { sourceId: string; windowId?: string }
+  origin: { connectionId: string; runtimeId?: string; windowId?: string }
   access: AutomationAccess
   /** When it was asked, and when no answer denies it, on the server's clock. */
   askedAt: number
@@ -51,7 +51,9 @@ export interface AutomationTakeover extends AutomationWindow {
 export interface AutomationSessionSummary {
   id: string
   name: string
-  sourceId: string
+  /** Connection-owned sessions may have no originating runtime. */
+  connectionId: string
+  runtimeId?: string
   windowId?: string
 }
 

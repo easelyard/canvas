@@ -10,7 +10,7 @@ import type {
   Canvas,
   CanvasNode,
   ProgramStatus,
-  SourceResource,
+  RuntimeResource,
   WindowResource,
 } from '../../api/types.ts'
 
@@ -21,10 +21,11 @@ const window = (id: string, name: string, status: ProgramStatus): WindowResource
   panes: [{ id: `${id}-pane`, name: '1', active: true, status }],
 })
 
-const resources: SourceResource[] = [
+const resources: RuntimeResource[] = [
   {
     id: 'a',
     name: 'A',
+    runtime: 'herdr',
     status: 'online',
     readAt: 0,
     spaces: [
@@ -40,10 +41,10 @@ const resources: SourceResource[] = [
     ],
   },
 ]
-const terminal = (windowId: string, sourceId = 'a'): CanvasNode => ({
+const terminal = (windowId: string, runtimeId = 'a'): CanvasNode => ({
   id: windowId,
   type: 'terminal',
-  sourceId,
+  runtimeId,
   spaceId: 'old-space',
   windowId,
   x: 0,
@@ -95,40 +96,46 @@ test('empty canvases, nonterminal cards and unreported windows retain distinct m
 })
 
 test('background or refreshing tabs keep their last native status without adding animation state', () => {
-  const source = resources[0]!,
-    window = source.spaces[0]!.windows[2]!
-  assert.deepEqual(windowVisualState(source, window, false), { status: 'attention', fresh: false })
-  assert.deepEqual(canvasIndicators([canvas('a', [terminal('attention')])], [source]).a, {
+  const connection = resources[0]!,
+    window = connection.spaces[0]!.windows[2]!
+  assert.deepEqual(windowVisualState(connection, window, false), {
+    status: 'attention',
+    fresh: false,
+  })
+  assert.deepEqual(canvasIndicators([canvas('a', [terminal('attention')])], [connection]).a, {
     count: 1,
     status: 'attention',
   })
   for (const fresh of [true, false, true, false, true]) {
     assert.equal(
-      windowVisualState(source, { ...window, status: 'working' }, fresh).status,
+      windowVisualState(connection, { ...window, status: 'working' }, fresh).status,
       'working',
     )
   }
-  assert.equal(windowVisualState(source, { ...window, status: 'done' }, true).status, 'done')
+  assert.equal(windowVisualState(connection, { ...window, status: 'done' }, true).status, 'done')
 })
 
 test('retained offline snapshots cannot announce attention', () => {
-  const source = resources[0]!,
-    window = source.spaces[0]!.windows[2]!
+  const connection = resources[0]!,
+    window = connection.spaces[0]!.windows[2]!
   for (const [entry, fresh] of [
-    [{ ...source, status: 'offline' }, true],
-    [{ ...source, error: 'disconnected' }, true],
+    [{ ...connection, status: 'offline' }, true],
+    [{ ...connection, error: 'disconnected' }, true],
   ] as const) {
     assert.deepEqual(windowVisualState(entry, window, fresh), { status: 'unknown', fresh: false })
   }
-  assert.deepEqual(windowVisualState(source, undefined, true), { status: 'unknown', fresh: false })
+  assert.deepEqual(windowVisualState(connection, undefined, true), {
+    status: 'unknown',
+    fresh: false,
+  })
   assert.deepEqual(windowVisualState(undefined, window, true), { status: 'unknown', fresh: false })
-  assert.deepEqual(windowVisualState(source, { ...window, status: 'error' }, true), {
+  assert.deepEqual(windowVisualState(connection, { ...window, status: 'error' }, true), {
     status: 'unknown',
     fresh: true,
   })
 })
 
-test('an offline source cannot override live work in another source or leak status by window id', () => {
+test('an offline connection cannot override live work in another connection or leak status by window id', () => {
   const online = {
     ...resources[0]!,
     id: 'b',
@@ -151,7 +158,7 @@ test('an offline source cannot override live work in another source or leak stat
 })
 
 test('online connections count every window across spaces; unavailable ones keep only their reason', () => {
-  const source: SourceResource = {
+  const connection: RuntimeResource = {
     ...resources[0]!,
     readAt: 0,
     spaces: [
@@ -159,26 +166,29 @@ test('online connections count every window across spaces; unavailable ones keep
       { id: 'other', name: 'Other', windows: [window('idle', 'Idle', 'idle')] },
     ],
   }
-  assert.deepEqual(connectionIndicator(source, 'Connecting'), {
+  assert.deepEqual(connectionIndicator(connection, 'Connecting'), {
     indicator: { count: 4, status: 'attention' },
   })
   assert.deepEqual(
     connectionIndicator(
-      { ...source, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] },
+      { ...connection, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] },
       'Connecting',
     ),
     { indicator: { count: 0, status: null } },
   )
   assert.deepEqual(
-    connectionIndicator({ ...source, status: 'offline', error: 'Socket missing' }, 'Connecting'),
+    connectionIndicator(
+      { ...connection, status: 'offline', error: 'Socket missing' },
+      'Connecting',
+    ),
     { unavailable: 'Socket missing' },
   )
   assert.deepEqual(
-    connectionIndicator({ ...source, error: 'Discovery failed' }, 'Connecting'),
+    connectionIndicator({ ...connection, error: 'Discovery failed' }, 'Connecting'),
     { unavailable: 'Discovery failed' },
     'retained live windows of a failing connection are not counted',
   )
-  assert.deepEqual(connectionIndicator({ ...source, status: 'offline' }, 'Connecting'), {
+  assert.deepEqual(connectionIndicator({ ...connection, status: 'offline' }, 'Connecting'), {
     unavailable: 'Connecting',
   })
   assert.deepEqual(
@@ -198,7 +208,8 @@ test('agent indicators count agents and report their highest priority; no agents
 
 test('quieted terminals and canvases keep their counts but report nothing', () => {
   const masks = {
-    window: (sourceId: string, windowId: string) => sourceId === 'a' && windowId === 'attention',
+    window: (connectionId: string, windowId: string) =>
+      connectionId === 'a' && windowId === 'attention',
     canvas: (canvasId: string) => canvasId === 'attention',
   }
   const result = canvasIndicators(

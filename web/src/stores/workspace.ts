@@ -42,8 +42,8 @@ import {
   isTerminalNode,
   type Canvas,
   type SharedState,
-  type Source,
-  type SourceResource,
+  type Connection,
+  type RuntimeResource,
   type TerminalCanvasNode,
   type WindowSize,
 } from '../api/types'
@@ -52,29 +52,27 @@ import { useSessionStore } from './session'
 import { useViewStore } from './view'
 
 /** The connection fields that identify a herdr endpoint; changing one invalidates its windows. */
-export function sourceConnection(source: Source) {
+export function sourceConnection(connection: Connection) {
   return {
-    runtime: source.runtime,
-    transport: source.transport,
-    herdrSession: source.herdrSession?.trim() || '',
-    herdrSocket: source.herdrSocket?.trim() || '',
-    ...(source.transport === 'ssh'
+    transport: connection.transport,
+    ...(connection.transport === 'ssh'
       ? {
-          target: source.target?.trim() || '',
-          sshIdentityFile: source.sshIdentityFile || '',
-          sshKnownHostsFile: source.sshKnownHostsFile || '',
+          target: connection.target?.trim() || '',
+          sshIdentityFile: connection.sshIdentityFile || '',
+          sshKnownHostsFile: connection.sshKnownHostsFile || '',
         }
       : {}),
   }
 }
-export const windowKey = (window: { sourceId: string; windowId: string }) =>
-  `${window.sourceId}/${window.windowId}`
+export const windowKey = (window: { runtimeId: string; windowId: string }) =>
+  `${window.runtimeId}/${window.windowId}`
 
 /** The signed-in instance's shared state and the native windows discovered behind it. */
 export const useWorkspaceStore = defineStore('workspace', () => {
   /** The latest complete server snapshot; undefined until the first one arrives. */
   const state = shallowRef<SharedState>()
-  const sources = ref<Source[]>([])
+  const connections = ref<Connection[]>([])
+  const runtimes = computed(() => state.value?.runtimes ?? [])
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
   const canvases = ref<Canvas[]>([])
   const windowSizes = ref<Record<string, WindowSize>>({})
@@ -85,7 +83,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     'working-set': state.value?.workingSetBackground ?? null,
   }))
 
-  const listedResources = ref<SourceResource[]>([])
+  const listedResources = ref<RuntimeResource[]>([])
   const rawResources = computed(() =>
     mergeLiveResources(listedResources.value, liveTerminalMetadata.value),
   )
@@ -106,13 +104,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     },
     notify.error,
   )
-  const orderedSources = computed(() => orderedItems(sources.value, sidebarOrder.value.sources))
+  const orderedSources = computed(() =>
+    orderedItems(connections.value, sidebarOrder.value.connections),
+  )
   const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.value.canvases))
-  /** Discovered sources in sidebar order, showing a just-read window's status as read. */
+  /** Runtime resources follow Connection order, then each Connection's Runtime order. */
   const resources = computed(() =>
-    orderedItems(
-      projectFocusedResources(rawResources.value, focusedStatus.value),
-      sidebarOrder.value.sources,
+    connections.value.flatMap((connection) =>
+      runtimes.value
+        .filter((runtime) => runtime.connectionId === connection.id)
+        .flatMap((runtime) => {
+          const resource = rawResources.value.find((item) => item.id === runtime.id)
+          return resource ? projectFocusedResources([resource], focusedStatus.value) : []
+        }),
     ),
   )
   const resourcesFresh = ref(false)
@@ -124,30 +128,36 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const pageVisible = computed(() => visibility.value === 'visible')
   /** Attention animates only from a current listing on a visible page. */
   const freshStatuses = computed(() => resourcesFresh.value && pageVisible.value)
-  const undiscoveredSources = computed(() =>
-    sources.value.filter((source) => !resources.value.some((item) => item.id === source.id)),
+  const undiscoveredRuntimes = computed(() =>
+    runtimes.value.filter((runtime) => !resources.value.some((item) => item.id === runtime.id)),
   )
   const pending = computed(() => !state.value || !resourcesLoaded.value)
-  const discovered = computed(() => resourcesLoaded.value && !undiscoveredSources.value.length)
+  const discovered = computed(() => resourcesLoaded.value && !undiscoveredRuntimes.value.length)
 
   const allWindows = computed(() =>
-    resources.value.flatMap((source) =>
-      source.spaces.flatMap((space) =>
+    resources.value.flatMap((resource) => {
+      const runtime = runtimes.value.find((item) => item.id === resource.id)
+      const connection = connections.value.find((item) => item.id === runtime?.connectionId)
+      if (!runtime || !connection) return []
+      return resource.spaces.flatMap((space) =>
         space.windows.map((window) => ({
-          source,
+          connection,
+          runtime,
+          resource,
+          runtimeId: runtime.id,
           space,
           window,
-          key: `${source.id}/${space.id}/${window.id}`,
+          key: `${runtime.id}/${space.id}/${window.id}`,
         })),
-      ),
-    ),
+      )
+    }),
   )
   /** Canvases holding each window, in sidebar order; live windows are also in Overview. */
   const canvasesByWindow = computed(() => {
     const result = new Map<string, { id: string; name: string }[]>(),
       overview = { id: 'overview', name: t('app.overview') }
-    for (const { source, window } of allWindows.value)
-      result.set(`${source.id}/${window.id}`, [overview])
+    for (const { runtimeId, window } of allWindows.value)
+      result.set(`${runtimeId}/${window.id}`, [overview])
     for (const canvas of orderedCanvases.value)
       for (const key of new Set(canvas.nodes.filter(isTerminalNode).map(windowKey))) {
         const list = result.get(key)
@@ -191,19 +201,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
   )
 
-  function windowSize(node: Pick<TerminalCanvasNode, 'sourceId' | 'windowId'>): WindowSize {
+  function windowSize(node: Pick<TerminalCanvasNode, 'runtimeId' | 'windowId'>): WindowSize {
     return windowSizes.value[windowKey(node)] || defaultWindowSize
   }
-  function resourceFor(node: Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>) {
-    const source = resources.value.find((item) => item.id === node.sourceId)
-    const space = source?.spaces.find((item) => item.id === node.spaceId)
+  function resourceFor(node: Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>) {
+    const connection = resources.value.find((item) => item.id === node.runtimeId)
+    const space = connection?.spaces.find((item) => item.id === node.spaceId)
     // A window can move to another space while remaining on a canvas.
     const home =
       space?.windows.some((item) => item.id === node.windowId) === true
         ? space
-        : source?.spaces.find((item) => item.windows.some((window) => window.id === node.windowId))
+        : connection?.spaces.find((item) =>
+            item.windows.some((window) => window.id === node.windowId),
+          )
     return {
-      source,
+      connection,
       space,
       window: home?.windows.find((item) => item.id === node.windowId),
       /** The space that holds the window now. */
@@ -215,8 +227,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (id === 'working-set') return t('app.workingSet')
     return canvases.value.find((canvas) => canvas.id === id)?.name || t('app.canvas')
   }
-  function windowCanvases(sourceId: string, windowId: string) {
-    return canvasesByWindow.value.get(`${sourceId}/${windowId}`) || []
+  function windowCanvases(runtimeId: string, windowId: string) {
+    return canvasesByWindow.value.get(`${runtimeId}/${windowId}`) || []
   }
 
   /** Fires after each applied snapshot, once canvases and sizes reflect it. */
@@ -227,7 +239,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // A read asked for while one runs follows it: the running one may have begun before the change.
   let readAgain = false
   // A full read that failed is tried again, later each time, until one succeeds. Nothing else
-  // asks: changes are pushed, and a source with no listing has nothing to push.
+  // asks: changes are pushed, and a connection with no listing has nothing to push.
   let listingRetry: ReturnType<typeof setTimeout> | undefined
   const listingDelay = new RetryDelay(2000, 30_000)
   function retryListing() {
@@ -261,16 +273,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ].flatMap((background) => (background ? [background.url] : [])),
     )
     applyContentFont(snapshot.settings.contentFont)
-    const changedConnections = sources.value
+    const changedRuntimes = runtimes.value
       .filter((previous) => {
-        const next = snapshot.sources.find((source) => source.id === previous.id)
+        const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
+        const previousConnection = connections.value.find(
+          (connection) => connection.id === previous.connectionId,
+        )
+        const nextConnection = snapshot.connections.find(
+          (connection) => connection.id === next?.connectionId,
+        )
         return (
           next &&
-          JSON.stringify(sourceConnection(next)) !== JSON.stringify(sourceConnection(previous))
+          (JSON.stringify(previous) !== JSON.stringify(next) ||
+            JSON.stringify(sourceConnection(previousConnection!)) !==
+              JSON.stringify(sourceConnection(nextConnection!)))
         )
       })
-      .map((source) => source.id)
-    const sourcesChanged = JSON.stringify(sources.value) !== JSON.stringify(snapshot.sources)
+      .map((runtime) => runtime.id)
+    const connectionsChanged =
+      JSON.stringify(connections.value) !== JSON.stringify(snapshot.connections)
+    const runtimesChanged = JSON.stringify(runtimes.value) !== JSON.stringify(snapshot.runtimes)
+    const sourcesChanged = connectionsChanged || runtimesChanged
     const sizes = { ...snapshot.windowSizes }
     for (const canvas of snapshot.canvases)
       for (const [id, patch] of edits.pendingLayouts.get(canvas.id) || []) {
@@ -287,10 +310,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           }
       }
     windowSizes.value = sizes
-    sources.value = snapshot.sources
+    connections.value = snapshot.connections
     retainTerminalMetadata(
-      snapshot.sources.map((source) => source.id),
-      changedConnections,
+      snapshot.runtimes.map((runtime) => runtime.id),
+      changedRuntimes,
     )
     const noteDrafts = edits.noteDrafts(snapshot.canvases)
     canvases.value = snapshot.canvases.map((canvas) => ({
@@ -306,8 +329,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       resourcesFresh.value = false
       listedResources.value = listedResources.value.filter(
         (resource) =>
-          !changedConnections.includes(resource.id) &&
-          sources.value.some((source) => source.id === resource.id),
+          !changedRuntimes.includes(resource.id) &&
+          snapshot.runtimes.some((runtime) => runtime.id === resource.id),
       )
       if (resourcesLoaded.value) void refresh(true)
     }
@@ -320,40 +343,40 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     apply(snapshot)
   }
 
-  /** An unreachable source keeps the windows whose terminals are still connected. */
-  function withLiveWindows(source: SourceResource): SourceResource {
-    if (!source.error) return source
+  /** An unreachable connection keeps the windows whose terminals are still connected. */
+  function withLiveWindows(connection: RuntimeResource): RuntimeResource {
+    if (!connection.error) return connection
     return {
-      ...source,
-      spaces: (resources.value.find((previous) => previous.id === source.id)?.spaces || []).flatMap(
-        (space) => {
-          const windows = space.windows.filter((window) => hasLiveTerminal(source.id, window.id))
-          return windows.length ? [{ ...space, windows }] : []
-        },
-      ),
+      ...connection,
+      spaces: (
+        resources.value.find((previous) => previous.id === connection.id)?.spaces || []
+      ).flatMap((space) => {
+        const windows = space.windows.filter((window) => hasLiveTerminal(connection.id, window.id))
+        return windows.length ? [{ ...space, windows }] : []
+      }),
     }
   }
   /** Takes what the server listed, pushed or asked for, unless a later read of it is here. */
-  function list(incoming: readonly SourceResource[]) {
+  function list(incoming: readonly RuntimeResource[]) {
     const news = newerListings(
       listedResources.value,
-      incoming.filter((listing) => sources.value.some((source) => source.id === listing.id)),
+      incoming.filter((listing) => runtimes.value.some((runtime) => runtime.id === listing.id)),
     ).map(withLiveWindows)
     resourcesFresh.value = true
     refreshedAt.value = Date.now()
     if (news.length) {
       const merged = new Map(listedResources.value.map((listing) => [listing.id, listing]))
       for (const listing of news) merged.set(listing.id, listing)
-      listedResources.value = sources.value.flatMap((source) => merged.get(source.id) ?? [])
+      listedResources.value = runtimes.value.flatMap((runtime) => merged.get(runtime.id) ?? [])
       acknowledgeTerminalMetadata(news)
     }
     // Pushes alone can complete what a failed first read began.
-    if (!undiscoveredSources.value.length) {
+    if (!undiscoveredRuntimes.value.length) {
       resourcesLoaded.value = true
       loadFailure.value = undefined
     }
   }
-  /** Reads every source once. A silent refresh follows one in flight and reports nothing. */
+  /** Reads every connection once. A silent refresh follows one in flight and reports nothing. */
   async function refresh(silent = false): Promise<void> {
     if (resourceRequest) {
       if (silent) {
@@ -366,27 +389,38 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!state.value) return
     refreshing.value = !silent
     const context = apiContext()
-    const configuration = JSON.stringify(sources.value)
+    const configuration = JSON.stringify({
+      connections: connections.value,
+      runtimes: runtimes.value,
+    })
     resourceRequest = (async () => {
       try {
-        const body = await api<{ sources: SourceResource[] }>('/api/resources')
-        if (configuration !== JSON.stringify(sources.value)) return
+        const body = await api<{ runtimes: RuntimeResource[] }>('/api/resources')
+        if (
+          configuration !==
+          JSON.stringify({ connections: connections.value, runtimes: runtimes.value })
+        )
+          return
         resourcesLoaded.value = true
         loadFailure.value = undefined
         settleListing()
-        list(body.sources)
+        list(body.runtimes)
       } catch (reason) {
         if (isCurrentApi(context)) {
           resourcesFresh.value = false
           retryListing()
-          if (!resourcesLoaded.value || undiscoveredSources.value.length) loadFailure.value = reason
+          if (!resourcesLoaded.value || undiscoveredRuntimes.value.length)
+            loadFailure.value = reason
           else if (!silent) notify.error(reason)
         }
       } finally {
         if (isCurrentApi(context)) {
           refreshing.value = false
           resourceRequest = undefined
-          const again = readAgain || configuration !== JSON.stringify(sources.value)
+          const again =
+            readAgain ||
+            configuration !==
+              JSON.stringify({ connections: connections.value, runtimes: runtimes.value })
           readAgain = false
           if (again) void refresh(true)
         }
@@ -411,7 +445,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         resourcesFresh.value = false
       },
       state: (snapshot) => apply(snapshot as SharedState),
-      resources: (listing) => list([listing as SourceResource]),
+      resources: (listing) => list([listing as RuntimeResource]),
       account(name) {
         session.username = name
       },
@@ -447,7 +481,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     hideMobileKeyboard()
     resetContentFont()
     state.value = undefined
-    sources.value = []
+    connections.value = []
     canvases.value = []
     windowSizes.value = {}
     listedResources.value = []
@@ -463,7 +497,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     state,
-    sources,
+    connections,
+    runtimes,
     canvases,
     windowSizes,
     settings,
@@ -481,7 +516,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     refreshedAt,
     pageVisible,
     freshStatuses,
-    undiscoveredSources,
+    undiscoveredRuntimes,
     pending,
     discovered,
     allWindows,

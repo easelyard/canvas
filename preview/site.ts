@@ -181,9 +181,9 @@ function inflate(
   return bytes
 }
 
-/** The Markdown page: its source travels in the page as JSON, which no `<` can end early. */
+/** The Markdown page: its connection travels in the page as JSON, which no `<` can end early. */
 function markdownPage(body: Uint8Array, url: URL): Response {
-  const source = JSON.stringify(new TextDecoder().decode(body)).replace(/</gu, '\\u003c')
+  const connection = JSON.stringify(new TextDecoder().decode(body)).replace(/</gu, '\\u003c')
   let name = url.pathname.slice(url.pathname.lastIndexOf('/') + 1)
   try {
     name = decodeURIComponent(name)
@@ -192,7 +192,7 @@ function markdownPage(body: Uint8Array, url: URL): Response {
   }
   const title = name.replace(/[&<>"]/gu, (char) => `&#${char.charCodeAt(0)};`)
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${title}</title><link rel="stylesheet" href="${sitePreviewFolder}markdown.css"><script type="module" src="${sitePreviewFolder}markdown.js"></script></head><body><script type="application/json" id="canvas-markdown">${source}</script></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${title}</title><link rel="stylesheet" href="${sitePreviewFolder}markdown.css"><script type="module" src="${sitePreviewFolder}markdown.js"></script></head><body><script type="application/json" id="canvas-markdown">${connection}</script></body></html>`,
     { headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   )
 }

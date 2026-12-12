@@ -2,7 +2,7 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { z } from 'zod'
 import { noteContentPaste } from '../shared/paste.ts'
 import type { AssetStore } from './assets.ts'
-import type { Source, Store } from './state.ts'
+import type { Store } from './state.ts'
 import type { UploadService } from './uploads.ts'
 
 const sendSchema = z
@@ -18,7 +18,7 @@ export async function sendComposer(
   store: Store,
   assets: AssetStore,
   uploads: UploadService,
-  source: Source,
+  runtimeId: string,
   windowId: string,
   socket: TerminalChannel,
   session: string,
@@ -45,7 +45,7 @@ export async function sendComposer(
     fail('invalidRequest')
     return
   }
-  const target = { sourceId: source.id, windowId },
+  const target = { runtimeId, windowId },
     composer = store.composer(target)
   if (
     !composer ||
@@ -74,7 +74,8 @@ export async function sendComposer(
       open: async () => (await assets.read(asset.id))?.body,
     })
   }
-  await uploads.sendStored(source, windowId, socket, session, {
+  const { connection, runtime } = store.requireRuntime(runtimeId)
+  await uploads.sendStored(connection, runtime, windowId, socket, session, {
     id,
     files: stored,
     parts,

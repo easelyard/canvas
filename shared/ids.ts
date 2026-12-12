@@ -9,6 +9,7 @@ export const idKinds = {
   asset: 'a',
   canvas: 'c',
   connection: 'r',
+  runtime: 'u',
 } as const
 export type IdKind = keyof typeof idKinds
 

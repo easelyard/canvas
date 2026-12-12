@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { BuildInfo } from '../shared/build-info.ts'
 
-/** Read once at build time; emitted artifacts need neither Git nor the source checkout. */
+/** Read once at build time; emitted artifacts need neither Git nor the connection checkout. */
 export function readBuildInfo(root = fileURLToPath(new URL('../', import.meta.url))): BuildInfo {
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     version: string
@@ -23,7 +23,7 @@ export function readBuildInfo(root = fileURLToPath(new URL('../', import.meta.ur
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim()
   } catch {
-    /* Source archives have a package version without a Git revision. */
+    /* Connection archives have a package version without a Git revision. */
   }
   return { version, revision, dirty }
 }

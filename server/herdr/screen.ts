@@ -189,11 +189,11 @@ export function composedFrame(surface: PaneSurfaceFrame, selection?: ScreenSelec
         if (column < 0 || row < 0 || column >= frame.width || row >= frame.height) continue
         const index = row * frame.width + column
         if (x >= 0 && y >= 0 && x < area.width && y < area.height) {
-          const source = popup.frame.cells[y * popup.frame.width + x]
-          frame.cells[index] = source
+          const connection = popup.frame.cells[y * popup.frame.width + x]
+          frame.cells[index] = connection
             ? {
-                ...source,
-                hyperlink: source.hyperlink === null ? null : source.hyperlink + linkOffset,
+                ...connection,
+                hyperlink: connection.hyperlink === null ? null : connection.hyperlink + linkOffset,
               }
             : blank(' ')
         } else

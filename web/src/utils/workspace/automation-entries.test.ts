@@ -4,7 +4,8 @@ import type { AutomationLogRow } from '../../../../shared/automation.ts'
 import { entriesOf, rawEntriesOf, rowsOf } from './automation-entries.ts'
 
 const target = (windowId: string) => ({
-  sourceId: 'src',
+  connectionId: 'src',
+  runtimeId: 'runtime',
   windowId,
   connection: 'Alpha',
   window: windowId,

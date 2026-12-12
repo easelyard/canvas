@@ -46,9 +46,7 @@ const trusts = computed(() =>
   automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
 )
 const setTrust = (trust: AutomationTrust) => void setSessionTrust(props.session.id, trust)
-const origin = computed(() =>
-  place({ sourceId: props.session.sourceId, windowId: props.session.windowId }),
-)
+const origin = computed(() => place(props.session))
 </script>
 
 <template>

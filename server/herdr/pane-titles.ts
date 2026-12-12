@@ -2,7 +2,7 @@ import { Events, type Subscribable } from '../channels.ts'
 
 // The pane titles of one herdr server, as its API publishes them: `session.snapshot` and
 // `pane.updated` events both carry a pane's `terminal_title_stripped` with its `revision`, and
-// the newer revision wins. The endpoint snapshot of a window is not a source: herdr sends it
+// the newer revision wins. The endpoint snapshot of a window is not a connection: herdr sends it
 // only when it redraws a window fully, so its titles can be seconds old.
 
 /** A title as shown: control characters removed, at most 1024 characters. */

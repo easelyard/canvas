@@ -9,13 +9,13 @@ import { notify } from '../notify'
 export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 
 export interface ComposerTarget {
-  sourceId: string
+  runtimeId: string
   windowId: string
 }
-const key = (target: ComposerTarget) => `${target.sourceId}/${target.windowId}`
+const key = (target: ComposerTarget) => `${target.runtimeId}/${target.windowId}`
 export const composerOwner = (target: ComposerTarget): NoteOwner => ({
   key: `composer:${key(target)}`,
-  path: `/api/sources/${segment(target.sourceId)}/windows/${segment(target.windowId)}/composer`,
+  path: `/api/runtimes/${segment(target.runtimeId)}/windows/${segment(target.windowId)}/composer`,
 })
 
 const remote = shallowRef<Record<string, ComposerView>>({})

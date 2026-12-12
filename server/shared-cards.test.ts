@@ -120,7 +120,7 @@ test('note references share content in one published transaction while layout an
   )
 })
 
-test('reference creation validates its source, destination and type before making any change', async (t) => {
+test('reference creation validates its connection, destination and type before making any change', async (t) => {
   const f = await fixture(t),
     revision = f.store.revision
   const payload = { sourceCanvasId: f.a.id, nodeId: 'absent' }

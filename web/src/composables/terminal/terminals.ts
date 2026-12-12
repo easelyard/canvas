@@ -1,5 +1,5 @@
 import type { ContentFontSettings } from '../../../../shared/settings'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 import { t } from '../../plugins/i18n'
 import type { FontPresentation } from '../../utils/settings/fonts'
 import { preventFileNavigation } from '../../utils/terminal/uploads'
@@ -13,7 +13,7 @@ import {
   liveTerminalMetadata,
   metadataKey,
   metadataPublishedAt,
-  metadataSources,
+  metadataRuntimes,
   sawServerTime,
 } from './terminal-metadata'
 import { setTerminalFont } from './terminal-presentation'
@@ -33,8 +33,8 @@ import { api, apiContext } from '../../api/api'
 
 // Every terminal of the signed-in workspace: what the rest of the app asks of them together.
 
-export function hasLiveTerminal(sourceId: string, windowId: string): boolean {
-  return [...windowSessions(sourceId, windowId)].some(
+export function hasLiveTerminal(runtimeId: string, windowId: string): boolean {
+  return [...windowSessions(runtimeId, windowId)].some(
     (session) =>
       session.host?.isConnected &&
       session.state.status !== 'disconnected' &&
@@ -45,9 +45,9 @@ export function hasLiveTerminal(sourceId: string, windowId: string): boolean {
 export function hasTerminalFrame(resource: Session['resource']): boolean {
   return !!sessions.get(sessionKey(resource))?.state.screenReady
 }
-/** What a terminal that has been shown remembers of a window its source no longer lists. */
-export function cachedTerminalView(sourceId: string, windowId: string) {
-  const [session] = windowSessions(sourceId, windowId)
+/** What a terminal that has been shown remembers of a window its connection no longer lists. */
+export function cachedTerminalView(runtimeId: string, windowId: string) {
+  const [session] = windowSessions(runtimeId, windowId)
   return session ? { name: session.lastName } : undefined
 }
 /** The wheel over a focused terminal scrolls it, rather than the canvas around it. */
@@ -61,12 +61,12 @@ export function terminalConsumesWheel(event: WheelEvent): boolean {
   )
 }
 export function focusWindow(
-  sourceId: string,
+  runtimeId: string,
   spaceId: string,
   windowId: string,
   keyboard = false,
 ): boolean {
-  const session = sessions.get(sessionKey({ sourceId, spaceId, windowId }))
+  const session = sessions.get(sessionKey({ runtimeId, spaceId, windowId }))
   if (!session?.host?.isConnected || !interactive(session)) return false
   focusTerminal(session, keyboard)
   return session.surface.contains(document.activeElement)
@@ -95,21 +95,21 @@ export function setContentFont(settings: ContentFontSettings, presentation: Font
   setTerminalFont({ family: presentation.family, ligatures: settings.ligatures })
 }
 
-/** The workspace's sources changed: forget the removed ones, reconnect the changed ones. */
+/** The workspace's connections changed: forget the removed ones, reconnect the changed ones. */
 export function retainTerminalMetadata(
-  sourceIds: readonly string[],
-  changedSources: readonly string[] = [],
+  runtimeIds: readonly string[],
+  changedRuntimes: readonly string[] = [],
 ) {
-  for (const sourceId of metadataSources)
-    if (!sourceIds.includes(sourceId)) removeWindowStates(sourceId)
-  for (const sourceId of changedSources) removeWindowStates(sourceId)
-  metadataSources.clear()
-  for (const sourceId of sourceIds) metadataSources.add(sourceId)
+  for (const runtimeId of metadataRuntimes)
+    if (!runtimeIds.includes(runtimeId)) removeWindowStates(runtimeId)
+  for (const runtimeId of changedRuntimes) removeWindowStates(runtimeId)
+  metadataRuntimes.clear()
+  for (const runtimeId of runtimeIds) metadataRuntimes.add(runtimeId)
   const next = new Map(liveTerminalMetadata.value)
   for (const session of sessions.values()) {
-    const { sourceId } = session.resource
-    const changed = changedSources.includes(sourceId)
-    if (metadataSources.has(sourceId) && !changed) continue
+    const { runtimeId } = session.resource
+    const changed = changedRuntimes.includes(runtimeId)
+    if (metadataRuntimes.has(runtimeId) && !changed) continue
     if (changed) {
       session.selectionRevision = (session.selectionRevision || 0) + 1
       session.uploads.invalidate(t('terminal.upload.targetChanged'))
@@ -131,27 +131,27 @@ export function retainTerminalMetadata(
   if (next.size !== liveTerminalMetadata.value.size) liveTerminalMetadata.value = next
 }
 /** Sources were listed: metadata they have caught up with is dropped, and vanished windows close. */
-export function acknowledgeTerminalMetadata(resources: readonly SourceResource[]) {
+export function acknowledgeTerminalMetadata(resources: readonly RuntimeResource[]) {
   const current = liveTerminalMetadata.value
-  for (const source of resources) sawServerTime(source.readAt)
+  for (const connection of resources) sawServerTime(connection.readAt)
   const online = new Map(
     resources
-      .filter((source) => source.status === 'online' && !source.error)
-      .map((source) => [source.id, source]),
+      .filter((connection) => connection.status === 'online' && !connection.error)
+      .map((connection) => [connection.id, connection]),
   )
   const next = metadataAfterListing(current, metadataPublishedAt, [...online.values()])
   if (next.size !== current.size) liveTerminalMetadata.value = next
   for (const session of sessions.values()) {
-    const source = online.get(session.resource.sourceId)
-    if (!source) continue
+    const runtime = online.get(session.resource.runtimeId)
+    if (!runtime) continue
     const key = metadataKey(session.resource)
-    const present = source.spaces.some((space) =>
+    const present = runtime.spaces.some((space) =>
       space.windows.some((window) => window.id === session.resource.windowId),
     )
     if (present) {
       if (session.state.status === 'closed' && next.get(key) !== null)
         session.reconnect.resume(true)
-    } else if (!next.has(key)) windowRemoved(session, source.readAt)
+    } else if (!next.has(key)) windowRemoved(session, runtime.readAt)
   }
 }
 
@@ -174,7 +174,7 @@ export function clearTerminals() {
   clearReadFocus()
   liveTerminalMetadata.value = new Map()
   metadataPublishedAt.clear()
-  metadataSources.clear()
+  metadataRuntimes.clear()
   clearDownloads()
   clearDirectories()
   clearUrls()

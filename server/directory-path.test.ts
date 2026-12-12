@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { directoryPath } from './directory-path.ts'
 
-test('directory paths remain absolute, bounded, normalized source paths', () => {
+test('directory paths remain absolute, bounded, normalized connection paths', () => {
   for (const path of [
     'project',
     '../project',

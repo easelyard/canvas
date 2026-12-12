@@ -7,7 +7,7 @@ export interface OrderedNode {
   position: { x: number; y: number }
   data?: { width?: number; height?: number }
 }
-/** Compare visible geometry, not status, titles or the source array's order. */
+/** Compare visible geometry, not status, titles or the connection array's order. */
 export function layoutChange(
   before: readonly OrderedNode[],
   after: readonly OrderedNode[],

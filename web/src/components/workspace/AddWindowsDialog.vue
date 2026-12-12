@@ -34,7 +34,7 @@ const chosen = computed(() =>
   workspace.allWindows.filter(
     (item) =>
       selected.value.includes(item.key) &&
-      !existing.value.has(`${item.source.id}/${item.window.id}`),
+      !existing.value.has(`${item.runtimeId}/${item.window.id}`),
   ),
 )
 // A window that closed, or that the canvas already shows, leaves the selection.
@@ -45,7 +45,7 @@ async function submit() {
   if (!chosen.value.length) return
   const added = await run(async () => {
     const refs = chosen.value.map((item) => ({
-      sourceId: item.source.id,
+      runtimeId: item.runtimeId,
       spaceId: item.space.id,
       windowId: item.window.id,
     }))
@@ -95,7 +95,8 @@ function keepSearching(event: KeyboardEvent) {
           v-if="workspace.resourcesLoaded"
           v-model:selected="selected"
           :fresh="workspace.freshStatuses"
-          :sources="workspace.sources"
+          :connections="workspace.connections"
+          :runtimes="workspace.runtimes"
           :resources="workspace.resources"
           :query="search"
           :existing="existing"

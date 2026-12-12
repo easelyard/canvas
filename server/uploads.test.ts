@@ -7,11 +7,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { UploadService } from './uploads.ts'
-import { Store, sourceConnectionKey, type Source } from './state.ts'
+import {
+  Store,
+  connectionKey,
+  type Connection,
+  type Runtime,
+  type RuntimeConnection,
+} from './state.ts'
 import { createApp } from './app.ts'
 import { PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
 import { gridText } from './test-grid.ts'
-import type { SourceResource } from './runtimes.ts'
+import type { RuntimeResource } from './runtimes.ts'
 import { closeWindow, createSpace, listResources } from './runtimes.ts'
 import { shellQuote } from './source-command.ts'
 import type { writeInboxFile } from './inbox.ts'
@@ -23,7 +29,8 @@ import {
   type PastePart,
   type PasteSegment,
 } from '../shared/paste.ts'
-import { testSourceId } from './test-ids.ts'
+import { testRuntimeId, testSourceId } from './test-ids.ts'
+import { connectionRuntime } from './state.ts'
 
 class FakeSocket {
   readyState = 1
@@ -58,19 +65,25 @@ function fixture(
     inbox?: string
   } = {},
 ) {
-  const source: Source = {
+  const connection: Connection = {
     id: testSourceId(),
     name: 'Fixture',
-    runtime: 'herdr',
     transport: 'local',
   }
+  const runtime: Runtime = {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
+  }
+  const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
   const socket = new FakeSocket(),
     other = new FakeSocket()
   const files = new Map<string, Buffer>(),
-    removed: Array<{ sourceId: string; paths: string[] }> = []
-  const pasted: Array<{ sourceId: string; windowId: string; text: string }> = []
+    removed: Array<{ connectionId: string; paths: string[] }> = []
+  const pasted: Array<{ runtimeId: string; windowId: string; text: string }> = []
   const pasteCalls: string[][] = []
-  const captures: Array<{ sourceId: string; windowId: string; socket: TerminalChannel }> = []
+  const captures: Array<{ runtimeId: string; windowId: string; socket: TerminalChannel }> = []
   const windows = new Set(['window-a', 'window-b'])
   let serial = 0,
     pasteFails = false,
@@ -95,28 +108,30 @@ function fixture(
     return path
   }
   const terminals = {
-    captureFilePaste: async (sourceId: string, windowId: string, socket: TerminalChannel) => {
+    captureFilePaste: async (runtimeId: string, windowId: string, socket: TerminalChannel) => {
       await options.capture?.()
-      captures.push({ sourceId, windowId, socket })
+      captures.push({ runtimeId, windowId, socket })
       if (!canCapture) return undefined
       return async (segments: readonly PasteSegment[]) => {
         await options.beforePaste?.()
         if (pasteFails) throw new Error('windowClosed')
         pasteCalls.push(segments.map((segment) => segment.text))
-        pasted.push(...segments.map(({ text }) => ({ sourceId, windowId, text })))
+        pasted.push(...segments.map(({ text }) => ({ runtimeId, windowId, text })))
       }
     },
   } as unknown as TerminalManager
   const service = new UploadService(terminals, {
     write,
     remove: async (removedSource, paths) => {
-      removed.push({ sourceId: removedSource.id, paths: [...paths] })
+      removed.push({ connectionId: removedSource.id, paths: [...paths] })
       for (const path of paths) files.delete(path)
     },
-    resources: async () =>
+    resources: async (currentRuntime) =>
       (await options.beforeResources?.(),
       {
-        ...source,
+        id: currentRuntime.id,
+        runtime: currentRuntime.runtime,
+        name: currentRuntime.name,
         readAt: 0,
         readSequence: 0,
         status: 'online',
@@ -127,7 +142,7 @@ function fixture(
             windows: [...windows].map((id) => ({ id, name: id, panes: [], status: 'unknown' })),
           },
         ],
-      }) as SourceResource,
+      }) as RuntimeResource,
   })
   t.after(() => service.closeAll())
   const begin = async (
@@ -136,7 +151,11 @@ function fixture(
     id = 'batch',
     parts?: PastePart[],
   ) => {
-    await service.begin(source, windowId, socket as never, 'session-a', { id, files, parts })
+    await service.begin(connection, runtimeConnection, windowId, socket as never, 'session-a', {
+      id,
+      files,
+      parts,
+    })
     const ready = socket.messages.findLast(
       (message) => message.type === 'upload-ready' && message.id === id,
     )
@@ -144,7 +163,9 @@ function fixture(
     return (ready.urls as string[]).map((url) => url.split('/').at(-1)!)
   }
   return {
-    source,
+    connection,
+    runtime: runtimeConnection,
+    runtimeRecord: runtime,
     service,
     socket,
     other,
@@ -209,7 +230,7 @@ test('multi-file batches preserve order and paste each quoted path separately on
   )
   assert.deepEqual(
     f.pasted,
-    texts.map((text) => ({ sourceId: f.source.id, windowId: 'window-a', text })),
+    texts.map((text) => ({ runtimeId: f.runtime.id, windowId: 'window-a', text })),
   )
   assert.deepEqual(f.pasteCalls, [texts], 'the complete ordered batch is submitted once')
   assert(f.pasted.every((item) => !/[\r\n]/u.test(item.text)))
@@ -260,7 +281,7 @@ test('confirmed rich paste inserts the complete rendered content only after the 
   const segments = renderPasteSegments(parts, [...f.files.keys()])
   assert.deepEqual(
     f.pasted,
-    segments.map(({ text }) => ({ sourceId: f.source.id, windowId: 'window-a', text })),
+    segments.map(({ text }) => ({ runtimeId: f.runtime.id, windowId: 'window-a', text })),
   )
   assert.deepEqual(
     f.pasteCalls,
@@ -287,7 +308,7 @@ test('rich upload rejects malformed, unused, out-of-range and oversized parts be
   ]
   for (const parts of invalid) {
     const f = fixture(t)
-    await f.service.begin(f.source, 'window-a', f.socket as never, 'session-a', {
+    await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
       id: 'invalid',
       files: [{ name: 'file', size: 0 }],
       parts,
@@ -301,20 +322,27 @@ test('rich upload rejects malformed, unused, out-of-range and oversized parts be
     assert.equal(f.files.size, 0)
   }
   const unused = fixture(t)
-  await unused.service.begin(unused.source, 'window-a', unused.socket as never, 'session-a', {
-    id: 'unused',
-    files: [
-      { name: 'a', size: 0 },
-      { name: 'b', size: 0 },
-    ],
-    parts: [{ file: 0, format: 'path' }],
-  })
+  await unused.service.begin(
+    unused.connection,
+    unused.runtime,
+    'window-a',
+    unused.socket as never,
+    'session-a',
+    {
+      id: 'unused',
+      files: [
+        { name: 'a', size: 0 },
+        { name: 'b', size: 0 },
+      ],
+      parts: [{ file: 0, format: 'path' }],
+    },
+  )
   assert.equal(unused.socket.messages.at(-1)?.state, 'failed')
   assert.equal(unused.captures.length, 0)
 })
 
-test('rich uploads never paste partially on failure, cancellation, source change or native window closure', async (t) => {
-  for (const action of ['failure', 'cancel', 'source', 'window', 'disconnect'] as const) {
+test('rich uploads never paste partially on failure, cancellation, connection change or native window closure', async (t) => {
+  for (const action of ['failure', 'cancel', 'connection', 'window', 'disconnect'] as const) {
     const f = fixture(t)
     const tokens = await f.begin(
       [
@@ -336,7 +364,7 @@ test('rich uploads never paste partially on failure, cancellation, source change
       204,
     )
     if (action === 'cancel') f.service.cancel(f.socket as never, 'rich')
-    else if (action === 'source') f.service.closeSource(f.source.id)
+    else if (action === 'connection') f.service.closeConnection(f.connection.id)
     else if (action === 'window') f.windows.delete('window-a')
     else if (action === 'disconnect') f.service.disconnected(f.socket as never)
     assert.notEqual(
@@ -413,7 +441,7 @@ test('progress only advances after the writer confirms bytes, and duplicate batc
       .filter((message) => message.type === 'upload-progress')
       .every((message) => message.transferred === 0),
   )
-  await f.service.begin(f.source, 'window-a', f.other as never, 'other-session', {
+  await f.service.begin(f.connection, f.runtime, 'window-a', f.other as never, 'other-session', {
     id: 'collision',
     files: [{ name: 'other', size: 0 }],
   })
@@ -423,7 +451,7 @@ test('progress only advances after the writer confirms bytes, and duplicate batc
   assert.equal(f.socket.messages.at(-1)?.transferred, 4)
 })
 
-test('source renames preserve active uploads and future uploads from the same attached view', async (t) => {
+test('connection renames preserve active uploads and future uploads from the same attached view', async (t) => {
   const writing = gate(),
     f = fixture(t, { beforeWrite: () => writing.promise })
   const root = mkdtempSync(join(tmpdir(), 'canvas-upload-rename-')),
@@ -432,25 +460,25 @@ test('source renames preserve active uploads and future uploads from the same at
     store.close()
     rmSync(root, { recursive: true, force: true })
   })
-  store.put('source', f.source)
+  store.put('connection', f.connection)
   store.addSession('session-a')
   let closed = 0
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
     {
-      closeSource: async (_id: string, afterClose?: () => Promise<void>) => {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
         closed++
         await afterClose?.()
       },
     } as unknown as TerminalManager,
     {
       uploads: f.service,
-      closeOpenBridge: async (id) => f.service.closeSource(id),
+      closeOpenBridge: async (id) => f.service.closeConnection(id),
     },
   )
   const patch = (body: unknown) =>
-    app.request(`http://canvas.test/api/sources/${f.source.id}`, {
+    app.request(`http://canvas.test/api/connections/${f.connection.id}`, {
       method: 'PATCH',
       headers: {
         Host: 'canvas.test',
@@ -462,24 +490,11 @@ test('source renames preserve active uploads and future uploads from the same at
     })
   const [token] = await f.begin([{ name: 'active', size: 4 }])
   const receiving = f.service.receive(token!, 'session-a', uploadRequest(Buffer.from('data')))
-  assert.equal(
-    (
-      await patch({
-        ...f.source,
-        name: 'Renamed',
-        target: '',
-        sshIdentityFile: '',
-        sshKnownHostsFile: '',
-        herdrSession: '',
-        herdrSocket: '',
-      })
-    ).status,
-    200,
-  )
+  assert.equal((await patch({ name: 'Renamed' })).status, 200)
   assert.equal(closed, 0)
   assert.equal(
-    sourceConnectionKey(store.get<Source>('source', f.source.id)!),
-    sourceConnectionKey(f.source),
+    connectionKey(store.get<Connection>('connection', f.connection.id)!),
+    connectionKey(f.connection),
     'the attached view must still authorize new uploads after rename',
   )
   writing.resolve()
@@ -490,11 +505,11 @@ test('source renames preserve active uploads and future uploads from the same at
   assert.equal(f.pasted.length, 2)
 
   const [pending] = await f.begin([{ name: 'old-endpoint', size: 4 }], 'window-a', 'old-endpoint')
-  assert.equal((await patch({ herdrSocket: '/fixture/changed.sock' })).status, 200)
+  assert.equal((await patch({ transport: 'ssh', target: 'ssh://fixture.invalid' })).status, 200)
   assert.equal(closed, 1)
   assert.notEqual(
-    sourceConnectionKey(store.get<Source>('source', f.source.id)!),
-    sourceConnectionKey(f.source),
+    connectionKey(store.get<Connection>('connection', f.connection.id)!),
+    connectionKey(f.connection),
   )
   assert.equal(
     await f.service.receive(pending!, 'session-a', uploadRequest(Buffer.from('stop'))),
@@ -591,7 +606,7 @@ test('a started paste is committed: cancellation and disconnects cannot split it
   await new Promise((resolve) => setImmediate(resolve))
   f.service.cancel(f.socket as never, 'committed')
   f.service.disconnected(f.socket as never)
-  await f.service.begin(f.source, 'window-a', f.socket as never, 'session-a', {
+  await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
     id: 'overlap',
     files: [{ name: 'two', size: 3 }],
   })
@@ -606,8 +621,8 @@ test('a started paste is committed: cancellation and disconnects cannot split it
   )
 })
 
-test('network request abort and source failure retain completed files without inserting partial paths', async (t) => {
-  for (const action of ['abort', 'close-source'] as const) {
+test('network request abort and connection failure retain completed files without inserting partial paths', async (t) => {
+  for (const action of ['abort', 'close-connection'] as const) {
     const f = fixture(t),
       tokens = await f.begin([
         { name: 'first', size: 3 },
@@ -633,7 +648,7 @@ test('network request abort and source failure retain completed files without in
     const receiving = f.service.receive(tokens[1]!, 'session-a', request)
     await new Promise((resolve) => setImmediate(resolve))
     if (action === 'abort') controller.abort()
-    else f.service.closeSource(f.source.id)
+    else f.service.closeConnection(f.connection.id)
     assert.equal(await receiving, 409)
     await f.service.closeAll()
     assert.equal(cancelled, true)
@@ -648,14 +663,14 @@ test('network request abort and source failure retain completed files without in
 
 test('validation and unavailable terminal capture never issue upload tokens', async (t) => {
   const f = fixture(t)
-  await f.service.begin(f.source, 'window-a', f.socket as never, 'session-a', {
+  await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
     id: 'bad',
     files: [{ name: '../escape', size: 1 }],
   })
   assert.equal(f.socket.messages.at(-1)?.state, 'failed')
   assert.equal(f.captures.length, 0)
   f.disableCapture()
-  await f.service.begin(f.source, 'window-a', f.socket as never, 'session-a', {
+  await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
     id: 'offline',
     files: [{ name: 'file', size: 0 }],
   })
@@ -666,17 +681,24 @@ test('validation and unavailable terminal capture never issue upload tokens', as
   )
 })
 
-test('shutdown or source removal during terminal capture cannot create a late upload batch', async (t) => {
-  for (const action of ['shutdown', 'source-close'] as const) {
+test('shutdown or connection removal during terminal capture cannot create a late upload batch', async (t) => {
+  for (const action of ['shutdown', 'connection-close'] as const) {
     const capturing = gate(),
       f = fixture(t, { capture: () => capturing.promise })
-    const beginning = f.service.begin(f.source, 'window-a', f.socket as never, 'session-a', {
-      id: 'pending',
-      files: [{ name: 'never-started', size: 0 }],
-    })
+    const beginning = f.service.begin(
+      f.connection,
+      f.runtime,
+      'window-a',
+      f.socket as never,
+      'session-a',
+      {
+        id: 'pending',
+        files: [{ name: 'never-started', size: 0 }],
+      },
+    )
     await new Promise((resolve) => setImmediate(resolve))
     if (action === 'shutdown') await f.service.closeAll()
-    else f.service.closeSource(f.source.id)
+    else f.service.closeConnection(f.connection.id)
     capturing.resolve()
     await beginning
     assert.equal(
@@ -734,13 +756,22 @@ test('real native terminal receives no upload paths until the whole batch succee
         XDG_STATE_HOME: join(root, 'state'),
         LANG: 'C.UTF-8',
       }
-      const source: Source = {
+      const connection: Connection = {
         id: testSourceId(),
         name: 'Native fixture',
-        runtime: 'herdr',
         transport: 'local',
+      }
+      const runtime: Runtime = {
+        id: testRuntimeId(),
+        connectionId: connection.id,
+        name: 'herdr',
+        runtime: 'herdr',
         herdrSocket: join(config, 'herdr/sessions/upload-batch/herdr.sock'),
       }
+      const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
+      const store = new Store(':memory:')
+      store.put('connection', connection)
+      store.put('runtime', runtime)
       const native = spawn(binary, ['--session', 'upload-batch', 'server'], {
         env,
         stdio: 'ignore',
@@ -750,7 +781,8 @@ test('real native terminal receives no upload paths until the whole batch succee
         files: string[] = []
       let writes = 0
       const service = new UploadService(manager, {
-        resources: listResources,
+        resources: (currentRuntime) =>
+          listResources(store.requireRuntime(currentRuntime.id).runtime),
         remove: async (_source, paths) => {
           for (const path of paths) rmSync(path, { force: true })
         },
@@ -776,6 +808,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         writing.resolve()
         await service.closeAll()
         await manager.closeAll()
+        store.close()
         if (native.exitCode === null && native.signalCode === null) {
           const stopped = new Promise<void>((resolve) => native.once('exit', () => resolve()))
           native.kill()
@@ -793,11 +826,13 @@ test('real native terminal receives no upload paths until the whole batch succee
         assert.fail(label)
       }
       await waitFor(
-        async () => (await listResources(source)).status === 'online',
+        async () => (await listResources(runtimeConnection)).status === 'online',
         'Native server starts',
       )
-      await createSpace(source, 'Upload')
-      const space = (await listResources(source)).spaces.find((space) => space.name === 'Upload')!,
+      await createSpace(runtimeConnection, 'Upload')
+      const space = (await listResources(runtimeConnection)).spaces.find(
+          (space) => space.name === 'Upload',
+        )!,
         windowId = space.windows[0]!.id
       class Client extends EventEmitter {
         view = 'view-upload'
@@ -819,8 +854,12 @@ test('real native terminal receives no upload paths until the whole batch succee
       const client = new Client(),
         socket = client as unknown as TerminalChannel
       client.once('close', () => service.disconnected(socket))
-      await manager.connect(source, { sourceId: source.id, spaceId: space.id, windowId }, socket)
-      const terminal = (await manager.entries.get(`${source.id}/${windowId}`))!
+      await manager.connect(
+        runtimeConnection,
+        { runtimeId: runtime.id, spaceId: space.id, windowId },
+        socket,
+      )
+      const terminal = (await manager.entries.get(`${runtime.id}/${windowId}`))!
       await waitFor(
         () => !!terminal.grid && gridText(terminal.grid).join('\n').includes('UPLOAD_READY'),
         'Native receiver is ready',
@@ -829,7 +868,7 @@ test('real native terminal receives no upload paths until the whole batch succee
       const actualInput = () => (existsSync(input) ? readFileSync(input) : Buffer.alloc(0))
       const baseline = actualInput()
       const start = async (id: string, names: string[], parts?: PastePart[]) => {
-        await service.begin(source, windowId, socket, 'session', {
+        await service.begin(connection, runtimeConnection, windowId, socket, 'session', {
           id,
           files: names.map((name) => ({ name, size: 3 })),
           parts,
@@ -940,7 +979,7 @@ test('real native terminal receives no upload paths until the whole batch succee
       )
       const closedPath = files.at(-1)!,
         beforeClose = actualInput()
-      await closeWindow(source, space.id, windowId)
+      await closeWindow(runtimeConnection, space.id, windowId)
       await waitFor(() => client.readyState === 3, 'Native close retires the browser transport')
       assert.equal(
         await service.receive(closing[1]!, 'session', uploadRequest(Buffer.from('new'))),

@@ -1,14 +1,20 @@
-import type { Source, SourceResource } from '../../api/types'
+import type { Connection, RuntimeResource } from '../../api/types'
 
 /** The native tab, not its name, canvas reference or browser tab, owns the preference. */
-export function terminalIdentityKey(instance: string, source: Source, windowId: string) {
+export function terminalIdentityKey(
+  instance: string,
+  connection: Connection,
+  runtimeId: string,
+  windowId: string,
+) {
   return JSON.stringify([
     instance,
-    source.id,
-    `${source.runtime}:${source.transport}`,
-    source.transport === 'ssh' ? source.target?.trim() || '' : '',
-    source.herdrSession?.trim() || '',
-    source.herdrSocket?.trim() || '',
+    connection.id,
+    connection.transport,
+    connection.transport === 'ssh' ? connection.target?.trim() || '' : '',
+    connection.transport === 'ssh' ? connection.sshIdentityFile || '' : '',
+    connection.transport === 'ssh' ? connection.sshKnownHostsFile || '' : '',
+    runtimeId,
     windowId,
   ])
 }
@@ -17,17 +23,18 @@ const prefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:']
 /** Remove individual confirmed-closed tabs; unrelated concurrent writes remain untouched. */
 export function pruneTerminalPreferences(
   instance: string,
-  sources: readonly Source[],
-  resources: readonly SourceResource[],
+  connections: readonly Connection[],
+  runtimes: readonly import('../../api/types').Runtime[],
+  resources: readonly RuntimeResource[],
   storage?: Storage,
 ) {
-  const configured = new Map(sources.map((source) => [source.id, source]))
+  const configured = new Map(connections.map((connection) => [connection.id, connection]))
   const online = new Map(
     resources
-      .filter((source) => source.status === 'online' && !source.error)
-      .map((source) => [
-        source.id,
-        new Set(source.spaces.flatMap((space) => space.windows.map((window) => window.id))),
+      .filter((connection) => connection.status === 'online' && !connection.error)
+      .map((connection) => [
+        connection.id,
+        new Set(connection.spaces.flatMap((space) => space.windows.map((window) => window.id))),
       ]),
   )
   try {
@@ -44,17 +51,25 @@ export function pruneTerminalPreferences(
       }
       if (
         !Array.isArray(identity) ||
-        identity.length !== 7 ||
+        identity.length !== 8 ||
         identity.some((value) => typeof value !== 'string') ||
         identity[0] !== instance
       )
         continue
-      const source = configured.get(identity[1]),
-        windowId = identity[6]
+      const connection = configured.get(identity[1]),
+        runtimeId = identity[6],
+        windowId = identity[7]
       if (
-        !source ||
-        key !== prefix + terminalIdentityKey(instance, source, windowId) ||
-        (online.has(source.id) && !online.get(source.id)!.has(windowId))
+        !connection ||
+        connection.transport !== identity[2] ||
+        (connection.transport === 'ssh' && (connection.target?.trim() || '') !== identity[3]) ||
+        (connection.transport === 'ssh' && (connection.sshIdentityFile || '') !== identity[4]) ||
+        (connection.transport === 'ssh' && (connection.sshKnownHostsFile || '') !== identity[5]) ||
+        !runtimes.some(
+          (runtime) => runtime.id === runtimeId && runtime.connectionId === connection.id,
+        ) ||
+        key !== prefix + terminalIdentityKey(instance, connection, runtimeId, windowId) ||
+        (online.has(runtimeId) && !online.get(runtimeId)!.has(windowId))
       )
         storage.removeItem(key)
     }

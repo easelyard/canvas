@@ -2,7 +2,7 @@ import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/syst
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -24,15 +24,24 @@ import {
   type NavigationOrderKind,
 } from '../shared/navigation-order.ts'
 
-export const sourceSchema = z
+export const connectionSchema = z
   .object({
     id: z.string().regex(idPattern('connection')).optional(),
     name: z.string().trim().min(1).max(100),
-    runtime: z.enum(['herdr', 'hc']),
-    transport: z.enum(['local', 'ssh']),
+    transport: z.enum(['local', 'ssh', 'connect']),
     target: z.string().max(500).optional(),
     sshIdentityFile: z.string().max(1000).optional(),
     sshKnownHostsFile: z.string().max(1000).optional(),
+    cli: cliSchema.partial().strict().optional(),
+  })
+  .strict()
+  .refine((s) => s.transport !== 'ssh' || !!s.target?.trim(), 'SSH target is required')
+export const runtimeSchema = z
+  .object({
+    id: z.string().regex(idPattern('runtime')).optional(),
+    connectionId: z.string().regex(idPattern('connection')),
+    name: z.string().trim().min(1).max(100),
+    runtime: z.enum(['herdr', 'hc']),
     herdrSession: z.preprocess(
       (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
       z
@@ -56,25 +65,62 @@ export const sourceSchema = z
         )
         .optional(),
     ),
-    // The connection's own CLI answers; each absent field follows the global default.
-    cli: cliSchema.partial().strict().optional(),
   })
   .strict()
-  .refine((s) => s.transport !== 'ssh' || !!s.target?.trim(), 'SSH target is required')
-export type Source = z.infer<typeof sourceSchema> & { id: string }
-/** Display-name edits do not change the native connection or its transfers. */
-export function sourceConnectionKey(source: Source): string {
+export type Connection = z.infer<typeof connectionSchema> & {
+  id: string
+}
+export type Runtime = z.infer<typeof runtimeSchema> & { id: string }
+export type RuntimeConnection = Runtime & {
+  connectionName: string
+  transport: Connection['transport']
+  target?: string
+  sshIdentityFile?: string
+  sshKnownHostsFile?: string
+  cli?: Connection['cli']
+}
+
+export function connectionRuntime(connection: Connection, runtime: Runtime): RuntimeConnection {
+  if (runtime.connectionId !== connection.id) throw new Error('Runtime not found')
+  return {
+    ...runtime,
+    connectionName: connection.name,
+    transport: connection.transport,
+    target: connection.target,
+    sshIdentityFile: connection.sshIdentityFile,
+    sshKnownHostsFile: connection.sshKnownHostsFile,
+    cli: connection.cli,
+  }
+}
+
+export interface ResolvedRuntime {
+  connection: Connection
+  runtime: RuntimeConnection
+}
+
+export function connectionKey(connection: Connection | RuntimeConnection): string {
   // Empty form fields select defaults. Nonempty paths remain literal, including
   // spaces; local connections do not use any of the retained SSH form fields.
+  const runtime = 'connectionId' in connection
+  const owner = runtime ? connection.connectionId : connection.id
   return JSON.stringify([
-    source.id,
-    source.runtime,
-    source.transport,
-    ...(source.transport === 'ssh'
-      ? [source.target || null, source.sshIdentityFile || null, source.sshKnownHostsFile || null]
+    owner,
+    connection.transport,
+    ...(connection.transport === 'ssh'
+      ? [
+          connection.target || null,
+          connection.sshIdentityFile || null,
+          connection.sshKnownHostsFile || null,
+        ]
       : []),
-    source.herdrSession || null,
-    source.herdrSocket || null,
+    ...(runtime
+      ? [
+          connection.id,
+          connection.runtime,
+          connection.herdrSession || null,
+          connection.herdrSocket || null,
+        ]
+      : []),
   ])
 }
 export const nodeLayoutSchema = z
@@ -89,7 +135,7 @@ export const nodeLayoutSchema = z
 export const terminalNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('terminal'),
-    sourceId: z.string().regex(idPattern('connection')),
+    runtimeId: z.string().regex(idPattern('runtime')),
     spaceId: z.string().max(300),
     windowId: z.string().max(300),
   })
@@ -129,9 +175,9 @@ export type FileAsset = {
   createdAt: number
   sourcePreview?: boolean
 }
-/** Source provenance stays server-side; browsers receive only the capability. */
+/** Connection provenance stays server-side; browsers receive only the capability. */
 export interface FileOrigin {
-  sourceId: string
+  connectionId: string
   sourceKey: string
   path: string
 }
@@ -157,7 +203,7 @@ export interface StoredFile {
   filename: string
 }
 export interface ComposerTarget {
-  sourceId: string
+  runtimeId: string
   windowId: string
 }
 /** A terminal's draft: a note owned by its native window instead of a canvas. */
@@ -167,7 +213,7 @@ export interface Composer extends ComposerTarget {
   version: number
 }
 export type ComposerView = Composer & { attachments: FileAsset[] }
-export const composerKey = (target: ComposerTarget) => `${target.sourceId}/${target.windowId}`
+export const composerKey = (target: ComposerTarget) => `${target.runtimeId}/${target.windowId}`
 export const isTerminalNode = (node: CanvasNode): node is TerminalNode => node.type === 'terminal'
 export const canvasSchema = z
   .object({
@@ -199,7 +245,8 @@ export type SharedState = {
   settings: GlobalSettings
   instanceId: string
   revision: number
-  sources: Source[]
+  connections: Connection[]
+  runtimes: Runtime[]
   canvases: CanvasView[]
   overviewBackground: CanvasBackground | null
   workingSetBackground: CanvasBackground | null
@@ -233,6 +280,7 @@ export class Store extends EventEmitter {
         'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON',
         'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
         'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER)',
+        'CREATE TABLE IF NOT EXISTS connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
         // Every stored byte is a content-addressed blob; owners reference its hash.
         'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
         "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
@@ -296,62 +344,139 @@ export class Store extends EventEmitter {
     const r = this.db.prepare('SELECT body FROM documents WHERE kind=? AND id=?').get(kind, id)
     return r ? JSON.parse(String(r.body)) : undefined
   }
+  /** Finds the owning connection for a globally unique Runtime ID. */
+  resolveRuntime(runtimeId: string): ResolvedRuntime | undefined {
+    const runtime = this.get<Runtime>('runtime', runtimeId)
+    const connection = runtime && this.get<Connection>('connection', runtime.connectionId)
+    return runtime && connection
+      ? { connection, runtime: connectionRuntime(connection, runtime) }
+      : undefined
+  }
+  requireRuntime(runtimeId: string): ResolvedRuntime {
+    const resolved = this.resolveRuntime(runtimeId)
+    if (!resolved) throw new Error('Runtime not found')
+    return resolved
+  }
   put<T extends { id?: string }>(kind: string, obj: T): T & { id: string } {
-    // A canvas and a connection are the records people and agents name, so they get typed ids;
-    // everything else here is an internal owner, whose id nobody writes down.
+    // Canvas, Connection and Runtime IDs are retained by callers.
     const minted =
       kind === 'canvas'
         ? newId('canvas', randomBytes(12))
-        : kind === 'source'
+        : kind === 'connection'
           ? newId('connection', randomBytes(12))
-          : randomUUID()
+          : kind === 'runtime'
+            ? newId('runtime', randomBytes(12))
+            : randomUUID()
     let result = { ...obj, id: obj.id ?? minted }
+    if (kind === 'runtime' && !this.get('connection', (result as unknown as Runtime).connectionId))
+      throw new Error('Connection not found')
     if (kind === 'canvas') {
       const canvas = result as unknown as Canvas
       this.validateAssetNodes(canvas)
       result = { ...result, nodes: this.normalizeNodes(canvas.nodes) }
     }
-    const previous = kind === 'source' ? this.get<Source>('source', result.id) : undefined
+    const previous =
+      kind === 'connection' ? this.get<Connection>('connection', result.id) : undefined
     this.upsert(kind, result.id, result)
-    if (kind === 'source') {
-      const key = sourceConnectionKey(result as unknown as Source)
+    if (kind === 'connection') {
+      const key = connectionKey(result as unknown as Connection)
       this.cancelRemovals(
         (item) =>
           item.node.type === 'terminal' &&
-          item.node.sourceId === result.id &&
+          this.resolveRuntime(item.node.runtimeId)?.connection.id === result.id &&
           item.sourceKey !== key,
       )
       // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
-      if (previous && sourceConnectionKey(previous) !== key)
+      if (previous && connectionKey(previous) !== key)
         this.automation.removeSource(result.id, 'changed')
     }
     this.changed()
     return result
   }
+  update<T extends { id: string }>(kind: string, obj: T): T {
+    if (!this.get(kind, obj.id)) throw new Error(`${kind} not found`)
+    this.upsert(kind, obj.id, obj)
+    this.changed()
+    return obj
+  }
+  createRuntime(runtime: Omit<Runtime, 'id'>): Runtime {
+    const id = newId('runtime', randomBytes(12))
+    const created = { ...runtime, id } as Runtime
+    this.upsert('runtime', id, created)
+    this.changed()
+    return created
+  }
+  updateRuntime(runtime: Runtime) {
+    if (!this.get<Runtime>('runtime', runtime.id)) throw new Error('Runtime not found')
+    this.upsert('runtime', runtime.id, runtime)
+    this.changed()
+    return runtime
+  }
   remove(kind: string, id: string) {
-    if (kind === 'source') {
+    if (kind === 'connection') {
+      const runtimes = this.list<Runtime>('runtime').filter(
+        (runtime) => runtime.connectionId === id,
+      )
+      for (const runtime of runtimes) this.remove('runtime', runtime.id)
+      this.automation.removeSource(id)
+      for (const key of this.closedWindows.keys())
+        if (runtimes.some((runtime) => key.startsWith(`${runtime.id}/`)))
+          this.closedWindows.delete(key)
+    }
+    if (kind === 'runtime') {
       this.db
         .prepare(
           "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND substr(id,1,?)=?",
         )
         .run(id.length + 1, `${id}/`)
-      this.removeComposers((composer) => composer.sourceId === id)
-      this.automation.removeSource(id)
-      for (const key of this.closedWindows.keys())
-        if (key.startsWith(`${id}/`)) this.closedWindows.delete(key)
+      this.removeComposers((composer) => composer.runtimeId === id)
+      this.automation.removeRuntime(id)
+      using transaction = this.begin()
+      const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
+      for (const canvas of this.list<Canvas>('canvas')) {
+        const nodes = canvas.nodes.filter(
+          (node) => node.type !== 'terminal' || node.runtimeId !== id,
+        )
+        if (nodes.length !== canvas.nodes.length)
+          update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
+      }
+      transaction.commit()
+      this.cancelRemovals((item) => item.node.type === 'terminal' && item.node.runtimeId === id)
     }
     this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run(kind, id)
     this.cancelRemovals(
       (item) =>
         (kind === 'canvas' && item.canvasId === id) ||
-        (kind === 'source' && item.node.type === 'terminal' && item.node.sourceId === id),
+        (kind === 'connection' &&
+          item.node.type === 'terminal' &&
+          this.resolveRuntime(item.node.runtimeId)?.connection.id === id),
     )
     this.changed()
   }
   /** Publish all references of successfully closed native windows as one change. */
-  removeWindowReferences(source: Source, windowIds: readonly string[]) {
-    const current = this.get<Source>('source', source.id)
-    if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source)) return
+  removeWindowReferences(connection: Connection | RuntimeConnection, windowIds: readonly string[]) {
+    const runtimeId = 'connectionId' in connection ? connection.id : undefined
+    const connectionId = 'connectionId' in connection ? connection.connectionId : connection.id
+    const current = this.get<Connection>('connection', connectionId)
+    const currentRuntime = runtimeId ? this.resolveRuntime(runtimeId)?.runtime : undefined
+    const ownerConnection: Connection =
+      runtimeId && 'connectionId' in connection
+        ? {
+            id: connection.connectionId,
+            name: connection.connectionName,
+            transport: connection.transport,
+            target: connection.target,
+            sshIdentityFile: connection.sshIdentityFile,
+            sshKnownHostsFile: connection.sshKnownHostsFile,
+          }
+        : connection
+    if (
+      !current ||
+      connectionKey(current) !== connectionKey(ownerConnection) ||
+      (runtimeId !== undefined &&
+        (!currentRuntime || connectionKey(currentRuntime) !== connectionKey(connection)))
+    )
+      return
     const closed = new Set(windowIds)
     if (!closed.size) return
     let changed = false
@@ -360,7 +485,11 @@ export class Store extends EventEmitter {
     for (const canvas of this.list<Canvas>('canvas')) {
       const nodes = canvas.nodes.filter(
         (node) =>
-          !isTerminalNode(node) || node.sourceId !== source.id || !closed.has(node.windowId),
+          !isTerminalNode(node) ||
+          (runtimeId !== undefined
+            ? node.runtimeId !== runtimeId
+            : this.resolveRuntime(node.runtimeId)?.connection.id !== connectionId) ||
+          !closed.has(node.windowId),
       )
       if (nodes.length === canvas.nodes.length) continue
       update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
@@ -370,23 +499,27 @@ export class Store extends EventEmitter {
       "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND id=?",
     )
     for (const windowId of closed)
-      changed = !!removeWindow.run(`${source.id}/${windowId}`).changes || changed
+      if (runtimeId) changed = !!removeWindow.run(`${runtimeId}/${windowId}`).changes || changed
     changed =
       this.removeComposers(
-        (composer) => composer.sourceId === source.id && closed.has(composer.windowId),
+        (composer) =>
+          this.resolveRuntime(composer.runtimeId)?.connection.id === connectionId &&
+          (runtimeId === undefined || composer.runtimeId === runtimeId) &&
+          closed.has(composer.windowId),
       ) || changed
-    changed = this.automation.removeWindows(source.id, [...closed]) || changed
+    if (runtimeId !== undefined)
+      changed = this.automation.removeWindows(runtimeId, [...closed]) || changed
     // Native IDs may be reused later; the guard only outlives in-flight browser writes.
     const until = Date.now() + 120_000
     for (const windowId of closed)
-      this.closedWindows.set(composerKey({ sourceId: source.id, windowId }), until)
+      this.closedWindows.set(composerKey({ runtimeId: runtimeId ?? '', windowId }), until)
     transaction.commit()
-    this.cancelRemovals(
-      (item) =>
-        item.node.type === 'terminal' &&
-        item.node.sourceId === source.id &&
-        closed.has(item.node.windowId),
-    )
+    this.cancelRemovals((item) => {
+      if (item.node.type !== 'terminal' || !closed.has(item.node.windowId)) return false
+      return runtimeId
+        ? item.node.runtimeId === runtimeId
+        : this.resolveRuntime(item.node.runtimeId)?.connection.id === connectionId
+    })
     if (changed) this.changed()
   }
   private cancelRemovals(matches: (item: RemovedCard) => boolean): boolean {
@@ -412,7 +545,8 @@ export class Store extends EventEmitter {
     const node = canvas.nodes[index]!,
       token = randomUUID(),
       expiresAt = Date.now() + CARD_REMOVAL_UNDO_MS
-    const source = node.type === 'terminal' ? this.get<Source>('source', node.sourceId) : undefined
+    const ownerConnection =
+      node.type === 'terminal' ? this.resolveRuntime(node.runtimeId)?.connection : undefined
     const timer = setTimeout(() => {
       const item = this.removals.get(token)
       if (!item) return
@@ -428,7 +562,7 @@ export class Store extends EventEmitter {
       expiresAt,
       timer,
       restored: false,
-      ...(source ? { sourceKey: sourceConnectionKey(source) } : {}),
+      ...(ownerConnection ? { sourceKey: connectionKey(ownerConnection) } : {}),
     })
     canvas.nodes.splice(index, 1)
     try {
@@ -467,8 +601,8 @@ export class Store extends EventEmitter {
     if (item.restored) return canvas
     const node = item.node
     if (node.type === 'terminal') {
-      const source = this.get<Source>('source', node.sourceId)
-      if (!source || sourceConnectionKey(source) !== item.sourceKey) return
+      const ownerConnection = this.resolveRuntime(node.runtimeId)?.connection
+      if (!ownerConnection || connectionKey(ownerConnection) !== item.sourceKey) return
     } else if (node.type === 'asset' && !this.assets.get(node.assetId)) return
     const collision = canvas.nodes.find((current) => current.id === node.id)
     if (
@@ -479,7 +613,7 @@ export class Store extends EventEmitter {
           collision.assetId !== node.assetId) ||
         (node.type === 'terminal' &&
           collision.type === 'terminal' &&
-          (collision.sourceId !== node.sourceId || collision.windowId !== node.windowId)))
+          (collision.runtimeId !== node.runtimeId || collision.windowId !== node.windowId)))
     )
       return
     const existing = canvas.nodes.some(
@@ -488,7 +622,7 @@ export class Store extends EventEmitter {
         (node.type === 'asset' && current.type === 'asset' && current.assetId === node.assetId) ||
         (node.type === 'terminal' &&
           current.type === 'terminal' &&
-          current.sourceId === node.sourceId &&
+          current.runtimeId === node.runtimeId &&
           current.windowId === node.windowId),
     )
     if (!existing) {
@@ -531,7 +665,8 @@ export class Store extends EventEmitter {
       settings: this.settings(),
       instanceId: this.instanceId,
       revision: this.revision,
-      sources: this.list<Source>('source'),
+      connections: this.list<Connection>('connection'),
+      runtimes: this.list<Runtime>('runtime'),
       canvases: canvases.map((canvas) => this.canvasView(canvas, assets)),
       overviewBackground: this.canvasView(this.get<Canvas>('canvas', 'overview')!).background,
       workingSetBackground: this.canvasView(this.get<Canvas>('canvas', 'working-set')!).background,
@@ -569,7 +704,7 @@ export class Store extends EventEmitter {
         .map((row) => String(row.id))
     return {
       canvases: orderedIds(ids('canvas'), saved?.canvases || []),
-      sources: orderedIds(ids('source'), saved?.sources || []),
+      connections: orderedIds(ids('connection'), saved?.connections || []),
     }
   }
   updateNavigationOrder(kind: NavigationOrderKind, ids: string[]): NavigationOrder {
@@ -614,7 +749,7 @@ export class Store extends EventEmitter {
             : []
           : node.type === 'note'
             ? [{ ...node, attachments: this.noteAttachments(node.id) }]
-            : [{ ...node, ...this.windowSize(node.sourceId, node.windowId) }],
+            : [{ ...node, ...this.windowSize(node.runtimeId, node.windowId) }],
       ),
       background: background
         ? {
@@ -642,7 +777,7 @@ export class Store extends EventEmitter {
         else continue
       }
       const geometry = isTerminalNode(node)
-        ? { ...node, ...this.windowSize(node.sourceId, node.windowId) }
+        ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
         : node
       for (const field of layoutFields) {
         if (
@@ -653,7 +788,7 @@ export class Store extends EventEmitter {
           throw new LayoutConflict()
       }
       if (isTerminalNode(node)) {
-        const key = `${node.sourceId}/${node.windowId}`,
+        const key = `${node.runtimeId}/${node.windowId}`,
           patch = sizes.get(key) || {}
         for (const field of ['width', 'height'] as const)
           if (change[field] !== undefined) {
@@ -676,15 +811,15 @@ export class Store extends EventEmitter {
     for (const [key, patch] of sizes)
       if (Object.keys(patch).length) {
         const node = canvas.nodes.find(
-          (node) => isTerminalNode(node) && `${node.sourceId}/${node.windowId}` === key,
+          (node) => isTerminalNode(node) && `${node.runtimeId}/${node.windowId}` === key,
         )! as TerminalNode
-        const previous = this.windowSize(node.sourceId, node.windowId)
+        const previous = this.windowSize(node.runtimeId, node.windowId)
         if (
           (patch.width !== undefined && patch.width !== previous.width) ||
           (patch.height !== undefined && patch.height !== previous.height)
         )
           normalGeometryChanged = true
-        this.setWindowSize(node.sourceId, node.windowId, patch)
+        this.setWindowSize(node.runtimeId, node.windowId, patch)
       }
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
@@ -693,20 +828,20 @@ export class Store extends EventEmitter {
     this.changed(normalGeometryChanged)
     return result
   }
-  windowSize(sourceId: string, windowId: string): WindowSize {
-    const stored = this.get<WindowSize>('window-size', `${sourceId}/${windowId}`)
+  windowSize(runtimeId: string, windowId: string): WindowSize {
+    const stored = this.get<WindowSize>('window-size', `${runtimeId}/${windowId}`)
     return stored ? { width: stored.width, height: stored.height } : { ...defaultWindowSize }
   }
-  normalTerminalSize(sourceId: string, windowId: string, reservedHeight = 0) {
-    const size = this.windowSize(sourceId, windowId)
+  normalTerminalSize(runtimeId: string, windowId: string, reservedHeight = 0) {
+    const size = this.windowSize(runtimeId, windowId)
     return normalTerminalGrid(
       { ...size, height: size.height - reservedHeight },
       this.settings().terminalCell,
     )
   }
-  setWindowSize(sourceId: string, windowId: string, patch: Partial<WindowSize>) {
-    const id = `${sourceId}/${windowId}`
-    const value = { id, ...this.windowSize(sourceId, windowId), ...patch }
+  setWindowSize(runtimeId: string, windowId: string, patch: Partial<WindowSize>) {
+    const id = `${runtimeId}/${windowId}`
+    const value = { id, ...this.windowSize(runtimeId, windowId), ...patch }
     this.upsert('window-size', id, value)
     // The owning canvas write publishes the combined geometry/layout snapshot.
   }
@@ -728,7 +863,7 @@ export class Store extends EventEmitter {
           : node
       }
       if (node.type === 'asset') return node
-      return { ...node, ...this.windowSize(node.sourceId, node.windowId) }
+      return { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
     })
   }
 
@@ -775,10 +910,10 @@ export class Store extends EventEmitter {
     const coordinates = nodeLayoutSchema.pick({ x: true, y: true }).parse(position)
     using transaction = this.begin()
     let added = false
-    const source = this.get<Canvas>('canvas', sourceCanvasId),
+    const connection = this.get<Canvas>('canvas', sourceCanvasId),
       target = this.get<Canvas>('canvas', targetCanvasId)
-    if (!source || !target) throw new Error('Canvas not found')
-    const node = source.nodes.find((item) => item.id === nodeId)
+    if (!connection || !target) throw new Error('Canvas not found')
+    const node = connection.nodes.find((item) => item.id === nodeId)
     if (!node || node.type === 'terminal') throw new Error('Shareable card not found')
     if (node.type === 'asset' && !this.assets.get(node.assetId)) throw new Error('Asset not found')
     const canvas = target
@@ -893,18 +1028,18 @@ export class Store extends EventEmitter {
     const key = composerKey(target),
       closedUntil = this.closedWindows.get(key)
     if (closedUntil !== undefined && closedUntil <= Date.now()) this.closedWindows.delete(key)
-    return !!this.get<Source>('source', target.sourceId) && !(closedUntil! > Date.now())
+    return !!this.resolveRuntime(target.runtimeId) && !(closedUntil! > Date.now())
   }
   /** Records when a window's read focus starts; strictly increasing, so order survives equal or rewound clocks. */
-  markWindowRead(source: Source, windowId: string) {
-    const current = this.get<Source>('source', source.id)
+  markWindowRead(connection: RuntimeConnection, windowId: string) {
+    const current = this.resolveRuntime(connection.id)?.runtime
     if (
       !current ||
-      sourceConnectionKey(current) !== sourceConnectionKey(source) ||
-      !this.acceptsWindow({ sourceId: source.id, windowId })
+      connectionKey(current) !== connectionKey(connection) ||
+      !this.acceptsWindow({ runtimeId: connection.id, windowId })
     )
       return
-    const id = `${source.id}/${windowId}`,
+    const id = `${connection.id}/${windowId}`,
       at = (this.lastRead = Math.max(Date.now(), this.lastRead + 1))
     this.upsert('window-read', id, { id, at })
     this.changed()
@@ -927,7 +1062,7 @@ export class Store extends EventEmitter {
     if (existing) return existing
     const composer: Composer = {
       id: randomUUID(),
-      sourceId: target.sourceId,
+      runtimeId: target.runtimeId,
       windowId: target.windowId,
       content: '',
       version: 0,
@@ -1033,7 +1168,7 @@ export class Store extends EventEmitter {
         .map((row) => String(row.note_id)),
     )
   }
-  private nodeReferencesAsset(node: CanvasNode, _assetId: string, noteIds: Set<string>): boolean {
+  private nodeReferencesAsset(node: CanvasNode, noteIds: Set<string>): boolean {
     return node.type === 'note' && noteIds.has(node.id)
   }
 
@@ -1049,7 +1184,7 @@ export class Store extends EventEmitter {
   fileAssetForCanvas(id: string, canvasId: string): FileAsset | undefined {
     const canvas = this.get<Canvas>('canvas', canvasId)
     const owners = this.assetNoteIds(id)
-    return canvas?.nodes.some((node) => this.nodeReferencesAsset(node, id, owners))
+    return canvas?.nodes.some((node) => this.nodeReferencesAsset(node, owners))
       ? this.fileAsset(id)
       : undefined
   }
@@ -1087,7 +1222,7 @@ export class Store extends EventEmitter {
         (item) =>
           !item.restored &&
           item.expiresAt > Date.now() &&
-          this.nodeReferencesAsset(item.node, id, owners),
+          this.nodeReferencesAsset(item.node, owners),
       )
     )
       return true
@@ -1096,7 +1231,7 @@ export class Store extends EventEmitter {
       .all()
       .map((row) => JSON.parse(String(row.body)) as Canvas)
     return canvases.some((canvas) =>
-      canvas.nodes.some((node) => this.nodeReferencesAsset(node, id, owners)),
+      canvas.nodes.some((node) => this.nodeReferencesAsset(node, owners)),
     )
   }
 
@@ -1170,6 +1305,24 @@ export class Store extends EventEmitter {
   addSession(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now())
     this.db.prepare('INSERT INTO sessions VALUES(?,?)').run(id, Date.now() + 7 * 86400000)
+  }
+  issueConnectionToken(connectionId: string): string {
+    const token = randomBytes(32).toString('base64url')
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    this.db
+      .prepare('INSERT OR REPLACE INTO connection_tokens VALUES(?,?)')
+      .run(connectionId, tokenHash)
+    return token
+  }
+  connectionForToken(token: string): Connection | undefined {
+    const tokenHash = createHash('sha256').update(token).digest('hex')
+    const row = this.db
+      .prepare('SELECT connection_id FROM connection_tokens WHERE token_hash=?')
+      .get(tokenHash)
+    return row ? this.get<Connection>('connection', String(row.connection_id)) : undefined
+  }
+  revokeConnectionToken(connectionId: string) {
+    this.db.prepare('DELETE FROM connection_tokens WHERE connection_id=?').run(connectionId)
   }
   hasSession(id: string) {
     return !!this.db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').get(id, Date.now())

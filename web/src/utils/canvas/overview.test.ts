@@ -6,7 +6,7 @@ import {
   overviewSpaceLayout,
   overviewStatuses,
 } from './overview.ts'
-import type { ProgramStatus, SourceResource, WindowResource } from '../../api/types.ts'
+import type { ProgramStatus, RuntimeResource, WindowResource } from '../../api/types.ts'
 
 const window = (id: string, status: ProgramStatus): WindowResource => ({
   id,
@@ -14,10 +14,11 @@ const window = (id: string, status: ProgramStatus): WindowResource => ({
   status,
   panes: [{ id: `${id}-pane`, name: '1', active: true, status }],
 })
-const fixture = (): SourceResource[] => [
+const fixture = (): RuntimeResource[] => [
   {
     id: 'a',
     name: 'a',
+    runtime: 'hc',
     status: 'online',
     readAt: 0,
     spaces: [
@@ -45,6 +46,7 @@ const fixture = (): SourceResource[] => [
   {
     id: 'b',
     name: 'b',
+    runtime: 'hc',
     status: 'online',
     readAt: 0,
     spaces: [{ id: 'idle-space', name: 'idle-space', windows: [window('b-idle', 'idle')] }],
@@ -87,7 +89,7 @@ test('overview filtering uses window aggregates, removes empty groups and suppor
   resources[0]!.spaces[0]!.windows[0]!.status = 'attention'
   const filtered = overviewResources(resources, { statuses: ['done', 'unknown'] }, 'native')
   assert.deepEqual(
-    filtered.map((source) => source.id),
+    filtered.map((connection) => connection.id),
     ['a'],
   )
   assert.deepEqual(
@@ -104,8 +106,8 @@ test('overview filtering uses window aggregates, removes empty groups and suppor
 test('focus preset keeps attention, completed and working windows', () => {
   const visible = overviewResources(fixture(), { statuses: overviewFocusStatuses }, 'native')
   assert.deepEqual(
-    visible.flatMap((source) =>
-      source.spaces.flatMap((space) => space.windows.map((window) => window.id)),
+    visible.flatMap((connection) =>
+      connection.spaces.flatMap((space) => space.windows.map((window) => window.id)),
     ),
     ['working-1', 'done-1', 'working-2', 'attention', 'done-2', 'second-working', 'second-done'],
   )
@@ -113,13 +115,17 @@ test('focus preset keeps attention, completed and working windows', () => {
 
 test('the interacting native window remains visible after done is acknowledged as idle until interaction ends', () => {
   const resources = fixture(),
-    interaction = { sourceId: 'a', windowId: 'done-1' }
+    interaction = { runtimeId: 'a', windowId: 'done-1' }
   const before = overviewResources(resources, { statuses: ['done'] }, 'native', interaction)
   resources[0]!.spaces[0]!.windows.find((window) => window.id === 'done-1')!.status = 'idle'
   const during = overviewResources(resources, { statuses: ['done'] }, 'native', interaction)
   assert.deepEqual(
-    during.map((source) => source.spaces.map((space) => space.windows.map((window) => window.id))),
-    before.map((source) => source.spaces.map((space) => space.windows.map((window) => window.id))),
+    during.map((connection) =>
+      connection.spaces.map((space) => space.windows.map((window) => window.id)),
+    ),
+    before.map((connection) =>
+      connection.spaces.map((space) => space.windows.map((window) => window.id)),
+    ),
   )
   assert.equal(
     during[0]!.spaces[0]!.windows.find((window) => window.id === 'done-1')?.status,
@@ -133,17 +139,17 @@ test('the interacting native window remains visible after done is acknowledged a
   )
 })
 
-test('interaction exemption matches both source and native window, preserving grouping, status ordering and filter choices', () => {
+test('interaction exemption matches both connection and native window, preserving grouping, status ordering and filter choices', () => {
   const resources = fixture(),
     selected = ['done'] as const
   resources[1]!.spaces[0]!.windows.push(window('working-1', 'working'))
   const original = structuredClone(resources)
   const visible = overviewResources(resources, { statuses: selected }, 'status', {
-    sourceId: 'a',
+    runtimeId: 'a',
     windowId: 'working-1',
   })
   assert.deepEqual(
-    visible.map((source) => source.id),
+    visible.map((connection) => connection.id),
     ['a'],
   )
   assert.deepEqual(
@@ -152,17 +158,17 @@ test('interaction exemption matches both source and native window, preserving gr
   )
   assert.deepEqual(
     overviewResources(resources, { statuses: [] }, 'native', {
-      sourceId: 'b',
+      runtimeId: 'b',
       windowId: 'working-1',
-    }).map((source) => [
-      source.id,
-      source.spaces.map((space) => space.windows.map((window) => window.id)),
+    }).map((connection) => [
+      connection.id,
+      connection.spaces.map((space) => space.windows.map((window) => window.id)),
     ]),
     [['b', [['working-1']]]],
   )
   assert.deepEqual(
     overviewResources(resources, { statuses: [] }, 'native', {
-      sourceId: 'a',
+      runtimeId: 'a',
       windowId: 'missing',
     }),
     [],

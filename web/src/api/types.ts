@@ -8,18 +8,23 @@ import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump'
 import type { AssetSummary, AssetView } from '../../../shared/assets'
 export type { ProgramStatus } from '../../../shared/status'
 
-export interface Source {
+export interface Connection {
   id: string
   name: string
-  runtime: 'herdr' | 'hc'
-  transport: 'local' | 'ssh'
+  transport: 'local' | 'ssh' | 'connect'
   target?: string
   sshIdentityFile?: string
   sshKnownHostsFile?: string
-  herdrSession?: string
-  herdrSocket?: string
   /** The connection's own CLI answers; each absent one follows the global default. */
   cli?: Partial<CliSettings>
+}
+export interface Runtime {
+  id: string
+  connectionId?: string
+  name: string
+  runtime: 'herdr' | 'hc'
+  herdrSession?: string
+  herdrSocket?: string
 }
 export interface PaneResource {
   terminalId?: string
@@ -44,9 +49,10 @@ export interface SpaceResource {
   name: string
   windows: WindowResource[]
 }
-export interface SourceResource {
+export interface RuntimeResource {
   id: string
   name: string
+  runtime: 'herdr' | 'hc'
   status: string
   error?: string
   serverVersion?: string
@@ -63,7 +69,7 @@ export interface NodeLayout {
 }
 export interface TerminalCanvasNode extends NodeLayout {
   type: 'terminal'
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
 }
@@ -108,7 +114,7 @@ export interface WindowSize {
 /** A terminal window's draft: a note owned by the native window. */
 export interface ComposerView {
   id: string
-  sourceId: string
+  runtimeId: string
   windowId: string
   content: string
   version: number
@@ -118,7 +124,8 @@ export interface SharedState {
   instanceId: string
   revision: number
   navigationOrder: NavigationOrder
-  sources: Source[]
+  connections: Connection[]
+  runtimes: Runtime[]
   canvases: Canvas[]
   overviewBackground: Canvas['background']
   workingSetBackground: Canvas['background']
@@ -133,7 +140,7 @@ export interface SharedState {
 }
 export interface TerminalData {
   preferenceKey: string
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
   name: string

@@ -8,7 +8,7 @@ import {
 import type { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { prepareLoopback } from './source-connections.ts'
-import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import { connectionKey, type Connection, type Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
 import { LineSplitter } from './lines.ts'
@@ -50,6 +50,7 @@ export interface CapturePreparation {
   /** Exact browser API base bound to the authenticated terminal connection. */
   publicBase: string
   windowId?: string
+  runtimeId?: string
   session: string
   port: number
   title?: string
@@ -67,7 +68,7 @@ export interface CaptureLease {
 }
 interface Capture extends CapturePreparation {
   id: string
-  source: Source
+  connection: Connection
   sourceKey: string
   publicUrl: URL
   path?: string
@@ -86,10 +87,10 @@ interface AppCookie {
 }
 export interface CaptureOptions {
   prepare?: typeof prepareLoopback
-  onChange?(sourceId: string, windowId: string): void
+  onChange?(runtimeId: string, windowId: string): void
 }
 
-/** Explicitly trusted commands, bound to a live source/account lease.
+/** Explicitly trusted commands, bound to a live connection/account lease.
  * Application cookies stay in a per-capture memory jar; ingress proxies may
  * strip all browser cookies. Applications retain their frame policy. This is not the
  * opaque preview sandbox: a same-origin captured application is trusted code.
@@ -109,13 +110,16 @@ export class CaptureService {
     this.timer = setInterval(this.prune, 1000)
     this.timer.unref()
   }
-  prepareCapture(source: Source, options: CapturePreparation): CaptureLease {
+  prepareCapture(connection: Connection, options: CapturePreparation): CaptureLease {
     if (this.closed)
       throw new CaptureError('capture-stopping', 'Canvas capture service is stopping')
     if (!this.store.hasSession(options.session))
       throw new CaptureError('capture-sign-in', 'Please sign in')
-    const current = this.store.get<Source>('source', source.id)
-    if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
+    const current = this.store.get<Connection>('connection', connection.id)
+    const runtimeExists =
+      options.runtimeId === undefined ||
+      this.store.resolveRuntime(options.runtimeId)?.connection.id === connection.id
+    if (!current || !runtimeExists || connectionKey(current) !== connectionKey(connection))
       throw new CaptureError('capture-connection-changed', 'Connection changed')
     if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
       throw new CaptureError('capture-invalid-request', 'Capture port must be between 1 and 65535')
@@ -125,7 +129,8 @@ export class CaptureService {
     if (
       options.windowId &&
       [...this.captures.values()].some(
-        (capture) => capture.source.id === source.id && capture.windowId === options.windowId,
+        (capture) =>
+          capture.runtimeId === options.runtimeId && capture.windowId === options.windowId,
       )
     )
       throw new CaptureError(
@@ -145,8 +150,8 @@ export class CaptureService {
       ...options,
       title,
       id,
-      source: { ...source },
-      sourceKey: sourceConnectionKey(source),
+      connection: { ...connection },
+      sourceKey: connectionKey(connection),
       publicUrl,
       cookies: new Map(),
       connections: new Set(),
@@ -159,10 +164,10 @@ export class CaptureService {
       ready: async (bootstrapUrl) => {
         if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
         const url = this.bootstrap(capture, bootstrapUrl)
-        // Open only this source's declared loopback service; no browser-host or
+        // Open only this connection's declared loopback service; no browser-host or
         // arbitrary origin input becomes a connection target.
         try {
-          capture.endpoint ??= this.prepare(capture.source, '127.0.0.1', capture.port)
+          capture.endpoint ??= this.prepare(capture.connection, '127.0.0.1', capture.port)
           await capture.endpoint
         } catch {
           throw new CaptureError('capture-forward-unavailable', 'Capture forwarding is unavailable')
@@ -170,7 +175,8 @@ export class CaptureService {
         if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
         capture.path = url.slice(capture.publicUrl.href.length - 1)
         capture.lastActivity = Date.now()
-        if (capture.windowId) this.options.onChange?.(source.id, capture.windowId)
+        if (capture.runtimeId && capture.windowId)
+          this.options.onChange?.(capture.runtimeId, capture.windowId)
         return { id, url }
       },
       close: () => {
@@ -178,10 +184,10 @@ export class CaptureService {
       },
     }
   }
-  current(sourceId: string, windowId: string): CaptureDescriptor | null {
+  current(runtimeId: string, windowId: string): CaptureDescriptor | null {
     const capture = [...this.captures.values()].find(
       (capture) =>
-        capture.source.id === sourceId &&
+        capture.runtimeId === runtimeId &&
         capture.windowId === windowId &&
         capture.path !== undefined &&
         this.valid(capture),
@@ -225,13 +231,15 @@ export class CaptureService {
     return capture.publicUrl.href.replace(/\/$/u, '') + url.pathname + url.search + url.hash
   }
   private valid(capture: Capture): boolean {
-    const source = this.store.get<Source>('source', capture.source.id)
+    const connection = this.store.get<Connection>('connection', capture.connection.id)
     return (
       !this.closed &&
       this.captures.get(capture.id) === capture &&
       this.store.hasSession(capture.session) &&
-      !!source &&
-      sourceConnectionKey(source) === capture.sourceKey
+      (capture.runtimeId === undefined ||
+        this.store.resolveRuntime(capture.runtimeId)?.connection.id === capture.connection.id) &&
+      !!connection &&
+      connectionKey(connection) === capture.sourceKey
     )
   }
   private prune = () => {
@@ -255,13 +263,14 @@ export class CaptureService {
         () => {},
       )
       .catch(() => {})
-    if (capture.windowId) this.options.onChange?.(capture.source.id, capture.windowId)
+    if (capture.runtimeId && capture.windowId)
+      this.options.onChange?.(capture.runtimeId, capture.windowId)
     capture.onEnded?.()
     return capture.closing
   }
-  closeSource(sourceId: string): void {
+  closeConnection(connectionId: string): void {
     for (const capture of this.captures.values())
-      if (capture.source.id === sourceId) void this.remove(capture)
+      if (capture.connection.id === connectionId) void this.remove(capture)
   }
   hasStaticPreview(id: string): boolean {
     const capture = this.captures.get(id)
@@ -612,7 +621,8 @@ export class CaptureService {
 
 /** What a terminal's capture request is bound to. */
 export interface CaptureRequestContext {
-  source: Source
+  connection: Connection
+  runtimeId: string
   windowId: string
   session: string
   /** The browser API base of the channel that serves the window; none behind no known base. */
@@ -647,7 +657,8 @@ export function serveCaptureRequest(
     return void reject('capture-invalid-request')
   let lease: CaptureLease
   try {
-    lease = captures.prepareCapture(context.source, {
+    lease = captures.prepareCapture(context.connection, {
+      runtimeId: context.runtimeId,
       windowId: context.windowId,
       session: context.session,
       publicBase,

@@ -74,7 +74,7 @@ function fixture() {
   return { socket, opened }
 }
 const target = (windowId: string) => ({
-  sourceId: 'source',
+  runtimeId: 'runtime',
   spaceId: 'space',
   windowId,
   view: 'view-0001',
@@ -114,9 +114,9 @@ test('a channel carries one window: its messages in, and its JSON and cells out 
 test('an open needs a whole target and a number not in use; no socket holds more than 128 channels', () => {
   const f = fixture()
   for (const open of [
-    { channel: 0, sourceId: 'source', spaceId: 'space' },
+    { channel: 0, runtimeId: 'runtime', spaceId: 'space' },
     { channel: 1, ...target('') },
-    { channel: 2, ...target('a'), sourceId: 7 },
+    { channel: 2, ...target('a'), runtimeId: 7 },
   ])
     f.socket.say({ type: 'open', ...open })
   assert.deepEqual(

@@ -18,7 +18,13 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import type { CanvasIndicator } from '../../utils/workspace/canvas-status'
 import { notify, toastAction } from '../notify'
 import { useCanvasScene } from '../canvas/scene/scene'
-import { placeLabel, placeText, sentenceName, useWindowPlace } from './window-place'
+import {
+  placeLabel,
+  placeText,
+  sentenceName,
+  useWindowPlace,
+  type PlaceLinkLabel,
+} from './window-place'
 import { windowAutomation } from '../terminal/window-automation'
 import { usePagedList } from '../paged-list'
 
@@ -52,15 +58,21 @@ export function useAutomation() {
       }
     }),
     /** The session holding the window, which every browser shows whatever its Features. */
-    takeover: (sourceId: string, windowId: string) =>
-      windowAutomation(sourceId, windowId)?.takeover ?? undefined,
+    takeover: (runtimeId: string, windowId: string) =>
+      windowAutomation(runtimeId, windowId)?.takeover ?? undefined,
     /** Whether a person keeps the window to themselves, also shown in every browser. */
-    exclusive: (sourceId: string, windowId: string) =>
-      !!windowAutomation(sourceId, windowId)?.exclusive,
+    exclusive: (runtimeId: string, windowId: string) =>
+      !!windowAutomation(runtimeId, windowId)?.exclusive,
   }
 }
 /** A window as automation's records name it, with the names they kept once it is gone. */
-type NamedWindow = { sourceId: string; windowId?: string; connection?: string; window?: string }
+type NamedWindow = {
+  connectionId?: string
+  runtimeId?: string
+  windowId?: string
+  connection?: string
+  window?: string
+}
 /**
  * A window as automation's lists name it: by its names now, a link while it is open; once it is
  * gone, by the names its record kept, so a record still says where it happened.
@@ -68,14 +80,25 @@ type NamedWindow = { sourceId: string; windowId?: string; connection?: string; w
 export function useAutomationPlace() {
   const scene = useCanvasScene()
   const windowPlace = useWindowPlace()
-  return (window: NamedWindow) =>
-    placeLabel(
+  const workspace = useWorkspaceStore()
+  return (window: NamedWindow): PlaceLinkLabel => {
+    const runtime = window.runtimeId
+      ? workspace.state?.runtimes.find((item) => item.id === window.runtimeId)
+      : undefined
+    const connectionId = runtime?.connectionId ?? window.connectionId
+    if (!connectionId) return { icon: 'i-lucide-unplug', label: t('assets.removed') }
+    return placeLabel(
       scene.reveal,
-      windowPlace(window.sourceId, window.windowId),
+      windowPlace(
+        window.runtimeId
+          ? { runtimeId: window.runtimeId, windowId: window.windowId }
+          : { connectionId },
+      ),
       window.connection && window.window
         ? { connection: window.connection, window: window.window }
         : undefined,
     )
+  }
 }
 /** Opens a session on the Automation page, or the page's list of them. */
 export function showSession(id?: string) {
@@ -88,7 +111,7 @@ const post = (path: string, body: object = {}) =>
 /** Keeps the window for people, or stops; 收回 keeps it, which ends a takeover at once. */
 export const keepWindow = (window: AutomationWindow, exclusive: boolean) =>
   post('/api/automation/exclusive', {
-    sourceId: window.sourceId,
+    runtimeId: window.runtimeId,
     windowId: window.windowId,
     exclusive,
   }).catch(notify.error)
@@ -118,7 +141,7 @@ export const setTerminalAccess = (
 ) =>
   api(`/api/automation/sessions/${segment(id)}/grant`, {
     method: 'PUT',
-    body: JSON.stringify({ sourceId: window.sourceId, windowId: window.windowId, access }),
+    body: JSON.stringify({ runtimeId: window.runtimeId, windowId: window.windowId, access }),
   }).catch(notify.error)
 
 /**
@@ -229,8 +252,14 @@ export function usePromptTitle() {
   return (prompt: AutomationPrompt) =>
     t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
       name: sentenceName(prompt.name),
-      origin: placeText(place(prompt.origin.sourceId, prompt.origin.windowId)),
-      target: placeText(place(prompt.sourceId, prompt.windowId)),
+      origin: placeText(
+        place(
+          prompt.origin.runtimeId
+            ? { runtimeId: prompt.origin.runtimeId, windowId: prompt.origin.windowId }
+            : { connectionId: prompt.origin.connectionId },
+        ),
+      ),
+      target: placeText(place({ runtimeId: prompt.runtimeId, windowId: prompt.windowId })),
     })
 }
 

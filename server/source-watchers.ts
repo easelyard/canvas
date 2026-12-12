@@ -1,30 +1,37 @@
-// What every source lists, pushed while a browser listens. The runtimes say when to read; the
+// What every connection lists, pushed while a browser listens. The runtimes say when to read; the
 // server keeps no copy, only a digest so that a read which found nothing new is not sent.
 import { createHash } from 'node:crypto'
 import { Events } from './channels.ts'
-import type { RuntimeListing, SourceResource } from './runtimes.ts'
+import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
 import type { FollowListener, Following } from './source-follow.ts'
 import { readMark } from './sequence.ts'
-import { sourceConnectionKey, type Source } from './state.ts'
+import {
+  connectionKey,
+  type RuntimeConnection,
+  type Connection,
+  type Runtime,
+  type Store,
+} from './state.ts'
 
 /** How long the watches outlast the last browser, as an open terminal does. */
 const GRACE_MS = 20_000
 // When it was read is no news by itself.
-const digestOf = (resource: SourceResource) =>
+const digestOf = (resource: RuntimeResource) =>
   createHash('sha256')
     .update(JSON.stringify({ ...resource, readAt: 0, readSequence: 0 }))
     .digest('base64')
 
 interface Watched {
-  source: Source
+  connection: Connection
+  runtime: RuntimeConnection
   key: string
   following: Following
   /** The digest of what was last pushed; none when the next reading is pushed whatever it is. */
   sent?: string
 }
 
-export class SourceWatchers implements Disposable {
-  readonly changes = new Events<SourceResource>()
+export class ConnectionWatchers implements Disposable {
+  readonly changes = new Events<RuntimeResource>()
   private readonly watched = new Map<string, Watched>()
   private viewers = 0
   private running = false
@@ -32,15 +39,15 @@ export class SourceWatchers implements Disposable {
   private grace?: ReturnType<typeof setTimeout>
   constructor(
     private readonly options: {
-      sources(): Source[]
-      follow(source: Source, listener: FollowListener<RuntimeListing>): Following
-      /** Adds what Canvas itself knows of the source's windows. */
-      project(source: Source, resource: SourceResource): SourceResource
+      store: Store
+      follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
+      /** Adds what Canvas itself knows of the runtime's windows. */
+      project(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource
       graceMs?: number
     },
   ) {}
 
-  /** A browser listens until disposed. It is sent every source as it is read now. */
+  /** A browser listens until disposed. It is sent every connection as it is read now. */
   view(): Disposable {
     this.viewers++
     clearTimeout(this.grace)
@@ -63,31 +70,42 @@ export class SourceWatchers implements Disposable {
   /** The connections were edited. */
   sync() {
     if (!this.running) return
-    const sources = this.options.sources()
-    const present = new Set(sources.map((source) => source.id))
+    const runtimes = this.options.store.list<Runtime>('runtime').flatMap((item) => {
+      const resolved = this.options.store.resolveRuntime(item.id)
+      if (!resolved) return []
+      return [
+        {
+          connection: resolved.connection,
+          runtime: resolved.runtime,
+          key: JSON.stringify([connectionKey(resolved.runtime), item]),
+        },
+      ]
+    })
+    const present = new Set(runtimes.map(({ runtime }) => runtime.id))
     for (const [id, entry] of this.watched)
       if (!present.has(id)) {
         this.watched.delete(id)
         entry.following[Symbol.dispose]()
       }
-    for (const source of sources) {
-      const key = sourceConnectionKey(source)
-      const known = this.watched.get(source.id)
+    for (const { connection, runtime, key } of runtimes) {
+      const known = this.watched.get(runtime.id)
       // A watch whose connections were released ends for good, as when an edit failed to save.
       if (known?.key === key && !known.following.closed) {
-        const renamed = known.source.name !== source.name
-        known.source = source
+        const renamed =
+          known.connection.name !== connection.name || known.runtime.name !== runtime.name
+        known.connection = connection
+        known.runtime = runtime
         if (renamed) known.following.refresh()
         continue
       }
       known?.following[Symbol.dispose]()
-      this.watch(source, key)
+      this.watch(connection, runtime, key)
     }
   }
-  private watch(source: Source, key: string) {
-    const entry = { source, key } as Watched
-    this.watched.set(source.id, entry)
-    entry.following = this.options.follow(source, {
+  private watch(connection: Connection, runtime: RuntimeConnection, key: string) {
+    const entry = { connection, runtime, key } as Watched
+    this.watched.set(runtime.id, entry)
+    entry.following = this.options.follow(runtime, {
       snapshot: (listing, read) =>
         this.publish(entry, {
           status: 'online',
@@ -107,15 +125,16 @@ export class SourceWatchers implements Disposable {
       },
     })
   }
-  /** Something Canvas adds to the source's listing changed. */
-  refresh(sourceId: string) {
-    this.watched.get(sourceId)?.following.refresh()
+  /** Something Canvas adds to the connection's listing changed. */
+  refresh(connectionId: string) {
+    for (const entry of this.watched.values())
+      if (entry.connection.id === connectionId) entry.following.refresh()
   }
   /**
    * A browser read this listing for itself. Read later than the last push, it is what that
    * browser shows; if it differs from the push, the next reading is sent even when it matches.
    */
-  answered(resource: SourceResource) {
+  answered(resource: RuntimeResource) {
     const entry = this.watched.get(resource.id)
     if (entry && digestOf(resource) !== entry.sent) this.resend(entry)
   }
@@ -123,10 +142,15 @@ export class SourceWatchers implements Disposable {
     entry.sent = undefined
     entry.following.refresh()
   }
-  private publish(entry: Watched, listed: Omit<SourceResource, 'id' | 'name'>) {
-    if (this.watched.get(entry.source.id) !== entry) return
-    const { source } = entry
-    const resource = this.options.project(source, { id: source.id, name: source.name, ...listed })
+  private publish(entry: Watched, listed: Omit<RuntimeResource, 'id' | 'name' | 'runtime'>) {
+    if (this.watched.get(entry.runtime.id) !== entry) return
+    const { runtime } = entry
+    const resource = this.options.project(runtime, {
+      id: runtime.id,
+      runtime: runtime.runtime,
+      name: runtime.name,
+      ...listed,
+    })
     const digest = digestOf(resource)
     if (digest === entry.sent) return
     entry.sent = digest

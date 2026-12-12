@@ -32,6 +32,7 @@
   "devDependencies": {
     "@comark/vue": "^0.9.0",
     "@hono/node-server": "^2.1.6",
+    "@hono/zod-validator": "^0.9.1",
     "@iconify-json/lucide": "^1.2.151",
     "@intlify/unplugin-vue-i18n": "^11.2.8",
     "@nuxt/ui": "^4.12.0",
@@ -105,8 +106,5 @@
   },
   "publishConfig": {
     "access": "public"
-  },
-  "os": [
-    "!win32"
-  ]
+  }
 }

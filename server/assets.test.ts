@@ -6,11 +6,11 @@ import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import { Store, type Canvas } from './state.ts'
+import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
 import { blobFile, blobUrl, partials, storedBlobs } from './test-blobs.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
 
 async function streamText(stream: Readable) {
   const chunks: Buffer[] = []
@@ -58,8 +58,16 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
       headers: authenticated ? headers : { Host: 'localhost' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const sourceId = testSourceId(),
+  const connectionId = testSourceId(),
+    runtimeId = testRuntimeId(),
     windowId = 'w1'
+  store.put<Connection>('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
+  store.put<Runtime>('runtime', {
+    id: runtimeId,
+    connectionId,
+    name: 'herdr',
+    runtime: 'herdr',
+  })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Files',
@@ -67,7 +75,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
       {
         id: 'terminal-card',
         type: 'terminal',
-        sourceId,
+        runtimeId,
         spaceId: 'space',
         windowId,
         x: 40,
@@ -92,9 +100,9 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   /** A note on the canvas owns persistent uploads; Overview's downloads are staged. */
   const context = (canvasId: string = canvas.id) =>
     canvasId === 'overview'
-      ? ({ staged: { kind: 'cli', sourceId, windowId, connection: 'Fixture' } } as const)
+      ? ({ staged: { kind: 'cli', runtimeId, windowId, connection: 'Fixture' } } as const)
       : { canvasId, noteId: 'note' }
-  return { dir, store, assets, request, canvas, sourceId, windowId, begin, context }
+  return { dir, store, assets, request, canvas, connectionId, windowId, begin, context }
 }
 
 test('attachments stream to private storage and publish metadata with their note', async (t) => {

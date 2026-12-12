@@ -1,9 +1,10 @@
-import type { Source, SourceResource, WindowResource } from '../../api/types'
+import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types'
 import { windowLabel } from './window-title'
 
 export interface PickerWindow extends WindowResource {
   key: string
   added: boolean
+  runtimeId: string
 }
 export interface PickerSpace {
   id: string
@@ -14,53 +15,61 @@ export interface PickerSpace {
 export interface PickerSource {
   id: string
   name: string
+  runtimeId: string
   spaces: PickerSpace[]
   eligible: string[]
 }
 
 export function pickerGroups(
-  sources: readonly Source[],
-  resources: readonly SourceResource[],
+  connections: readonly Connection[],
+  runtimes: readonly Runtime[],
+  resources: readonly RuntimeResource[],
   query: string,
   existing: ReadonlySet<string>,
 ): PickerSource[] {
   const search = query.trim().toLocaleLowerCase()
-  return sources.flatMap((source) => {
-    const resource = resources.find((item) => item.id === source.id)
-    const spaces = (resource?.spaces || []).flatMap((space) => {
-      const windows = space.windows
-        .filter((window) =>
-          `${source.name} ${space.name} ${windowLabel(window)}`
-            .toLocaleLowerCase()
-            .includes(search),
-        )
-        .map((window) => ({
-          ...window,
-          key: `${source.id}/${space.id}/${window.id}`,
-          added: existing.has(`${source.id}/${window.id}`),
-        }))
-      return windows.length
-        ? [
-            {
-              id: space.id,
-              name: space.name,
-              windows,
-              eligible: windows.filter((window) => !window.added).map((window) => window.key),
-            },
-          ]
-        : []
-    })
-    return spaces.length
-      ? [
-          {
-            id: source.id,
-            name: source.name,
-            spaces,
-            eligible: spaces.flatMap((space) => space.eligible),
-          },
-        ]
-      : []
-  })
+  return connections.flatMap((connection) =>
+    runtimes
+      .filter((runtime) => runtime.connectionId === connection.id)
+      .flatMap((runtime) => {
+        const resource = resources.find((item) => item.id === runtime.id)
+        const spaces = (resource?.spaces || []).flatMap((space) => {
+          const windows = space.windows
+            .filter((window) =>
+              `${connection.name} ${space.name} ${windowLabel(window)}`
+                .toLocaleLowerCase()
+                .includes(search),
+            )
+            .map((window) => ({
+              ...window,
+              key: `${runtime.id}/${space.id}/${window.id}`,
+              runtimeId: runtime.id,
+              added: existing.has(`${runtime.id}/${window.id}`),
+            }))
+          return windows.length
+            ? [
+                {
+                  id: space.id,
+                  name: space.name,
+                  windows,
+                  eligible: windows.filter((window) => !window.added).map((window) => window.key),
+                },
+              ]
+            : []
+        })
+        return spaces.length
+          ? [
+              {
+                id: runtime.id,
+                runtimeId: runtime.id,
+                name: `${connection.name} / ${runtime.name}`,
+                spaces,
+                eligible: spaces.flatMap((space) => space.eligible),
+              },
+            ]
+          : []
+      }),
+  )
 }
 export function pickerChecked(
   keys: readonly string[],

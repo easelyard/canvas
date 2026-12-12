@@ -7,7 +7,7 @@ import type { Canvas, TerminalCanvasNode } from '../../../api/types'
 import type { CanvasScene } from './scene'
 import { assetLabel } from '../../files/assets'
 
-type WindowRef = Pick<TerminalCanvasNode, 'sourceId' | 'spaceId' | 'windowId'>
+type WindowRef = Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>
 
 /** What a card's controls do: maximize, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
@@ -18,7 +18,7 @@ export function useCardActions(scene: CanvasScene) {
     const { window, spaceId } = workspace.resourceFor(node)
     shell.connectionsOpen = false
     scene.dialogs.scan({
-      sourceId: node.sourceId,
+      runtimeId: node.runtimeId,
       spaceId,
       windowId: node.windowId,
       name: window ? windowLabel(window) : t('app.window'),

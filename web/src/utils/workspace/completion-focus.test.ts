@@ -6,15 +6,16 @@ import {
   type PaneFocus,
 } from './completion-focus.ts'
 import { notificationCurrent } from '../notifications/notification-model.ts'
-import type { ProgramStatus, SourceResource } from '../../api/types.ts'
+import type { ProgramStatus, RuntimeResource } from '../../api/types.ts'
 import type { CanvasNotification } from '../../../../shared/notification.ts'
 
 const token = { bootId: 'boot', sequence: 12 }
-const focus: PaneFocus = { sourceId: 'source', windowId: 'window', paneId: 'left' }
-const resource = (status: ProgramStatus): SourceResource[] => [
+const focus: PaneFocus = { runtimeId: 'runtime', windowId: 'window', paneId: 'left' }
+const resource = (status: ProgramStatus): RuntimeResource[] => [
   {
-    id: 'source',
-    name: 'Source',
+    id: 'runtime',
+    name: 'Runtime',
+    runtime: 'herdr',
     status: 'online',
     readAt: 0,
     spaces: [
@@ -69,14 +70,14 @@ test('an attended completion holds its previous painted color then becomes idle 
 })
 
 test('pane presentation changes only the attended pane and preserves sibling unread aggregation', () => {
-  const source = resource('done')
-  const viewed = focusedCompletionStatus(source, { ...focus, painted: token })
-  const projected = projectFocusedResources(source, viewed)[0]!.spaces[0]!.windows[0]!
+  const connection = resource('done')
+  const viewed = focusedCompletionStatus(connection, { ...focus, painted: token })
+  const projected = projectFocusedResources(connection, viewed)[0]!.spaces[0]!.windows[0]!
   assert.equal(projected.panes[0]!.status, 'idle')
   assert.equal(projected.panes[1]!.status, 'done')
   assert.equal(projected.status, 'done')
   assert.equal(
-    source[0]!.spaces[0]!.windows[0]!.panes[0]!.status,
+    connection[0]!.spaces[0]!.windows[0]!.panes[0]!.status,
     'done',
     'raw shared metadata is not mutated',
   )
@@ -103,7 +104,8 @@ test('paused attention and different panes cannot inherit another pane color or 
 test('completion events remain current after shared read but not after a new task or another completion', () => {
   const event: CanvasNotification = {
     id: 'event',
-    sourceId: 'source',
+    connectionId: 'connection',
+    runtimeId: 'runtime',
     windowId: 'window',
     paneId: 'left',
     kind: 'done',

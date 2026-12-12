@@ -1,21 +1,21 @@
 import type { WindowMetadata } from '../../../../shared/window-metadata'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 
 export type LiveWindowMetadata = WindowMetadata | null
 
 /** A failed or pending discovery cannot prove that a native window is closed. */
 export function windowIsClosed(
-  source: SourceResource | undefined,
+  connection: RuntimeResource | undefined,
   windowId: string,
   live?: LiveWindowMetadata,
 ) {
   return (
     live === null ||
-    (!!source &&
+    (!!connection &&
       !live &&
-      source.status === 'online' &&
-      !source.error &&
-      !source.spaces.some((space) => space.windows.some((window) => window.id === windowId)))
+      connection.status === 'online' &&
+      !connection.error &&
+      !connection.spaces.some((space) => space.windows.some((window) => window.id === windowId)))
   )
 }
 
@@ -23,7 +23,7 @@ export function windowIsClosed(
 export function metadataAfterListing(
   current: ReadonlyMap<string, LiveWindowMetadata>,
   publishedAt: ReadonlyMap<string, number>,
-  listings: readonly Pick<SourceResource, 'id' | 'readAt'>[],
+  listings: readonly Pick<RuntimeResource, 'id' | 'readAt'>[],
 ) {
   const readAt = new Map(listings.map((listing) => [listing.id, listing.readAt]))
   return new Map(
@@ -36,9 +36,9 @@ export function metadataAfterListing(
 
 /** The listings that are news: a push and a request may overtake each other. */
 export function newerListings(
-  held: readonly SourceResource[],
-  incoming: readonly SourceResource[],
-): SourceResource[] {
+  held: readonly RuntimeResource[],
+  incoming: readonly RuntimeResource[],
+): RuntimeResource[] {
   return incoming.filter(
     (listing) => !held.some((known) => known.id === listing.id && known.readAt > listing.readAt),
   )
@@ -46,17 +46,17 @@ export function newerListings(
 
 /** Live endpoint metadata wins over a listing read before it. */
 export function mergeLiveResources(
-  sources: readonly SourceResource[],
+  connections: readonly RuntimeResource[],
   metadata: ReadonlyMap<string, LiveWindowMetadata>,
-): SourceResource[] {
-  return sources.map((source) => ({
-    ...source,
-    spaces: source.spaces.map((space) => ({
+): RuntimeResource[] {
+  return connections.map((connection) => ({
+    ...connection,
+    spaces: connection.spaces.map((space) => ({
       ...space,
       windows: space.windows
-        .filter((window) => metadata.get(`${source.id}/${window.id}`) !== null)
+        .filter((window) => metadata.get(`${connection.id}/${window.id}`) !== null)
         .map((window) => {
-          const live = metadata.get(`${source.id}/${window.id}`)
+          const live = metadata.get(`${connection.id}/${window.id}`)
           if (!live) return window
           return {
             ...live,

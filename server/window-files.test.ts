@@ -10,7 +10,14 @@ import { cellWidth } from './ghostty/module.ts'
 import { readSourceFile, regularSourceFiles } from './source-file.ts'
 import { WindowFileService, type WindowFileOptions } from './window-files.ts'
 import { OpenDownloadService } from './open-download.ts'
-import { Store, type Canvas, type Source } from './state.ts'
+import {
+  Store,
+  connectionKey,
+  type Canvas,
+  type Connection,
+  type Runtime,
+  type RuntimeConnection,
+} from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -18,7 +25,8 @@ import type { ContentPane, PaneMap, WindowContentOpen } from '../shared/window-c
 import { testCli } from '../cli/test-cli.ts'
 import { blobFile, partials } from './test-blobs.ts'
 import type { AssetView } from '../shared/assets.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
+import { connectionRuntime } from './state.ts'
 
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
@@ -34,13 +42,20 @@ async function fixture(
   await writeFile(join(root, 'report.txt'), 'fixture file\n')
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
-  const source: Source = {
+  const connection: Connection = {
     id: testSourceId(),
     name: 'Fixture',
-    runtime: 'herdr',
     transport: 'local',
   }
-  store.put('source', source)
+  store.put('connection', connection)
+  const runtime: Runtime = {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
+  }
+  store.put('runtime', runtime)
+  const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
   store.addSession('first-session')
   store.addSession('other-session')
   const canvas = store.put<Canvas>('canvas', {
@@ -50,7 +65,7 @@ async function fixture(
       {
         id: 'anchor',
         type: 'terminal',
-        sourceId: source.id,
+        runtimeId: runtime.id,
         spaceId: 'space',
         windowId: 'window',
         x: 10,
@@ -78,18 +93,24 @@ async function fixture(
     store,
     assets,
     regularFiles,
-    windowName: (sourceId, windowId) =>
-      sourceId === source.id && windowId === 'window' ? 'Build' : undefined,
+    windowName: (runtimeId, windowId) =>
+      runtimeId === runtime.id && windowId === 'window' ? 'Build' : undefined,
     registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
-    readFile: (source, path, signal) => {
+    readFile: (connection, path, signal) => {
       reads++
-      return (readFileOverride || readSourceFile)(source, path, signal)
+      return (readFileOverride || readSourceFile)(connection, path, signal)
     },
   })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
-    { paneMap: async () => paneMap?.() } as unknown as TerminalManager,
+    {
+      paneMap: async (current: RuntimeConnection) => {
+        const result = await paneMap?.()
+        const latest = store.resolveRuntime(current.id)?.runtime
+        return latest && connectionKey(latest) === connectionKey(current) ? result : undefined
+      },
+    } as unknown as TerminalManager,
     {
       windowFiles: service,
       assets,
@@ -114,12 +135,12 @@ async function fixture(
       body: JSON.stringify(body),
       signal,
     })
-  const windowPath = `/api/sources/${source.id}/spaces/space/windows/window`
-  /** A browser's scan of `content`: candidates found locally, files checked on the source. */
+  const windowPath = `/api/runtimes/${runtime.id}/spaces/space/windows/window`
+  /** A browser's scan of `content`: candidates found locally, files checked on the connection. */
   const scan = () =>
     scanContent(content, cellWidth, async (paths) => {
       const response = await call(`${windowPath}/files/check`, { paths })
-      if (response.status !== 200) throw new Error('Could not check source files')
+      if (response.status !== 200) throw new Error('Could not check connection files')
       return new Map(
         Object.entries(((await response.json()) as { files: Record<string, string> }).files),
       )
@@ -136,7 +157,8 @@ async function fixture(
   return {
     root,
     store,
-    source,
+    connection,
+    runtime: runtimeConnection,
     canvas,
     assets,
     downloads,
@@ -479,14 +501,14 @@ test('the pane map route authenticates, names an unpainted window and reads no f
   map = undefined
   assert.equal((await read()).status, 409)
   assert.equal(
-    (await read('first-session', f.windowPath.replace(f.source.id, randomUUID()) + '/pane-map'))
+    (await read('first-session', f.windowPath.replace(f.runtime.id, randomUUID()) + '/pane-map'))
       .status,
     400,
   )
 })
 
 test('a pending pane map is refused after logout or a changed connection', async (t) => {
-  for (const cause of ['logout', 'source'] as const)
+  for (const cause of ['logout', 'connection'] as const)
     await t.test(cause, async (t) => {
       let release!: () => void
       const pending = new Promise<void>((resolve) => (release = resolve))
@@ -499,7 +521,8 @@ test('a pending pane map is refused after logout or a changed connection', async
       })
       await new Promise((resolve) => setTimeout(resolve, 10))
       if (cause === 'logout') f.store.removeSession('first-session')
-      else f.store.put('source', { ...f.source, herdrSession: 'different' })
+      else
+        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       release()
       assert.equal((await response).status, cause === 'logout' ? 401 : 409)
     })
@@ -518,12 +541,16 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     asset.files.map((file) => file.path),
     ['report.txt', 'chart.svg'],
   )
-  assert.deepEqual([asset.sourceId, asset.windowId], [f.source.id, 'window'])
+  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'window'])
   // A save of several files records the scan and its names; each version keeps its own path.
-  assert.deepEqual(asset.provenance, { kind: 'scan', connection: f.source.name, window: 'Build' })
+  assert.deepEqual(asset.provenance, {
+    kind: 'scan',
+    connection: f.connection.name,
+    window: 'Build',
+  })
   assert.deepEqual(asset.files[0]!.current.provenance, {
     kind: 'scan',
-    connection: f.source.name,
+    connection: f.connection.name,
     window: 'Build',
     path: join(f.root, 'report.txt'),
   })
@@ -561,13 +588,13 @@ test('a staged preview becomes an Asset of its terminal, or joins an existing on
   assert.equal(kept.status, 201)
   const asset = (await kept.json()) as AssetView
   assert.deepEqual(
-    [asset.sourceId, asset.windowId, asset.files[0]!.path],
-    [f.source.id, 'window', 'report.txt'],
+    [asset.runtimeId, asset.windowId, asset.files[0]!.path],
+    [f.runtime.id, 'window', 'report.txt'],
   )
   // A file a scan opened is a scan's, wherever it is kept from.
   assert.deepEqual(asset.provenance, {
     kind: 'scan',
-    connection: f.source.name,
+    connection: f.connection.name,
     window: 'Build',
     path: join(f.root, 'report.txt'),
   })
@@ -584,7 +611,7 @@ test('file opens refuse a removed connection and a signed-out session', async (t
   const f = await fixture(t)
   const path = join(f.root, 'report.txt')
   assert.equal(
-    (await f.call(`${f.windowPath.replace(f.source.id, randomUUID())}/files/open`, { path }))
+    (await f.call(`${f.windowPath.replace(f.runtime.id, randomUUID())}/files/open`, { path }))
       .status,
     400,
   )
@@ -593,13 +620,13 @@ test('file opens refuse a removed connection and a signed-out session', async (t
   assert.equal(f.reads(), 0)
 })
 
-test('source file reader streams exact binary bytes and treats names literally', async (t) => {
+test('connection file reader streams exact binary bytes and treats names literally', async (t) => {
   const f = await fixture(t),
     bytes = Buffer.alloc(256 * 1024 + 37)
   for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251
   const path = join(f.root, 'literal "quotes" $(nothing) 中文.bin')
   await writeFile(path, bytes)
-  const file = await readSourceFile(f.source, path, new AbortController().signal)
+  const file = await readSourceFile(f.connection, path, new AbortController().signal)
   const chunks: Buffer[] = []
   for await (const chunk of file.chunks) {
     assert(chunk.byteLength <= 64 * 1024)
@@ -611,15 +638,18 @@ test('source file reader streams exact binary bytes and treats names literally',
   await file.close()
 })
 
-test('source file reader rejects directories and FIFOs without waiting for writers', async (t) => {
+test('connection file reader rejects directories and FIFOs without waiting for writers', async (t) => {
   const f = await fixture(t),
     fifo = join(f.root, 'pipe')
   execFileSync('mkfifo', [fifo])
   await assert.rejects(
-    readSourceFile(f.source, f.root, new AbortController().signal),
+    readSourceFile(f.connection, f.root, new AbortController().signal),
     /regular file/,
   )
-  await assert.rejects(readSourceFile(f.source, fifo, new AbortController().signal), /regular file/)
+  await assert.rejects(
+    readSourceFile(f.connection, fifo, new AbortController().signal),
+    /regular file/,
+  )
 })
 
 test('one metadata scan drops missing paths, directories, devices and FIFOs without reading bytes', async (t) => {
@@ -637,7 +667,7 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
     name,
   ]
   assert.deepEqual(
-    await regularSourceFiles(f.source, paths, new AbortController().signal),
+    await regularSourceFiles(f.connection, paths, new AbortController().signal),
     new Map([
       [paths[0], paths[0]],
       [name, name],
@@ -661,18 +691,18 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
   assert.equal(f.reads(), 0)
   const aborted = new AbortController()
   aborted.abort()
-  await assert.rejects(regularSourceFiles(f.source, paths, aborted.signal))
+  await assert.rejects(regularSourceFiles(f.connection, paths, aborted.signal))
 })
 
-test('OSC 8 file hostnames are metadata and paths are checked on the selected SSH source', async (t) => {
+test('OSC 8 file hostnames are metadata and paths are checked on the selected SSH connection', async (t) => {
   let checked = false
-  const f = await fixture(t, undefined, async (source, paths, signal) => {
-    assert.equal(source.transport, 'ssh')
-    assert.equal(source.target, 'configured-alias')
+  const f = await fixture(t, undefined, async (connection, paths, signal) => {
+    assert.equal(connection.transport, 'ssh')
+    assert.equal(connection.target, 'configured-alias')
     checked = true
-    return regularSourceFiles({ ...source, transport: 'local' }, paths, signal)
+    return regularSourceFiles({ ...connection, transport: 'local' }, paths, signal)
   })
-  f.store.put('source', { ...f.source, transport: 'ssh', target: 'configured-alias' })
+  f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'configured-alias' })
   const content = pane([], f.root)
   content.links = [
     { label: 'Machine hostname', url: `file://actual-remote-host${f.root}/report.txt#L123` },
@@ -726,7 +756,7 @@ test('file locations fall back only when the exact path is absent and deduplicat
 
 test('unavailable metadata returns available links with a partial-result flag', async (t) => {
   const f = await fixture(t, undefined, async () => {
-    throw new Error('Source unavailable')
+    throw new Error('Connection unavailable')
   })
   const scan = await f.scan()
   assert.equal(scan.incomplete, true)
@@ -736,8 +766,8 @@ test('unavailable metadata returns available links with a partial-result flag', 
   )
 })
 
-test('source replacement, logout and request cancellation abort an ongoing metadata scan', async (t) => {
-  for (const cause of ['source', 'logout', 'request'] as const)
+test('connection replacement, logout and request cancellation abort an ongoing metadata scan', async (t) => {
+  for (const cause of ['connection', 'logout', 'request'] as const)
     await t.test(cause, async (t) => {
       let started!: () => void
       const ready = new Promise<void>((resolve) => {
@@ -753,13 +783,14 @@ test('source replacement, logout and request cancellation abort an ongoing metad
       })
       const controller = new AbortController()
       const pending = f.service.check(
-        f.source,
+        f.runtime.id,
         [join(f.root, 'report.txt')],
         'first-session',
         controller.signal,
       )
       await ready
-      if (cause === 'source') f.store.put('source', { ...f.source, herdrSession: 'replacement' })
+      if (cause === 'connection')
+        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       else if (cause === 'logout') f.store.removeSession('first-session')
       else controller.abort()
       await assert.rejects(pending)
@@ -787,7 +818,7 @@ test('cancelling a selected-file transfer removes staged partials and never adds
   }))
   const controller = new AbortController()
   const pending = f.service.open(
-    f.source,
+    f.runtime.id,
     'window',
     join(f.root, 'report.txt'),
     'first-session',
@@ -809,7 +840,12 @@ test('cancellation before asset commit also removes the partial file', async (t)
   await assert.rejects(
     upload.complete(
       {
-        staged: { kind: 'scan', sourceId: f.source.id, windowId: 'window', connection: 'Fixture' },
+        staged: {
+          kind: 'scan',
+          runtimeId: f.runtime.id,
+          windowId: 'window',
+          connection: 'Fixture',
+        },
       },
       controller.signal,
     ),
@@ -817,8 +853,8 @@ test('cancellation before asset commit also removes the partial file', async (t)
   assert.deepEqual(await partials(f.root), [])
 })
 
-test('logout or source replacement cancels an active pull and cleans partials', async (t) => {
-  for (const cause of ['logout', 'source'] as const)
+test('logout or connection replacement cancels an active pull and cleans partials', async (t) => {
+  for (const cause of ['logout', 'connection'] as const)
     await t.test(cause, async (t) => {
       let started!: () => void
       const ready = new Promise<void>((resolve) => {
@@ -839,7 +875,7 @@ test('logout or source replacement cancels an active pull and cleans partials', 
         close: async () => {},
       }))
       const pending = f.service.open(
-        f.source,
+        f.runtime.id,
         'window',
         join(f.root, 'report.txt'),
         'first-session',
@@ -847,7 +883,8 @@ test('logout or source replacement cancels an active pull and cleans partials', 
       )
       await ready
       if (cause === 'logout') f.store.removeSession('first-session')
-      else f.store.put('source', { ...f.source, herdrSession: 'replacement' })
+      else
+        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       await assert.rejects(pending)
       assert.deepEqual(await partials(f.root), [])
     })
@@ -985,7 +1022,7 @@ test('versioned filename fragments join a visible suffix in indented displays an
   assert.deepEqual(
     (await f.scan()).panes,
     [],
-    'reconstruction never bypasses source file validation',
+    'reconstruction never bypasses connection file validation',
   )
   const parenthesized = 'package-v1.2.3-lite(1).apk'
   await writeFile(join(f.root, parenthesized), 'synthetic file')
@@ -1136,7 +1173,7 @@ test('plain file URLs resolve to local paths and join application hard wraps und
   const names = [
     'desktop-settings.png',
     'mobile-terminal-defaults.png',
-    'mobile-source-advanced.png',
+    'mobile-connection-advanced.png',
   ]
   for (const name of names) await writeFile(join(directory, name), 'synthetic image')
   const [short, tail, slash] = names.map((name) => `    file://${join(directory, name)}`)

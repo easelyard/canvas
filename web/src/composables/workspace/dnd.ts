@@ -22,12 +22,12 @@ function stateFor(backend: string, create: boolean): DndState {
 export function useDnd(backendId?: string) {
   const backend = computed(() => backendId ?? activeInstanceId.value)
   const state = computed(() => stateFor(backend.value, false))
-  const windowMuted = (sourceId: string, windowId: string) =>
-    !!state.value.windows[windowDndKey(sourceId, windowId)]
+  const windowMuted = (runtimeId: string, windowId: string) =>
+    !!state.value.windows[windowDndKey(runtimeId, windowId)]
   const canvasMuted = (canvasId: string) => !!state.value.canvases[canvasId]
-  function setWindow(sourceId: string, windowId: string, muted: boolean) {
+  function setWindow(runtimeId: string, windowId: string, muted: boolean) {
     const current = stateFor(backend.value, true)
-    const key = windowDndKey(sourceId, windowId)
+    const key = windowDndKey(runtimeId, windowId)
     if (muted) current.windows[key] = true
     else delete current.windows[key]
   }
@@ -36,8 +36,8 @@ export function useDnd(backendId?: string) {
     if (muted) current.canvases[canvasId] = true
     else delete current.canvases[canvasId]
   }
-  const toggleWindow = (sourceId: string, windowId: string) =>
-    setWindow(sourceId, windowId, !windowMuted(sourceId, windowId))
+  const toggleWindow = (runtimeId: string, windowId: string) =>
+    setWindow(runtimeId, windowId, !windowMuted(runtimeId, windowId))
   const toggleCanvas = (canvasId: string) => setCanvas(canvasId, !canvasMuted(canvasId))
   return {
     windowMuted,

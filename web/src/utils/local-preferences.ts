@@ -35,7 +35,7 @@ function terminalInstance(key: string): string | undefined {
     const identity: unknown = JSON.parse(key.slice(prefix.length))
     if (
       Array.isArray(identity) &&
-      identity.length === 7 &&
+      identity.length === 8 &&
       identity.every((value) => typeof value === 'string')
     )
       return identity[0]
@@ -49,6 +49,7 @@ export function clearInstancePreferences(instance: string, storage?: Storage) {
   removeWhere(
     (key) =>
       key === `canvas:last-canvas:${instance}` ||
+      key.startsWith(`canvas:capture-view:${instance}:`) ||
       terminalInstance(key) === instance ||
       objectPrefixes.some((prefix) => key.startsWith(`${prefix}${instance}:`)),
     storage,

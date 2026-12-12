@@ -1,7 +1,7 @@
 // The terminal socket: one per browser tab, carrying a channel for each window it shows.
 //
 // The first message authenticates the socket (websocket-auth.ts). After that:
-//   browser to server   { type: 'open', channel, view, attempt, maximized, sourceId, spaceId,
+//   browser to server   { type: 'open', channel, view, attempt, maximized, connectionId, spaceId,
 //                         windowId }
 //                       { type: 'close', channel }
 //                       { channel, seq, ...message }, a window message (terminals.ts)
@@ -246,12 +246,12 @@ export function serveTerminalChannels(
         ms: performance.now() - started,
       })
     } else if (!channel && channels.size < MAX_CHANNELS) {
-      const { sourceId, spaceId, windowId, view, attempt } = message
+      const { runtimeId, spaceId, windowId, view, attempt } = message
       if (
-        typeof sourceId !== 'string' ||
+        typeof runtimeId !== 'string' ||
         typeof spaceId !== 'string' ||
         typeof windowId !== 'string' ||
-        !sourceId ||
+        !runtimeId ||
         !spaceId ||
         !windowId ||
         typeof view !== 'string' ||
@@ -263,7 +263,7 @@ export function serveTerminalChannels(
         socket.send({ type: 'close', channel: id, ack: 0 })
         return
       }
-      const names = { socket: socketName, w: logWindow({ sourceId, windowId }) }
+      const names = { socket: socketName, w: logWindow({ connectionId: runtimeId, windowId }) }
       const maximized = message.maximized === true,
         timed = message.timed === true
       const opened = new TerminalChannel(
@@ -288,7 +288,7 @@ export function serveTerminalChannels(
           seq: opened.taken,
         })
       })
-      open(opened, { sourceId, spaceId, windowId })
+      open(opened, { runtimeId, spaceId, windowId })
     }
   })
   socket.ws.once('close', () => {

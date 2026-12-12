@@ -9,7 +9,8 @@ import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import type { WindowTransport } from '../transport.ts'
 import { closeRuntimeConnections } from '../source-connections.ts'
 import { createSpace, listResources, openTerminal } from '../runtimes.ts'
-import { type Source } from '../state.ts'
+import { type Connection, type RuntimeConnection } from '../state.ts'
+import { testRuntimeConnection } from '../test-runtime.ts'
 
 test('an open window shows each title herdr publishes without waiting for a redraw, and where its programs take the mouse', async (t) => {
   const serverBinary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
@@ -44,14 +45,15 @@ test('an open window shows each title herdr publishes without waiting for a redr
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 10_000,
     })
-  const source: Source = {
+  const connection: Connection = {
     id: 'herdr-titles',
     name: 'Herdr titles',
-    runtime: 'herdr',
     transport: 'local',
+  }
+  const runtime: RuntimeConnection = testRuntimeConnection(connection, {
     herdrSocket: join(root, 'config', 'herdr', 'sessions', session, 'herdr.sock'),
     herdrSession: session,
-  }
+  })
   const server = spawn(serverBinary, ['--session', session, 'server'], { env, stdio: 'ignore' })
   let terminal: WindowTransport | undefined
   let command: Awaited<ReturnType<typeof openTerminal>> | undefined
@@ -64,10 +66,10 @@ test('an open window shows each title herdr publishes without waiting for a redr
   }
   try {
     await waitFor(
-      async () => (await listResources(source)).status === 'online',
+      async () => (await listResources(runtime)).status === 'online',
       'isolated herdr server did not start',
     )
-    const { spaceId, windowId } = await createSpace(source, 'Titles')
+    const { spaceId, windowId } = await createSpace(runtime, 'Titles')
     const panes = () =>
       JSON.parse(cli('api', 'snapshot'))
         .result.snapshot.panes.filter((pane: { tab_id: string }) => pane.tab_id === windowId)
@@ -79,14 +81,14 @@ test('an open window shows each title herdr publishes without waiting for a redr
       'pane',
       'report-agent',
       agent,
-      '--source',
+      '--connection',
       'canvas-test',
       '--agent',
       'pi',
       '--state',
       'working',
     )
-    command = await openTerminal(source, spaceId, windowId)
+    command = await openTerminal(runtime, spaceId, windowId)
     terminal = await command.connect(120, 30)
     let metadata: WindowMetadata | undefined,
       mouse = [] as readonly MouseArea[]
@@ -121,7 +123,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
   } finally {
     terminal?.kill()
     await command?.cleanup()
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(connection.id)
     try {
       cli('server', 'stop')
     } catch {

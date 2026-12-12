@@ -61,7 +61,7 @@ class FixtureApi implements CoreApi {
     if (method === 'terminal.list')
       return { terminals: copy(this.terminals), machines: [{ name: 'other', state: 'connected' }] }
     if (method === 'doc.get') {
-      assert(!params.on, 'selected source never reads federated machine documents')
+      assert(!params.on, 'selected connection never reads federated machine documents')
       return { value: copy(this.doc), version: this.version }
     }
     if (method === 'doc.set') {
@@ -183,7 +183,7 @@ test('projection preserves n-ary order, selected stack, unknown blocks and bound
     assert(rect.x + rect.width <= 2 && rect.y + rect.height <= 1)
   const remote = projectTab(tab(pane('remote', 'other/t9')), 80, 24).panes[0]!
   assert.equal(remote.terminal, undefined)
-  assert.match(remote.unsupported!, /separate Canvas SSH source/u)
+  assert.match(remote.unsupported!, /separate Canvas SSH connection/u)
 })
 
 test('native status uses report and shared seen turns, preserving error and unknown without screen guessing', async () => {
@@ -623,10 +623,10 @@ test('a created space records the folder its first terminal used', async () => {
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
   api.doc!.spaces[0]!.folder = ''
-  api.terminals[0]!.foreground = { cwd: '/work/source' }
+  api.terminals[0]!.foreground = { cwd: '/work/connection' }
   const created = await layout.createSpace('New', 'space', 'tab')
   const space = api.doc!.spaces.find((item) => item.id === created.spaceId)!
-  assert.equal(space.folder, '/work/source')
+  assert.equal(space.folder, '/work/connection')
 })
 
 test('a spawn failure with an implicit folder retries once without it', async () => {

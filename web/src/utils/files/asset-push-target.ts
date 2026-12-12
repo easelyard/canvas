@@ -3,13 +3,13 @@
 // after leaving any unrelated maximized overlay that would otherwise cover it.
 
 export interface AssetPushWindow {
-  sourceId: string
+  runtimeId: string
   windowId: string
 }
 
 export interface AssetPushContext {
   assetsEnabled: boolean
-  notice: { sourceId: string; windowId?: string; assetId?: string }
+  notice: { runtimeId?: string; windowId?: string; assetId?: string }
   maximizedTerminal?: AssetPushWindow | null
   maximizedCard: boolean
   selectedTerminal?: AssetPushWindow
@@ -26,19 +26,19 @@ export type AssetPushAction =
   | {
       kind: 'terminal-dropdown'
       mode: 'maximized' | 'canvas'
-      sourceId: string
+      runtimeId: string
       windowId: string
       assetId: string
     }
   | { kind: 'global-page'; unmaximize: boolean; assetId: string }
 
 const sameWindow = (left: AssetPushWindow, right: AssetPushWindow) =>
-  left.sourceId === right.sourceId && left.windowId === right.windowId
+  left.runtimeId === right.runtimeId && left.windowId === right.windowId
 
 export function resolveAssetPushAction(context: AssetPushContext): AssetPushAction {
-  const { assetId, sourceId, windowId } = context.notice
+  const { assetId, runtimeId, windowId } = context.notice
   if (!context.assetsEnabled || !assetId) return { kind: 'ignore' }
-  const target = sourceId && windowId ? { sourceId, windowId } : undefined
+  const target = runtimeId && windowId ? { runtimeId, windowId } : undefined
 
   if (context.maximizedTerminal) {
     if (target && sameWindow(context.maximizedTerminal, target) && context.terminalCanShowAssets)

@@ -11,11 +11,12 @@ import {
 import { canvasIndicators, windowVisualState } from './canvas-status.ts'
 import { overviewResources } from '../canvas/overview.ts'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
-import type { SourceResource } from '../../api/types.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
-const source = (): SourceResource => ({
-  id: 'source',
-  name: 'Source',
+const connection = (): RuntimeResource => ({
+  id: 'connection',
+  name: 'Connection',
+  runtime: 'herdr',
   status: 'online',
   readAt: 2,
   spaces: [
@@ -42,23 +43,23 @@ const metadata = (status: WindowMetadata['status']): WindowMetadata => ({
   panes: [{ id: 'pane', name: '1', active: true, status, terminalTitle: 'Live title' }],
 })
 
-test('closed presentation requires native removal or a successful source snapshot without that identity', () => {
-  assert.equal(windowIsClosed(source(), 'window'), false)
-  assert.equal(windowIsClosed(source(), 'missing'), true)
+test('closed presentation requires native removal or a successful connection snapshot without that identity', () => {
+  assert.equal(windowIsClosed(connection(), 'window'), false)
+  assert.equal(windowIsClosed(connection(), 'missing'), true)
   assert.equal(windowIsClosed(undefined, 'window'), false)
-  assert.equal(windowIsClosed({ ...source(), status: 'offline' }, 'missing'), false)
-  assert.equal(windowIsClosed({ ...source(), error: 'Connection lost' }, 'missing'), false)
+  assert.equal(windowIsClosed({ ...connection(), status: 'offline' }, 'missing'), false)
+  assert.equal(windowIsClosed({ ...connection(), error: 'Connection lost' }, 'missing'), false)
   assert.equal(
     windowIsClosed(undefined, 'window', null),
     true,
     'confirmed removal remains closed during a later outage',
   )
   assert.equal(
-    windowIsClosed(source(), 'missing', metadata('idle')),
+    windowIsClosed(connection(), 'missing', metadata('idle')),
     false,
     'newer live metadata wins over a stale missing snapshot',
   )
-  const moved = source()
+  const moved = connection()
   moved.spaces.push({ id: 'elsewhere', name: 'Elsewhere', windows: moved.spaces[0]!.windows })
   moved.spaces[0]!.windows = []
   assert.equal(
@@ -66,7 +67,7 @@ test('closed presentation requires native removal or a successful source snapsho
     false,
     'moving spaces does not close the native identity',
   )
-  const replacement = source()
+  const replacement = connection()
   replacement.spaces[0]!.windows[0]!.id = 'new-id'
   assert.equal(
     windowIsClosed(replacement, 'window'),
@@ -75,11 +76,11 @@ test('closed presentation requires native removal or a successful source snapsho
   )
 })
 
-test('live metadata updates every resource consumer while another source holds an older poll', async () => {
-  const polled = ref([source()]),
+test('live metadata updates every resource consumer while another connection holds an older poll', async () => {
+  const polled = ref([connection()]),
     live = ref(new Map<string, WindowMetadata>())
   const resources = computed(() => mergeLiveResources(polled.value, live.value))
-  const stale = [source()]
+  const stale = [connection()]
   let finishSlowSource!: () => void
   const polling = Promise.all([
     Promise.resolve(stale),
@@ -89,7 +90,7 @@ test('live metadata updates every resource consumer while another source holds a
   ]).then(([snapshot]) => {
     polled.value = snapshot
   })
-  live.value = new Map([['source/window', metadata('idle')]])
+  live.value = new Map([['connection/window', metadata('idle')]])
   const verify = () => {
     const current = resources.value[0]!,
       window = current.spaces[0]!.windows[0]!
@@ -115,42 +116,42 @@ test('live metadata updates every resource consumer while another source holds a
   )
 })
 
-test('live metadata never resurrects removed windows or sources and preserves titles absent from endpoint snapshots', () => {
+test('live metadata never resurrects removed windows or connections and preserves titles absent from endpoint snapshots', () => {
   const value = metadata('unknown')
   delete value.panes[0]!.terminalTitle
-  const live = new Map([['source/window', value]])
+  const live = new Map([['connection/window', value]])
   assert.equal(
-    mergeLiveResources([source()], live)[0]!.spaces[0]!.windows[0]!.panes[0]?.terminalTitle,
+    mergeLiveResources([connection()], live)[0]!.spaces[0]!.windows[0]!.panes[0]?.terminalTitle,
     'Old title',
   )
   assert.deepEqual(mergeLiveResources([], live), [])
-  const removed = source()
+  const removed = connection()
   removed.spaces[0]!.windows = []
   assert.deepEqual(mergeLiveResources([removed], live)[0]!.spaces[0]!.windows, [])
-  const other = { ...source(), id: 'another-source' }
+  const other = { ...connection(), id: 'another-connection' }
   assert.equal(mergeLiveResources([other], live)[0]!.spaces[0]!.windows[0]!.status, 'done')
 })
 
-test('a later listing can refresh fields not pushed by herdr while newer changes and offline sources stay live', () => {
+test('a later listing can refresh fields not pushed by herdr while newer changes and offline connections stay live', () => {
   const old = metadata('done'),
     fresh = metadata('idle')
   const changed = new Map([
-    ['source/window', fresh],
+    ['connection/window', fresh],
     ['offline/window', old],
   ])
   assert.equal(
-    metadataAfterListing(changed, new Map([['source/window', 2]]), [
-      { id: 'source', readAt: 1 },
-    ]).get('source/window'),
+    metadataAfterListing(changed, new Map([['connection/window', 2]]), [
+      { id: 'connection', readAt: 1 },
+    ]).get('connection/window'),
     fresh,
     'a listing read earlier erased newer native metadata',
   )
-  const after = metadataAfterListing(changed, new Map([['source/window', 2]]), [
-    { id: 'source', readAt: 3 },
+  const after = metadataAfterListing(changed, new Map([['connection/window', 2]]), [
+    { id: 'connection', readAt: 3 },
   ])
-  assert.equal(after.has('source/window'), false)
+  assert.equal(after.has('connection/window'), false)
   assert.equal(after.get('offline/window'), old)
-  const refreshed = source()
+  const refreshed = connection()
   refreshed.spaces[0]!.windows[0]!.status = 'idle'
   refreshed.spaces[0]!.windows[0]!.panes[0]!.terminalTitle = 'New API title'
   assert.equal(
@@ -160,52 +161,53 @@ test('a later listing can refresh fields not pushed by herdr while newer changes
 })
 
 test('confirmed window removal wins over earlier and offline listings until a later online one', () => {
-  const at = new Map([['source/window', 2]])
-  const removed = new Map<string, LiveWindowMetadata>([['source/window', null]])
-  const stale = metadataAfterListing(removed, at, [{ id: 'source', readAt: 1 }])
-  assert.equal(stale.get('source/window'), null)
+  const at = new Map([['connection/window', 2]])
+  const removed = new Map<string, LiveWindowMetadata>([['connection/window', null]])
+  const stale = metadataAfterListing(removed, at, [{ id: 'connection', readAt: 1 }])
+  assert.equal(stale.get('connection/window'), null)
   assert.equal(
-    windowIsClosed(source(), 'window', stale.get('source/window')),
+    windowIsClosed(connection(), 'window', stale.get('connection/window')),
     true,
     'a stale present snapshot cannot resume a window removed after it was read',
   )
   assert.deepEqual(
-    mergeLiveResources([source()], stale)[0]!.spaces[0]!.windows,
+    mergeLiveResources([connection()], stale)[0]!.spaces[0]!.windows,
     [],
     'an older listing resurrected the closed window',
   )
-  const offline = { ...source(), status: 'offline', error: 'Connection lost' }
+  const offline = { ...connection(), status: 'offline', error: 'Connection lost' }
   const hidden = metadataAfterListing(removed, at, [])
   assert.deepEqual(
     mergeLiveResources([offline], hidden)[0]!.spaces[0]!.windows,
     [],
     'offline fallback resurrected the closed window',
   )
-  assert.deepEqual(canvasIndicators([], mergeLiveResources([source()], stale)).overview, {
+  assert.deepEqual(canvasIndicators([], mergeLiveResources([connection()], stale)).overview, {
     count: 0,
     status: null,
   })
-  const fresh = metadataAfterListing(removed, at, [{ id: 'source', readAt: 3 }])
+  const fresh = metadataAfterListing(removed, at, [{ id: 'connection', readAt: 3 }])
   assert.equal(
-    fresh.has('source/window'),
+    fresh.has('connection/window'),
     false,
     'a new authoritative listing must be able to describe a replacement native window',
   )
   assert.equal(
-    windowIsClosed(source(), 'window', fresh.get('source/window')),
+    windowIsClosed(connection(), 'window', fresh.get('connection/window')),
     false,
     'only a poll begun after removal can confirm the identity is present again',
   )
-  assert.equal(mergeLiveResources([source()], fresh)[0]!.spaces[0]!.windows.length, 1)
+  assert.equal(mergeLiveResources([connection()], fresh)[0]!.spaces[0]!.windows.length, 1)
   assert.equal(
-    mergeLiveResources([{ ...source(), id: 'unrelated' }], removed)[0]!.spaces[0]!.windows.length,
+    mergeLiveResources([{ ...connection(), id: 'unrelated' }], removed)[0]!.spaces[0]!.windows
+      .length,
     1,
   )
 })
 
 test('of a push and a request that overtook each other, the later read wins', () => {
-  const held = [source()]
-  assert.deepEqual(newerListings(held, [{ ...source(), readAt: 1 }]), [])
-  assert.equal(newerListings(held, [{ ...source(), readAt: 3 }]).length, 1)
-  assert.equal(newerListings(held, [{ ...source(), id: 'other', readAt: 1 }]).length, 1)
+  const held = [connection()]
+  assert.deepEqual(newerListings(held, [{ ...connection(), readAt: 1 }]), [])
+  assert.equal(newerListings(held, [{ ...connection(), readAt: 3 }]).length, 1)
+  assert.equal(newerListings(held, [{ ...connection(), id: 'other', readAt: 1 }]).length, 1)
 })

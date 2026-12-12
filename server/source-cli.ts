@@ -11,12 +11,13 @@ import {
   execute,
   shellQuote,
   sshOptions,
-  validateSource,
+  validateConnection,
 } from './source-command.ts'
-import { sourceConnectionKey, type Source } from './state.ts'
+import { connectionKey, type Connection } from './state.ts'
+import { connectTransport } from './connect-transport.ts'
 
 declare const __CANVAS_BUNDLE__: boolean | undefined
-/** Built as one file: the CLI is this very file. From source, it runs the TypeScript entry. */
+/** Built as one file: the CLI is this very file. From connection, it runs the TypeScript entry. */
 const bundled = typeof __CANVAS_BUNDLE__ !== 'undefined'
 
 interface Payload {
@@ -25,7 +26,7 @@ interface Payload {
   bytes: Buffer
 }
 let payload: Promise<Payload> | undefined
-/** The one-file CLI a remote machine runs: this bundle, or one built from source on first use. */
+/** The one-file CLI a remote machine runs: this bundle, or one built from connection on first use. */
 export function cliPayload(): Promise<Payload> {
   return (payload ??= (async () => {
     if (bundled) {
@@ -49,7 +50,7 @@ export function cliPayload(): Promise<Payload> {
   }))
 }
 
-/** Running this server's CLI from source on the same machine: its loader flags and entry. */
+/** Running this server's CLI from connection on the same machine: its loader flags and entry. */
 function sourceEntry() {
   const loaders: string[] = []
   for (let at = 0; at < process.execArgv.length; at++) {
@@ -60,7 +61,7 @@ function sourceEntry() {
   return [...loaders, fileURLToPath(new URL('../cli/main.ts', import.meta.url))]
 }
 
-/** Where this server's CLI runs on a source: the Node.js there, and the arguments that start it. */
+/** Where this server's CLI runs on a connection: the Node.js there, and the arguments that start it. */
 export interface SourceCli {
   node: string
   /** The payload file a bridge record names, so any `canvas` there can hand off to it. */
@@ -92,16 +93,16 @@ incoming=$(mktemp -d "$root/.incoming.XXXXXX") || exit 1
 if ! cat > "$incoming/canvas.mjs"; then rm -rf "$incoming"; exit 1; fi
 exec "$node" "$incoming/canvas.mjs" internal install "$hash" "$node"`
 
-function sshShell(source: Source, script: string, args: string[]) {
+function sshShell(connection: Connection, script: string, args: string[]) {
   return [
-    ...sshOptions(source),
+    ...sshOptions(connection),
     `exec /bin/sh -c ${shellQuote(script)} canvas-bootstrap ${args.map(shellQuote).join(' ')}`,
   ]
 }
 
-function streamTo(source: Source, args: string[], input: Buffer) {
+function streamTo(connection: Connection, args: string[], input: Buffer) {
   return new Promise<string>((resolve, reject) => {
-    const child = spawn('ssh', sshShell(source, BOOTSTRAP, args), {
+    const child = spawn('ssh', sshShell(connection, BOOTSTRAP, args), {
       env: commandEnvironment(),
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -125,12 +126,12 @@ function streamTo(source: Source, args: string[], input: Buffer) {
 const absolute = (value: unknown): value is string =>
   typeof value === 'string' && value.startsWith('/') && !/[\x00-\x1f\x7f]/u.test(value)
 
-async function deploy(source: Source): Promise<SourceCli> {
+async function deploy(connection: Connection): Promise<SourceCli> {
   const { hash, bytes } = await cliPayload()
   // Startup files may print first; the bootstrap's own lines come last.
-  const lines = (await execute({ file: 'ssh', args: sshShell(source, BOOTSTRAP, [hash]) })).split(
-    '\n',
-  )
+  const lines = (
+    await execute({ file: 'ssh', args: sshShell(connection, BOOTSTRAP, [hash]) })
+  ).split('\n')
   const at =
     lines.lastIndexOf('present') >= 0 ? lines.lastIndexOf('present') : lines.lastIndexOf('missing')
   const [state, node, path] = at < 0 ? [] : lines.slice(at)
@@ -138,7 +139,7 @@ async function deploy(source: Source): Promise<SourceCli> {
     throw new Error('Invalid Canvas CLI bootstrap response')
   if (state === 'present') return { node, payload: path!, entry: [path!] }
   // Startup files may print first here too; the installer's reply is the last line.
-  const reply = (await streamTo(source, [hash, 'install'], bytes)).split('\n').at(-1) ?? ''
+  const reply = (await streamTo(connection, [hash, 'install'], bytes)).split('\n').at(-1) ?? ''
   let installed: { node?: unknown; payload?: unknown }
   try {
     installed = JSON.parse(reply) as typeof installed
@@ -156,27 +157,47 @@ async function deploy(source: Source): Promise<SourceCli> {
 
 const deployed = new Map<string, Promise<SourceCli>>()
 
-/** This server's CLI on a source, deployed once per connection identity. */
-export function sourceCli(source: Source): Promise<SourceCli> {
-  validateSource(source)
-  const key = sourceConnectionKey(source)
+/** This server's CLI on a connection, deployed once per connection identity. */
+export function connectionCli(connection: Connection): Promise<SourceCli> {
+  validateConnection(connection)
+  const key = connectionKey(connection)
   let cli = deployed.get(key)
   if (!cli) {
     cli =
-      source.transport === 'local'
-        ? bundled
-          ? cliPayload().then(({ path }) => ({
-              node: process.execPath,
-              payload: path,
-              entry: [path],
-            }))
-          : Promise.resolve({
-              node: process.execPath,
-              // Plain Node.js starts this, as a hand-off does; it loads the TypeScript itself.
-              payload: fileURLToPath(new URL('../cli/source.mjs', import.meta.url)),
-              entry: sourceEntry(),
-            })
-        : deploy(source)
+      connection.transport === 'connect'
+        ? cliPayload().then(async ({ hash, bytes }) => {
+            const { stdout, stderr, code } = await connectTransport.execute(
+              connection.id,
+              'install',
+              [hash, process.execPath],
+              { input: bytes },
+            )
+            if (code !== 0)
+              throw new Error(stderr.toString().trim() || 'Canvas CLI could not be installed')
+            const installed = JSON.parse(stdout.toString()) as { node?: unknown; payload?: unknown }
+            if (
+              typeof installed.node !== 'string' ||
+              !installed.node.startsWith('/') ||
+              typeof installed.payload !== 'string' ||
+              !installed.payload.startsWith('/')
+            )
+              throw new Error('Invalid Canvas CLI installation response')
+            return { node: installed.node, payload: installed.payload, entry: [installed.payload] }
+          })
+        : connection.transport === 'local'
+          ? bundled
+            ? cliPayload().then(({ path }) => ({
+                node: process.execPath,
+                payload: path,
+                entry: [path],
+              }))
+            : Promise.resolve({
+                node: process.execPath,
+                // Plain Node.js starts this, as a hand-off does; it loads the TypeScript itself.
+                payload: fileURLToPath(new URL('../cli/connection.mjs', import.meta.url)),
+                entry: sourceEntry(),
+              })
+          : deploy(connection)
     deployed.set(key, cli)
     cli.catch(() => {
       if (deployed.get(key) === cli) deployed.delete(key)
@@ -185,36 +206,71 @@ export function sourceCli(source: Source): Promise<SourceCli> {
   return cli
 }
 
-/** Forgets a source's deployment, so its next operation looks again. */
-export function forgetSourceCli(source: Source) {
-  deployed.delete(sourceConnectionKey(source))
+/** Forgets a connection's deployment, so its next operation looks again. */
+export function forgetConnectionCli(connection: Connection) {
+  deployed.delete(connectionKey(connection))
 }
 
 /** One `canvas internal` operation as a command to spawn; only SSH adds one quoted shell line. */
-export function remoteCommand(source: Source, cli: SourceCli, operation: string, args: string[]) {
+export function remoteCommand(
+  connection: Connection,
+  cli: SourceCli,
+  operation: string,
+  args: string[],
+) {
   const command = [cli.node, ...cli.entry, 'internal', operation, ...args]
-  return source.transport === 'local'
+  return connection.transport === 'local'
     ? { file: command[0]!, args: command.slice(1), env: commandEnvironment() }
     : {
         file: 'ssh',
-        args: [...sshOptions(source), `exec ${command.map(shellQuote).join(' ')}`],
+        args: [...sshOptions(connection), `exec ${command.map(shellQuote).join(' ')}`],
         env: commandEnvironment(),
       }
 }
 
-/** One `canvas internal` operation on a source, as a command to spawn. */
-export async function sourceOperation(source: Source, operation: string, args: string[]) {
-  return remoteCommand(source, await sourceCli(source), operation, args)
+/** One `canvas internal` operation on a connection, as a command to spawn. */
+export async function connectionOperation(
+  connection: Connection,
+  operation: string,
+  args: string[],
+) {
+  if (connection.transport === 'connect') throw new Error('Use connectOperation for Connect')
+  return remoteCommand(connection, await connectionCli(connection), operation, args)
+}
+
+export function connectOperation(
+  connection: Connection,
+  operation: string,
+  args: string[],
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+) {
+  if (connection.transport !== 'connect') throw new Error('Connection does not use Connect')
+  return connectTransport.spawnOperation(connection.id, operation, args, options)
 }
 
 /** Runs one operation to completion and returns its stdout; its stderr becomes the error. */
 export async function runOperation(
-  source: Source,
+  connection: Connection,
   operation: string,
   args: string[] = [],
   options: { input?: string | Buffer; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<string> {
-  const command = await sourceOperation(source, operation, args)
+  if (connection.transport === 'connect') {
+    const child = connectOperation(connection, operation, args, options)
+    const stdout = [] as Buffer[]
+    let stderr = ''
+    child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
+    child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk).slice(-1200)))
+    if (options.input === undefined) child.stdin?.end()
+    else if (typeof options.input === 'string' || Buffer.isBuffer(options.input))
+      child.stdin?.end(options.input)
+    else for await (const chunk of options.input) child.stdin?.write(chunk)
+    const code = await child.exited
+    if (code !== 0)
+      throw new Error(stderr.trim() || `Canvas operation ${operation} failed`)
+    return Buffer.concat(stdout).toString().trimEnd()
+  }
+  const command = await connectionOperation(connection, operation, args)
   return await new Promise((resolve, reject) => {
     const child: ChildProcessWithoutNullStreams = spawn(command.file, command.args, {
       env: command.env,
@@ -238,7 +294,7 @@ export async function runOperation(
       else {
         // Its Node.js or payload may be gone (removed by another server, or by hand): any failure
         // makes the next operation look again, which costs one SSH round trip.
-        if (source.transport === 'ssh') forgetSourceCli(source)
+        if (connection.transport === 'ssh') forgetConnectionCli(connection)
         reject(new Error(stderr.trim() || `Canvas operation ${operation} failed`))
       }
     })
@@ -246,9 +302,9 @@ export async function runOperation(
   })
 }
 
-/** Points the source's `canvas` launcher at this server's CLI; bridges then name it. */
-export async function readySourceCli(source: Source): Promise<SourceCli> {
-  const cli = await sourceCli(source)
-  if (source.transport === 'ssh' || bundled) await runOperation(source, 'ready', [cli.node])
+/** Points the connection's `canvas` launcher at this server's CLI; bridges then name it. */
+export async function readyConnectionCli(connection: Connection): Promise<SourceCli> {
+  const cli = await connectionCli(connection)
+  if (connection.transport === 'ssh' || bundled) await runOperation(connection, 'ready', [cli.node])
   return cli
 }

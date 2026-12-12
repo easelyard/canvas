@@ -46,7 +46,7 @@ function linkedFile(value: string): string | undefined {
   try {
     const url = new URL(value)
     if (url.protocol !== 'file:' || url.username || url.password || url.port) return
-    // The terminal's source owns the path. OSC 8 hostnames never create a
+    // The terminal's connection owns the path. OSC 8 hostnames never create a
     // separate connection; SSH aliases need not match a machine's own name.
     const path = decodeURIComponent(url.pathname)
     if (!path.startsWith('/') || path.startsWith('//') || path.length > 8192 || controls.test(path))
@@ -67,7 +67,7 @@ function filePath(value: string, cwd?: string, reference = false): string | null
   )
     return
   // A slash alone also describes prose and ratios. Require an explicit path
-  // or a filename extension; the source later confirms each regular file.
+  // or a filename extension; the connection later confirms each regular file.
   if ((!reference && value.startsWith('@')) || value.includes('<') || value.includes('>')) return
   if (
     !reference &&
@@ -449,8 +449,8 @@ export function contentCandidates(
 }
 
 /**
- * The files and links a window shows. Candidate paths are kept only where the source confirms a
- * regular file: `check` maps each existing path to the path it names on the source, and a
+ * The files and links a window shows. Candidate paths are kept only where the connection confirms a
+ * regular file: `check` maps each existing path to the path it names on the connection, and a
  * failed check keeps the links and marks the scan incomplete.
  */
 export async function scanContent(

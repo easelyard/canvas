@@ -21,7 +21,8 @@ import {
   listResources,
   openTerminal,
 } from './runtimes.ts'
-import { type Source } from './state.ts'
+import { type Connection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 import { shownContent } from './test-grid.ts'
 
 test('native herdr transport works with an unmodified server: split rendering, keyboard, mouse and viewport resize', async (t) => {
@@ -65,14 +66,15 @@ test('native herdr transport works with an unmodified server: split rendering, k
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 10_000,
     })
-  const source: Source = {
+  const connection: Connection = {
     id: 'herdr-test',
     name: 'Herdr test',
-    runtime: 'herdr',
     transport: 'local',
+  }
+  const runtime = testRuntimeConnection(connection, {
     herdrSocket: join(root, 'config', 'herdr', 'sessions', session, 'herdr.sock'),
     herdrSession: session,
-  }
+  })
   const server = spawn(serverBinary, ['--session', session, 'server'], {
     env,
     stdio: 'ignore',
@@ -106,17 +108,17 @@ test('native herdr transport works with an unmodified server: split rendering, k
   }
   try {
     await waitFor(
-      async () => (await listResources(source)).status === 'online',
+      async () => (await listResources(runtime)).status === 'online',
       'isolated herdr server did not start',
     )
-    const created = await createSpace(source, 'Synthetic')
-    let space = (await listResources(source)).spaces.find((s) => s.name === 'Synthetic')!
+    const created = await createSpace(runtime, 'Synthetic')
+    let space = (await listResources(runtime)).spaces.find((s) => s.name === 'Synthetic')!
     assert.ok(space)
     const window = space.windows[0]!
     assert.deepEqual(created, { spaceId: space.id, windowId: window.id })
     const focusedBeforeCreation = snapshot().focused_tab_id
-    const automaticTab = await createWindow(source, space.id)
-    const automaticWindow = (await listResources(source)).spaces
+    const automaticTab = await createWindow(runtime, space.id)
+    const automaticWindow = (await listResources(runtime)).spaces
       .find((s) => s.id === space.id)!
       .windows.find((w) => w.id === automaticTab.windowId)!
     assert.equal(automaticWindow.name, '2')
@@ -126,16 +128,16 @@ test('native herdr transport works with an unmodified server: split rendering, k
       focusedBeforeCreation,
       'creating a tab must not move native focus',
     )
-    await closeWindow(source, automaticTab.spaceId, automaticTab.windowId)
+    await closeWindow(runtime, automaticTab.spaceId, automaticTab.windowId)
     const inheritedCwd = join(root, 'inherited-directory')
     mkdirSync(inheritedCwd)
-    const parent = await herdrApiRequest(source.herdrSocket!, 'workspace.create', {
+    const parent = await herdrApiRequest(runtime.herdrSocket!, 'workspace.create', {
       cwd: inheritedCwd,
       focus: false,
     })
     const parentId = (parent.tab as { workspace_id: string }).workspace_id
-    const automaticSpace = await createSpace(source, '  ', parentId)
-    const newSpace = (await listResources(source)).spaces.find(
+    const automaticSpace = await createSpace(runtime, '  ', parentId)
+    const newSpace = (await listResources(runtime)).spaces.find(
       (s) => s.id === automaticSpace.spaceId,
     )!
     assert.equal(
@@ -153,8 +155,8 @@ test('native herdr transport works with an unmodified server: split rendering, k
       focusedBeforeCreation,
       'creating a space must not move native focus',
     )
-    await closeSpace(source, automaticSpace.spaceId)
-    await closeSpace(source, parentId)
+    await closeSpace(runtime, automaticSpace.spaceId)
+    await closeSpace(runtime, parentId)
     let data = snapshot()
     const pane = data.panes.find((p: { tab_id: string }) => p.tab_id === window.id)
     cli('pane', 'split', pane.pane_id, '--direction', 'right')
@@ -166,7 +168,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'pane',
       'report-agent',
       nativePanes[0].pane_id,
-      '--source',
+      '--connection',
       'canvas-test',
       '--agent',
       'pi',
@@ -177,14 +179,14 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'pane',
       'report-agent',
       nativePanes[1].pane_id,
-      '--source',
+      '--connection',
       'canvas-test',
       '--agent',
       'pi',
       '--state',
       'blocked',
     )
-    const statusWindow = (await listResources(source)).spaces
+    const statusWindow = (await listResources(runtime)).spaces
       .find((s) => s.id === space.id)!
       .windows.find((w) => w.id === window.id)!
     assert.equal(statusWindow.panes.length, 2)
@@ -195,12 +197,12 @@ test('native herdr transport works with an unmodified server: split rendering, k
     )
     assert.equal(statusWindow.status, 'attention')
 
-    await createWindow(source, space.id, 'Other tab')
-    const other = (await listResources(source)).spaces
+    await createWindow(runtime, space.id, 'Other tab')
+    const other = (await listResources(runtime)).spaces
       .find((s) => s.id === space.id)!
       .windows.find((w) => w.name === 'Other tab')!
     cli('tab', 'focus', other.id)
-    command = await openTerminal(source, space.id, window.id)
+    command = await openTerminal(runtime, space.id, window.id)
     terminal = await command.connect(90, 25)
     terminal.painted.subscribe((value) => {
       frame = value
@@ -384,7 +386,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
     await assertSplitGeometry(70, 18)
     terminal.resize(112, 32)
     await assertSplitGeometry(112, 32)
-    secondCommand = await openTerminal(source, space.id, other.id)
+    secondCommand = await openTerminal(runtime, space.id, other.id)
     secondTerminal = await secondCommand.connect(90, 25)
     secondTerminal.screen.subscribe(({ grid: value }) => (secondScreen = value))
     await waitFor(() => secondText().includes(prompt), 'second native tab produced no shell frame')
@@ -414,14 +416,14 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'external API focus redirected the second native client',
     )
     assert.ok(!screenText().includes('PINNED_SECOND_AFTER_API'))
-    await renameSpace(source, space.id, 'Renamed space')
-    await renameWindow(source, space.id, window.id, 'Renamed tab')
-    space = (await listResources(source)).spaces.find((s) => s.id === space.id)!
+    await renameSpace(runtime, space.id, 'Renamed space')
+    await renameWindow(runtime, space.id, window.id, 'Renamed tab')
+    space = (await listResources(runtime)).spaces.find((s) => s.id === space.id)!
     assert.equal(space.name, 'Renamed space')
     assert.equal(space.windows.find((w) => w.id === window.id)!.name, 'Renamed tab')
-    await closeWindow(source, space.id, other.id)
-    await closeSpace(source, space.id)
-    assert.ok(!(await listResources(source)).spaces.some((s) => s.id === space.id))
+    await closeWindow(runtime, space.id, other.id)
+    await closeSpace(runtime, space.id)
+    assert.ok(!(await listResources(runtime)).spaces.some((s) => s.id === space.id))
   } finally {
     terminal?.kill()
     secondTerminal?.kill()

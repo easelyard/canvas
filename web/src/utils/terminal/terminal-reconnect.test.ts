@@ -238,7 +238,7 @@ test('queued handshake and stability callbacks cannot count background time', (t
   assert.equal(f.waiting.at(-1), 2, 'hidden time cannot replenish an unstable foreground budget')
 })
 
-test('authorization or source removal stops retries and disposed handshakes cannot fire later', (t) => {
+test('authorization or connection removal stops retries and disposed handshakes cannot fire later', (t) => {
   const f = fixture(t)
   f.control.resume()
   f.control.failed(false)

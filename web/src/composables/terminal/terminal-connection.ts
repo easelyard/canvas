@@ -54,7 +54,7 @@ export function openTerminalConnection(
 
 const probes = new Map<string, Promise<ReadonlySet<string> | 'expired'>>()
 /**
- * Whether the account still stands, and the sources it has. A socket's failure hides an HTTP
+ * Whether the account still stands, and the runtimes it has. A socket's failure hides an HTTP
  * 401, so a window asks before it connects again; windows that lost the socket together share
  * one request.
  */
@@ -71,12 +71,12 @@ export function terminalAccess(context: ApiContext): Promise<ReadonlySet<string>
       )
       if (response.status === 401) return 'expired' as const
       if (!response.ok) throw new Error('State unavailable')
-      const state = (await response.json()) as { sources: Array<{ id: string }> }
-      return new Set(state.sources.map((source) => source.id))
+      const state = (await response.json()) as { runtimes: Array<{ id: string }> }
+      return new Set(state.runtimes.map((runtime) => runtime.id))
     })()
     probes.set(key, probe)
     void probe.then(
-      (sources) => log('probe', { state: sources === 'expired' ? 'expired' : 'ok' }),
+      (connections) => log('probe', { state: connections === 'expired' ? 'expired' : 'ok' }),
       () => log('probe', { state: 'failed' }),
     )
     const settled = () => probes.delete(key)

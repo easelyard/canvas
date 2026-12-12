@@ -21,7 +21,7 @@ test('a line carries the exact local time with its offset, the page clock and th
   assert.equal(logTime(clock.epoch, -330), '2026-11-14T07:41:03.120-05:30')
   assert.equal(
     logLine(clock, 'cells', {
-      w: logWindow({ sourceId: 'src', windowId: 'wF:t1' }),
+      w: logWindow({ connectionId: 'src', windowId: 'wF:t1' }),
       kind: 'patch',
       rev: 2841,
       ms: 0.4567,

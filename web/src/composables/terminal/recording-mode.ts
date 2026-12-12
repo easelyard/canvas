@@ -6,9 +6,9 @@ import { notify } from '../notify'
 import { recordingFailure, recordWindow, windowRecording, type RecordingAction } from './recording'
 
 export function useRecordingMode(
-  window: () => { sourceId: string; spaceId: string; windowId: string },
+  window: () => { runtimeId: string; spaceId: string; windowId: string },
 ) {
-  const state = computed(() => windowRecording(window().sourceId, window().windowId))
+  const state = computed(() => windowRecording(window().runtimeId, window().windowId))
   /** Whether the next recording keeps input as well; off again once one starts. */
   const input = ref(false)
   const busy = ref(false)

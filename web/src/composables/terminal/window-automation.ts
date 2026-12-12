@@ -7,11 +7,11 @@ import type { AutomationWindowState } from '../../../../shared/automation'
 
 type WindowAutomation = Omit<AutomationWindowState, 'type'>
 const windows = shallowReactive(new Map<string, WindowAutomation>())
-const key = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
 /** The window's automation, when a session holds it or people keep it. */
-export const windowAutomation = (sourceId: string, windowId: string) =>
-  windows.get(key(sourceId, windowId))
+export const windowAutomation = (runtimeId: string, windowId: string) =>
+  windows.get(key(runtimeId, windowId))
 
 const isTakeover = (value: unknown): value is WindowAutomation['takeover'] => {
   const takeover = value as WindowAutomation['takeover']
@@ -25,22 +25,22 @@ const isTakeover = (value: unknown): value is WindowAutomation['takeover'] => {
 }
 
 export function receiveAutomation(
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
   message: Record<string, unknown>,
 ): boolean {
   if (message.type !== 'automation') return false
   const { takeover, exclusive } = message
   if (!isTakeover(takeover) || typeof exclusive !== 'boolean') return true
-  if (takeover || exclusive) windows.set(key(sourceId, windowId), { takeover, exclusive })
-  else windows.delete(key(sourceId, windowId))
+  if (takeover || exclusive) windows.set(key(runtimeId, windowId), { takeover, exclusive })
+  else windows.delete(key(runtimeId, windowId))
   return true
 }
 /** A window that is gone, or every window of a connection, is held by no one any more. */
-export function removeAutomation(sourceId: string, windowId?: string) {
-  if (windowId !== undefined) return void windows.delete(key(sourceId, windowId))
+export function removeAutomation(runtimeId: string, windowId?: string) {
+  if (windowId !== undefined) return void windows.delete(key(runtimeId, windowId))
   for (const entry of [...windows.keys()])
-    if (entry.startsWith(sourceId + '/')) windows.delete(entry)
+    if (entry.startsWith(runtimeId + '/')) windows.delete(entry)
 }
 /** Another account or instance: none of these windows are its. */
 export function clearAutomation() {

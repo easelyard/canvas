@@ -9,7 +9,7 @@ const items = [
   { id: 'c', value: 3 },
 ]
 
-test('projecting shared order leaves source records intact and retains their identities', () => {
+test('projecting shared order leaves connection records intact and retains their identities', () => {
   const ordered = orderedItems(items, ['c', 'a', 'b'])
   assert.deepEqual(ids(ordered), ['c', 'a', 'b'])
   assert.deepEqual(ids(items), ['a', 'b', 'c'])
@@ -38,8 +38,8 @@ test('shared-order saves coalesce per category and do not lose another category'
   const { useSidebarOrder } = await import('./sidebar-order.ts')
   const scope = effectScope(),
     instance = ref('a'),
-    shared = ref({ canvases: ['a', 'b', 'c'], sources: ['x', 'y'] })
-  const calls: Array<{ kind: 'canvases' | 'sources'; ids: string[]; resolve(): void }> = []
+    shared = ref({ canvases: ['a', 'b', 'c'], connections: ['x', 'y'] })
+  const calls: Array<{ kind: 'canvases' | 'connections'; ids: string[]; resolve(): void }> = []
   const failures: unknown[] = []
   const manager = scope.run(() =>
     useSidebarOrder(
@@ -61,9 +61,9 @@ test('shared-order saves coalesce per category and do not lose another category'
   )!
   manager.remember('canvases', ['b', 'a', 'c'])
   manager.remember('canvases', ['c', 'b', 'a'])
-  manager.remember('sources', ['y', 'x'])
+  manager.remember('connections', ['y', 'x'])
   assert.equal(calls.length, 2)
-  assert.deepEqual(manager.order.value, { canvases: ['c', 'b', 'a'], sources: ['y', 'x'] })
+  assert.deepEqual(manager.order.value, { canvases: ['c', 'b', 'a'], connections: ['y', 'x'] })
   calls[0]!.resolve()
   await new Promise((resolve) => setImmediate(resolve))
   await nextTick()
@@ -82,7 +82,7 @@ test('instance change and failed saves release optimistic order without stale wr
   const { useSidebarOrder } = await import('./sidebar-order.ts')
   const scope = effectScope(),
     instance = ref('a'),
-    shared = ref({ canvases: ['a', 'b'], sources: [] as string[] })
+    shared = ref({ canvases: ['a', 'b'], connections: [] as string[] })
   const waits: Array<ReturnType<typeof Promise.withResolvers<void>>> = [],
     errors: unknown[] = []
   const manager = scope.run(() =>
@@ -100,7 +100,7 @@ test('instance change and failed saves release optimistic order without stale wr
   manager.remember('canvases', ['b', 'a'])
   manager.remember('canvases', ['a', 'b'])
   instance.value = 'b'
-  shared.value = { canvases: ['other'], sources: [] }
+  shared.value = { canvases: ['other'], connections: [] }
   waits[0]!.reject(new Error('old instance failure'))
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(waits.length, 1, 'old queued write never reaches the new instance')

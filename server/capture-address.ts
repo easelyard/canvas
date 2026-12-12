@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 
-/** Canonical presentation URL only; this value never selects the source target. */
+/** Canonical presentation URL only; this value never selects the connection target. */
 export function normalizeCapturePublicBase(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048 || /[\s\\?#]/u.test(value))
     throw new Error('Capture public base must be a canonical HTTP(S) API base')
@@ -56,7 +56,7 @@ export function captureRequestBase(request: IncomingMessage): URL {
 
 /** The authenticated browser supplies the startup command's selected API base.
  * Later proxy requests use their own ingress headers through captureRequestBase.
- * Both addresses are presentation metadata; the source target stays loopback.
+ * Both addresses are presentation metadata; the connection target stays loopback.
  */
 export function captureAddress(
   url: URL,

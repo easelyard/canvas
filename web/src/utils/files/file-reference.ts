@@ -61,27 +61,27 @@ export function readFileReference(data: DataTransfer | null) {
   return isFileReference(data) ? parseFileReference(data.getData(CANVAS_FILE_TYPE)) : undefined
 }
 
-/** An explicit transfer reads only the saved source account, never the active target's URL. */
+/** An explicit transfer reads only the saved connection account, never the active target's URL. */
 export async function readReferencedFile(
   reference: CanvasFileReference,
   access: (instance: string) => FileSourceAccess | undefined,
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ): Promise<File> {
-  const source = access(reference.instance)
-  if (!source) throw new Error('fileTransfer.sourceMissing')
-  if (source.base !== reference.base) throw new Error('fileTransfer.sourceChanged')
-  if (!source.token) throw new Error('fileTransfer.loginRequired')
+  const connection = access(reference.instance)
+  if (!connection) throw new Error('fileTransfer.sourceMissing')
+  if (connection.base !== reference.base) throw new Error('fileTransfer.sourceChanged')
+  if (!connection.token) throw new Error('fileTransfer.loginRequired')
   const assertCurrent = () => {
     signal.throwIfAborted()
     const current = access(reference.instance)
-    if (!current || current.base !== source.base || current.token !== source.token)
+    if (!current || current.base !== connection.base || current.token !== connection.token)
       throw new Error('fileTransfer.sourceChanged')
   }
   assertCurrent()
-  const url = resolveApiUrl(source.base, blobUrl(reference))
+  const url = resolveApiUrl(connection.base, blobUrl(reference))
   const response = await request(url, {
-    headers: { Authorization: `Bearer ${source.token}` },
+    headers: { Authorization: `Bearer ${connection.token}` },
     credentials: 'omit',
     redirect: 'error',
     signal,

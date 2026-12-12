@@ -51,7 +51,7 @@ const counts = computed(() => {
     if (page.value === 'assets') return t('app.assetCount', workspace.state?.assets.count ?? 0)
     return t('automation.sessionCount', workspace.state?.automation.sessions.length ?? 0)
   }
-  if (workspace.pending || workspace.undiscoveredSources.length) return ''
+  if (workspace.pending || workspace.undiscoveredRuntimes.length) return ''
   const windows = workspace.allWindows.length
   if (scene.kind.value === 'overview')
     return view.filtered
@@ -60,7 +60,7 @@ const counts = computed(() => {
           total: windows,
         })
       : t('app.overviewCount', {
-          connections: t('app.connectionCount', workspace.sources.length),
+          connections: t('app.connectionCount', workspace.connections.length),
           windows: t('app.windowCount', windows),
         })
   if (scene.kind.value === 'working-set')

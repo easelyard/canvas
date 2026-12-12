@@ -64,7 +64,7 @@ export type LogWord =
   | 'connected'
   | 'disconnected'
   | 'closed'
-  // a source's watch
+  // a connection's watch
   | 'read'
   // cell messages
   | 'frame'
@@ -90,9 +90,9 @@ export type LogWord =
 export type LogId = string & { [logId]: true }
 declare const logId: unique symbol
 export const logIdentifier = (value: string) => value as LogId
-/** `w` names the window: its source and its own identifier, which the server's log names too. */
-export const logWindow = (resource: { sourceId: string; windowId: string }) =>
-  `${resource.sourceId}/${resource.windowId}` as LogId
+/** `w` names the window: its connection and its own identifier, which the server's log names too. */
+export const logWindow = (resource: { connectionId: string; windowId: string }) =>
+  `${resource.connectionId}/${resource.windowId}` as LogId
 export type LogFields = Record<string, number | boolean | LogWord | LogId | undefined>
 /** A protocol message's type is a word of ours; anything else is not named. */
 export const logType = (value: unknown) =>

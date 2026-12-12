@@ -1,7 +1,7 @@
-import { runOperation, sourceOperation } from './source-cli.ts'
-import { runSourceHelper } from './source-command.ts'
+import { runOperation, connectionOperation } from './source-cli.ts'
+import { runConnectionHelper } from './source-command.ts'
 import { withoutFileLocation } from '../shared/content-candidates.ts'
-import type { Source } from './state.ts'
+import type { Connection } from './state.ts'
 
 export interface SourceFile {
   filename: string
@@ -12,7 +12,7 @@ export interface SourceFile {
 
 /** A single bounded metadata check; no candidate file is opened or read. */
 export async function regularSourceFiles(
-  source: Source,
+  connection: Connection,
   paths: string[],
   signal: AbortSignal,
 ): Promise<Map<string, string>> {
@@ -34,14 +34,14 @@ export async function regularSourceFiles(
   let indexes: unknown
   try {
     indexes = JSON.parse(
-      await runOperation(source, 'check-files', [], {
+      await runOperation(connection, 'check-files', [], {
         input: JSON.stringify(candidates),
         signal,
         timeoutMs: 5000,
       }),
     )
   } catch {
-    throw new Error(signal.aborted ? 'Scan cancelled' : 'Could not check source files')
+    throw new Error(signal.aborted ? 'Scan cancelled' : 'Could not check connection files')
   }
   if (
     !Array.isArray(indexes) ||
@@ -63,9 +63,9 @@ export async function regularSourceFiles(
   )
 }
 
-/** One user-selected file over the configured source transport; no shell expansion. */
+/** One user-selected file over the configured connection transport; no shell expansion. */
 export async function readSourceFile(
-  source: Source,
+  connection: Connection,
   path: string,
   signal: AbortSignal,
 ): Promise<SourceFile> {
@@ -76,11 +76,61 @@ export async function readSourceFile(
   )
     throw new Error('Invalid file path')
   signal.throwIfAborted()
+  if (connection.transport === 'connect') {
+    const transfer = await connectionOperation(connection, 'read-file', [path])
+    signal.throwIfAborted()
+    const reader = transfer.stdout[Symbol.asyncIterator]()
+    let header = Buffer.alloc(0),
+      remainder = Buffer.alloc(0)
+    while (true) {
+      signal.throwIfAborted()
+      const next = await reader.next()
+      if (next.done) throw new Error('Invalid file response')
+      const chunk = Buffer.from(next.value)
+      const end = chunk.indexOf(10)
+      header = Buffer.concat([header, end < 0 ? chunk : chunk.subarray(0, end)])
+      if (header.length > 8192) {
+        transfer.stop()
+        throw new Error('Invalid file response')
+      }
+      if (end >= 0) {
+        remainder = chunk.subarray(end + 1)
+        break
+      }
+    }
+    const metadata = JSON.parse(header.toString()) as { filename: string; size: number }
+    if (!metadata.filename || !Number.isSafeInteger(metadata.size) || metadata.size < 0) {
+      transfer.stop()
+      throw new Error('Invalid file response')
+    }
+    let received = remainder.length
+    const chunks = (async function* () {
+      if (remainder.length) yield remainder
+      for await (const chunk of transfer.stdout) {
+        signal.throwIfAborted()
+        received += chunk.length
+        if (received > metadata.size) throw new Error('Invalid file response')
+        yield chunk
+      }
+      if (received !== metadata.size) throw new Error('Invalid file response')
+      const code = await transfer.exited
+      if (code !== 0) throw new Error('Could not read this file')
+    })()
+    return {
+      filename: metadata.filename,
+      size: metadata.size,
+      chunks,
+      close: async () => {
+        transfer.stop()
+        await transfer.exited.catch(() => {})
+      },
+    }
+  }
   let stderr = '',
     failure: Error | undefined
-  const command = await sourceOperation(source, 'read-file', [path])
+  const command = await connectionOperation(connection, 'read-file', [path])
   signal.throwIfAborted()
-  const helper = runSourceHelper(command, {
+  const helper = runConnectionHelper(command, {
     signal,
     failed(reason) {
       failure ||= new Error(
@@ -96,7 +146,7 @@ export async function readSourceFile(
     stderr = (stderr + chunk.toString()).slice(-1200)
   })
   child.once('error', () => {
-    failure ||= new Error('Cannot connect to the source')
+    failure ||= new Error('Cannot connect to the connection')
   })
   const done = helper.exited.then((code) => {
     if (code !== 0) failure ||= new Error(stderr.trim() || 'Could not read this file')

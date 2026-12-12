@@ -23,7 +23,7 @@ export function useMembership(scene: CanvasScene) {
 
   function member(target: MembershipTarget, canvas: Canvas): boolean {
     return target.kind === 'terminal'
-      ? !!nodeForWindow(canvas, target.sourceId, target.windowId)
+      ? !!nodeForWindow(canvas, target.runtimeId, target.windowId)
       : !!nodeForCard(canvas, target.nodeId, target.assetId)
   }
 
@@ -57,7 +57,7 @@ export function useMembership(scene: CanvasScene) {
   async function leave(target: MembershipTarget, canvas: Canvas) {
     const node =
       target.kind === 'terminal'
-        ? nodeForWindow(canvas, target.sourceId, target.windowId)
+        ? nodeForWindow(canvas, target.runtimeId, target.windowId)
         : nodeForCard(canvas, target.nodeId, target.assetId)
     if (!node) return
     // Leaving the canvas being shown is that canvas's own remove: it keeps the undo offer.

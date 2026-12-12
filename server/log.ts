@@ -1,6 +1,6 @@
 // The server's diagnostic log, in the browser log's line format (shared/log-line.ts).
 // - Detail is off unless `NODE_DEBUG` names its category: `canvas:link` for sockets, channels
-//   and what travels on them, `canvas:source` for the connections kept to each source.
+//   and what travels on them, `canvas:connection` for the connections kept to each connection.
 //   `NODE_DEBUG=canvas:*` names both. Lines go to stderr.
 // - Problems are process warnings of type `CanvasWarning`, on unless Node is started with
 //   `--disable-warning=CanvasWarning` (or `--no-warnings`).
@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { debuglog } from 'node:util'
 import { logLine, type LogEvent, type LogFields } from '../shared/log-line.ts'
 
-export type LogCategory = 'link' | 'source'
+export type LogCategory = 'link' | 'connection'
 export type WarningCode =
   'CANVAS_EVENT_LOOP' | 'CANVAS_TUNNEL' | 'CANVAS_STALL' | 'CANVAS_RECORDING'
 
@@ -18,7 +18,7 @@ const line = (event: LogEvent, fields?: LogFields) =>
 
 const categories: Record<LogCategory, boolean> = {
   link: debuglog('canvas:link').enabled,
-  source: debuglog('canvas:source').enabled,
+  connection: debuglog('canvas:connection').enabled,
 }
 /** Whether a category is on, for a caller that would measure something only to log it. */
 export const logging = (category: LogCategory) => categories[category]

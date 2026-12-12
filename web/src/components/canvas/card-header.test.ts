@@ -8,15 +8,15 @@ import { fileURLToPath } from 'node:url'
 // decides which shortcuts show through useHeaderCapacity. Headers that did this each their own way
 // disagreed about what a touch header shows, so these tests fail any copy of either.
 const root = fileURLToPath(new URL('../..', import.meta.url))
-const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+const connections = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => /\.(vue|ts|css)$/.test(name) && !name.endsWith('.test.ts'))
   .map((name) => ({
     name: name.split(path.sep).join('/'),
-    source: readFileSync(path.join(root, name), 'utf8'),
+    connection: readFileSync(path.join(root, name), 'utf8'),
   }))
 const using = (pattern: RegExp, allowed: string[]) =>
-  sources
-    .filter(({ name, source }) => pattern.test(source) && !allowed.includes(name))
+  connections
+    .filter(({ name, connection }) => pattern.test(connection) && !allowed.includes(name))
     .map(({ name }) => name)
 
 test('only CardHeader lays a header around the camera', () => {
@@ -43,7 +43,9 @@ test('only useHeaderCapacity decides which shortcuts a header shows', () => {
 })
 
 test('split CardHeader halves clip overflow so trailing controls cannot cover the title', () => {
-  const header = sources.find(({ name }) => name === 'components/canvas/CardHeader.vue')!.source
+  const header = connections.find(
+    ({ name }) => name === 'components/canvas/CardHeader.vue',
+  )!.connection
   assert.match(
     header,
     /header\.card-header\.split\s*>\s*\.card-header-lead\s*\{[^}]*overflow:\s*hidden/,
@@ -55,9 +57,9 @@ test('split CardHeader halves clip overflow so trailing controls cannot cover th
 })
 
 test('preview dialog keeps FileStepper out of touch split headers', () => {
-  const preview = sources.find(
+  const preview = connections.find(
     ({ name }) => name === 'components/files/DownloadPreviewDialog.vue',
-  )!.source
+  )!.connection
   const actionsBlock = preview.slice(
     preview.indexOf('class="download-preview-actions"'),
     preview.indexOf('</template>\n      </CardHeader>'),

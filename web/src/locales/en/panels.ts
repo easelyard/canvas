@@ -39,10 +39,10 @@ export default {
     popupBlocked: 'Allow pop-ups to open the site preview.',
     trustTitle: 'Run this page?',
     trustDescription:
-      'This runs scripts from the source directory with access to the Canvas server origin. Only continue for content you trust.',
+      'This runs scripts from the connection directory with access to the Canvas server origin. Only continue for content you trust.',
     trustConfirm: 'Trust and open',
     raw: 'Open raw file',
-    source: 'Show source',
+    connection: 'Show connection',
     rendered: 'Render document',
     wrap: 'Wrap text',
     close: 'Close preview',

@@ -12,18 +12,17 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { updateAsset } from '../../composables/files/assets'
 import { useSubmit } from '../../composables/use-submit'
 
-// Which terminal an Asset belongs to, chosen in the same tree as Add windows, one row at a time:
-// no terminal, a connection alone, or a terminal of it.
+// Which Runtime or window an Asset belongs to, chosen in the shared window tree.
 const props = defineProps<{ asset: AssetView }>()
 const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
 const choice = ref(
-  props.asset.sourceId
+  props.asset.runtimeId
     ? props.asset.windowId
-      ? `${props.asset.sourceId}/${props.asset.windowId}`
-      : props.asset.sourceId
+      ? `${props.asset.runtimeId}/${props.asset.windowId}`
+      : props.asset.runtimeId
     : '',
 )
 const selected = computed({
@@ -34,10 +33,10 @@ const selected = computed({
 })
 const { busy, error, run } = useSubmit()
 async function submit() {
-  const [sourceId, windowId] = choice.value.split('/')
+  const [runtimeId, windowId] = choice.value.split('/')
   const saved = await run(() =>
     updateAsset(props.asset, {
-      association: sourceId ? { sourceId, ...(windowId ? { windowId } : {}) } : null,
+      association: runtimeId ? { runtimeId, ...(windowId ? { windowId } : {}) } : null,
     }),
   )
   if (saved) emit('close', true)
@@ -64,7 +63,8 @@ async function submit() {
         />
         <WindowPickerTree
           v-model:selected="selected"
-          :sources="workspace.sources"
+          :connections="workspace.connections"
+          :runtimes="workspace.runtimes"
           :resources="workspace.resources"
           :query="search"
           :fresh="workspace.freshStatuses"

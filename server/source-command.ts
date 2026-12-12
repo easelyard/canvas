@@ -1,7 +1,7 @@
-// Running commands on a source: locally or over its SSH target.
+// Running commands on a connection: locally or over its SSH target.
 import { execFile, spawn } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
-import type { Source } from './state.ts'
+import type { RuntimeConnection, Connection } from './state.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
 
 export const COMMAND_TIMEOUT = 15_000
@@ -53,20 +53,31 @@ export function parseSshTarget(target: string): {
   return { destination: target }
 }
 
-export function validateSource(source: Source): void {
-  if (!source.id || !source.name || !['local', 'ssh'].includes(source.transport))
-    throw new Error('Invalid source')
-  if (source.transport === 'ssh') parseSshTarget(source.target ?? '')
-  if (!['herdr', 'hc'].includes(source.runtime)) throw new Error('Invalid runtime')
-  validateHerdrLocation(source)
-  for (const value of [source.herdrSession, source.sshIdentityFile, source.sshKnownHostsFile]) {
+export function validateConnection(connection: Connection | RuntimeConnection): void {
+  if (
+    !connection.id ||
+    !connection.name ||
+    !['local', 'ssh', 'connect'].includes(connection.transport)
+  )
+    throw new Error('Invalid connection')
+  if (connection.transport === 'ssh') parseSshTarget(connection.target ?? '')
+  if ('runtime' in connection)
+    validateHerdrLocation({
+      herdrSession: connection.herdrSession,
+      herdrSocket: connection.herdrSocket,
+    })
+  for (const value of [
+    'herdrSession' in connection ? connection.herdrSession : undefined,
+    connection.sshIdentityFile,
+    connection.sshKnownHostsFile,
+  ]) {
     if (value && /[\x00-\x1f\x7f]/u.test(value))
-      throw new Error('Source values cannot contain control characters')
+      throw new Error('Connection values cannot contain control characters')
   }
 }
 
-export function sshOptions(source: Source): string[] {
-  const ssh = parseSshTarget(source.target!)
+export function sshOptions(connection: Connection): string[] {
+  const ssh = parseSshTarget(connection.target!)
   const options = [
     '-T',
     '-o',
@@ -81,26 +92,27 @@ export function sshOptions(source: Source): string[] {
     'ServerAliveCountMax=3',
   ]
   if (ssh.port) options.push('-p', ssh.port)
-  if (source.sshIdentityFile) options.push('-i', source.sshIdentityFile, '-o', 'IdentitiesOnly=yes')
-  if (source.sshKnownHostsFile)
+  if (connection.sshIdentityFile)
+    options.push('-i', connection.sshIdentityFile, '-o', 'IdentitiesOnly=yes')
+  if (connection.sshKnownHostsFile)
     options.push(
       '-o',
-      `UserKnownHostsFile="${source.sshKnownHostsFile.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`,
+      `UserKnownHostsFile="${connection.sshKnownHostsFile.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`,
     )
   return [...options, '--', ssh.destination]
 }
 
-/** How long a helper on a source may go without a sign of life. */
+/** How long a helper on a connection may go without a sign of life. */
 const HELPER_IDLE_MS = 60_000
 /** How long a helper asked to stop has before it is killed. */
 const HELPER_KILL_MS = 2000
 
 /**
- * Runs one Canvas CLI operation on the source for a transfer. It fails as stalled once `renew` has
+ * Runs one Canvas CLI operation on the connection for a transfer. It fails as stalled once `renew` has
  * not been called for a minute, or as cancelled when `signal` aborts; `stop` asks it to end, and
  * kills it if it has not two seconds later. `exited` resolves with its exit code.
  */
-export function runSourceHelper(
+export function runConnectionHelper(
   command: { file: string; args: string[]; env: NodeJS.ProcessEnv },
   options: {
     signal: AbortSignal
@@ -147,9 +159,9 @@ export function runSourceHelper(
 }
 
 export async function editorAuthority(
-  source: Source,
+  connection: Connection,
 ): Promise<{ hostName: string; user: string; port: number }> {
-  if (source.transport === 'local') {
+  if (connection.transport === 'local') {
     const listener = process.env.CANVAS_HOST
     const hostName =
       process.env.CANVAS_PUBLIC_SSH_HOST ||
@@ -162,10 +174,10 @@ export async function editorAuthority(
       port: Number(process.env.CANVAS_PUBLIC_SSH_PORT || 22),
     }
   }
-  // Resolve an existing source's SSH alias and defaults on the Canvas server.
+  // Resolve an existing connection's SSH alias and defaults on the Canvas server.
   // Only these three non-secret fields leave this function; identity paths,
   // jump commands and the rest of the client's configuration never enter URLs.
-  const config = await execute({ file: 'ssh', args: ['-G', ...sshOptions(source)] })
+  const config = await execute({ file: 'ssh', args: ['-G', ...sshOptions(connection)] })
   const fields = new Map(
     config.split(/\r?\n/u).flatMap((line) => {
       const match = /^(hostname|user|port)\s+(.+)$/u.exec(line)
@@ -180,9 +192,10 @@ export async function editorAuthority(
   return { hostName, user, port }
 }
 
-export async function runRemoteShell(source: Source, command: string): Promise<string> {
-  if (source.transport !== 'ssh') throw new Error('Remote shell is only available for SSH sources')
-  return await execute({ file: 'ssh', args: [...sshOptions(source), command] })
+export async function runRemoteShell(connection: Connection, command: string): Promise<string> {
+  if (connection.transport !== 'ssh')
+    throw new Error('Remote shell is only available for SSH connections')
+  return await execute({ file: 'ssh', args: [...sshOptions(connection), command] })
 }
 
 export function commandEnvironment(): NodeJS.ProcessEnv {

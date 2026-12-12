@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import { Store, type Canvas, type Source } from './state.ts'
+import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict, assetNameSchema, UNDO_MS } from './asset-records.ts'
@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { AssetView } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
 
 const upload = { kind: 'upload' } as const,
   cli = { kind: 'cli' } as const
@@ -23,11 +23,16 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-asset-records-'))
   const store = new Store(join(root, 'canvas.db')),
     files = new AssetStore(root, store)
-  const source = store.put<Source>('source', {
+  const connection = store.put<Connection>('connection', {
     id: testSourceId(),
     name: 'Fixture',
-    runtime: 'herdr',
     transport: 'local',
+  })
+  const runtime = store.put<Runtime>('runtime', {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
   })
   const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'One', nodes: [] })
   const app = createApp(
@@ -60,7 +65,7 @@ async function fixture(t: TestContext) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  return { root, store, files, records: store.assets, source, canvas, blob, request }
+  return { root, store, files, records: store.assets, connection, runtime, canvas, blob, request }
 }
 
 test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing paths', async (t) => {
@@ -68,7 +73,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
   const [a, b] = [await f.blob('alpha'), await f.blob('beta')]
   const asset = f.records.create({
     provenance: cli,
-    association: { sourceId: f.source.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, windowId: 'w1' },
     files: [
       { path: 'site/index.html', hash: a },
       { path: 'site/img/logo.png', hash: b },
@@ -252,7 +257,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
     files: [{ path: 'page/index.html', hash: index.hash }],
     name: 'Landing page',
     description: 'A single page site',
-    association: { sourceId: f.source.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, windowId: 'w1' },
     canvas: { canvasId: f.canvas.id, x: 0, y: 0 },
   })
   assert.equal(created.status, 201, await created.clone().text())
@@ -286,14 +291,14 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert.equal(
     (
       await f.request(`/api/assets/${asset.id}`, 'PATCH', {
-        association: { sourceId: testSourceId() },
+        association: { runtimeId: testRuntimeId() },
       })
     ).status,
     400,
-    'only an existing connection can own an Asset',
+    'only an existing Runtime can own an Asset',
   )
   const cleared = await f.request(`/api/assets/${asset.id}`, 'PATCH', { association: null })
-  assert.equal((await cleared.json()).sourceId, undefined)
+  assert.equal((await cleared.json()).runtimeId, undefined)
   const archive = await f.request(`/api/assets/${asset.id}/archive`)
   assert.equal(archive.headers.get('content-type'), 'application/zip')
   assert.match(archive.headers.get('content-disposition')!, /Landing page\.zip/u)
@@ -367,14 +372,19 @@ test('a path that leaves and returns continues its numbers, and a trailing slash
 test('pushes are dated apart from edits, and each version keeps the connection it was read from', async (t) => {
   const f = await fixture(t)
   const [a, b, c] = [await f.blob('a'), await f.blob('b'), await f.blob('c')]
-  const other = f.store.put<Source>('source', {
+  const other = f.store.put<Connection>('connection', {
     id: testSourceId(),
     name: 'Other',
-    runtime: 'herdr',
     transport: 'local',
   })
-  const fromA = { sourceId: f.source.id, sourceKey: 'key-a', path: '/a/site/page.html' },
-    fromB = { sourceId: other.id, sourceKey: 'key-b', path: '/b/page.html' }
+  f.store.put<Runtime>('runtime', {
+    id: testRuntimeId(),
+    connectionId: other.id,
+    name: 'herdr',
+    runtime: 'herdr',
+  })
+  const fromA = { connectionId: f.connection.id, sourceKey: 'key-a', path: '/a/site/page.html' },
+    fromB = { connectionId: other.id, sourceKey: 'key-b', path: '/b/page.html' }
   const asset = f.records.create({
     provenance: cli,
     pushed: true,
@@ -473,7 +483,7 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
 test('timelines come a page at a time, newest first, for everything or one terminal', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('page')
-  const terminal = { sourceId: f.source.id, windowId: 'w1' }
+  const terminal = { runtimeId: f.runtime.id, windowId: 'w1' }
   // Created one after another: the clock may not move between them, the row order still does.
   const made = Array.from({ length: 7 }, (_, index) =>
     f.records.create({
@@ -515,7 +525,7 @@ test('timelines come a page at a time, newest first, for everything or one termi
   assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, made[0]!.id)
   // Over HTTP, with the browser's query.
   const response = await f.request(
-    `/api/assets?order=created&size=2&page=2&sourceId=${f.source.id}&windowId=w1`,
+    `/api/assets?order=created&size=2&page=2&runtimeId=${f.runtime.id}&windowId=w1`,
   )
   assert.equal(response.status, 200)
   const body = (await response.json()) as { items: { id: string }[]; total: number; page: number }
@@ -530,7 +540,7 @@ test('timelines come a page at a time, newest first, for everything or one termi
   )
   assert.equal(f.records.page({ order: 'created', size: 50, provenance: 'scan' }).total, 0)
   const filtered = (await (
-    await f.request(`/api/assets?provenance=upload&sourceId=${f.source.id}&windowId=w1`)
+    await f.request(`/api/assets?provenance=upload&runtimeId=${f.runtime.id}&windowId=w1`)
   ).json()) as { total: number }
   assert.equal(filtered.total, 0, 'filters combine')
   assert.equal(
@@ -545,7 +555,7 @@ test('provenance records each write with its names then, and nothing can change 
   const [a, b] = [await f.blob('a'), await f.blob('b')]
   const asset = f.records.create({
     provenance: { kind: 'cli', connection: 'Fixture', window: 'Build' },
-    association: { sourceId: f.source.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, windowId: 'w1' },
     files: [{ path: 'notes.md', hash: a, sourcePath: '/home/u/notes.md' }],
   })
   const pushed = { kind: 'cli', connection: 'Fixture', window: 'Build', path: '/home/u/notes.md' }
@@ -610,7 +620,7 @@ test("a browser upload is the user's, with no names, whatever terminal it belong
   const created = (await (
     await f.request('/api/assets', 'POST', {
       files: [{ path: 'a.txt', hash }],
-      association: { sourceId: f.source.id, windowId: 'w1' },
+      association: { runtimeId: f.runtime.id, windowId: 'w1' },
     })
   ).json()) as { id: string; provenance: unknown }
   assert.deepEqual(created.provenance, { kind: 'upload' })
@@ -626,7 +636,7 @@ test("a browser upload is the user's, with no names, whatever terminal it belong
 test('the shared state holds a summary of Assets, not the Assets themselves', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('summary')
-  const terminal = { sourceId: f.source.id, windowId: 'w1' }
+  const terminal = { runtimeId: f.runtime.id, windowId: 'w1' }
   const before = f.store.snapshot().assets
   assert.deepEqual(before, {
     revision: before.revision,
@@ -649,10 +659,19 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   const after = f.store.snapshot()
   assert(after.assets.revision > before.revision, 'every change moves the revision on')
   assert.equal(after.assets.count, 2)
-  assert.deepEqual(after.assets.unseen, [`${f.source.id}/w1`])
+  assert.deepEqual(after.assets.unseen, [`${f.runtime.id}/w1`])
   assert.deepEqual(
     announced,
-    [{ kind: 'asset', assetId: pushed.id, title: 'report.md', ...terminal }],
+    [
+      {
+        kind: 'asset',
+        assetId: pushed.id,
+        title: 'report.md',
+        connectionId: f.connection.id,
+        runtimeId: f.runtime.id,
+        windowId: 'w1',
+      },
+    ],
     'a push is announced as it happens, once; an upload is not a push',
   )
   assert.equal('assetSeen' in after, false)
@@ -671,7 +690,11 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     association: terminal,
     files: [{ path: 'again.md', hash }],
   })
-  assert.deepEqual(f.store.snapshot().assets.unseen, [`${f.source.id}/w1`], 'the new one is unread')
+  assert.deepEqual(
+    f.store.snapshot().assets.unseen,
+    [`${f.runtime.id}/w1`],
+    'the new one is unread',
+  )
   await tick()
   for (const asset of f.records.views()) f.records.markRead(asset.id)
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])

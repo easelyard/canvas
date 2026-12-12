@@ -11,7 +11,7 @@ import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
 import { contentFontReady } from '../../composables/settings/content-font'
-import type { Canvas, Source } from '../../api/types'
+import type { Canvas, Connection } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
 import { connectionIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
@@ -73,7 +73,8 @@ watch(
   },
 )
 
-const resourceOf = (source: Source) => workspace.resources.find((item) => item.id === source.id)
+const resourceOf = (connection: Connection) =>
+  workspace.resources.find((item) => item.id === connection.id)
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
 const dnd = useDnd()
 function agentsOf(canvas?: Canvas, resources = workspace.resources) {
@@ -81,8 +82,8 @@ function agentsOf(canvas?: Canvas, resources = workspace.resources) {
     canvas,
     resources,
     view.order,
-    (sourceId, windowId) =>
-      dnd.windowMuted(sourceId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+    (connectionId, windowId) =>
+      dnd.windowMuted(connectionId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
   )
 }
 /** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
@@ -92,15 +93,15 @@ function workingSetAgents() {
     ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
     : entries
 }
-function sourceTitle(source: Source) {
-  const version = resourceOf(source)?.serverVersion
+function sourceTitle(connection: Connection) {
+  const version = resourceOf(connection)?.serverVersion
   const address =
-    source.transport === 'local' ? t('app.local') : source.target?.replace(/^ssh:\/\//, '')
-  return `${source.name} · ${address}${version ? ` · herdr ${version}` : ''}`
+    connection.transport === 'local' ? t('app.local') : connection.target?.replace(/^ssh:\/\//, '')
+  return `${connection.name} · ${address}${version ? ` · herdr ${version}` : ''}`
 }
 function showSource(id: string) {
   shell.connectionsOpen = false
-  void scene.visit('overview', { fitNodeId: `source:${id}` })
+  void scene.visit('overview', { fitNodeId: `connection:${id}` })
 }
 async function newCanvas() {
   shell.sidebarOpen = false
@@ -225,39 +226,39 @@ function addConnection() {
           @click="addConnection"
         />
       </div>
-      <div class="source-nav">
+      <div class="connection-nav">
         <SidebarList
           :key="activeInstanceId"
           :items="workspace.orderedSources"
-          @reorder="(ids) => workspace.rememberSidebarOrder('sources', ids)"
+          @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
         >
-          <template #default="{ item: source, hint }">
+          <template #default="{ item: connection, hint }">
             <CanvasNavItem
-              class="source-nav-item"
+              class="connection-nav-item"
               icon="i-lucide-server"
               :fresh="workspace.freshStatuses"
-              :name="source.name"
-              :title="sourceTitle(source)"
+              :name="connection.name"
+              :title="sourceTitle(connection)"
               v-bind="{
                 ...connectionIndicator(
-                  resourceOf(source),
+                  resourceOf(connection),
                   t('terminal.connection.connecting'),
                   dnd.windowMuted,
                 ),
-                ...agentList(`source:${source.id}`),
+                ...agentList(`connection:${connection.id}`),
               }"
               :agents="
                 () =>
                   agentsOf(
                     undefined,
-                    workspace.resources.filter((item) => item.id === source.id),
+                    workspace.resources.filter((item) => item.id === connection.id),
                   )
               "
               :actions-available="scene.reveal.available.value"
               :aria-description="hint"
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
               @go="(target) => scene.reveal.goTo('overview', target)"
-              @select="showSource(source.id)"
+              @select="showSource(connection.id)"
             />
           </template>
         </SidebarList>

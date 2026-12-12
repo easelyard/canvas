@@ -236,7 +236,7 @@ async function fixture(
   }
 }
 
-test('native notifications remain source-wide ephemeral events, separate from terminal text', async (t) => {
+test('native notifications remain connection-wide ephemeral events, separate from terminal text', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
   t.after(() => client.kill())
@@ -761,7 +761,7 @@ test('native metadata changes arrive independently of frames, deduplicate and re
   assert.equal(updates.at(-1)?.status, 'idle')
 })
 
-test('titles come from the API source: a title change alone republishes, the endpoint snapshot is ignored', async (t) => {
+test('titles come from the API connection: a title change alone republishes, the endpoint snapshot is ignored', async (t) => {
   const titles = new PaneTitles(),
     f = await fixture(t, { titles }),
     client = await f.connect()

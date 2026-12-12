@@ -381,7 +381,7 @@ export function projectTab(
           ? {
               unsupported:
                 typeof node.content?.terminal === 'string'
-                  ? 'Connect this machine as a separate Canvas SSH source'
+                  ? 'Connect this machine as a separate Canvas SSH connection'
                   : typeof node.content?.mod === 'string'
                     ? `Herdr mod: ${node.content.mod}`
                     : `Unsupported Herdr block: ${node.type}`,
@@ -776,11 +776,11 @@ export class CoreLayout {
   ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
     const snapshot = await this.snapshot()
-    const source = sourceSpaceId ? this.target(snapshot, sourceSpaceId).space : undefined
-    const on = source?.machine,
+    const connection = sourceSpaceId ? this.target(snapshot, sourceSpaceId).space : undefined
+    const on = connection?.machine,
       id = `s-${randomUUID()}`,
       tab = `t-${randomUUID()}`
-    const folder = source ? this.folderFor(snapshot, source, referenceWindowId) : {}
+    const folder = connection ? this.folderFor(snapshot, connection, referenceWindowId) : {}
     const started = await this.start(folder.cwd, on),
       used = started.cwd || folder.cwd || '',
       address = started.address
@@ -951,14 +951,14 @@ export class CoreLayout {
       return this.paneAction(spaceId, tabId, paneId, action, authorized)
     }
     const id = `p-${randomUUID()}`
-    const source = snapshot.terminals.find((item) => item.address === original.terminal)
+    const connection = snapshot.terminals.find((item) => item.address === original.terminal)
     const address =
       action.action === 'split-right' || action.action === 'split-down'
         ? (
             await this.start(
-              source?.foreground?.cwd || source?.cwd || space.folder || undefined,
+              connection?.foreground?.cwd || connection?.cwd || space.folder || undefined,
               on,
-              source ? { cols: source.cols, rows: source.rows } : undefined,
+              connection ? { cols: connection.cols, rows: connection.rows } : undefined,
             )
           ).address
         : undefined

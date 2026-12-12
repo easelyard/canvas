@@ -4,10 +4,17 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import { Store, type Canvas, type ComposerView, type NoteNode, type Source } from './state.ts'
+import {
+  Store,
+  type Canvas,
+  type ComposerView,
+  type NoteNode,
+  type Connection,
+  type Runtime,
+} from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
@@ -22,11 +29,16 @@ function fixture(t: TestContext) {
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const source = store.put<Source>('source', {
+  const connection = store.put<Connection>('connection', {
     id: testSourceId(),
     name: 'Fixture',
-    runtime: 'herdr',
     transport: 'local',
+  })
+  const runtime = store.put<Runtime>('runtime', {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
   })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
@@ -63,7 +75,7 @@ function fixture(t: TestContext) {
     store,
     patch,
     canvas: `/api/canvases/${canvas.id}`,
-    composer: `/api/sources/${source.id}/windows/window/composer`,
+    composer: `/api/runtimes/${runtime.id}/windows/window/composer`,
     note: () =>
       store
         .get<Canvas>('canvas', canvas.id)!
@@ -126,10 +138,11 @@ test('a layout write that a newer one from its page overtook is acknowledged and
 
 test('a window size shared by two canvases is ordered across them', async (t) => {
   const f = fixture(t)
+  const runtimeId = f.store.list<Runtime>('runtime')[0]!.id
   const card = {
     id: 'terminal',
     type: 'terminal' as const,
-    sourceId: testSourceId(),
+    runtimeId,
     spaceId: 'space',
     windowId: 'window',
     x: 0,
@@ -151,7 +164,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
     'page.1',
   )
   assert.equal(late.status, 200)
-  assert.equal(f.store.windowSize(card.sourceId, card.windowId).width, 700)
+  assert.equal(f.store.windowSize(card.runtimeId, card.windowId).width, 700)
   assert.equal(f.store.get<Canvas>('canvas', a!.id)!.nodes[0]!.x, 40, 'positions stay per canvas')
 })
 

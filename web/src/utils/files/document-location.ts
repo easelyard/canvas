@@ -10,25 +10,25 @@ export function documentLocation(href: string) {
     )
       return
     const root = new URL(current.pathname.replace(/\/api\/document\//u, '/api/capture/'), current)
-    const source = new URL(path.replace(/^\//u, ''), root)
+    const connection = new URL(path.replace(/^\//u, ''), root)
     if (
-      source.origin !== root.origin ||
-      !source.pathname.startsWith(root.pathname) ||
-      source.username ||
-      source.password
+      connection.origin !== root.origin ||
+      !connection.pathname.startsWith(root.pathname) ||
+      connection.username ||
+      connection.password
     )
       return
-    const filename = decodeURIComponent(source.pathname.split('/').at(-1) || '')
-    const raw = new URL(source)
+    const filename = decodeURIComponent(connection.pathname.split('/').at(-1) || '')
+    const raw = new URL(connection)
     raw.searchParams.set('canvas', 'raw')
-    const download = new URL(source)
+    const download = new URL(connection)
     download.searchParams.set('canvas', 'download')
     return {
-      source,
+      connection,
       raw,
       download,
       filename,
-      resources: { root: root.href, document: source.href },
+      resources: { root: root.href, document: connection.href },
     }
   } catch {
     return

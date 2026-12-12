@@ -3,7 +3,7 @@
   "entry": [
     "web/notification-worker.js",
     "cli/main.ts",
-    "cli/source.mjs",
+    "cli/connection.mjs",
     "scripts/build-*.ts",
     "preview/{boot,sw,markdown}.ts",
     "preview/listing.css",

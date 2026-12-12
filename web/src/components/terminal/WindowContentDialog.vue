@@ -22,14 +22,16 @@ import { filePreview } from '../../utils/files/file-preview'
 import FileIcon from '../files/FileIcon.vue'
 import { forwardSourceUrl, presentUrl } from '../../composables/terminal/urls'
 import { useMobileLayout } from '../../composables/mobile-layout'
+import { useWorkspaceStore } from '../../stores/workspace'
 
-type Target = { sourceId: string; spaceId: string; windowId: string; name: string }
+type Target = { runtimeId: string; spaceId: string; windowId: string; name: string }
 type FileItem = Extract<WindowContentItem, { kind: 'file' }>
 type FileAction = 'download' | 'preview'
 const props = defineProps<{ target: Target | null }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
+const workspace = useWorkspaceStore()
 const result = shallowRef<{ scan: WindowContentScan; target: Target }>()
 const loading = ref(false)
 const opening = ref('')
@@ -47,7 +49,7 @@ const { result: windowPage } = useAssetPage(() =>
         order: order.value,
         size: 100,
         page: 1,
-        window: { sourceId: props.target.sourceId, windowId: props.target.windowId },
+        window: { runtimeId: props.target.runtimeId, windowId: props.target.windowId },
       }
     : undefined,
 )
@@ -74,7 +76,7 @@ const panes = computed(
       })) || [],
 )
 const windowPath = (target: Target) =>
-  `/api/sources/${segment(target.sourceId)}/spaces/${segment(target.spaceId)}/windows/${segment(target.windowId)}`
+  `/api/runtimes/${segment(target.runtimeId)}/spaces/${segment(target.spaceId)}/windows/${segment(target.windowId)}`
 let scanRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
 let retryItem: { item: FileItem; action: FileAction } | undefined
@@ -203,7 +205,8 @@ async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
   error.value = ''
   try {
     const opened = await forwardSourceUrl(
-      snapshot.target.sourceId,
+      workspace.runtimes.find((runtime) => runtime.id === snapshot.target.runtimeId)
+        ?.connectionId || '',
       item.url,
       context,
       current.signal,

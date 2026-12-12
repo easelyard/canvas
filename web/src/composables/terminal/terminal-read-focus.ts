@@ -29,7 +29,7 @@ watch(
 
 /** Logical attention is independent of the DOM keyboard/input controller. */
 export function prepareTerminalReadFocus(focus: WindowFocus) {
-  for (const session of windowSessions(focus.sourceId, focus.windowId)) {
+  for (const session of windowSessions(focus.runtimeId, focus.windowId)) {
     if (!online(session)) continue
     session.readGeneration = (session.readGeneration || 0) + 1
     session.readGesture = true
@@ -53,7 +53,7 @@ export function setTerminalReadFocus(focus?: WindowFocus) {
 export function refreshReadFocus() {
   const session =
     logicalFocus &&
-    [...windowSessions(logicalFocus.sourceId, logicalFocus.windowId)].find(
+    [...windowSessions(logicalFocus.runtimeId, logicalFocus.windowId)].find(
       (session) => session.host?.isConnected,
     )
   const host = session?.host
@@ -95,7 +95,7 @@ export function refreshReadFocus() {
   const previous = terminalReadFocus.value
   if (
     !previous ||
-    previous.sourceId !== next.sourceId ||
+    previous.runtimeId !== next.runtimeId ||
     previous.windowId !== next.windowId ||
     previous.paneId !== next.paneId ||
     !sameCompletion(previous.painted, next.painted)
@@ -139,7 +139,7 @@ export function reportViewState(session: Session) {
   const focused =
     visible &&
     !!focus &&
-    focus.sourceId === session.resource.sourceId &&
+    focus.runtimeId === session.resource.runtimeId &&
     focus.windowId === session.resource.windowId
   if (session.reportedVisible === visible && session.reportedFocused === focused) return
   session.reportedVisible = visible

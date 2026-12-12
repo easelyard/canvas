@@ -213,7 +213,7 @@ export class GhosttyModule {
 let loaded: GhosttyModule | undefined
 /**
  * The engine's bytes: carried inside the one-file build (embedded by its builder), read from beside
- * this module when running from source. The CLI a server copies to a machine is that one file, so
+ * this module when running from connection. The CLI a server copies to a machine is that one file, so
  * every command there has the engine without a second file to keep next to it.
  */
 declare const __CANVAS_GHOSTTY_WASM__: string | undefined

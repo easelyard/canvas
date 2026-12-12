@@ -6,6 +6,7 @@ import {
   pruneInstancePreferences,
 } from './local-preferences'
 import { terminalIdentityKey } from './terminal/terminal-identity'
+import type { Connection, Runtime } from '../api/types'
 
 function storage(): Storage {
   const values = new Map<string, string>()
@@ -26,7 +27,13 @@ function storage(): Storage {
 }
 test('instance retirement clears every owned view without touching auth, browser settings or other instances', () => {
   const saved = storage(),
-    source = { id: 'source', name: 'Same', runtime: 'herdr' as const, transport: 'local' as const }
+    connection: Connection = { id: 'connection', name: 'Same', transport: 'local' },
+    runtime: Runtime = {
+      id: 'runtime',
+      connectionId: connection.id,
+      name: 'Runtime',
+      runtime: 'herdr',
+    }
   const retired = [
     'canvas:last-canvas:a',
     'canvas:view:a:one',
@@ -37,9 +44,9 @@ test('instance retirement clears every owned view without touching auth, browser
     'canvas:file-view:a:one:file',
     'canvas:note-scroll:a:one:note',
     'canvas:card-zoom:a:note',
-    'canvas:capture-view:a:source/window',
+    'canvas:capture-view:a:runtime/window',
     ...['terminal-settings', 'window-canvas'].map(
-      (kind) => `canvas:${kind}:${terminalIdentityKey('a', source, 'tab')}`,
+      (kind) => `canvas:${kind}:${terminalIdentityKey('a', connection, runtime.id, 'tab')}`,
     ),
   ]
   const retained = [
@@ -50,7 +57,7 @@ test('instance retirement clears every owned view without touching auth, browser
     'canvas:view:b:one',
     'canvas:file-mode:ab:file',
     'canvas:last-canvas:b',
-    `canvas:terminal-settings:${terminalIdentityKey('b', source, 'tab')}`,
+    `canvas:terminal-settings:${terminalIdentityKey('b', connection, runtime.id, 'tab')}`,
   ]
   for (const key of [...retired, ...retained]) saved.setItem(key, 'value')
   clearInstancePreferences('a', saved)
@@ -90,7 +97,13 @@ test('blocked storage does not prevent instance or canvas retirement', () => {
 })
 test('unregistered preference namespaces are retired without touching sessions or unrelated browser data', () => {
   const saved = storage(),
-    source = { id: 's', name: 'Source', runtime: 'herdr' as const, transport: 'local' as const }
+    connection: Connection = { id: 's', name: 'Connection', transport: 'local' },
+    runtime: Runtime = {
+      id: 'runtime',
+      connectionId: connection.id,
+      name: 'Runtime',
+      runtime: 'herdr',
+    }
   const keep = [
     'canvas:view:minimap',
     'canvas:view:navigation',
@@ -100,13 +113,13 @@ test('unregistered preference namespaces are retired without touching sessions o
     'canvas:language',
     'canvas:instances',
     'canvas:card-zoom:a:note',
-    `canvas:terminal-settings:${terminalIdentityKey('a', source, 'tab')}`,
+    `canvas:terminal-settings:${terminalIdentityKey('a', connection, runtime.id, 'tab')}`,
   ]
   const retire = [
     'canvas:card-zoom:old-boot:note',
     'canvas:note-scroll:old-boot:c:note',
     'canvas:last-canvas:removed',
-    `canvas:terminal-settings:${terminalIdentityKey('old-boot', source, 'tab')}`,
+    `canvas:terminal-settings:${terminalIdentityKey('old-boot', connection, runtime.id, 'tab')}`,
   ]
   for (const key of [...keep, ...retire]) saved.setItem(key, 'saved')
   pruneInstancePreferences([{ id: 'a' }], saved)

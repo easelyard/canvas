@@ -2,7 +2,7 @@
 import type { Socket } from 'node:net'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
-import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import { connectionKey, type Connection, type Store } from './state.ts'
 import { assetNameValue, assetSize, type AssetView } from '../shared/assets.ts'
 import { assetInScope, bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 
@@ -59,7 +59,8 @@ class ByteReader {
 export interface AssetBridgeContext {
   store: Store
   files: AssetStore
-  source: Source
+  connection: Connection
+  runtimeId?: string
   /** The window of the pane that asked; none when its pane is not one Canvas can name. */
   window?: { id: string; name: string }
 }
@@ -102,10 +103,10 @@ export async function serveAssetRequest(
   header: Record<string, unknown>,
   socket: Socket,
 ): Promise<void> {
-  const { store, source } = context,
+  const { store, connection } = context,
     records = store.assets
   // Which Assets the connection's CLI may reach; with none, the bridge refused it already.
-  const scope = cliSettingsOf(store, source).assets
+  const scope = cliSettingsOf(store, connection).assets
   const reply = (value: unknown) => {
     if (!socket.destroyed) socket.write(line(value))
   }
@@ -115,7 +116,7 @@ export async function serveAssetRequest(
   const reach = (id: unknown) => {
     const found = typeof id === 'string' ? records.get(id) : undefined
     if (!found) fail('asset-not-found')
-    else if (!assetInScope(scope, source, found)) fail('cli-assets-scope')
+    else if (!assetInScope(scope, connection, found, store)) fail('cli-assets-scope')
     else return found
   }
   // Transfers can be long, but one that stops moving gives up its slot.
@@ -129,9 +130,9 @@ export async function serveAssetRequest(
           .views()
           .filter(
             (item) =>
-              assetInScope(scope, source, item) &&
+              assetInScope(scope, connection, item, store) &&
               (all ||
-                (item.sourceId === source.id &&
+                (item.runtimeId === context.runtimeId &&
                   (windowId ? item.windowId === windowId : !item.windowId))),
           )
         return void socket.end(line({ ok: true, assets: assets.map(summary) }))
@@ -281,16 +282,16 @@ export async function serveAssetRequest(
               ? {
                   sourcePath,
                   origin: {
-                    sourceId: source.id,
-                    sourceKey: sourceConnectionKey(source),
+                    connectionId: connection.id,
+                    sourceKey: connectionKey(connection),
                     path: sourcePath,
                   },
                 }
               : {}),
           })
         }
-        const current = store.get<Source>('source', source.id)
-        if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
+        const current = store.get<Connection>('connection', connection.id)
+        if (!current || connectionKey(current) !== connectionKey(connection))
           return fail('connection-changed')
         // A transfer takes time: what the connection's CLI may do is asked again as it writes.
         const settings = cliSettingsOf(store, current)
@@ -299,7 +300,8 @@ export async function serveAssetRequest(
         if (header.to !== undefined) {
           const target = records.get(header.to as string)
           if (!target) return fail('asset-not-found')
-          if (!assetInScope(settings.assets, current, target)) return fail('cli-assets-scope')
+          if (!assetInScope(settings.assets, current, target, store))
+            return fail('cli-assets-scope')
         }
         try {
           // Everything the CLI sends is a CLI upload, of this connection and the window its pane
@@ -326,10 +328,14 @@ export async function serveAssetRequest(
                     provenance,
                     ...(header.name !== undefined ? { name: header.name as string } : {}),
                     description: (header.description as string | undefined) ?? '',
-                    association: {
-                      sourceId: source.id,
-                      ...(window ? { windowId: window.id } : {}),
-                    },
+                    ...(context.runtimeId
+                      ? {
+                          association: {
+                            runtimeId: context.runtimeId,
+                            ...(window ? { windowId: window.id } : {}),
+                          },
+                        }
+                      : {}),
                     pushed: true,
                     files,
                   }),

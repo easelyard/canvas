@@ -7,9 +7,11 @@ import { randomUUID } from 'node:crypto'
 import { Events, Latest } from './channels.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { LiveError, LiveService, type LiveSocket } from './live.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection, type Runtime } from './state.ts'
 import type { LiveTerminal, TerminalManager, WindowState } from './terminals.ts'
 import type { LiveState } from '../shared/live.ts'
+import { connectionRuntime } from './state.ts'
+import { testRuntimeId } from './test-ids.ts'
 
 /** A producer socket that takes what the service sends and lets a test open or drop it. */
 class TestSocket implements LiveSocket {
@@ -61,10 +63,11 @@ const grid = (text: string, width: number, height: number): FrameData => ({
 })
 
 /** A window that shows whatever grid a test gives it. */
-function fakeWindow(cols = 20, rows = 3) {
+function fakeWindow(connectionId: string, runtimeId: string, cols = 20, rows = 3) {
   const screen = new Latest<{ grid: FrameData; mouse: never[] }>()
   const terminal = {
-    sourceId: 'source',
+    connectionId,
+    runtimeId,
     windowId: 'window',
     cols,
     rows,
@@ -85,14 +88,21 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 80))
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'canvas-live-'))
   const store = new Store(join(root, 'canvas.db'))
-  const source = store.put<Source>('source', {
+  const connection = store.put<Connection>('connection', {
     id: randomUUID(),
     name: 'Server',
-    runtime: 'herdr',
     transport: 'local',
   })
-  const target = { sourceId: source.id, spaceId: 'space', windowId: 'window' }
-  const window = fakeWindow()
+  const runtime: Runtime = {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
+  }
+  store.put('runtime', runtime)
+  const runtimeConnection = connectionRuntime(connection, runtime)
+  const target = { runtimeId: runtime.id, spaceId: 'space', windowId: 'window' }
+  const window = fakeWindow(connection.id, runtime.id)
   const published: (LiveState | object)[] = []
   const states: WindowState[] = []
   const sockets: TestSocket[] = []
@@ -101,7 +111,7 @@ async function fixture() {
   const terminals = {
     opened,
     windowState: (state: WindowState) => void states.push(state),
-    publish: async (_sourceId: string, _windowId: string, message: object) =>
+    publish: async (_runtimeId: string, _windowId: string, message: object) =>
       void published.push(message),
     open: async () => window.terminal,
   } as Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
@@ -141,7 +151,8 @@ async function fixture() {
   return {
     service,
     store,
-    source,
+    connection,
+    runtime: runtimeConnection,
     target,
     window,
     sockets,
@@ -160,7 +171,7 @@ const events = (socket: TestSocket) =>
 
 test('a stream opens with a v3 header, then the screen the window shows', async () => {
   const f = await fixture()
-  const descriptor = await f.service.start(f.source, f.target, 'asciinema.org')
+  const descriptor = await f.service.start(f.runtime, f.target, 'asciinema.org')
   assert.equal(descriptor.url, 'https://asciinema.example/s/9')
   const [socket] = f.sockets
   const header = JSON.parse(socket!.sent[0]!) as {
@@ -185,7 +196,7 @@ test('a stream opens with a v3 header, then the screen the window shows', async 
 
 test('a resize is sent before the frame that shows the new size', async () => {
   const f = await fixture()
-  await f.service.start(f.source, f.target, 'asciinema.org')
+  await f.service.start(f.runtime, f.target, 'asciinema.org')
   const [socket] = f.sockets
   f.window.show('x', 30, 4)
   await settle()
@@ -201,8 +212,8 @@ test('a resize is sent before the frame that shows the new size', async () => {
 
 test('a window is streamed once at a time, and every viewer hears of it', async () => {
   const f = await fixture()
-  await f.service.start(f.source, f.target, 'asciinema.org')
-  await assert.rejects(f.service.start(f.source, f.target, 'asciinema.org'), (error: unknown) => {
+  await f.service.start(f.runtime, f.target, 'asciinema.org')
+  await assert.rejects(f.service.start(f.runtime, f.target, 'asciinema.org'), (error: unknown) => {
     assert.ok(error instanceof LiveError)
     assert.equal(error.reason, 'live-active')
     return true
@@ -215,13 +226,13 @@ test('a window is streamed once at a time, and every viewer hears of it', async 
 
 test('stopping ends the run the server was told about, not just the socket', async () => {
   const f = await fixture()
-  await f.service.start(f.source, f.target, 'asciinema.org')
+  await f.service.start(f.runtime, f.target, 'asciinema.org')
   const [socket] = f.sockets
-  assert.deepEqual(await f.service.stop(f.source.id, f.target.windowId), { ok: true })
+  assert.deepEqual(await f.service.stop(f.runtime.id, f.target.windowId), { ok: true })
   assert.deepEqual(socket!.closed, { code: 1000, reason: 'ended' })
   const live = f.published.at(-1) as LiveState
   assert.equal(live.live, null)
-  assert.deepEqual(await f.service.stop(f.source.id, f.target.windowId), {
+  assert.deepEqual(await f.service.stop(f.runtime.id, f.target.windowId), {
     ok: false,
     reason: 'refused',
   })
@@ -229,7 +240,7 @@ test('stopping ends the run the server was told about, not just the socket', asy
 
 test('a dropped socket resumes its run with the same token, and shows the screen again', async () => {
   const f = await fixture()
-  await f.service.start(f.source, f.target, 'asciinema.org')
+  await f.service.start(f.runtime, f.target, 'asciinema.org')
   const [socket] = f.sockets
   f.window.show('still here')
   await settle()
@@ -258,11 +269,14 @@ test('a server names no address but one Canvas can use', async () => {
   ]) {
     const f = await fixture()
     f.answer = answer
-    await assert.rejects(f.service.start(f.source, f.target, 'asciinema.org'), (error: unknown) => {
-      assert.ok(error instanceof LiveError)
-      assert.equal(error.reason, 'live-refused')
-      return true
-    })
+    await assert.rejects(
+      f.service.start(f.runtime, f.target, 'asciinema.org'),
+      (error: unknown) => {
+        assert.ok(error instanceof LiveError)
+        assert.equal(error.reason, 'live-refused')
+        return true
+      },
+    )
     assert.equal(f.sockets.length, 0)
     await f.service.close()
   }
@@ -272,7 +286,7 @@ test('a server without a claimed credential streams nothing', async () => {
   const f = await fixture()
   const added = f.service.addServer('https://box.local:4000')
   assert.equal(added.authorized, false)
-  await assert.rejects(f.service.start(f.source, f.target, added.id), (error: unknown) => {
+  await assert.rejects(f.service.start(f.runtime, f.target, added.id), (error: unknown) => {
     assert.ok(error instanceof LiveError)
     assert.equal(error.reason, 'live-unauthorized')
     return true
@@ -293,7 +307,7 @@ test('a credential stays in Canvas: the browser sees a link and a yes or no', as
 test('a server streaming a window keeps its credential until the stream ends', async () => {
   const f = await fixture()
   const first = f.service.authorize('asciinema.org').url
-  await f.service.start(f.source, f.target, 'asciinema.org')
+  await f.service.start(f.runtime, f.target, 'asciinema.org')
   assert.equal(f.service.servers()[0]!.streaming, true)
   const busy = (error: unknown) => {
     assert.ok(error instanceof LiveError)
@@ -302,7 +316,7 @@ test('a server streaming a window keeps its credential until the stream ends', a
   }
   assert.throws(() => f.service.reset('asciinema.org'), busy)
   assert.throws(() => f.service.removeServer('asciinema.org'), busy)
-  await f.service.stop(f.source.id, f.target.windowId)
+  await f.service.stop(f.runtime.id, f.target.windowId)
   assert.equal(f.service.servers()[0]!.streaming, false)
   // A reset forgets the credential and makes another: its owner claims the new link.
   const { url } = f.service.reset('asciinema.org')

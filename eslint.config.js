@@ -11,10 +11,11 @@ export default defineConfigWithVueTs(
   {
     name: 'canvas/rules',
     rules: {
-      // A leading underscore marks a value that is deliberately dropped.
+      // Resource bindings are used for their disposal at scope exit.
+      // Callback parameters before the last used parameter keep their positional meaning.
       '@typescript-eslint/no-unused-vars': [
         'error',
-        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
+        { args: 'after-used', ignoreUsingDeclarations: true, ignoreRestSiblings: true },
       ],
       // A handle may be declared before the callbacks that close over it.
       'prefer-const': ['error', { ignoreReadBeforeAssign: true }],

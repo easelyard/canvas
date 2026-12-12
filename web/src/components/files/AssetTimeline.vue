@@ -65,7 +65,7 @@ import { placeBelow } from '../../utils/workspace/canvas-membership'
 // rows for one window. Each Asset is one row that folds, as a tree or as icons.
 const props = defineProps<{
   /** Only this terminal's Assets; uploads here belong to it. */
-  window?: { sourceId: string; windowId: string }
+  window?: { runtimeId: string; windowId: string }
   /** Scrolled into view and outlined once shown. */
   focus?: string
   /** Moves on each explicit arrival so repeating the same Asset still scrolls and expands it. */
@@ -276,11 +276,11 @@ async function upload(files: File[] | DataTransfer, to?: AssetView) {
   const request = (current = new AbortController())
   failure.value = ''
   try {
-    const sources = await readAssetSources(files)
+    const connections = await readAssetSources(files)
     const association: AssetAssociation | undefined = props.window
     progress.value = { name: '', transferred: 0, total: 1 }
     await uploadAsset(
-      sources,
+      connections,
       to
         ? { to: to.id, confirmReplace: confirmAssetReplace }
         : { ...(association ? { association } : {}) },

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createConnection } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 
 // One `events.subscribe` stream of a herdr API socket.
@@ -18,13 +19,13 @@ export interface HerdrEventHandlers {
 }
 
 export function subscribeHerdrEvents(
-  socketPath: string,
+  endpoint: string | Duplex,
   subscriptions: readonly Record<string, string>[],
   handlers: HerdrEventHandlers,
   options: { timeoutMs?: number } = {},
 ): { close(): void } {
   const id = randomUUID(),
-    socket = createConnection(socketPath)
+    socket: Duplex = typeof endpoint === 'string' ? createConnection(endpoint) : endpoint
   const lines = new LineSplitter(MAX_LINE)
   let started = false,
     done = false
@@ -44,11 +45,12 @@ export function subscribeHerdrEvents(
     options.timeoutMs ?? 15_000,
   )
   timer.unref()
-  socket.once('connect', () =>
+  const subscribe = () =>
     socket.write(
       JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
-    ),
-  )
+    )
+  if (typeof endpoint === 'string') socket.once('connect', subscribe)
+  else subscribe()
   socket.on('error', (error) => end(`Herdr API connection failed: ${error.message}`))
   socket.once('close', () => end('Herdr ended the event subscription'))
   socket.on('data', (chunk: Buffer) => {

@@ -8,7 +8,7 @@ const notificationSource = readFileSync(
   'utf8',
 )
 export const notificationWorker = {
-  source: notificationSource,
+  connection: notificationSource,
   fileName: `assets/notification-worker-${createHash('sha256').update(notificationSource).digest('hex').slice(0, 12)}.js`,
 }
 

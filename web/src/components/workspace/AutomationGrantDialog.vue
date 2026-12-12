@@ -31,7 +31,7 @@ const existing = computed(
     new Set(
       props.session.terminals
         .filter((item) => item.access)
-        .map((item) => `${item.sourceId}/${item.windowId}`),
+        .map((item) => `${item.runtimeId}/${item.windowId}`),
     ),
 )
 async function add() {
@@ -39,9 +39,9 @@ async function add() {
   adding.value = true
   try {
     for (const key of selected.value) {
-      const [sourceId, , windowId] = key.split('/')
-      if (sourceId && windowId)
-        await setTerminalAccess(props.session.id, { sourceId, windowId }, level.value)
+      const [runtimeId, , windowId] = key.split('/')
+      if (runtimeId && windowId)
+        await setTerminalAccess(props.session.id, { runtimeId, windowId }, level.value)
     }
     emit('close')
   } finally {
@@ -75,7 +75,8 @@ async function add() {
           v-if="workspace.resourcesLoaded"
           v-model:selected="selected"
           :fresh="workspace.freshStatuses"
-          :sources="workspace.sources"
+          :connections="workspace.connections"
+          :runtimes="workspace.runtimes"
           :resources="workspace.resources"
           :query="search"
           :existing="existing"

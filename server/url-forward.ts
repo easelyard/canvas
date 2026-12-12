@@ -9,7 +9,7 @@ import { request as httpsRequest } from 'node:https'
 import type { Duplex } from 'node:stream'
 import { prepareLoopback } from './source-connections.ts'
 import { isLoopbackHost } from './loopback.ts'
-import { sourceConnectionKey, type Source, type Store } from './state.ts'
+import { connectionKey, type Connection, type Store } from './state.ts'
 
 const PREFIX = '/api/forward/'
 const IDLE = 30 * 60_000
@@ -42,7 +42,7 @@ export function loopbackHost(url: URL): string | undefined {
 interface Grant {
   id: string
   session: string
-  sourceId: string
+  connectionId: string
   sourceKey: string
   origin: string
   host: string
@@ -62,7 +62,7 @@ export interface OpenedUrl {
   forwarded: boolean
 }
 
-/** Only a registered source's loopback service is reachable through a scoped grant. */
+/** Only a registered connection's loopback service is reachable through a scoped grant. */
 export class UrlForwardService {
   private grants = new Map<string, Grant>()
   private endpoints = new Map<string, Endpoint>()
@@ -78,22 +78,22 @@ export class UrlForwardService {
     this.timer = setInterval(this.prune, 60_000)
     this.timer.unref()
   }
-  open(source: Source, value: unknown, session: string): OpenedUrl {
+  open(connection: Connection, value: unknown, session: string): OpenedUrl {
     if (this.closing) throw new Error('Web service closed')
     if (!this.store.hasSession(session)) throw new Error('Please sign in')
-    const current = this.store.get<Source>('source', source.id)
-    if (!current || sourceConnectionKey(current) !== sourceConnectionKey(source))
+    const current = this.store.get<Connection>('connection', connection.id)
+    if (!current || connectionKey(current) !== connectionKey(connection))
       throw new Error('Connection changed')
     this.prune()
     const url = webUrl(value),
       host = loopbackHost(url)
     if (!host) return { url: url.href, forwarded: false }
-    const sourceKey = sourceConnectionKey(source),
+    const sourceKey = connectionKey(connection),
       port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
     let grant = [...this.grants.values()].find(
       (g) =>
         g.session === session &&
-        g.sourceId === source.id &&
+        g.connectionId === connection.id &&
         g.sourceKey === sourceKey &&
         g.origin === url.origin,
     )
@@ -102,7 +102,7 @@ export class UrlForwardService {
       grant = {
         id: randomBytes(32).toString('base64url'),
         session,
-        sourceId: source.id,
+        connectionId: connection.id,
         sourceKey,
         origin: url.origin,
         host,
@@ -118,14 +118,14 @@ export class UrlForwardService {
     return { url: `${PREFIX}${grant.id}${url.pathname}${url.search}${url.hash}`, forwarded: true }
   }
   private key(grant: Grant) {
-    return `${grant.sourceId}:${grant.sourceKey}:${grant.host}:${grant.port}`
+    return `${grant.connectionId}:${grant.sourceKey}:${grant.host}:${grant.port}`
   }
   private valid(grant: Grant) {
-    const source = this.store.get<Source>('source', grant.sourceId)
+    const connection = this.store.get<Connection>('connection', grant.connectionId)
     return (
       this.store.hasSession(grant.session) &&
-      !!source &&
-      sourceConnectionKey(source) === grant.sourceKey &&
+      !!connection &&
+      connectionKey(connection) === grant.sourceKey &&
       (grant.active > 0 || this.now() - grant.used < IDLE)
     )
   }
@@ -151,8 +151,9 @@ export class UrlForwardService {
   private prune = () => {
     for (const grant of this.grants.values()) if (!this.valid(grant)) this.remove(grant)
   }
-  closeSource(sourceId: string) {
-    for (const grant of this.grants.values()) if (grant.sourceId === sourceId) this.remove(grant)
+  closeConnection(connectionId: string) {
+    for (const grant of this.grants.values())
+      if (grant.connectionId === connectionId) this.remove(grant)
   }
   close() {
     return (this.closing ??= (async () => {
@@ -184,9 +185,9 @@ export class UrlForwardService {
     }
     if (!this.grants.has(grant.id) || !this.valid(grant)) throw new Error('Web service expired')
     if (!endpoint) {
-      const source = this.store.get<Source>('source', grant.sourceId)
-      if (!source || !this.valid(grant)) throw new Error('Web service expired')
-      endpoint = { users: new Set(), ready: this.prepare(source, grant.host, grant.port) }
+      const connection = this.store.get<Connection>('connection', grant.connectionId)
+      if (!connection || !this.valid(grant)) throw new Error('Web service expired')
+      endpoint = { users: new Set(), ready: this.prepare(connection, grant.host, grant.port) }
       this.endpoints.set(key, endpoint)
       endpoint.ready.catch(() => {
         if (this.endpoints.get(key) === endpoint) this.endpoints.delete(key)

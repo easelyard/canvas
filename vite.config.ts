@@ -40,7 +40,11 @@ export default defineConfig({
           fileName: 'build-info.json',
           source: JSON.stringify(buildInfo) + '\n',
         })
-        this.emitFile({ type: 'asset', ...notificationWorker })
+        this.emitFile({
+          type: 'asset',
+          fileName: notificationWorker.fileName,
+          source: notificationWorker.connection,
+        })
       },
     },
     contentFontsPlugin(),

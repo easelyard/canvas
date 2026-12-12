@@ -71,10 +71,10 @@ const releases: Record<string, string> = {
 }
 /** Every UTF-16 unit of a character as a JSON escape, so an astral one keeps both halves. */
 const escape = (c: string) =>
-  Array.from(
-    { length: c.length },
-    (_, index) => '\\u' + c.charCodeAt(index).toString(16).padStart(4, '0'),
-  ).join('')
+  c
+    .split('')
+    .map((unit) => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0'))
+    .join('')
 /** Why a session ended, as Canvas records it. */
 const endings: Record<string, string> = {
   end: 'it was ended',

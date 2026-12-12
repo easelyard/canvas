@@ -49,7 +49,7 @@ function links(resources?: MarkdownResources): ComarkPlugin {
                 url = undefined
             } else url = new URL(value)
           } catch {
-            /* Uploaded files have no source directory. */
+            /* Uploaded files have no connection directory. */
           }
           if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
             if (node[0] === 'img') return String(node[1].alt || '')

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 
-const source = await readFile(new URL('../../../notification-worker.js', import.meta.url), 'utf8')
+const workerSource = await readFile(
+  new URL('../../../notification-worker.js', import.meta.url),
+  'utf8',
+)
 async function click(
   url: string,
   windows: Array<{
@@ -17,7 +20,7 @@ async function click(
     task: Promise<void> | undefined,
     closed = false
   const opened: string[] = []
-  runInNewContext(source, {
+  runInNewContext(workerSource, {
     URL,
     URLSearchParams,
     self: {
@@ -39,7 +42,7 @@ async function click(
         type: 'canvas-notification',
         url,
         instance: 'backend',
-        sourceId: 'source',
+        connectionId: 'connection',
         windowId: 'window',
       },
       close() {

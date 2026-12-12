@@ -1,7 +1,7 @@
 import { LineSplitter } from './lines.ts'
-import { runOperation, sourceOperation } from './source-cli.ts'
-import { runSourceHelper } from './source-command.ts'
-import type { Source } from './state.ts'
+import { runOperation, connectionOperation } from './source-cli.ts'
+import { runConnectionHelper } from './source-command.ts'
+import type { Connection } from './state.ts'
 
 export interface InboxFile {
   name: string
@@ -25,7 +25,7 @@ export function validateInboxFile(value: InboxFile): void {
 }
 
 export async function writeInboxFile(
-  source: Source,
+  connection: Connection,
   file: InboxFile,
   bytes: AsyncIterable<Uint8Array>,
   signal: AbortSignal,
@@ -47,9 +47,12 @@ export async function writeInboxFile(
     reject(error)
   }
   // The same bounded writer runs locally and over SSH; only Canvas's private inbox is writable.
-  const command = await sourceOperation(source, 'inbox-write', [file.name, String(file.size)])
+  const command = await connectionOperation(connection, 'inbox-write', [
+    file.name,
+    String(file.size),
+  ])
   signal.throwIfAborted()
-  const helper = runSourceHelper(command, {
+  const helper = runConnectionHelper(command, {
     signal,
     failed: (reason) => fail(new Error(reason === 'stalled' ? 'timeout' : 'cancelled')),
   })
@@ -98,13 +101,13 @@ export async function writeInboxFile(
     if (settled) {
       // Cancellation can race the durable rename and final stdout message.
       // Reap a reported completed file after the writer has stopped as well.
-      if (path) void removeInboxFiles(source, [path]).catch(() => {})
+      if (path) void removeInboxFiles(connection, [path]).catch(() => {})
       return
     }
     settled = true
     if (code === 0 && path && received === file.size) resolve(path)
     else {
-      if (path) void removeInboxFiles(source, [path]).catch(() => {})
+      if (path) void removeInboxFiles(connection, [path]).catch(() => {})
       reject(new Error('failed'))
     }
   })
@@ -131,9 +134,9 @@ export async function writeInboxFile(
   }
 }
 
-export async function removeInboxFiles(source: Source, paths: string[]): Promise<void> {
+export async function removeInboxFiles(connection: Connection, paths: string[]): Promise<void> {
   if (!paths.length) return
-  await runOperation(source, 'inbox-remove', [JSON.stringify(paths)]).catch(() => {
+  await runOperation(connection, 'inbox-remove', [JSON.stringify(paths)]).catch(() => {
     throw new Error('cleanupFailed')
   })
 }

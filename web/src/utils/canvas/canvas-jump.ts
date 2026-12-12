@@ -1,6 +1,6 @@
 /** The screen position of a window's top-left corner that a canvas jump keeps fixed. */
 export interface CanvasAnchor {
-  sourceId: string
+  runtimeId: string
   windowId: string
   x: number
   y: number
@@ -36,12 +36,12 @@ export function adjacentCanvas(
 
 /** Records where a window currently appears on screen. */
 export function canvasAnchor(
-  target: { sourceId: string; windowId: string },
+  target: { runtimeId: string; windowId: string },
   position: Point,
   viewport: Viewport,
 ): CanvasAnchor {
   return {
-    sourceId: target.sourceId,
+    runtimeId: target.runtimeId,
     windowId: target.windowId,
     x: viewport.x + position.x * viewport.zoom,
     y: viewport.y + position.y * viewport.zoom,

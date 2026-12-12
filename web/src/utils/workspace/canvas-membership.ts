@@ -3,7 +3,7 @@
 import type { Canvas, CanvasNode, TerminalCanvasNode, WindowSize } from '../../api/types'
 
 export interface WindowRef {
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
 }
@@ -11,12 +11,12 @@ export interface WindowRef {
 /** The terminal node a canvas shows for a window, if it shows it. */
 export function nodeForWindow(
   canvas: Pick<Canvas, 'nodes'>,
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
 ): TerminalCanvasNode | undefined {
   return canvas.nodes.find(
     (node): node is TerminalCanvasNode =>
-      node.type === 'terminal' && node.sourceId === sourceId && node.windowId === windowId,
+      node.type === 'terminal' && node.runtimeId === runtimeId && node.windowId === windowId,
   )
 }
 
@@ -35,10 +35,10 @@ export function nodeForCard(
 /** Every canvas that shows a window, in the order given (the sidebar's). */
 export function canvasesWithWindow(
   canvases: readonly Canvas[],
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
 ): Canvas[] {
-  return canvases.filter((canvas) => !!nodeForWindow(canvas, sourceId, windowId))
+  return canvases.filter((canvas) => !!nodeForWindow(canvas, runtimeId, windowId))
 }
 
 /** Every canvas that shows a card, in the order given. */
@@ -91,7 +91,7 @@ export function placeTerminalNodes(
   return placeBelow(canvas, sizes).map((at, index) => ({
     type: 'terminal',
     id: nextId(),
-    sourceId: items[index]!.sourceId,
+    runtimeId: items[index]!.runtimeId,
     spaceId: items[index]!.spaceId,
     windowId: items[index]!.windowId,
     ...at,

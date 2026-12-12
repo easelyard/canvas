@@ -3,7 +3,7 @@ import test from 'node:test'
 import { effectScope, nextTick, ref } from 'vue'
 import { bindDocumentInput, useDocumentInputMode } from './document-input.ts'
 
-test('only a source- and origin-verified document handshake receives current and changing input hints', async (t) => {
+test('only a connection- and origin-verified document handshake receives current and changing input hints', async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const host = new EventTarget()
   let dispose = () => {}

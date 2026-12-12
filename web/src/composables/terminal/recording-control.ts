@@ -33,7 +33,7 @@ export interface RecordingView {
 }
 
 export function useRecordingControl(
-  window: () => { sourceId: string; spaceId: string; windowId: string },
+  window: () => { runtimeId: string; spaceId: string; windowId: string },
   /** Whether a mode can begin now: the window is there and connected. */
   startable: () => boolean,
 ) {

@@ -67,7 +67,7 @@ class FakeSocket {
     this.onmessage!({ data: Uint8Array.from(bytes).buffer })
   }
 }
-const window = (windowId: string) => ({ sourceId: 'source', spaceId: 'space', windowId })
+const window = (windowId: string) => ({ runtimeId: 'runtime', spaceId: 'space', windowId })
 // A session's window is a canvas node, which has a `type` of its own.
 const node = (windowId: string) => ({ ...window(windowId), type: 'terminal', x: 0 })
 const view = (id = 'view-0001') => new TerminalView(id)
@@ -113,7 +113,9 @@ test('the socket authenticates once, then opens the channels asked for before an
       view: 'view-000a',
       attempt: 1,
       maximized: false,
-      ...window('a'),
+      runtimeId: 'runtime',
+      spaceId: 'space',
+      windowId: 'a',
     },
     {
       type: 'open',
@@ -122,7 +124,9 @@ test('the socket authenticates once, then opens the channels asked for before an
       view: 'view-000b',
       attempt: 1,
       maximized: false,
-      ...window('b'),
+      runtimeId: 'runtime',
+      spaceId: 'space',
+      windowId: 'b',
     },
   ])
   f.socket.json({ type: 'resume', channel: 0, taken: null })
@@ -174,7 +178,9 @@ test('a channel ends alone and a new one opens beside the others; the last one c
       view: 'view-0001',
       attempt: 2,
       maximized: false,
-      ...window('a'),
+      runtimeId: 'runtime',
+      spaceId: 'space',
+      windowId: 'a',
     },
   ])
   f.socket.json({ type: 'status', channel: 0 })

@@ -1,14 +1,14 @@
 import { isCompletionToken, sameCompletion } from '../../../../shared/completion'
 import { notificationKey, type CanvasNotification } from '../../../../shared/notification'
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 
 export function isCanvasNotification(value: unknown): value is CanvasNotification {
   if (!value || typeof value !== 'object') return false
   const event = value as CanvasNotification
   return (
     typeof event.id === 'string' &&
-    typeof event.sourceId === 'string' &&
+    typeof event.connectionId === 'string' &&
     (event.title === undefined || typeof event.title === 'string') &&
     ['attention', 'done', 'update', 'custom', 'asset', 'session', 'failure'].includes(event.kind) &&
     (event.completion === undefined || isCompletionToken(event.completion)) &&
@@ -22,39 +22,47 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
 
 /** A notice Canvas raises about something that happened, not about a pane's state. */
 export const isNotice = (event: CanvasNotification) =>
-  event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
+  event.origin === 'program' ||
+  event.kind === 'asset' ||
+  event.kind === 'session' ||
+  event.kind === 'failure'
 
-function notificationLocation(event: CanvasNotification, resources: readonly SourceResource[]) {
-  const source = resources.find((source) => source.id === event.sourceId)
-  if (!source) return
-  for (const space of source.spaces)
+function notificationLocation(event: CanvasNotification, resources: readonly RuntimeResource[]) {
+  const connection = resources.find(
+    (runtime) => runtime.id === (event.runtimeId ?? event.connectionId),
+  )
+  if (!connection) return
+  for (const space of connection.spaces)
     for (const window of space.windows) {
       const pane = event.paneId ? window.panes.find((pane) => pane.id === event.paneId) : undefined
       if (event.paneId ? !!pane : event.windowId === window.id)
-        return { source, space, window, pane }
+        return { connection, space, window, pane }
     }
 }
 
 export function notificationTarget(
   event: CanvasNotification,
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
 ) {
   const target = notificationLocation(event, resources)
-  return target?.source.status === 'online' && !target.source.error ? target : undefined
+  return target?.connection.status === 'online' && !target.connection.error ? target : undefined
 }
 
 /** Read acknowledgements retain Done; a newer task invalidates its notification. A fact Canvas
  *  raised stays what happened, whatever any window shows now. */
 export function notificationPresent(
   event: CanvasNotification,
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
 ): boolean {
   if (isNotice(event)) return true
-  const source = resources.find((source) => source.id === event.sourceId)
+  if (event.origin === 'program') return !!notificationLocation(event, resources)
+  const connection = resources.find(
+    (runtime) => runtime.id === (event.runtimeId ?? event.connectionId),
+  )
   return (
-    !!source &&
-    (source.status !== 'online' ||
-      !!source.error ||
+    !!connection &&
+    (connection.status !== 'online' ||
+      !!connection.error ||
       (event.kind === 'done'
         ? notificationCurrent(event, resources)
         : !!notificationLocation(event, resources)))
@@ -67,24 +75,25 @@ export function notificationPresent(
  */
 export function notificationStands(
   event: CanvasNotification,
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
 ): boolean {
   return (
     notificationPresent(event, resources) &&
+    (event.origin !== 'program' || !!notificationLocation(event, resources)) &&
     (event.kind !== 'attention' || notificationCurrent(event, resources))
   )
 }
 
 export function attentionSummary(
-  resources: readonly SourceResource[],
-  masked?: (sourceId: string, windowId: string) => boolean,
+  resources: readonly RuntimeResource[],
+  masked?: (connectionId: string, windowId: string) => boolean,
 ) {
   const windows = new Map<string, 'attention' | 'done'>()
-  for (const source of resources) {
-    if (source.status !== 'online' || source.error) continue
-    for (const space of source.spaces)
+  for (const connection of resources) {
+    if (connection.status !== 'online' || connection.error) continue
+    for (const space of connection.spaces)
       for (const window of space.windows) {
-        if (masked?.(source.id, window.id)) continue
+        if (masked?.(connection.id, window.id)) continue
         const states = window.panes.length
           ? window.panes.map((pane) => pane.status)
           : [window.status]
@@ -93,7 +102,7 @@ export function attentionSummary(
           : states.includes('done')
             ? 'done'
             : undefined
-        if (status) windows.set(`${source.id}/${window.id}`, status)
+        if (status) windows.set(`${connection.id}/${window.id}`, status)
       }
   }
   return {
@@ -108,15 +117,15 @@ export function attentionSummary(
 
 /** Favicon reflects every native state; the badge only counts actionable windows. */
 export function faviconStatus(
-  resources: readonly SourceResource[],
-  masked?: (sourceId: string, windowId: string) => boolean,
+  resources: readonly RuntimeResource[],
+  masked?: (connectionId: string, windowId: string) => boolean,
 ): ProgramStatus | undefined {
   const statuses = resources
-    .filter((source) => source.status === 'online' && !source.error)
-    .flatMap((source) =>
-      source.spaces.flatMap((space) =>
+    .filter((connection) => connection.status === 'online' && !connection.error)
+    .flatMap((connection) =>
+      connection.spaces.flatMap((space) =>
         space.windows
-          .filter((window) => !masked?.(source.id, window.id))
+          .filter((window) => !masked?.(connection.id, window.id))
           .flatMap((window) =>
             window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
           ),
@@ -143,7 +152,7 @@ export { notificationKey }
 /** A completion remains the same event after its shared read state becomes Idle. */
 export function notificationCurrent(
   event: CanvasNotification,
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
 ): boolean {
   const target = notificationTarget(event, resources)
   if (!target) return false

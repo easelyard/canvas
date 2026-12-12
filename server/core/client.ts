@@ -175,13 +175,15 @@ class CoreWindowClient implements WindowTransport {
     timeout.unref()
     using subscriptions = new DisposableStack()
     try {
+      const firstPaintFailed = Promise.withResolvers<never>()
+      subscriptions.use(
+        this.exit.subscribe(() =>
+          firstPaintFailed.reject(new Error('Core terminal first paint failed')),
+        ),
+      )
       await Promise.race([
         Promise.all([...this.attached.values()].map((pane) => pane.firstPaint)),
-        new Promise<never>((_, reject) =>
-          subscriptions.use(
-            this.exit.subscribe(() => reject(new Error('Core terminal first paint failed'))),
-          ),
-        ),
+        firstPaintFailed.promise,
       ])
       if (this.closed) throw new Error('Core window closed while attaching')
       this.initialized = true

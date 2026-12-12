@@ -943,7 +943,7 @@ test('unrecognized OSC status words cannot shift native turn accounting', async 
   }
 })
 
-test('floating panes share paint order with mouse, context targets and source-local visible scans', async () => {
+test('floating panes share paint order with mouse, context targets and connection-local visible scans', async () => {
   const f = fixture(true),
     root = f.document.spaces[0]!.tabs[0]!.root
   f.terminal.cwd = '/tmp/base'

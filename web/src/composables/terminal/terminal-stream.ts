@@ -131,9 +131,9 @@ export function connectionFailed(
 }
 /** The native window is gone: every view of it closes for good. */
 export function windowRemoved(session: Session, at?: unknown) {
-  const { sourceId, windowId } = session.resource
-  removeWindowStates(sourceId, windowId)
-  for (const view of windowSessions(sourceId, windowId)) {
+  const { runtimeId, windowId } = session.resource
+  removeWindowStates(runtimeId, windowId)
+  for (const view of windowSessions(runtimeId, windowId)) {
     if (view.state.status === 'closed') continue
     view.selectionRevision = (view.selectionRevision || 0) + 1
     view.uploads.invalidate(t('terminal.closed'))
@@ -292,14 +292,14 @@ function receive(
   message: Record<string, unknown>,
   probe: boolean,
 ) {
-  const { sourceId, windowId } = session.resource
+  const { runtimeId, windowId } = session.resource
   if (message.type === 'pong' && session.pickerPing?.id === message.id) {
     clearPickerPing(session)
     session.uploadUnverified = false
     refreshUploads(session)
   } else if (
     receiveDownload(connection, message) ||
-    receiveWindowState(sourceId, windowId, message) ||
+    receiveWindowState(runtimeId, windowId, message) ||
     receiveDirectory(connection, message) ||
     receiveUrl(connection, message) ||
     session.uploads.receive(message)
@@ -421,13 +421,13 @@ export async function connect(session: Session, probe: boolean) {
     context = apiContext()
   if (probe) {
     try {
-      const sources = await terminalAccess(context)
+      const runtimeIds = await terminalAccess(context)
       if (session.connectionRevision !== revision) return
-      if (sources === 'expired') {
+      if (runtimeIds === 'expired') {
         connectionFailed(session, t('terminal.connection.expired'), false)
         return
       }
-      if (!sources.has(session.resource.sourceId)) {
+      if (!runtimeIds.has(session.resource.runtimeId)) {
         connectionFailed(session, t('terminal.connection.removed'), false)
         return
       }

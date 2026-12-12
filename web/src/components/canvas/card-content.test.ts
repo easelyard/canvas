@@ -13,7 +13,7 @@ import { parse } from 'vue/compiler-sfc'
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const components = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.vue'))
-  .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
+  .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))
 
 // The template AST as compiler-core shapes it; the kinds are its NodeTypes.
 interface Prop {
@@ -34,8 +34,8 @@ const ELEMENT = 1,
   ATTRIBUTE = 6
 
 /** Every element of a template, with whether it sits in a popover's `#content` slot. */
-function* elements(source: string): Generator<{ node: Node; popover: boolean }> {
-  const tree = parse(source).descriptor.template?.ast as Node | undefined
+function* elements(connection: string): Generator<{ node: Node; popover: boolean }> {
+  const tree = parse(connection).descriptor.template?.ast as Node | undefined
   const walk = function* (
     node: Node,
     popover: boolean,
@@ -59,8 +59,8 @@ test('card bodies come from CardContent, not from hand wiring', () => {
   const marks = /(?<![\w-])(card-content(-activate)?|nodrag|nopan|nowheel)(?![\w-])/
   const handWired = components
     .filter(({ name }) => path.basename(name) !== 'CardContent.vue')
-    .flatMap(({ name, source }) =>
-      [...elements(source)]
+    .flatMap(({ name, connection }) =>
+      [...elements(connection)]
         .filter(({ node }) =>
           node.props?.some(
             (prop) =>
@@ -80,8 +80,8 @@ test('card controls take the canvas rule from v-card-control, not from hand wiri
   const offCard = new Set([path.join('components', 'settings', 'ViewportDiagnostics.vue')])
   const handWired = components
     .filter(({ name }) => !offCard.has(name))
-    .flatMap(({ name, source }) =>
-      [...elements(source)]
+    .flatMap(({ name, connection }) =>
+      [...elements(connection)]
         .filter(({ node, popover }) =>
           node.props?.some(
             (prop) =>

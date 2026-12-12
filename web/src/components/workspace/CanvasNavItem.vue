@@ -117,7 +117,11 @@ function toggle(event: MouseEvent) {
 function go(agent: CanvasAgent) {
   if (!agent.available || props.actionsAvailable === false) return
   close()
-  emit('go', { sourceId: agent.sourceId, windowId: agent.windowId, paneId: agent.pane.id })
+  emit('go', {
+    runtimeId: agent.runtimeId,
+    windowId: agent.windowId,
+    paneId: agent.pane.id,
+  })
 }
 watch(
   () => currentAgents.value.length,

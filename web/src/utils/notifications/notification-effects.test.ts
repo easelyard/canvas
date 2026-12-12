@@ -116,7 +116,8 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
   await settings.unlockNotificationSound()
   const event = (id: string) => ({
     id,
-    sourceId: 'source',
+    connectionId: 'connection',
+    runtimeId: 'runtime',
     windowId: 'window',
     paneId: 'pane',
     kind: 'done' as const,
@@ -201,7 +202,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       alive.add('old')
       alive.add('new')
       await effects.syncNotificationFocus('backend-a', 'old', {
-        sourceId: 'source',
+        runtimeId: 'runtime',
         windowId: 'window',
         paneId: 'pane',
       })
@@ -216,7 +217,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       await deliver('backend-a', 'no-pane')
       assert.equal(shown.length, 2)
       await effects.syncNotificationFocus('backend-a', 'new', {
-        sourceId: 'source',
+        runtimeId: 'runtime',
         windowId: 'window',
         paneId: 'pane',
       })

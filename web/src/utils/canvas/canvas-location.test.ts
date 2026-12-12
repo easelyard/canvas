@@ -33,14 +33,14 @@ test('a view round-trips through its query: center, zoom and the paged window', 
     canvas: 'overview',
     camera: { x: 120.456, y: -80.004, zoom: 0.75 },
     view: 'paged' as const,
-    page: 'source/window 1',
+    page: 'connection/window 1',
   }
   const query = locationQuery(location)
   assert.deepEqual(query, {
     center: '120.46,-80',
     zoom: '0.75',
     view: 'paged',
-    page: 'source/window 1',
+    page: 'connection/window 1',
   })
   assert.deepEqual(parseLocation(instance, 'overview', query), {
     ...location,

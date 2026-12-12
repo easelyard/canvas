@@ -1,5 +1,5 @@
 // Test helpers: a Canvas server's CLI bridge for one connection, with no browser and no runtime,
-// and the CLI run from source in its terminals.
+// and the CLI run from connection in its terminals.
 import type { TestContext } from 'node:test'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -10,9 +10,14 @@ import { serveAssetRequest } from './asset-bridge.ts'
 import { AutomationService, type AutomationOptions } from './automation.ts'
 import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
-import type { RuntimeListing, SourceResource, TerminalControl, WindowResource } from './runtimes.ts'
+import type {
+  RuntimeListing,
+  RuntimeResource,
+  TerminalControl,
+  WindowResource,
+} from './runtimes.ts'
 import type { FollowListener, Following } from './source-follow.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection, type RuntimeConnection } from './state.ts'
 import { currentSequence } from './sequence.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 import { testSourceId } from './test-ids.ts'
@@ -45,9 +50,16 @@ export async function bridgeFixture(t: TestContext) {
     await mkdir(directory, { recursive: true })
   // Where herdr puts its socket by default, so a process outside any pane finds it too.
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
-  const source: Source = { id: testSourceId(), name: 'Alpha', runtime: 'herdr', transport: 'local' }
+  const connection: Connection = { id: testSourceId(), name: 'Alpha', transport: 'local' }
   const store = new Store(join(root, 'canvas.db'))
-  store.put('source', source)
+  store.put('connection', connection)
+  const runtime = store.createRuntime({
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
+    herdrSocket: nativeSocket,
+  })
+  const runtimeConnection: RuntimeConnection = store.requireRuntime(runtime.id).runtime
   const files = new AssetStore(root, store)
   // The origin window has a second pane, where another agent may run.
   const windows = [
@@ -69,14 +81,15 @@ export async function bridgeFixture(t: TestContext) {
     /** What the screen says, when a test needs it to change between reads. */
     screen?: () => string
   } = {}
-  const resources = async (): Promise<SourceResource> => {
+  const resources = async (): Promise<RuntimeResource> => {
     // As a runtime's: when the read began, before the windows were looked at.
     const readAt = Date.now(),
       readSequence = currentSequence()
     await slow.listing?.()
     return {
-      id: source.id,
-      name: source.name,
+      id: runtime.id,
+      runtime: runtime.runtime,
+      name: runtime.name,
       status: 'online',
       readAt,
       readSequence,
@@ -87,14 +100,14 @@ export async function bridgeFixture(t: TestContext) {
   /** What the terminals were asked to do, as their runtime would have been. */
   const calls: Array<{ op: string; terminal: string; [key: string]: unknown }> = []
   const control: TerminalControl = {
-    async read(_source, terminal, lines) {
+    async read(_connection, terminal, lines) {
       slow.reached?.()
       await slow.read
       calls.push({ op: 'read', terminal, lines })
       return { text: slow.screen?.() ?? `screen of ${terminal}`, complete: true }
     },
     // As a runtime does: it opens the input's gate as it types, and types nothing if it is shut.
-    async send(_source, terminal, text, options, input) {
+    async send(_connection, terminal, text, options, input) {
       slow.reached?.()
       await slow.send
       input.ready()
@@ -104,17 +117,17 @@ export async function bridgeFixture(t: TestContext) {
       if (options.wait) await slow.wait
       return { status: 'idle' }
     },
-    async keys(_source, terminal, keys, _caller, input) {
+    async keys(_connection, terminal, keys, { input }) {
       input.ready()
       calls.push({ op: 'keys', terminal, keys })
     },
-    async wait(_source, terminal, options) {
+    async wait(_connection, terminal, options) {
       slow.reached?.()
       await slow.wait
       calls.push({ op: 'wait', terminal, caller: options.caller })
       return { ended: true, reason: 'status', status: 'idle' }
     },
-    async interrupt(_source, terminal, _timeout, input) {
+    async interrupt(_connection, terminal, { input }) {
       input.ready()
       calls.push({ op: 'interrupt', terminal })
       return { key: 'ctrl+c', outcome: 'stopped' }
@@ -129,7 +142,7 @@ export async function bridgeFixture(t: TestContext) {
    * `close` closes one for good, as releasing its connections does.
    */
   const follows: Array<{
-    sourceId: string
+    connectionId: string
     listener: FollowListener<RuntimeListing>
     disposed: boolean
     close(): void
@@ -139,10 +152,10 @@ export async function bridgeFixture(t: TestContext) {
     store,
     resources,
     control: () => control,
-    follow: (followed: Source, listener: FollowListener<RuntimeListing>): Following => {
+    follow: (followed: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following => {
       let closed = false
       const follow = {
-        sourceId: followed.id,
+        connectionId: followed.connectionId,
         listener,
         disposed: false,
         close() {
@@ -162,10 +175,11 @@ export async function bridgeFixture(t: TestContext) {
     },
     terminals: {
       windowState: () => {},
-      publish: async (_sourceId, windowId, message) => void published.push({ windowId, message }),
+      publish: async (_connectionId, windowId, message) =>
+        void published.push({ windowId, message }),
       announce: () => {},
     },
-    recordings: { mark: (_sourceId, windowId, label) => void marks.push({ windowId, label }) },
+    recordings: { mark: (_connectionId, windowId, label) => void marks.push({ windowId, label }) },
   } satisfies AutomationOptions
   const automation = new AutomationService(automationOptions)
   const service = new OpenDownloadService({
@@ -174,20 +188,20 @@ export async function bridgeFixture(t: TestContext) {
     deployCli: testCli,
     createUpload: (metadata) => files.begin(metadata),
     readTemporary: (id) => files.readTemporary(id),
-    prepare: async (_source, localSocket) => ({
+    prepare: async (_runtime, localSocket) => ({
       nativeSocket,
       remoteSocket: localSocket,
       cleanup: async () => {},
     }),
-    resources,
+    resources: async () => await resources(),
     recipient: async () => undefined,
-    assets: (connection, window, header, socket) =>
-      serveAssetRequest({ store, files, source: connection, window }, header, socket),
-    automation: (connection, window, header, socket) =>
-      automation.serve(connection, window, header, socket),
+    assets: (connection, runtimeId, window, header, socket) =>
+      serveAssetRequest({ store, files, connection, runtimeId, window }, header, socket),
+    automation: (target, window, header, socket) =>
+      automation.serve(target, window, header, socket),
     refusal: (connection, kind) => bridgeRefusal(cliSettingsOf(store, connection), kind),
   })
-  await service.ensureSource(source)
+  await service.ensureRuntime(connection, runtimeConnection)
   t.after(async () => {
     automation[Symbol.dispose]()
     await service.closeAll()
@@ -257,7 +271,9 @@ export async function bridgeFixture(t: TestContext) {
   return {
     root,
     work,
-    source,
+    connection,
+    runtime,
+    runtimeConnection,
     store,
     files,
     windows,
@@ -269,12 +285,12 @@ export async function bridgeFixture(t: TestContext) {
     follows,
     watch,
     /** A fake window's stable id, as `ls` prints it. */
-    terminalId: (windowId: string) => store.automation.terminalId(source.id, windowId, undefined),
+    terminalId: (windowId: string) => store.automation.terminalId(runtime.id, windowId, undefined),
     /** A new service over the same records, as after Canvas restarts. */
     restart: () => new AutomationService(automationOptions),
     canvas,
     /** Keeps an Asset of one small file, belonging where `association` says. */
-    async addAsset(description: string, association?: { sourceId: string; windowId?: string }) {
+    async addAsset(description: string, association?: { runtimeId: string; windowId?: string }) {
       const bytes = Buffer.from(description)
       const { hash } = await files.receive(
         (async function* () {
@@ -283,15 +299,15 @@ export async function bridgeFixture(t: TestContext) {
         bytes.length,
       )
       return store.assets.create({
-        provenance: association ? { kind: 'cli', connection: source.name } : { kind: 'upload' },
+        provenance: association ? { kind: 'cli', connection: connection.name } : { kind: 'upload' },
         description,
         ...(association ? { association } : {}),
         files: [{ path: 'file.txt', hash }],
       })
     },
     /** Edits the connection's own CLI answers. */
-    setCli(cli: Source['cli']) {
-      store.put('source', { ...store.get<Source>('source', source.id)!, cli })
+    setCli(cli: Connection['cli']) {
+      store.put('connection', { ...store.get<Connection>('connection', connection.id)!, cli })
     },
   }
 }

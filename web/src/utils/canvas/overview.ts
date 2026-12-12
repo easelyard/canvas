@@ -1,5 +1,5 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 
 export const overviewStatuses = ['attention', 'done', 'working', 'idle', 'unknown'] as const
 /** The task-focused preset keeps windows that need attention or are active. */
@@ -8,34 +8,34 @@ export const overviewPerRowChoices = [0, 1, 2, 3, 4, 6, 8] as const
 export type OverviewOrder = 'native' | 'status'
 /** Every native window, or only those no custom canvas shows yet. */
 export type OverviewScope = 'all' | 'unplaced'
-export type OverviewInteraction = { sourceId: string; windowId: string }
+export type OverviewInteraction = { runtimeId: string; windowId: string }
 export interface OverviewFilter {
   statuses: readonly ProgramStatus[]
-  /** `source/window` keys to leave out, such as windows already placed on a canvas. */
+  /** `connection/window` keys to leave out, such as windows already placed on a canvas. */
   excluded?: ReadonlySet<string>
 }
 
 /** Project window aggregates without mutating native order or pane details. The window
  * being interacted with stays listed whatever the filter says. */
 export function overviewResources(
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
   filter: OverviewFilter,
   order: OverviewOrder,
   interacting?: OverviewInteraction,
-): SourceResource[] {
+): RuntimeResource[] {
   const selected = new Set(filter.statuses)
-  return resources.flatMap((source) => {
-    const spaces = source.spaces.flatMap((space) => {
+  return resources.flatMap((connection) => {
+    const spaces = connection.spaces.flatMap((space) => {
       const windows = space.windows.filter(
         (window) =>
-          (selected.has(window.status) && !filter.excluded?.has(`${source.id}/${window.id}`)) ||
-          (source.id === interacting?.sourceId && window.id === interacting.windowId),
+          (selected.has(window.status) && !filter.excluded?.has(`${connection.id}/${window.id}`)) ||
+          (connection.id === interacting?.runtimeId && window.id === interacting.windowId),
       )
       if (order === 'status')
         windows.sort((a, b) => statusPriority[b.status] - statusPriority[a.status])
       return windows.length ? [{ ...space, windows }] : []
     })
-    return spaces.length ? [{ ...source, spaces }] : []
+    return spaces.length ? [{ ...connection, spaces }] : []
   })
 }
 

@@ -32,8 +32,8 @@ import { join } from 'node:path'
 import type { FrameData } from './herdr/wire.ts'
 import type { AssetStore } from './assets.ts'
 import { assetPath } from './asset-records.ts'
-import { listResources, type SourceResource } from './runtimes.ts'
-import type { Source, Store } from './state.ts'
+import { listResources, type RuntimeResource } from './runtimes.ts'
+import type { RuntimeConnection, Store } from './state.ts'
 import type { LiveTerminal, TerminalManager, TerminalTarget } from './terminals.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type {
@@ -87,7 +87,7 @@ export class RecordingError extends Error {
 interface Meta {
   mode: RecordingMode
   input: boolean
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
   /** The connection's and window's names when last seen, for a save after either is gone. */
@@ -115,7 +115,7 @@ interface Segment extends SegmentHead {
 }
 
 const segmentName = (index: number) => `${String(index).padStart(8, '0')}.seg`
-const windowKey = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+const windowKey = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
 /** What a terminal needs of Canvas's terminals: to open a window, and to tell its viewers. */
 export type RecordingTerminals = Pick<
@@ -165,13 +165,13 @@ class Recorder {
 
   get target(): TerminalTarget {
     return {
-      sourceId: this.meta.sourceId,
+      runtimeId: this.meta.runtimeId,
       spaceId: this.meta.spaceId,
       windowId: this.meta.windowId,
     }
   }
   get key() {
-    return windowKey(this.meta.sourceId, this.meta.windowId)
+    return windowKey(this.meta.runtimeId, this.meta.windowId)
   }
   /** Recording time: it stops while the window is away. */
   now() {
@@ -324,7 +324,7 @@ class Recorder {
     if (this.failed) return
     this.failed = true
     warn('CANVAS_RECORDING', 'recording', {
-      w: logWindow(this.meta),
+      w: logWindow({ connectionId: this.meta.runtimeId, windowId: this.meta.windowId }),
       state: 'failed',
       code: error instanceof Error && 'code' in error ? logType(error.code) : undefined,
     })
@@ -376,38 +376,38 @@ export class RecordingService {
       directory: string
       /** Bytes free on the disk that holds `directory`. */
       freeSpace?(directory: string): Promise<number>
-      resources?(source: Source): Promise<SourceResource>
+      resources?(connection: RuntimeConnection): Promise<RuntimeResource>
       segmentMs?: number
       tickMs?: number
       reopenMs?: readonly number[]
     },
   ) {
     options.terminals.windowState({
-      message: (sourceId, windowId) => this.state(sourceId, windowId),
+      message: (runtimeId, windowId) => this.state(runtimeId, windowId),
     })
     // A window opened by a browser while its recorder waited for it is taken up at once.
     options.terminals.opened.subscribe((terminal) => {
-      const recorder = this.recorders.get(windowKey(terminal.sourceId, terminal.windowId))
+      const recorder = this.recorders.get(windowKey(terminal.runtimeId, terminal.windowId))
       if (recorder) this.attach(recorder, terminal)
     })
   }
 
-  private state(sourceId: string, windowId: string): RecordingState {
+  private state(runtimeId: string, windowId: string): RecordingState {
     return {
       type: 'recording',
-      recording: this.recorders.get(windowKey(sourceId, windowId))?.descriptor() ?? null,
+      recording: this.recorders.get(windowKey(runtimeId, windowId))?.descriptor() ?? null,
     }
   }
-  private publish(sourceId: string, windowId: string) {
-    void this.options.terminals.publish(sourceId, windowId, this.state(sourceId, windowId))
+  private publish(runtimeId: string, windowId: string) {
+    void this.options.terminals.publish(runtimeId, windowId, this.state(runtimeId, windowId))
   }
   /** The window's recording, as its viewers see it. */
-  current(sourceId: string, windowId: string): RecordingDescriptor | null {
-    return this.state(sourceId, windowId).recording
+  current(runtimeId: string, windowId: string): RecordingDescriptor | null {
+    return this.state(runtimeId, windowId).recording
   }
   /** A moment worth finding again in the window's recording, if it has one: a takeover, say. */
-  mark(sourceId: string, windowId: string, label: string) {
-    this.recorders.get(windowKey(sourceId, windowId))?.marker(label)
+  mark(runtimeId: string, windowId: string, label: string) {
+    this.recorders.get(windowKey(runtimeId, windowId))?.marker(label)
   }
 
   private async free() {
@@ -416,13 +416,18 @@ export class RecordingService {
       : await statfs(this.options.directory).then((disk) => disk.bavail * disk.bsize)
   }
 
-  async start(source: Source, target: TerminalTarget, mode: RecordingMode, input: boolean) {
-    const key = windowKey(source.id, target.windowId)
+  async start(
+    connection: RuntimeConnection,
+    target: TerminalTarget,
+    mode: RecordingMode,
+    input: boolean,
+  ) {
+    const key = windowKey(target.runtimeId, target.windowId)
     if (this.stopping) throw new RecordingError('recording-unavailable')
     if (this.recorders.has(key)) throw new RecordingError('recording-active')
     await mkdir(this.options.directory, { recursive: true, mode: 0o700 })
     if ((await this.free()) < DISK_RESERVE) throw new RecordingError('recording-disk-full')
-    const terminal = await this.options.terminals.open(source, target)
+    const terminal = await this.options.terminals.open(connection, target)
     // From here on nothing waits until the recorder is the window's, so two starts make one.
     if (this.stopping) throw new RecordingError('recording-unavailable')
     if (this.recorders.has(key)) throw new RecordingError('recording-active')
@@ -431,10 +436,10 @@ export class RecordingService {
       {
         mode,
         input,
-        sourceId: source.id,
+        runtimeId: target.runtimeId,
         spaceId: target.spaceId,
         windowId: target.windowId,
-        connection: source.name,
+        connection: connection.name,
         window: terminal.name ?? target.windowId,
         startedAt: Date.now(),
       },
@@ -444,14 +449,14 @@ export class RecordingService {
     const begun = recorder.begin()
     this.run(recorder)
     this.attach(recorder, terminal)
-    this.publish(source.id, target.windowId)
+    this.publish(target.runtimeId, target.windowId)
     await begun
     // A recording that cannot write is refused at once, not stopped by its first tick.
     if (recorder.failed && this.recorders.get(key) === recorder) {
       this.recorders.delete(key)
       await recorder.close()
       await rm(recorder.directory, { recursive: true, force: true })
-      this.publish(source.id, target.windowId)
+      this.publish(target.runtimeId, target.windowId)
       throw new RecordingError('recording-unavailable')
     }
   }
@@ -466,14 +471,14 @@ export class RecordingService {
    * Stops a recording: saved as an Asset of its window, or discarded if asked. One that recorded
    * nothing at all is discarded either way.
    */
-  stop(sourceId: string, windowId: string, save = true): Promise<RecordingStop> {
-    const recorder = this.recorders.get(windowKey(sourceId, windowId))
+  stop(runtimeId: string, windowId: string, save = true): Promise<RecordingStop> {
+    const recorder = this.recorders.get(windowKey(runtimeId, windowId))
     if (!recorder) return Promise.resolve({ ok: false, reason: 'refused' })
     this.recorders.delete(recorder.key)
     return this.track(
       (async (): Promise<RecordingStop> => {
         await recorder.close()
-        this.publish(sourceId, windowId)
+        this.publish(runtimeId, windowId)
         const asset = save ? await this.save(recorder) : undefined
         await rm(recorder.directory, { recursive: true, force: true })
         return asset ? { ok: true, asset } : { ok: true, discarded: true }
@@ -481,30 +486,30 @@ export class RecordingService {
     )
   }
   /** A dashcam's latest stretch, saved as an Asset while it goes on. */
-  async clip(sourceId: string, windowId: string): Promise<RecordingStop> {
-    const recorder = this.recorders.get(windowKey(sourceId, windowId))
+  async clip(runtimeId: string, windowId: string): Promise<RecordingStop> {
+    const recorder = this.recorders.get(windowKey(runtimeId, windowId))
     if (recorder?.meta.mode !== 'dashcam') return { ok: false, reason: 'refused' }
     await recorder.flush()
     const asset = await this.track(this.save(recorder))
     return asset ? { ok: true, asset } : { ok: false, reason: 'refused' }
   }
   /** A dashcam goes on as a normal recording, its latest stretch the recording's beginning. */
-  async convert(sourceId: string, windowId: string) {
-    const recorder = this.recorders.get(windowKey(sourceId, windowId))
+  async convert(runtimeId: string, windowId: string) {
+    const recorder = this.recorders.get(windowKey(runtimeId, windowId))
     if (recorder?.meta.mode !== 'dashcam') return false
     recorder.meta.mode = 'normal'
     await recorder.persist()
-    this.publish(sourceId, windowId)
+    this.publish(runtimeId, windowId)
     return true
   }
   /** A normal recording near its cap goes on past it; only a full disk stops it now. */
-  async unlimited(sourceId: string, windowId: string) {
-    const recorder = this.recorders.get(windowKey(sourceId, windowId))
+  async unlimited(runtimeId: string, windowId: string) {
+    const recorder = this.recorders.get(windowKey(runtimeId, windowId))
     if (recorder?.meta.mode !== 'normal') return false
     recorder.meta.unlimited = true
     recorder.nearCap = false
     await recorder.persist()
-    this.publish(sourceId, windowId)
+    this.publish(runtimeId, windowId)
     return true
   }
 
@@ -547,14 +552,17 @@ export class RecordingService {
   }
   private async tryOpen(recorder: Recorder) {
     if (this.stopping || this.recorders.get(recorder.key) !== recorder || recorder.terminal) return
-    const source = this.options.store.get<Source>('source', recorder.meta.sourceId)
-    if (!source) return void (await this.end(recorder, true))
-    this.named(recorder, source.name)
+    const resolved = this.options.store.resolveRuntime(recorder.meta.runtimeId)
+    if (!resolved) return void (await this.end(recorder, true))
+    const connection = resolved.runtime
+    this.named(recorder, resolved.connection.name)
     try {
-      this.attach(recorder, await this.options.terminals.open(source, recorder.target))
+      this.attach(recorder, await this.options.terminals.open(connection, recorder.target))
     } catch {
-      // A window its source lists no longer is gone for good; anything else may come back.
-      const listing = await (this.options.resources ?? listResources)(source).catch(() => undefined)
+      // A window its connection lists no longer is gone for good; anything else may come back.
+      const listing = await (this.options.resources ?? listResources)(resolved.runtime).catch(
+        () => undefined,
+      )
       const gone =
         listing?.status === 'online' &&
         !listing.spaces.some((space) =>
@@ -568,9 +576,11 @@ export class RecordingService {
 
   /** A recording that fails with no one asking says so, once, to every browser. */
   private fail(recorder: Recorder) {
+    const runtime = this.options.store.resolveRuntime(recorder.meta.runtimeId)
     this.options.terminals.announce({
       kind: 'failure',
-      sourceId: recorder.meta.sourceId,
+      connectionId: runtime?.connection.id ?? '',
+      runtimeId: recorder.meta.runtimeId,
       windowId: recorder.meta.windowId,
       failure: 'recording',
     })
@@ -595,12 +605,15 @@ export class RecordingService {
     return this.track(
       (async () => {
         await recorder.close()
-        this.publish(recorder.meta.sourceId, recorder.meta.windowId)
+        this.publish(recorder.meta.runtimeId, recorder.meta.windowId)
         if (recorder.meta.mode === 'normal') await this.save(recorder)
         await rm(recorder.directory, { recursive: true, force: true })
       })().catch(() =>
         // A save that failed leaves the recording on disk: the next start saves it.
-        warn('CANVAS_RECORDING', 'recording', { w: logWindow(recorder.meta), state: 'failed' }),
+        warn('CANVAS_RECORDING', 'recording', {
+          w: logWindow({ connectionId: recorder.meta.runtimeId, windowId: recorder.meta.windowId }),
+          state: 'failed',
+        }),
       ),
     )
   }
@@ -645,7 +658,7 @@ export class RecordingService {
     // both as they are, and at once as a segment begins or the cap comes near.
     if (rotating || changed || now - recorder.publishedAt >= PUBLISH_MS) {
       recorder.publishedAt = now
-      this.publish(recorder.meta.sourceId, recorder.meta.windowId)
+      this.publish(recorder.meta.runtimeId, recorder.meta.windowId)
     }
   }
 
@@ -710,11 +723,13 @@ export class RecordingService {
         name: assetNameValue(name.replace(/\.cast$/u, '')) ?? 'Recording',
         provenance: {
           kind: 'recording',
-          connection:
-            this.options.store.get<Source>('source', meta.sourceId)?.name ?? meta.connection,
+          connection: meta.connection,
           window: meta.window,
         },
-        association: { sourceId: meta.sourceId, windowId: meta.windowId },
+        association: {
+          runtimeId: meta.runtimeId,
+          windowId: meta.windowId,
+        },
         pushed: true,
         files: [{ path: name, hash }],
       }),
@@ -758,7 +773,7 @@ export class RecordingService {
           await rm(directory, { recursive: true, force: true })
           continue
         }
-        if (!this.options.store.get<Source>('source', meta.sourceId)) {
+        if (!this.options.store.resolveRuntime(meta.runtimeId)) {
           await rm(directory, { recursive: true, force: true })
           continue
         }
@@ -768,7 +783,10 @@ export class RecordingService {
         void this.tryOpen(recorder)
       } catch {
         // It stays on disk for the next start to try again.
-        warn('CANVAS_RECORDING', 'recording', { w: logWindow(meta), state: 'failed' })
+        warn('CANVAS_RECORDING', 'recording', {
+          w: logWindow({ connectionId: meta.runtimeId, windowId: meta.windowId }),
+          state: 'failed',
+        })
       }
     }
   }

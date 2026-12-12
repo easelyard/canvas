@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store, LayoutConflict, type Canvas } from './state.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId } from './test-ids.ts'
 
 test('conditional layout is atomic and preserves concurrent note content and untouched geometry', () => {
   const store = new Store(':memory:')
   try {
-    const sourceId = testSourceId(),
+    const runtimeId = testRuntimeId(),
       canvas = store.put<Canvas>('canvas', {
         id: testCanvasId(),
         name: 'Test',
@@ -14,7 +14,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
           {
             id: 'terminal',
             type: 'terminal',
-            sourceId,
+            runtimeId,
             spaceId: 'space',
             windowId: 'window',
             x: 0,
@@ -35,7 +35,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
           },
         ],
       })
-    const initial = store.windowSize(sourceId, 'window')
+    const initial = store.windowSize(runtimeId, 'window')
     let events = 0
     store.on('change', () => {
       events++
@@ -49,7 +49,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
         ]),
       LayoutConflict,
     )
-    assert.deepEqual(store.windowSize(sourceId, 'window'), initial)
+    assert.deepEqual(store.windowSize(runtimeId, 'window'), initial)
     assert.equal(events, 0)
     const changes = [
       { id: 'terminal', width: 700, expected: { width: initial.width } },
@@ -57,7 +57,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
     ]
     const result = store.applyLayout(canvas.id, changes)!
     assert.equal(events, 1)
-    assert.equal(store.windowSize(sourceId, 'window').width, 700)
+    assert.equal(store.windowSize(runtimeId, 'window').width, 700)
     assert.deepEqual(result.nodes[1], { ...canvas.nodes[1], x: 80 })
     assert.doesNotThrow(
       () => store.applyLayout(canvas.id, changes),

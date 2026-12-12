@@ -47,9 +47,9 @@ const importance: Record<AutomationEntryKind, number> = {
 }
 
 const sameTarget = (a?: AutomationLogTarget, b?: AutomationLogTarget) =>
-  a?.sourceId === b?.sourceId && a?.windowId === b?.windowId
+  a?.runtimeId === b?.runtimeId && a?.windowId === b?.windowId
 const targetKey = (target?: AutomationLogTarget) =>
-  target ? `${target.sourceId}/${target.windowId}` : ''
+  target ? `${target.runtimeId}/${target.windowId}` : ''
 /** An event's identity without its counts and time: what makes two rows the same event. */
 function eventKey(row: AutomationEventRow) {
   const { event, target, id: _id, from: _from, to: _to, kind: _kind, count: _count, ...rest } = row

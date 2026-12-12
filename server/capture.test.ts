@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { WebSocket, WebSocketServer } from 'ws'
 import { CaptureError, CaptureService, serveCaptureRequest } from './capture.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 
 async function listen(server: Server) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -17,11 +18,27 @@ async function listen(server: Server) {
   assert(address && typeof address !== 'string')
   return { base: `http://127.0.0.1:${address.port}`, port: address.port }
 }
-async function fixture(t: TestContext, onChange?: (sourceId: string, windowId: string) => void) {
+async function fixture(
+  t: TestContext,
+  onChange?: (connectionId: string, windowId: string) => void,
+) {
   const root = await mkdtemp(join(tmpdir(), 'cv-capture-test-')),
     store = new Store(join(root, 'state.db'))
-  const source: Source = { id: 'source', name: 'Fixture', runtime: 'herdr', transport: 'local' }
-  store.put('source', source)
+  const connection: Connection = {
+    id: 'connection',
+    name: 'Fixture',
+    transport: 'local',
+  }
+  const runtime = testRuntimeConnection(connection)
+  store.put('connection', connection)
+  store.put('runtime', {
+    id: runtime.id,
+    connectionId: runtime.connectionId,
+    name: runtime.name,
+    runtime: runtime.runtime,
+    herdrSession: runtime.herdrSession,
+    herdrSocket: runtime.herdrSocket,
+  })
   store.addSession('first')
   store.addSession('other')
   const received: Array<{ url: string; headers: IncomingHttpHeaders; body?: string }> = []
@@ -104,7 +121,7 @@ async function fixture(t: TestContext, onChange?: (sourceId: string, windowId: s
   let endpointsClosed = 0
   service = new CaptureService(store, {
     onChange,
-    prepare: async (_source, host, port) => {
+    prepare: async (_runtime, host, port) => {
       assert.equal(host, '127.0.0.1')
       assert.equal(port, target.port)
       return {
@@ -129,12 +146,21 @@ async function fixture(t: TestContext, onChange?: (sourceId: string, windowId: s
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  return { store, source, service, base, target, received, endpointsClosed: () => endpointsClosed }
+  return {
+    store,
+    connection,
+    runtime,
+    service,
+    base,
+    target,
+    received,
+    endpointsClosed: () => endpointsClosed,
+  }
 }
 
 test('capture authenticates without browser cookies, preserves app frame policy and never forwards Canvas credentials', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'window',
     port: f.target.port,
@@ -188,7 +214,7 @@ test('capture authenticates without browser cookies, preserves app frame policy 
   assert.equal(observed.headers.origin, f.base)
   assert.equal(observed.headers.authorization, undefined)
   assert.equal(observed.headers.cookie, 'session=application-only')
-  const other = f.service.prepareCapture(f.source, {
+  const other = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'other',
     port: f.target.port,
@@ -245,10 +271,10 @@ test('capture authenticates without browser cookies, preserves app frame policy 
   await assert.rejects(lease.ready('http://127.0.0.1:1/login'), /does not match/u)
 })
 
-test('capture WebSocket input uses app cookies and closes on account or source revocation', async (t) => {
+test('capture WebSocket input uses app cookies and closes on account or connection revocation', async (t) => {
   const f = await fixture(t),
     ended: string[] = []
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'window',
     port: f.target.port,
@@ -273,7 +299,7 @@ test('capture WebSocket input uses app cookies and closes on account or source r
   await closed
   assert.deepEqual(ended, [lease.id])
   assert.equal((await fetch(lease.publicUrl)).status, 404)
-  const next = f.service.prepareCapture(f.source, {
+  const next = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'next',
     port: f.target.port,
@@ -285,7 +311,11 @@ test('capture WebSocket input uses app cookies and closes on account or source r
     401,
     'revoked application auth never carries into a new capture',
   )
-  f.store.put('source', { ...f.source, herdrSession: 'replacement' })
+  f.store.put('connection', {
+    ...f.connection,
+    transport: 'ssh',
+    target: 'replacement.invalid',
+  })
   assert.equal((await fetch(next.publicUrl)).status, 404)
 })
 
@@ -293,7 +323,7 @@ test('authenticated sessions share capture stop while creator revocation still c
   const f = await fixture(t)
   assert.throws(
     () =>
-      f.service.prepareCapture(f.source, {
+      f.service.prepareCapture(f.connection, {
         publicBase: f.base,
         windowId: 'window',
         port: f.target.port,
@@ -303,7 +333,7 @@ test('authenticated sessions share capture stop while creator revocation still c
   )
   let stopped = 0,
     ended = 0
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'window',
     port: f.target.port,
@@ -327,12 +357,15 @@ test('authenticated sessions share capture stop while creator revocation still c
   assert.equal(ended, 1)
 })
 
-test('capture fixes its source port before startup and exposes it only after readiness', async (t) => {
+test('capture fixes its connection port before startup and exposes it only after readiness', async (t) => {
   const f = await fixture(t)
   const options = { publicBase: f.base, windowId: 'window', session: 'first' }
   for (const port of [0, -1, 65536, 1.5])
-    assert.throws(() => f.service.prepareCapture(f.source, { ...options, port }), /port must be/u)
-  const lease = f.service.prepareCapture(f.source, { ...options, port: f.target.port })
+    assert.throws(
+      () => f.service.prepareCapture(f.connection, { ...options, port }),
+      /port must be/u,
+    )
+  const lease = f.service.prepareCapture(f.connection, { ...options, port: f.target.port })
   assert.equal((await fetch(lease.publicUrl)).status, 404)
   const presentation = await lease.ready()
   assert.equal(presentation.url, lease.publicUrl, 'the prepared launch URL remains stable')
@@ -347,58 +380,59 @@ test('capture fixes its source port before startup and exposes it only after rea
 
 test('one pending or ready capture owns a native window until cleanup permits a new command', async (t) => {
   const changes: Array<[string, string]> = []
-  const f = await fixture(t, (source, window) => changes.push([source, window]))
+  const f = await fixture(t, (connection, window) => changes.push([connection, window]))
   const options = {
     publicBase: f.base,
+    runtimeId: f.runtime.id,
     windowId: 'window',
     port: f.target.port,
     session: 'first',
     title: 'Shared app',
   }
-  const first = f.service.prepareCapture(f.source, options)
+  const first = f.service.prepareCapture(f.connection, options)
   const duplicate = () =>
     assert.throws(
-      () => f.service.prepareCapture(f.source, { ...options, session: 'other' }),
+      () => f.service.prepareCapture(f.connection, { ...options, session: 'other' }),
       (error: unknown) =>
         error instanceof CaptureError && error.reason === 'capture-already-active',
     )
   duplicate()
-  assert.equal(f.service.current(f.source.id, 'window'), null, 'preparing apps are not presented')
+  assert.equal(f.service.current(f.runtime.id, 'window'), null, 'preparing apps are not presented')
   await first.ready(f.target.base + '/launch?q=one#anchor')
   duplicate()
-  assert.deepEqual(f.service.current(f.source.id, 'window'), {
+  assert.deepEqual(f.service.current(f.runtime.id, 'window'), {
     id: first.id,
     path: '/launch?q=one#anchor',
     title: 'Shared app',
     windowId: 'window',
   })
-  assert.equal(f.service.current(f.source.id, 'another'), null)
+  assert.equal(f.service.current(f.runtime.id, 'another'), null)
   first.close()
   assert.equal(
-    f.service.current(f.source.id, 'window'),
+    f.service.current(f.runtime.id, 'window'),
     null,
     'the snapshot is absent immediately on closure',
   )
-  const next = f.service.prepareCapture(f.source, { ...options, preview: 'static' })
+  const next = f.service.prepareCapture(f.connection, { ...options, preview: 'static' })
   await next.ready()
-  assert.equal(f.service.current(f.source.id, 'window')?.id, next.id)
-  assert.equal(f.service.current(f.source.id, 'window')?.preview, 'static')
+  assert.equal(f.service.current(f.runtime.id, 'window')?.id, next.id)
+  assert.equal(f.service.current(f.runtime.id, 'window')?.preview, 'static')
   first.close()
   assert.equal(
-    f.service.current(f.source.id, 'window')?.id,
+    f.service.current(f.runtime.id, 'window')?.id,
     next.id,
     'late old-lease cleanup never clears a replacement',
   )
   assert.deepEqual(changes, [
-    ['source', 'window'],
-    ['source', 'window'],
-    ['source', 'window'],
+    [f.runtime.id, 'window'],
+    [f.runtime.id, 'window'],
+    [f.runtime.id, 'window'],
   ])
 })
 
 test('a shared capture follows each viewer API authority and mount for HTTP, cookies and WebSockets', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     windowId: 'window',
     port: f.target.port,
@@ -469,8 +503,8 @@ test('a shared capture follows each viewer API authority and mount for HTTP, coo
 test('each capture keeps its authenticated API mount through cookies, redirects and WebSocket routing', async (t) => {
   const f = await fixture(t)
   const options = { windowId: 'window', port: f.target.port, session: 'first' }
-  const root = f.service.prepareCapture(f.source, { ...options, publicBase: f.base })
-  const mounted = f.service.prepareCapture(f.source, {
+  const root = f.service.prepareCapture(f.connection, { ...options, publicBase: f.base })
+  const mounted = f.service.prepareCapture(f.connection, {
     ...options,
     windowId: 'mounted',
     publicBase: f.base + '/operator/canvas/',
@@ -511,7 +545,7 @@ test('each capture keeps its authenticated API mount through cookies, redirects 
   assert.equal(
     f.received.at(-1)!.url,
     '/socket?q=1',
-    'the source application receives only its own path',
+    'the connection application receives only its own path',
   )
   assert.equal(f.received.at(-1)!.headers['x-forwarded-prefix'], mountedUrl.pathname.slice(0, -1))
   assert.equal(f.received.at(-1)!.headers.cookie, 'session=application-only')
@@ -547,7 +581,7 @@ test('each capture keeps its authenticated API mount through cookies, redirects 
   ])
     assert.throws(
       () =>
-        f.service.prepareCapture(f.source, {
+        f.service.prepareCapture(f.connection, {
           ...options,
           windowId: 'invalid',
           publicBase: invalid as string,
@@ -558,7 +592,7 @@ test('each capture keeps its authenticated API mount through cookies, redirects 
 
 test('application cookie paths, expiry and deletion apply to the logical public mount', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base + '/operator/canvas/',
     windowId: 'window',
     port: f.target.port,
@@ -574,7 +608,7 @@ test('application cookie paths, expiry and deletion apply to the logical public 
   }
   await setCookies([
     'session=application-only; Path=/; HttpOnly',
-    'scoped=source-relative; Path=/private; HttpOnly',
+    'scoped=connection-relative; Path=/private; HttpOnly',
     `public=forwarded-prefix; Path=${new URL(lease.publicUrl).pathname}private; HttpOnly`,
     'expired=unused; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
     'alive=max-age-wins; Path=/; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
@@ -584,7 +618,7 @@ test('application cookie paths, expiry and deletion apply to the logical public 
   await (await fetch(lease.publicUrl + 'private/data')).text()
   assert.equal(
     f.received.at(-1)!.headers.cookie,
-    'scoped=source-relative; public=forwarded-prefix; default=directory; session=application-only; alive=max-age-wins',
+    'scoped=connection-relative; public=forwarded-prefix; default=directory; session=application-only; alive=max-age-wins',
   )
   await (await fetch(lease.publicUrl + 'private-sibling')).text()
   assert.equal(
@@ -607,7 +641,7 @@ test('application cookie paths, expiry and deletion apply to the logical public 
 test('capture cleanup runs once when its owner also closes the lease from onEnded', async (t) => {
   const f = await fixture(t)
   let ended = 0
-  const lease = f.service.prepareCapture(f.source, {
+  const lease = f.service.prepareCapture(f.connection, {
     publicBase: f.base,
     session: 'first',
     port: f.target.port,
@@ -642,7 +676,7 @@ test('only explicit static Markdown document navigations select the frontend, wh
     session: 'first',
     port: f.target.port,
   }
-  const preview = f.service.prepareCapture(f.source, { ...options, preview: 'static' })
+  const preview = f.service.prepareCapture(f.connection, { ...options, preview: 'static' })
   await preview.ready()
   const target = preview.publicUrl + 'docs/readme.md'
   const navigation = await navigate(target)
@@ -668,7 +702,7 @@ test('only explicit static Markdown document navigations select the frontend, wh
   for (const path of ['page.html', 'docs/readme.md?canvas=raw', 'docs/readme.md?canvas=download'])
     assert.equal((await navigate(preview.publicUrl + path)).status, 200)
   assert.equal((await fetch(target)).status, 200, 'fetch receives original bytes')
-  const ordinary = f.service.prepareCapture(f.source, options)
+  const ordinary = f.service.prepareCapture(f.connection, options)
   await ordinary.ready()
   assert.equal((await navigate(ordinary.publicUrl + 'readme.md')).status, 200)
   f.store.removeSession('first')
@@ -686,28 +720,32 @@ test('capture failures preserve their specific public category', async (t) => {
   const reason = (expected: string) => (error: unknown) =>
     error instanceof CaptureError && error.reason === expected
   assert.throws(
-    () => f.service.prepareCapture(f.source, { ...options, session: 'missing' }),
+    () => f.service.prepareCapture(f.connection, { ...options, session: 'missing' }),
     reason('capture-sign-in'),
   )
   assert.throws(
-    () => f.service.prepareCapture(f.source, { ...options, port: 0 }),
+    () => f.service.prepareCapture(f.connection, { ...options, port: 0 }),
     reason('capture-invalid-request'),
   )
-  const lease = f.service.prepareCapture(f.source, options)
+  const lease = f.service.prepareCapture(f.connection, options)
   for (const url of ['not-a-url', 'http://127.0.0.1:1/'])
     await assert.rejects(lease.ready(url), reason('capture-bootstrap-invalid'))
   for (let index = 1; index < 32; index++)
-    f.service.prepareCapture(f.source, { ...options, windowId: `window-${index}` })
+    f.service.prepareCapture(f.connection, { ...options, windowId: `window-${index}` })
   assert.throws(
-    () => f.service.prepareCapture(f.source, { ...options, windowId: 'overflow' }),
+    () => f.service.prepareCapture(f.connection, { ...options, windowId: 'overflow' }),
     reason('capture-limit'),
   )
   f.store.removeSession('first')
   await assert.rejects(lease.ready(), reason('capture-expired'))
-  f.store.put('source', { ...f.source, transport: 'ssh', target: 'changed.invalid' })
+  f.store.put('connection', {
+    ...f.connection,
+    transport: 'ssh',
+    target: 'changed.invalid',
+  })
   f.store.addSession('first')
   assert.throws(
-    () => f.service.prepareCapture(f.source, options),
+    () => f.service.prepareCapture(f.connection, options),
     reason('capture-connection-changed'),
   )
   const failing = new CaptureService(f.store, {
@@ -716,13 +754,13 @@ test('capture failures preserve their specific public category', async (t) => {
     },
   })
   t.after(() => failing.close())
-  f.store.put('source', f.source)
+  f.store.put('connection', f.connection)
   await assert.rejects(
-    failing.prepareCapture(f.source, options).ready(),
+    failing.prepareCapture(f.connection, options).ready(),
     reason('capture-forward-unavailable'),
   )
   await failing.close()
-  assert.throws(() => failing.prepareCapture(f.source, options), reason('capture-stopping'))
+  assert.throws(() => failing.prepareCapture(f.connection, options), reason('capture-stopping'))
 })
 
 test('a capture request is prepared, started by one ready line, and refused otherwise', async () => {
@@ -749,7 +787,7 @@ test('a capture request is prepared, started by one ready line, and refused othe
   }
   const leases: { closed: number; ready?: string }[] = []
   const captures = {
-    prepareCapture(_source: unknown, options: { port: number }) {
+    prepareCapture(_connection: unknown, options: { port: number }) {
       if (options.port === 2) throw new CaptureError('capture-limit', 'Too many')
       const lease = { closed: 0, ready: undefined as string | undefined }
       leases.push(lease)
@@ -762,7 +800,8 @@ test('a capture request is prepared, started by one ready line, and refused othe
     },
   }
   const context = {
-    source: { id: 's', name: 'S', runtime: 'herdr', transport: 'local' } as Source,
+    connection: { id: 's', name: 'S', transport: 'local' } as Connection,
+    runtimeId: 'cvr_000000000001',
     windowId: 'w',
     session: 'session',
     publicBase: 'https://canvas.example/api/',

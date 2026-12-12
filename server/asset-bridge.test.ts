@@ -8,11 +8,11 @@ import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
 import { OpenDownloadService } from './open-download.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
-import { testSourceId } from './test-ids.ts'
+import { testRuntimeId, testSourceId } from './test-ids.ts'
 
-const source: Source = { id: testSourceId(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
+const connection: Connection = { id: testSourceId(), name: 'Fixture', transport: 'local' }
 
 /** A Canvas server with one connection and no browser at all, and its CLI in one terminal. */
 async function fixture(t: TestContext) {
@@ -29,10 +29,21 @@ async function fixture(t: TestContext) {
   await mkdir(join(config, 'herdr'), { recursive: true })
   const nativeSocket = join(config, 'herdr', 'herdr.sock')
   const store = new Store(join(root, 'canvas.db'))
-  store.put('source', source)
+  store.put('connection', connection)
+  const runtimeRecord: Runtime = {
+    id: testRuntimeId(),
+    connectionId: connection.id,
+    name: 'herdr',
+    runtime: 'herdr',
+    herdrSocket: nativeSocket,
+  }
+  store.put('runtime', runtimeRecord)
+  const runtime: RuntimeConnection = store.requireRuntime(runtimeRecord.id).runtime
   const files = new AssetStore(root, store)
   const resources = {
-    id: source.id,
+    id: runtime.id,
+    runtime: runtime.runtime,
+    name: runtime.name,
     status: 'online',
     spaces: [
       {
@@ -55,17 +66,17 @@ async function fixture(t: TestContext) {
     deployCli: testCli,
     createUpload: (metadata) => files.begin(metadata),
     readTemporary: (id) => files.readTemporary(id),
-    prepare: async (_source, localSocket) => ({
+    prepare: async (_runtime, localSocket) => ({
       nativeSocket,
       remoteSocket: localSocket,
       cleanup: async () => {},
     }),
     resources: async () => resources as never,
     recipient: async () => undefined,
-    assets: (connection, window, header, socket) =>
-      serveAssetRequest({ store, files, source: connection, window }, header, socket),
+    assets: (owner, runtimeId, window, header, socket) =>
+      serveAssetRequest({ store, files, connection: owner, runtimeId, window }, header, socket),
   })
-  await service.ensureSource(source)
+  await service.ensureRuntime(connection, runtime)
   t.after(async () => {
     await service.closeAll()
     await files.close()
@@ -93,7 +104,7 @@ async function fixture(t: TestContext) {
       child.once('error', reject)
       child.once('close', (code) => resolve({ code, stdout, stderr }))
     })
-  return { root, home, work, store, canvas }
+  return { root, home, work, store, runtime, canvas }
 }
 
 test('assets push, list, show, pull and rm work from a terminal with no browser open', async (t) => {
@@ -110,7 +121,7 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     asset.files.map((file) => file.path),
     ['site/img/logo.svg', 'site/index.html', 'notes.md'],
   )
-  assert.deepEqual([asset.sourceId, asset.windowId], [source.id, 'window'])
+  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'window'])
   // A push is a CLI upload of the pane's window, named as it was; each file keeps its path.
   assert.deepEqual(asset.provenance, { kind: 'cli', connection: 'Fixture', window: 'Window' })
   assert.deepEqual(asset.files.find((file) => file.path === 'notes.md')!.current.provenance, {
@@ -217,7 +228,7 @@ test('a push from a pane Canvas cannot name belongs to its connection alone', as
   const pushed = await f.canvas(['push', 'log.txt'], 'unknown-pane')
   assert.equal(pushed.code, 0, pushed.stderr)
   const asset = f.store.assets.get(pushed.stdout.trim())!
-  assert.deepEqual([asset.sourceId, asset.windowId], [source.id, undefined])
+  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, undefined])
 })
 
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
@@ -228,8 +239,8 @@ test('outside any pane, as in a daemon, every assets command works for the conne
   const id = pushed.stdout.trim()
   const asset = f.store.assets.get(id)!
   assert.deepEqual(
-    [asset.sourceId, asset.windowId],
-    [source.id, undefined],
+    [asset.runtimeId, asset.windowId],
+    [f.runtime.id, undefined],
     'no terminal, only the connection',
   )
   // `list` outside a pane shows the connection's own Assets, those without a terminal.

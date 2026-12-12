@@ -84,10 +84,10 @@ const parse = createMarkdownParser({
   ],
 })
 
-const source = JSON.parse(document.getElementById('canvas-markdown')?.textContent || '""')
+const connection = JSON.parse(document.getElementById('canvas-markdown')?.textContent || '""')
 const article = document.createElement('article')
 article.className = 'markdown-body'
-article.innerHTML = await renderHtmlFromDocument(await highlightMarkdown(await parse(source)))
+article.innerHTML = await renderHtmlFromDocument(await highlightMarkdown(await parse(connection)))
 for (const quote of article.querySelectorAll('blockquote[as]')) alertBox(quote)
 for (const heading of article.querySelectorAll('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]'))
   heading.prepend(anchor(heading.id))
@@ -128,7 +128,7 @@ function anchor(id: string) {
   return link
 }
 
-/** Math as KaTeX sets it, keeping an invalid formula's source visible as the app does. */
+/** Math as KaTeX sets it, keeping an invalid formula's connection visible as the app does. */
 async function typeset(root: Element) {
   const formulas = [...root.querySelectorAll('math.math')]
   if (!formulas.length) return

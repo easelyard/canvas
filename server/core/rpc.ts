@@ -1,4 +1,5 @@
 import { createConnection, type Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 
 const HEADER = 9
@@ -210,12 +211,12 @@ export class CoreRpc {
   get connected(): boolean {
     return !this.closed
   }
-  private constructor(socketPath: string, options: CoreCallOptions) {
+  private constructor(socket: Duplex, options: CoreCallOptions) {
     this.ready = new Promise((resolve, reject) => {
       this.resolveReady = resolve
       this.rejectReady = reject
     })
-    this.socket = createConnection(socketPath)
+    this.socket = socket as Socket
     this.deadline = setTimeout(
       () => this.fail(new Error('Core handshake timed out')),
       options.timeoutMs ?? 15000,
@@ -260,7 +261,14 @@ export class CoreRpc {
   static connect(socketPath: string, options: CoreCallOptions = {}): Promise<CoreRpc> {
     if (options.signal?.aborted)
       return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))
-    return new CoreRpc(socketPath, options).ready
+    return new CoreRpc(createConnection(socketPath), options).ready
+  }
+  static connectSocket(socket: Duplex, options: CoreCallOptions = {}): Promise<CoreRpc> {
+    if (options.signal?.aborted) {
+      socket.destroy()
+      return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))
+    }
+    return new CoreRpc(socket, options).ready
   }
   onClose(listener: (error: Error) => void): Disposable {
     this.closeListeners.add(listener)

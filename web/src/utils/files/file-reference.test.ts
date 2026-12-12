@@ -9,10 +9,10 @@ import {
   type FileSourceAccess,
 } from './file-reference.ts'
 
-const source = { base: 'https://source.example/prefix/', token: 'DUMMY_SOURCE_TOKEN' }
+const connection = { base: 'https://connection.example/prefix/', token: 'DUMMY_SOURCE_TOKEN' }
 const reference = {
   instance: '11111111-1111-4111-8111-111111111111',
-  base: source.base,
+  base: connection.base,
   assetId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   hash: 'abababababababababababababababababababababababababababababababab',
   filename: 'report 1.txt',
@@ -26,7 +26,7 @@ function response(body: BlobPart = new Uint8Array([0, 255, 10, 13])) {
   })
 }
 
-test('file drag payload binds the saved source identity without a token or fake plain text', () => {
+test('file drag payload binds the saved connection identity without a token or fake plain text', () => {
   const values = new Map<string, string>()
   const data = {
     types: [CANVAS_FILE_TYPE],
@@ -48,11 +48,11 @@ test('file drag payload binds the saved source identity without a token or fake 
   )
 })
 
-test('explicit cross-instance reads use only source credentials and preserve bytes, filename and MIME', async () => {
+test('explicit cross-instance reads use only connection credentials and preserve bytes, filename and MIME', async () => {
   const requested: Array<{ url: string; init: RequestInit }> = []
   const file = await readReferencedFile(
     reference,
-    (id) => (id === reference.instance ? source : undefined),
+    (id) => (id === reference.instance ? connection : undefined),
     new AbortController().signal,
     async (url, init) => {
       requested.push({ url: String(url), init: init! })
@@ -60,8 +60,8 @@ test('explicit cross-instance reads use only source credentials and preserve byt
     },
   )
   assert.equal(requested.length, 1)
-  assert.equal(requested[0]!.url, `${source.base}api/blobs/${reference.hash}/report%201.txt`)
-  assert.deepEqual(requested[0]!.init.headers, { Authorization: `Bearer ${source.token}` })
+  assert.equal(requested[0]!.url, `${connection.base}api/blobs/${reference.hash}/report%201.txt`)
+  assert.deepEqual(requested[0]!.init.headers, { Authorization: `Bearer ${connection.token}` })
   assert.equal(requested[0]!.init.credentials, 'omit')
   assert.equal(requested[0]!.init.redirect, 'error')
   assert.equal(file.name, '图片.bin')
@@ -69,13 +69,13 @@ test('explicit cross-instance reads use only source credentials and preserve byt
   assert.deepEqual(new Uint8Array(await file.arrayBuffer()), new Uint8Array([0, 255, 10, 13]))
 })
 
-test('unknown or signed-out sources fail without probing or falling back to the current instance', async () => {
+test('unknown or signed-out connections fail without probing or falling back to the current instance', async () => {
   let calls = 0
   const request = async () => {
     calls++
     return response()
   }
-  for (const access of [undefined, { ...source, token: '' }]) {
+  for (const access of [undefined, { ...connection, token: '' }]) {
     await assert.rejects(
       readReferencedFile(reference, () => access, new AbortController().signal, request),
       /fileTransfer\.(sourceMissing|loginRequired)/,
@@ -85,7 +85,7 @@ test('unknown or signed-out sources fail without probing or falling back to the 
   await assert.rejects(
     readReferencedFile(
       reference,
-      () => ({ ...source, base: 'https://edited.example/' }),
+      () => ({ ...connection, base: 'https://edited.example/' }),
       new AbortController().signal,
       request,
     ),
@@ -94,7 +94,7 @@ test('unknown or signed-out sources fail without probing or falling back to the 
   assert.equal(
     calls,
     0,
-    'editing a copied source cannot redirect its stored reference to another backend',
+    'editing a copied connection cannot redirect its stored reference to another backend',
   )
   for (const [status, reason] of [
     [401, 'loginRequired'],
@@ -105,7 +105,7 @@ test('unknown or signed-out sources fail without probing or falling back to the 
     await assert.rejects(
       readReferencedFile(
         reference,
-        () => source,
+        () => connection,
         new AbortController().signal,
         async () => new Response(null, { status }),
       ),
@@ -114,13 +114,13 @@ test('unknown or signed-out sources fail without probing or falling back to the 
   }
 })
 
-test('source edits, logout and a target switch discard file bytes before upload', async () => {
+test('connection edits, logout and a target switch discard file bytes before upload', async () => {
   for (const next of [
     undefined,
-    { ...source, base: 'https://other.example/' },
-    { ...source, token: 'changed' },
+    { ...connection, base: 'https://other.example/' },
+    { ...connection, token: 'changed' },
   ]) {
-    let access: FileSourceAccess | undefined = source
+    let access: FileSourceAccess | undefined = connection
     await assert.rejects(
       readReferencedFile(
         reference,
@@ -142,7 +142,7 @@ test('source edits, logout and a target switch discard file bytes before upload'
   await assert.rejects(
     readReferencedFile(
       reference,
-      () => source,
+      () => connection,
       controller.signal,
       async () => {
         controller.abort()

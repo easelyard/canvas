@@ -33,7 +33,7 @@ async function format(text: string, language: string): Promise<string> {
 /** Bound the DOM spans: long (often formatted) files keep the rest as plain text. */
 export const MAX_HIGHLIGHT_TOKENS = 20_000
 
-/** No source HTML is returned: consumers render token text through ordinary escaping. */
+/** No connection HTML is returned: consumers render token text through ordinary escaping. */
 export async function processCode(request: CodePreviewRequest): Promise<CodePreviewResult> {
   const capabilities = textCapabilities(request.filename),
     language = languageOfFile(request.filename)

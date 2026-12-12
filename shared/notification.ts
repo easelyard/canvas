@@ -28,7 +28,10 @@ export interface NativeNotification {
 
 export interface CanvasNotification extends NativeNotification {
   id: string
-  sourceId: string
+  /** The machine owning the native event. */
+  connectionId: string
+  /** The runtime and window that emitted it, when it came from a terminal. */
+  runtimeId?: string
   completion?: CompletionToken
   /** The Asset that arrived; `title` is its name. */
   assetId?: string
@@ -45,16 +48,16 @@ export interface CanvasNotification extends NativeNotification {
 export function notificationKey(
   event: Pick<
     CanvasNotification,
-    'id' | 'sourceId' | 'kind' | 'assetId' | 'sessionId' | 'paneId' | 'windowId'
+    'id' | 'connectionId' | 'runtimeId' | 'kind' | 'assetId' | 'sessionId' | 'paneId' | 'windowId'
   >,
 ) {
   if (event.kind === 'asset' && event.assetId) return `asset:${event.assetId}`
   if (event.kind === 'session' && event.sessionId) return `session:${event.sessionId}`
   if (event.kind === 'failure' && event.windowId)
-    return `${event.sourceId}/window/${event.windowId}`
+    return `${event.runtimeId || event.connectionId}/window/${event.windowId}`
   return event.paneId
-    ? `${event.sourceId}/pane/${event.paneId}`
+    ? `${event.runtimeId || event.connectionId}/pane/${event.paneId}`
     : event.windowId
-      ? `${event.sourceId}/window/${event.windowId}`
+      ? `${event.runtimeId || event.connectionId}/window/${event.windowId}`
       : event.id
 }

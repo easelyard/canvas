@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { closeSocketTunnels, ensureSocketTunnel } from './ssh-tunnels.ts'
 import { prepareLoopback } from './source-connections.ts'
-import { type Source } from './state.ts'
+import { type Connection } from './state.ts'
 import { execFileSync } from 'node:child_process'
 import { cliArgs } from '../cli/test-cli.ts'
 
@@ -102,15 +102,15 @@ process.on('SIGTERM', () => {
     { mode: 0o700 },
   )
   const request = {
-    sourceId: 'source-a',
-    key: `source-a-${root}`,
+    connectionId: 'connection-a',
+    key: `connection-a-${root}`,
     sshArgs: ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '--', 'example.test'],
     env: { PATH: root },
     discover: async () => ({
       'herdr.sock': remotePath,
       'herdr-client.sock': remotePath,
     }),
-    // The CLI operation an SSH source runs, here on this machine.
+    // The CLI operation an SSH connection runs, here on this machine.
     inspectReverse: async (operation: string, identities: Record<string, string | null>) =>
       JSON.parse(
         execFileSync(
@@ -168,7 +168,7 @@ test('SSH socket forwarding shares an owner-only endpoint and reconnects without
     assert.equal(await ensureSocketTunnel(setup.request), first)
     assert.equal((await readFile(setup.log, 'utf8')).trim().split('\n').length, 2)
     assert.equal(breaks.length, 1, 'a break is warned of once')
-    await closeSocketTunnels(setup.request.sourceId)
+    await closeSocketTunnels(setup.request.connectionId)
     await assert.rejects(stat(dirname(first.sockets['herdr.sock']!)), {
       code: 'ENOENT',
     })
@@ -190,25 +190,25 @@ test('a caller that gives up later leaves the tunnel to those who share it', asy
     await new Promise((resolve) => setTimeout(resolve, 200))
     assert.equal(tunnel.alive(), true)
     assert.equal(await echo(tunnel.sockets['herdr.sock']!, 'shared\n'), 'shared\n')
-    await closeSocketTunnels(setup.request.sourceId)
+    await closeSocketTunnels(setup.request.connectionId)
   } finally {
     await setup.close()
   }
 })
 
-test('closing one source does not disconnect another source tunnel', async () => {
+test('closing one connection does not disconnect another connection tunnel', async () => {
   const setup = await fixture()
   try {
     const first = await ensureSocketTunnel(setup.request)
     const second = await ensureSocketTunnel({
       ...setup.request,
-      sourceId: 'source-b',
-      key: `source-b-${setup.root}`,
+      connectionId: 'connection-b',
+      key: `connection-b-${setup.root}`,
     })
-    await closeSocketTunnels('source-a')
+    await closeSocketTunnels('connection-a')
     assert.equal(first.alive(), false)
     assert.equal(await echo(second.sockets['herdr.sock']!, 'still connected'), 'still connected')
-    await closeSocketTunnels('source-b')
+    await closeSocketTunnels('connection-b')
     assert.equal(second.alive(), false)
   } finally {
     await setup.close()
@@ -227,7 +227,7 @@ test('aborting a draft forward during startup removes only its own process and s
     const controller = new AbortController()
     const opening = ensureSocketTunnel({
       ...setup.request,
-      sourceId: 'draft-probe',
+      connectionId: 'draft-probe',
       key: `draft-${setup.root}`,
       signal: controller.signal,
     })
@@ -305,10 +305,9 @@ test('SSH TCP loopback forwarding uses a private Unix listener and rejects arbit
 test('independent web leases to the same SSH endpoint survive each other closing', async () => {
   const setup = await fixture(),
     previousPath = process.env.PATH
-  const source: Source = {
+  const connection: Connection = {
     id: 'web-lease-test',
     name: 'Fixture',
-    runtime: 'herdr',
     transport: 'ssh',
     target: 'example.test',
   }
@@ -319,8 +318,8 @@ test('independent web leases to the same SSH endpoint survive each other closing
   try {
     process.env.PATH = setup.root
     const [capture, preview] = await Promise.all([
-      prepareLoopback(source, '127.0.0.1', address.port),
-      prepareLoopback(source, '127.0.0.1', address.port),
+      prepareLoopback(connection, '127.0.0.1', address.port),
+      prepareLoopback(connection, '127.0.0.1', address.port),
     ])
     assert(capture.socketPath && preview.socketPath)
     assert.notEqual(capture.socketPath, preview.socketPath)
@@ -329,8 +328,8 @@ test('independent web leases to the same SSH endpoint survive each other closing
     await capture.close()
     await assert.rejects(echo(capture.socketPath, 'closed'))
     assert.equal(await echo(preview.socketPath, 'still active'), 'still active')
-    await closeSocketTunnels(`web:${source.id}`)
-    await assert.rejects(echo(preview.socketPath, 'source closed'))
+    await closeSocketTunnels(`web:${connection.id}`)
+    await assert.rejects(echo(preview.socketPath, 'connection closed'))
   } finally {
     if (previousPath === undefined) delete process.env.PATH
     else process.env.PATH = previousPath
@@ -427,7 +426,7 @@ test('closing during endpoint discovery cancels that open without resurrecting i
       },
     })
     const rejected = assert.rejects(opening, /SSH socket forwarding closed/u)
-    const closing = closeSocketTunnels(setup.request.sourceId)
+    const closing = closeSocketTunnels(setup.request.connectionId)
     allowDiscovery()
     await Promise.all([rejected, closing])
     const starts = (await readFile(setup.log, 'utf8')).trim().split('\n')

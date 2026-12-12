@@ -81,8 +81,8 @@ const readFailure = (reason: unknown) =>
       ? 'assets.tooMany'
       : 'assets.unreadable',
   )
-function admission(sources: AssetSource[]) {
-  if (!sources.length) return 'assets.empty'
+function admission(connections: AssetSource[]) {
+  if (!connections.length) return 'assets.empty'
   return current ? 'panels.file.uploadBusy' : undefined
 }
 type Target = {
@@ -118,18 +118,18 @@ async function drop(event: DragEvent) {
   }
   const bounds = host.value.getBoundingClientRect(),
     target = targetAt(event.clientX - bounds.left, event.clientY - bounds.top)
-  let sources: AssetSource[]
+  let connections: AssetSource[]
   try {
-    sources = await readAssetSources(event.dataTransfer!)
+    connections = await readAssetSources(event.dataTransfer!)
   } catch (reason) {
     error.value = readFailure(reason)
     return
   }
-  if (target) await upload(sources, target)
+  if (target) await upload(connections, target)
 }
 /** One Asset of everything dropped; a custom canvas also shows its card where it was dropped. */
-async function upload(sources: AssetSource[], target: Target) {
-  const rejected = admission(sources)
+async function upload(connections: AssetSource[], target: Target) {
+  const rejected = admission(connections)
   if (rejected) {
     error.value = t(rejected)
     return
@@ -137,17 +137,17 @@ async function upload(sources: AssetSource[], target: Target) {
   const request = (current = new AbortController())
   error.value = ''
   progress.value = {
-    name: sources.length === 1 ? sources[0]!.path : t('assets.files', sources.length),
+    name: connections.length === 1 ? connections[0]!.path : t('assets.files', connections.length),
     canvasId: target.canvasId,
     canvasName: target.canvasName,
     transferred: 0,
-    total: sources.reduce((sum, source) => sum + source.file.size, 0),
+    total: connections.reduce((sum, connection) => sum + connection.file.size, 0),
   }
   try {
     requireCurrentApi(target.context)
     const custom = !isSystemCanvas(target.canvasId)
     const asset = await uploadAsset(
-      sources,
+      connections,
       custom
         ? {
             canvas: {
@@ -202,7 +202,7 @@ fileDialog.onChange((files) => {
   selection = undefined
   if (!target || target.context.signal.aborted) return
   void readAssetSources([...files]).then(
-    (sources) => upload(sources, target),
+    (connections) => upload(connections, target),
     (reason) => (error.value = readFailure(reason)),
   )
 })

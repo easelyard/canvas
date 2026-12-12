@@ -7,7 +7,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
-import type { Source, SourceResource } from '../../api/types'
+import type { Connection, Runtime, RuntimeResource } from '../../api/types'
 import {
   pickerChecked,
   pickerGroups,
@@ -23,9 +23,9 @@ import { windowLabel } from '../../utils/workspace/window-title'
 type PickerItem = TreeItem & {
   key: string
   eligible: string[]
-  /** A connection or a space row, which takes the operations on that group. */
-  kind?: 'source' | 'space'
-  sourceId?: string
+  /** A runtime group or space row, which takes operations on that group. */
+  kind?: 'connection' | 'space'
+  runtimeId?: string
   spaceId?: string
   count?: number
   window?: PickerWindow
@@ -35,17 +35,17 @@ type PickerItem = TreeItem & {
   children?: PickerItem[]
 }
 const props = defineProps<{
-  resources: SourceResource[]
-  sources: Source[]
+  resources: RuntimeResource[]
+  connections: Connection[]
+  runtimes: Runtime[]
   query: string
   /** Many windows, by key; or, with `single`, the one chosen row's value. */
   selected: string[]
   existing?: Set<string>
   fresh?: boolean
   /**
-   * One choice instead of many: a connection row stands for the connection alone, a window row
-   * for that terminal; `none` adds a first row for no choice at all. Values are `sourceId` and
-   * `sourceId/windowId`, the empty string for `none`.
+   * One choice instead of many: a Runtime or window row, with `none` as an optional first row.
+   * Values are Runtime IDs or `runtimeId/windowId`, the empty string for `none`.
    */
   single?: { none?: string }
 }>()
@@ -58,51 +58,63 @@ const online = computed(
   () =>
     new Set(
       props.resources
-        .filter((source) => source.status === 'online' && !source.error)
-        .map((source) => source.id),
+        .filter((connection) => connection.status === 'online' && !connection.error)
+        .map((connection) => connection.id),
     ),
 )
 const items = computed<PickerItem[]>(() => {
   const groups = pickerGroups(
-    props.sources,
+    props.connections,
+    props.runtimes,
     props.resources,
     props.query,
     props.existing ?? new Set(),
   )
-  // A single choice also offers connections with nothing open, which a connection alone can be.
-  const sources = props.single
-    ? props.sources
+  // A single choice also offers runtimes with nothing open.
+  const connections = props.single
+    ? props.connections
         .filter(
-          (source) =>
-            `${source.name}`.toLocaleLowerCase().includes(props.query.trim().toLocaleLowerCase()) ||
-            groups.some((group) => group.id === source.id),
+          (connection) =>
+            `${connection.name}`
+              .toLocaleLowerCase()
+              .includes(props.query.trim().toLocaleLowerCase()) ||
+            props.runtimes.some(
+              (runtime) =>
+                runtime.connectionId === connection.id &&
+                groups.some((group) => group.runtimeId === runtime.id),
+            ),
         )
-        .map(
-          (source) =>
-            groups.find((group) => group.id === source.id) ?? {
-              id: source.id,
-              name: source.name,
-              spaces: [],
-              eligible: [],
-            },
+        .flatMap((connection) =>
+          props.runtimes
+            .filter((runtime) => runtime.connectionId === connection.id)
+            .map(
+              (runtime) =>
+                groups.find((group) => group.runtimeId === runtime.id) ?? {
+                  id: runtime.id,
+                  name: `${connection.name} / ${runtime.name}`,
+                  runtimeId: runtime.id,
+                  spaces: [],
+                  eligible: [],
+                },
+            ),
         )
     : groups
-  const rows: PickerItem[] = sources.map((source) => ({
-    key: source.id,
-    label: source.name,
+  const rows: PickerItem[] = connections.map((connection) => ({
+    key: connection.runtimeId,
+    label: connection.name,
     icon: 'i-lucide-server',
-    eligible: source.eligible,
-    kind: 'source' as const,
-    sourceId: source.id,
-    choice: props.single ? source.id : undefined,
-    count: source.spaces.reduce((count, space) => count + space.windows.length, 0),
-    children: source.spaces.map((space) => ({
-      key: `${source.id}/${space.id}`,
+    eligible: connection.eligible,
+    kind: 'connection' as const,
+    runtimeId: connection.runtimeId,
+    choice: props.single ? connection.runtimeId : undefined,
+    count: connection.spaces.reduce((count, space) => count + space.windows.length, 0),
+    children: connection.spaces.map((space) => ({
+      key: `${connection.runtimeId}/${space.id}`,
       label: space.name,
       icon: 'i-lucide-layers',
       eligible: space.eligible,
       kind: 'space' as const,
-      sourceId: source.id,
+      runtimeId: connection.runtimeId,
       spaceId: space.id,
       count: space.windows.length,
       children: space.windows.map((window) => ({
@@ -111,11 +123,11 @@ const items = computed<PickerItem[]>(() => {
         slot: 'window' as const,
         disabled: !props.single && window.added,
         eligible: window.added && !props.single ? [] : [window.key],
-        choice: props.single ? `${source.id}/${window.id}` : undefined,
-        sourceId: source.id,
+        choice: props.single ? `${connection.runtimeId}/${space.id}/${window.id}` : undefined,
+        runtimeId: connection.runtimeId,
         spaceId: space.id,
         window,
-        live: !!props.fresh && online.value.has(source.id),
+        live: !!props.fresh && online.value.has(connection.runtimeId),
       })),
     })),
   }))
@@ -134,9 +146,9 @@ const items = computed<PickerItem[]>(() => {
 })
 const selected = computed(() => new Set(props.selected))
 const groups = computed(() =>
-  items.value.flatMap((source) => [
-    source.key,
-    ...(source.children ?? []).map((space) => space.key),
+  items.value.flatMap((connection) => [
+    connection.key,
+    ...(connection.children ?? []).map((space) => space.key),
   ]),
 )
 const collapsed = ref(new Set<string>())
@@ -268,14 +280,14 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
         @click.stop
       >
         <UButton
-          v-if="picked(item).kind === 'source'"
+          v-if="picked(item).kind === 'runtime'"
           icon="i-lucide-plus"
           color="neutral"
           variant="ghost"
           size="xs"
           :title="t('app.newSpace')"
           :aria-label="t('app.newSpace')"
-          @click.stop="tree.newSpace(picked(item).sourceId!)"
+          @click.stop="tree.newSpace(picked(item).runtimeId!)"
         />
         <template v-else-if="picked(item).kind === 'space'">
           <UButton
@@ -285,7 +297,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.newWindow')"
             :aria-label="t('app.newWindow')"
-            @click.stop="tree.newTab(picked(item).sourceId!, picked(item).spaceId!)"
+            @click.stop="tree.newTab(picked(item).runtimeId!, picked(item).spaceId!)"
           />
           <UButton
             icon="i-lucide-pencil"
@@ -294,7 +306,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.renameSpace')"
             :aria-label="t('app.renameSpace')"
-            @click.stop="tree.renameSpace(picked(item).sourceId!, picked(item).spaceId!)"
+            @click.stop="tree.renameSpace(picked(item).spaceId!, picked(item).runtimeId!)"
           />
           <UButton
             icon="i-lucide-x"
@@ -303,7 +315,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.closeSpace')"
             :aria-label="t('app.closeSpace')"
-            @click.stop="tree.closeSpace(picked(item).sourceId!, picked(item).spaceId!)"
+            @click.stop="tree.closeSpace(picked(item).spaceId!, picked(item).runtimeId!)"
           />
         </template>
       </span>
@@ -327,7 +339,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :aria-label="t('app.renameWindow')"
           @click.stop="
             tree.renameWindow({
-              sourceId: picked(item).sourceId!,
+              runtimeId: picked(item).runtimeId!,
               spaceId: picked(item).spaceId!,
               windowId: picked(item).window!.id,
             })
@@ -342,7 +354,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :aria-label="t('app.closeWindow')"
           @click.stop="
             tree.closeWindow({
-              sourceId: picked(item).sourceId!,
+              runtimeId: picked(item).runtimeId!,
               spaceId: picked(item).spaceId!,
               windowId: picked(item).window!.id,
             })

@@ -8,7 +8,7 @@ export interface AssetPageQuery {
   /** Ask for the page that holds this Asset. */
   focus?: string
   /** Only this terminal's Assets. */
-  window?: { sourceId: string; windowId: string }
+  window?: { runtimeId: string; windowId: string }
   /** Only Assets that one kind of write created. */
   provenance?: ProvenanceKind
   /** Only Assets a person has not opened since their last change. */

@@ -64,7 +64,7 @@ export interface WindowContentOpen {
   sourcePreview?: boolean
 }
 
-/** At most this many paths are checked on the source for one scan. */
+/** At most this many paths are checked on the connection for one scan. */
 export const MAX_CHECKED_PATHS = 200
 
 /** An absolute directory path without control characters, as a window's working directory. */

@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import {
   canvasSchema,
-  sourceSchema,
+  connectionSchema,
+  runtimeSchema,
   itemSchema,
   nodeLayoutSchema,
   noteNodeSchema,
@@ -14,9 +15,14 @@ import { MAX_CANVAS_ITEMS } from '../../shared/system-canvases.ts'
 export const nameSchema = z.object({ name: z.string().trim().min(1).max(100) }).strict()
 /** What a canvas's own settings may change; its cards change through their own routes. */
 export const canvasPatchSchema = canvasSchema.pick({ name: true, snapToGrid: true }).partial()
-export const sourceProbeSchema = z
-  .object(sourceSchema.shape)
+export const connectionProbeSchema = z
+  .object(connectionSchema.shape)
   .omit({ id: true, name: true })
+  .extend({ runtime: z.enum(['hc', 'herdr']) })
+  .extend({
+    herdrSession: runtimeSchema.shape.herdrSession,
+    herdrSocket: runtimeSchema.shape.herdrSocket,
+  })
   .strict()
 export const createWindowSchema = z
   .object({
@@ -76,15 +82,6 @@ export const notePatchSchema = z
     color: noteColorSchema.optional(),
   })
   .strict()
-export const isBackgroundUpload = (method: string, path: string) =>
-  method === 'PUT' && /^\/api\/canvases\/[^/]+\/background$/.test(path)
-export const isInboxUpload = (method: string, path: string) =>
-  method === 'PUT' && /^\/api\/uploads\/[A-Za-z0-9_-]+$/.test(path)
-export const isCanvasFileUpload = (method: string, path: string) =>
-  method === 'POST' &&
-  (path === '/api/blobs' ||
-    /^\/api\/canvases\/[^/]+\/notes\/[^/]+\/files$/.test(path) ||
-    /^\/api\/sources\/[^/]+\/windows\/[^/]+\/composer\/files$/.test(path))
 export const writtenFields = (node: LayoutUpdate) =>
   layoutFields.filter((field) => node[field] !== undefined)
 export const pick = <Value extends object, Key extends keyof Value>(
@@ -92,7 +89,7 @@ export const pick = <Value extends object, Key extends keyof Value>(
   keys: readonly Key[],
 ) => Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<Value, Key>
 export const composerSchema = z.object({ content: z.string().max(200_000) }).strict()
-/** A file on a source: absolute, or under its home directory, without control characters. */
+/** A file on a connection: absolute, or under its home directory, without control characters. */
 export const sourcePathSchema = z
   .string()
   .max(8192)

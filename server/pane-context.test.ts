@@ -5,10 +5,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { PanePoint } from '../shared/pane-context.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 // A pane menu asks which pane is under a point of the layout it was painted with. That layout is
 // the runtime's own token, minted afresh whenever the panes move, not a record anyone names: the
@@ -20,16 +21,12 @@ async function fixture(t: TestContext) {
     store.close()
     await rm(directory, { recursive: true, force: true })
   })
-  const source = store.put<Source>('source', {
-    id: testSourceId(),
-    name: 'Source',
-    runtime: 'herdr',
-    transport: 'local',
-  })
+  const connection = createTestConnection(store, { name: 'Connection' })
+  const runtime = createTestRuntime(store, connection)
   const asked: PanePoint[] = []
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    async paneContext(_source: Source, _space: string, _window: string, point: PanePoint) {
+    async paneContext(_source: Connection, _space: string, _window: string, point: PanePoint) {
       asked.push(point)
       return { bootId: 'boot', paneId: 'pane', name: '' }
     },
@@ -37,7 +34,7 @@ async function fixture(t: TestContext) {
   store.addSession('fixture')
   const ask = (layout: unknown) =>
     app.request(
-      `http://localhost/api/sources/${source.id}/spaces/space/windows/window/pane-context`,
+      `http://localhost/api/runtimes/${runtime.id}/spaces/space/windows/window/pane-context`,
       {
         method: 'POST',
         headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },

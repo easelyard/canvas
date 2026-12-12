@@ -22,26 +22,26 @@ export const defaultAncestors = [
   'http://localhost:*',
 ]
 
-const source = /^(https?):\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\*|\d{1,5}))?$/u
+const connection = /^(https?):\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\*|\d{1,5}))?$/u
 
 /**
- * The list given at build time as space-separated CSP host sources (`CANVAS_PREVIEW_ANCESTORS`),
+ * The list given at build time as space-separated CSP host connections (`CANVAS_PREVIEW_ANCESTORS`),
  * else the default. Each must name a scheme and a host, with a `*.` subdomain wildcard and a port
  * or `*` for any port allowed.
  */
 export function frameAncestors(value = ''): string[] {
   const list = value.trim() ? value.trim().split(/\s+/u) : defaultAncestors
   for (const item of list)
-    if (!source.test(item)) throw new Error(`Invalid frame ancestor: ${item}`)
+    if (!connection.test(item)) throw new Error(`Invalid frame ancestor: ${item}`)
   return list
 }
 
 /**
- * Whether a message's origin is one of the sources, matched as the browser matches
+ * Whether a message's origin is one of the connections, matched as the browser matches
  * `frame-ancestors`, except that a scheme must match exactly: a wildcard host needs at least one
- * label before its suffix, and a source without a port admits only the scheme's default port.
+ * label before its suffix, and a connection without a port admits only the scheme's default port.
  */
-export function originAllowed(origin: string, sources: readonly string[]): boolean {
+export function originAllowed(origin: string, connections: readonly string[]): boolean {
   let url: URL
   try {
     url = new URL(origin)
@@ -49,8 +49,8 @@ export function originAllowed(origin: string, sources: readonly string[]): boole
     return false
   }
   if (url.origin !== origin) return false
-  return sources.some((item) => {
-    const [, scheme, wildcard, host, port] = source.exec(item) || []
+  return connections.some((item) => {
+    const [, scheme, wildcard, host, port] = connection.exec(item) || []
     if (!scheme || `${scheme}:` !== url.protocol) return false
     if (wildcard ? !url.hostname.endsWith(`.${host}`) : url.hostname !== host) return false
     return port === '*' || url.port === (port ?? '')

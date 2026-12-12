@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store, type Canvas, type CanvasNode, type NoteNode, type Source } from './state.ts'
+import { Store, type Canvas, type CanvasNode, type NoteNode } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 const note = (id = 'note'): NoteNode => ({
   id,
@@ -28,16 +29,12 @@ async function fixture(t: TestContext) {
     assets = new AssetStore(root, store)
   store.addSession('first')
   store.addSession('other')
-  const source = store.put<Source>('source', {
-    id: testSourceId(),
-    name: 'Native',
-    runtime: 'herdr',
-    transport: 'local',
-  })
+  const connection = createTestConnection(store, { name: 'Native' })
+  const runtime = createTestRuntime(store, connection)
   const terminal: CanvasNode = {
     id: 'terminal',
     type: 'terminal',
-    sourceId: source.id,
+    runtimeId: runtime.id,
     spaceId: 'space',
     windowId: 'window',
     x: 400.5,
@@ -75,7 +72,19 @@ async function fixture(t: TestContext) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  return { root, store, assets, source, canvas, terminal, request, remove, undo, current }
+  return {
+    root,
+    store,
+    assets,
+    connection,
+    runtime,
+    canvas,
+    terminal,
+    request,
+    remove,
+    undo,
+    current,
+  }
 }
 
 test('remove is immediate and undo restores only its reference, geometry and current shared state', async (t) => {
@@ -144,10 +153,10 @@ test('multiple note removals keep the newest shared content even after the final
   assert.equal((f.store.get<Canvas>('canvas', peer.id)!.nodes[0] as NoteNode).content, 'Peer edit')
 })
 
-test('deleted canvas, source, replaced endpoint, native close and revoked session cannot resurrect references', async (t) => {
+test('deleted canvas, connection, replaced endpoint, native close and revoked session cannot resurrect references', async (t) => {
   for (const mutation of [
     'canvas',
-    'source',
+    'connection',
     'endpoint',
     'native-close',
     'session',
@@ -160,13 +169,14 @@ test('deleted canvas, source, replaced endpoint, native close and revoked sessio
         f.store.remove('canvas', f.canvas.id)
         f.store.put('canvas', { ...f.canvas, nodes: [] })
       }
-      if (mutation === 'source') {
-        f.store.remove('source', f.source.id)
-        f.store.put('source', f.source)
+      if (mutation === 'connection') {
+        f.store.remove('connection', f.connection.id)
+        f.store.put('connection', f.connection)
       }
-      if (mutation === 'endpoint') f.store.put('source', { ...f.source, herdrSession: 'other' })
+      if (mutation === 'endpoint')
+        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'other-host' })
       if (mutation === 'native-close')
-        f.store.removeWindowReferences(f.source, [
+        f.store.removeWindowReferences(f.store.requireRuntime(f.runtime.id).runtime, [
           f.terminal.type === 'terminal' ? f.terminal.windowId : '',
         ])
       if (mutation === 'session') {

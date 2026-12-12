@@ -1,5 +1,5 @@
 import { canvasAgents, type CanvasAgent } from './canvas-agents'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 
 /** A settled (idle or unknown) window stays in the working set this long after it was last read. */
 export const WORKING_SET_RECENT_MS = 15 * 60_000
@@ -9,12 +9,12 @@ export const WORKING_SET_RECENT_MS = 15 * 60_000
  * settled and not read within the recent window. A quieted window keeps its place and reports
  * nothing; only where its status is shown does the mask apply. */
 export function workingSet(
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
   reads: Readonly<Record<string, number>>,
   now = Date.now(),
-  masked?: (sourceId: string, windowId: string) => boolean,
+  masked?: (connectionId: string, windowId: string) => boolean,
 ): CanvasAgent[] {
-  const read = (agent: CanvasAgent) => reads[`${agent.sourceId}/${agent.windowId}`]
+  const read = (agent: CanvasAgent) => reads[`${agent.runtimeId}/${agent.windowId}`]
   const entries = canvasAgents(undefined, resources)
     .filter((agent) => agent.available && read(agent) !== undefined)
     .sort((a, b) => read(b)! - read(a)!)
@@ -24,6 +24,6 @@ export function workingSet(
   return entries
     .slice(0, entries.findLastIndex(kept) + 1)
     .map((entry) =>
-      masked?.(entry.sourceId, entry.windowId) ? { ...entry, status: 'unknown' } : entry,
+      masked?.(entry.runtimeId, entry.windowId) ? { ...entry, status: 'unknown' } : entry,
     )
 }

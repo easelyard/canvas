@@ -3,7 +3,7 @@ import {
   isTerminalNode,
   type Canvas,
   type CanvasNode,
-  type SourceResource,
+  type RuntimeResource,
   type WindowResource,
 } from '../../api/types'
 
@@ -19,18 +19,18 @@ export const needsAttention = (status: ProgramStatus) => status === 'attention' 
 
 /** What a quieted terminal or canvas reports: nothing, wherever its status is summarized. */
 export interface StatusMask {
-  window?: (sourceId: string, windowId: string) => boolean
+  window?: (connectionId: string, windowId: string) => boolean
   canvas?: (canvasId: string) => boolean
 }
 
 /** Freshness gates attention animation; a background tab keeps its known status. */
 export function windowVisualState(
-  source: SourceResource | undefined,
+  connection: RuntimeResource | undefined,
   window: WindowResource | undefined,
   fresh: boolean,
   masked = false,
 ): WindowVisualState {
-  const available = !!window && source?.status === 'online' && !source.error
+  const available = !!window && connection?.status === 'online' && !connection.error
   const current = fresh && available && !masked
   const status = available && !masked && window.status !== 'error' ? window.status : 'unknown'
   return { status, fresh: current }
@@ -47,17 +47,18 @@ const indicator = (states: ProgramStatus[], count = states.length): CanvasIndica
  */
 export function canvasIndicators(
   canvases: readonly Canvas[],
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
   shown: (node: CanvasNode) => boolean = () => true,
   mask: StatusMask = {},
 ): Record<string, CanvasIndicator> {
   const windows = new Map<string, ProgramStatus>()
-  for (const source of resources)
-    for (const space of source.spaces)
+  for (const connection of resources)
+    for (const space of connection.spaces)
       for (const window of space.windows) {
         windows.set(
-          `${source.id}/${window.id}`,
-          windowVisualState(source, window, true, mask.window?.(source.id, window.id)).status,
+          `${connection.id}/${window.id}`,
+          windowVisualState(connection, window, true, mask.window?.(connection.id, window.id))
+            .status,
         )
       }
   /** A quieted canvas keeps its count but reports nothing of its own. */
@@ -69,7 +70,7 @@ export function canvasIndicators(
   for (const canvas of canvases) {
     const states = canvas.nodes
       .filter(isTerminalNode)
-      .map((node) => windows.get(`${node.sourceId}/${node.windowId}`) || 'unknown')
+      .map((node) => windows.get(`${node.runtimeId}/${node.windowId}`) || 'unknown')
     const count = canvas.nodes.filter(shown).length
     result[canvas.id] = quiet(canvas.id, count) ?? indicator(states, count)
   }
@@ -78,17 +79,18 @@ export function canvasIndicators(
 
 /** An online connection summarizes its windows; otherwise only its failure, or the connecting label, remains. */
 export function connectionIndicator(
-  source: SourceResource | undefined,
+  connection: RuntimeResource | undefined,
   connecting: string,
-  mask?: (sourceId: string, windowId: string) => boolean,
+  mask?: (connectionId: string, windowId: string) => boolean,
 ): { indicator: CanvasIndicator } | { unavailable: string } {
-  if (source?.status !== 'online' || source.error)
-    return { unavailable: source?.error || connecting }
+  if (connection?.status !== 'online' || connection.error)
+    return { unavailable: connection?.error || connecting }
   return {
     indicator: indicator(
-      source.spaces.flatMap((space) =>
+      connection.spaces.flatMap((space) =>
         space.windows.map(
-          (window) => windowVisualState(source, window, true, mask?.(source.id, window.id)).status,
+          (window) =>
+            windowVisualState(connection, window, true, mask?.(connection.id, window.id)).status,
         ),
       ),
     ),

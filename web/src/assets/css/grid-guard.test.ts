@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 // nowrap child then sizes the track, and everything beside it (the site preview's frame) wider
 // than its dialog. A rows-only grid must state its column behaviour; an implicit column that may
 // be content-sized is the defect.
-const source = fileURLToPath(new URL('../..', import.meta.url))
-const relative = (file: string) => path.relative(source, file).split(path.sep).join('/')
+const connection = fileURLToPath(new URL('../..', import.meta.url))
+const relative = (file: string) => path.relative(connection, file).split(path.sep).join('/')
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -20,7 +20,7 @@ function files(dir: string): string[] {
 
 const columns = /grid-template-columns\s*:|grid-template\s*:|grid-auto-columns\s*:/
 const offenders: string[] = []
-for (const file of files(source)) {
+for (const file of files(connection)) {
   const text = readFileSync(file, 'utf8')
   const styles = file.endsWith('.vue')
     ? [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]!)

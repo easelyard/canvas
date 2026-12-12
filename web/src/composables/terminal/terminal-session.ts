@@ -62,7 +62,7 @@ export interface CompletionFrame {
  * host, and a maximize or a canvas switch moves it to another host with its screen intact.
  */
 export interface Session {
-  resource: { sourceId: string; spaceId: string; windowId: string }
+  resource: { runtimeId: string; spaceId: string; windowId: string }
   /** The window's name in the diagnostic log. */
   logId: LogId
   state: TerminalStatus
@@ -157,11 +157,11 @@ export interface Session {
 
 export const sessions = new Map<string, Session>()
 export const sessionKey = (resource: Session['resource']) =>
-  `${resource.sourceId}\u0000${resource.spaceId}\u0000${resource.windowId}`
+  `${resource.runtimeId}\u0000${resource.spaceId}\u0000${resource.windowId}`
 /** Every session of a native window: one per space it has been seen in. */
-export function* windowSessions(sourceId: string, windowId: string) {
+export function* windowSessions(runtimeId: string, windowId: string) {
   for (const session of sessions.values())
-    if (session.resource.sourceId === sourceId && session.resource.windowId === windowId)
+    if (session.resource.runtimeId === runtimeId && session.resource.windowId === windowId)
       yield session
 }
 

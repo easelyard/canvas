@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import { Store, sourceConnectionKey, type Source } from './state.ts'
+import { Store, connectionKey, type Connection, type Runtime } from './state.ts'
 import { hashPassword } from './auth.ts'
 import type { TerminalManager } from './terminals.ts'
 import { buildInfo } from './build-info.ts'
@@ -20,7 +20,7 @@ test('authentication, CSRF rejection and persistent canvas CRUD', async () => {
       closeAll: async () => {
         closed++
       },
-      closeSource: async (_id: string, afterClose?: () => Promise<void>) => {
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
         await afterClose?.()
       },
     } as unknown as TerminalManager,
@@ -111,11 +111,10 @@ test('authentication, CSRF rejection and persistent canvas CRUD', async () => {
     assert.equal(
       (
         await call(
-          '/api/sources',
+          '/api/connections',
           'POST',
           {
             name: 'Bad',
-            runtime: 'herdr',
             transport: 'ssh',
             target: '-oProxyCommand=evil',
           },
@@ -134,17 +133,22 @@ test('authentication, CSRF rejection and persistent canvas CRUD', async () => {
 })
 
 test('empty herdr settings explicitly clear overrides while omitted PATCH fields remain unchanged', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'canvas-source-clear-'))
+  const dir = mkdtempSync(join(tmpdir(), 'canvas-connection-clear-'))
   const store = new Store(join(dir, 'state.db'))
   t.after(() => {
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  store.addSession('source-clear')
-  const closed: string[] = []
+  store.addSession('connection-clear')
+  const closedConnections: string[] = []
+  const closedRuntimes: string[] = []
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeSource: async (id: string, afterClose?: () => Promise<void>) => {
-      closed.push(id)
+    closeConnection: async (id: string, afterClose?: () => Promise<void>) => {
+      closedConnections.push(id)
+      await afterClose?.()
+    },
+    closeRuntime: async (id: string, afterClose?: () => Promise<void>) => {
+      closedRuntimes.push(id)
       await afterClose?.()
     },
   } as unknown as TerminalManager)
@@ -154,66 +158,94 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
       headers: {
         Host: 'localhost',
         Origin: 'http://localhost',
-        Authorization: 'Bearer source-clear',
+        Authorization: 'Bearer connection-clear',
         'Content-Type': 'application/json',
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const created = await call('/api/sources', 'POST', {
+  const created = await call('/api/connections', 'POST', {
     name: 'Herdr',
-    runtime: 'herdr',
     transport: 'local',
-    herdrSession: 'named',
-    herdrSocket: '/fixture/custom.sock',
   })
   assert.equal(created.status, 201)
   const original = await created.json()
-  const path = `/api/sources/${original.id}`
+  const runtimeResponse = await call(`/api/connections/${original.id}/runtimes`, 'POST', {
+    name: 'Herdr runtime',
+    runtime: 'herdr',
+    herdrSession: 'named',
+    herdrSocket: '/fixture/custom.sock',
+  })
+  assert.equal(runtimeResponse.status, 201)
+  const originalRuntime = await runtimeResponse.json()
+  const runtimePath = `/api/runtimes/${originalRuntime.id}`
+  const path = `/api/connections/${original.id}`
   const renamed = await call(path, 'PATCH', {
-    ...original,
+    transport: original.transport,
     name: 'Renamed',
     target: '',
     sshIdentityFile: '',
     sshKnownHostsFile: '',
   })
   assert.equal(renamed.status, 200)
-  assert.equal((await renamed.json()).herdrSocket, '/fixture/custom.sock')
-  assert.equal(closed.length, 0)
-  const cleared = await call(path, 'PATCH', { herdrSession: '   ', herdrSocket: '' })
+  assert.equal((await renamed.json()).name, 'Renamed')
+  assert.equal(closedConnections.length, 0)
+  const runtimeSettings = {
+    name: originalRuntime.name,
+    runtime: originalRuntime.runtime,
+  }
+  const unchanged = await call(runtimePath, 'PATCH', runtimeSettings)
+  assert.equal(unchanged.status, 200)
+  assert.equal((await unchanged.json()).herdrSession, 'named')
+  assert.equal(
+    store.get<Runtime>('runtime', originalRuntime.id)?.herdrSocket,
+    '/fixture/custom.sock',
+  )
+  const cleared = await call(runtimePath, 'PATCH', {
+    ...runtimeSettings,
+    herdrSession: '   ',
+    herdrSocket: '',
+  })
   assert.equal(cleared.status, 200)
   const clearBody = await cleared.json()
-  for (const body of [clearBody, store.get<Record<string, unknown>>('source', original.id)!]) {
+  for (const body of [
+    clearBody,
+    store.get<Record<string, unknown>>('runtime', originalRuntime.id)!,
+  ]) {
     assert.equal(Object.hasOwn(body, 'herdrSession'), false)
     assert.equal(Object.hasOwn(body, 'herdrSocket'), false)
-    assert.equal(body.name, 'Renamed')
+    assert.equal(body.name, 'Herdr runtime')
   }
-  assert.deepEqual(closed, [original.id])
+  assert.deepEqual(closedRuntimes, [originalRuntime.id, originalRuntime.id])
   const state = await (await call('/api/state')).json()
-  const source = state.sources.find((value: { id: string }) => value.id === original.id)
-  assert.equal(Object.hasOwn(source, 'herdrSession'), false)
-  assert.equal(Object.hasOwn(source, 'herdrSocket'), false)
+  const connection = state.connections.find((value: { id: string }) => value.id === original.id)
+  const runtime = state.runtimes.find((value: { id: string }) => value.id === originalRuntime.id)
+  assert.equal(connection.name, 'Renamed')
+  assert.equal(runtime.connectionId, original.id)
+  assert.equal(Object.hasOwn(runtime, 'herdrSession'), false)
+  assert.equal(Object.hasOwn(runtime, 'herdrSocket'), false)
   for (const body of [
-    { herdrSocket: 'relative.sock' },
-    { herdrSession: '..' },
-    { herdrSocket: null },
+    { ...runtimeSettings, herdrSocket: 'relative.sock' },
+    { ...runtimeSettings, herdrSession: '..' },
+    { ...runtimeSettings, herdrSocket: null },
   ])
-    assert.equal((await call(path, 'PATCH', body)).status, 400)
-  // Every connection names its runtime, by its current name only.
-  for (const runtime of [undefined, 'tui', 'core'])
-    assert.equal(
-      (await call('/api/sources', 'POST', { name: 'Untyped', runtime, transport: 'local' })).status,
-      400,
-    )
+    assert.equal((await call(runtimePath, 'PATCH', body)).status, 400)
   assert.equal((await call(path, 'PATCH', { runtime: 'core' })).status, 400)
-  assert.equal(store.get<Source>('source', original.id)!.runtime, 'herdr')
   assert.equal(
-    Object.hasOwn(store.get<Record<string, unknown>>('source', original.id)!, 'herdrSocket'),
+    (await call(runtimePath, 'PATCH', { ...runtimeSettings, connectionId: 'other' })).status,
+    400,
+  )
+  assert.equal((await call(path, 'PATCH', { herdrSession: 'other' })).status, 400)
+  assert.equal(store.get<Connection>('connection', original.id)!.name, 'Renamed')
+  assert.equal(
+    Object.hasOwn(
+      store.get<Record<string, unknown>>('runtime', originalRuntime.id)!,
+      'herdrSocket',
+    ),
     false,
   )
-  const defaults = await call('/api/sources', 'POST', {
-    name: 'Default',
+  const defaults = await call(`/api/connections/${original.id}/runtimes`, 'POST', {
+    name: 'Default runtime',
     runtime: 'herdr',
-    transport: 'local',
     herdrSession: '',
     herdrSocket: '   ',
   })
@@ -221,48 +253,47 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
   const defaultBody = await defaults.json()
   assert.equal(Object.hasOwn(defaultBody, 'herdrSession'), false)
   assert.equal(Object.hasOwn(defaultBody, 'herdrSocket'), false)
+  assert.equal(defaultBody.connectionId, original.id)
+  assert.equal((await call(`/api/runtimes/${defaultBody.id}`, 'DELETE')).status, 200)
+  assert.equal(store.get<Runtime>('runtime', defaultBody.id), undefined)
+  assert.equal(store.get<Connection>('connection', original.id)?.name, 'Renamed')
+  assert.deepEqual(closedRuntimes, [originalRuntime.id, originalRuntime.id, defaultBody.id])
+  assert.deepEqual(closedConnections, [])
 })
 
-test('connection identity treats blank form defaults equivalently and preserves meaningful SSH paths', () => {
-  const local: Source = { id: 'fixture', name: 'Local', runtime: 'herdr', transport: 'local' }
+test('connection identity preserves transport and SSH endpoint settings', () => {
+  const local: Connection = { id: 'fixture', name: 'Local', transport: 'local' }
   assert.equal(
-    sourceConnectionKey(local),
-    sourceConnectionKey({
+    connectionKey(local),
+    connectionKey({
       ...local,
       name: 'Renamed',
       target: 'unused-host',
       sshIdentityFile: '/unused/key',
       sshKnownHostsFile: '/unused/known_hosts',
-      herdrSession: '',
-      herdrSocket: '',
     }),
   )
-  const remote: Source = { ...local, transport: 'ssh', target: 'fixture.invalid' }
+  const remote: Connection = { ...local, transport: 'ssh', target: 'fixture.invalid' }
   assert.equal(
-    sourceConnectionKey(remote),
-    sourceConnectionKey({
+    connectionKey(remote),
+    connectionKey({
       ...remote,
       name: 'Renamed',
       sshIdentityFile: '',
       sshKnownHostsFile: '',
-      herdrSession: '',
-      herdrSocket: '',
     }),
   )
   for (const key of ['sshIdentityFile', 'sshKnownHostsFile'] as const) {
-    assert.notEqual(sourceConnectionKey(remote), sourceConnectionKey({ ...remote, [key]: ' ' }))
+    assert.notEqual(connectionKey(remote), connectionKey({ ...remote, [key]: ' ' }))
     assert.notEqual(
-      sourceConnectionKey({ ...remote, [key]: '/fixture/path ' }),
-      sourceConnectionKey({ ...remote, [key]: '/fixture/path' }),
+      connectionKey({ ...remote, [key]: '/fixture/path ' }),
+      connectionKey({ ...remote, [key]: '/fixture/path' }),
     )
   }
   for (const patch of [
     { id: 'other' },
     { target: 'other.invalid' },
-    { runtime: 'hc' as const },
     { transport: 'local' as const },
-    { herdrSession: 'work' },
-    { herdrSocket: '/fixture/other.sock' },
   ])
-    assert.notEqual(sourceConnectionKey(remote), sourceConnectionKey({ ...remote, ...patch }))
+    assert.notEqual(connectionKey(remote), connectionKey({ ...remote, ...patch }))
 })

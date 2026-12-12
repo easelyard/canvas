@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { WebSocket, WebSocketServer } from 'ws'
 import { UrlForwardService, loopbackHost, webUrl } from './url-forward.ts'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection } from './state.ts'
 import type { prepareLoopback } from './source-connections.ts'
 
 async function listen(server: Server, host = '127.0.0.1') {
@@ -19,8 +19,12 @@ async function listen(server: Server, host = '127.0.0.1') {
 async function fixture(t: TestContext, prepare?: typeof prepareLoopback, now?: () => number) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-forward-')),
     store = new Store(join(directory, 'state.db'))
-  const source: Source = { id: 'source', name: 'Fixture', runtime: 'herdr', transport: 'local' }
-  store.put('source', source)
+  const connection: Connection = {
+    id: 'connection',
+    name: 'Fixture',
+    transport: 'local',
+  }
+  store.put('connection', connection)
   store.addSession('first')
   store.addSession('second')
   const service = new UrlForwardService(store, prepare, now)
@@ -38,7 +42,7 @@ async function fixture(t: TestContext, prepare?: typeof prepareLoopback, now?: (
     store.close()
     await rm(directory, { recursive: true, force: true })
   })
-  return { store, source, service, base }
+  return { store, connection, service, base }
 }
 async function upstream(t: TestContext, host = '127.0.0.1') {
   const received: Array<{
@@ -106,14 +110,14 @@ async function until(check: () => boolean) {
   }
 }
 
-test('forward grants require a live account and registered source, and never proxy non-loopback URLs', async (t) => {
+test('forward grants require a live account and registered connection, and never proxy non-loopback URLs', async (t) => {
   const f = await fixture(t)
-  assert.throws(() => f.service.open(f.source, 'http://localhost:8080', 'missing'), /sign in/u)
+  assert.throws(() => f.service.open(f.connection, 'http://localhost:8080', 'missing'), /sign in/u)
   assert.throws(
-    () => f.service.open({ ...f.source, id: 'missing' }, 'http://localhost:8080', 'first'),
+    () => f.service.open({ ...f.connection, id: 'missing' }, 'http://localhost:8080', 'first'),
     /Connection changed/u,
   )
-  assert.deepEqual(f.service.open(f.source, 'https://example.test/app', 'first'), {
+  assert.deepEqual(f.service.open(f.connection, 'https://example.test/app', 'first'), {
     url: 'https://example.test/app',
     forwarded: false,
   })
@@ -135,7 +139,7 @@ test('HTTP proxy preserves path, query and body while stripping credentials and 
   const target = await upstream(t),
     f = await fixture(t)
   const opened = f.service.open(
-    f.source,
+    f.connection,
     `http://localhost:${target.port}/nested/a%20b?q=%2F#fragment`,
     'first',
   )
@@ -181,7 +185,7 @@ test('HTTP proxy preserves path, query and body while stripping credentials and 
   assert(!response.headers.get('content-security-policy')!.includes('allow-same-origin'))
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
   assert.equal(response.headers.get('cache-control'), 'no-store')
-  const redirect = f.service.open(f.source, `http://localhost:${target.port}/redirect`, 'first')
+  const redirect = f.service.open(f.connection, `http://localhost:${target.port}/redirect`, 'first')
   const redirected = await fetch(f.base + redirect.url, {
     redirect: 'manual',
     headers: { 'X-Forwarded-Prefix': '/_et/canvas' },
@@ -198,7 +202,7 @@ test('IPv4 loopback addresses retain their exact destination', async (t) => {
     f = await fixture(t)
   assert.equal(loopbackHost(webUrl(target.base)), '127.0.0.2')
   assert.equal(loopbackHost(webUrl('http://127.254.1.9')), '127.254.1.9')
-  const opened = f.service.open(f.source, `${target.base}/specific`, 'first')
+  const opened = f.service.open(f.connection, `${target.base}/specific`, 'first')
   const response = await fetch(f.base + opened.url)
   assert.equal(response.status, 200)
   await response.text()
@@ -208,7 +212,7 @@ test('IPv4 loopback addresses retain their exact destination', async (t) => {
 test('WebSocket proxy echoes frames, strips parent credentials and closes both ends on logout', async (t) => {
   const target = await upstream(t),
     f = await fixture(t)
-  const opened = f.service.open(f.source, `http://localhost:${target.port}/socket?q=1`, 'first')
+  const opened = f.service.open(f.connection, `http://localhost:${target.port}/socket?q=1`, 'first')
   const ws = new WebSocket(f.base.replace(/^http/u, 'ws') + opened.url, {
     headers: {
       Cookie: 'parent=secret',
@@ -246,8 +250,8 @@ test('grants share one endpoint while revocation closes only the owning sessions
       },
     }
   })
-  const first = f.service.open(f.source, `http://localhost:${target.port}/pending`, 'first')
-  const second = f.service.open(f.source, `http://localhost:${target.port}/ok`, 'second')
+  const first = f.service.open(f.connection, `http://localhost:${target.port}/pending`, 'first')
+  const second = f.service.open(f.connection, `http://localhost:${target.port}/ok`, 'second')
   const pending = fetch(f.base + first.url).catch((error) => error)
   await until(() => target.received.length === 1)
   await (await fetch(f.base + second.url)).text()
@@ -256,7 +260,7 @@ test('grants share one endpoint while revocation closes only the owning sessions
   assert((await pending) instanceof Error)
   assert.equal(closed, 0)
   await (await fetch(f.base + second.url)).text()
-  f.store.put('source', { ...f.source, herdrSession: 'changed' })
+  f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
   await until(() => closed === 1)
   assert.equal((await fetch(f.base + second.url)).status, 404)
   await f.service.close()
@@ -280,11 +284,11 @@ test('pending endpoint revocation drains before a replacement grant can prepare 
       },
     }
   })
-  const first = f.service.open(f.source, `http://localhost:${target.port}/first`, 'first')
+  const first = f.service.open(f.connection, `http://localhost:${target.port}/first`, 'first')
   const pending = fetch(f.base + first.url).catch((error) => error)
   await until(() => prepared === 1)
-  f.service.closeSource(f.source.id)
-  const next = f.service.open(f.source, `http://localhost:${target.port}/next`, 'first')
+  f.service.closeConnection(f.connection.id)
+  const next = f.service.open(f.connection, `http://localhost:${target.port}/next`, 'first')
   const replacement = fetch(f.base + next.url)
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(prepared, 1)
@@ -312,10 +316,10 @@ test('idle grants expire, and opening the service again creates a fresh capabili
   let now = 1000
   const target = await upstream(t),
     f = await fixture(t, undefined, () => now)
-  const first = f.service.open(f.source, `http://localhost:${target.port}/`, 'first')
+  const first = f.service.open(f.connection, `http://localhost:${target.port}/`, 'first')
   await (await fetch(f.base + first.url)).text()
   now += 31 * 60_000
-  const next = f.service.open(f.source, `http://localhost:${target.port}/`, 'first')
+  const next = f.service.open(f.connection, `http://localhost:${target.port}/`, 'first')
   assert.notEqual(next.url, first.url)
   assert.equal((await fetch(f.base + first.url)).status, 404)
   await (await fetch(f.base + next.url)).text()
@@ -331,7 +335,7 @@ test('a cancelled request cannot send a delayed POST after endpoint preparation 
         complete = resolve
       }),
   )
-  const opened = f.service.open(f.source, `http://localhost:${target.port}/action`, 'first'),
+  const opened = f.service.open(f.connection, `http://localhost:${target.port}/action`, 'first'),
     controller = new AbortController()
   const pending = fetch(f.base + opened.url, {
     method: 'POST',
@@ -352,7 +356,7 @@ test('a cancelled request cannot send a delayed POST after endpoint preparation 
 test('HTTP upgrade rejection closes the pending proxy handshake', async (t) => {
   const f = await fixture(t),
     target = await upstream(t)
-  const opened = f.service.open(f.source, `http://localhost:${target.port}/`, 'first')
+  const opened = f.service.open(f.connection, `http://localhost:${target.port}/`, 'first')
   const response = await new Promise<number>((resolve) => {
     const req = request(
       f.base + opened.url,
@@ -365,7 +369,11 @@ test('HTTP upgrade rejection closes the pending proxy handshake', async (t) => {
     req.end()
   })
   assert.equal(response, 404)
-  const noUpgrade = f.service.open(f.source, `http://localhost:${target.port}/no-upgrade`, 'first')
+  const noUpgrade = f.service.open(
+    f.connection,
+    `http://localhost:${target.port}/no-upgrade`,
+    'first',
+  )
   const ws = new WebSocket(f.base.replace(/^http/u, 'ws') + noUpgrade.url)
   const rejected = await new Promise<number>((resolve) => {
     ws.on('error', () => {})

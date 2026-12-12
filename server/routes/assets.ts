@@ -1,7 +1,8 @@
 // Assets: their uploads, files, versions, association, deletion, archives and cards.
 import { Readable } from 'node:stream'
+import { Hono } from 'hono'
+import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
-import { bearerToken } from '../auth.ts'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { zipSize, zipStream } from '../zip.ts'
@@ -9,7 +10,7 @@ import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../sh
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
-import { nodeLayoutSchema, sourceConnectionKey, type Canvas, type Source } from '../state.ts'
+import { nodeLayoutSchema, connectionKey, type Canvas, type Connection } from '../state.ts'
 import type { RouteContext } from './context.ts'
 import { captureAddress } from '../capture-address.ts'
 import { SourcePreviewError } from '../source-preview.ts'
@@ -21,7 +22,7 @@ const fileSchema = z
 const filesSchema = z.array(fileSchema).min(1).max(4096)
 const associationSchema = z
   .object({
-    sourceId: z.string().regex(idPattern('connection')),
+    runtimeId: z.string().regex(idPattern('runtime')),
     windowId: z.string().min(1).max(300).optional(),
   })
   .strict()
@@ -33,11 +34,12 @@ const nameSchema = z
   .min(1)
   .refine((value) => assetNameValue(value) !== undefined, 'Invalid Asset name')
 
-export function assetRoutes({ app, store, options }: RouteContext) {
+export function assetRoutes({ store, options }: RouteContext) {
+  const app = new Hono()
+  const uploads = new Hono()
   const records = store.assets
   const association = (value: z.infer<typeof associationSchema> | null | undefined) => {
-    if (value && !store.get<Source>('source', value.sourceId))
-      throw new Error('Connection not found')
+    if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
     return value ?? undefined
   }
   const conflict = (error: unknown) =>
@@ -57,14 +59,14 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       /** Only unread Assets: `1`, absent for every Asset. */
       unread: z.literal('1').optional(),
     })
-    .refine((query) => !query.windowId || query.sourceId, 'A terminal needs its connection')
+    .refine((query) => !query.windowId || query.runtimeId, 'A terminal needs its Runtime')
   app.get('/api/assets', (c) => {
     const query = pageSchema.parse(c.req.query())
     return c.json(records.page({ ...query, unread: query.unread !== undefined }))
   })
 
   // Raw bytes first: an Asset names its files' content by hash once every upload is complete.
-  app.post('/api/blobs', async (c) => {
+  uploads.post('/api/blobs', requireSession(store), requireFileBytes, async (c) => {
     if (!options.assets) return c.json({ error: 'File storage unavailable' }, 503)
     const size = z.coerce
       .number()
@@ -72,7 +74,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       .min(0)
       .max(Number.MAX_SAFE_INTEGER)
       .parse(c.req.query('size'))
-    const session = bearerToken(c.req.header('authorization'))
+    const session = c.get('session')
     const controller = new AbortController(),
       abort = () => controller.abort()
     const check = () => {
@@ -250,32 +252,33 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       })
       .strict()
       .parse(await c.req.json())
-    const session = bearerToken(c.req.header('authorization'))
+    const session = c.get('session')
     const id = options.stagedAssetId?.(c.req.param('ticket'), session)
     const staged = id ? options.assets?.temporaryAsset(id) : undefined
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
     // Its origin counts only while its connection still has the address it was read at; the
     // provenance records where it was read whatever became of that.
-    const source = staged.origin && store.get<Source>('source', staged.origin.sourceId)
+    const connection =
+      staged.origin && store.get<Connection>('connection', staged.origin.connectionId)
     const file: NewFile = {
       path: assetPath(staged.asset.filename),
       hash: staged.asset.hash,
       ...(staged.origin ? { sourcePath: staged.origin.path } : {}),
-      ...(source && sourceConnectionKey(source) === staged.origin!.sourceKey
+      ...(connection && connectionKey(connection) === staged.origin!.sourceKey
         ? { origin: staged.origin }
         : {}),
     }
     // Kept now, it records the connection as it is called now, or as it was when the file was read.
-    const { kind, sourceId, windowId, window } = staged.from
+    const { kind, runtimeId, windowId, window } = staged.from
     const provenance = {
       kind,
-      connection: store.get<Source>('source', sourceId)?.name ?? staged.from.connection,
+      connection: store.resolveRuntime(runtimeId)?.connection.name ?? staged.from.connection,
       ...(window ? { window } : {}),
     }
     try {
       if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
       return c.json(
-        records.create({ provenance, association: { sourceId, windowId }, files: [file] }),
+        records.create({ provenance, association: { runtimeId, windowId }, files: [file] }),
         201,
       )
     } catch (error) {
@@ -310,13 +313,7 @@ export function assetRoutes({ app, store, options }: RouteContext) {
       return c.json({ error: 'Invalid Canvas API base', code: 'source-preview-invalid-base' }, 400)
     }
     try {
-      return c.json(
-        await options.previewOrigin(
-          file.origin,
-          bearerToken(c.req.header('authorization')),
-          publicBase,
-        ),
-      )
+      return c.json(await options.previewOrigin(file.origin, c.get('session'), publicBase))
     } catch (error) {
       if (error instanceof SourcePreviewError)
         return c.json(
@@ -331,4 +328,5 @@ export function assetRoutes({ app, store, options }: RouteContext) {
     const limit = z.coerce.number().int().min(0).max(1000).parse(c.req.query('limit'))
     return c.json(records.prunePreview(limit))
   })
+  return { routes: app, uploads }
 }

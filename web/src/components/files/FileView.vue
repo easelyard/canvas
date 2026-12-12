@@ -120,7 +120,7 @@ async function loadText() {
 }
 watch(
   [body, () => props.path, preview],
-  ([element, _path, kind]) => {
+  ([element, , kind]) => {
     request?.abort()
     request = undefined
     visibility?.disconnect()

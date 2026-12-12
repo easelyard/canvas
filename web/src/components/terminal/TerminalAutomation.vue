@@ -11,13 +11,13 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 // shows a page paused in its debugger: a session controls it, with 收回, or people keep it to
 // themselves, quieter, with 结束. It is the terminal's only mark of automation, whatever the
 // viewer's Features; a preview that only shows says it without the action.
-const props = defineProps<{ sourceId: string; windowId: string; readOnly?: boolean }>()
+const props = defineProps<{ runtimeId: string; windowId: string; readOnly?: boolean }>()
 const { t } = useI18n()
 const automation = useAutomation()
 const touch = useMobileLayout()
-const window = computed(() => ({ sourceId: props.sourceId, windowId: props.windowId }))
+const window = computed(() => ({ runtimeId: props.runtimeId, windowId: props.windowId }))
 const banner = computed(() => {
-  const takeover = automation.takeover(props.sourceId, props.windowId)
+  const takeover = automation.takeover(props.runtimeId, props.windowId)
   if (takeover)
     return {
       tone: 'warning' as const,
@@ -25,7 +25,7 @@ const banner = computed(() => {
       label: t('automation.controlling', { name: takeover.name }),
       action: { label: t('automation.takeBack'), keep: true },
     }
-  if (automation.exclusive(props.sourceId, props.windowId))
+  if (automation.exclusive(props.runtimeId, props.windowId))
     return {
       tone: 'neutral' as const,
       icon: 'i-lucide-lock',

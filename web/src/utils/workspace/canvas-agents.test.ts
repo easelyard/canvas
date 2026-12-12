@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canvasAgents } from './canvas-agents'
-import type { Canvas, PaneResource, SourceResource } from '../../api/types'
+import type { Canvas, PaneResource, RuntimeResource } from '../../api/types'
 
 const pane = (id: string, status: PaneResource['status'], agent?: string): PaneResource => ({
   id,
@@ -10,10 +10,11 @@ const pane = (id: string, status: PaneResource['status'], agent?: string): PaneR
   status,
   ...(agent ? { agent } : {}),
 })
-const resources: SourceResource[] = [
+const resources: RuntimeResource[] = [
   {
     id: 'a',
     name: 'A',
+    runtime: 'herdr',
     status: 'online',
     readAt: 0,
     spaces: [
@@ -49,7 +50,7 @@ const selected: Canvas = {
     ...['first', 'duplicate'].map((id) => ({
       id,
       type: 'terminal' as const,
-      sourceId: 'a',
+      runtimeId: 'a',
       spaceId: 'old-space',
       windowId: 'w',
       x: 0,
@@ -94,10 +95,11 @@ test('offline agents retain identity but do not report a stale running or done s
 })
 
 test('agent labels include unknown states, explicit agent states need no label, and unknown shells are omitted', () => {
-  const input: SourceResource[] = [
+  const input: RuntimeResource[] = [
     {
       id: 'a',
       name: 'A',
+      runtime: 'herdr',
       status: 'online',
       readAt: 0,
       spaces: [
@@ -151,7 +153,7 @@ test('status sorting uses each agent pane and preserves native order for equal p
   const peer = { ...resources[0]!, id: 'b', name: 'B' }
   const result = canvasAgents(undefined, [peer, ...resources], 'status')
   assert.deepEqual(
-    result.map((agent) => `${agent.sourceId}/${agent.pane.id}`),
+    result.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
     ['b/attention', 'a/attention', 'b/two', 'a/two', 'b/one', 'a/one'],
   )
   assert.deepEqual(
@@ -169,7 +171,7 @@ test('offline agents sort by their displayed unknown state without disappearing'
   const offline = { ...resources[0]!, id: 'offline', status: 'offline' as const }
   const result = canvasAgents(undefined, [offline, ...resources], 'status')
   assert.deepEqual(
-    result.map((agent) => `${agent.sourceId}/${agent.pane.id}`),
+    result.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
     ['a/attention', 'a/two', 'a/one', 'offline/one', 'offline/two', 'offline/attention'],
   )
   assert(result.slice(3).every((agent) => !agent.available && agent.status === 'unknown'))

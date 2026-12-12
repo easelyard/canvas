@@ -55,21 +55,21 @@ export function clearUrls() {
   requests.value = []
   received = new WeakMap()
 }
-/** Source-local web services go through the scoped forward and its confirmation dialog. */
+/** Connection-local web services go through the scoped forward and its confirmation dialog. */
 export function forwardSourceUrl(
-  sourceId: string,
+  connectionId: string,
   url: string,
   context: ApiContext,
   signal?: AbortSignal,
 ) {
   return api<{ url: string; forwarded: boolean }>(
     '/api/urls',
-    { method: 'POST', body: JSON.stringify({ sourceId, url }), signal },
+    { method: 'POST', body: JSON.stringify({ connectionId, url }), signal },
     context,
   )
 }
-export async function presentSourceUrl(sourceId: string, url: string, context: ApiContext) {
-  const opened = await forwardSourceUrl(sourceId, url, context)
+export async function presentSourceUrl(connectionId: string, url: string, context: ApiContext) {
+  const opened = await forwardSourceUrl(connectionId, url, context)
   requireCurrentApi(context)
   presentUrl({ id: uuid(), ...opened })
 }

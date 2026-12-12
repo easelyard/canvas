@@ -8,14 +8,14 @@
 //
 // A socket that drops resumes its run with the run token, which keeps what viewers already saw;
 // when the server no longer holds that run, another begins under the same stream. A window whose
-// source goes away is opened again, as a recording opens it, and the stream follows it.
+// connection goes away is opened again, as a recording opens it, and the stream follows it.
 //
 // The credential per server lives here, in Canvas's store, never in the CLI's files and never in
 // a browser beyond the one link its owner visits to claim it.
 import WebSocket from 'ws'
 import type { FrameData } from './herdr/wire.ts'
 import { listResources } from './runtimes.ts'
-import type { Source, Store } from './state.ts'
+import type { RuntimeConnection, Store } from './state.ts'
 import type { LiveTerminal, TerminalManager, TerminalTarget } from './terminals.ts'
 import { cssColour, terminalTheme } from '../shared/terminal-theme.ts'
 import {
@@ -84,7 +84,7 @@ export interface LiveSocket {
   on(event: 'open' | 'close' | 'error', listener: (...args: unknown[]) => void): void
 }
 
-const windowKey = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+const windowKey = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
 /** A producer socket is ws or wss, or nothing: a server cannot name another kind of address. */
 function streamSocket(value: string | undefined): string | undefined {
@@ -159,17 +159,12 @@ class Connection {
 
   /** Settles when the socket opens, or refuses when it does not. */
   opened(): Promise<void> {
-    return Promise.race([
-      this.opening,
-      new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => reject(new Error('The socket did not open')), OPEN_MS)
-        timer.unref()
-        this.opening.then(
-          () => clearTimeout(timer),
-          () => clearTimeout(timer),
-        )
-      }),
-    ])
+    const { promise: timedOut, reject } = Promise.withResolvers<never>()
+    const timer = setTimeout(() => reject(new Error('The socket did not open')), OPEN_MS)
+    timer.unref()
+    return Promise.race([this.opening, timedOut]).finally(() => {
+      clearTimeout(timer)
+    })
   }
 
   /** A grid the window showed; the newest of them is sent at most so often. */
@@ -227,7 +222,7 @@ class Connection {
 /** One window's stream: where it goes, and what is attached to it. */
 interface Session {
   key: string
-  sourceId: string
+  runtimeId: string
   windowId: string
   target: TerminalTarget
   server: { id: string; url: string }
@@ -266,17 +261,17 @@ export class LiveService {
     },
   ) {
     options.terminals.windowState({
-      message: (sourceId, windowId) => this.state(sourceId, windowId),
+      message: (runtimeId, windowId) => this.state(runtimeId, windowId),
     })
     // A window opened again while its stream waited for it is taken up at once.
     options.terminals.opened.subscribe((terminal) => {
-      const session = this.sessions.get(windowKey(terminal.sourceId, terminal.windowId))
+      const session = this.sessions.get(windowKey(terminal.runtimeId, terminal.windowId))
       if (session) this.attach(session, terminal)
     })
   }
 
-  private state(sourceId: string, windowId: string): LiveState {
-    const session = this.sessions.get(windowKey(sourceId, windowId))
+  private state(runtimeId: string, windowId: string): LiveState {
+    const session = this.sessions.get(windowKey(runtimeId, windowId))
     return {
       type: 'live',
       live: session
@@ -289,12 +284,12 @@ export class LiveService {
         : null,
     }
   }
-  private publish(sourceId: string, windowId: string) {
-    void this.options.terminals.publish(sourceId, windowId, this.state(sourceId, windowId))
+  private publish(runtimeId: string, windowId: string) {
+    void this.options.terminals.publish(runtimeId, windowId, this.state(runtimeId, windowId))
   }
   /** The window's stream, as its viewers see it. */
-  current(sourceId: string, windowId: string): LiveDescriptor | null {
-    return this.state(sourceId, windowId).live
+  current(runtimeId: string, windowId: string): LiveDescriptor | null {
+    return this.state(runtimeId, windowId).live
   }
 
   // Servers and their credentials.
@@ -428,13 +423,18 @@ export class LiveService {
    * Streams a window to a server, under the stream whose id is given or a new one. The window is
    * opened if no browser shows it, and held as a recording holds one.
    */
-  async start(source: Source, target: TerminalTarget, serverId: string, streamId?: string) {
-    const key = windowKey(source.id, target.windowId)
+  async start(
+    connection: RuntimeConnection,
+    target: TerminalTarget,
+    serverId: string,
+    streamId?: string,
+  ) {
+    const key = windowKey(connection.id, target.windowId)
     if (this.stopping) throw new LiveError('live-unavailable')
     if (this.sessions.has(key)) throw new LiveError('live-active')
     const server = this.known(serverId)
     const installId = this.credential(server)
-    const terminal = await this.options.terminals.open(source, target)
+    const terminal = await this.options.terminals.open(connection, target)
     if (this.stopping) throw new LiveError('live-unavailable')
     if (this.sessions.has(key)) throw new LiveError('live-active')
     let answer
@@ -452,7 +452,7 @@ export class LiveService {
     if (!page || !socket) throw new LiveError('live-refused')
     const session: Session = {
       key,
-      sourceId: source.id,
+      runtimeId: connection.id,
       windowId: target.windowId,
       target,
       server: { id: server.id, url: server.url },
@@ -473,9 +473,9 @@ export class LiveService {
       throw new LiveError('live-refused')
     }
     // A stream that runs counts its time for every browser's menu, as a recording's state does.
-    session.pulse = setInterval(() => this.publish(source.id, target.windowId), PULSE_MS)
+    session.pulse = setInterval(() => this.publish(target.runtimeId, target.windowId), PULSE_MS)
     session.pulse.unref()
-    this.publish(source.id, target.windowId)
+    this.publish(target.runtimeId, target.windowId)
     return {
       serverId: server.id,
       url: answer.url,
@@ -485,12 +485,12 @@ export class LiveService {
   }
 
   /** Ends the window's stream, telling the server its run is finished. */
-  async stop(sourceId: string, windowId: string): Promise<LiveStop> {
-    const session = this.sessions.get(windowKey(sourceId, windowId))
+  async stop(runtimeId: string, windowId: string): Promise<LiveStop> {
+    const session = this.sessions.get(windowKey(runtimeId, windowId))
     if (!session) return { ok: false, reason: 'refused' }
     this.sessions.delete(session.key)
     this.end(session)
-    this.publish(sourceId, windowId)
+    this.publish(runtimeId, windowId)
     return { ok: true }
   }
 
@@ -546,7 +546,7 @@ export class LiveService {
     if (session.closing || this.sessions.get(session.key) !== session) return
     const server = this.server(session.server.id)
     if (!server?.installId || !session.terminal)
-      return void (await this.stop(session.sourceId, session.windowId))
+      return void (await this.stop(session.runtimeId, session.windowId))
     try {
       let answer
       try {
@@ -608,7 +608,7 @@ export class LiveService {
     if (session.terminal !== terminal) return
     this.detach(session)
     if (session.closing || this.sessions.get(session.key) !== session) return
-    if (removed) void this.stop(session.sourceId, session.windowId)
+    if (removed) void this.stop(session.runtimeId, session.windowId)
     else this.reopen(session)
   }
   private reopen(session: Session) {
@@ -622,19 +622,19 @@ export class LiveService {
   private async tryOpen(session: Session) {
     session.timer = undefined
     if (session.closing || this.sessions.get(session.key) !== session || session.terminal) return
-    const source = this.options.store.get<Source>('source', session.sourceId)
-    if (!source) return void (await this.stop(session.sourceId, session.windowId))
+    const resolved = this.options.store.requireRuntime(session.runtimeId)
+    const connection = resolved.runtime
     try {
-      this.attach(session, await this.options.terminals.open(source, session.target))
+      this.attach(session, await this.options.terminals.open(connection, session.target))
     } catch {
-      // A window its source no longer lists is gone for good; anything else may come back.
-      const listing = await listResources(source).catch(() => undefined)
+      // A window its connection no longer lists is gone for good; anything else may come back.
+      const listing = await listResources(connection).catch(() => undefined)
       const gone =
         listing?.status === 'online' &&
         !listing.spaces.some((space) =>
           space.windows.some((window) => window.id === session.windowId),
         )
-      if (gone) await this.stop(session.sourceId, session.windowId)
+      if (gone) await this.stop(session.runtimeId, session.windowId)
       else if (this.sessions.get(session.key) === session && !session.terminal) this.reopen(session)
     }
   }

@@ -12,7 +12,7 @@ import type { AssetCanvasNode, Canvas, CanvasNode, TerminalCanvasNode } from '..
 
 const terminal = (
   id: string,
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
   x = 0,
   y = 0,
@@ -21,7 +21,7 @@ const terminal = (
 ): TerminalCanvasNode => ({
   id,
   type: 'terminal',
-  sourceId,
+  runtimeId,
   spaceId: 'space',
   windowId,
   x,
@@ -52,7 +52,7 @@ const asset = (id: string, assetId: string): CanvasNode => ({
 })
 const canvas = (id: string, nodes: CanvasNode[]): Canvas => ({ id, name: id, nodes })
 
-test('a window is found by its connection and window, not by an equal id in another canvas', () => {
+test('a window is found by its runtime and window, not by an equal id in another canvas', () => {
   const first = canvas('first', [terminal('card', 'a', 'w1'), terminal('other', 'b', 'w2')])
   const second = canvas('second', [terminal('card', 'b', 'w1')])
   assert.equal(nodeForWindow(first, 'a', 'w1')?.id, 'card')
@@ -102,10 +102,10 @@ test('new terminals start below what the canvas holds, three to a row with the s
   const placed = placeTerminalNodes(
     canvas('c', [terminal('t', 'a', 'w', 0, 10, 100, 60), note('n')]),
     [
-      { sourceId: 'a', spaceId: 'space', windowId: 'one' },
-      { sourceId: 'a', spaceId: 'space', windowId: 'two' },
-      { sourceId: 'a', spaceId: 'space', windowId: 'three' },
-      { sourceId: 'a', spaceId: 'space', windowId: 'four' },
+      { runtimeId: 'runtime-a', spaceId: 'space', windowId: 'one' },
+      { runtimeId: 'runtime-a', spaceId: 'space', windowId: 'two' },
+      { runtimeId: 'runtime-a', spaceId: 'space', windowId: 'three' },
+      { runtimeId: 'runtime-a', spaceId: 'space', windowId: 'four' },
     ],
     (item) => sizes[item.windowId]!,
     () => `id-${++next}`,
@@ -126,7 +126,7 @@ test('an empty canvas starts its terminals at the origin and asks for no node wi
   let calls = 0
   const placed = placeTerminalNodes(
     canvas('empty', []),
-    [{ sourceId: 'a', spaceId: 'space', windowId: 'w' }],
+    [{ runtimeId: 'runtime-a', spaceId: 'space', windowId: 'w' }],
     () => ({ width: 400, height: 300 }),
     () => `id-${++calls}`,
   )
@@ -134,7 +134,7 @@ test('an empty canvas starts its terminals at the origin and asks for no node wi
     {
       id: 'id-1',
       type: 'terminal',
-      sourceId: 'a',
+      runtimeId: 'runtime-a',
       spaceId: 'space',
       windowId: 'w',
       x: 0,

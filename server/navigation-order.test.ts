@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store, type Canvas, type Source } from './state.ts'
+import { Store, type Canvas, type Connection } from './state.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 
@@ -17,29 +17,39 @@ test('instance navigation order is durable, category scoped, and published only 
   })
   for (const id of ['a', 'b', 'c']) {
     store.put<Canvas>('canvas', { id, name: id, nodes: [] })
-    store.put<Source>('source', { id, name: id, runtime: 'herdr', transport: 'local' })
+    store.put<Connection>('connection', { id, name: id, transport: 'local' })
   }
-  assert.deepEqual(store.navigationOrder(), { canvases: ['a', 'b', 'c'], sources: ['a', 'b', 'c'] })
+  assert.deepEqual(store.navigationOrder(), {
+    canvases: ['a', 'b', 'c'],
+    connections: ['a', 'b', 'c'],
+  })
   assert.equal(store.get('navigation', 'order'), undefined)
   let changes = 0
   store.on('change', () => changes++)
   store.updateNavigationOrder('canvases', ['c', 'a', 'b'])
-  store.updateNavigationOrder('sources', ['b', 'a', 'c'])
+  store.updateNavigationOrder('connections', ['b', 'a', 'c'])
   assert.equal(changes, 2)
   assert.deepEqual(store.snapshot().navigationOrder, {
     canvases: ['c', 'a', 'b'],
-    sources: ['b', 'a', 'c'],
+    connections: ['b', 'a', 'c'],
   })
-  store.updateNavigationOrder('sources', ['b', 'a', 'c', 'missing', 'b'])
+  store.updateNavigationOrder('connections', ['b', 'a', 'c', 'missing', 'b'])
   assert.equal(changes, 2, 'duplicates and stale IDs cannot emit unnecessary states')
   store.close()
   store = new Store(file)
-  assert.deepEqual(store.navigationOrder(), { canvases: ['c', 'a', 'b'], sources: ['b', 'a', 'c'] })
-  store.remove('source', 'a')
-  store.put<Source>('source', { id: 'new', name: 'new', runtime: 'herdr', transport: 'local' })
-  assert.deepEqual(store.navigationOrder().sources, ['b', 'c', 'new'])
+  assert.deepEqual(store.navigationOrder(), {
+    canvases: ['c', 'a', 'b'],
+    connections: ['b', 'a', 'c'],
+  })
+  store.remove('connection', 'a')
+  store.put<Connection>('connection', {
+    id: 'new',
+    name: 'new',
+    transport: 'local',
+  })
+  assert.deepEqual(store.navigationOrder().connections, ['b', 'c', 'new'])
   assert.deepEqual(
-    store.updateNavigationOrder('sources', ['c', 'a', 'b']).sources,
+    store.updateNavigationOrder('connections', ['c', 'a', 'b']).connections,
     ['c', 'b', 'new'],
     'stale client ordering retains newly added entries',
   )
@@ -88,7 +98,7 @@ test('navigation order API validates one category and shares changes without tou
   }
   const response = await call({ ids: ['b', 'a', 'overview'] })
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { canvases: ['b', 'a'], sources: [] })
+  assert.deepEqual(await response.json(), { canvases: ['b', 'a'], connections: [] })
   assert.deepEqual(
     store.list<Canvas>('canvas'),
     before,
@@ -102,6 +112,6 @@ test('navigation order API validates one category and shares changes without tou
         })
       ).json()
     ).navigationOrder,
-    { canvases: ['b', 'a'], sources: [] },
+    { canvases: ['b', 'a'], connections: [] },
   )
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { activateTerminalLink, publicWebUrl, terminalLinkTarget } from './terminal-links.ts'
 
-test('terminal hyperlinks resolve web and source file targets', () => {
+test('terminal hyperlinks resolve web and connection file targets', () => {
   assert.deepEqual(terminalLinkTarget('https://example.com/a?b#c'), {
     kind: 'web',
     url: 'https://example.com/a?b#c',

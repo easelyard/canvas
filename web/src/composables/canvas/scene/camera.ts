@@ -219,7 +219,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     pending = ''
     frame = canvasFrame(scene.surface.value)
     scene.route.restored(request, actual)
-    scene.morph.complete(request)
+    scene.morph.complete()
   }
   /** Apply the open request, or this canvas's remembered view, once its nodes are measured. */
   async function restore() {

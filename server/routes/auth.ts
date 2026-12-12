@@ -1,12 +1,16 @@
 // Session, sign-in and the account.
 import { randomBytes } from 'node:crypto'
+import { Hono } from 'hono'
 import { z } from 'zod'
 import { verifyPassword, bearerToken } from '../auth.ts'
 import { accountUsername, accountPassword } from '../account.ts'
 import { buildInfo } from '../build-info.ts'
 import type { RouteContext } from './context.ts'
+import { jsonBodyLimit, requireJson } from './access.ts'
 
-export function authRoutes({ app, store, account, options }: RouteContext) {
+export function authRoutes({ store, account, options }: RouteContext) {
+  const publicRoutes = new Hono()
+  const protectedRoutes = new Hono()
   // Ten wrong passwords within a minute of the first stop sign-in and account changes until it ends.
   let attempts: { count: number; until: number } | undefined
   const blocked = (now: number) => !!attempts && attempts.until > now && attempts.count >= 10
@@ -14,14 +18,14 @@ export function authRoutes({ app, store, account, options }: RouteContext) {
     const current = attempts && attempts.until > now ? attempts : undefined
     attempts = { count: (current?.count ?? 0) + 1, until: current?.until ?? now + 60_000 }
   }
-  app.get('/api/session', (c) =>
+  publicRoutes.get('/api/session', (c) =>
     c.json({
       authenticated: store.hasSession(bearerToken(c.req.header('authorization'))),
       username: account.username,
       server: buildInfo,
     }),
   )
-  app.post('/api/login', async (c) => {
+  publicRoutes.post('/api/login', requireJson, jsonBodyLimit, async (c) => {
     const input = z
       .object({ username: z.string().max(200), password: z.string().max(1024) })
       .parse(await c.req.json())
@@ -47,11 +51,11 @@ export function authRoutes({ app, store, account, options }: RouteContext) {
       server: buildInfo,
     })
   })
-  app.post('/api/logout', async (c) => {
-    store.removeSession(bearerToken(c.req.header('authorization')))
+  protectedRoutes.post('/api/logout', requireJson, jsonBodyLimit, async (c) => {
+    store.removeSession(c.get('session'))
     return c.json({ ok: true })
   })
-  app.patch('/api/account', async (c) => {
+  protectedRoutes.patch('/api/account', requireJson, jsonBodyLimit, async (c) => {
     if (!options.updateAccount) return c.json({ error: 'Account settings unavailable' }, 503)
     const input = z
       .object({
@@ -69,9 +73,9 @@ export function authRoutes({ app, store, account, options }: RouteContext) {
     }
     options.updateAccount(input.username, input.password)
     attempts = undefined
-    if (input.password !== undefined)
-      store.removeOtherSessions(bearerToken(c.req.header('authorization')))
+    if (input.password !== undefined) store.removeOtherSessions(c.get('session'))
     store.emit('account', account.username)
     return c.json({ username: account.username })
   })
+  return { publicRoutes, protectedRoutes }
 }

@@ -39,7 +39,7 @@ export function useContentFontEditor(
   const signature = (value: ContentFontSettings) => JSON.stringify(normalized(value))
   const persisted = ref(clone(props.settings.contentFont))
   const families = [...FONT_CATALOG.map((font) => font.family), 'monospace']
-  const entryIds = ref(draft.stack.map((_, index) => index))
+  const entryIds = ref([...draft.stack.keys()])
   let nextEntryId = entryIds.value.length
   const saving = ref(false)
   const loading = ref(false)

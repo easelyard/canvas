@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
 import { Store } from './state.ts'
-import { probeSource } from './runtimes.ts'
+import { probeConnectionRuntime } from './runtimes.ts'
 import type { TerminalManager } from './terminals.ts'
 
 async function fixture(t: test.TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'cv-source-probe-')),
+  const root = await mkdtemp(join(tmpdir(), 'cv-connection-probe-')),
     clients = new Set<Socket>(),
     requests: string[] = []
   let version: unknown = '0.9.5-preview.probe',
@@ -57,7 +57,7 @@ async function fixture(t: test.TestContext) {
   const store = new Store(join(root, 'state.db'))
   store.addSession('DUMMY_PROBE_TOKEN')
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
-    closeSource: async () => assert.fail('probe must not close an existing source'),
+    closeSource: async () => assert.fail('probe must not close an existing connection'),
   } as unknown as TerminalManager)
   t.after(async () => {
     for (const socket of clients) socket.destroy()
@@ -69,9 +69,13 @@ async function fixture(t: test.TestContext) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  const draft = { runtime: 'herdr' as const, transport: 'local' as const, herdrSocket: socketPath }
+  const draft = {
+    runtime: 'herdr' as const,
+    transport: 'local' as const,
+    herdrSocket: socketPath,
+  }
   const call = (body: unknown, authenticated = true) =>
-    app.request('http://localhost/api/sources/probe', {
+    app.request('http://localhost/api/connections/probe', {
       method: 'POST',
       headers: {
         Origin: 'http://localhost',
@@ -98,7 +102,7 @@ async function fixture(t: test.TestContext) {
   }
 }
 
-test('source draft probe is authenticated, name-independent and never persists or attaches', async (t) => {
+test('connection draft probe is authenticated, name-independent and never persists or attaches', async (t) => {
   const f = await fixture(t),
     before = f.store.snapshot()
   assert.equal((await f.call(f.draft, false)).status, 401)
@@ -118,7 +122,7 @@ test('source draft probe is authenticated, name-independent and never persists o
   assert.deepEqual(
     f.store.snapshot(),
     before,
-    'the probe does not write a source, canvas, helper or geometry',
+    'the probe does not write a connection, canvas, helper or geometry',
   )
 })
 
@@ -131,14 +135,14 @@ test('a draft without a valid server version is not approved for saving', async 
     assert.match((await response.json()).error, /version/)
   }
   assert.equal(f.attachments, 0)
-  assert.deepEqual(f.store.list('source'), [])
+  assert.deepEqual(f.store.list('connection'), [])
 })
 
 test('cancelling a native draft probe closes its API socket promptly', async (t) => {
   const f = await fixture(t)
   f.held = true
   const controller = new AbortController(),
-    result = probeSource(f.draft, controller.signal)
+    result = probeConnectionRuntime(f.draft, controller.signal)
   await new Promise<void>((resolve, reject) => {
     const deadline = Date.now() + 1000
     const poll = () =>
@@ -180,7 +184,7 @@ test('cancelling remote discovery terminates only its probe SSH process', async 
   })
   process.env.PATH = root
   const controller = new AbortController(),
-    result = probeSource(
+    result = probeConnectionRuntime(
       { runtime: 'herdr', transport: 'ssh', target: 'ssh://fixture@example.test' },
       controller.signal,
     )

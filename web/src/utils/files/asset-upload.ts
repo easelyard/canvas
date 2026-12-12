@@ -15,7 +15,7 @@ export interface AssetUploadProgress {
  * changes nothing and resolves undefined.
  */
 export async function uploadAsset(
-  sources: AssetSource[],
+  connections: AssetSource[],
   target: {
     to?: string
     confirmReplace?: (paths: string[]) => Promise<boolean>
@@ -27,22 +27,22 @@ export async function uploadAsset(
   signal: AbortSignal,
   context: ApiContext = apiContext(),
 ): Promise<AssetView | undefined> {
-  if (!sources.length) throw new Error('assets.empty')
-  const total = sources.reduce((sum, source) => sum + source.file.size, 0)
+  if (!connections.length) throw new Error('assets.empty')
+  const total = connections.reduce((sum, connection) => sum + connection.file.size, 0)
   let done = 0
   const files: Array<{ path: string; hash: string }> = []
-  for (const source of sources) {
+  for (const connection of connections) {
     const uploaded = await apiUpload<{ hash: string }>(
-      `/api/blobs?size=${source.file.size}`,
-      source.file,
-      (loaded) => progress({ name: source.path, transferred: done + loaded, total }),
+      `/api/blobs?size=${connection.file.size}`,
+      connection.file,
+      (loaded) => progress({ name: connection.path, transferred: done + loaded, total }),
       signal,
       context,
     )
-    done += source.file.size
-    files.push({ path: source.path, hash: uploaded.hash })
+    done += connection.file.size
+    files.push({ path: connection.path, hash: uploaded.hash })
   }
-  progress({ name: sources.at(-1)!.path, transferred: total, total })
+  progress({ name: connections.at(-1)!.path, transferred: total, total })
   if (!target.to) {
     const body = JSON.stringify({
       files,

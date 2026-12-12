@@ -1,9 +1,9 @@
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
 import { sameCompletion, type CompletionToken } from '../../../../shared/completion'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 
 export interface WindowFocus {
-  sourceId: string
+  runtimeId: string
   windowId: string
 }
 /**
@@ -23,21 +23,22 @@ export interface FocusedStatus extends PaneFocus {
 
 export function samePane(a?: PaneFocus, b?: PaneFocus): boolean {
   return (
-    !!a && !!b && a.sourceId === b.sourceId && a.windowId === b.windowId && a.paneId === b.paneId
+    !!a && !!b && a.runtimeId === b.runtimeId && a.windowId === b.windowId && a.paneId === b.paneId
   )
 }
 
 /** Retain the prior displayed state until the matching result has painted. */
 export function focusedCompletionStatus(
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
   focus: PaneFocus | undefined,
   previous?: FocusedStatus,
 ): FocusedStatus | undefined {
   if (!focus) return
-  const source = resources.find(
-    (source) => source.id === focus.sourceId && source.status === 'online' && !source.error,
+  const connection = resources.find(
+    (connection) =>
+      connection.id === focus.runtimeId && connection.status === 'online' && !connection.error,
   )
-  const pane = source?.spaces
+  const pane = connection?.spaces
     .flatMap((space) => space.windows)
     .find((window) => window.id === focus.windowId)
     ?.panes.find((pane) => pane.id === focus.paneId)
@@ -52,16 +53,16 @@ export function focusedCompletionStatus(
 
 /** Only the attended pane is projected; siblings retain their own unread state. */
 export function projectFocusedResources(
-  resources: readonly SourceResource[],
+  resources: readonly RuntimeResource[],
   focus?: FocusedStatus,
-): SourceResource[] {
-  if (!focus) return resources as SourceResource[]
-  return resources.map((source) =>
-    source.id !== focus.sourceId
-      ? source
+): RuntimeResource[] {
+  if (!focus) return resources as RuntimeResource[]
+  return resources.map((connection) =>
+    connection.id !== focus.runtimeId
+      ? connection
       : {
-          ...source,
-          spaces: source.spaces.map((space) => ({
+          ...connection,
+          spaces: connection.spaces.map((space) => ({
             ...space,
             windows: space.windows.map((window) =>
               window.id !== focus.windowId || !window.panes.length

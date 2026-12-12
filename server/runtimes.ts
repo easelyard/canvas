@@ -1,16 +1,16 @@
-// A source's runtime, whichever it is: its resources, spaces, windows and terminals.
+// A connection's runtime, whichever it is: its resources, spaces, windows and terminals.
 import { randomUUID } from 'node:crypto'
-import type { Source } from './state.ts'
+import type { RuntimeConnection, Connection } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
-import { validateSource } from './source-command.ts'
+import { validateConnection } from './source-command.ts'
 import { readMark } from './sequence.ts'
 import { closeRuntimeConnections, holding } from './source-connections.ts'
 import {
-  followSource,
-  refreshSource,
+  followRuntime,
+  refreshRuntime,
   type FollowListener,
   type Following,
   type StartWatch,
@@ -42,8 +42,9 @@ export interface SpaceResource {
   name: string
   windows: WindowResource[]
 }
-export interface SourceResource {
+export interface RuntimeResource {
   id: string
+  runtime: 'herdr' | 'hc'
   name: string
   status: 'online' | 'offline'
   error?: string
@@ -59,8 +60,8 @@ export interface SourceResource {
   bootId?: string
   spaces: SpaceResource[]
 }
-/** What a runtime lists of a source. */
-export type RuntimeListing = Pick<SourceResource, 'spaces' | 'serverVersion' | 'bootId'>
+/** What a runtime lists of a connection. */
+export type RuntimeListing = Pick<RuntimeResource, 'spaces' | 'serverVersion' | 'bootId'>
 export interface TerminalHandle {
   connect(cols: number, rows: number): Promise<WindowTransport>
   cleanup(): Promise<void>
@@ -90,99 +91,121 @@ export interface InputGate {
  */
 export interface TerminalControl {
   read(
-    source: Source,
+    connection: RuntimeConnection,
     terminal: string,
     lines: number | undefined,
     signal: AbortSignal,
   ): Promise<{ text: string; complete: boolean }>
   send(
-    source: Source,
+    connection: RuntimeConnection,
     terminal: string,
     text: string,
     options: { caller: string; wait?: boolean; timeout?: number; force?: boolean },
     input: InputGate,
   ): Promise<{ status?: string | null; wait?: WaitOutcome | null }>
   keys(
-    source: Source,
+    connection: RuntimeConnection,
     terminal: string,
     keys: string[],
-    caller: string,
-    input: InputGate,
+    options: { caller: string; input: InputGate },
   ): Promise<void>
   wait(
-    source: Source,
+    connection: RuntimeConnection,
     terminal: string,
     options: { caller: string; timeout?: number; output?: string },
     signal: AbortSignal,
   ): Promise<WaitOutcome>
   interrupt(
-    source: Source,
+    connection: RuntimeConnection,
     terminal: string,
-    timeout: number | undefined,
-    input: InputGate,
+    options: { timeout?: number; input: InputGate },
   ): Promise<{ key: string; outcome: string }>
 }
 /** How long a wait waits when not told, as Core does without configuration. */
 export const DEFAULT_WAIT_SECONDS = 180
 
-/** What Canvas does with a source's runtime. Core is the reference; herdr does what its API allows. */
+/** What Canvas does with a connection's runtime. Core is the reference; herdr does what its API allows. */
 export interface Runtime {
   control: TerminalControl
   /** The server's version, read through a connection of its own. */
-  version(source: Source, signal?: AbortSignal): Promise<string>
-  resources(source: Source): Promise<RuntimeListing>
+  version(connection: RuntimeConnection, signal?: AbortSignal): Promise<string>
+  resources(connection: RuntimeConnection): Promise<RuntimeListing>
   /** Reports what `resources` would list, whenever it may have changed. */
   watch: StartWatch<RuntimeListing>
-  /** The socket a canvas helper on the source talks to. */
-  nativeSocket(source: Source): Promise<string>
+  /** The socket a canvas helper on the connection talks to. */
+  nativeSocket(connection: RuntimeConnection): Promise<string>
   createSpace(
-    source: Source,
+    connection: RuntimeConnection,
     label?: string,
     sourceSpaceId?: string,
     referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }>
-  renameSpace(source: Source, spaceId: string, label: string): Promise<void>
+  renameSpace(connection: RuntimeConnection, spaceId: string, label: string): Promise<void>
   /** The windows the close removed. */
-  closeSpace(source: Source, spaceId: string): Promise<string[]>
+  closeSpace(connection: RuntimeConnection, spaceId: string): Promise<string[]>
   createWindow(
-    source: Source,
+    connection: RuntimeConnection,
     spaceId: string,
     label?: string,
     referenceWindowId?: string,
   ): Promise<{ spaceId: string; windowId: string }>
-  renameWindow(source: Source, spaceId: string, windowId: string, label: string): Promise<void>
-  closeWindow(source: Source, spaceId: string, windowId: string): Promise<void>
-  openTerminal(source: Source, spaceId: string, windowId: string): Promise<TerminalHandle>
+  renameWindow(
+    connection: RuntimeConnection,
+    spaceId: string,
+    windowId: string,
+    label: string,
+  ): Promise<void>
+  closeWindow(connection: RuntimeConnection, spaceId: string, windowId: string): Promise<void>
+  openTerminal(
+    connection: RuntimeConnection,
+    spaceId: string,
+    windowId: string,
+  ): Promise<TerminalHandle>
 }
-const runtimeOf = (source: Source): Runtime =>
-  source.runtime === 'hc' ? coreRuntime : herdrRuntime
+const runtimeOf = (connection: RuntimeConnection): Runtime =>
+  connection.runtime === 'hc' ? coreRuntime : herdrRuntime
 
 /** A draft probe owns its temporary forward and never joins an existing connection. */
-export async function probeSource(
-  draft: Omit<Source, 'id' | 'name'>,
+export async function probeConnectionRuntime(
+  draft: Omit<Connection, 'id' | 'name'> & { runtime: RuntimeConnection['runtime'] } & Partial<
+      Pick<RuntimeConnection, 'herdrSession' | 'herdrSocket'>
+    >,
   signal?: AbortSignal,
 ): Promise<{ status: 'online'; serverVersion: string }> {
-  const source: Source = { ...draft, id: randomUUID(), name: 'Connection probe' }
+  const runtime: RuntimeConnection = {
+    id: randomUUID(),
+    connectionId: randomUUID(),
+    connectionName: 'Connection probe',
+    name: 'Runtime probe',
+    runtime: draft.runtime,
+    transport: draft.transport,
+    target: draft.target,
+    sshIdentityFile: draft.sshIdentityFile,
+    sshKnownHostsFile: draft.sshKnownHostsFile,
+    herdrSession: draft.herdrSession,
+    herdrSocket: draft.herdrSocket,
+    cli: draft.cli,
+  }
   try {
-    return { status: 'online', serverVersion: await runtimeOf(source).version(source, signal) }
+    return { status: 'online', serverVersion: await runtimeOf(runtime).version(runtime, signal) }
   } finally {
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(runtime.connectionId)
   }
 }
 
-export async function listResources(source: Source): Promise<SourceResource> {
-  validateSource(source)
+export async function listResources(runtime: RuntimeConnection): Promise<RuntimeResource> {
   const read = readMark()
-  const result: SourceResource = {
-    id: source.id,
-    name: source.name,
+  const result: RuntimeResource = {
+    id: runtime.id,
+    runtime: runtime.runtime,
+    name: runtime.name,
     status: 'online',
     readAt: read.at,
     readSequence: read.sequence,
     spaces: [],
   }
   try {
-    Object.assign(result, await runtimeOf(source).resources(source))
+    Object.assign(result, await runtimeOf(runtime).resources(runtime))
   } catch (error) {
     result.status = 'offline'
     result.error = error instanceof Error ? error.message : 'Connection failed'
@@ -191,13 +214,13 @@ export async function listResources(source: Source): Promise<SourceResource> {
 }
 
 /**
- * The source's windows with the progress their open terminals report. The runtime's listing has
+ * The connection's windows with the progress their open terminals report. The runtime's listing has
  * none, and a browser takes this listing over the progress it was last sent.
  */
 export function withProgress(
-  resource: SourceResource,
+  resource: RuntimeResource,
   progress: ReadonlyMap<string, WindowProgress>,
-): SourceResource {
+): RuntimeResource {
   if (!progress.size) return resource
   return {
     ...resource,
@@ -212,12 +235,16 @@ export function withProgress(
 }
 
 async function requireResource(
-  source: Source,
+  connection: RuntimeConnection,
   spaceId: string,
   windowId?: string,
 ): Promise<SpaceResource> {
-  const snapshot = await listResources(source)
-  if (snapshot.status !== 'online') throw new Error(snapshot.error || 'Source is offline')
+  let snapshot: RuntimeListing
+  try {
+    snapshot = await runtimeOf(connection).resources(connection)
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : 'Connection is offline')
+  }
   const space = snapshot.spaces.find((s) => s.id === spaceId)
   if (!space) throw new Error('Space no longer exists; refresh the overview')
   if (windowId && !space.windows.some((w) => w.id === windowId))
@@ -226,63 +253,73 @@ async function requireResource(
 }
 
 /** The runtime's control of its terminals; a pane is addressed as that runtime names it. */
-export function terminalControl(source: Source): TerminalControl {
-  validateSource(source)
-  return runtimeOf(source).control
+export function terminalControl(connection: RuntimeConnection): TerminalControl {
+  validateConnection(connection)
+  return runtimeOf(connection).control
 }
 /** The address a runtime gives a pane: Core's terminal, or herdr's pane. */
-export const paneAddress = (source: Source, pane: PaneResource) =>
-  source.runtime === 'hc' ? pane.terminalId : pane.id
+export const paneAddress = (connection: RuntimeConnection, pane: PaneResource) =>
+  connection.runtime === 'hc' ? pane.terminalId : pane.id
 
-export async function nativeSocketForSource(source: Source): Promise<string> {
-  validateSource(source)
-  return runtimeOf(source).nativeSocket(source)
+export async function nativeSocketForRuntime(connection: RuntimeConnection): Promise<string> {
+  validateConnection(connection)
+  return runtimeOf(connection).nativeSocket(connection)
 }
-/** Follows what the source lists, until disposed. */
+/** Follows what the connection lists, until disposed. */
 export const followResources = (
-  source: Source,
+  connection: RuntimeConnection,
   listener: FollowListener<RuntimeListing>,
-): Following => followSource(source, runtimeOf(source).watch, listener)
+): Following => followRuntime(connection, runtimeOf(connection).watch, listener)
 
 /** A change Canvas makes is read again: not every runtime announces every one. */
-async function changing<T>(source: Source, change: (runtime: Runtime) => Promise<T>): Promise<T> {
+async function changing<T>(
+  connection: RuntimeConnection,
+  change: (runtime: Runtime) => Promise<T>,
+): Promise<T> {
   try {
-    return await change(runtimeOf(source))
+    return await change(runtimeOf(connection))
   } finally {
-    refreshSource(source)
+    refreshRuntime(connection)
   }
 }
 export const createSpace = (
-  source: Source,
+  connection: RuntimeConnection,
   label?: string,
   sourceSpaceId?: string,
   referenceWindowId?: string,
 ) =>
-  changing(source, (runtime) =>
-    runtime.createSpace(source, label, sourceSpaceId, referenceWindowId),
+  changing(connection, (runtime) =>
+    runtime.createSpace(connection, label, sourceSpaceId, referenceWindowId),
   )
-export const renameSpace = (source: Source, spaceId: string, label: string) =>
-  changing(source, (runtime) => runtime.renameSpace(source, spaceId, label))
-export const closeSpace = (source: Source, spaceId: string) =>
-  changing(source, (runtime) => runtime.closeSpace(source, spaceId))
+export const renameSpace = (connection: RuntimeConnection, spaceId: string, label: string) =>
+  changing(connection, (runtime) => runtime.renameSpace(connection, spaceId, label))
+export const closeSpace = (connection: RuntimeConnection, spaceId: string) =>
+  changing(connection, (runtime) => runtime.closeSpace(connection, spaceId))
 export const createWindow = (
-  source: Source,
+  connection: RuntimeConnection,
   spaceId: string,
   label?: string,
   referenceWindowId?: string,
-) => changing(source, (runtime) => runtime.createWindow(source, spaceId, label, referenceWindowId))
-export const renameWindow = (source: Source, spaceId: string, windowId: string, label: string) =>
-  changing(source, (runtime) => runtime.renameWindow(source, spaceId, windowId, label))
-export const closeWindow = (source: Source, spaceId: string, windowId: string) =>
-  changing(source, (runtime) => runtime.closeWindow(source, spaceId, windowId))
+) =>
+  changing(connection, (runtime) =>
+    runtime.createWindow(connection, spaceId, label, referenceWindowId),
+  )
+export const renameWindow = (
+  connection: RuntimeConnection,
+  spaceId: string,
+  windowId: string,
+  label: string,
+) => changing(connection, (runtime) => runtime.renameWindow(connection, spaceId, windowId, label))
+export const closeWindow = (connection: RuntimeConnection, spaceId: string, windowId: string) =>
+  changing(connection, (runtime) => runtime.closeWindow(connection, spaceId, windowId))
 
 export function openTerminal(
-  source: Source,
+  connection: RuntimeConnection,
   spaceId: string,
   windowId: string,
 ): Promise<TerminalHandle> {
-  return holding(source, async () => {
-    await requireResource(source, spaceId, windowId)
-    return runtimeOf(source).openTerminal(source, spaceId, windowId)
+  return holding(connection, async () => {
+    await requireResource(connection, spaceId, windowId)
+    return runtimeOf(connection).openTerminal(connection, spaceId, windowId)
   })
 }

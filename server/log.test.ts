@@ -27,7 +27,7 @@ const lines = (stderr: string) =>
 test('detail is written only for the categories NODE_DEBUG names, in the shared line format', async () => {
   const body = `announceLogging();
 log('link', 'socket', { state: 'open' });
-log('source', 'probe', { state: 'ok' });`
+log('connection', 'probe', { state: 'ok' });`
   const off = await server(body)
   assert.equal(off.stderr, '')
   const link = await server(body, { NODE_DEBUG: 'canvas:link' })
@@ -38,7 +38,7 @@ log('source', 'probe', { state: 'ok' });`
   assert.deepEqual(Object.keys(line!), ['t', 'm', 's', 'e', 'state'])
   assert.equal(line!.e, 'socket')
   const all = await server(body, { NODE_DEBUG: 'canvas:*' })
-  assert.match(all.stderr, /^Canvas diagnostics: canvas:link, canvas:source\n/u)
+  assert.match(all.stderr, /^Canvas diagnostics: canvas:link, canvas:connection\n/u)
   assert.deepEqual(
     lines(all.stderr).map((line) => line.e),
     ['socket', 'probe'],

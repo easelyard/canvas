@@ -64,13 +64,14 @@ export function useAssets() {
   const windowPlace = useWindowPlace()
 
   /** Each Asset's place: a terminal that is open now, its connection, or none. */
-  function place(asset: Pick<AssetView, 'sourceId' | 'windowId'>): AssetPlace | undefined {
-    return asset.sourceId ? windowPlace(asset.sourceId, asset.windowId) : undefined
+  function place(asset: Pick<AssetView, 'runtimeId' | 'windowId'>): AssetPlace | undefined {
+    const runtime = workspace.runtimes.find((item) => item.id === asset.runtimeId)
+    return runtime ? windowPlace({ runtimeId: runtime.id, windowId: asset.windowId }) : undefined
   }
 
   /** Whether one of a terminal's Assets came or changed since a person last opened it. */
-  const unseen = (sourceId: string, windowId: string) =>
-    !!workspace.state?.assets.unseen.includes(`${sourceId}/${windowId}`)
+  const unseen = (runtimeId: string, windowId: string) =>
+    !!workspace.state?.assets.unseen.includes(`${runtimeId}/${windowId}`)
   /** Assets that came or changed since a person last opened them. */
   const unread = computed(() => workspace.state?.assets.unread ?? 0)
   /** Moves on with every change to an Asset. */

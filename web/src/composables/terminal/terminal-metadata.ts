@@ -15,16 +15,16 @@ export function sawServerTime(at: unknown): number {
   serverSeen = Math.max(serverSeen, at)
   return at
 }
-/** The sources the workspace has; metadata of any other is not kept. */
-export const metadataSources = new Set<string>()
+/** The connections the workspace has; metadata of any other is not kept. */
+export const metadataRuntimes = new Set<string>()
 
-export const metadataKey = (resource: { sourceId: string; windowId: string }) =>
-  `${resource.sourceId}/${resource.windowId}`
+export const metadataKey = (resource: { runtimeId: string; windowId: string }) =>
+  `${resource.runtimeId}/${resource.windowId}`
 
 /** Records a window's metadata from this session's connection, or forgets it without one. */
 export function updateMetadata(session: Session, metadata?: WindowMetadata, at?: unknown) {
-  const { sourceId, windowId } = session.resource
-  if (metadata && !metadataSources.has(sourceId)) return
+  const { runtimeId, windowId } = session.resource
+  if (metadata && !metadataRuntimes.has(runtimeId)) return
   session.metadata = metadata
   if (metadata) session.metadataAt = sawServerTime(at)
   refreshReadFocus()
@@ -32,8 +32,8 @@ export function updateMetadata(session: Session, metadata?: WindowMetadata, at?:
   // A native window can move between spaces while its previous view retires.
   // Closing that view must not erase metadata from its replacement connection.
   let publisher = session
-  if (!metadata && metadataSources.has(sourceId)) {
-    const other = [...windowSessions(sourceId, windowId)].find(
+  if (!metadata && metadataRuntimes.has(runtimeId)) {
+    const other = [...windowSessions(runtimeId, windowId)].find(
       (other) => other !== session && other.connection?.open && other.metadata,
     )
     if (other) {

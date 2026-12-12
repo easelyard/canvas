@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { Store, type Source } from './state.ts'
+import { Store, type Connection, type Runtime } from './state.ts'
+import { testRuntimeId, testSourceId } from './test-ids.ts'
 
 test('window read times are ordered, survive restarts and leave with their window or connection', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-window-reads-')),
@@ -14,32 +15,45 @@ test('window read times are ordered, survive restarts and leave with their windo
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const source = store.put<Source>('source', {
-    id: randomUUID(),
-    name: 'A',
-    runtime: 'herdr',
-    transport: 'local',
-  })
-  const other = store.put<Source>('source', {
-    id: randomUUID(),
-    name: 'B',
-    runtime: 'herdr',
-    transport: 'local',
-  })
-  const key = (connection: Source, windowId: string) => `${connection.id}/${windowId}`
+  const connection = store.put<Connection>('connection', {
+      id: testSourceId(),
+      name: 'A',
+      transport: 'local',
+    }),
+    other = store.put<Connection>('connection', {
+      id: testSourceId(),
+      name: 'B',
+      transport: 'local',
+    })
+  const runtime = store.put<Runtime>('runtime', {
+      id: testRuntimeId(),
+      connectionId: connection.id,
+      name: 'herdr',
+      runtime: 'herdr',
+    }),
+    otherRuntime = store.put<Runtime>('runtime', {
+      id: testRuntimeId(),
+      connectionId: other.id,
+      name: 'herdr',
+      runtime: 'herdr',
+    })
+  const key = (runtime: Runtime, windowId: string) => `${runtime.id}/${windowId}`
   const revision = store.revision
-  store.markWindowRead(source, 'one')
-  store.markWindowRead(source, 'two')
-  store.markWindowRead(other, 'one')
+  store.markWindowRead(store.requireRuntime(runtime.id).runtime, 'one')
+  store.markWindowRead(store.requireRuntime(runtime.id).runtime, 'two')
+  store.markWindowRead(store.requireRuntime(otherRuntime.id).runtime, 'one')
   const reads = store.snapshot().windowReads
   assert.equal(store.revision, revision + 3, 'every read start publishes shared state')
   assert(
-    reads[key(source, 'one')]! < reads[key(source, 'two')]! &&
-      reads[key(source, 'two')]! < reads[key(other, 'one')]!,
+    reads[key(runtime, 'one')]! < reads[key(runtime, 'two')]! &&
+      reads[key(runtime, 'two')]! < reads[key(otherRuntime, 'one')]!,
     'reads keep their start order',
   )
-  store.markWindowRead({ ...source, herdrSocket: '/replaced/herdr.sock' }, 'one')
-  store.markWindowRead({ ...source, id: randomUUID() }, 'one')
+  store.markWindowRead(
+    { ...store.requireRuntime(runtime.id).runtime, herdrSocket: '/replaced/herdr.sock' },
+    'one',
+  )
+  store.markWindowRead({ ...store.requireRuntime(runtime.id).runtime, id: randomUUID() }, 'one')
   assert.deepEqual(
     store.snapshot().windowReads,
     reads,
@@ -49,21 +63,23 @@ test('window read times are ordered, survive restarts and leave with their windo
   store.close()
   store = new Store(path)
   assert.deepEqual(store.snapshot().windowReads, reads)
-  store.removeWindowReferences(source, ['one'])
-  store.markWindowRead(source, 'one')
+  store.removeWindowReferences(store.requireRuntime(runtime.id).runtime, ['one'])
+  store.markWindowRead(store.requireRuntime(runtime.id).runtime, 'one')
   assert.deepEqual(
     store.snapshot().windowReads,
     {
-      [key(source, 'two')]: reads[key(source, 'two')],
-      [key(other, 'one')]: reads[key(other, 'one')],
+      [key(runtime, 'two')]: reads[key(runtime, 'two')],
+      [key(otherRuntime, 'one')]: reads[key(otherRuntime, 'one')],
     },
     'closing through Canvas removes the read and late focus reports cannot recreate it',
   )
-  store.remove('source', source.id)
-  assert.deepEqual(store.snapshot().windowReads, { [key(other, 'one')]: reads[key(other, 'one')] })
-  store.markWindowRead(other, 'one')
+  store.remove('runtime', runtime.id)
+  assert.deepEqual(store.snapshot().windowReads, {
+    [key(otherRuntime, 'one')]: reads[key(otherRuntime, 'one')],
+  })
+  store.markWindowRead(store.requireRuntime(otherRuntime.id).runtime, 'one')
   assert(
-    store.snapshot().windowReads[key(other, 'one')]! > reads[key(other, 'one')]!,
+    store.snapshot().windowReads[key(otherRuntime, 'one')]! > reads[key(otherRuntime, 'one')]!,
     'a new read start moves the window forward',
   )
 })

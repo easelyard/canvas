@@ -1,6 +1,5 @@
 import { nextTick, shallowRef, watch } from 'vue'
 import type { Node } from '@vue-flow/core'
-import type { CanvasRequest } from './route'
 import type { CanvasScene } from './scene'
 
 interface Morph {
@@ -8,7 +7,7 @@ interface Morph {
   /** Horizontal travel in pixels; its sign follows the canvases' sidebar order. */
   shift: number
   /** A window that jumps between canvases stays still while the rest moves. */
-  anchor?: { sourceId: string; windowId: string }
+  anchor?: { runtimeId: string; windowId: string }
 }
 
 /** Canvas switches move content along sidebar order: the old cards leave, the new enter. */
@@ -57,7 +56,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     const morph: Morph = {
       phase: 'leave',
       shift: order.indexOf(to) < order.indexOf(scene.route.canvasId.value) ? -48 : 48,
-      anchor: anchor && { sourceId: anchor.sourceId, windowId: anchor.windowId },
+      anchor: anchor && { runtimeId: anchor.runtimeId, windowId: anchor.windowId },
     }
     state.value = morph
     if (anchor) scene.graph.rebuild()
@@ -67,7 +66,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     return true
   }
   /** The destination has its camera: let it enter. */
-  function complete(_request?: CanvasRequest) {
+  function complete() {
     scene.graph.setPresented(true)
     const morph = state.value
     if (!morph || morph.phase !== 'wait') return
@@ -94,7 +93,7 @@ export function useCanvasMorph(scene: CanvasScene) {
       return (
         !!anchor &&
         node.type === 'terminal' &&
-        node.data.sourceId === anchor.sourceId &&
+        node.data.runtimeId === anchor.runtimeId &&
         node.data.windowId === anchor.windowId
       )
     },

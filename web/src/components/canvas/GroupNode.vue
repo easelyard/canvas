@@ -8,7 +8,7 @@ defineProps<
   NodeProps<{
     name: string
     subtitle?: string
-    kind: 'source' | 'space'
+    kind: 'connection' | 'space'
     count?: number
     width?: number
     height?: number
@@ -17,17 +17,17 @@ defineProps<
 </script>
 <template>
   <div
-    v-if="data.kind === 'source'"
-    class="source-group"
+    v-if="data.kind === 'connection'"
+    class="connection-group"
     :style="{ width: `${data.width}px`, height: `${data.height}px` }"
   >
     <header>
-      <span class="source-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span>
+      <span class="connection-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span>
       <strong>{{ data.name }}</strong>
-      <span class="source-count">
+      <span class="connection-count">
         {{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}
       </span>
-      <span class="source-type">{{ data.subtitle }}</span>
+      <span class="connection-type">{{ data.subtitle }}</span>
     </header>
   </div>
   <div v-else class="space-label">

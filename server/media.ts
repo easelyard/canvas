@@ -116,11 +116,11 @@ export class MediaTickets {
       }
       return new Response(Readable.toWeb(body) as ReadableStream, { status, headers })
     }
-    const source = media.body
+    const connection = media.body
     async function* bytes() {
       let position = 0
       try {
-        for await (const chunk of source) {
+        for await (const chunk of connection) {
           const buffer = Buffer.from(chunk),
             next = position + buffer.length
           if (next > start && position <= end)
@@ -132,10 +132,10 @@ export class MediaTickets {
           if (position > end) break
         }
       } finally {
-        source.destroy()
+        connection.destroy()
       }
     }
-    const body = range ? Readable.from(bytes()) : source
+    const body = range ? Readable.from(bytes()) : connection
     return new Response(Readable.toWeb(body) as ReadableStream, { status, headers })
   }
 }

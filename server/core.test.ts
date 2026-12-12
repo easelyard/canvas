@@ -13,11 +13,12 @@ import {
   createWindow,
   listResources,
   openTerminal,
-  probeSource,
+  probeConnectionRuntime,
   renameSpace,
   renameWindow,
 } from './runtimes.ts'
-import { type Source } from './state.ts'
+import { type Connection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 import { CoreRpc } from './core/rpc.ts'
 import { CoreLayout, panes } from './core/layout.ts'
 import type { WindowTransport } from './transport.ts'
@@ -85,13 +86,12 @@ test(
     let rpc: CoreRpc | undefined
     const handles: Awaited<ReturnType<typeof openTerminal>>[] = [],
       clients: WindowTransport[] = []
-    const source: Source = {
+    const connection: Connection = {
       id: 'core-native',
       name: 'Core native fixture',
-      runtime: 'hc',
       transport: 'local',
-      herdrSocket: socket,
     }
+    const runtime = testRuntimeConnection(connection, { runtime: 'hc', herdrSocket: socket })
     let screen: FrameData | undefined
     const screenText = () => (screen ? gridText(screen).join('\n') : '')
     const records = async (): Promise<
@@ -130,7 +130,7 @@ test(
     t.after(async () => {
       for (const client of clients) client.kill()
       for (const handle of handles) await handle.cleanup()
-      await closeRuntimeConnections(source.id)
+      await closeRuntimeConnections(connection.id)
       try {
         rpc ||= await CoreRpc.connect(socket, { timeoutMs: 1000 })
         const listed = await rpc.call<{ terminals: Array<{ address: string; state: string }> }>(
@@ -149,17 +149,18 @@ test(
       await rm(root, { recursive: true, force: true })
     })
     await until(
-      async () => (await listResources(source)).status === 'online',
+      async () => (await listResources(runtime)).status === 'online',
       'isolated core did not start',
     )
     rpc = await CoreRpc.connect(socket)
     assert.equal(
-      (await probeSource({ runtime: 'hc', transport: 'local', herdrSocket: socket })).serverVersion,
+      (await probeConnectionRuntime({ runtime: 'hc', transport: 'local', herdrSocket: socket }))
+        .serverVersion,
       rpc.hello.version,
     )
-    const created = await createSpace(source, 'Synthetic')
+    const created = await createSpace(runtime, 'Synthetic')
     const layout = new CoreLayout(rpc)
-    let resource = await listResources(source),
+    let resource = await listResources(runtime),
       space = resource.spaces.find((item) => item.id === created.spaceId)!
     assert.equal(space.name, 'Synthetic')
     assert.equal(space.windows[0]!.id, created.windowId)
@@ -167,20 +168,20 @@ test(
       terminalId = originalPane.terminalId!
     assert(terminalId)
     assert.equal(originalPane.status, 'unknown', 'unreported programs have no guessed agent state')
-    await renameSpace(source, created.spaceId, 'Renamed space')
-    await renameWindow(source, created.spaceId, created.windowId, 'Renamed window')
-    resource = await listResources(source)
+    await renameSpace(runtime, created.spaceId, 'Renamed space')
+    await renameWindow(runtime, created.spaceId, created.windowId, 'Renamed window')
+    resource = await listResources(runtime)
     space = resource.spaces.find((item) => item.id === created.spaceId)!
     assert.equal(space.name, 'Renamed space')
     assert.equal(space.windows[0]!.name, 'Renamed window')
-    const other = await createWindow(source, created.spaceId, 'Second window')
+    const other = await createWindow(runtime, created.spaceId, 'Second window')
     assert(
-      (await listResources(source)).spaces
+      (await listResources(runtime)).spaces
         .find((item) => item.id === created.spaceId)!
         .windows.some((item) => item.id === other.windowId),
     )
-    await closeWindow(source, created.spaceId, other.windowId)
-    // A space created without a source has no folder of its own: its first terminal starts
+    await closeWindow(runtime, created.spaceId, other.windowId)
+    // A space created without a connection has no folder of its own: its first terminal starts
     // where the core itself runs, not in the fixture HOME (a local caller is never "from afar").
     const bare = await layout.createSpace('Bare')
     const bareSnapshot = await layout.snapshot()
@@ -192,7 +193,7 @@ test(
     )!
     assert.equal(realpathSync(bareTerminal.cwd), realpathSync(process.cwd()))
     await layout.closeSpace(bare.spaceId)
-    const handle = await openTerminal(source, created.spaceId, created.windowId)
+    const handle = await openTerminal(runtime, created.spaceId, created.windowId)
     handles.push(handle)
     const client = await handle.connect(90, 25)
     clients.push(client)
@@ -224,7 +225,7 @@ test(
     await client.paneAction(target, { action: 'rename', name: 'Pane 中文' })
     await until(
       async () =>
-        (await listResources(source)).spaces
+        (await listResources(runtime)).spaces
           .find((item) => item.id === created.spaceId)!
           .windows[0]!.panes.some((item) => item.name === 'Pane 中文'),
       'pane rename was not shared',
@@ -305,14 +306,14 @@ test(
     await writeFile(control, 'working')
     await until(
       async () =>
-        (await listResources(source)).spaces.find((item) => item.id === created.spaceId)!
+        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
           .windows[0]!.status === 'working',
       'OSC 7501 working was not projected',
     )
     await writeFile(control, 'idle')
     await until(
       async () =>
-        (await listResources(source)).spaces.find((item) => item.id === created.spaceId)!
+        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
           .windows[0]!.status === 'done',
       'turn completion was not projected',
     )
@@ -320,7 +321,7 @@ test(
       record = afterDone.terminals.find((item) => item.address === terminalId)!
     await layout.markSeen(terminalId, record.turn)
     assert.equal(
-      (await listResources(source)).spaces.find((item) => item.id === created.spaceId)!.windows[0]!
+      (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!.windows[0]!
         .status,
       'idle',
       'native shared seen label controls displayed read state',
@@ -332,7 +333,7 @@ test(
       await writeFile(control, state)
       await until(
         async () =>
-          (await listResources(source)).spaces.find((item) => item.id === created.spaceId)!
+          (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
             .windows[0]!.status === expected,
         `OSC 7501 ${state} was not projected`,
       )
@@ -341,7 +342,7 @@ test(
     await client.paneAction(context(), { action: 'split-right' })
     await until(
       async () =>
-        (await listResources(source)).spaces.find((item) => item.id === created.spaceId)!
+        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
           .windows[0]!.panes.length === 2 && frame?.panes.length === 2,
       'native split did not reach metadata and paint',
     )
@@ -429,8 +430,12 @@ test(
       .map((item) => item.pid)
     client.kill()
     await handle.cleanup()
-    const cloned: Source = { ...source, id: 'core-native-clone' }
-    const cloneHandle = await openTerminal(cloned, created.spaceId, created.windowId)
+    const cloned: Connection = { ...connection, id: 'core-native-clone' }
+    const clonedRuntime = testRuntimeConnection(cloned, {
+      runtime: 'hc',
+      herdrSocket: socket,
+    })
+    const cloneHandle = await openTerminal(clonedRuntime, created.spaceId, created.windowId)
     handles.push(cloneHandle)
     const cloneClient = await cloneHandle.connect(2, 32)
     clients.push(cloneClient)
@@ -451,7 +456,7 @@ test(
     )
     await until(
       () => cloneText().includes('CORE_NATIVE_FIXTURE'),
-      'a fresh source connection did not reattach the existing layout',
+      'a fresh connection did not reattach the existing layout',
     )
     assert.deepEqual(
       (await layout.snapshot()).terminals
@@ -484,8 +489,8 @@ test(
     cloneClient.kill()
     await cloneHandle.cleanup()
     await closeRuntimeConnections(cloned.id)
-    await closeSpace(source, created.spaceId)
-    assert(!(await listResources(source)).spaces.some((item) => item.id === created.spaceId))
+    await closeSpace(runtime, created.spaceId)
+    assert(!(await listResources(runtime)).spaces.some((item) => item.id === created.spaceId))
     assert.equal(
       (await layout.snapshot()).terminals.filter((item) => item.state === 'live').length,
       0,

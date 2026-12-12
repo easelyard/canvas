@@ -1,19 +1,21 @@
 // Automation as people control it: the page's sessions and each one's timeline, trust, grants,
 // the answers to prompts, and the windows a person keeps to themselves.
 import { z } from 'zod'
+import { Hono } from 'hono'
 import { automationTrusts } from '../../shared/automation.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import type { RouteContext } from './context.ts'
 
 const windowSchema = z.object({
-  sourceId: z.string().regex(idPattern('connection')),
+  runtimeId: z.string().regex(idPattern('runtime')),
   windowId: z.string().min(1).max(300),
 })
 
-export function automationRoutes({ app, options }: RouteContext) {
+export function automationRoutes({ options }: RouteContext) {
+  const app = new Hono()
   const automation = options.automation
-  if (!automation) return
+  if (!automation) return app
   const pageSchema = z.object({
     size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
     page: z.coerce.number().int().min(1).optional(),
@@ -82,4 +84,5 @@ export function automationRoutes({ app, options }: RouteContext) {
     automation.setExclusive(window, exclusive)
     return c.json({ ok: true })
   })
+  return app
 }

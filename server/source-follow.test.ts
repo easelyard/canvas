@@ -1,14 +1,16 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { closeRuntimeConnections } from './source-connections.ts'
-import { followSource, refreshSource, type StartWatch } from './source-follow.ts'
+import { followRuntime, refreshRuntime, type StartWatch } from './source-follow.ts'
 import type { ReadMark } from './sequence.ts'
-import type { Source } from './state.ts'
+import { Store, type RuntimeConnection } from './state.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 function fixture(t: TestContext) {
-  const source: Source = { id: randomUUID(), name: 'Fixture', runtime: 'herdr', transport: 'local' }
+  const store = new Store(':memory:')
+  const owner = createTestConnection(store)
+  const connection: RuntimeConnection = createTestRuntime(store, owner)
   const watches: {
     snapshot(value: number, read: ReadMark): void
     ended(error: Error): void
@@ -16,7 +18,7 @@ function fixture(t: TestContext) {
     closed: boolean
   }[] = []
   const state = { refuse: false, starts: 0 }
-  const start: StartWatch<number> = async (_source, handlers) => {
+  const start: StartWatch<number> = async (_runtime, handlers) => {
     state.starts++
     if (state.refuse) throw new Error('refused')
     const watch = { ...handlers, refreshed: 0, closed: false }
@@ -25,15 +27,18 @@ function fixture(t: TestContext) {
   }
   const follow = (more: { closed?(): void } = {}) => {
     const seen: (number | string)[] = []
-    const following = followSource(source, start, {
+    const following = followRuntime(connection, start, {
       snapshot: (value) => seen.push(value),
       failed: (error) => seen.push(error.message),
       ...more,
     })
     return { seen, following }
   }
-  t.after(() => closeRuntimeConnections(source.id))
-  return { source, watches, state, follow }
+  t.after(async () => {
+    await closeRuntimeConnections(owner.id)
+    store.close()
+  })
+  return { connection, watches, state, follow }
 }
 
 test('followers of a connection share one watch, which ends with the last of them', async (t) => {
@@ -42,7 +47,7 @@ test('followers of a connection share one watch, which ends with the last of the
   await sleep(1)
   const second = f.follow()
   assert.equal(f.watches.length, 1)
-  assert.equal(f.watches[0]!.refreshed, 1, 'a newcomer has the source read again')
+  assert.equal(f.watches[0]!.refreshed, 1, 'a newcomer has the connection read again')
   f.watches[0]!.snapshot(7, { at: 1, sequence: 1 })
   assert.deepEqual([first.seen, second.seen], [[7], [7]])
   first.following[Symbol.dispose]()
@@ -65,13 +70,13 @@ test('a broken watch is told of at once and opened again', async (t) => {
   assert.deepEqual(seen, ['broken', 2], 'what the old watch says no longer counts')
 })
 
-test('while a source keeps failing, refreshes wait for its retries', async (t) => {
+test('while a connection keeps failing, refreshes wait for its retries', async (t) => {
   const f = fixture(t)
   f.state.refuse = true
   f.follow()
   await sleep(1)
   assert.equal(f.state.starts, 1)
-  for (let i = 0; i < 5; i++) refreshSource(f.source)
+  for (let i = 0; i < 5; i++) refreshRuntime(f.connection)
   await sleep(100)
   assert.equal(f.state.starts, 1, 'each attempt may cost an SSH login')
   await sleep(700)
@@ -81,7 +86,7 @@ test('while a source keeps failing, refreshes wait for its retries', async (t) =
   assert.equal(f.watches.length, 1)
 })
 
-test("releasing a source's connections closes its watch for good, and says so", async (t) => {
+test("releasing a connection's connections closes its watch for good, and says so", async (t) => {
   const f = fixture(t)
   const { seen } = f.follow()
   let closed = 0
@@ -90,7 +95,7 @@ test("releasing a source's connections closes its watch for good, and says so", 
   const left = f.follow({ closed: () => assert.fail('a follower that left is told nothing') })
   left.following[Symbol.dispose]()
   await sleep(1)
-  await closeRuntimeConnections(f.source.id)
+  await closeRuntimeConnections(f.connection.connectionId)
   assert.equal(f.watches[0]!.closed, true)
   assert.equal(closed, 1, 'those still following hear it ended for good')
   assert.equal(told.following.closed && seen, seen)

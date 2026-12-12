@@ -48,7 +48,7 @@ export function parseCoreSocket(text: string): string {
 /**
  * Where a Core session listens on this machine: the explicit socket, then HC_SOCKET, the
  * `socket` of herdr-core's config.toml, and the runtime default. It reads one named config field
- * and never starts or changes Core. The server runs it here for a local source and through the
+ * and never starts or changes Core. The server runs it here for a local connection and through the
  * Canvas CLI for an SSH one.
  */
 export async function localCoreSocket(

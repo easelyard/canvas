@@ -56,10 +56,10 @@ export function useWindowActions(
               type: 'checkbox' as const,
               label: t('automation.keepExclusive'),
               icon: 'i-lucide-lock',
-              checked: automation.exclusive(ref.sourceId, ref.windowId),
+              checked: automation.exclusive(ref.runtimeId, ref.windowId),
               disabled: closed,
               onUpdateChecked: (checked: boolean) =>
-                void keepWindow({ sourceId: ref.sourceId, windowId: ref.windowId }, checked),
+                void keepWindow({ runtimeId: ref.runtimeId, windowId: ref.windowId }, checked),
             },
           ]
         : []),
@@ -67,10 +67,10 @@ export function useWindowActions(
         type: 'checkbox' as const,
         label: t('terminal.action.doNotDisturb'),
         icon: 'i-lucide-bell-off',
-        checked: dnd.windowMuted(ref.sourceId, ref.windowId),
+        checked: dnd.windowMuted(ref.runtimeId, ref.windowId),
         disabled: closed,
         onSelect: (event: Event) => event.preventDefault(),
-        onUpdateChecked: (checked: boolean) => dnd.setWindow(ref.sourceId, ref.windowId, checked),
+        onUpdateChecked: (checked: boolean) => dnd.setWindow(ref.runtimeId, ref.windowId, checked),
       },
       {
         label: t('app.renameWindow'),

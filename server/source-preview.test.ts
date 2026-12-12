@@ -11,7 +11,7 @@ import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { SourcePreviewService } from './source-preview.ts'
-import { Store, sourceConnectionKey, type Canvas, type FileOrigin, type Source } from './state.ts'
+import { Store, connectionKey, type Canvas, type FileOrigin, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { testCli } from '../cli/test-cli.ts'
 import { Readable } from 'node:stream'
@@ -22,15 +22,19 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     assets = new AssetStore(root, store)
   store.addSession('owner')
   store.addSession('other')
-  const source: Source = {
+  const connection: Connection = {
     id: randomUUID(),
     name: 'Preview fixture',
-    runtime: 'herdr',
     transport: 'local',
   }
-  store.put('source', source)
+  store.put('connection', connection)
   const captures = new CaptureService(store)
   const previews = new SourcePreviewService(store, captures, idleTtlMs)
+  const runtime = store.createRuntime({
+    connectionId: connection.id,
+    name: 'Herdr',
+    runtime: 'herdr',
+  })
   const downloads = new OpenDownloadService({
     deployCli: testCli,
     createUpload: (metadata) => assets.begin(metadata),
@@ -75,8 +79,8 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   await symlink(join(root, 'outside.txt'), join(site, 'escape.txt'))
   const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'Fixture', nodes: [] })
   const origin: FileOrigin = {
-    sourceId: source.id,
-    sourceKey: sourceConnectionKey(source),
+    connectionId: connection.id,
+    sourceKey: connectionKey(connection),
     path: file,
   }
   const name = '演示 (one).html'
@@ -86,7 +90,12 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       const upload = await assets.begin({ filename: name, size: 4 })
       await upload.write(Buffer.from('copy'))
       const staged = await upload.complete({
-        staged: { kind: 'cli', sourceId: origin.sourceId, windowId: 'window', connection: 'S' },
+        staged: {
+          kind: 'cli',
+          runtimeId: runtime.id,
+          windowId: 'window',
+          connection: 'S',
+        },
         ...(includeOrigin ? { origin } : {}),
       })
       const id = downloads.registerStaged(staged.id, 'owner')
@@ -101,7 +110,11 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
           hash,
           ...(includeOrigin
             ? {
-                origin: { sourceId: source.id, sourceKey: sourceConnectionKey(source), path: file },
+                origin: {
+                  connectionId: connection.id,
+                  sourceKey: connectionKey(connection),
+                  path: file,
+                },
               }
             : {}),
         },
@@ -146,7 +159,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     file,
     name,
     store,
-    source,
+    connection,
     captures,
     previews,
     assets,
@@ -158,14 +171,14 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   }
 }
 
-test('HTML source preview serves the original directory through capture and reuses one owned process', async (t) => {
+test('HTML connection preview serves the original directory through capture and reuses one owned process', async (t) => {
   const f = await fixture(t),
     opened = await f.asset()
   assert.equal(opened.sourcePreview, true)
   assert.deepEqual(f.store.assets.file(opened.id, f.name)?.origin, f.origin)
   assert(
     !JSON.stringify(f.store.snapshot()).includes(f.file),
-    'source paths never enter shared state',
+    'connection paths never enter shared state',
   )
   const [first, second] = await Promise.all([
     f.request(opened.endpoint),
@@ -201,11 +214,11 @@ test('HTML source preview serves the original directory through capture and reus
   assert.match(
     await (await fetch(homeRelative.url)).text(),
     /Original preview/u,
-    'scanner home paths resolve on the source machine',
+    'scanner home paths resolve on the connection machine',
   )
 })
 
-test('preview requires server-side provenance, source identity and an authenticated ticket owner', async (t) => {
+test('preview requires server-side provenance, connection identity and an authenticated ticket owner', async (t) => {
   const f = await fixture(t),
     missing = await f.asset(false, false),
     temporary = await f.asset(true)
@@ -220,7 +233,11 @@ test('preview requires server-side provenance, source identity and an authentica
   const started = await f.request(temporary.endpoint)
   assert.equal(started.status, 200)
   const preview = (await started.json()) as { url: string }
-  f.store.put('source', { ...f.source, herdrSession: 'changed' })
+  f.store.put('connection', {
+    ...f.connection,
+    transport: 'ssh',
+    target: 'changed.invalid',
+  })
   assert.equal((await fetch(preview.url)).status, 404)
   assert.equal((await f.request(temporary.endpoint)).status, 404)
 })
@@ -245,7 +262,7 @@ test('only browser previews expire after idle time, and successful access extend
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const now = Date.now(),
     preview = await f.previews.open(f.origin, 'owner', f.base)
-  const ordinary = f.captures.prepareCapture(f.source, {
+  const ordinary = f.captures.prepareCapture(f.connection, {
     publicBase: f.base,
     session: 'owner',
     port: 12345,

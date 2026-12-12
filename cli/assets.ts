@@ -102,25 +102,25 @@ interface LocalFile {
   /** Where it lands in the Asset. */
   path: string
   /** Where it is on this machine. */
-  source: string
+  connection: string
   size: number
 }
 
 /** Files under the arguments, named from each argument's own name; links are not followed. */
 export async function collect(arguments_: string[]): Promise<LocalFile[]> {
   const files: LocalFile[] = []
-  const visit = async (source: string, path: string) => {
-    const info = await lstat(source)
+  const visit = async (connection: string, path: string) => {
+    const info = await lstat(connection)
     if (info.isSymbolicLink()) return
     if (info.isDirectory()) {
-      for (const name of (await readdir(source)).sort())
-        await visit(join(source, name), `${path}/${name}`)
+      for (const name of (await readdir(connection)).sort())
+        await visit(join(connection, name), `${path}/${name}`)
       return
     }
     if (!info.isFile()) return
     if (files.length >= MAX_FILES)
       throw new CanvasError(`an Asset holds at most ${MAX_FILES} files`)
-    files.push({ path, source, size: info.size })
+    files.push({ path, connection, size: info.size })
   }
   for (const argument of arguments_) {
     let target: string
@@ -177,7 +177,11 @@ export async function push(
     options.runtime,
     {
       action: 'push',
-      files: files.map((file) => ({ path: file.path, size: file.size, originPath: file.source })),
+      files: files.map((file) => ({
+        path: file.path,
+        size: file.size,
+        originPath: file.connection,
+      })),
       ...(options.to !== undefined ? { to: options.to } : {}),
       ...(options.name !== undefined ? { name: options.name } : {}),
       ...(options.description !== undefined ? { description: options.description } : {}),
@@ -186,7 +190,7 @@ export async function push(
     async (current) => {
       await answer(current)
       for (const file of files) {
-        const handle = await open(file.source, constants.O_RDONLY | constants.O_NOFOLLOW)
+        const handle = await open(file.connection, constants.O_RDONLY | constants.O_NOFOLLOW)
         try {
           let sent = 0
           for await (const chunk of handle.createReadStream({

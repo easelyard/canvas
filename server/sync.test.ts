@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
-import { Store, type SharedState, type Canvas } from './state.ts'
+import { Store, type SharedState, type Canvas, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { testCanvasId, testSourceId } from './test-ids.ts'
+import { createTestRuntime } from './test-runtime.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -131,10 +132,10 @@ test('slow readers receive the latest state without an unbounded mutation queue'
 
 test('live notifications reach authenticated subscribers, coalesce by pane and retire with their sessions', async (t) => {
   const f = fixture(t),
-    sourceId = testSourceId()
-  f.store.put('source', {
-    id: sourceId,
-    name: 'Synthetic source',
+    connectionId = testSourceId()
+  f.store.put('connection', {
+    id: connectionId,
+    name: 'Synthetic connection',
     runtime: 'herdr',
     transport: 'local',
   })
@@ -143,8 +144,13 @@ test('live notifications reach authenticated subscribers, coalesce by pane and r
   await first.next()
   await second.next()
   assert.equal(f.notifications.size, 2)
-  const event = (id: string): CanvasNotification => ({ id, sourceId, kind: 'custom', title: id })
-  f.notify({ ...event('unknown-source'), sourceId: randomUUID() })
+  const event = (id: string): CanvasNotification => ({
+    id,
+    connectionId,
+    kind: 'custom',
+    title: id,
+  })
+  f.notify({ ...event('unknown-connection'), connectionId: randomUUID() })
   f.notify(event('live'))
   assert.deepEqual(await first.next(), { event: 'notification', state: event('live') })
   assert.deepEqual(await second.next(), { event: 'notification', state: event('live') })
@@ -157,7 +163,7 @@ test('live notifications reach authenticated subscribers, coalesce by pane and r
   const received: string[] = []
   for (let index = 0; index < 40; index++) {
     const next = (await second.next()).state as unknown as CanvasNotification
-    assert.equal(next.sourceId, sourceId)
+    assert.equal(next.connectionId, connectionId)
     received.push(next.id)
     if (next.id === 'burst-39') break
   }
@@ -207,12 +213,17 @@ test('logout and expiry close only the affected browser subscriptions', async (t
 })
 
 test('concurrent layout, membership and name edits merge against the latest canvas', async (t) => {
-  const f = fixture(t),
-    sourceId = testSourceId()
+  const f = fixture(t)
+  const connection = f.store.put<Connection>('connection', {
+    id: testSourceId(),
+    name: 'Shared runtime machine',
+    transport: 'local',
+  })
+  const runtime = createTestRuntime(f.store, connection)
   const node = (id: string) => ({
     id,
     type: 'terminal' as const,
-    sourceId,
+    runtimeId: runtime.id,
     spaceId: 'space',
     windowId: id,
     x: 0,

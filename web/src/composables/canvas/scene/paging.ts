@@ -33,12 +33,12 @@ export function useCanvasPaging(scene: CanvasScene) {
     const found = nodes.value
       .filter((node) => node.type === 'terminal' || (node.type === 'create' && node.data.spaceId))
       .map((node) => ({
-        id: node.type === 'terminal' ? `${node.data.sourceId}/${node.data.windowId}` : node.id,
+        id: node.type === 'terminal' ? `${node.data.runtimeId}/${node.data.windowId}` : node.id,
         // A space may wrap into several visual rows; cards in one row share their y.
         row:
           scene.kind.value === 'working-set'
             ? 'ring'
-            : `${node.data.sourceId}/${node.data.spaceId}/${node.position.y}`,
+            : `${node.data.runtimeId}/${node.data.spaceId}/${node.position.y}`,
         ...node.position,
         width: node.data.width,
         height: node.data.height,
@@ -83,7 +83,7 @@ export function useCanvasPaging(scene: CanvasScene) {
     if (scene.kind.value !== 'working-set') return
     const id = current.value?.id
     scene.graph.pinRing(
-      nodes.value.find((node) => `${node.data.sourceId}/${node.data.windowId}` === id),
+      nodes.value.find((node) => `${node.data.runtimeId}/${node.data.windowId}` === id),
     )
   }
   function neighbor(direction: PageDirection) {
@@ -146,8 +146,8 @@ export function useCanvasPaging(scene: CanvasScene) {
     else await scene.camera.restore()
     scene.camera.save()
   }
-  function showWindow(target: { sourceId: string; windowId: string }) {
-    select(pages.value.find((page) => page.id === `${target.sourceId}/${target.windowId}`))
+  function showWindow(target: { runtimeId: string; windowId: string }) {
+    select(pages.value.find((page) => page.id === `${target.runtimeId}/${target.windowId}`))
   }
   function reset(paged = false) {
     overviewPaged.value = paged

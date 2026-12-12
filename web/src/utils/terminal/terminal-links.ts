@@ -16,7 +16,7 @@ function loopback(url: URL) {
   )
 }
 
-/** A public web address the browser can open directly; source-local services need forwarding. */
+/** A public web address the browser can open directly; connection-local services need forwarding. */
 export function publicWebUrl(value: string): string | undefined {
   const target = terminalLinkTarget(value)
   return target?.kind === 'web' && !target.loopback ? target.url : undefined
@@ -35,7 +35,7 @@ function absolutePath(path: string) {
 
 /**
  * Hyperlink URIs follow the window-content scan rules: http(s) opens on the
- * web, while a file URI names a path on the terminal's own source. The OSC 8
+ * web, while a file URI names a path on the terminal's own connection. The OSC 8
  * hostname never selects another machine.
  */
 export function terminalLinkTarget(uri: string): TerminalLinkTarget | undefined {

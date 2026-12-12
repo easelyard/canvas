@@ -10,8 +10,9 @@ import { getRequestListener } from '@hono/node-server'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Source, Canvas } from './state.ts'
-import { Store } from './state.ts'
+import type { Connection, Canvas, Runtime, RuntimeConnection } from './state.ts'
+import { Store, connectionRuntime } from './state.ts'
+import type { RuntimeResource } from './runtimes.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -19,16 +20,23 @@ import { OpenDownloadService, type OpenDownloadOptions } from './open-download.t
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs, testCli } from '../cli/test-cli.ts'
 import { partials } from './test-blobs.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId, testSourceId } from './test-ids.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
   assert.equal(result.code, 1, result.stderr)
   assert.match(result.stderr, reason)
 }
-const source: Source = { id: testSourceId(), name: 'Open', runtime: 'herdr', transport: 'local' }
-const resources = {
-  id: source.id,
-  name: source.name,
+const connection: Connection = { id: testSourceId(), name: 'Open', transport: 'local' }
+const runtime: RuntimeConnection = connectionRuntime(connection, {
+  id: testRuntimeId(),
+  connectionId: connection.id,
+  name: 'Herdr',
+  runtime: 'herdr',
+})
+const resources: RuntimeResource = {
+  id: runtime.id,
+  runtime: runtime.runtime,
+  name: runtime.name,
   status: 'online' as const,
   readAt: 0,
   readSequence: 0,
@@ -87,7 +95,13 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   const receiver = new FakeWebSocket()
   let resourceState = resources
   const store = new Store(join(root, 'canvas.db'))
-  store.put('source', source)
+  store.put('connection', connection)
+  store.put<Runtime>('runtime', {
+    id: runtime.id,
+    connectionId: runtime.connectionId,
+    name: runtime.name,
+    runtime: runtime.runtime,
+  })
   const assets = new AssetStore(root, store)
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
@@ -96,7 +110,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       {
         id: 'anchor',
         type: 'terminal',
-        sourceId: source.id,
+        runtimeId: runtime.id,
         spaceId: 'space',
         windowId: 'window',
         x: 40,
@@ -114,12 +128,12 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     finalized: 0,
     bridgeStarts: 0,
     bridgeStops: 0,
-    sourceCloses: 0,
+    connectionCloses: 0,
     recipientWindows: [] as string[],
   }
   const service = new OpenDownloadService({
     capture: options.capture,
-    openUrl: (_source, url, session) => {
+    openUrl: (_connection, url, session) => {
       assert.equal(session, 'authenticated-session')
       return { url, forwarded: false }
     },
@@ -154,7 +168,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       }
     },
     readTemporary: (id, range) => assets.readTemporary(id, range),
-    prepare: async (_source, localSocket) => {
+    prepare: async (_runtime, localSocket) => {
       observations.bridgeStarts++
       return {
         nativeSocket,
@@ -165,7 +179,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       }
     },
     resources: async () => resourceState,
-    recipient: async (_sourceId, windowId) => {
+    recipient: async (_runtimeId, windowId) => {
       observations.recipientWindows.push(windowId)
       return options.recipientAvailable !== false &&
         (!options.recipientWindow || options.recipientWindow === windowId)
@@ -187,19 +201,19 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
         service.directoryReceived(String(message.id), receiver as never, 'authenticated-session'),
       )
   }
-  await service.ensureSource(source)
+  await service.ensureRuntime(connection, runtime)
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
     {
-      closeSource: async (_id: string, afterClose?: () => Promise<void>) => {
-        observations.sourceCloses++
+      closeConnection: async (_id: string, afterClose?: () => Promise<void>) => {
+        observations.connectionCloses++
         await afterClose?.()
       },
     } as unknown as TerminalManager,
     {
       openDownload: (ticket, session) => service.open(ticket, session),
-      closeOpenBridge: (id) => service.closeSource(id),
+      closeOpenBridge: (id) => service.closeConnection(id),
       assets,
     },
   )
@@ -388,7 +402,7 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
   const { kind, window } = f.assets.temporaryAsset(stagedId)!.from
   assert.deepEqual([kind, window], ['cli', 'Window'])
   assert.equal(f.service.stagedAssetId(String(notice.id), 'other-session'), undefined)
-  assert.equal('path' in notice, false, 'browser messages never expose source provenance')
+  assert.equal('path' in notice, false, 'browser messages never expose connection provenance')
   assert.deepEqual(
     f.receiver.messages.map((message) => message.type),
     ['download'],
@@ -699,7 +713,7 @@ test('a terminal no browser shows fails with not-attached without sending file d
 
 test('daemon callers route only by their explicit socket and pane, never another live window', async (t) => {
   const f = await fixture(t, { recipientWindow: 'target-window' })
-  const releaseViewer = f.service.retainSource(source.id)
+  const releaseViewer = f.service.retainRuntime(runtime.id, connection.id)
   t.after(releaseViewer)
   const original = resources.spaces[0]!.windows[0]!
   f.setResources({
@@ -796,14 +810,14 @@ test('a started copy finishes on the server after the browser disconnects', asyn
   )
 })
 
-test('copy retains its source until server staging finishes even after the last viewer leaves', async (t) => {
+test('copy retains its connection until server staging finishes even after the last viewer leaves', async (t) => {
   const f = await fixture(t),
-    releaseViewer = f.service.retainSource(source.id),
+    releaseViewer = f.service.retainRuntime(runtime.id, connection.id),
     transfer = await sender(t, f, 4)
   await waitFor(() => transfer.responses().some((reply) => reply.ok === true), 'copy never started')
   releaseViewer()
   await new Promise((resolve) => setTimeout(resolve, 50))
-  assert.equal((await readdir(f.registry)).length, 1, 'in-flight copy owns a source lease')
+  assert.equal((await readdir(f.registry)).length, 1, 'in-flight copy owns a connection lease')
   transfer.socket.end('done')
   await waitFor(
     () => transfer.responses().some((reply) => reply.state === 'completed'),
@@ -811,16 +825,16 @@ test('copy retains its source until server staging finishes even after the last 
   )
   await waitFor(
     async () => (await readdir(f.registry)).length === 0,
-    'completed copy leaked the source lease',
+    'completed copy leaked the connection lease',
   )
 })
 
-test('renaming a source and attaching again preserve an active copy; endpoint edits close it', async (t) => {
+test('renaming a connection and attaching again preserve an active copy; endpoint edits close it', async (t) => {
   const f = await fixture(t),
-    releaseViewer = f.service.retainSource(source.id)
+    releaseViewer = f.service.retainRuntime(runtime.id, connection.id)
   t.after(releaseViewer)
   const patch = (body: unknown) =>
-    f.app.request(`http://canvas.test/api/sources/${source.id}`, {
+    f.app.request(`http://canvas.test/api/connections/${connection.id}`, {
       method: 'PATCH',
       headers: {
         Host: 'canvas.test',
@@ -835,29 +849,19 @@ test('renaming a source and attaching again preserve an active copy; endpoint ed
   transfer.socket.write('left')
   await waitFor(() => f.observations.uploadedBytes === 4, 'first copy chunk was not staged')
   const registryBefore = await readdir(f.registry)
-  assert.equal(
-    (
-      await patch({
-        ...source,
-        name: 'Renamed',
-        target: '',
-        sshIdentityFile: '',
-        sshKnownHostsFile: '',
-        herdrSession: '',
-        herdrSocket: '',
-      })
-    ).status,
-    200,
+  assert.equal((await patch({ name: 'Renamed' })).status, 200)
+  await f.service.ensureRuntime(
+    f.store.get<Connection>('connection', connection.id)!,
+    f.store.requireRuntime(runtime.id).runtime,
   )
-  await f.service.ensureSource(f.store.get<Source>('source', source.id)!)
   assert.deepEqual(
     await readdir(f.registry),
     registryBefore,
-    "later attach recreated a renamed source's bridge",
+    "later attach recreated a renamed connection's bridge",
   )
   assert.equal(f.observations.bridgeStarts, 1)
   assert.equal(f.observations.bridgeStops, 0)
-  assert.equal(f.observations.sourceCloses, 0)
+  assert.equal(f.observations.connectionCloses, 0)
   transfer.socket.end('over')
   await waitFor(
     () => transfer.responses().some((reply) => reply.state === 'completed'),
@@ -876,12 +880,12 @@ test('renaming a source and attaching again preserve an active copy; endpoint ed
   )
   interrupted.socket.write('p')
   await waitFor(() => f.observations.uploadedBytes === 9, 'second copy chunk was not staged')
-  assert.equal((await patch({ herdrSocket: '/fixture/different.sock' })).status, 200)
+  assert.equal((await patch({ transport: 'ssh', target: 'different.invalid' })).status, 200)
   await waitFor(
     () => interrupted.socket.destroyed && f.observations.aborted > 0,
     'endpoint edit did not cancel the old copy',
   )
-  assert.equal(f.observations.sourceCloses, 1)
+  assert.equal(f.observations.connectionCloses, 1)
   assert.equal(f.observations.bridgeStops, 1)
   assert.deepEqual(await readdir(f.registry), [])
   assert.equal(await f.service.open(interrupted.id(), 'authenticated-session'), undefined)
@@ -1012,7 +1016,13 @@ test('two independent Canvas backends on the same native socket fail closed', as
     }),
   })
   t.after(() => other.closeAll())
-  await other.ensureSource({ ...source, id: 'second-backend' })
+  const secondConnection = { ...connection, id: testSourceId() }
+  const secondRuntime: RuntimeConnection = {
+    ...runtime,
+    id: testRuntimeId(),
+    connectionId: secondConnection.id,
+  }
+  await other.ensureRuntime(secondConnection, secondRuntime)
   await writeFile(join(f.root, 'ambiguous'), 'must not be duplicated')
   for (const path of ['ambiguous', '.', 'https://example.test/scoped']) {
     const result = await f.run(path)

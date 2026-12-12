@@ -58,19 +58,21 @@ const cardDirectories = [
   'components/notes',
   'components/files',
 ]
-const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+const connections = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter(
     (name) => name.endsWith('.vue') && cardDirectories.some((dir) => name.startsWith(dir + '/')),
   )
-  .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
-const menus = sources.filter(
-  ({ source }) => source.includes('<UDropdownMenu') || source.includes('<UPopover'),
+  .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))
+const menus = connections.filter(
+  ({ connection }) => connection.includes('<UDropdownMenu') || connection.includes('<UPopover'),
 )
 // Every component's menus are checked for their open state; a surface rule is a card's alone.
 const componentMenus = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.vue') && name.startsWith('components/'))
-  .map((name) => ({ name, source: readFileSync(path.join(root, name), 'utf8') }))
-  .filter(({ source }) => source.includes('<UDropdownMenu') || source.includes('<UPopover'))
+  .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))
+  .filter(
+    ({ connection }) => connection.includes('<UDropdownMenu') || connection.includes('<UPopover'),
+  )
 
 /** Menus and popovers that are not card surfaces, and why. */
 const exempt: Record<string, string> = {
@@ -84,25 +86,28 @@ const exempt: Record<string, string> = {
 }
 
 test('a card surface binds the surface itself, so no call site decides modal or tracking', () => {
-  const users = componentMenus.filter(({ source }) => source.includes('useCardSurface('))
+  const users = componentMenus.filter(({ connection }) => connection.includes('useCardSurface('))
   assert(users.length > 0, 'the components using the surface are found')
-  for (const { name, source } of users) {
-    const declarations = [...source.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)]
+  for (const { name, connection } of users) {
+    const declarations = [...connection.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)]
     assert(declarations.length > 0, `${name}: destructured useCardSurface`)
     for (const [, fields] of declarations) {
       const names = fields.split(',').map((field) => field.split(':').at(-1)!.trim())
       const surface = names.find((field) => /surface$/iu.test(field))
       assert(surface, `${name}: a surface menu takes the surface bindings`)
-      assert(source.includes(`v-bind="${surface}"`), `${name}: the menu binds v-bind="${surface}"`)
+      assert(
+        connection.includes(`v-bind="${surface}"`),
+        `${name}: the menu binds v-bind="${surface}"`,
+      )
     }
-    assert(!/:modal=/u.test(source), `${name}: the surface decides whether it is modal`)
+    assert(!/:modal=/u.test(connection), `${name}: the surface decides whether it is modal`)
   }
 })
 
 test('every menu or popover in a card is opened through the card surface', () => {
   const handWired = menus
     .filter(({ name }) => !exempt[name])
-    .filter(({ source }) => !source.includes('useCardSurface'))
+    .filter(({ connection }) => !connection.includes('useCardSurface'))
     .map(({ name }) => name)
   assert.deepEqual(handWired, [], 'a card menu must use useCardSurface')
   for (const name of Object.keys(exempt))
@@ -125,8 +130,8 @@ test('every menu or popover in a card is opened through the card surface', () =>
  * The open state a surface binding carries: `useCardSurface` hands back the `open` it was
  * destructured into, and the surface whose name a menu binds (`v-bind="surface"`).
  */
-function surfaceOpen(source: string, surface: string): string | undefined {
-  for (const [, fields] of source.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)) {
+function surfaceOpen(connection: string, surface: string): string | undefined {
+  for (const [, fields] of connection.matchAll(/const \{([^}]*)\} = useCardSurface\(/gu)) {
     const pairs = fields
       .split(',')
       .map((field) => field.trim())
@@ -146,13 +151,13 @@ test('every menu and popover trigger shows its open state', () => {
   const openPattern = /(?:v-model:open|:open|v-bind)="([^"]+)"/u
   const binds = (active: string, base: string) =>
     new RegExp(`(^|[^\\w$])${base.replaceAll('$', '\\$')}($|[^\\w$])`, 'u').test(active)
-  for (const { name, source } of componentMenus) {
-    for (const match of source.matchAll(/<(UDropdownMenu|UPopover)\b([\s\S]*?)>/gu)) {
+  for (const { name, connection } of componentMenus) {
+    for (const match of connection.matchAll(/<(UDropdownMenu|UPopover)\b([\s\S]*?)>/gu)) {
       const tag = match[1]!
-      const line = source.slice(0, match.index).split('\n').length
+      const line = connection.slice(0, match.index).split('\n').length
       const tagOpen = openPattern.exec(match[2]!)
       const bound = match[2]!.includes('v-bind="') ? tagOpen?.[1] : undefined
-      const open = bound ? surfaceOpen(source, bound) : tagOpen?.[1]
+      const open = bound ? surfaceOpen(connection, bound) : tagOpen?.[1]
       if (!open) {
         failures.push(`${name}:${line} ${tag} has no open binding`)
         continue
@@ -160,7 +165,7 @@ test('every menu and popover trigger shows its open state', () => {
       const base = open.match(/^[A-Za-z_$][\w$]*/u)?.[0] ?? open
       if (/:reference="/u.test(match[2]!)) {
         // Its trigger is a sibling, often far above: the whole file is the only scope left.
-        const anywhere = [...source.matchAll(/:active="([^"]+)"/gu)].some((active) =>
+        const anywhere = [...connection.matchAll(/:active="([^"]+)"/gu)].some((active) =>
           binds(active[1]!, base),
         )
         if (!anywhere) failures.push(`${name}:${line} ${tag} does not bind :active to ${open}`)
@@ -168,12 +173,12 @@ test('every menu and popover trigger shows its open state', () => {
       }
       // The trigger is the default slot's button: read that slot alone, never a later menu's.
       const start = match.index! + match[0].length
-      const end = source.slice(start).search(new RegExp(`</${tag}`, 'u'))
+      const end = connection.slice(start).search(new RegExp(`</${tag}`, 'u'))
       if (end === -1) {
         failures.push(`${name}:${line} ${tag} is not closed`)
         continue
       }
-      const block = source.slice(start, start + end)
+      const block = connection.slice(start, start + end)
       // Any `<template #…>…</template>` is content, not trigger; nesting is counted.
       const slots: Array<[number, number]> = []
       const stack: Array<{ at: number; slot: boolean }> = []
@@ -192,7 +197,7 @@ test('every menu and popover trigger shows its open state', () => {
         continue
       }
       for (const trigger of triggers) {
-        const at = source.slice(0, start + trigger.index!).split('\n').length
+        const at = connection.slice(0, start + trigger.index!).split('\n').length
         const active = /:active="([^"]+)"/u.exec(trigger[1]!)?.[1]
         if (!active || !binds(active, base))
           failures.push(`${name}:${at} ${tag} trigger does not bind :active to ${open}`)

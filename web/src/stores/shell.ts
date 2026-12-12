@@ -24,7 +24,7 @@ export interface FeaturePage {
 }
 
 export interface ScanTarget {
-  sourceId: string
+  runtimeId: string
   spaceId: string
   windowId: string
   name: string

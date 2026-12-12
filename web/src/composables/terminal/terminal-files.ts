@@ -1,4 +1,5 @@
 import { apiContext, isCurrentApi, segment, uuid } from '../../api/api'
+import { useWorkspaceStore } from '../../stores/workspace'
 import { t } from '../../plugins/i18n'
 import type { CanvasFileReference } from '../../utils/files/file-reference'
 import { loadCanvasFile } from '../../utils/files/file-transfer'
@@ -19,10 +20,10 @@ import { focusTerminal, operable, pasteText } from './terminal-keys'
 import { paused, setState, type Session } from './terminal-session'
 import { presentSourceUrl, presentUrl } from './urls'
 
-// Files and links between this browser and the window's source.
+// Files and links between this browser and the window's connection.
 
-export const windowPath = ({ sourceId, spaceId, windowId }: Session['resource']) =>
-  `/api/sources/${segment(sourceId)}/spaces/${segment(spaceId)}/windows/${segment(windowId)}`
+export const windowPath = ({ runtimeId, spaceId, windowId }: Session['resource']) =>
+  `/api/runtimes/${segment(runtimeId)}/spaces/${segment(spaceId)}/windows/${segment(windowId)}`
 
 /** This view may hand the window a file or pasted text. */
 export function acceptsFile(session: Session) {
@@ -150,15 +151,19 @@ export function receivePaste(
 
 /**
  * What a click on a link opens. Terminal output controls link text, so a public address opens
- * only after showing the real URL; a local one is forwarded from the source; a file is previewed.
+ * only after showing the real URL; a local one is forwarded from the connection; a file is previewed.
  */
 export function openTerminalLink(session: Session, uri: string) {
   activateTerminalLink(uri, {
     openWeb: (url) => presentUrl({ id: uuid(), url, forwarded: false }),
-    forwardWeb: (url) =>
-      void presentSourceUrl(session.resource.sourceId, url, apiContext()).catch(
-        reportDownloadError,
-      ),
+    forwardWeb: (url) => {
+      const connectionId = useWorkspaceStore().runtimes.find(
+        (runtime) => runtime.id === session.resource.runtimeId,
+      )?.connectionId
+      if (connectionId)
+        void presentSourceUrl(connectionId, url, apiContext()).catch(reportDownloadError)
+      else reportDownloadError(new Error(t('terminal.connection.removed')))
+    },
     openFile: (path) => {
       if (session.fileLink) return
       const opening = (session.fileLink = previewWindowFile(

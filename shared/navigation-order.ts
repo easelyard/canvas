@@ -1,6 +1,6 @@
 export interface NavigationOrder {
   canvases: string[]
-  sources: string[]
+  connections: string[]
 }
 export type NavigationOrderKind = keyof NavigationOrder
 

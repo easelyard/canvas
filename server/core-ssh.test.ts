@@ -12,16 +12,17 @@ import {
   closeSpace,
   createSpace,
   listResources,
-  nativeSocketForSource,
+  nativeSocketForRuntime,
   openTerminal,
-  probeSource,
+  probeConnectionRuntime,
   renameSpace,
   renameWindow,
 } from './runtimes.ts'
 import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
-import { readySourceCli } from './source-cli.ts'
+import { readyConnectionCli } from './source-cli.ts'
 import { shellQuote, sshOptions } from './source-command.ts'
-import { type Source } from './state.ts'
+import { type Connection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 import { readSourceFile, regularSourceFiles } from './source-file.ts'
 import { removeInboxFiles, writeInboxFile } from './inbox.ts'
 import type { WindowTransport } from './transport.ts'
@@ -44,7 +45,7 @@ const exists = (path: string) =>
   )
 
 test(
-  'official core over private loopback SSH shares one forward, preserves terminal IO and scopes files/helpers to that source',
+  'official core over private loopback SSH shares one forward, preserves terminal IO and scopes files/helpers to that connection',
   { timeout: 60000 },
   async (t) => {
     const binary = process.env.CANVAS_TEST_CORE_BINARY,
@@ -123,16 +124,15 @@ test(
     await new Promise<void>((resolve) => portServer.close(() => resolve()))
     const user = userInfo().username,
       previousPath = process.env.PATH
-    const source: Source = {
+    const connection: Connection = {
       id: `core-ssh-${randomUUID()}`,
       name: 'Core SSH fixture',
-      runtime: 'hc',
       transport: 'ssh',
       target: `ssh://${user}@127.0.0.1:${port}`,
-      herdrSocket: socket,
       sshIdentityFile: join(sshRoot, 'client'),
       sshKnownHostsFile: join(sshRoot, 'known_hosts'),
     }
+    const runtime = testRuntimeConnection(connection, { runtime: 'hc', herdrSocket: socket })
     let screen: FrameData | undefined
     const text = () => (screen ? gridText(screen).join('\n') : '')
     const until = async (check: () => boolean | Promise<boolean>, label: string) => {
@@ -150,7 +150,7 @@ test(
       for (const handle of handles) await handle.cleanup()
       await removeRegistry?.()
       await bridge?.cleanup()
-      await closeRuntimeConnections(source.id)
+      await closeRuntimeConnections(connection.id)
       for (const peer of bridgeClients) peer.destroy()
       if (bridgeServer.listening)
         await new Promise<void>((resolve) => bridgeServer.close(() => resolve()))
@@ -216,20 +216,31 @@ test(
     process.env.PATH = join(root, 'bin') + ':' + (previousPath || '/usr/bin:/bin')
     await until(async () => {
       try {
-        return (await probeSource(source)).status === 'online'
+        return (
+          (
+            await probeConnectionRuntime({
+              transport: connection.transport,
+              target: connection.target,
+              sshIdentityFile: connection.sshIdentityFile,
+              sshKnownHostsFile: connection.sshKnownHostsFile,
+              runtime: 'hc',
+              herdrSocket: socket,
+            })
+          ).status === 'online'
+        )
       } catch {
         return false
       }
     }, 'isolated SSH/core did not start')
-    assert.equal(await nativeSocketForSource(source), socket)
-    const created = await createSpace(source, 'SSH space')
-    await renameSpace(source, created.spaceId, 'SSH renamed')
-    await renameWindow(source, created.spaceId, created.windowId, 'SSH terminal')
-    const resource = await listResources(source),
+    assert.equal(await nativeSocketForRuntime(runtime), socket)
+    const created = await createSpace(runtime, 'SSH space')
+    await renameSpace(runtime, created.spaceId, 'SSH renamed')
+    await renameWindow(runtime, created.spaceId, created.windowId, 'SSH terminal')
+    const resource = await listResources(runtime),
       space = resource.spaces.find((item) => item.id === created.spaceId)!
     assert.equal(space.name, 'SSH renamed')
     assert.equal(space.windows[0]!.name, 'SSH terminal')
-    const first = await openTerminal(source, created.spaceId, created.windowId)
+    const first = await openTerminal(runtime, created.spaceId, created.windowId)
     handles.push(first)
     client = await first.connect(80, 24)
     client.screen.subscribe(({ grid: value }) => (screen = value))
@@ -241,9 +252,9 @@ test(
         .filter(Boolean)
         .map((line) => JSON.parse(line))
     const forwardCount = (await forwards()).length
-    const second = await openTerminal(source, created.spaceId, created.windowId)
+    const second = await openTerminal(runtime, created.spaceId, created.windowId)
     handles.push(second)
-    assert.equal((await listResources(source)).status, 'online')
+    assert.equal((await listResources(runtime)).status, 'online')
     assert.equal(
       (await forwards()).length,
       forwardCount,
@@ -265,30 +276,34 @@ test(
     client.resize(100, 30)
     // The pane keeps its last column for the scrollbar.
     await until(() => text().includes('99x30'), 'native resize did not cross SSH')
-    const selected = join(remoteHome, 'source 中文.txt'),
-      bytes = Buffer.from('Source-bound exact bytes\0\xff中文')
+    const selected = join(remoteHome, 'connection 中文.txt'),
+      bytes = Buffer.from('Connection-bound exact bytes\0\xff中文')
     await writeFile(selected, bytes)
     assert.deepEqual(
       [
         ...(await regularSourceFiles(
-          source,
-          ['~/source 中文.txt', '~/missing.txt'],
+          connection,
+          ['~/connection 中文.txt', '~/missing.txt'],
           new AbortController().signal,
         )),
       ],
-      [['~/source 中文.txt', '~/source 中文.txt']],
+      [['~/connection 中文.txt', '~/connection 中文.txt']],
     )
-    const file = await readSourceFile(source, '~/source 中文.txt', new AbortController().signal),
+    const file = await readSourceFile(
+        connection,
+        '~/connection 中文.txt',
+        new AbortController().signal,
+      ),
       chunks: Buffer[] = []
     try {
       for await (const chunk of file.chunks) chunks.push(Buffer.from(chunk))
     } finally {
       await file.close()
     }
-    assert.equal(file.filename, 'source 中文.txt')
+    assert.equal(file.filename, 'connection 中文.txt')
     assert.deepEqual(Buffer.concat(chunks), bytes)
     const uploaded = await writeInboxFile(
-      source,
+      connection,
       { name: 'upload 中文.bin', size: bytes.length },
       (async function* () {
         yield bytes
@@ -298,17 +313,17 @@ test(
     )
     assert(uploaded.startsWith(join(remoteHome, '.local/share/canvas/inbox/')))
     assert.deepEqual(await readFile(uploaded), bytes)
-    await removeInboxFiles(source, [uploaded])
+    await removeInboxFiles(connection, [uploaded])
     assert.equal(await exists(uploaded), false)
-    const cli = await readySourceCli(source)
+    const cli = await readyConnectionCli(connection)
     assert(cli.payload.startsWith(join(remoteHome, '.local/share/canvas/cli/')))
     assert((await readFile(join(remoteHome, '.local/bin/canvas'), 'utf8')).includes(cli.payload))
     const bridgeSocket = join(root, 'open.sock')
     await new Promise<void>((resolve) => bridgeServer.listen(bridgeSocket, resolve))
-    bridge = await prepareOpenBridge(source, bridgeSocket)
+    bridge = await prepareOpenBridge(runtime, bridgeSocket)
     assert.equal(bridge.nativeSocket, socket)
     assert(bridge.remoteSocket)
-    removeRegistry = await writeRemoteBridgeRegistry(source, {
+    removeRegistry = await writeRemoteBridgeRegistry(runtime, {
       version: 2,
       nativeSocket: socket,
       socket: bridge.remoteSocket!,
@@ -316,13 +331,13 @@ test(
       node: cli.node,
       payload: cli.payload,
     })
-    // A source-side client of the bridge, run by the Node.js the bootstrap found there.
+    // A connection-side client of the bridge, run by the Node.js the bootstrap found there.
     const bridgeClient = `const s = require('node:net').createConnection(process.argv[1]); s.on('connect', () => s.write('core-bridge')); s.on('data', (d) => { console.log(String(d)); s.destroy() })`
     const delivered = await new Promise<string>((resolve, reject) =>
       execFile(
         'ssh',
         [
-          ...sshOptions(source),
+          ...sshOptions(connection),
           `exec ${[cli.node, '-e', bridgeClient, bridge!.remoteSocket!].map(shellQuote).join(' ')}`,
         ],
         { timeout: 5000 },
@@ -332,7 +347,7 @@ test(
     assert.equal(
       delivered,
       'delivered:core-bridge',
-      'helper reverse bridge carries bytes through the selected SSH source',
+      'helper reverse bridge carries bytes through the selected SSH connection',
     )
     const remoteBridgeDirectory = dirname(bridge.remoteSocket!)
     await removeRegistry()
@@ -343,12 +358,12 @@ test(
     client.kill()
     await first.cleanup()
     await second.cleanup()
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(connection.id)
     await until(
       async () => !(await exists(dirname(localForward))),
       'forwarding socket directory was not cleaned up',
     )
-    await closeSpace(source, created.spaceId)
-    assert(!(await listResources(source)).spaces.some((item) => item.id === created.spaceId))
+    await closeSpace(runtime, created.spaceId)
+    assert(!(await listResources(runtime)).spaces.some((item) => item.id === created.spaceId))
   },
 )

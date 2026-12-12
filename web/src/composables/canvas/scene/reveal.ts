@@ -34,7 +34,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** A desktop terminal that takes keyboard focus as soon as it is connected and visible. */
   const focus = shallowRef<{
     canvasId: string
-    sourceId: string
+    runtimeId: string
     spaceId: string
     windowId: string
   }>()
@@ -48,7 +48,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** An Asset push opened directly inside its focused or maximized terminal's drop-down. */
   const terminalAssets = shallowRef<{
     mode: 'maximized' | 'canvas'
-    sourceId: string
+    runtimeId: string
     windowId: string
     assetId: string
     seq: number
@@ -79,11 +79,11 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   const online = (target: WindowFocus) =>
     workspace.resources.some(
-      (source) =>
-        source.id === target.sourceId &&
-        source.status === 'online' &&
-        !source.error &&
-        source.spaces.some((space) =>
+      (connection) =>
+        connection.id === target.runtimeId &&
+        connection.status === 'online' &&
+        !connection.error &&
+        connection.spaces.some((space) =>
           space.windows.some((window) => window.id === target.windowId),
         ),
     )
@@ -92,14 +92,14 @@ export function useWindowReveal(scene: CanvasScene) {
     canvasId === 'overview' ||
     (canvasId === 'working-set' &&
       workspace.workingSetEntries.some(
-        (entry) => entry.sourceId === target.sourceId && entry.windowId === target.windowId,
+        (entry) => entry.runtimeId === target.runtimeId && entry.windowId === target.windowId,
       )) ||
     !!workspace.canvases
       .find((canvas) => canvas.id === canvasId)
       ?.nodes.some(
         (node) =>
           isTerminalNode(node) &&
-          node.sourceId === target.sourceId &&
+          node.runtimeId === target.runtimeId &&
           node.windowId === target.windowId,
       )
 
@@ -125,12 +125,13 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   /** The canvas where this browser last used the window; Overview if it never has. */
   async function goToWindow(target: WindowFocus) {
-    const source = workspace.sources.find((item) => item.id === target.sourceId)
-    if (!source || !workspace.state) return
+    const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
+    const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
+    if (!connection || !workspace.state) return
     await goTo(
       lastWindowCanvas(
-        terminalIdentityKey(activeInstance.value.id, source, target.windowId),
-        target.sourceId,
+        terminalIdentityKey(activeInstance.value.id, connection, target.runtimeId, target.windowId),
+        target.runtimeId,
         target.windowId,
         workspace.canvases,
       ),
@@ -179,16 +180,19 @@ export function useWindowReveal(scene: CanvasScene) {
       started = intent
     await scene.focus.close()
     if (!isCurrentApi(context) || started !== intent) return
-    const window = { sourceId: event.sourceId, windowId: found.window.id }
+    const window = {
+      runtimeId: found.connection.id,
+      windowId: found.window.id,
+    }
     const placed = scene.canvas.value?.nodes.find(
       (node): node is TerminalCanvasNode =>
         isTerminalNode(node) &&
-        node.sourceId === window.sourceId &&
+        node.runtimeId === window.runtimeId &&
         node.windowId === window.windowId,
     )
     const node: TerminalCanvasNode = placed || {
       type: 'terminal',
-      id: `notification:${window.sourceId}/${window.windowId}`,
+      id: `notification:${window.runtimeId}/${window.windowId}`,
       ...window,
       spaceId: found.space.id,
       x: 0,
@@ -200,7 +204,11 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   async function goToNotification(event: CanvasNotification) {
     const found = notificationTarget(event, workspace.resources)
-    if (found) await goToWindow({ sourceId: event.sourceId, windowId: found.window.id })
+    if (found)
+      await goToWindow({
+        runtimeId: found.connection.id,
+        windowId: found.window.id,
+      })
   }
   /** Whether a canvas card sits wholly inside the visible stage, so it needs no camera move. */
   function cardInView(nodeId: string) {
@@ -232,7 +240,7 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   async function bringCardIntoView(card: Node, target: WindowFocus) {
     if (scene.paging.active.value) {
-      if (scene.paging.current.value?.id !== `${target.sourceId}/${target.windowId}`) {
+      if (scene.paging.current.value?.id !== `${target.runtimeId}/${target.windowId}`) {
         scene.paging.showWindow(card.data)
         await settleCamera(scene.paging.fit(true), scene.reducedMotion.value ? 0 : 200)
       }
@@ -275,10 +283,11 @@ export function useWindowReveal(scene: CanvasScene) {
   async function openAssetNotice(notice: CanvasNotification) {
     if (!available.value) return
     const context = apiContext()
+    const runtime = notice.runtimeId
+      ? workspace.runtimes.find((item) => item.id === notice.runtimeId)
+      : undefined
     const target =
-      notice.sourceId && notice.windowId
-        ? { sourceId: notice.sourceId, windowId: notice.windowId }
-        : undefined
+      runtime && notice.windowId ? { runtimeId: runtime.id, windowId: notice.windowId } : undefined
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
       !scene.focus.maximized.value && target ? windowNode(nodes.value, target) : undefined
@@ -286,13 +295,20 @@ export function useWindowReveal(scene: CanvasScene) {
       ? !!scene.graph.terminalData(maximizedTerminal).closed
       : !!canvasCard?.data.closed
     const terminalCanShowAssets =
-      !!target && !terminalClosed && !capturedApp(target.sourceId, target.windowId)?.visible
+      !!target && !terminalClosed && !capturedApp(target.runtimeId, target.windowId)?.visible
     const action = resolveAssetPushAction({
       assetsEnabled: scene.view.features.includes('assets'),
-      notice,
-      maximizedTerminal,
+      notice: { runtimeId: notice.runtimeId, windowId: notice.windowId, assetId: notice.assetId },
+      maximizedTerminal: maximizedTerminal
+        ? { runtimeId: maximizedTerminal.runtimeId, windowId: maximizedTerminal.windowId }
+        : maximizedTerminal,
       maximizedCard: !!scene.focus.cardId.value,
-      selectedTerminal: scene.focus.selected.value,
+      selectedTerminal: scene.focus.selected.value
+        ? {
+            runtimeId: scene.focus.selected.value.runtimeId,
+            windowId: scene.focus.selected.value.windowId,
+          }
+        : undefined,
       featurePageOpen: !!shell.featurePage,
       mobile: shell.mobile,
       layoutEditing: scene.layout.editing.value,
@@ -307,7 +323,7 @@ export function useWindowReveal(scene: CanvasScene) {
       if (action.mode === 'canvas' && canvasCard) {
         const started = ++intent
         await bringCardIntoView(canvasCard, {
-          sourceId: action.sourceId,
+          runtimeId: target!.runtimeId,
           windowId: action.windowId,
         })
         if (
@@ -320,7 +336,7 @@ export function useWindowReveal(scene: CanvasScene) {
       }
       terminalAssets.value = {
         mode: action.mode,
-        sourceId: action.sourceId,
+        runtimeId: target?.runtimeId || '',
         windowId: action.windowId,
         assetId: action.assetId,
         seq: ++assetRevealSeq,
@@ -349,9 +365,9 @@ export function useWindowReveal(scene: CanvasScene) {
       if (
         target &&
         target.canvasId === scene.route.canvasId.value &&
-        ready?.sourceId === target.sourceId &&
+        ready?.runtimeId === target.runtimeId &&
         ready.windowId === target.windowId &&
-        focusWindow(target.sourceId, target.spaceId, target.windowId)
+        focusWindow(target.runtimeId, target.spaceId, target.windowId)
       )
         focus.value = undefined
     },
@@ -364,7 +380,7 @@ export function useWindowReveal(scene: CanvasScene) {
       card = nodes.value.find((item) => item.id === nodeId)
     if (!node || !card || scene.focus.maximized.value) return
     const next = adjacentCanvas(
-      workspace.windowCanvases(node.sourceId, node.windowId),
+      workspace.windowCanvases(node.runtimeId, node.windowId),
       scene.route.canvasId.value,
       direction,
     )
@@ -377,8 +393,8 @@ export function useWindowReveal(scene: CanvasScene) {
     const done = jumping.value
     jumping.value = undefined
     if (!done || done.canvasId !== scene.route.canvasId.value) return
-    const { sourceId, windowId } = done.anchor
-    scene.focus.selected.value = { sourceId, windowId }
+    const { runtimeId, windowId } = done.anchor
+    scene.focus.selected.value = { runtimeId, windowId }
     if (!done.focus) return
     // The cached terminal moves into the destination card; keep keyboard context there.
     const restore = (attempt = 0) => {
@@ -393,7 +409,7 @@ export function useWindowReveal(scene: CanvasScene) {
       )
       const focused =
         done.focus === 'terminal'
-          ? focusWindow(sourceId, card.data.spaceId, windowId)
+          ? focusWindow(runtimeId, card.data.spaceId, windowId)
           : !!button &&
             ((button.disabled ? button.closest<HTMLElement>('.vue-flow__node') : button)?.focus({
               preventScroll: true,
@@ -416,17 +432,18 @@ export function useWindowReveal(scene: CanvasScene) {
       )
         return
       const card = element.closest<HTMLElement>('.terminal-card'),
-        sourceId = card?.dataset.sourceId,
+        runtimeId = card?.dataset.runtimeId,
         windowId = card?.dataset.windowId
-      const source = workspace.sources.find((item) => item.id === sourceId)
-      if (!source || !sourceId || !windowId || !workspace.state) return
+      const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
+      const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
+      if (!connection || !runtimeId || !windowId || !workspace.state) return
       // A notification may maximize a window on a canvas that has no card for it.
       if (
         scene.kind.value === 'working-set' ||
-        !holds(scene.route.canvasId.value, { sourceId, windowId })
+        !holds(scene.route.canvasId.value, { runtimeId, windowId })
       )
         return
-      return terminalIdentityKey(activeInstance.value.id, source, windowId)
+      return terminalIdentityKey(activeInstance.value.id, connection, runtimeId, windowId)
     },
     () => scene.route.canvasId.value,
     scene.focus.activeElement,
@@ -463,7 +480,7 @@ export function useWindowReveal(scene: CanvasScene) {
       const target = reveal.value?.target
       if (
         !target ||
-        card?.dataset.sourceId !== target.sourceId ||
+        card?.dataset.runtimeId !== target.runtimeId ||
         card?.dataset.windowId !== target.windowId
       )
         cancel()

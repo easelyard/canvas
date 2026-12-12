@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { workingSet } from './working-set'
-import type { PaneResource, SourceResource } from '../../api/types'
+import type { PaneResource, RuntimeResource } from '../../api/types'
 
 const pane = (id: string, status: PaneResource['status'], agent?: string): PaneResource => ({
   id,
@@ -10,24 +10,25 @@ const pane = (id: string, status: PaneResource['status'], agent?: string): PaneR
   status,
   ...(agent ? { agent } : {}),
 })
-const source = (
+const connection = (
   id: string,
-  windows: SourceResource['spaces'][number]['windows'],
+  windows: RuntimeResource['spaces'][number]['windows'],
   status = 'online',
-): SourceResource => ({
+): RuntimeResource => ({
   id,
   name: id.toUpperCase(),
+  runtime: 'herdr',
   status,
   readAt: 0,
   spaces: [{ id: 's', name: 'Space', windows }],
 })
 // Reads far older than the recent window unless a test says otherwise.
-const ids = (resources: SourceResource[], reads: Record<string, number>, now = 3_600_000) =>
+const ids = (resources: RuntimeResource[], reads: Record<string, number>, now = 3_600_000) =>
   workingSet(resources, reads, now).map((entry) => `${entry.windowId}/${entry.pane.id}`)
 
 test('entries list each agent pane of read windows, latest read window first and panes in native order', () => {
   const resources = [
-    source('a', [
+    connection('a', [
       {
         id: 'old',
         name: 'Old',
@@ -72,19 +73,19 @@ test('windows of offline or failing connections are left out and reads are scope
     { id: 'w', name: 'W', status: 'working' as const, panes: [pane('p', 'working', 'codex')] },
   ]
   const resources = [
-    source('a', windows, 'offline'),
-    { ...source('b', windows), error: 'Discovery failed' },
-    source('c', windows),
+    connection('a', windows, 'offline'),
+    { ...connection('b', windows), error: 'Discovery failed' },
+    connection('c', windows),
   ]
   assert.deepEqual(
-    workingSet(resources, { 'a/w': 3, 'b/w': 2, 'c/w': 1 }).map((entry) => entry.sourceId),
+    workingSet(resources, { 'a/w': 3, 'b/w': 2, 'c/w': 1 }).map((entry) => entry.runtimeId),
     ['c'],
   )
 })
 
 test('trailing idle and unknown agents are dropped while settled agents between active ones remain', () => {
   const resources = [
-    source('a', [
+    connection('a', [
       {
         id: 'first',
         name: 'First',
@@ -125,7 +126,7 @@ test('trailing idle and unknown agents are dropped while settled agents between 
 
 test('a settled tail stays while it was read within the last fifteen minutes', () => {
   const resources = [
-    source('a', [
+    connection('a', [
       {
         id: 'active',
         name: 'Active',
@@ -162,7 +163,7 @@ test('a settled tail stays while it was read within the last fifteen minutes', (
 
 test('a quieted window keeps its membership and reports nothing', () => {
   const resources = [
-    source('a', [
+    connection('a', [
       {
         id: 'busy',
         name: 'Busy',
@@ -172,7 +173,8 @@ test('a quieted window keeps its membership and reports nothing', () => {
       { id: 'stale', name: 'Stale', status: 'idle', panes: [pane('idle', 'idle', 'claude')] },
     ]),
   ]
-  const muted = (sourceId: string, windowId: string) => sourceId === 'a' && windowId === 'busy'
+  const muted = (connectionId: string, windowId: string) =>
+    connectionId === 'a' && windowId === 'busy'
   assert.deepEqual(
     workingSet(resources, { 'a/busy': 3, 'a/stale': 1 }, 3_600_000, muted).map((entry) => [
       entry.windowId,

@@ -9,9 +9,15 @@ import type { PlaceNames } from '../../utils/files/provenance'
 import type { WindowReveal } from '../canvas/scene/reveal'
 
 export type WindowPlace =
-  | { kind: 'removed'; sourceId: string }
-  | { kind: 'connection'; sourceId: string; name: string }
-  | { kind: 'terminal'; sourceId: string; windowId: string; name: string; window: string }
+  | { kind: 'removed'; connectionId: string }
+  | { kind: 'connection'; connectionId: string; name: string }
+  | {
+      kind: 'terminal'
+      runtimeId: string
+      windowId: string
+      name: string
+      window: string
+    }
 
 /** What a place is in a PlaceLink: its icon, its names, and where it goes while it is open. */
 export interface PlaceLinkLabel {
@@ -29,18 +35,35 @@ const placeIcons = {
 
 export function useWindowPlace() {
   const workspace = useWorkspaceStore()
-  return function place(sourceId: string, windowId?: string): WindowPlace {
-    const source = workspace.state?.sources.find((item) => item.id === sourceId)
-    if (!source) return { kind: 'removed', sourceId }
+  return function place(
+    target: { runtimeId: string; windowId?: string } | { connectionId: string },
+  ): WindowPlace {
+    if ('connectionId' in target) {
+      const connection = workspace.state?.connections.find(
+        (item) => item.id === target.connectionId,
+      )
+      return connection
+        ? { kind: 'connection', connectionId: connection.id, name: connection.name }
+        : { kind: 'removed', connectionId: target.connectionId }
+    }
+    const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
+    const connection =
+      runtime && workspace.connections.find((item) => item.id === runtime.connectionId)
+    if (!runtime || !connection)
+      return { kind: 'removed', connectionId: runtime?.connectionId ?? '' }
+    const resource = workspace.resources.find((item) => item.id === runtime.id)
     const window =
-      windowId &&
-      workspace.resources
-        .find((item) => item.id === sourceId)
-        ?.spaces.flatMap((space) => space.windows)
-        .find((item) => item.id === windowId)
+      target.windowId &&
+      resource?.spaces.flatMap((space) => space.windows).find((item) => item.id === target.windowId)
     return window
-      ? { kind: 'terminal', sourceId, windowId: window.id, name: source.name, window: window.name }
-      : { kind: 'connection', sourceId, name: source.name }
+      ? {
+          kind: 'terminal',
+          runtimeId: runtime.id,
+          windowId: window.id,
+          name: connection.name,
+          window: window.name,
+        }
+      : { kind: 'connection', connectionId: connection.id, name: connection.name }
   }
 }
 
@@ -89,7 +112,11 @@ export function placeLabel(
     label: names ? namesText(names) : t('assets.removed'),
     go:
       place.kind === 'terminal'
-        ? () => reveal.goToWindow({ sourceId: place.sourceId, windowId: place.windowId })
+        ? () =>
+            reveal.goToWindow({
+              runtimeId: place.runtimeId,
+              windowId: place.windowId,
+            })
         : undefined,
   }
 }

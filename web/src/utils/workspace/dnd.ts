@@ -8,7 +8,7 @@ export interface DndState {
 }
 export type DndStore = Record<string, DndState>
 
-export const windowDndKey = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+export const windowDndKey = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
 /**
  * Whether an agent's change may interrupt: not when the terminal itself is quieted, and only when

@@ -1,37 +1,40 @@
-// The connections Canvas holds to each source: SSH socket forwards and open terminals.
+// The connections Canvas holds to each connection: SSH socket forwards and open terminals.
 import { runOperation } from './source-cli.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSocketTunnels, ensureSocketTunnel } from './ssh-tunnels.ts'
 import { isLoopbackHost } from './loopback.ts'
-import { sourceConnectionKey, type Source } from './state.ts'
-import { commandEnvironment, sshOptions, validateSource } from './source-command.ts'
+import { connectionKey, type Connection } from './state.ts'
+import { commandEnvironment, sshOptions, validateConnection } from './source-command.ts'
 
 const active = new Set<{
-  sourceId: string
+  connectionId: string
   spaceId: string
   windowId: string
   cleanup(): Promise<void>
 }>()
 const preparing = new Map<string, number>()
 
-async function releaseIdleConnections(sourceId: string): Promise<void> {
-  if (!preparing.has(sourceId) && ![...active].some((item) => item.sourceId === sourceId))
-    await closeRuntimeConnections(sourceId)
+async function releaseIdleConnections(connectionId: string): Promise<void> {
+  if (
+    !preparing.has(connectionId) &&
+    ![...active].some((item) => item.connectionId === connectionId)
+  )
+    await closeRuntimeConnections(connectionId)
 }
 
 /** Quotes one argument for the remote POSIX login shell; never concatenate raw input. */
 
-export async function prepareLoopback(source: Source, host: string, port: number) {
+export async function prepareLoopback(connection: Connection, host: string, port: number) {
   if (!isLoopbackHost(host) || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('Invalid loopback endpoint')
-  validateSource(source)
-  if (source.transport === 'local') return { hostname: host, close: async () => {} }
+  validateConnection(connection)
+  if (connection.transport === 'local') return { hostname: host, close: async () => {} }
   // Capture and URL previews own independent lifetimes, even at one endpoint.
-  const key = `web:${socketTunnelIdentity(source, [host, String(port)])}:${randomUUID()}`
+  const key = `web:${socketTunnelIdentity(connection, [host, String(port)])}:${randomUUID()}`
   const tunnel = await ensureSocketTunnel({
-    sourceId: `web:${source.id}`,
+    connectionId: `web:${connection.id}`,
     key,
-    sshArgs: sshOptions(source),
+    sshArgs: sshOptions(connection),
     env: commandEnvironment(),
     discover: async () => ({}),
     tcp: { 'web.sock': { host, port } },
@@ -40,17 +43,17 @@ export async function prepareLoopback(source: Source, host: string, port: number
 }
 
 function socketTunnelIdentity(
-  source: Source,
+  connection: Connection,
   paths: string[],
   reverse: Record<string, { remotePath: string; localPath: string }> = {},
 ): string {
   return createHash('sha256')
     .update(
       JSON.stringify([
-        source.id,
-        source.target,
-        source.sshIdentityFile,
-        source.sshKnownHostsFile,
+        connection.id,
+        connection.target,
+        connection.sshIdentityFile,
+        connection.sshKnownHostsFile,
         paths,
         Object.entries(reverse).sort(([a], [b]) => a.localeCompare(b)),
       ]),
@@ -59,16 +62,16 @@ function socketTunnelIdentity(
 }
 
 export function tunnelRequest(
-  source: Source,
+  connection: Connection,
   endpoints: Record<string, string>,
   reverse?: Record<string, { remotePath: string; localPath: string }>,
   cleanupRemote?: () => Promise<void>,
-  lifecycleSourceId = source.id,
+  lifecycleSourceId = connection.id,
 ) {
-  const ssh = sshOptions(source)
+  const ssh = sshOptions(connection)
   return {
-    sourceId: lifecycleSourceId,
-    key: socketTunnelIdentity(source, Object.values(endpoints), reverse),
+    connectionId: lifecycleSourceId,
+    key: socketTunnelIdentity(connection, Object.values(endpoints), reverse),
     sshArgs: ssh,
     env: commandEnvironment(),
     discover: async () => endpoints,
@@ -81,7 +84,7 @@ export function tunnelRequest(
           ) =>
             JSON.parse(
               await runOperation(
-                source,
+                connection,
                 'reverse-sockets',
                 [operation, JSON.stringify(identities)],
                 {
@@ -95,66 +98,69 @@ export function tunnelRequest(
   }
 }
 
-const releases = new Set<(sourceId?: string) => void>()
-/** Something a runtime keeps open for a source, released with the source's connections. */
-export function onRelease(release: (sourceId?: string) => void) {
+const releases = new Set<(connectionId?: string) => void>()
+/** Something a runtime keeps open for a connection, released with the connection's connections. */
+export function onRelease(release: (connectionId?: string) => void) {
   releases.add(release)
 }
-const discovered = new Map<string, { sourceId: string; value: unknown }>()
-/** Where the source's runtime listens, looked up again only after connecting there failed. */
-export async function rememberEndpoint<T>(source: Source, discover: () => Promise<T>): Promise<T> {
-  const key = sourceConnectionKey(source)
+const discovered = new Map<string, { connectionId: string; value: unknown }>()
+/** Where the connection's runtime listens, looked up again only after connecting there failed. */
+export async function rememberEndpoint<T>(
+  connection: Connection,
+  discover: () => Promise<T>,
+): Promise<T> {
+  const key = connectionKey(connection)
   const known = discovered.get(key)
   if (known) return known.value as T
   const value = await discover()
-  discovered.set(key, { sourceId: source.id, value })
+  discovered.set(key, { connectionId: connection.id, value })
   return value
 }
-export function forgetEndpoint(source: Source) {
-  discovered.delete(sourceConnectionKey(source))
+export function forgetEndpoint(connection: Connection) {
+  discovered.delete(connectionKey(connection))
 }
 /** Close only Canvas-owned socket forwards; no workstation SSH configuration changes. */
-export async function closeRuntimeConnections(sourceId?: string): Promise<void> {
-  for (const release of releases) release(sourceId)
+export async function closeRuntimeConnections(connectionId?: string): Promise<void> {
+  for (const release of releases) release(connectionId)
   for (const [key, endpoint] of discovered)
-    if (sourceId === undefined || endpoint.sourceId === sourceId) discovered.delete(key)
-  await closeSocketTunnels(sourceId)
+    if (connectionId === undefined || endpoint.connectionId === connectionId) discovered.delete(key)
+  await closeSocketTunnels(connectionId)
 }
 
-/** Keeps the source's connections up until the returned hold is released. */
-export function holdConnections(source: Source): AsyncDisposable {
-  preparing.set(source.id, (preparing.get(source.id) || 0) + 1)
+/** Keeps the connection's connections up until the returned hold is released. */
+export function holdConnections(connection: Connection): AsyncDisposable {
+  preparing.set(connection.id, (preparing.get(connection.id) || 0) + 1)
   let held = true
   return {
     async [Symbol.asyncDispose]() {
       if (!held) return
       held = false
-      const count = preparing.get(source.id)! - 1
-      if (count) preparing.set(source.id, count)
-      else preparing.delete(source.id)
-      await releaseIdleConnections(source.id)
+      const count = preparing.get(connection.id)! - 1
+      if (count) preparing.set(connection.id, count)
+      else preparing.delete(connection.id)
+      await releaseIdleConnections(connection.id)
     },
   }
 }
-/** Keeps the source's connections up while `operation` runs, and releases them if unused after. */
-export async function holding<T>(source: Source, operation: () => Promise<T>): Promise<T> {
-  await using _held = holdConnections(source)
+/** Keeps the connection's connections up while `operation` runs, and releases them if unused after. */
+export async function holding<T>(connection: Connection, operation: () => Promise<T>): Promise<T> {
+  await using _held = holdConnections(connection)
   return await operation()
 }
 
 /**
- * Keeps the source's connections up while a terminal of this window is open. The handle's cleanup
+ * Keeps the connection's connections up while a terminal of this window is open. The handle's cleanup
  * runs `close` once.
  */
 export function trackTerminal(
-  source: Source,
+  connection: Connection,
   spaceId: string,
   windowId: string,
   close: () => void = () => {},
 ) {
   let closed = false
   const handle = {
-    sourceId: source.id,
+    connectionId: connection.id,
     spaceId,
     windowId,
     cleanup: async () => {
@@ -162,7 +168,7 @@ export function trackTerminal(
       closed = true
       close()
       active.delete(handle)
-      await releaseIdleConnections(source.id)
+      await releaseIdleConnections(connection.id)
     },
   }
   active.add(handle)
@@ -171,7 +177,7 @@ export function trackTerminal(
 
 /** Closes the open terminals `match` picks. */
 export async function closeTerminals(
-  match: (terminal: { sourceId: string; spaceId: string; windowId: string }) => boolean,
+  match: (terminal: { connectionId: string; spaceId: string; windowId: string }) => boolean,
 ) {
   await Promise.all([...active].filter(match).map((terminal) => terminal.cleanup()))
 }

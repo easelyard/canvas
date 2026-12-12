@@ -15,13 +15,13 @@ const states = [
 
 /** Whether the message was one of the window's states, which it then holds. */
 export const receiveWindowState = (
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
   message: Record<string, unknown>,
-) => states.some((state) => state.receive(sourceId, windowId, message))
-/** A window that is gone, or with no window every window of a connection, holds no state. */
-export function removeWindowStates(sourceId: string, windowId?: string) {
-  for (const state of states) state.remove(sourceId, windowId)
+) => states.some((state) => state.receive(runtimeId, windowId, message))
+/** A window that is gone, or every window of a runtime, holds no state. */
+export function removeWindowStates(runtimeId: string, windowId?: string) {
+  for (const state of states) state.remove(runtimeId, windowId)
 }
 /** Another account or instance: no window state here is its. */
 export function clearWindowStates() {

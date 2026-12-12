@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
-import { Store, sourceConnectionKey, type Source } from './state.ts'
+import { Store, connectionKey } from './state.ts'
 import { createApp } from './app.ts'
 import { AccountStore } from './account.ts'
 import { CompletionReads } from './completion-reads.ts'
@@ -17,9 +17,9 @@ import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
-import { readySourceCli } from './source-cli.ts'
+import { readyConnectionCli } from './source-cli.ts'
 import { followResources, listResources, terminalControl, withProgress } from './runtimes.ts'
-import { SourceWatchers } from './source-watchers.ts'
+import { ConnectionWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
@@ -40,42 +40,46 @@ import { sendComposer } from './composer-send.ts'
 import { buildInfo } from './build-info.ts'
 import { announceLogging, log, watchEventLoop } from './log.ts'
 import { logIdentifier } from '../shared/log-line.ts'
+import { connectTransport } from './connect-transport.ts'
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
 const accounts = new AccountStore(dataDir)
 const account = accounts.account
 const store = new Store(join(dataDir, 'canvas.db'))
 const urlForwards = new UrlForwardService(store)
 const captures = new CaptureService(store, {
-  onChange: (sourceId, windowId) => {
-    void terminals.publish(sourceId, windowId, captureState(sourceId, windowId))
+  onChange: (runtimeId, windowId) => {
+    void terminals.publish(runtimeId, windowId, captureState(runtimeId, windowId))
   },
 })
-const captureState = (sourceId: string, windowId: string): CaptureState => ({
+const captureState = (runtimeId: string, windowId: string): CaptureState => ({
   type: 'capture',
-  capture: captures.current(sourceId, windowId),
+  capture: captures.current(runtimeId, windowId),
 })
 const assets = new AssetStore(dataDir, store)
 const completionReads = new CompletionReads(store)
 const terminals = new TerminalManager(
   completionReads,
-  (source, windowId) => store.removeWindowReferences(source, [windowId]),
-  (sourceId, windowId) =>
+  (connection, windowId) => store.removeWindowReferences(connection, [windowId]),
+  (runtimeId, windowId) =>
     store.normalTerminalSize(
-      sourceId,
+      runtimeId,
       windowId,
-      captures.current(sourceId, windowId) ? captureToolbarHeight : 0,
+      captures.current(runtimeId, windowId) ? captureToolbarHeight : 0,
     ),
-  (source, windowId) => store.markWindowRead(source, windowId),
+  (connection, windowId) => store.markWindowRead(connection, windowId),
 )
-terminals.windowState({ message: captureState })
-const watchers = new SourceWatchers({
-  sources: () => store.list<Source>('source'),
+terminals.windowState({ message: (runtimeId, windowId) => captureState(runtimeId, windowId) })
+const watchers = new ConnectionWatchers({
+  store,
   follow: followResources,
-  project: (source, resource) =>
-    completionReads.projectResources(source, withProgress(resource, terminals.progress(source.id))),
+  project: (connection, resource) =>
+    completionReads.projectResources(
+      connection,
+      withProgress(resource, terminals.progress(connection.id)),
+    ),
 })
-completionReads.changes.subscribe((sourceId) => watchers.refresh(sourceId))
-terminals.listingChanges.subscribe((sourceId) => watchers.refresh(sourceId))
+completionReads.changes.subscribe((connectionId) => watchers.refresh(connectionId))
+terminals.listingChanges.subscribe((connectionId) => watchers.refresh(connectionId))
 store.on('change', (normalGeometryChanged: boolean) => {
   if (normalGeometryChanged) terminals.refreshNormalSizes()
   watchers.sync()
@@ -107,27 +111,29 @@ const sourcePreviews = new SourcePreviewService(store, captures)
 const socketSessions = new WeakMap<import('ws').WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
 const downloads = new OpenDownloadService({
-  capture: async (source, windowId, header, socket, recipient) =>
+  capture: async (runtime, windowId, header, socket, recipient) =>
     serveCaptureRequest(captures, socket, header, {
-      source,
+      connection: store.requireRuntime(runtime.id).connection,
+      runtimeId: runtime.id,
       windowId,
       session: recipient.sessionId,
       publicBase: channels.get(recipient.socket)?.captureBase,
     }),
-  openUrl: (source, url, session) => urlForwards.open(source, url, session),
-  assets: (source, window, header, socket) =>
-    serveAssetRequest({ store, files: assets, source, window }, header, socket),
-  automation: (source, window, header, socket) => automation.serve(source, window, header, socket),
-  refusal: (source, kind) => bridgeRefusal(cliSettingsOf(store, source), kind),
+  openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
+  assets: (connection, runtimeId, window, header, socket) =>
+    serveAssetRequest({ store, files: assets, connection, runtimeId, window }, header, socket),
+  automation: (runtime, window, header, socket) =>
+    automation.serve(runtime, window, header, socket),
+  refusal: (connection, kind) => bridgeRefusal(cliSettingsOf(store, connection), kind),
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
   prepare: prepareOpenBridge,
   publishRemote: writeRemoteBridgeRegistry,
-  deployCli: readySourceCli,
+  deployCli: readyConnectionCli,
   resources: listResources,
-  recipient: async (sourceId, windowId) => {
-    const recipient = await terminals.downloadRecipient(sourceId, windowId)
+  recipient: async (runtimeId, windowId) => {
+    const recipient = await terminals.downloadRecipient(runtimeId, windowId)
     const socket = recipient?.socket
     const sessionId = socket && channels.get(socket)?.session
     return socket && sessionId && store.hasSession(sessionId)
@@ -142,7 +148,7 @@ const downloads = new OpenDownloadService({
 const windowFiles = new WindowFileService({
   store,
   assets,
-  windowName: (sourceId, windowId) => terminals.windowName(sourceId, windowId),
+  windowName: (connectionId, windowId) => terminals.windowName(connectionId, windowId),
   registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
 })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
@@ -160,12 +166,12 @@ const app = createApp(store, account, terminals, {
       publicBase,
     )
   },
-  closeOpenBridge: (sourceId) => {
-    uploads.closeSource(sourceId)
-    windowFiles.closeSource(sourceId)
-    urlForwards.closeSource(sourceId)
-    captures.closeSource(sourceId)
-    return downloads.closeSource(sourceId)
+  closeOpenBridge: (connectionId) => {
+    uploads.closeConnection(connectionId)
+    windowFiles.closeConnection(connectionId)
+    urlForwards.closeConnection(connectionId)
+    captures.closeConnection(connectionId)
+    return downloads.closeConnection(connectionId)
   },
   assets,
   uploads,
@@ -174,7 +180,7 @@ const app = createApp(store, account, terminals, {
   live,
   stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
   previewOrigin: (origin, session, base) => sourcePreviews.open(origin, session, base),
-  openUrl: (source, url, session) => urlForwards.open(source, url, session),
+  openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   automation,
 })
 app.post('/api/captured-apps/:id/stop', (c) => {
@@ -235,12 +241,6 @@ const upgrade = (
     urlForwards.handleUpgrade(request, socket, head)
   )
     return
-  const origin = request.headers.origin
-  if (!origin || !allowedOrigin(origin, `http://${request.headers.host}`, allowedOrigins)) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
-    socket.destroy()
-    return
-  }
   let url: URL
   try {
     url = new URL(request.url ?? '/', `http://${request.headers.host}`)
@@ -248,11 +248,50 @@ const upgrade = (
     socket.destroy()
     return
   }
-  if (url.pathname !== '/api/terminal') {
+  const connect = url.pathname === '/api/connect'
+  if (!connect) {
+    const origin = request.headers.origin
+    if (!origin || !allowedOrigin(origin, `http://${request.headers.host}`, allowedOrigins)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+  }
+  if (!connect && url.pathname !== '/api/terminal') {
     socket.destroy()
     return
   }
   wss.handleUpgrade(request, socket, head, (ws) => {
+    if (connect) {
+      const timer = setTimeout(() => ws.close(1008, 'Authentication required'), 5000)
+      timer.unref()
+      const authenticate = (bytes: Buffer, binary: boolean) => {
+        ws.off('message', authenticate)
+        clearTimeout(timer)
+        if (binary) return ws.close(1008, 'Authentication required')
+        let token = ''
+        try {
+          const message = JSON.parse(bytes.toString())
+          if (
+            message?.type !== 'auth' ||
+            Object.keys(message).length !== 2 ||
+            typeof message.token !== 'string'
+          )
+            throw new Error()
+          token = message.token
+        } catch {
+          return ws.close(1008, 'Authentication required')
+        }
+        const connection = store.connectionForToken(token)
+        if (!connection || connection.transport !== 'connect')
+          return ws.close(1008, 'Connection token rejected')
+        connectTransport.register(connection.id, ws)
+        ws.send(JSON.stringify({ type: 'ready', connectionId: connection.id }))
+      }
+      ws.on('message', authenticate)
+      ws.once('close', () => clearTimeout(timer))
+      return
+    }
     // Before anything else listens, so that it counts the authentication.
     const link = new TerminalSocket(ws, socket)
     authenticateWebSocket(
@@ -292,19 +331,21 @@ function logSocket(link: TerminalSocket, request: IncomingMessage) {
 /** Attaches a window to a channel of an authenticated socket. */
 function openWindowChannel(
   channel: TerminalChannel,
-  { sourceId, spaceId, windowId }: TerminalTarget,
+  { runtimeId, spaceId, windowId }: TerminalTarget,
   session: string,
   captureBase?: string,
 ) {
-  const source = store.get<Source>('source', sourceId)
-  if (!source) {
+  const resolved = store.requireRuntime(runtimeId)
+  const connection = resolved.connection
+  const runtime = resolved.runtime
+  if (!connection) {
     channel.send({ type: 'status', status: 'error', error: 'Connection not found' })
     channel.close()
     return
   }
   const current = () => {
-    const now = store.get<Source>('source', sourceId)
-    return !!now && sourceConnectionKey(now) === sourceConnectionKey(source)
+    const now = store.requireRuntime(runtimeId).connection
+    return connectionKey(now) === connectionKey(connection)
   }
   channels.set(channel, { session, captureBase })
   channel.once('close', () => uploads.disconnected(channel))
@@ -313,14 +354,14 @@ function openWindowChannel(
     const id = message.id
     if (message.type === 'upload-begin') {
       if (current())
-        void uploads.begin(source, windowId, channel, session, {
+        void uploads.begin(connection, runtime, windowId, channel, session, {
           id: message.id,
           files: message.files,
           parts: message.parts,
         })
     } else if (message.type === 'composer-send') {
       if (current())
-        void sendComposer(store, assets, uploads, source, windowId, channel, session, {
+        void sendComposer(store, assets, uploads, runtimeId, windowId, channel, session, {
           id: message.id,
           composer: message.composer,
           version: message.version,
@@ -332,11 +373,11 @@ function openWindowChannel(
       downloads.directoryReceived(id, channel, session)
     else if (message.type === 'url-received') downloads.urlReceived(id, channel, session)
   })
-  channel.once('close', downloads.retainSource(sourceId))
+  channel.once('close', downloads.retainRuntime(runtime.id, connection.id))
   channel.send({ type: 'status', status: 'connecting' })
   void terminals
-    .connect(source, { sourceId, spaceId, windowId }, channel)
-    .then(() => downloads.ensureSource(source).catch(() => {}))
+    .connect(runtime, { runtimeId, spaceId, windowId }, channel)
+    .then(() => downloads.ensureRuntime(connection, runtime).catch(() => {}))
     .catch((error) => {
       channel.send({ type: 'status', status: 'error', error: error.message })
       channel.close()
@@ -391,6 +432,7 @@ async function stop() {
   // Before the windows close: a recording is saved while its window is still there to hold it.
   await recordings.close()
   await terminals.closeAll()
+  connectTransport.close()
   await downloads.closeAll()
   await assets.close()
   await closeRuntimeConnections()

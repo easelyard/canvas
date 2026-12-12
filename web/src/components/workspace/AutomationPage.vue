@@ -138,7 +138,7 @@ const activeTerminal = computed(() => {
   if (!picked) return
   return (
     session.value?.terminals.find(
-      (item) => item.sourceId === picked.sourceId && item.windowId === picked.windowId,
+      (item) => item.runtimeId === picked.runtimeId && item.windowId === picked.windowId,
     ) ?? picked
   )
 })
@@ -225,7 +225,7 @@ useFeatureHeader(() => {
         <div class="automation-cards">
           <AutomationTerminalCard
             v-for="item in authorized"
-            :key="`${item.sourceId}/${item.windowId}`"
+            :key="`${item.runtimeId}/${item.windowId}`"
             :session="session"
             :terminal="item"
             @open="terminal = item"
@@ -236,7 +236,7 @@ useFeatureHeader(() => {
         <div class="automation-cards">
           <AutomationTerminalCard
             v-for="item in visited"
-            :key="`${item.sourceId}/${item.windowId}`"
+            :key="`${item.runtimeId}/${item.windowId}`"
             :session="session"
             :terminal="item"
             @open="terminal = item"
@@ -271,9 +271,7 @@ useFeatureHeader(() => {
           <div class="feature-row-line">
             <time class="feature-row-time">{{ format.when(prompt.askedAt) }}</time>
             <span aria-hidden="true">·</span>
-            <PlaceLink
-              v-bind="place({ sourceId: prompt.origin.sourceId, windowId: prompt.origin.windowId })"
-            />
+            <PlaceLink v-bind="place(prompt.origin)" />
           </div>
           <p class="automation-request">{{ promptTitle(prompt) }}</p>
           <div class="automation-answers">

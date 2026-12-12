@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { bridgeFixture } from './test-bridge.ts'
-import type { Source } from './state.ts'
-import { testSourceId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 const SETTINGS = 'Canvas: Edit connection › CLI'
 
@@ -48,9 +47,9 @@ test('web preview decides canvas preview, capture and open --preview', async (t)
 
 test('the Assets scope: none refuses even a push, a connection reaches only its own', async (t) => {
   const f = await bridgeFixture(t)
-  const other: Source = { id: testSourceId(), name: 'Beta', runtime: 'hc', transport: 'local' }
-  f.store.put('source', other)
-  const theirs = await f.addAsset('theirs', { sourceId: other.id })
+  const other = createTestConnection(f.store, { name: 'Beta' })
+  const otherRuntime = createTestRuntime(f.store, other, { runtime: 'hc' })
+  const theirs = await f.addAsset('theirs', { runtimeId: otherRuntime.id })
   const unassociated = await f.addAsset('loose')
   await writeFile(join(f.work, 'a.txt'), 'a')
 

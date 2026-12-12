@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import type { CanvasNotification } from '../../../../shared/notification'
-import type { SourceResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types'
 import { sameCompletion } from '../../../../shared/completion'
 import { samePane, type PaneFocus } from '../../utils/workspace/completion-focus'
 import { apiContext, isCurrentApi, uuid } from '../../api/api'
@@ -42,8 +42,8 @@ import canvasIcon from '../../../public/icons/canvas.svg?raw'
 const props = defineProps<{
   instanceId: string
   backendId: string
-  resources: SourceResource[]
-  displayResources: SourceResource[]
+  resources: RuntimeResource[]
+  displayResources: RuntimeResource[]
   focus?: PaneFocus
   actionsAvailable: boolean
   refresh(): Promise<void>
@@ -59,15 +59,15 @@ function agentNotice(event: CanvasNotification) {
   return (event.kind === 'attention' || event.kind === 'done') && event.origin !== 'program'
 }
 /** A quieted terminal interrupts nothing; one awake canvas showing it is enough to push. */
-function agentMuted(sourceId: string, windowId: string) {
+function agentMuted(connectionId: string, windowId: string) {
   return !agentNotificationAllowed({
-    windowMuted: dnd.windowMuted(sourceId, windowId),
-    canvases: workspace.windowCanvases(sourceId, windowId).map((canvas) => canvas.id),
+    windowMuted: dnd.windowMuted(connectionId, windowId),
+    canvases: workspace.windowCanvases(connectionId, windowId).map((canvas) => canvas.id),
     canvasMuted: dnd.canvasMuted,
   })
 }
 const agentAllowed = (event: CanvasNotification) =>
-  !agentMuted(event.sourceId, event.windowId ?? '')
+  !agentMuted(event.connectionId, event.windowId ?? '')
 const owner = uuid(),
   toastPrefix = `notification:${context.revision}:${props.backendId}:`
 let releaseOwner = holdNotificationOwner(owner),
@@ -130,9 +130,11 @@ function syncFocus() {
 onMounted(syncFocus)
 function interacting(event: CanvasNotification) {
   const focus = props.focus
+  const target = notificationTarget(event, props.resources)
   return (
     !!focus &&
-    focus.sourceId === event.sourceId &&
+    !!target &&
+    focus.runtimeId === target.connection.id &&
     focus.windowId === event.windowId &&
     (!event.paneId || focus.paneId === event.paneId)
   )
@@ -188,7 +190,7 @@ function description(event: CanvasNotification) {
   const target = notificationTarget(event, props.resources)
   return [
     target
-      ? [target.source.name, target.space.name, target.pane?.name].filter(Boolean).join(' / ')
+      ? [target.connection.name, target.space.name, target.pane?.name].filter(Boolean).join(' / ')
       : undefined,
     event.body,
   ]
@@ -227,7 +229,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
   // same toast, which pulses.
   if (previous?.toast && previous.toast !== id) toast.remove(previous.toast)
   if (event.kind === 'asset') {
-    const slot = `${event.sourceId}/assets`
+    const slot = `${event.connectionId}/assets`
     toast.remove(assetToasts.get(slot) ?? '')
     assetToasts.set(slot, id)
   }
@@ -282,7 +284,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
     instance: props.instanceId,
     canvas: 'overview',
     view: 'paged',
-    page: `${event.sourceId}/${event.windowId}`,
+    page: `${event.connectionId}/${event.windowId}`,
   })
   void deliverNotificationEffects(props.backendId, event, {
     title: heading,
@@ -333,8 +335,10 @@ function reconcile() {
     } else if (
       item.notBefore !== undefined ||
       !props.resources.some(
-        (source) =>
-          source.id === item.event.sourceId && source.status === 'online' && !source.error,
+        (connection) =>
+          connection.id === item.event.connectionId &&
+          connection.status === 'online' &&
+          !connection.error,
       )
     )
       pending.delete(key)
@@ -360,7 +364,8 @@ function receive(value: unknown) {
   if (
     !isNotice(value) &&
     !props.resources.some(
-      (source) => source.id === value.sourceId && source.status === 'online' && !source.error,
+      (connection) =>
+        connection.id === value.connectionId && connection.status === 'online' && !connection.error,
     )
   )
     return
@@ -434,7 +439,7 @@ if ('serviceWorker' in navigator)
     if (
       data?.type !== 'canvas:notification-open' ||
       data.instance !== props.backendId ||
-      typeof data.sourceId !== 'string' ||
+      typeof data.connectionId !== 'string' ||
       typeof data.windowId !== 'string'
     )
       return
@@ -442,7 +447,7 @@ if ('serviceWorker' in navigator)
       id: '',
       kind: 'custom',
       title: '',
-      sourceId: data.sourceId,
+      connectionId: data.connectionId,
       windowId: data.windowId,
     }
     if (current() && notificationTarget(notice, props.resources)) emit('open', notice)

@@ -11,7 +11,10 @@ import {
 import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from './note-document'
 
 const id = '11111111-1111-4111-8111-111111111111',
-  instance = { id: '22222222-2222-4222-8222-222222222222', base: 'https://source.example/subpath/' }
+  instance = {
+    id: '22222222-2222-4222-8222-222222222222',
+    base: 'https://connection.example/subpath/',
+  }
 const asset = {
   id,
   filename: 'image.png',
@@ -69,7 +72,7 @@ test('clipboard rejects malformed references, excess files and oversized data', 
     { parts: ['safe'] },
   )
 })
-test('source assets load once with original bytes and preserve repeated inline occurrences', async () => {
+test('connection assets load once with original bytes and preserve repeated inline occurrences', async () => {
   const copied = noteClipboard(
     `A ${attachmentToken(id)} B ${attachmentToken(id)} C`,
     [asset],

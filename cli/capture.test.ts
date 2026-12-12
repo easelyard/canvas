@@ -57,7 +57,7 @@ async function fixture(
         if (value.kind === 'capture') {
           assert(
             value.secret === secret,
-            'the helper authenticates through the private source bridge',
+            'the helper authenticates through the private connection bridge',
           )
           assert.equal(value.nativeSocket, nativeSocket)
           assert.equal(value.paneId, 't7')

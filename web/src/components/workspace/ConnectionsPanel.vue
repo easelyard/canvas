@@ -12,7 +12,7 @@ import { statusLabel } from '../../utils/status'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { ProgramStatus, Source, SourceResource } from '../../api/types'
+import type { ProgramStatus, Connection, RuntimeResource } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { confirmAction, editSource } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -27,8 +27,8 @@ const { workspace, shell } = scene
 const dnd = useDnd()
 const tree = useTreeActions()
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
-const shownStatus = (status: ProgramStatus, sourceId: string, windowId: string) =>
-  dnd.windowMuted(sourceId, windowId) ? 'unknown' : status
+const shownStatus = (status: ProgramStatus, connectionId: string, windowId: string) =>
+  dnd.windowMuted(connectionId, windowId) ? 'unknown' : status
 const expanded = ref('')
 /** A click elsewhere closes the panel and keeps the focus that click gave. */
 let clickedOutside = false
@@ -72,17 +72,18 @@ watch(
   },
   { flush: 'sync' },
 )
-const resourceOf = (source: Source) => workspace.resources.find((item) => item.id === source.id)
-const runtime = (source: Source) => (source.runtime === 'hc' ? 'herdr-core' : 'herdr')
-const online = (resource?: SourceResource) => resource?.status === 'online' && !resource.error
-function removeSource(source: Source) {
+const resourceOf = (runtimeId: string) => workspace.resources.find((item) => item.id === runtimeId)
+const runtimesOf = (connectionId: string) =>
+  workspace.runtimes.filter((runtime) => runtime.connectionId === connectionId)
+const online = (resource?: RuntimeResource) => resource?.status === 'online' && !resource.error
+function removeSource(connection: Connection) {
   void confirmAction({
-    title: t('app.removeNamed', { name: source.name }),
+    title: t('app.removeNamed', { name: connection.name }),
     description: t('app.removeConnectionDescription'),
     danger: true,
     button: t('app.removeConnection'),
     submit: async () => {
-      await write(`/api/sources/${segment(source.id)}`, 'DELETE')
+      await write(`/api/connections/${segment(connection.id)}`, 'DELETE')
       await workspace.reload()
     },
   })
@@ -118,32 +119,34 @@ function removeSource(source: Source) {
         @retry="workspace.refresh()"
       />
       <UCollapsible
-        v-for="source in workspace.orderedSources"
-        :key="source.id"
-        :open="expanded === source.id"
-        class="source-detail rounded-md border border-default"
-        @update:open="expanded = $event ? source.id : ''"
+        v-for="connection in workspace.orderedSources"
+        :key="connection.id"
+        :open="expanded === connection.id"
+        class="connection-detail border-b border-default"
+        @update:open="expanded = $event ? connection.id : ''"
       >
         <div class="flex items-center gap-1 p-1">
           <UButton
-            class="source-expand min-w-0 flex-1 justify-start text-left"
+            class="connection-expand min-w-0 flex-1 justify-start text-left"
             color="neutral"
             variant="ghost"
-            :icon="expanded === source.id ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-            :aria-expanded="expanded === source.id"
+            :icon="expanded === connection.id ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            :aria-expanded="expanded === connection.id"
           >
             <span class="flex min-w-0 flex-col">
-              <span class="truncate">{{ source.name }}</span>
+              <span class="truncate">{{ connection.name }}</span>
               <span class="flex min-w-0 gap-2 text-xs font-normal text-muted">
-                <span class="source-address truncate">
-                  {{ source.transport === 'local' ? t('app.local') : source.target }}
+                <span class="connection-address truncate">
+                  {{
+                    connection.transport === 'local'
+                      ? t('app.local')
+                      : connection.transport === 'ssh'
+                        ? connection.target
+                        : t('app.canvasConnect')
+                  }}
                 </span>
-                <span
-                  v-if="resourceOf(source)?.serverVersion"
-                  class="source-version min-w-0 truncate"
-                  :title="`${runtime(source)} ${resourceOf(source)!.serverVersion}`"
-                >
-                  {{ runtime(source) }} {{ resourceOf(source)!.serverVersion }}
+                <span class="min-w-0 truncate">
+                  {{ runtimesOf(connection.id).length }} {{ t('app.runtimesCount') }}
                 </span>
               </span>
             </span>
@@ -155,7 +158,7 @@ function removeSource(source: Source) {
             size="sm"
             :title="t('app.editConnection')"
             :aria-label="t('app.editConnection')"
-            @click.stop="editSource(source)"
+            @click.stop="editSource(connection)"
           />
           <UButton
             icon="i-lucide-trash"
@@ -164,99 +167,127 @@ function removeSource(source: Source) {
             size="sm"
             :title="t('app.removeConnection')"
             :aria-label="t('app.removeConnection')"
-            @click.stop="removeSource(source)"
+            @click.stop="removeSource(connection)"
           />
         </div>
         <template #content>
           <div class="flex flex-col gap-2 border-t border-default p-2">
-            <FeatureSkeleton
-              v-if="
-                workspace.undiscoveredSources.some((item) => item.id === source.id) &&
-                !workspace.loadFailure
-              "
-              variant="row"
-              :rows="1"
-              raised
-            />
-            <FeatureFailure
-              v-else-if="workspace.undiscoveredSources.some((item) => item.id === source.id)"
-              compact
-              :message="t('app.loadFailed')"
-              @retry="workspace.refresh()"
-            />
-            <p v-else-if="resourceOf(source)?.error" class="source-error text-xs text-error">
-              {{ resourceOf(source)!.error }}
+            <p v-if="!runtimesOf(connection.id).length" class="px-1 py-2 text-xs text-muted">
+              {{ t('app.noRuntimes') }}
             </p>
             <section
-              v-for="space in resourceOf(source)?.spaces || []"
-              :key="space.id"
-              class="space-detail"
+              v-for="runtime in runtimesOf(connection.id)"
+              :key="runtime.id"
+              class="flex flex-col gap-2 border-t border-default py-2"
             >
-              <header class="flex items-center gap-1">
-                <UIcon name="i-lucide-layers" class="size-3.5 flex-none text-muted" />
-                <strong class="min-w-0 flex-1 truncate text-sm font-medium">
-                  {{ space.name }}
-                </strong>
-                <UButton
-                  icon="i-lucide-square-plus"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :title="t('app.newWindow')"
-                  :aria-label="t('app.newWindow')"
-                  @click="tree.newTab(source.id, space.id)"
-                />
-                <UButton
-                  icon="i-lucide-pencil"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :title="t('app.renameSpace')"
-                  :aria-label="t('app.renameSpace')"
-                  @click="tree.renameSpace(source.id, space.id)"
-                />
-                <UButton
-                  icon="i-lucide-x"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :title="t('app.closeSpace')"
-                  :aria-label="t('app.closeSpace')"
-                  @click="tree.closeSpace(source.id, space.id)"
-                />
-              </header>
-              <div
-                v-for="window in space.windows"
-                :key="window.id"
-                class="window-detail flex items-center gap-2 ps-5"
-              >
-                <StatusDot
-                  class="flex-none"
-                  :status="shownStatus(window.status, source.id, window.id)"
-                  :pulse="
-                    workspace.freshStatuses &&
-                    online(resourceOf(source)) &&
-                    needsAttention(shownStatus(window.status, source.id, window.id))
+              <header class="flex min-w-0 items-center gap-2 ps-1 text-xs text-muted">
+                <UIcon
+                  :name="
+                    runtime.runtime === 'hc'
+                      ? 'i-lucide-terminal-square'
+                      : 'i-lucide-panels-top-left'
                   "
-                  :title="statusLabel(shownStatus(window.status, source.id, window.id))"
+                  class="size-3.5 flex-none"
                 />
-                <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
-                <WindowActionsMenu
-                  :window="{ sourceId: source.id, spaceId: space.id, windowId: window.id }"
-                />
-              </div>
+                <strong class="min-w-0 flex-1 truncate font-medium">{{ runtime.name }}</strong>
+                <span v-if="resourceOf(runtime.id)?.serverVersion" class="truncate">
+                  {{ runtime.runtime === 'hc' ? 'herdr-core' : 'herdr' }}
+                  {{ resourceOf(runtime.id)!.serverVersion }}
+                </span>
+              </header>
+              <FeatureSkeleton
+                v-if="!resourceOf(runtime.id) && !workspace.loadFailure"
+                variant="row"
+                :rows="1"
+                raised
+              />
+              <FeatureFailure
+                v-else-if="!resourceOf(runtime.id)"
+                compact
+                :message="t('app.loadFailed')"
+                @retry="workspace.refresh()"
+              />
+              <p
+                v-else-if="resourceOf(runtime.id)?.error"
+                class="connection-error text-xs text-error"
+              >
+                {{ resourceOf(runtime.id)!.error }}
+              </p>
+              <section
+                v-for="space in resourceOf(runtime.id)?.spaces || []"
+                :key="space.id"
+                class="space-detail"
+              >
+                <header class="flex items-center gap-1">
+                  <UIcon name="i-lucide-layers" class="size-3.5 flex-none text-muted" />
+                  <strong class="min-w-0 flex-1 truncate text-sm font-medium">
+                    {{ space.name }}
+                  </strong>
+                  <UButton
+                    icon="i-lucide-square-plus"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :title="t('app.newWindow')"
+                    :aria-label="t('app.newWindow')"
+                    @click="tree.newTab(runtime.id, space.id)"
+                  />
+                  <UButton
+                    icon="i-lucide-pencil"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :title="t('app.renameSpace')"
+                    :aria-label="t('app.renameSpace')"
+                    @click="tree.renameSpace(space.id, runtime.id)"
+                  />
+                  <UButton
+                    icon="i-lucide-x"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :title="t('app.closeSpace')"
+                    :aria-label="t('app.closeSpace')"
+                    @click="tree.closeSpace(space.id, runtime.id)"
+                  />
+                </header>
+                <div
+                  v-for="window in space.windows"
+                  :key="window.id"
+                  class="window-detail flex items-center gap-2 ps-5"
+                >
+                  <StatusDot
+                    class="flex-none"
+                    :status="shownStatus(window.status, runtime.id, window.id)"
+                    :pulse="
+                      workspace.freshStatuses &&
+                      online(resourceOf(runtime.id)) &&
+                      needsAttention(shownStatus(window.status, runtime.id, window.id))
+                    "
+                    :title="statusLabel(shownStatus(window.status, runtime.id, window.id))"
+                  />
+                  <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
+                  <WindowActionsMenu
+                    :window="{
+                      runtimeId: runtime.id,
+                      spaceId: space.id,
+                      windowId: window.id,
+                    }"
+                  />
+                </div>
+              </section>
+              <UButton
+                class="connection-new-space self-start"
+                icon="i-lucide-plus"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                :disabled="!resourceOf(runtime.id) || !!resourceOf(runtime.id)!.error"
+                @click="tree.newSpace(runtime.id)"
+              >
+                {{ t('app.newSpace') }}
+              </UButton>
             </section>
-            <UButton
-              class="source-new-space self-start"
-              icon="i-lucide-plus"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              :disabled="!resourceOf(source) || !!resourceOf(source)!.error"
-              @click="tree.newSpace(source.id)"
-            >
-              {{ t('app.newSpace') }}
-            </UButton>
           </div>
         </template>
       </UCollapsible>

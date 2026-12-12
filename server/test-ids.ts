@@ -5,5 +5,6 @@ import { newId } from '../shared/ids.ts'
 
 export const testCanvasId = () => newId('canvas', randomBytes(12))
 export const testSourceId = () => newId('connection', randomBytes(12))
+export const testRuntimeId = () => newId('runtime', randomBytes(12))
 export const testAssetId = () => newId('asset', randomBytes(12))
 export const testSessionId = () => newId('session', randomBytes(12))

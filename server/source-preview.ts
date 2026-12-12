@@ -3,14 +3,14 @@ import type { CaptureLease } from './capture.ts'
 import { CaptureService } from './capture.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
 import { LineSplitter } from './lines.ts'
-import { sourceOperation } from './source-cli.ts'
-import { sourceConnectionKey, type FileOrigin, type Source, type Store } from './state.ts'
+import { connectionOperation } from './source-cli.ts'
+import { connectionKey, type FileOrigin, type Connection, type Store } from './state.ts'
 
 export class SourcePreviewError extends Error {
   constructor(readonly code: 'source-preview-unavailable' | 'source-preview-start-failed') {
     super(
       code === 'source-preview-unavailable'
-        ? 'Original source is unavailable; open the file again from its source'
+        ? 'Original connection is unavailable; open the file again from its connection'
         : 'Could not start the original preview',
     )
   }
@@ -25,7 +25,7 @@ interface Preview {
   stop(): void
 }
 
-/** Browser previews own a small source-side static server, independent of any shell. */
+/** Browser previews own a small connection-side static server, independent of any shell. */
 export class SourcePreviewService {
   private previews = new Map<string, Preview>()
   private closing = new Set<Promise<void>>()
@@ -38,21 +38,21 @@ export class SourcePreviewService {
     store.on('sessions', this.prune)
     store.on('change', this.prune)
   }
-  private source(origin: FileOrigin, session: string): Source {
-    const source = this.store.get<Source>('source', origin.sourceId)
+  private connection(origin: FileOrigin, session: string): Connection {
+    const connection = this.store.get<Connection>('connection', origin.connectionId)
     if (
       this.closed ||
       !this.store.hasSession(session) ||
-      !source ||
-      sourceConnectionKey(source) !== origin.sourceKey
+      !connection ||
+      connectionKey(connection) !== origin.sourceKey
     )
       throw new SourcePreviewError('source-preview-unavailable')
-    return source
+    return connection
   }
   private prune = () => {
     for (const preview of this.previews.values()) {
       try {
-        this.source(preview.origin, preview.session)
+        this.connection(preview.origin, preview.session)
       } catch {
         preview.stop()
       }
@@ -65,11 +65,11 @@ export class SourcePreviewService {
   ): Promise<{ id: string; url: string }> {
     if (!origin || !/\.(?:html?|md|markdown|mdown|mkdn?|mdx)$/iu.test(origin.path))
       throw new SourcePreviewError('source-preview-unavailable')
-    const source = this.source(origin, session),
+    const connection = this.connection(origin, session),
       base = normalizeCapturePublicBase(publicBase)
     const key = JSON.stringify([session, origin.sourceKey, origin.path, base])
-    const command = await sourceOperation(source, 'serve-file-preview', [origin.path])
-    this.source(origin, session)
+    const command = await connectionOperation(connection, 'serve-file-preview', [origin.path])
+    this.connection(origin, session)
     const existing = this.previews.get(key)
     if (existing) {
       const result = await existing.ready
@@ -156,8 +156,8 @@ export class SourcePreviewService {
         )
         child.stdout.resume()
         if (stopped) throw new SourcePreviewError('source-preview-unavailable')
-        this.source(origin, session)
-        preview.lease = this.captures.prepareCapture(source, {
+        this.connection(origin, session)
+        preview.lease = this.captures.prepareCapture(connection, {
           publicBase: base,
           port,
           session,

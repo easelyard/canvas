@@ -95,7 +95,7 @@ test('candidate scan ignores prose ratios and retains explicit file references b
     { label: 'Manual', url: 'https://example.test/manual' },
     { label: 'Image', url: 'file:///tmp/a%20b.png' },
     { label: 'Local', url: 'file://localhost/tmp/local.txt' },
-    { label: 'This source', url: 'file://source.test/tmp/source.txt' },
+    { label: 'This connection', url: 'file://connection.test/tmp/connection.txt' },
     { label: 'Host is link metadata', url: 'file://other.test/tmp/other.txt' },
     { label: 'Credentials', url: 'file://user:DUMMY_PASSWORD@host/tmp/private.txt' },
     { label: 'UNC', url: 'file:////host/share.txt' },
@@ -107,7 +107,7 @@ test('candidate scan ignores prose ratios and retains explicit file references b
     [
       '/tmp/a b.png',
       '/tmp/local.txt',
-      '/tmp/source.txt',
+      '/tmp/connection.txt',
       '/tmp/other.txt',
       '/work/@path/to/file',
       '/work/@report.txt',

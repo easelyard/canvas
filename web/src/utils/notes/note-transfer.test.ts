@@ -70,7 +70,7 @@ test('note drops advertise copy only to an available target and suppress native 
   assert(f.event.defaultPrevented && f.stopped())
   assert(claimNoteDrop(f.event, false))
   assert.equal(data.dropEffect, 'none')
-  assert.equal(data.getData(NOTE_TEXT_TYPE), 'note', 'dropping never mutates the source')
+  assert.equal(data.getData(NOTE_TEXT_TYPE), 'note', 'dropping never mutates the connection')
 })
 
 test('note cards reject internal note and file transfers before native text insertion', () => {

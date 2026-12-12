@@ -19,13 +19,13 @@ interface ManagedTunnel extends SocketTunnel {
 }
 
 interface TunnelEntry {
-  sourceId: string
+  connectionId: string
   closing: boolean
   promise: Promise<ManagedTunnel>
 }
 
 interface TunnelRequest {
-  sourceId: string
+  connectionId: string
   key: string
   /** Existing strict SSH options followed by -- and the destination. */
   sshArgs: string[]
@@ -34,7 +34,7 @@ interface TunnelRequest {
   tcp?: Record<string, { host: string; port: number }>
   reverse?: Record<string, { remotePath: string; localPath: string }>
   cleanupRemote?(): Promise<void>
-  /** Reports or cleans reverse socket inodes on the source. */
+  /** Reports or cleans reverse socket inodes on the connection. */
   inspectReverse?(
     operation: 'prepare' | 'ready' | 'clean',
     identities: Record<string, string | null>,
@@ -51,7 +51,7 @@ function checkSocketPath(path: string): void {
 
 /**
  * Reverse Unix socket names OpenSSH leaves behind are inspected and cleaned by the Canvas CLI on
- * the source; it only removes an inode seen before, in a private directory, once nothing listens.
+ * the connection; it only removes an inode seen before, in a private directory, once nothing listens.
  */
 function remoteSocketState(
   request: TunnelRequest,
@@ -126,7 +126,7 @@ async function retrying<T>(attempt: () => Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * One SSH process forwarding a source's sockets, started again whenever it ends until the
+ * One SSH process forwarding a connection's sockets, started again whenever it ends until the
  * tunnel is closed. Its local socket paths stay the same across restarts, so clients reconnect
  * to the endpoint they know.
  */
@@ -204,8 +204,8 @@ class Tunnel implements ManagedTunnel {
     } finally {
       signal?.removeEventListener('abort', aborted)
     }
-    const tunnel = logIdentifier(this.request.sourceId)
-    log('source', 'tunnel', { tunnel, state: 'open' })
+    const tunnel = logIdentifier(this.request.connectionId)
+    log('connection', 'tunnel', { tunnel, state: 'open' })
     this.kept = this.keep(tunnel)
   }
   /** Starts SSH again after each break, sooner after one that lasted. */
@@ -225,7 +225,7 @@ class Tunnel implements ManagedTunnel {
         await this.connect()
         delay = FIRST_RETRY_MS
         broken = false
-        log('source', 'tunnel', { tunnel, state: 'open' })
+        log('connection', 'tunnel', { tunnel, state: 'open' })
       } catch {
         delay = Math.min(delay * 2, LAST_RETRY_MS)
       }
@@ -324,12 +324,12 @@ async function startTunnel(request: TunnelRequest, onClose: () => void): Promise
   return tunnel
 }
 
-/** One SSH process per source configuration, shared by metadata and all tabs. */
+/** One SSH process per connection configuration, shared by metadata and all tabs. */
 export async function ensureSocketTunnel(request: TunnelRequest): Promise<SocketTunnel> {
   while (true) {
     let entry = tunnels.get(request.key)
     if (!entry) {
-      const created = { sourceId: request.sourceId, closing: false } as TunnelEntry
+      const created = { connectionId: request.connectionId, closing: false } as TunnelEntry
       created.promise = startTunnel(request, () => {
         if (tunnels.get(request.key) === created) tunnels.delete(request.key)
         created.closing = true
@@ -353,10 +353,10 @@ export async function ensureSocketTunnel(request: TunnelRequest): Promise<Socket
   }
 }
 
-export async function closeSocketTunnels(sourceId?: string): Promise<void> {
+export async function closeSocketTunnels(connectionId?: string): Promise<void> {
   const closing: Promise<void>[] = []
   for (const [key, entry] of tunnels) {
-    if (sourceId && sourceId !== entry.sourceId) continue
+    if (connectionId && connectionId !== entry.connectionId) continue
     entry.closing = true
     tunnels.delete(key)
     closing.push(

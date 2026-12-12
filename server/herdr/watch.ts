@@ -1,5 +1,6 @@
 import { herdrApiRequest } from './api.ts'
 import { subscribeHerdrEvents } from './events.ts'
+import type { Duplex } from 'node:stream'
 import type { PaneRecord } from './pane-titles.ts'
 import { Reread } from '../reread.ts'
 import type { ReadMark } from '../sequence.ts'
@@ -62,7 +63,7 @@ function agentPanes(result: Record<string, unknown>): string[] {
 }
 
 export function watchHerdr(
-  api: string,
+  api: string | Duplex,
   handlers: HerdrWatchHandlers,
 ): { refresh(): void; close(): void } {
   const aborted = new AbortController()

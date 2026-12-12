@@ -7,14 +7,14 @@ const approvals = useSessionStorage<Record<string, string>>(
   {},
   { writeDefaults: false },
 )
-const key = (sourceId: string, windowId: string) => `${apiContext().id}:${sourceId}/${windowId}`
-export const captureTrusted = (sourceId: string, windowId: string, id: string) =>
-  approvals.value[key(sourceId, windowId)] === id
-export function trustCapture(sourceId: string, windowId: string, id: string) {
-  approvals.value = { ...approvals.value, [key(sourceId, windowId)]: id }
+const key = (runtimeId: string, windowId: string) => `${apiContext().id}:${runtimeId}/${windowId}`
+export const captureTrusted = (runtimeId: string, windowId: string, id: string) =>
+  approvals.value[key(runtimeId, windowId)] === id
+export function trustCapture(runtimeId: string, windowId: string, id: string) {
+  approvals.value = { ...approvals.value, [key(runtimeId, windowId)]: id }
 }
-export function forgetCaptureTrust(sourceId: string, windowId: string) {
-  const current = key(sourceId, windowId)
+export function forgetCaptureTrust(runtimeId: string, windowId: string) {
+  const current = key(runtimeId, windowId)
   if (!(current in approvals.value)) return
   const next = { ...approvals.value }
   delete next[current]

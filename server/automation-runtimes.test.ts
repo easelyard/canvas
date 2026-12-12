@@ -10,7 +10,8 @@ import { CoreRpc } from './core/rpc.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { listResources, terminalControl } from './runtimes.ts'
-import type { Source } from './state.ts'
+import type { Connection, RuntimeConnection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 
 const delay = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
@@ -59,15 +60,18 @@ test(
       'shell = ["/bin/sh"]\nnotes = false\nheadless = "90x25"\n',
     )
     const core = spawn(binary, ['serve'], { env, stdio: 'ignore' })
-    const source: Source = {
+    const connection: Connection = {
       id: 'automation-core',
       name: 'Core',
-      runtime: 'hc',
       transport: 'local',
-      herdrSocket: socket,
     }
+    const runtime: RuntimeConnection = testRuntimeConnection(connection, {
+      name: 'Core',
+      runtime: 'hc',
+      herdrSocket: socket,
+    })
     t.after(async () => {
-      await closeRuntimeConnections(source.id)
+      await closeRuntimeConnections(runtime.id)
       // Core keeps its terminals in a holder of their own, which outlives `serve` unless Core is
       // told to stop, as the Core fixture does.
       const owner = await CoreRpc.connect(socket, { timeoutMs: 1000 }).catch(() => undefined)
@@ -88,21 +92,21 @@ test(
     // Its listing names its boot, as its status does: automation's records are of this boot.
     const status = await rpc.call<{ core: { id: string } }>('server.status', {})
     rpc.close()
-    assert.equal((await listResources(source)).bootId, status.core.id)
-    const control = terminalControl(source)
+    assert.equal((await listResources(runtime)).bootId, status.core.id)
+    const control = terminalControl(runtime)
     const signal = new AbortController().signal
     // Input goes through a gate the runtime opens as it writes; this one always lets it.
     let gated = 0
     const input = { signal, ready: () => void gated++ }
     const caller = 'canvas:test-session'
-    await control.send(source, address, 'echo core-$((40+2))', { caller }, input)
+    await control.send(runtime, address, 'echo core-$((40+2))', { caller }, input)
     await until(
-      () => control.read(source, address, 10, signal),
+      () => control.read(runtime, address, 10, signal),
       (read) => read.text.includes('core-42'),
       'the sent command ran',
     )
     const waited = await control.wait(
-      source,
+      runtime,
       address,
       { caller, timeout: 1, output: 'never' },
       signal,
@@ -112,15 +116,15 @@ test(
       [false, 'timeout'],
       'a wait that runs out checks in',
     )
-    await control.send(source, address, 'sleep 30', { caller }, input)
-    await control.keys(source, address, ['ctrl+c'], caller, input)
-    await control.send(source, address, 'echo after-$((1+1))', { caller }, input)
+    await control.send(runtime, address, 'sleep 30', { caller }, input)
+    await control.keys(runtime, address, ['ctrl+c'], { caller, input })
+    await control.send(runtime, address, 'echo after-$((1+1))', { caller }, input)
     await until(
-      () => control.read(source, address, undefined, signal),
+      () => control.read(runtime, address, undefined, signal),
       (read) => read.text.includes('after-2'),
       'ctrl+c stopped the sleep and the shell took the next line',
     )
-    const stopped = await control.interrupt(source, address, 1, input)
+    const stopped = await control.interrupt(runtime, address, { timeout: 1, input })
     assert.equal(stopped.key, 'ctrl+c', 'a program without status is stopped with ctrl+c')
     assert.equal(gated, 5, 'every input passed the gate once')
     const shut = {
@@ -130,13 +134,13 @@ test(
       },
     }
     await assert.rejects(
-      control.send(source, address, 'echo never-typed', { caller }, shut),
+      control.send(runtime, address, 'echo never-typed', { caller }, shut),
       /taken back/u,
     )
     await new Promise((resolve) => setTimeout(resolve, 500))
-    assert.doesNotMatch((await control.read(source, address, 20, signal)).text, /never-typed/u)
+    assert.doesNotMatch((await control.read(runtime, address, 20, signal)).text, /never-typed/u)
     await assert.rejects(
-      control.read(source, 'tnone', undefined, signal),
+      control.read(runtime, 'tnone', undefined, signal),
       (error: Error & { kind?: string }) => {
         assert.equal(error.kind, 'not_found')
         return true
@@ -174,16 +178,19 @@ test(
     }
     const socket = join(root, 'config', 'herdr', 'sessions', session, 'herdr.sock')
     const server = spawn(binary, ['--session', session, 'server'], { env, stdio: 'ignore' })
-    const source: Source = {
+    const connection: Connection = {
       id: 'automation-herdr',
       name: 'herdr',
-      runtime: 'herdr',
       transport: 'local',
+    }
+    const runtime = testRuntimeConnection(connection, {
+      name: 'herdr',
+      runtime: 'herdr',
       herdrSocket: socket,
       herdrSession: session,
-    }
+    })
     t.after(async () => {
-      await closeRuntimeConnections(source.id)
+      await closeRuntimeConnections(runtime.id)
       await stop(server)
       await rm(root, { recursive: true, force: true })
     })
@@ -199,30 +206,35 @@ test(
       panes: Array<{ pane_id: string }>
     }
     const pane = snapshot.panes[0]!.pane_id
-    const control = terminalControl(source)
+    const control = terminalControl(runtime)
     const signal = new AbortController().signal
     // Input goes through a gate the runtime opens as it writes; this one always lets it.
     let gated = 0
     const input = { signal, ready: () => void gated++ }
     const caller = 'canvas:test-session'
-    const sent = await control.send(source, pane, 'echo herdr-$((40+2))', { caller }, input)
+    const sent = await control.send(runtime, pane, 'echo herdr-$((40+2))', { caller }, input)
     assert.equal(sent.status, undefined, 'a send answers the input, not a status')
     const matched = await control.wait(
-      source,
+      runtime,
       pane,
       { caller, timeout: 10, output: 'herdr-42' },
       signal,
     )
     assert.deepEqual([matched.ended, matched.reason], [true, 'output'])
-    assert.match((await control.read(source, pane, 10, signal)).text, /herdr-42/u)
-    const missed = await control.wait(source, pane, { caller, timeout: 1, output: 'never' }, signal)
+    assert.match((await control.read(runtime, pane, 10, signal)).text, /herdr-42/u)
+    const missed = await control.wait(
+      runtime,
+      pane,
+      { caller, timeout: 1, output: 'never' },
+      signal,
+    )
     assert.deepEqual([missed.ended, missed.reason], [false, 'timeout'])
     // A pane with no agent status counts as working, as in Core, until the wait runs out.
-    const working = await control.wait(source, pane, { caller, timeout: 1 }, signal)
+    const working = await control.wait(runtime, pane, { caller, timeout: 1 }, signal)
     assert.deepEqual([working.ended, working.reason], [false, 'timeout'])
-    await control.keys(source, pane, ['ctrl+c'], caller, input)
-    assert.equal((await control.interrupt(source, pane, undefined, input)).key, 'ctrl+c')
-    await assert.rejects(control.read(source, 'w9:p9', undefined, signal), /not found/u)
+    await control.keys(runtime, pane, ['ctrl+c'], { caller, input })
+    assert.equal((await control.interrupt(runtime, pane, { input })).key, 'ctrl+c')
+    await assert.rejects(control.read(runtime, 'w9:p9', undefined, signal), /not found/u)
     const shut = {
       signal,
       ready: () => {
@@ -230,11 +242,11 @@ test(
       },
     }
     await assert.rejects(
-      control.send(source, pane, 'echo never-typed', { caller }, shut),
+      control.send(runtime, pane, 'echo never-typed', { caller }, shut),
       /taken back/u,
     )
     await new Promise((resolve) => setTimeout(resolve, 500))
-    assert.doesNotMatch((await control.read(source, pane, 20, signal)).text, /never-typed/u)
+    assert.doesNotMatch((await control.read(runtime, pane, 20, signal)).text, /never-typed/u)
     // While herdr runs, a window id closed is not given to another. A restart after a crash may
     // give the ids of its last run again, and herdr names no boot: so automation ends a herdr
     // connection's sessions whenever its watch breaks, and keeps only a person's marks.

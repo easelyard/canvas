@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pickerChecked, pickerGroups, updatePickerSelection } from './window-picker.ts'
-import type { WindowResource } from '../../api/types.ts'
+import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types.ts'
 
 const idle = (id: string, name: string): WindowResource => ({
   id,
@@ -11,21 +11,27 @@ const idle = (id: string, name: string): WindowResource => ({
 })
 
 test('window picker retains configured connection order and excludes added windows from group selection after space moves', () => {
-  const sources = [
-    { id: 'b', name: 'Second machine', runtime: 'herdr' as const, transport: 'local' as const },
-    { id: 'a', name: 'First machine', runtime: 'herdr' as const, transport: 'local' as const },
-  ]
-  const resources = [
+  const connections = [
+    { id: 'b', name: 'Second machine', transport: 'local' as const },
+    { id: 'a', name: 'First machine', transport: 'local' as const },
+  ] satisfies Connection[]
+  const runtimes = [
+    { id: 'rb', connectionId: 'b', name: 'TUI', runtime: 'herdr' },
+    { id: 'ra', connectionId: 'a', name: 'Core', runtime: 'hc' },
+  ] satisfies Runtime[]
+  const resources: RuntimeResource[] = [
     {
-      id: 'a',
-      name: 'First machine',
+      id: 'ra',
+      name: 'Core',
+      runtime: 'hc',
       status: 'connected',
       readAt: 0,
       spaces: [{ id: 'space', name: 'Work', windows: [idle('w', 'Agent')] }],
     },
     {
-      id: 'b',
-      name: 'Second machine',
+      id: 'rb',
+      name: 'TUI',
+      runtime: 'herdr',
       status: 'connected',
       readAt: 0,
       spaces: [
@@ -37,18 +43,18 @@ test('window picker retains configured connection order and excludes added windo
       ],
     },
   ]
-  const groups = pickerGroups(sources, resources, '', new Set(['b/existing']))
+  const groups = pickerGroups(connections, runtimes, resources, '', new Set(['rb/existing']))
   assert.deepEqual(
     groups.map((group) => group.id),
-    ['b', 'a'],
+    ['rb', 'ra'],
   )
-  assert.deepEqual(groups[0]!.eligible, ['b/moved/new'])
+  assert.deepEqual(groups[0]!.eligible, ['rb/moved/new'])
   assert.equal(groups[0]!.spaces[0]!.windows[0]!.added, true)
   assert.deepEqual(
-    pickerGroups(sources, resources, 'editor', new Set(['b/existing']))[0]!.eligible,
+    pickerGroups(connections, runtimes, resources, 'editor', new Set(['rb/existing']))[0]!.eligible,
     [],
   )
-  assert.equal(pickerGroups(sources, resources, 'first machine', new Set()).length, 1)
+  assert.equal(pickerGroups(connections, runtimes, resources, 'first machine', new Set()).length, 1)
 })
 
 test('tri-state bulk selection modifies only eligible visible keys and preserves other selections', () => {
@@ -66,8 +72,11 @@ test('tri-state bulk selection modifies only eligible visible keys and preserves
 })
 
 test('window search includes the displayed active terminal title and follows title changes', () => {
-  const sources = [
-    { id: 'source', name: 'Machine', runtime: 'herdr' as const, transport: 'local' as const },
+  const connections = [
+    { id: 'connection', name: 'Machine', transport: 'local' as const },
+  ] satisfies Connection[]
+  const runtimes: Runtime[] = [
+    { id: 'runtime', connectionId: 'connection', name: 'TUI', runtime: 'herdr' },
   ]
   const window = {
     id: 'tab',
@@ -90,24 +99,26 @@ test('window search includes the displayed active terminal title and follows tit
       },
     ],
   }
-  const resources = [
+  const resources: RuntimeResource[] = [
     {
-      id: 'source',
-      name: 'Machine',
+      id: 'runtime',
+      name: 'TUI',
+      runtime: 'herdr',
       status: 'online',
       readAt: 0,
       spaces: [{ id: 'space', name: 'Work', windows: [window] }],
     },
   ]
   assert.equal(
-    pickerGroups(sources, resources, '分析 canvas', new Set())[0]?.eligible[0],
-    'source/space/tab',
+    pickerGroups(connections, runtimes, resources, '分析 canvas', new Set())[0]?.eligible[0],
+    'runtime/space/tab',
   )
-  assert.equal(pickerGroups(sources, resources, 'hidden task', new Set()).length, 0)
+  assert.equal(pickerGroups(connections, runtimes, resources, 'hidden task', new Set()).length, 0)
   window.panes[1]!.terminalTitle = 'Next task'
-  assert.equal(pickerGroups(sources, resources, '分析 canvas', new Set()).length, 0)
+  assert.equal(pickerGroups(connections, runtimes, resources, '分析 canvas', new Set()).length, 0)
   assert.deepEqual(
-    pickerGroups(sources, resources, 'NEXT TASK', new Set(['source/tab']))[0]?.eligible,
+    pickerGroups(connections, runtimes, resources, 'NEXT TASK', new Set(['runtime/tab']))[0]
+      ?.eligible,
     [],
   )
 })

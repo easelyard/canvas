@@ -1,10 +1,10 @@
-// One watch of each connection, shared by whoever follows it. While anyone does, the source's
+// One watch of each connection, shared by whoever follows it. While anyone does, the connection's
 // connections are held, so its SSH forward lasts until it breaks.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
 import { holdConnections, onRelease } from './source-connections.ts'
-import { sourceConnectionKey, type Source } from './state.ts'
+import type { RuntimeConnection } from './state.ts'
 import type { ReadMark } from './sequence.ts'
 
 interface Watch {
@@ -13,14 +13,14 @@ interface Watch {
 }
 /** Opens a runtime's watch. It reports until closed, or until it ends. */
 export type StartWatch<T> = (
-  source: Source,
+  connection: RuntimeConnection,
   handlers: { snapshot(value: T, read: ReadMark): void; ended(error: Error): void },
   signal: AbortSignal,
 ) => Promise<Watch>
 
 export interface FollowListener<T> {
   snapshot(value: T, read: ReadMark): void
-  /** Nothing is known of the source until its next snapshot. */
+  /** Nothing is known of the connection until its next snapshot. */
   failed(error: Error): void
   /**
    * The watch was closed for good while this followed it, its connections released: nothing is
@@ -30,12 +30,13 @@ export interface FollowListener<T> {
 }
 export interface Following extends Disposable {
   refresh(): void
-  /** The source's connections were released, which ends its watch for good. */
+  /** The connection's connections were released, which ends its watch for good. */
   readonly closed: boolean
 }
 
 const FIRST_RETRY_MS = 250
 const LAST_RETRY_MS = 5000
+const runtimeKey = (connection: RuntimeConnection) => `${connection.connectionId}/${connection.id}`
 const asError = (error: unknown) =>
   error instanceof Error ? error : new Error('Connection failed')
 
@@ -53,16 +54,16 @@ class Follower<T> {
   /** Why there is no watch, until one reads again. */
   private failure?: Error
   constructor(
-    readonly source: Source,
+    readonly connection: RuntimeConnection,
     start: StartWatch<T>,
   ) {
     void this.run(start)
   }
   private get name() {
-    return logIdentifier(this.source.id)
+    return logIdentifier(this.connection.id)
   }
   private async run(start: StartWatch<T>) {
-    await using _held = holdConnections(this.source)
+    await using _held = holdConnections(this.connection)
     const { signal } = this.stopping
     while (!signal.aborted) {
       await this.watchOnce(start)
@@ -90,11 +91,11 @@ class Follower<T> {
       },
       ended: end,
     }
-    start(this.source, handlers, signal).then(
+    start(this.connection, handlers, signal).then(
       (watch) => {
         if (done.signal.aborted) return watch.close()
         this.watch = watch
-        log('source', 'watch', { source: this.name, state: 'open' })
+        log('connection', 'watch', { connection: this.name, state: 'open' })
       },
       (error) => end(asError(error)),
     )
@@ -103,12 +104,12 @@ class Follower<T> {
   private read(value: T, read: ReadMark) {
     this.failure = undefined
     this.delay = FIRST_RETRY_MS
-    log('source', 'watch', { source: this.name, state: 'read' })
+    log('connection', 'watch', { connection: this.name, state: 'read' })
     for (const listener of this.listeners) listener.snapshot(value, read)
   }
   private failed(error: Error) {
     this.failure = error
-    log('source', 'watch', { source: this.name, state: 'error', retry: this.delay })
+    log('connection', 'watch', { connection: this.name, state: 'error', retry: this.delay })
     for (const listener of this.listeners) listener.failed(error)
   }
   add(listener: FollowListener<T>) {
@@ -130,29 +131,29 @@ class Follower<T> {
     this.stopping.abort()
     // A follower that disposed of its following has left already; those still on it are told.
     for (const listener of left) listener.closed?.()
-    log('source', 'watch', { source: this.name, state: 'close' })
+    log('connection', 'watch', { connection: this.name, state: 'close' })
   }
 }
 
 const followers = new Map<string, Follower<unknown>>()
-onRelease((sourceId) => {
+onRelease((connectionId) => {
   for (const [key, follower] of followers)
-    if (sourceId === undefined || follower.source.id === sourceId) {
+    if (connectionId === undefined || follower.connection.connectionId === connectionId) {
       followers.delete(key)
       follower.close()
     }
 })
 
-/** Follows a source until disposed. `start` is the source's runtime's. */
-export function followSource<T>(
-  source: Source,
+/** Follows a connection until disposed. `start` is the connection's runtime's. */
+export function followRuntime<T>(
+  connection: RuntimeConnection,
   start: StartWatch<T>,
   listener: FollowListener<T>,
 ): Following {
-  const key = sourceConnectionKey(source)
+  const key = runtimeKey(connection)
   let follower = followers.get(key) as Follower<T> | undefined
   if (!follower) {
-    follower = new Follower(source, start)
+    follower = new Follower(connection, start)
     followers.set(key, follower as Follower<unknown>)
   }
   const joined = follower
@@ -170,7 +171,7 @@ export function followSource<T>(
   }
 }
 
-/** Reads a source again after Canvas changed it, for whoever follows it. */
-export function refreshSource(source: Source) {
-  followers.get(sourceConnectionKey(source))?.refresh()
+/** Reads a connection again after Canvas changed it, for whoever follows it. */
+export function refreshRuntime(connection: RuntimeConnection) {
+  followers.get(runtimeKey(connection))?.refresh()
 }

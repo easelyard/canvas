@@ -80,11 +80,10 @@ export async function writeInboxFile(name: string | undefined, sizeText: string 
     0o600,
   )
   let finished: string | undefined
-  const cancelled = new Promise<never>((_, reject) => {
-    const stop = () => reject(new Refusal('Upload cancelled'))
-    process.once('SIGTERM', stop)
-    process.once('SIGINT', stop)
-  })
+  const { promise: cancelled, reject } = Promise.withResolvers<never>()
+  const stop = () => reject(new Refusal('Upload cancelled'))
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
   void cancelled.catch(() => {})
   const work = (async () => {
     emit({ ready: true })

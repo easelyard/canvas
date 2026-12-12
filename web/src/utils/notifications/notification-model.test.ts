@@ -13,20 +13,22 @@ import {
 } from './notification-model.ts'
 import { mergeLiveResources } from '../workspace/live-resources.ts'
 import type { CanvasNotification } from '../../../../shared/notification.ts'
-import type { SourceResource } from '../../api/types.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
 const event: CanvasNotification = {
   id: 'event',
-  sourceId: 'source',
+  connectionId: 'connection',
+  runtimeId: 'connection',
   kind: 'done',
   title: 'Done',
   paneId: 'pane2',
   windowId: 'old-window',
 }
-const resources: SourceResource[] = [
+const resources: RuntimeResource[] = [
   {
-    id: 'source',
-    name: 'Source',
+    id: 'connection',
+    name: 'Connection',
+    runtime: 'herdr',
     status: 'online',
     readAt: 0,
     spaces: [
@@ -66,7 +68,15 @@ test('notifications target their pane after a move rather than the window aggreg
   assert.equal(target?.window.id, 'window')
   assert.equal(target?.pane?.status, 'done')
   assert.equal(notificationTarget({ ...event, paneId: 'missing' }, resources), undefined)
-  assert.equal(notificationTarget({ ...event, sourceId: 'other' }, resources), undefined)
+  assert.equal(
+    notificationTarget({ ...event, runtimeId: 'runtime', connectionId: 'other' }, resources),
+    undefined,
+  )
+  assert.equal(
+    notificationTarget({ ...event, runtimeId: 'missing' }, resources),
+    undefined,
+    'an explicit missing Runtime does not fall back to another Runtime on the Connection',
+  )
   assert.notEqual(notificationKey(event), notificationKey({ ...event, paneId: 'pane1' }))
 })
 test('displayed completion survives read acknowledgement, but not a new task', () => {
@@ -140,10 +150,11 @@ test('notification frames require known kinds and string identity and content', 
 test('favicon follows working and idle live metadata even when the attention badge is empty', () => {
   for (const status of ['working', 'idle', 'unknown'] as const) {
     const pane = { id: 'pane', name: 'Pane', status, active: true }
-    const polled: SourceResource[] = [
+    const polled: RuntimeResource[] = [
       {
-        id: 'source',
-        name: 'Source',
+        id: 'connection',
+        name: 'Connection',
+        runtime: 'herdr',
         status: 'online',
         readAt: 0,
         spaces: [
@@ -157,13 +168,13 @@ test('favicon follows working and idle live metadata even when the attention bad
     ]
     const current = mergeLiveResources(
       polled,
-      new Map([['source/window', { id: 'window', name: 'Window', status, panes: [pane] }]]),
+      new Map([['connection/window', { id: 'window', name: 'Window', status, panes: [pane] }]]),
     )
     assert.equal(faviconStatus(current), status)
     assert.deepEqual(attentionSummary(current), { count: 0, status: undefined })
   }
 })
-test('favicon uses native urgency across panes, excludes offline sources and restores without windows', () => {
+test('favicon uses native urgency across panes, excludes offline connections and restores without windows', () => {
   assert.equal(faviconStatus(resources), 'attention')
   assert.equal(faviconStatus([{ ...resources[0]!, status: 'offline' }]), undefined)
   assert.equal(faviconStatus([{ ...resources[0]!, error: 'offline' }]), undefined)
@@ -173,7 +184,8 @@ test('favicon uses native urgency across panes, excludes offline sources and res
 test("a program's notice stands while its window does; an agent's attention while it still asks", () => {
   const program: CanvasNotification = {
     id: 'program',
-    sourceId: 'source',
+    connectionId: 'connection',
+    runtimeId: 'connection',
     kind: 'custom',
     origin: 'program',
     title: 'Window',
@@ -192,7 +204,8 @@ test("a program's notice stands while its window does; an agent's attention whil
 test('a notice that says the same again is the same toast; anything new is its own', () => {
   const program: CanvasNotification = {
     id: 'first',
-    sourceId: 'source',
+    connectionId: 'connection',
+    runtimeId: 'runtime',
     kind: 'custom',
     origin: 'program',
     title: 'Window',
@@ -212,8 +225,8 @@ test('a notice that says the same again is the same toast; anything new is its o
 })
 
 test('quieted windows stay out of the badge and the favicon', () => {
-  const masked = (sourceId: string, windowId: string) =>
-    sourceId === 'source' && windowId === 'window'
+  const masked = (connectionId: string, windowId: string) =>
+    connectionId === 'connection' && windowId === 'window'
   assert.deepEqual(attentionSummary(resources, masked), { count: 1, status: 'done' })
   assert.equal(faviconStatus(resources, masked), 'done')
 })

@@ -15,16 +15,18 @@ import {
   type AutomationRequest,
 } from './automation.ts'
 import { internal } from './internal.ts'
+import { connectCommand } from './connect.ts'
 import { openPath, openUrl } from './open.ts'
 import { CanvasError, handOff, UsageError, type Runtime } from './terminal.ts'
 
 const routing = `Routing uses HERDR_SOCKET_PATH and HERDR_PANE_ID, or HC_TERMINAL_SOCKET and HC_TERMINAL_ID,
 from this process. A daemon must receive the originating pane's values for each invocation.`
 
-const help = `Usage: canvas [serve | open [--preview] <path-or-url> | assets <command> | automation <command> | preview [directory] | capture [options] <command> | version]
+const help = `Usage: canvas [serve | open [--preview] <path-or-url> | connect [pair <url>] | assets <command> | automation <command> | preview [directory] | capture [options] <command> | version]
 
   serve       Start Canvas (default)
   open        Preview a file, open a directory or URL from a connected herdr pane
+  connect     Connect this machine to Canvas, or pair it with a URL
   assets      Keep files in Canvas and take them back (canvas assets --help)
   automation  Read and drive other terminals through Canvas (canvas automation --help)
   preview     Serve a directory and preview its static website in this terminal
@@ -590,6 +592,7 @@ async function main(argv: string[]): Promise<number> {
     return -1
   }
   if (command === 'internal') return internal(args)
+  if (command === 'connect') return connectCommand(args)
   if (command === 'assets') return assetsCommand(args)
   if (command === 'automation') return automationCommand(args)
   if (

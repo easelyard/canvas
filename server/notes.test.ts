@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createApp } from './app.ts'
 import { Store, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
-import { testCanvasId, testSourceId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -58,7 +58,7 @@ function fixture(t: TestContext) {
 const terminal = () => ({
   id: 'terminal',
   type: 'terminal' as const,
-  sourceId: testSourceId(),
+  runtimeId: testRuntimeId(),
   spaceId: 'space',
   windowId: 'window',
   x: 0,

@@ -98,7 +98,7 @@ export function useCardFocus(scene: CanvasScene) {
   function maximizeTerminal(node: TerminalCanvasNode) {
     shell.closePanels()
     scene.camera.save()
-    selected.value = { sourceId: node.sourceId, windowId: node.windowId }
+    selected.value = { runtimeId: node.runtimeId, windowId: node.windowId }
     terminal.value = node
   }
   function maximizeCard(id: string) {
@@ -129,9 +129,10 @@ export function useCardFocus(scene: CanvasScene) {
     if (before && !now && terminal.value && scene.custom.value) void closeTerminal()
   })
   watch(
-    () => workspace.sources.map((source) => source.id),
-    (ids) => {
-      if (terminal.value && !ids.includes(terminal.value.sourceId)) terminal.value = null
+    () => workspace.runtimes.map((runtime) => runtime.id),
+    (runtimeIds) => {
+      const runtimeId = terminal.value?.runtimeId
+      if (runtimeId && !runtimeIds.includes(runtimeId)) terminal.value = null
     },
   )
 
@@ -147,14 +148,18 @@ export function useCardFocus(scene: CanvasScene) {
       event.target.matches('.vue-flow__node')
         ? event.target.querySelector<HTMLElement>('.terminal-card')
         : undefined)
-    if (element?.dataset.sourceId && element.dataset.windowId) {
+    if (element?.dataset.connectionId && element.dataset.windowId) {
       if (
         element.classList.contains('terminal-mobile-preview') ||
         element.dataset.presentation === 'paused' ||
         element.dataset.connectionStatus === 'closed'
       )
         return
-      const target = { sourceId: element.dataset.sourceId, windowId: element.dataset.windowId }
+      const target = {
+        connectionId: element.dataset.connectionId,
+        runtimeId: element.dataset.runtimeId || '',
+        windowId: element.dataset.windowId,
+      }
       if (event instanceof PointerEvent && event.target.closest('.terminal-host'))
         prepareTerminalReadFocus(target)
       selected.value = target

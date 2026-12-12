@@ -11,10 +11,10 @@ import { downloadMedia } from '../files/media'
 import { reportDownloadError } from '../files/downloads'
 
 const recordings = shallowReactive(new Map<string, RecordingDescriptor>())
-const key = (sourceId: string, windowId: string) => `${sourceId}/${windowId}`
+const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
-export const windowRecording = (sourceId: string, windowId: string) =>
-  recordings.get(key(sourceId, windowId))
+export const windowRecording = (runtimeId: string, windowId: string) =>
+  recordings.get(key(runtimeId, windowId))
 
 const isDescriptor = (value: unknown): value is RecordingDescriptor => {
   const recording = value as RecordingDescriptor
@@ -30,21 +30,21 @@ const isDescriptor = (value: unknown): value is RecordingDescriptor => {
 }
 
 export function receiveRecording(
-  sourceId: string,
+  runtimeId: string,
   windowId: string,
   message: Record<string, unknown>,
 ): boolean {
   if (message.type !== 'recording') return false
-  if (message.recording === null) recordings.delete(key(sourceId, windowId))
+  if (message.recording === null) recordings.delete(key(runtimeId, windowId))
   else if (isDescriptor(message.recording))
-    recordings.set(key(sourceId, windowId), message.recording)
+    recordings.set(key(runtimeId, windowId), message.recording)
   return true
 }
 /** A window that is gone, or every window of a connection, records nothing any more. */
-export function removeRecordings(sourceId: string, windowId?: string) {
-  if (windowId !== undefined) return void recordings.delete(key(sourceId, windowId))
+export function removeRecordings(runtimeId: string, windowId?: string) {
+  if (windowId !== undefined) return void recordings.delete(key(runtimeId, windowId))
   for (const entry of [...recordings.keys()])
-    if (entry.startsWith(sourceId + '/')) recordings.delete(entry)
+    if (entry.startsWith(runtimeId + '/')) recordings.delete(entry)
 }
 /** Another account or instance: none of these windows are its. */
 export function clearRecordings() {
@@ -63,10 +63,10 @@ export type RecordingAction =
  * Assets to show it, is downloaded as well; every browser hears of it as a new Asset otherwise.
  */
 export async function recordWindow(
-  window: { sourceId: string; spaceId: string; windowId: string },
+  window: { runtimeId: string; spaceId: string; windowId: string },
   request: RecordingAction,
 ) {
-  const path = `/api/sources/${segment(window.sourceId)}/spaces/${segment(window.spaceId)}/windows/${segment(window.windowId)}/recording`
+  const path = `/api/runtimes/${segment(window.runtimeId)}/spaces/${segment(window.spaceId)}/windows/${segment(window.windowId)}/recording`
   const result = await api<RecordingStop | { ok: boolean }>(path, {
     method: 'POST',
     body: JSON.stringify(request),

@@ -172,7 +172,7 @@ test('lost events are followed again and read anew; lost again at once, the watc
   const reads = f.reads(),
     lost = lose()
   await f.until(() => !!f.changes() && f.changes() !== lost && f.reads() > reads, 'followed again')
-  assert.deepEqual(f.endings, [], 'a gap is no break: the source stays online')
+  assert.deepEqual(f.endings, [], 'a gap is no break: the connection stays online')
   assert.equal(f.statuses().length, 1)
   lose()
   await f.until(() => !f.live.size, 'streams closed')

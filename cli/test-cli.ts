@@ -1,4 +1,4 @@
-// Test helpers: the CLI as a terminal runs it, from source.
+// Test helpers: the CLI as a terminal runs it, from connection.
 import { fileURLToPath } from 'node:url'
 
 /** The CLI entry a test spawns; bridge records name it so no command hands off elsewhere. */
@@ -7,10 +7,10 @@ export const cliLoader = fileURLToPath(
   new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url),
 )
 
-/** Node.js arguments that run `canvas <args>` from source. */
+/** Node.js arguments that run `canvas <args>` from connection. */
 export const cliArgs = (args: string[]) => ['--import', cliLoader, cliEntry, ...args]
 
-/** What a source's deployed CLI is, for services that record it in bridges. */
+/** What a connection's deployed CLI is, for services that record it in bridges. */
 export const testCli = async () => ({ node: process.execPath, payload: cliEntry })
 
 /** Where a test fails the CLI's bridge discovery: the registry, a record, its probe or the connection. */

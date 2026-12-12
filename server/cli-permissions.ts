@@ -1,11 +1,11 @@
 // What a connection's terminals may do through the Canvas CLI. Enforced on the server, at the
 // bridge: a CLI can claim anything, so every request is decided here before it touches a store.
 import { resolveCli, type CliSettings } from '../shared/settings.ts'
-import type { Source, Store } from './state.ts'
+import type { Connection, Store } from './state.ts'
 
 /** The connection's answers now, each it does not give taken from the global default. */
-export function cliSettingsOf(store: Store, source: Source): CliSettings {
-  return resolveCli(store.get<Source>('source', source.id)?.cli, store.settings().cli)
+export function cliSettingsOf(store: Store, connection: Connection): CliSettings {
+  return resolveCli(store.get<Connection>('connection', connection.id)?.cli, store.settings().cli)
 }
 
 /** What a bridge request is for, by the setting that decides it. */
@@ -33,6 +33,11 @@ export function bridgeRefusal(settings: CliSettings, kind: BridgeKind): string |
 /** Whether an Asset is within reach: any with `all`; with `connection`, this one's own. */
 export const assetInScope = (
   scope: CliSettings['assets'],
-  source: Source,
-  asset: { sourceId?: string },
-) => scope === 'all' || (scope === 'connection' && asset.sourceId === source.id)
+  connection: Connection,
+  asset: { runtimeId?: string },
+  store: Store,
+) =>
+  scope === 'all' ||
+  (scope === 'connection' &&
+    asset.runtimeId !== undefined &&
+    store.resolveRuntime(asset.runtimeId)?.connection.id === connection.id)

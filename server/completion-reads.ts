@@ -2,8 +2,8 @@ import { aggregateStatus } from '../shared/status.ts'
 import { isCompletionToken, sameCompletion, type CompletionToken } from '../shared/completion.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
-import { sourceConnectionKey, type Source, type Store } from './state.ts'
-import type { SourceResource } from './runtimes.ts'
+import type { RuntimeConnection, Store } from './state.ts'
+import type { RuntimeResource } from './runtimes.ts'
 
 interface ReadRecord {
   id: string
@@ -12,7 +12,7 @@ interface ReadRecord {
   read: Record<string, number>
 }
 const kind = 'completion-read'
-/** What is known of one source's windows, over the connection it was learnt on. */
+/** What is known of one connection's windows, over the connection it was learnt on. */
 interface Known {
   connection: string
   windows: Map<string, WindowMetadata>
@@ -28,7 +28,7 @@ interface Known {
 /** One single-user Canvas owns these read watermarks; browser views only acknowledge them. */
 export class CompletionReads {
   private known = new Map<string, Known>()
-  /** The sources whose reads changed. */
+  /** The connections whose reads changed. */
   readonly changes = new Events<string>()
   constructor(private readonly store: Store) {
     store.on('change', this.pruneSources)
@@ -38,33 +38,45 @@ export class CompletionReads {
       this.known.clear()
     })
   }
-  /** What is known of the source over its connection, which a new connection starts afresh. */
-  private knownOf(source: Source): Known {
-    const connection = sourceConnectionKey(source)
-    let known = this.known.get(source.id)
-    if (known?.connection !== connection)
-      this.known.set(source.id, (known = { connection, windows: new Map() }))
+  /** What is known of the connection over its connection, which a new connection starts afresh. */
+  private runtimeConnection(connection: RuntimeConnection): string {
+    return JSON.stringify([
+      connection.connectionId,
+      connection.id,
+      connection.runtime,
+      connection.herdrSession || null,
+      connection.herdrSocket || null,
+      connection.transport,
+      connection.target || null,
+      connection.sshIdentityFile || null,
+      connection.sshKnownHostsFile || null,
+    ])
+  }
+  private knownOf(connection: RuntimeConnection): Known {
+    const identity = this.runtimeConnection(connection)
+    let known = this.known.get(connection.id)
+    if (known?.connection !== identity)
+      this.known.set(connection.id, (known = { connection: identity, windows: new Map() }))
     return known
   }
-  private windowsOf(source: Source) {
-    const known = this.known.get(source.id)
-    return known?.connection === sourceConnectionKey(source) ? known.windows : undefined
+  private windowsOf(connection: RuntimeConnection) {
+    const known = this.known.get(connection.id)
+    return known?.connection === this.runtimeConnection(connection) ? known.windows : undefined
   }
-  private current(source: Source) {
-    const value = this.store.get<Source>('source', source.id)
-    return value && sourceConnectionKey(value) === sourceConnectionKey(source)
+  private current(connection: RuntimeConnection) {
+    const current = this.store.resolveRuntime(connection.id)?.runtime
+    return !!current && this.runtimeConnection(current) === this.runtimeConnection(connection)
   }
-  private record(source: Source, bootId: string) {
-    const record = this.store.get<ReadRecord>(kind, source.id)
-    return record?.connection === sourceConnectionKey(source) && record.bootId === bootId
+  private record(connection: RuntimeConnection, bootId: string) {
+    const record = this.store.get<ReadRecord>(kind, connection.id)
+    return record?.connection === this.runtimeConnection(connection) && record.bootId === bootId
       ? record
       : undefined
   }
   private pruneSources = () => {
-    const connected = (id: string, connection: string) => {
-      const source = this.store.get<Source>('source', id)
-      return !!source && sourceConnectionKey(source) === connection
-    }
+    const connected = (id: string, identity: string) =>
+      this.store.resolveRuntime(id)?.runtime &&
+      this.runtimeConnection(this.store.resolveRuntime(id)!.runtime) === identity
     for (const [id, known] of this.known)
       if (!connected(id, known.connection)) this.known.delete(id)
     for (const record of this.store.list<ReadRecord>(kind))
@@ -74,24 +86,24 @@ export class CompletionReads {
       }
   }
   observeSnapshot(
-    source: Source,
+    connection: RuntimeConnection,
     windows: WindowMetadata[],
     state: { bootId: string; revision: number },
     owner: object,
   ) {
-    if (!this.current(source)) return
-    const known = this.knownOf(source),
+    if (!this.current(connection)) return
+    const known = this.knownOf(connection),
       previous = known.snapshot
     if (known.bootId !== undefined && known.bootId !== state.bootId) return
     if (previous?.owner === owner && previous.revision > state.revision) return
     known.bootId = state.bootId
     known.snapshot = { owner, revision: state.revision }
-    for (const window of windows) this.observe(source, window)
+    for (const window of windows) this.observe(connection, window)
     const present = new Set(windows.map((window) => window.id))
     for (const id of known.windows.keys()) if (!present.has(id)) known.windows.delete(id)
-    const record = this.record(source, state.bootId)
+    const record = this.record(connection, state.bootId)
     if (record) {
-      // Panes can move between windows; only a full source snapshot proves removal.
+      // Panes can move between windows; only a full connection snapshot proves removal.
       const panes = new Set(windows.flatMap((window) => window.panes.map((pane) => pane.id)))
       const removed = Object.keys(record.read).filter((id) => !panes.has(id))
       if (removed.length) {
@@ -100,14 +112,14 @@ export class CompletionReads {
       }
     }
   }
-  observe(source: Source, metadata: WindowMetadata): WindowMetadata {
-    if (!this.current(source) || !metadata.bootId) return metadata
-    const known = this.knownOf(source),
+  observe(connection: RuntimeConnection, metadata: WindowMetadata): WindowMetadata {
+    if (!this.current(connection) || !metadata.bootId) return metadata
+    const known = this.knownOf(connection),
       { windows } = known
     if (known.bootId !== undefined && known.bootId !== metadata.bootId) return metadata
     known.bootId = metadata.bootId
-    if (!this.record(source, metadata.bootId) && this.store.get(kind, source.id))
-      this.store.remove(kind, source.id)
+    if (!this.record(connection, metadata.bootId) && this.store.get(kind, connection.id))
+      this.store.remove(kind, connection.id)
     const old = windows.get(metadata.id)
     if (old?.bootId === metadata.bootId)
       metadata = {
@@ -121,13 +133,13 @@ export class CompletionReads {
             : pane
         }),
       }
-    metadata = this.project(source, metadata)
+    metadata = this.project(connection, metadata)
     windows.set(metadata.id, metadata)
     return metadata
   }
-  project(source: Source, metadata: WindowMetadata): WindowMetadata {
+  project(connection: RuntimeConnection, metadata: WindowMetadata): WindowMetadata {
     if (metadata.readAuthority === 'native') return metadata
-    const record = metadata.bootId && this.record(source, metadata.bootId)
+    const record = metadata.bootId && this.record(connection, metadata.bootId)
     const panes = metadata.panes.map((pane) => {
       const completion = pane.completion
       if ((pane.status !== 'done' && pane.status !== 'idle') || !completion) return pane
@@ -146,44 +158,49 @@ export class CompletionReads {
     }
   }
   completion(
-    source: Source,
+    connection: RuntimeConnection,
     paneId: string,
   ): { windowId: string; completion: CompletionToken } | undefined {
-    if (!this.current(source)) return
-    for (const window of this.windowsOf(source)?.values() || []) {
+    if (!this.current(connection)) return
+    for (const window of this.windowsOf(connection)?.values() || []) {
       const pane = window.panes.find((pane) => pane.id === paneId)
       if (pane?.completion) return { windowId: window.id, completion: pane.completion }
     }
   }
-  acknowledge(source: Source, windowId: string, paneId: string, token: unknown): boolean {
-    if (!this.current(source) || !isCompletionToken(token)) return false
-    const window = this.windowsOf(source)?.get(windowId)
+  acknowledge(
+    connection: RuntimeConnection,
+    windowId: string,
+    paneId: string,
+    token: unknown,
+  ): boolean {
+    if (!this.current(connection) || !isCompletionToken(token)) return false
+    const window = this.windowsOf(connection)?.get(windowId)
     if (window?.readAuthority === 'native') return false
     const pane = window?.panes.find((pane) => pane.id === paneId)
     if (!pane?.completion || !sameCompletion(pane.completion, token)) return false
-    const existing = this.record(source, token.bootId)
+    const existing = this.record(connection, token.bootId)
     if ((existing?.read[paneId] ?? -1) >= token.sequence) return false
     const record: ReadRecord = existing || {
-      id: source.id,
-      connection: sourceConnectionKey(source),
+      id: connection.id,
+      connection: this.runtimeConnection(connection),
       bootId: token.bootId,
       read: {},
     }
     record.read[paneId] = token.sequence
     this.store.put(kind, record)
-    this.changes.emit(source.id)
+    this.changes.emit(connection.connectionId)
     return true
   }
-  removeWindow(source: Source, windowId: string) {
-    this.windowsOf(source)?.delete(windowId)
+  removeWindow(connection: RuntimeConnection, windowId: string) {
+    this.windowsOf(connection)?.delete(windowId)
   }
-  disconnected(sourceId: string) {
-    this.known.delete(sourceId)
+  disconnected(runtimeId: string) {
+    this.known.delete(runtimeId)
   }
-  projectResources(source: Source, resource: SourceResource): SourceResource {
-    if (source.runtime === 'hc') return resource
-    const windows = this.windowsOf(source)
-    if (resource.status !== 'online' || resource.error || !this.current(source) || !windows)
+  projectResources(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource {
+    if (connection.runtime === 'hc') return resource
+    const windows = this.windowsOf(connection)
+    if (resource.status !== 'online' || resource.error || !this.current(connection) || !windows)
       return resource
     return {
       ...resource,
@@ -207,7 +224,7 @@ export class CompletionReads {
                 }
               : pane
           })
-          return this.project(source, { ...window, bootId: known.bootId, panes })
+          return this.project(connection, { ...window, bootId: known.bootId, panes })
         }),
       })),
     }

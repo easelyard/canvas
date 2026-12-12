@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 // A state's colour eases in one place (card-presentation.css), so a card's frame, header and title
 // change together and the dots and minimap follow at the same pace. A transition of its own on any
 // of these elements would replace that rule for the element and set it apart again.
-const source = fileURLToPath(new URL('../..', import.meta.url))
+const connection = fileURLToPath(new URL('../..', import.meta.url))
 const owner = 'assets/css/card-presentation.css'
 const eased =
   /\.(?:terminal-card|note-card|file-card|terminal-header|note-header|file-header|terminal-name|note-title|file-title|terminal-live-title|program-dot)\b|\.vue-flow__minimap-node\b/
@@ -18,7 +18,7 @@ function files(dir: string): string[] {
     return statSync(file).isDirectory() ? files(file) : /\.(css|vue)$/.test(name) ? [file] : []
   })
 }
-const relative = (file: string) => path.relative(source, file).split(path.sep).join('/')
+const relative = (file: string) => path.relative(connection, file).split(path.sep).join('/')
 /** A stylesheet, or the style blocks of a component. */
 const styles = (file: string) => {
   const text = readFileSync(file, 'utf8')
@@ -36,7 +36,7 @@ function rules(css: string) {
 }
 
 test('state colours ease only through the shared rule', () => {
-  const elsewhere = files(source)
+  const elsewhere = files(connection)
     .filter((file) => relative(file) !== owner)
     .flatMap((file) =>
       rules(styles(file))
@@ -47,7 +47,7 @@ test('state colours ease only through the shared rule', () => {
 })
 
 test('the shared rule eases the frame, header, title, dots and minimap in one duration', () => {
-  const shared = rules(styles(path.join(source, owner)))
+  const shared = rules(styles(path.join(connection, owner)))
   const easing = (pattern: RegExp) =>
     shared.find(({ selector, body }) => pattern.test(selector) && /\btransition/.test(body))?.body
   for (const pattern of [

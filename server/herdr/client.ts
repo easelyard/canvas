@@ -1,6 +1,7 @@
 import { log, logging } from '../log.ts'
 import { logIdentifier } from '../../shared/log-line.ts'
-import { createConnection, type Socket } from 'node:net'
+import { createConnection } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { HerdrInputRouter } from './input.ts'
 import {
@@ -47,6 +48,7 @@ import {
 
 export interface HerdrClientOptions {
   socketPath: string
+  socket?: Duplex
   tabId: string
   cols: number
   rows: number
@@ -97,7 +99,7 @@ function parseSnapshot(data: string): ClientShellSnapshot {
 }
 
 class HerdrClient implements WindowTransport {
-  private readonly socket: Socket
+  private readonly socket: Duplex
   private readonly reader = new FrameReader()
   /** What the window holds; closing disposes it, which ends every subscription. */
   private readonly owned = new DisposableStack()
@@ -176,7 +178,7 @@ class HerdrClient implements WindowTransport {
           if (this.snapshot?.panes.some((pane) => paneIds.has(pane.pane_id))) this.updateMetadata()
         }),
       )
-    this.socket = createConnection(options.socketPath)
+    this.socket = options.socket ?? createConnection(options.socketPath)
     this.deadline = setTimeout(
       () => this.fail(new Error('Herdr endpoint handshake or tab focus timed out')),
       options.handshakeTimeoutMs ?? 15_000,

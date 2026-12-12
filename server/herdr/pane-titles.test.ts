@@ -9,7 +9,7 @@ test('titles are shown as published: only control characters go, at most 1024 ch
   assert.equal(paneTitle(undefined), '')
 })
 
-test('the newer pane revision wins, whichever source it came from', () => {
+test('the newer pane revision wins, whichever connection it came from', () => {
   const titles = new PaneTitles(),
     changes: string[][] = []
   titles.changes.subscribe((paneIds) => changes.push([...paneIds]))

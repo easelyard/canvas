@@ -31,7 +31,7 @@ const drop = (items: Array<{ entry?: Entry | null; file?: File | null }>, files:
     })),
   }) as unknown as DataTransfer
 const paths = async (data: Parameters<typeof readAssetSources>[0]) =>
-  (await readAssetSources(data)).map((source) => source.path)
+  (await readAssetSources(data)).map((connection) => connection.path)
 
 test('dropped folders become trees named from the folder, in name order', async () => {
   const site = folder('site', [file('b.css'), folder('img', [file('logo.svg')]), file('a.html')])

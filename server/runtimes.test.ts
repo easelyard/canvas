@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
-import { BOOTSTRAP, readySourceCli, remoteCommand, sourceCli } from './source-cli.ts'
+import { BOOTSTRAP, readyConnectionCli, remoteCommand, connectionCli } from './source-cli.ts'
 
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url))
 import { herdrApiRequest } from './herdr/api.ts'
@@ -28,16 +28,17 @@ import {
   createSpace,
   createWindow,
   listResources,
-  probeSource,
+  probeConnectionRuntime,
   openTerminal,
-  nativeSocketForSource,
+  nativeSocketForRuntime,
   withProgress,
-  type SourceResource,
+  type RuntimeResource,
 } from './runtimes.ts'
 import { prepareOpenBridge, writeRemoteBridgeRegistry } from './canvas-helper.ts'
 import { closeRuntimeConnections } from './source-connections.ts'
 import { parseSshTarget, shellQuote } from './source-command.ts'
-import { type Source } from './state.ts'
+import { type Connection, type RuntimeConnection } from './state.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 
 test('SSH arguments reject credentials, options and shell metacharacters', () => {
   assert.deepEqual(parseSshTarget('ssh://alice@example.test:2222'), {
@@ -70,16 +71,16 @@ test('SSH arguments reject credentials, options and shell metacharacters', () =>
 })
 
 test('SSH operations preserve exact arguments without allocating a terminal', () => {
-  const source: Source = {
+  const connection: Connection = {
     id: 'cli-command',
     name: 'Files',
-    runtime: 'herdr',
     transport: 'ssh',
     target: 'ssh://alice@example.test:2222',
   }
+  const runtime = testRuntimeConnection(connection)
   const values = ["quoted ' folder", 'literal $HOME and `text`', 'line\nnext', '中文', '']
   const command = remoteCommand(
-    source,
+    runtime,
     {
       node: process.execPath,
       payload: cliEntry,
@@ -105,13 +106,14 @@ test('SSH operations preserve exact arguments without allocating a terminal', ()
 
 test("discovery selects each tab's remembered pane rather than global focus or the first title", async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'canvas-tab-titles-'))
-  const source: Source = {
+  const connection: Connection = {
     id: randomUUID(),
     name: 'Titles',
-    runtime: 'herdr',
     transport: 'local',
-    herdrSocket: join(root, 'herdr.sock'),
   }
+  const runtime: RuntimeConnection = testRuntimeConnection(connection, {
+    herdrSocket: join(root, 'herdr.sock'),
+  })
   const requests: string[] = []
   const snapshot = {
     workspaces: [{ workspace_id: 'space', label: 'Space' }],
@@ -169,11 +171,11 @@ test("discovery selects each tab's remembered pane rather than global focus or t
     socket.destroy()
   })
   await Promise.all([
-    new Promise<void>((resolve) => api.listen(source.herdrSocket, resolve)),
+    new Promise<void>((resolve) => api.listen(runtime.herdrSocket, resolve)),
     new Promise<void>((resolve) => endpoint.listen(join(root, 'herdr-client.sock'), resolve)),
   ])
   t.after(async () => {
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(runtime.id)
     await Promise.all(
       [api, endpoint].map(
         (server) => new Promise<void>((resolve) => server.close(() => resolve())),
@@ -181,7 +183,7 @@ test("discovery selects each tab's remembered pane rather than global focus or t
     )
     rmSync(root, { recursive: true, force: true })
   })
-  const windows = async () => (await listResources(source)).spaces[0]!.windows
+  const windows = async () => (await listResources(runtime)).spaces[0]!.windows
   assert.deepEqual(
     (await windows()).map((window) => window.panes.find((pane) => pane.active)?.terminalTitle),
     ['Background shell', 'Selected task', 'Foreground shell'],
@@ -233,15 +235,17 @@ test('official herdr preserves inactive single and split tab titles without atta
     XDG_STATE_HOME: join(root, 'state'),
   }
   const native = spawn(binary, ['--session', 'titles', 'server'], { env, stdio: 'ignore' })
-  const source: Source = {
+  const connection: Connection = {
     id: randomUUID(),
     name: 'Isolated titles',
-    runtime: 'herdr',
     transport: 'local',
-    herdrSocket: join(config, 'herdr/sessions/titles/herdr.sock'),
   }
+  const runtime: RuntimeConnection = testRuntimeConnection(connection, {
+    name: 'herdr',
+    herdrSocket: join(config, 'herdr/sessions/titles/herdr.sock'),
+  })
   t.after(async () => {
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(runtime.id)
     if (native.exitCode === null && native.signalCode === null) {
       const ended = new Promise<void>((resolve) => native.once('exit', () => resolve()))
       native.kill()
@@ -259,14 +263,14 @@ test('official herdr preserves inactive single and split tab titles without atta
     }
   }
   await until(
-    async () => (await listResources(source)).status === 'online',
+    async () => (await listResources(runtime)).status === 'online',
     'isolated official herdr did not start',
   )
-  const space = await createSpace(source, 'Titles'),
-    split = await createWindow(source, space.spaceId, '2'),
-    foreground = await createWindow(source, space.spaceId, '3')
+  const space = await createSpace(runtime, 'Titles'),
+    split = await createWindow(runtime, space.spaceId, '2'),
+    foreground = await createWindow(runtime, space.spaceId, '3')
   const snapshot = async () =>
-    (await herdrApiRequest(source.herdrSocket!, 'session.snapshot')).snapshot as {
+    (await herdrApiRequest(runtime.herdrSocket!, 'session.snapshot')).snapshot as {
       focused_tab_id: string
       focused_pane_id: string
       panes: Array<{
@@ -279,7 +283,7 @@ test('official herdr preserves inactive single and split tab titles without atta
   const first = await snapshot(),
     only = first.panes.find((pane) => pane.tab_id === space.windowId)!,
     left = first.panes.find((pane) => pane.tab_id === split.windowId)!
-  await herdrApiRequest(source.herdrSocket!, 'pane.split', {
+  await herdrApiRequest(runtime.herdrSocket!, 'pane.split', {
     target_pane_id: left.pane_id,
     direction: 'right',
     focus: false,
@@ -288,7 +292,7 @@ test('official herdr preserves inactive single and split tab titles without atta
     (pane) => pane.tab_id === split.windowId && pane.pane_id !== left.pane_id,
   )!
   const setTitle = (paneId: string, title: string) =>
-    herdrApiRequest(source.herdrSocket!, 'pane.send_text', {
+    herdrApiRequest(runtime.herdrSocket!, 'pane.send_text', {
       pane_id: paneId,
       text: `printf '\\033]0;${title}\\007'\r`,
     })
@@ -304,8 +308,8 @@ test('official herdr preserves inactive single and split tab titles without atta
         ?.terminal_title_stripped === 'Right task',
     'native OSC titles did not arrive',
   )
-  await herdrApiRequest(source.herdrSocket!, 'pane.focus', { pane_id: right.pane_id })
-  await herdrApiRequest(source.herdrSocket!, 'tab.focus', { tab_id: foreground.windowId })
+  await herdrApiRequest(runtime.herdrSocket!, 'pane.focus', { pane_id: right.pane_id })
+  await herdrApiRequest(runtime.herdrSocket!, 'tab.focus', { tab_id: foreground.windowId })
   const before = await snapshot()
   assert(
     before.panes
@@ -313,7 +317,7 @@ test('official herdr preserves inactive single and split tab titles without atta
       .every((pane) => !pane.focused),
     'inactive API panes reproduce the missing-title condition',
   )
-  const windows = (await listResources(source)).spaces.find(
+  const windows = (await listResources(runtime)).spaces.find(
     (item) => item.id === space.spaceId,
   )!.windows
   assert.equal(
@@ -336,7 +340,7 @@ test('official herdr preserves inactive single and split tab titles without atta
         ?.terminal_title_stripped,
     'native title did not clear',
   )
-  const cleared = (await listResources(source)).spaces
+  const cleared = (await listResources(runtime)).spaces
     .find((item) => item.id === space.spaceId)!
     .windows.find((window) => window.id === split.windowId)!
   assert.equal(cleared.panes.find((pane) => pane.active)?.terminalTitle, '')
@@ -515,15 +519,17 @@ test('SSH herdr discovers native sockets and shares direct API forwarding withou
   const requests = join(root, 'requests')
   const forwards = join(root, 'forwards')
   const previousPath = process.env.PATH
-  const source: Source = {
+  const connection: Connection = {
     id: 'remote-local-client',
     name: 'Remote',
-    runtime: 'herdr',
     transport: 'ssh',
     target: 'ssh://alice@example.test',
+  }
+  const runtime: RuntimeConnection = testRuntimeConnection(connection, {
+    name: 'herdr',
     herdrSession: 'work',
     herdrSocket: join(remoteDir, 'herdr.sock'),
-  }
+  })
   const remote = createServer((socket) => socket.on('data', (data) => socket.write(data)))
   const api = createServer((socket) => {
     let input = ''
@@ -532,7 +538,7 @@ test('SSH herdr discovers native sockets and shares direct API forwarding withou
       if (!input.includes('\n')) return
       const request = JSON.parse(input.split('\n')[0]!)
       input = ''
-      // An open window follows its source through one subscription on the same forward.
+      // An open window follows its connection through one subscription on the same forward.
       if (request.method === 'events.subscribe') {
         socket.write(
           JSON.stringify({ id: request.id, result: { type: 'subscription_started' } }) + '\n',
@@ -637,18 +643,18 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
       { mode: 0o700 },
     )
     process.env.PATH = root
-    const nativeSocket = await nativeSocketForSource(source)
+    const nativeSocket = await nativeSocketForRuntime(runtime)
     assert.equal(
       nativeSocket,
       execFileSync('realpath', [join(remoteDir, 'herdr.sock')], { encoding: 'utf8' }).trim(),
     )
     ;[first, second] = await Promise.all([
-      openTerminal(source, 'space', 'tab'),
-      openTerminal(source, 'space', 'tab'),
+      openTerminal(runtime, 'space', 'tab'),
+      openTerminal(runtime, 'space', 'tab'),
     ])
     assert.equal(typeof first.connect, 'function')
     assert.equal(readFileSync(forwards, 'utf8').trim().split('\n').length, 1)
-    const discovered = await listResources(source)
+    const discovered = await listResources(runtime)
     assert.equal(
       discovered.serverVersion,
       '0.9.5-remote.fixture',
@@ -668,7 +674,7 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
     )
     await second.cleanup()
     second = undefined
-    assert.equal((await listResources(source)).status, 'online')
+    assert.equal((await listResources(runtime)).status, 'online')
     assert.equal(
       readFileSync(forwards, 'utf8').trim().split('\n').length,
       1,
@@ -678,9 +684,9 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
     await first.cleanup()
     first = undefined
     const forwardingCount = () => readFileSync(forwards, 'utf8').trim().split('\n').length
-    await assert.rejects(openTerminal(source, 'space', 'missing'), /no longer belongs/u)
+    await assert.rejects(openTerminal(runtime, 'space', 'missing'), /no longer belongs/u)
     assert.equal(forwardingCount(), 2, 'failed preparation can open a fresh discovery tunnel')
-    first = await openTerminal(source, 'space', 'tab')
+    first = await openTerminal(runtime, 'space', 'tab')
     assert.equal(
       forwardingCount(),
       3,
@@ -690,18 +696,23 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
     first = undefined
     assert.equal(existsSync(requests), false, 'neither discovery nor API calls execute herdr')
 
-    first = await openTerminal(source, 'space', 'tab')
+    first = await openTerminal(runtime, 'space', 'tab')
     const beforeProbe = forwardingCount()
-    assert.deepEqual(await probeSource(source), {
-      status: 'online',
-      serverVersion: '0.9.5-remote.fixture',
-    })
+    assert.deepEqual(
+      await probeConnectionRuntime({
+        ...connection,
+        runtime: 'herdr',
+        herdrSession: 'work',
+        herdrSocket: runtime.herdrSocket,
+      }),
+      { status: 'online', serverVersion: '0.9.5-remote.fixture' },
+    )
     assert.equal(
       forwardingCount(),
       beforeProbe + 1,
       'a draft probe owns a separate temporary forward',
     )
-    assert.equal((await listResources(source)).status, 'online')
+    assert.equal((await listResources(runtime)).status, 'online')
     assert.equal(
       forwardingCount(),
       beforeProbe + 1,
@@ -722,10 +733,10 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
         ),
       )
     await new Promise<void>((resolve) => bridgeServer.listen(localBridgeSocket, resolve))
-    const bridge = await prepareOpenBridge(source, localBridgeSocket)
+    const bridge = await prepareOpenBridge(runtime, localBridgeSocket)
     assert.equal(bridge.nativeSocket, nativeSocket)
     assert.ok(bridge.remoteSocket?.startsWith('/tmp/canvas-bridge-'))
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(runtime.id)
     assert.equal(
       bridge.remoteSocket && existsSync(dirname(bridge.remoteSocket)),
       true,
@@ -741,7 +752,7 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
       connection.once('error', reject)
     })
     assert.equal(fetched, 'download:ticket')
-    const cli = await readySourceCli(source)
+    const cli = await readyConnectionCli(connection)
     assert.equal(cli.node, join(root, 'node'), 'the bootstrap names the Node.js it found')
     assert.match(cli.payload, /\/\.local\/share\/canvas\/cli\/[0-9a-f]{64}\/canvas\.mjs$/u)
     assert(readFileSync(join(root, '.local/bin/canvas'), 'utf8').includes(cli.payload))
@@ -753,7 +764,7 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
       node: cli.node,
       payload: cli.payload,
     }
-    const removeRecord = await writeRemoteBridgeRegistry(source, record)
+    const removeRecord = await writeRemoteBridgeRegistry(runtime, record)
     const registryDirectory = join(root, '.local/state/canvas/bridges'),
       registryName = readdirSync(registryDirectory)[0]!
     assert.equal(statSync(join(registryDirectory, registryName)).mode & 0o777, 0o600)
@@ -765,7 +776,7 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
   } finally {
     await first?.cleanup()
     await second?.cleanup()
-    await closeRuntimeConnections(source.id)
+    await closeRuntimeConnections(runtime.id)
     if (previousPath === undefined) delete process.env.PATH
     else process.env.PATH = previousPath
     await Promise.all(
@@ -777,9 +788,10 @@ process.on('SIGTERM',()=>{ for(const socket of sockets) socket.destroy(); for(co
 
 test('a listing carries the progress its open windows report, and only theirs', () => {
   const window = (id: string) => ({ id, name: id, status: 'unknown' as const, panes: [] })
-  const resource: SourceResource = {
-    id: 'source',
-    name: 'Source',
+  const resource: RuntimeResource = {
+    id: 'runtime',
+    name: 'Herdr',
+    runtime: 'herdr',
     readAt: 0,
     readSequence: 0,
     status: 'online',
@@ -794,9 +806,9 @@ test('a listing carries the progress its open windows report, and only theirs', 
   assert.equal(resource.spaces[0]!.windows[0]!.progress, undefined, 'the listing is not changed')
 })
 
-test('a server run from source names a CLI that plain Node.js starts, as a hand-off runs it', async () => {
-  const source: Source = { id: randomUUID(), name: 'Local', runtime: 'herdr', transport: 'local' }
-  const { node, payload } = await sourceCli(source)
+test('a server run from connection names a CLI that plain Node.js starts, as a hand-off runs it', async () => {
+  const connection: Connection = { id: randomUUID(), name: 'Local', transport: 'local' }
+  const { node, payload } = await connectionCli(connection)
   assert.equal(node, process.execPath)
   // No loader flags: a hand-off is exactly `node <payload> <args>`.
   const result = spawnSync(node, [payload, 'version'], {

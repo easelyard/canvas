@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url'
 // Every colour, type size, radius, shadow and transition length is a token from ui.css, so one
 // role looks the same on every surface. Data colours (program, status, note, file type, terminal
 // palette) live in TypeScript and are not stylesheets.
-const source = fileURLToPath(new URL('../..', import.meta.url))
+const connection = fileURLToPath(new URL('../..', import.meta.url))
 const project = fileURLToPath(new URL('../../../..', import.meta.url))
 const tokens = 'assets/css/ui.css'
 // A deliberately loud test pattern for the viewport diagnostics.
 const exempt = new Set(['components/settings/ViewportDiagnostics.vue'])
-const read = (file: string) => readFileSync(path.join(source, file), 'utf8')
+const read = (file: string) => readFileSync(path.join(connection, file), 'utf8')
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -20,7 +20,7 @@ function files(dir: string): string[] {
     return statSync(file).isDirectory() ? files(file) : /\.(css|vue)$/.test(name) ? [file] : []
   })
 }
-const relative = (file: string) => path.relative(source, file).split(path.sep).join('/')
+const relative = (file: string) => path.relative(connection, file).split(path.sep).join('/')
 
 interface Declaration {
   file: string
@@ -41,7 +41,7 @@ function declarations(file: string, css: string): Declaration[] {
   return found
 }
 
-const sheets = files(source).flatMap((file) => {
+const sheets = files(connection).flatMap((file) => {
   const name = relative(file)
   if (name === tokens || exempt.has(name)) return []
   const text = readFileSync(file, 'utf8')
@@ -50,7 +50,7 @@ const sheets = files(source).flatMap((file) => {
     : [text]
   return styles.flatMap((css) => declarations(name, css))
 })
-const templates = files(source)
+const templates = files(connection)
   .filter((file) => file.endsWith('.vue'))
   .map((file) => ({
     file: relative(file),

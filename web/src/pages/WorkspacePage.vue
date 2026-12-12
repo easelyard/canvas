@@ -230,7 +230,7 @@ watch(
         :overview="!scene.custom.value"
         :captured="
           !!focus.terminal.value &&
-          !!capturedApp(focus.terminal.value.sourceId, focus.terminal.value.windowId)?.visible
+          !!capturedApp(focus.terminal.value.runtimeId, focus.terminal.value.windowId)?.visible
         "
       />
     </div>

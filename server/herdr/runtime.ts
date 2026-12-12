@@ -1,10 +1,12 @@
 // The herdr runtime: its sockets, resources, operations and windows.
 import { ensureSocketTunnel } from '../ssh-tunnels.ts'
-import type { Source } from '../state.ts'
+import type { Duplex } from 'node:stream'
+import { connectTransport } from '../connect-transport.ts'
+import type { RuntimeConnection } from '../state.ts'
 import { createHerdrClient } from '../herdr/client.ts'
 import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
 import { watchHerdr } from './watch.ts'
-import { followSource, type StartWatch } from '../source-follow.ts'
+import { followRuntime, type StartWatch } from '../source-follow.ts'
 import {
   HerdrApiError,
   herdrApiRequest,
@@ -14,7 +16,7 @@ import {
   type HerdrSockets,
 } from '../herdr/api.ts'
 import { aggregateStatus, herdrStatus } from '../../shared/status.ts'
-import { validateSource } from '../source-command.ts'
+import { validateConnection } from '../source-command.ts'
 import { runOperation } from '../source-cli.ts'
 import {
   closeTerminals,
@@ -34,54 +36,67 @@ import {
   type WaitOutcome,
 } from '../runtimes.ts'
 
-async function discoverHerdrSockets(source: Source, signal?: AbortSignal): Promise<HerdrSockets> {
+async function discoverHerdrSockets(
+  connection: RuntimeConnection,
+  signal?: AbortSignal,
+): Promise<HerdrSockets> {
   signal?.throwIfAborted()
-  validateHerdrLocation(source)
-  if (source.transport === 'local') return localHerdrSockets(source)
-  const location = { herdrSocket: source.herdrSocket, herdrSession: source.herdrSession }
+  validateHerdrLocation(connection)
+  if (connection.transport === 'local') return localHerdrSockets(connection)
+  const location = { herdrSocket: connection.herdrSocket, herdrSession: connection.herdrSession }
   return parseHerdrSockets(
-    await runOperation(source, 'herdr-sockets', [JSON.stringify(location)], { signal }),
+    await runOperation(connection, 'herdr-sockets', [JSON.stringify(location)], { signal }),
   )
 }
 
-async function connectedHerdrSockets(source: Source, signal?: AbortSignal): Promise<HerdrSockets> {
-  const paths = await rememberEndpoint(source, () => discoverHerdrSockets(source, signal))
+async function connectedHerdrSockets(
+  connection: RuntimeConnection,
+  signal?: AbortSignal,
+): Promise<{ api: string | Duplex; client: string | Duplex }> {
+  const paths = await rememberEndpoint(connection, () => discoverHerdrSockets(connection, signal))
   signal?.throwIfAborted()
-  if (source.transport === 'local') return paths
+  if (connection.transport === 'connect') {
+    const [api, client] = await Promise.all([
+      connectTransport.openSocket(connection.connectionId, paths.api),
+      connectTransport.openSocket(connection.connectionId, paths.client),
+    ])
+    return { api, client }
+  }
+  if (connection.transport === 'local') return paths
   const tunnel = await ensureSocketTunnel({
-    ...tunnelRequest(source, { 'herdr.sock': paths.api, 'herdr-client.sock': paths.client }),
+    ...tunnelRequest(connection, { 'herdr.sock': paths.api, 'herdr-client.sock': paths.client }),
     signal,
   })
   return { api: tunnel.sockets['herdr.sock']!, client: tunnel.sockets['herdr-client.sock']! }
 }
 
-/** Pane titles of each followed herdr source, as its watch is told them. */
+/** Pane titles of each followed herdr connection, as its watch is told them. */
 const followedTitles = new Map<string, PaneTitles>()
-onRelease((sourceId) => {
+onRelease((connectionId) => {
   for (const [id, titles] of followedTitles)
-    if (sourceId === undefined || id === sourceId) {
+    if (connectionId === undefined || id === connectionId) {
       followedTitles.delete(id)
       titles.clear()
     }
 })
-function titlesOf(source: Source): PaneTitles {
-  let titles = followedTitles.get(source.id)
-  if (!titles) followedTitles.set(source.id, (titles = new PaneTitles()))
+function titlesOf(connection: RuntimeConnection): PaneTitles {
+  let titles = followedTitles.get(connection.id)
+  if (!titles) followedTitles.set(connection.id, (titles = new PaneTitles()))
   return titles
 }
 
-const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
-  validateSource(source)
-  const titles = titlesOf(source)
+const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) => {
+  validateConnection(connection)
+  const titles = titlesOf(connection)
   try {
-    const { api } = await connectedHerdrSockets(source, signal)
+    const { api } = await connectedHerdrSockets(connection, signal)
     const watching = watchHerdr(api, {
-      snapshot: (result, read) => handlers.snapshot(listing(source, result), read),
+      snapshot: (result, read) => handlers.snapshot(listing(connection, result), read),
       pane: (record) => titles.update(record),
       ended(error) {
         // What it said may be out of date, and it may listen elsewhere when it is back.
         titles.clear()
-        forgetEndpoint(source)
+        forgetEndpoint(connection)
         handlers.ended(error)
       },
     })
@@ -93,13 +108,13 @@ const watch: StartWatch<RuntimeListing> = async (source, handlers, signal) => {
       },
     }
   } catch (error) {
-    forgetEndpoint(source)
+    forgetEndpoint(connection)
     throw error
   }
 }
 
 async function requestHerdr(
-  source: Source,
+  connection: RuntimeConnection,
   method: string,
   params: Record<string, unknown> = {},
   signal?: AbortSignal,
@@ -107,15 +122,15 @@ async function requestHerdr(
   /** Input's last check, as the request is issued. */
   ready?: () => void,
 ) {
-  validateSource(source)
-  return holding(source, async () => {
+  validateConnection(connection)
+  return holding(connection, async () => {
     try {
-      const { api } = await connectedHerdrSockets(source, signal)
+      const { api } = await connectedHerdrSockets(connection, signal)
       ready?.()
       return await herdrApiRequest(api, method, params, { signal, timeoutMs })
     } catch (error) {
       // Only a server that was not reached may listen elsewhere now.
-      if (!(error instanceof HerdrApiError) && !signal?.aborted) forgetEndpoint(source)
+      if (!(error instanceof HerdrApiError) && !signal?.aborted) forgetEndpoint(connection)
       throw error
     }
   })
@@ -127,12 +142,15 @@ function name(value: string): string {
   return value.trim()
 }
 
-async function resources(source: Source, signal?: AbortSignal): Promise<RuntimeListing> {
-  return listing(source, await requestHerdr(source, 'session.snapshot', {}, signal))
+async function resources(
+  connection: RuntimeConnection,
+  signal?: AbortSignal,
+): Promise<RuntimeListing> {
+  return listing(connection, await requestHerdr(connection, 'session.snapshot', {}, signal))
 }
 
 /** What Canvas lists of a `session.snapshot`. */
-function listing(source: Source, response: Record<string, unknown>): RuntimeListing {
+function listing(connection: RuntimeConnection, response: Record<string, unknown>): RuntimeListing {
   const snapshot = response.snapshot as {
     version?: unknown
     agents: Array<{ pane_id: string; state_change_seq: number }>
@@ -159,8 +177,8 @@ function listing(source: Source, response: Record<string, unknown>): RuntimeList
     )
   )
     throw new Error('Unexpected herdr snapshot response')
-  // A followed source's titles may be newer than this snapshot: per pane, the newer wins.
-  const titles = followedTitles.get(source.id)
+  // A followed connection's titles may be newer than this snapshot: per pane, the newer wins.
+  const titles = followedTitles.get(connection.id)
   titles?.replace(snapshot.panes as PaneRecord[])
   // PaneInfo.focused is global; layouts retain each tab's selected pane.
   const focusedPanes = new Map(
@@ -217,8 +235,8 @@ function createdWindow(response: Record<string, unknown>): { spaceId: string; wi
   return { spaceId: tab.workspace_id, windowId: tab.tab_id }
 }
 
-async function requireSpace(source: Source, spaceId: string, windowId?: string) {
-  const { spaces } = await resources(source)
+async function requireSpace(connection: RuntimeConnection, spaceId: string, windowId?: string) {
+  const { spaces } = await resources(connection)
   const space = spaces.find((space) => space.id === spaceId)
   if (!space) throw new Error('Space no longer exists; refresh the overview')
   if (windowId && !space.windows.some((window) => window.id === windowId))
@@ -239,9 +257,9 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', done, { once: true })
   })
 /** A pane's agent status, or undefined once herdr no longer has the pane. */
-async function paneStatus(source: Source, pane: string, signal?: AbortSignal) {
+async function paneStatus(connection: RuntimeConnection, pane: string, signal?: AbortSignal) {
   try {
-    const result = await requestHerdr(source, 'pane.get', { pane_id: pane }, signal)
+    const result = await requestHerdr(connection, 'pane.get', { pane_id: pane }, signal)
     return String((result.pane as { agent_status?: unknown }).agent_status ?? 'unknown')
   } catch (error) {
     if (error instanceof HerdrApiError && /not found/u.test(error.message)) return
@@ -250,14 +268,14 @@ async function paneStatus(source: Source, pane: string, signal?: AbortSignal) {
 }
 /** Core's wait, as far as herdr can tell: its agent status, checked twice a second. */
 async function waitForStatus(
-  source: Source,
+  connection: RuntimeConnection,
   pane: string,
   seconds: number,
   signal: AbortSignal,
 ): Promise<WaitOutcome> {
   const deadline = Date.now() + seconds * 1000
   for (;;) {
-    const status = await paneStatus(source, pane, signal)
+    const status = await paneStatus(connection, pane, signal)
     if (status === undefined) return { ended: true, reason: 'exit', status: null }
     // As in Core, a program that never reported a status is working until it exits.
     if (status !== 'working' && status !== 'unknown')
@@ -277,13 +295,13 @@ const timedOut = (error: unknown) =>
  * follow a send; a wait for output also matches output printed before it began.
  */
 const control: TerminalControl = {
-  async read(source, pane, lines, signal) {
+  async read(connection, pane, lines, signal) {
     const result = await requestHerdr(
-      source,
+      connection,
       'pane.read',
       {
         pane_id: pane,
-        source: 'recent',
+        connection: 'recent',
         format: 'text',
         ...(lines !== undefined ? { lines } : {}),
       },
@@ -292,9 +310,9 @@ const control: TerminalControl = {
     const read = result.read as { text?: unknown; truncated?: unknown }
     return { text: String(read.text ?? ''), complete: read.truncated !== true }
   },
-  async send(source, pane, text, { wait, timeout }, { signal, ready }) {
+  async send(connection, pane, text, { wait, timeout }, { signal, ready }) {
     await requestHerdr(
-      source,
+      connection,
       'pane.send_input',
       { pane_id: pane, text, keys: ['enter'] },
       signal,
@@ -302,22 +320,29 @@ const control: TerminalControl = {
       ready,
     )
     return wait
-      ? { wait: await waitForStatus(source, pane, timeout ?? DEFAULT_WAIT_SECONDS, signal) }
+      ? { wait: await waitForStatus(connection, pane, timeout ?? DEFAULT_WAIT_SECONDS, signal) }
       : {}
   },
-  async keys(source, pane, keys, _caller, { signal, ready }) {
-    await requestHerdr(source, 'pane.send_keys', { pane_id: pane, keys }, signal, undefined, ready)
+  async keys(connection, pane, keys, { input: { signal, ready } }) {
+    await requestHerdr(
+      connection,
+      'pane.send_keys',
+      { pane_id: pane, keys },
+      signal,
+      undefined,
+      ready,
+    )
   },
-  async wait(source, pane, { timeout, output }, signal) {
+  async wait(connection, pane, { timeout, output }, signal) {
     const seconds = timeout ?? DEFAULT_WAIT_SECONDS
-    if (output === undefined) return waitForStatus(source, pane, seconds, signal)
+    if (output === undefined) return waitForStatus(connection, pane, seconds, signal)
     try {
       await requestHerdr(
-        source,
+        connection,
         'pane.wait_for_output',
         {
           pane_id: pane,
-          source: 'recent',
+          connection: 'recent',
           match: { type: 'substring', value: output },
           timeout_ms: seconds * 1000,
         },
@@ -331,11 +356,11 @@ const control: TerminalControl = {
     }
   },
   // Core's stop key: Escape for a program that reports its status, else Ctrl+C.
-  async interrupt(source, pane, _timeout, { signal, ready }) {
-    const status = await paneStatus(source, pane, signal)
+  async interrupt(connection, pane, { input: { signal, ready } }) {
+    const status = await paneStatus(connection, pane, signal)
     const key = status && status !== 'unknown' ? 'esc' : 'ctrl+c'
     await requestHerdr(
-      source,
+      connection,
       'pane.send_keys',
       { pane_id: pane, keys: [key] },
       signal,
@@ -349,41 +374,41 @@ const control: TerminalControl = {
 /** herdr, through its API socket and its native client endpoint. */
 export const herdrRuntime: Runtime = {
   control,
-  async version(source, signal) {
-    const { serverVersion } = await resources(source, signal)
+  async version(connection, signal) {
+    const { serverVersion } = await resources(connection, signal)
     if (!serverVersion) throw new Error('Herdr did not report a server version')
     return serverVersion
   },
-  resources: (source) => resources(source),
-  nativeSocket: async (source) =>
-    (await rememberEndpoint(source, () => discoverHerdrSockets(source))).api,
+  resources: (connection) => resources(connection),
+  nativeSocket: async (connection) =>
+    (await rememberEndpoint(connection, () => discoverHerdrSockets(connection))).api,
   watch,
-  async createSpace(source, label, sourceSpaceId) {
-    if (sourceSpaceId) await requireSpace(source, sourceSpaceId)
+  async createSpace(connection, label, sourceSpaceId) {
+    if (sourceSpaceId) await requireSpace(connection, sourceSpaceId)
     return createdWindow(
-      await requestHerdr(source, 'workspace.create', {
+      await requestHerdr(connection, 'workspace.create', {
         ...(label?.trim() ? { label: name(label) } : {}),
         ...(sourceSpaceId ? { source_workspace_id: sourceSpaceId } : {}),
         focus: false,
       }),
     )
   },
-  async renameSpace(source, spaceId, label) {
+  async renameSpace(connection, spaceId, label) {
     label = name(label)
-    await requireSpace(source, spaceId)
-    await requestHerdr(source, 'workspace.rename', { workspace_id: spaceId, label })
+    await requireSpace(connection, spaceId)
+    await requestHerdr(connection, 'workspace.rename', { workspace_id: spaceId, label })
   },
-  async closeSpace(source, spaceId) {
-    const space = await requireSpace(source, spaceId)
+  async closeSpace(connection, spaceId) {
+    const space = await requireSpace(connection, spaceId)
     await closeTerminals(
-      (terminal) => terminal.sourceId === source.id && terminal.spaceId === spaceId,
+      (terminal) => terminal.connectionId === connection.id && terminal.spaceId === spaceId,
     )
-    await requestHerdr(source, 'workspace.close', { workspace_id: spaceId })
+    await requestHerdr(connection, 'workspace.close', { workspace_id: spaceId })
     // Membership can change while the close is in flight. Never remove a tab
     // that survived in another space, or infer removal from a failed discovery.
     let after
     try {
-      after = await resources(source)
+      after = await resources(connection)
     } catch {
       return []
     }
@@ -392,42 +417,49 @@ export const herdrRuntime: Runtime = {
     )
     return space.windows.map((window) => window.id).filter((id) => !remaining.has(id))
   },
-  async createWindow(source, spaceId, label) {
-    await requireSpace(source, spaceId)
+  async createWindow(connection, spaceId, label) {
+    await requireSpace(connection, spaceId)
     return createdWindow(
-      await requestHerdr(source, 'tab.create', {
+      await requestHerdr(connection, 'tab.create', {
         workspace_id: spaceId,
         ...(label?.trim() ? { label: name(label) } : {}),
         focus: false,
       }),
     )
   },
-  async renameWindow(source, spaceId, windowId, label) {
+  async renameWindow(connection, spaceId, windowId, label) {
     label = name(label)
-    await requireSpace(source, spaceId, windowId)
-    await requestHerdr(source, 'tab.rename', { tab_id: windowId, label })
+    await requireSpace(connection, spaceId, windowId)
+    await requestHerdr(connection, 'tab.rename', { tab_id: windowId, label })
   },
-  async closeWindow(source, spaceId, windowId) {
-    await requireSpace(source, spaceId, windowId)
+  async closeWindow(connection, spaceId, windowId) {
+    await requireSpace(connection, spaceId, windowId)
     await closeTerminals(
-      (terminal) => terminal.sourceId === source.id && terminal.windowId === windowId,
+      (terminal) => terminal.connectionId === connection.id && terminal.windowId === windowId,
     )
-    await requestHerdr(source, 'tab.close', { tab_id: windowId })
+    await requestHerdr(connection, 'tab.close', { tab_id: windowId })
   },
-  async openTerminal(source, spaceId, windowId) {
-    const sockets = await connectedHerdrSockets(source)
-    // An open window follows its source for the titles.
-    const titles = titlesOf(source)
-    const following = followSource(source, watch, { snapshot() {}, failed() {} })
-    const { cleanup } = trackTerminal(source, spaceId, windowId, () => following[Symbol.dispose]())
+  async openTerminal(connection, spaceId, windowId) {
+    const sockets = await connectedHerdrSockets(connection)
+    // An open window follows its connection for the titles.
+    const titles = titlesOf(connection)
+    const following = followRuntime(connection, watch, { snapshot() {}, failed() {} })
+    const { cleanup } = trackTerminal(connection, spaceId, windowId, () =>
+      following[Symbol.dispose](),
+    )
     return {
       connect: (cols, rows) =>
         createHerdrClient({
-          socketPath: sockets.client,
+          socketPath: typeof sockets.client === 'string' ? sockets.client : '',
+          ...(typeof sockets.client === 'string' ? {} : { socket: sockets.client }),
           tabId: windowId,
           cols,
           rows,
-          readSelection: (params) => herdrApiRequest(sockets.api, 'pane.selection.read', params),
+          readSelection: (params) => {
+            if (typeof sockets.api !== 'string')
+              throw new Error('herdr API selection is unavailable over Connect')
+            return herdrApiRequest(sockets.api, 'pane.selection.read', params)
+          },
           titles,
         }),
       cleanup,

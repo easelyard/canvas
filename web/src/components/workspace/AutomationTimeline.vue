@@ -45,7 +45,7 @@ const summary = (dot: AutomationDot) =>
     .map(({ kind, count }) => t(`automation.summary.${kind}`, { count }))
     .join(' · ')
 const entryKey = (entry: AutomationEntry, index: number) =>
-  `${entry.kind}:${entry.target?.sourceId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
+  `${entry.kind}:${entry.target?.runtimeId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
 const target = (entry: AutomationEntry): AutomationLogTarget | undefined => entry.target
 /** Every row of every window, in the order the server kept them: newest first. */
 const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
