@@ -76,9 +76,9 @@ export function createApp(
 
   const publicApi = new Hono<AppEnv>()
   publicApi.post('/api/connect/pair', async (c) => {
+    // One token per connection, whatever brought its machine up: the token says who it is.
     const connection = store.connectionForToken(bearerToken(c.req.header('authorization')))
-    if (!connection || connection.transport !== 'connect')
-      return c.json({ error: 'Connection token is invalid' }, 401)
+    if (!connection) return c.json({ error: 'Connection token is invalid' }, 401)
     return c.json({ connectionId: connection.id, name: connection.name })
   })
   publicApi.route('/', authPublicApi)
