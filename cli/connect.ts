@@ -28,6 +28,7 @@ import { readFileTo, regularFiles } from './internal/files.ts'
 import { removeInboxFiles, writeInboxFile } from './internal/inbox.ts'
 import { install, payloadRoot } from './internal/install.ts'
 import { CanvasError, UsageError } from './terminal.ts'
+import { isSocketPath } from '../shared/socket-path.ts'
 import { quoteSegment, serveStatic } from './static-server.ts'
 
 /** The pairing URL the Connections page gives: the instance's address and this Connection's token. */
@@ -425,8 +426,8 @@ async function serveStream(stream: Duplex, request: StreamRequest) {
 }
 
 /** Unix sockets and Windows named pipes, both as a path Node.js connects to. */
-function socketPath(path: string): string | { host: string; port: number } {
-  if (platform() === 'win32' ? path.startsWith('\\\\') : path.startsWith('/')) return path
+function socketPath(path: string): string {
+  if (isSocketPath(path)) return path
   throw new CanvasError('Invalid runtime socket path')
 }
 

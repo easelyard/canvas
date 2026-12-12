@@ -2,19 +2,15 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
+import { isSocketPath } from '../../shared/socket-path.ts'
 
 export interface CoreLocation {
   herdrSocket?: string
   herdrSession?: string
 }
 export function validateCoreLocation(location: CoreLocation): void {
-  if (
-    location.herdrSocket !== undefined &&
-    (!location.herdrSocket.startsWith('/') ||
-      location.herdrSocket.length > 1000 ||
-      /[:\x00-\x1f\x7f]/u.test(location.herdrSocket))
-  )
-    throw new Error('Core socket must be an absolute Unix socket path')
+  if (location.herdrSocket !== undefined && !isSocketPath(location.herdrSocket))
+    throw new Error('Core socket must be an absolute socket path')
   if (
     location.herdrSession !== undefined &&
     (!/^[a-zA-Z0-9_.-]{1,64}$/u.test(location.herdrSession) ||

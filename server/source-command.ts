@@ -118,6 +118,8 @@ export async function editorAuthority(
       port: Number(process.env.CANVAS_PUBLIC_SSH_PORT || 22),
     }
   }
+  // A paired Canvas Connect machine names no SSH address here: only its own people do.
+  if (connection.transport !== 'ssh') throw new Error('The machine has no SSH address to open')
   // Resolve an existing connection's SSH alias and defaults on the Canvas server.
   // Only these three non-secret fields leave this function; identity paths,
   // jump commands and the rest of the client's configuration never enter URLs.

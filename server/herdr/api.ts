@@ -5,6 +5,7 @@ import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 import { tmpdir } from 'node:os'
 import { dirname, join, parse } from 'node:path'
+import { isSocketPath } from '../../shared/socket-path.ts'
 
 export interface HerdrLocation {
   herdrSocket?: string
@@ -20,13 +21,8 @@ export type HerdrSocketProvider = string | (() => Promise<Duplex>)
 export type HerdrEndpoint = HerdrSocketProvider | Duplex
 
 export function validateHerdrLocation(location: HerdrLocation): void {
-  if (
-    location.herdrSocket !== undefined &&
-    (!location.herdrSocket.startsWith('/') ||
-      location.herdrSocket.length > 1000 ||
-      /[:\x00-\x1f\x7f]/u.test(location.herdrSocket))
-  )
-    throw new Error('Herdr socket must be an absolute Unix socket path')
+  if (location.herdrSocket !== undefined && !isSocketPath(location.herdrSocket))
+    throw new Error('Herdr socket must be an absolute socket path')
   if (
     location.herdrSession !== undefined &&
     (!/^[a-zA-Z0-9_.-]{1,64}$/u.test(location.herdrSession) ||
@@ -53,7 +49,7 @@ export function herdrSocketPaths(
     join(root, ...(session === 'default' ? [] : ['sessions', session]), 'herdr.sock')
   const stem = parse(api).name
   const client = join(dirname(api), `${stem}-client.sock`)
-  if (!api.startsWith('/') || !client.startsWith('/'))
+  if (!isSocketPath(api) || !isSocketPath(client))
     throw new Error('Herdr configuration directory must be absolute')
   return { api, client }
 }
@@ -83,12 +79,7 @@ export function parseHerdrSockets(text: string): HerdrSockets {
     throw new Error('Invalid herdr socket discovery response')
   const paths = value as Record<string, unknown>
   for (const key of ['api', 'client'])
-    if (
-      typeof paths[key] !== 'string' ||
-      !(paths[key] as string).startsWith('/') ||
-      (paths[key] as string).length > 1000 ||
-      /[:\x00-\x1f\x7f]/u.test(paths[key] as string)
-    )
+    if (typeof paths[key] !== 'string' || !isSocketPath(paths[key] as string))
       throw new Error('Invalid herdr socket discovery response')
   return { api: paths.api as string, client: paths.client as string }
 }
