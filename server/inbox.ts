@@ -83,16 +83,20 @@ export async function writeInboxFile(
     settle(undefined, new Error('cancelled'))
   }
   signal.addEventListener('abort', cancelled, { once: true })
+  /** A destroyed stream never drains: the write waits for either, and goes on to the answer. */
+  const drained = () =>
+    Promise.race([once(stream, 'drain').catch(() => {}), once(stream, 'close').catch(() => {})])
   try {
     let sent = 0
     for await (const chunk of bytes) {
       signal.throwIfAborted()
+      if (stream.destroyed) break
       sent += chunk.byteLength
       if (sent > file.size) throw new Error('sizeMismatch')
-      if (!stream.write(chunk)) await once(stream, 'drain')
+      if (!stream.write(chunk)) await drained()
       if (!settled) progress(sent)
     }
-    if (sent !== file.size) throw new Error('incomplete')
+    if (sent !== file.size && !settled) throw new Error('incomplete')
     // The machine answers at the declared length: a WebSocket stream has no half-close to wait on.
     const path = await answer.promise
     stream.destroy()

@@ -1,5 +1,5 @@
 // `canvas internal <operation>`: what launchers and local previews run on this machine.
-import { configSchema, saveConfig } from './config.ts'
+import { configSchema, readConfig, saveConfig } from './config.ts'
 import { install, ready } from './internal/install.ts'
 import { Refusal } from './internal/refusal.ts'
 import { serveStatic } from './static-server.ts'
@@ -26,10 +26,24 @@ const operations: Record<string, (args: string[]) => Promise<void>> = {
   'serve-preview': ([root]) => servePreview(root),
   ready: async ([node]) => print(await ready(node, process.argv[1]!)),
   install: async ([hash, node]) => print(await install(hash, node, process.argv[1]!)),
-  configure: async () => {
+  configure: async (args) => {
     const parsed = configSchema.safeParse(JSON.parse(await stdinText()))
     if (!parsed.success) throw new Refusal('Invalid Canvas connection configuration')
+    const existing = await readConfig().catch(() => undefined)
+    if (
+      existing &&
+      existing.connectionId !== parsed.data.connectionId &&
+      !args.includes('--replace')
+    )
+      throw new Refusal(
+        `This machine is already connected to ${existing.name}; only one Canvas instance may use it`,
+      )
     await saveConfig(parsed.data)
+  },
+  /** The connection this machine is configured for, as launchers check one instance per machine. */
+  configured: async () => {
+    const existing = await readConfig().catch(() => undefined)
+    print(existing ? { connectionId: existing.connectionId } : {})
   },
 }
 

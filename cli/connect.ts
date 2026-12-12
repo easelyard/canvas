@@ -126,6 +126,9 @@ class Frames {
 type Handshake = { ready: ReadyFrame; frames: Frames } | { upgrade: Build; frames: Frames }
 
 /** Auth and hello, then the server's answer: ready, or the build this machine should run instead. */
+/** The server refused this machine for good: a retry cannot help, so the launcher ends. */
+class Refused extends CanvasError {}
+
 function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['role']) {
   const frames = new Frames()
   return new Promise<Handshake>((resolve, reject) => {
@@ -141,7 +144,7 @@ function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['r
       const text = reason.toString()
       fail(
         code === 1008
-          ? new CanvasError(`Canvas rejected this connection: ${text || 'pair it again'}`)
+          ? new Refused(`Canvas rejected this connection: ${text || 'pair it again'}`)
           : new CanvasError(`Canvas connection closed (${code || 'no answer'})`),
       )
     }
@@ -308,6 +311,10 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
     } catch (error) {
       // The failed socket is this attempt's alone; the next attempt dials a new one.
       socket.terminate()
+      if (error instanceof Refused) {
+        process.stderr.write(`canvas: ${error.message}\n`)
+        process.exit(1)
+      }
       process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
     }
     await new Promise((resolve) => setTimeout(resolve, delay))

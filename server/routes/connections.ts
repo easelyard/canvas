@@ -46,10 +46,13 @@ export const connectionsApi = new Hono<AppEnv>()
     if (input.id) return c.json({ error: 'ID is assigned by the server' }, 400)
     validateConnection({ ...input, id: 'new' } as Connection)
     const saved = store.put('connection', input)
-    // Every connection carries one remote token; a machine uses it whether the server's launcher
-    // brings it up or its owner pairs it.
-    const token = store.issueConnectionToken(saved.id)
-    return c.json({ ...saved, token }, 201)
+    // A pairing URL needs a token now; the server's own launcher issues the token it will use.
+    return c.json(
+      saved.transport === 'connect'
+        ? { ...saved, token: store.issueConnectionToken(saved.id) }
+        : saved,
+      201,
+    )
   })
   .post('/api/connections/:id/runtimes', async (c) => {
     const { store, options, getConnection } = c.var.app

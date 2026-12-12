@@ -33,6 +33,8 @@ export class NotificationIntake implements Disposable {
   >()
   private readonly delivered = new Map<string, CompletionToken>()
   private readonly boots = new Map<string, string>()
+  /** Which connection each runtime belongs to, for forgetting a whole connection. */
+  private readonly owners = new Map<string, string>()
 
   constructor(
     private readonly reads: CompletionReads | undefined,
@@ -50,6 +52,7 @@ export class NotificationIntake implements Disposable {
       this.reads?.observeSnapshot(connection, snapshot.windows, snapshot.state, owner)
       if (this.boots.get(connection.id) !== snapshot.state.bootId) {
         this.boots.set(connection.id, snapshot.state.bootId)
+        this.owners.set(connection.id, connection.connectionId)
         for (const window of snapshot.windows)
           for (const pane of window.panes) {
             const token = this.reads?.completion(connection, pane.id)?.completion || pane.completion
@@ -104,17 +107,22 @@ export class NotificationIntake implements Disposable {
 
   /** Forgets everything about the connection, which is closing. */
   forget(connectionId: string) {
-    this.boots.delete(connectionId)
+    for (const [runtimeId, owner] of this.owners)
+      if (owner === connectionId) {
+        this.owners.delete(runtimeId)
+        this.boots.delete(runtimeId)
+        for (const key of this.delivered.keys())
+          if (key.startsWith(`${runtimeId}/`)) this.delivered.delete(key)
+      }
     for (const [key, pending] of this.pending)
       if (pending.connection.connectionId === connectionId) {
         clearTimeout(pending.timer)
         this.pending.delete(key)
       }
-    for (const key of this.delivered.keys())
-      if (key.startsWith(`${connectionId}/`)) this.delivered.delete(key)
   }
 
   forgetRuntime(runtimeId: string) {
+    this.owners.delete(runtimeId)
     this.boots.delete(runtimeId)
     for (const [key, pending] of this.pending)
       if (pending.connection.id === runtimeId) {

@@ -83,6 +83,19 @@ export class ConnectService {
     return this.foregrounds.has(connectionId)
   }
 
+  /** The Connections a foreground keeps connected right now. */
+  connected(): string[] {
+    return [...this.foregrounds.keys()]
+  }
+
+  /** The Connection is gone: its machine link ends, and its next connect is refused at sign-in. */
+  disconnect(connectionId: string) {
+    const foreground = this.foregrounds.get(connectionId)
+    if (!foreground) return
+    this.fail(foreground, new ConnectionOffline())
+    foreground.socket.close(1000, 'Connection removed')
+  }
+
   /** Asks the machine to open a stream and resolves with it once the machine dialled back. */
   async openStream(
     connectionId: string,

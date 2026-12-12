@@ -308,7 +308,7 @@ test('connection identity preserves transport and SSH endpoint settings', () => 
     assert.notEqual(connectionKey(remote), connectionKey({ ...remote, ...patch }))
 })
 
-test('every new connection carries a token that names it, whatever its transport', async (t) => {
+test('a Canvas Connect connection gets a naming token at creation; launchers issue theirs', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-connection-token-'))
   const store = new Store(join(dir, 'state.db'))
   t.after(() => {
@@ -336,21 +336,21 @@ test('every new connection carries a token that names it, whatever its transport
     return response
   }
   const create = async (body: object) =>
-    (await (await call('/api/connections', 'POST', body)).json()) as Connection & { token: string }
-  const created = [
-    await create({ name: 'Local', transport: 'local' }),
-    await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' }),
-    await create({ name: 'Paired', transport: 'connect' }),
-  ]
-  for (const connection of created) {
-    assert.match(connection.token, /^[A-Za-z0-9_-]{43}$/u)
-    assert.equal(store.connectionForToken(connection.token)?.id, connection.id)
-  }
-  assert.equal(new Set(created.map((connection) => connection.token)).size, created.length)
+    (await (await call('/api/connections', 'POST', body)).json()) as Connection & {
+      token?: string
+    }
+  // A pairing URL needs a token when the connection is made; a launcher issues the one it runs.
+  const paired = await create({ name: 'Paired', transport: 'connect' })
+  assert.match(paired.token!, /^[A-Za-z0-9_-]{43}$/u)
+  assert.equal(store.connectionForToken(paired.token!)?.id, paired.id)
+  const local = await create({ name: 'Local', transport: 'local' })
+  const ssh = await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' })
+  for (const connection of [local, ssh])
+    assert.equal(Object.hasOwn(connection, 'token'), false, 'its launcher issues the token it uses')
   assert.equal(
     (
       await app.request('http://localhost/api/state', {
-        headers: { Authorization: `Bearer ${created[0]!.token}` },
+        headers: { Authorization: `Bearer ${paired.token}` },
       })
     ).status,
     401,
@@ -358,13 +358,13 @@ test('every new connection carries a token that names it, whatever its transport
   )
   // Moving a connection to Canvas Connect pairs its machine again with a fresh token.
   const repaired = (await (
-    await call(`/api/connections/${created[0]!.id}`, 'PATCH', { transport: 'connect' })
+    await call(`/api/connections/${local.id}`, 'PATCH', { transport: 'connect' })
   ).json()) as Connection & { token: string }
-  assert.equal(store.connectionForToken(created[0]!.token), undefined)
-  assert.equal(store.connectionForToken(repaired.token)?.id, created[0]!.id)
+  assert.match(repaired.token, /^[A-Za-z0-9_-]{43}$/u)
+  assert.equal(store.connectionForToken(repaired.token)?.id, local.id)
   // Removing a connection retires the token it handed out.
-  await call(`/api/connections/${created[1]!.id}`, 'DELETE')
-  assert.equal(store.connectionForToken(created[1]!.token), undefined)
+  await call(`/api/connections/${paired.id}`, 'DELETE')
+  assert.equal(store.connectionForToken(paired.token!), undefined)
   const state = (await (await call('/api/state')).json()) as { connections: Connection[] }
   assert.equal(state.connections.length, 2)
   for (const connection of state.connections)

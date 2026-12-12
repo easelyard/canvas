@@ -24,7 +24,7 @@ import {
 } from './runtimes.ts'
 import { ConnectionWatchers } from './source-watchers.ts'
 import { editorAuthority } from './source-command.ts'
-import { OpenDownloadService } from './open-download.ts'
+import { MAX_HEADER, OpenDownloadService } from './open-download.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
 import { AutomationService } from './automation.ts'
 import { bridgeRefusal, cliSettingsOf } from './cli-permissions.ts'
@@ -236,7 +236,8 @@ documents.use('/api/document/:id/*', async (c, next) => {
 const documentListener = getRequestListener(documents.fetch)
 app.use('*', serveCanvasStatic(staticDir))
 const requestListener = getRequestListener(app.fetch)
-const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 })
+// A command socket's first message is its whole header line, which may use the full allowance.
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_HEADER + 64 * 1024 })
 let stopping = false
 /** Ends a socket whose session ended; true if it did. */
 function endExpired(ws: WebSocket) {
@@ -256,11 +257,12 @@ heartbeat.unref()
 /** The address machines reach this server at: loopback when bound, else the first real address. */
 function machineHost(hosts: string[]) {
   const loopback = ['127.0.0.1', '::1', 'localhost']
-  return (
+  const chosen =
     hosts.find((host) => loopback.includes(host)) ??
     hosts.find((host) => host !== '0.0.0.0' && host !== '::') ??
     '127.0.0.1'
-  )
+  // An IPv6 address is bracketed wherever it is used: a URL, an `ssh -R` forward.
+  return chosen.includes(':') ? `[${chosen}]` : chosen
 }
 
 let connectBuild: Promise<Build> | undefined
@@ -317,6 +319,8 @@ function serveConnectSocket(ws: WebSocket) {
 /** A machine says what it runs: this build (a session or command), or one to replace itself with. */
 async function hello(connection: Connection, ws: WebSocket, frame: Record<string, unknown>) {
   const server = await serverBuild()
+  // The machine may have gone while the build was read: nothing is registered for a dead link.
+  if (ws.readyState !== WebSocket.OPEN) return
   const build = frame.build as Build | undefined
   if (
     !build ||

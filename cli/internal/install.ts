@@ -87,8 +87,9 @@ async function pruneStale(keep: string) {
   const root = payloadRoot()
   for (const name of await readdir(root).catch(() => [] as string[])) {
     const path = join(root, name)
-    if (path === keep || name.startsWith('.incoming.')) continue
+    if (path === keep) continue
     const info = await lstat(path).catch(() => undefined)
+    // An interrupted install's `.incoming.*` copy is stale on the same clock as a payload.
     if (info?.isDirectory() && Date.now() - info.mtimeMs > STALE_MS)
       await rm(path, { recursive: true, force: true })
   }
@@ -103,14 +104,11 @@ export async function ready(node: string | undefined, payload: string) {
   const directory = dirname(payload)
   const now = new Date()
   await utimes(directory, now, now).catch(() => {})
-  // The launcher is a convenience: a home it cannot safely write to leaves `canvas` unchanged,
-  // while the bridge still names this payload for every `canvas` that hands off to it.
+  // The launcher is a convenience: a home it cannot write leaves `canvas` unchanged, while the
+  // payload still serves every command the machine runs.
   const launcher = await writeLauncher(node, payload).then(
     () => true,
-    (error: unknown) => {
-      if (error instanceof Refusal) return false
-      throw error
-    },
+    () => false,
   )
   if (dirname(directory) === payloadRoot()) await pruneStale(directory)
   return { node, payload, launcher }

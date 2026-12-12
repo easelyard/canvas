@@ -56,10 +56,15 @@ if [ ! -f "$payload" ]; then printf 'missing\n%s\n' "$node"; exit 0; fi
 if [ "$action" = state ]; then
   mkdir -p "$HOME/.local/state/canvas" || exit 1
   rm -f "$sock"
-  printf 'present\n%s\n%s\n%s\n' "$node" "$payload" "$sock"
+  configured=$("$node" "$payload" internal configured 2>/dev/null | tail -n 1)
+  printf 'present\n%s\n%s\n%s\n%s\n' "$node" "$payload" "$sock" "$configured"
   exit 0
 fi
-"$node" "$payload" internal configure || exit 1
+if [ "${'$'}{3:-}" = replace ]; then
+  "$node" "$payload" internal configure --replace || exit 1
+else
+  "$node" "$payload" internal configure || exit 1
+fi
 exec "$node" "$payload" connect`
 
 /** The Connection a machine request is for: a joined runtime names its owner, never itself. */
@@ -68,6 +73,9 @@ const ownerId = (connection: Connection | RuntimeConnection) =>
 
 interface Launcher {
   key: string
+  stopped: boolean
+  /** This launcher's child processes, ended the moment the launcher is replaced or stopped. */
+  running: Set<ChildProcess>
   stop: () => void
 }
 
@@ -108,7 +116,11 @@ export class Machines {
       present.add(connection.id)
       this.ensure(connection)
     }
-    for (const id of this.launchers.keys()) if (!present.has(id)) this.stop(id)
+    for (const id of [...this.launchers.keys(), ...this.options.connect.connected()])
+      if (!present.has(id)) {
+        this.stop(id)
+        this.options.connect.disconnect(id)
+      }
   }
 
   ensure(connection: Connection) {
@@ -118,14 +130,18 @@ export class Machines {
     current?.stop()
     this.launchers.delete(connection.id)
     if (connection.transport === 'connect') return
-    const launcher: Launcher = { key, stop: () => {} }
-    let stopped = false
-    launcher.stop = () => {
-      stopped = true
-      launcher.stop = () => {}
+    const launcher: Launcher = {
+      key,
+      stopped: false,
+      running: new Set(),
+      stop: () => {
+        launcher.stopped = true
+        for (const child of launcher.running) child.kill('SIGTERM')
+        launcher.running.clear()
+      },
     }
     this.launchers.set(connection.id, launcher)
-    void this.keep(connection, () => stopped).catch((error) =>
+    void this.keep(connection, launcher).catch((error) =>
       this.options.log('launcher', { connection: connection.id, error: (error as Error).message }),
     )
   }
@@ -141,21 +157,21 @@ export class Machines {
   }
 
   /** Starts the launcher, and starts it again whenever it ends, until this launcher is replaced. */
-  private async keep(connection: Connection, stopped: () => boolean) {
+  private async keep(connection: Connection, launcher: Launcher) {
     let delay = 1_000
-    while (!stopped()) {
+    while (!launcher.stopped) {
       try {
-        await this.launch(connection, stopped)
+        await this.launch(connection, launcher)
       } catch (error) {
         this.options.log('launcher', { connection: connection.id, error: (error as Error).message })
       }
-      if (stopped()) return
+      if (launcher.stopped) return
       await new Promise((resolve) => setTimeout(resolve, delay))
       delay = Math.min(delay * 2, 30_000)
     }
   }
 
-  private async launch(connection: Connection, stopped: () => boolean) {
+  private async launch(connection: Connection, launcher: Launcher) {
     validateConnection(connection)
     const token = this.options.store.issueConnectionToken(connection.id)
     if (connection.transport === 'local') {
@@ -163,9 +179,11 @@ export class Machines {
         url: `http://${this.options.host}:${this.options.port}`,
       }
       const existing = await readConfig().catch(() => undefined)
-      if (existing && existing.connectionId !== connection.id)
+      if (launcher.stopped) return
+      const other = this.otherConnection(connection, existing?.connectionId)
+      if (other)
         throw new Error(
-          `This machine is already connected to ${existing.name}; only one Canvas instance may use it`,
+          `This machine is already connected to ${other.name}; only one Canvas instance may use it`,
         )
       await saveConfig({
         endpoint,
@@ -176,6 +194,7 @@ export class Machines {
       // The machine's own shell finds the same build the server runs: the managed launcher.
       const payload = await cliPayload()
       await ready(process.execPath, payload.path)
+      if (launcher.stopped) return
       const bundled = typeof __CANVAS_BUNDLE__ !== 'undefined'
       const args = bundled
         ? [fileURLToPath(import.meta.url), 'connect']
@@ -184,22 +203,56 @@ export class Machines {
         env: commandEnvironment(),
         stdio: ['ignore', 'inherit', 'inherit'],
       })
-      await this.ended(child, stopped)
+      launcher.running.add(child)
+      try {
+        await this.ended(child)
+      } finally {
+        launcher.running.delete(child)
+      }
       return
     }
-    const { hash, socket } = await this.deploy(connection)
+    const { hash, socket, configured } = await this.deploy(connection)
+    if (launcher.stopped) return
+    const other = this.otherConnection(connection, configured)
+    if (other)
+      throw new Error(
+        `This machine is already connected to ${other.name}; only one Canvas instance may use it`,
+      )
     const config = JSON.stringify({
       endpoint: { unix: socket },
       token,
       connectionId: connection.id,
       name: connection.name,
     })
-    const child = this.ssh(connection, [BOOTSTRAP, hash, 'connect'], {
-      forward: `${socket}:${this.options.host}:${this.options.port}`,
-      stdin: config + '\n',
-    })
+    const child = this.ssh(
+      connection,
+      [
+        BOOTSTRAP,
+        hash,
+        'connect',
+        ...(configured && configured !== connection.id ? ['replace'] : []),
+      ],
+      {
+        forward: `${socket}:${this.options.host}:${this.options.port}`,
+        stdin: config + '\n',
+      },
+    )
+    launcher.running.add(child)
     this.options.log('launcher', { connection: connection.id, state: 'connected' })
-    await this.ended(child, stopped)
+    try {
+      await this.ended(child)
+    } finally {
+      launcher.running.delete(child)
+    }
+  }
+
+  /**
+   * The live connection this machine is configured for, if it is not this launcher's: a config
+   * naming a connection this server no longer has is stale, and this launch replaces it.
+   */
+  private otherConnection(connection: Connection, configured: string | undefined) {
+    if (!configured || configured === connection.id) return undefined
+    return this.options.store.get<Connection>('connection', configured)
   }
 
   /** The CLI and the connect socket on an SSH machine; deploys the payload when it is missing. */
@@ -209,7 +262,7 @@ export class Machines {
     if (state[0] === 'missing') {
       state = await this.bootstrap(connection, [BOOTSTRAP, hash, 'install'], bytes)
     }
-    const [where, node, payload, socket] = state
+    const [where, node, payload, socket, reported] = state
     if (
       where !== 'present' ||
       !node?.startsWith('/') ||
@@ -217,7 +270,13 @@ export class Machines {
       !socket?.startsWith('/')
     )
       throw new Error('Invalid Canvas CLI bootstrap response')
-    return { hash, node, payload, socket }
+    // The connection the machine is configured for now, as the payload reports it.
+    let configured: string | undefined
+    try {
+      const value = JSON.parse(reported ?? '') as { connectionId?: unknown }
+      if (typeof value.connectionId === 'string') configured = value.connectionId
+    } catch {}
+    return { hash, node, payload, socket, configured }
   }
 
   private async bootstrap(connection: Connection, args: string[], input?: Buffer) {
@@ -269,15 +328,11 @@ export class Machines {
     return child as ChildProcess & { stderrText(): Promise<string> }
   }
 
-  private ended(child: ChildProcess, stopped: () => boolean) {
+  /** Resolves when the launcher's child is gone; stopping the launcher kills it there and then. */
+  private ended(child: ChildProcess) {
     return new Promise<void>((resolve) => {
       child.once('error', () => resolve())
       child.once('close', () => resolve())
-      const timer = setInterval(() => {
-        if (stopped()) child.kill('SIGTERM')
-      }, 250)
-      timer.unref()
-      child.once('close', () => clearInterval(timer))
     })
   }
 }

@@ -65,21 +65,25 @@ async function herdrClientStream(
   return machines().stream(connection, { kind: 'socket', path: paths.client }, { signal })
 }
 
-/** Pane titles of each followed herdr connection, as its watch is told them. */
-const followedTitles = new Map<string, PaneTitles>()
-/** A connection is gone: what was followed for it is forgotten. */
+/** Pane titles of each followed herdr runtime, and the connection it belongs to. */
+const followedTitles = new Map<string, { connectionId: string; titles: PaneTitles }>()
+/** A connection is gone: what was followed on any of its runtimes is forgotten. */
 export function forgetHerdr(connectionId?: string) {
-  for (const [id, titles] of followedTitles)
-    if (connectionId === undefined || id === connectionId) {
+  for (const [id, entry] of followedTitles)
+    if (connectionId === undefined || entry.connectionId === connectionId) {
       followedTitles.delete(id)
-      titles.clear()
+      entry.titles.clear()
     }
 }
 onRelease(forgetHerdr)
 function titlesOf(connection: RuntimeConnection): PaneTitles {
-  let titles = followedTitles.get(connection.id)
-  if (!titles) followedTitles.set(connection.id, (titles = new PaneTitles()))
-  return titles
+  let entry = followedTitles.get(connection.id)
+  if (!entry)
+    followedTitles.set(
+      connection.id,
+      (entry = { connectionId: connection.connectionId, titles: new PaneTitles() }),
+    )
+  return entry.titles
 }
 
 const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) => {
@@ -173,7 +177,7 @@ function listing(connection: RuntimeConnection, response: Record<string, unknown
   )
     throw new Error('Unexpected herdr snapshot response')
   // A followed connection's titles may be newer than this snapshot: per pane, the newer wins.
-  const titles = followedTitles.get(connection.id)
+  const titles = followedTitles.get(connection.id)?.titles
   titles?.replace(snapshot.panes as PaneRecord[])
   // PaneInfo.focused is global; layouts retain each tab's selected pane.
   const focusedPanes = new Map(
