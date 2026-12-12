@@ -25,7 +25,7 @@ export interface AppOptions {
     sessionId: string,
     publicBase: string,
   ) => Promise<{ id: string; url: string }>
-  closeOpenBridge?: (connectionId: string) => Promise<void>
+  closeOpenBridge?: (connectionId: string) => void | Promise<void>
   assets?: AssetStore
   /** The staged file a download ticket of this session names. */
   stagedAssetId?: (ticket: string, sessionId: string) => string | undefined

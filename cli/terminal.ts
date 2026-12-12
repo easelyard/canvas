@@ -1,6 +1,5 @@
 // What every CLI command shares: its errors and the terminal it runs in.
 import { readlink, realpath } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 
@@ -139,7 +138,7 @@ export function routingError(identity: TerminalIdentity, message: string): Canva
   )
 }
 
-export const BRIDGE_LINE_BYTES = 16384
+export const REQUEST_LINE_BYTES = 16384
 /** A request's line, as `send` writes it. */
 export const requestLine = (value: object) => Buffer.from(JSON.stringify(value) + '\n')
 

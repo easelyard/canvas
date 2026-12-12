@@ -1,5 +1,5 @@
 // `canvas assets` over a terminal's bridge: push, list, show, pull and rm, without any browser.
-import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
@@ -13,7 +13,7 @@ class ByteReader {
   private chunks: Buffer[] = []
   private waiting?: () => void
   private ended = false
-  constructor(private readonly socket: Socket) {
+  constructor(private readonly socket: Duplex) {
     socket.on('data', (chunk: Buffer) => {
       this.chunks.push(chunk)
       socket.pause()
@@ -86,7 +86,7 @@ const validSize = (value: unknown) =>
 const IDLE_MS = 5 * 60_000
 
 /** Resolves once the socket can take more, or once it is gone and never will. */
-const writable = (socket: Socket) =>
+const writable = (socket: Duplex) =>
   new Promise<void>((resolve) => {
     const done = () => {
       socket.off('drain', done)
@@ -101,7 +101,7 @@ const writable = (socket: Socket) =>
 export async function serveAssetRequest(
   context: AssetBridgeContext,
   header: Record<string, unknown>,
-  socket: Socket,
+  socket: Duplex,
 ): Promise<void> {
   const { store, connection } = context,
     records = store.assets
@@ -120,7 +120,10 @@ export async function serveAssetRequest(
     else return found
   }
   // Transfers can be long, but one that stops moving gives up its slot.
-  socket.setTimeout(IDLE_MS, () => socket.destroy())
+  const idle = setTimeout(() => socket.destroy(), IDLE_MS)
+  idle.unref()
+  socket.on('data', () => idle.refresh())
+  socket.once('close', () => clearTimeout(idle))
   try {
     switch (header.action) {
       case 'list': {

@@ -5,7 +5,7 @@
 // WebSocket the machine dials back for that stream alone; the control socket carries JSON only.
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
-import WebSocket from 'ws'
+import WebSocket, { createWebSocketStream } from 'ws'
 import type { MachineRequest, OpenFrame, ResultFrame, RunFrame, StreamRequest } from '../shared/connect.ts'
 
 /** The machine has no foreground connection to ask. */
@@ -100,7 +100,7 @@ export class ConnectService {
     return new Promise<Duplex>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.streams.delete(id)
-        foreground.streams.delete(id)
+        foreground?.streams.delete(id)
         reject(new Error('Connection stream timed out'))
       }, options.timeoutMs ?? STREAM_OPEN_MS)
       timer.unref()
@@ -130,7 +130,7 @@ export class ConnectService {
     this.streams.delete(id)
     this.foregrounds.get(connectionId)?.streams.delete(id)
     clearTimeout(pending.timer)
-    const stream = WebSocket.createWebSocketStream(socket, { autoDestroy: true })
+    const stream = createWebSocketStream(socket, { autoDestroy: true })
     const close = () => socket.close(1001, 'Stream closed')
     stream.once('close', close)
     pending.resolve(stream)

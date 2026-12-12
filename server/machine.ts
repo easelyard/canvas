@@ -2,15 +2,10 @@
 //
 // Local and SSH differ only in how `canvas connect` is started there; every request and stream
 // afterwards goes through the connection's foreground socket, exactly as Connect does.
-import { spawn, execFile, type ChildProcess } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { mkdtemp } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import type { Duplex } from 'node:stream'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
-import { saveConfig } from '../cli/config.ts'
+import { readConfig, saveConfig } from '../cli/config.ts'
 import type { ConnectService } from './connect.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import { cliPayload } from './cli-payload.ts'
@@ -154,6 +149,11 @@ export class Machines {
       const endpoint = {
         url: `http://${this.options.host}:${this.options.port}`,
       }
+      const existing = await readConfig().catch(() => undefined)
+      if (existing && existing.connectionId !== connection.id)
+        throw new Error(
+          `This machine is already connected to ${existing.name}; only one Canvas instance may use it`,
+        )
       await saveConfig({
         endpoint,
         token,
@@ -266,3 +266,13 @@ export class Machines {
 }
 
 const payloadHash = (path: string) => path.split('/').at(-2)!
+
+let active: Machines | undefined
+export function setMachines(machines: Machines) {
+  active = machines
+}
+/** The one machine layer of this server, as the runtime adapters ask it. */
+export function machines(): Machines {
+  if (!active) throw new Error('Machine access is not ready')
+  return active
+}

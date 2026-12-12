@@ -200,7 +200,7 @@ export const coreRuntime: Runtime = {
     withCore(connection, ({ layout }) => layout.renameWindow(spaceId, windowId, label)),
   closeWindow: (connection, spaceId, windowId) =>
     withCore(connection, ({ layout }) => layout.closeWindow(spaceId, windowId)),
-  async openTerminal(connection, spaceId, windowId) {
+  async openTerminal(connection, { spaceId, windowId }) {
     const controller = new AbortController()
     let rpc: CoreRpc | undefined,
       connecting = false

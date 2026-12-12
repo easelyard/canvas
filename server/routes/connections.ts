@@ -11,10 +11,8 @@ import {
 import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
 import { validateConnection } from '../source-command.ts'
-import { closeRuntimeConnections } from '../source-connections.ts'
 import type { RouteContext } from './context.ts'
 import { connectionProbeSchema } from './schemas.ts'
-import { connectTransport } from '../connect-transport.ts'
 
 export function connectionRoutes({ store, terminals, options, getConnection }: RouteContext) {
   const app = new Hono()
@@ -70,10 +68,8 @@ export function connectionRoutes({ store, terminals, options, getConnection }: R
     const current = store.get<Runtime>('runtime', id)
     if (!current) return c.json({ error: 'Runtime not found' }, 404)
     const input = runtimeSchema.omit({ id: true, connectionId: true }).parse(await c.req.json())
-    const { runtime } = store.requireRuntime(id)
     await terminals.closeRuntime(id, async () => {
-      await closeRuntimeConnections(id)
-      store.updateRuntime({ ...runtime, ...input, id })
+      store.updateRuntime({ ...current, ...input, id })
     })
     options.watchers?.sync()
     return c.json({ ...current, ...input })
@@ -82,7 +78,6 @@ export function connectionRoutes({ store, terminals, options, getConnection }: R
     const id = c.req.param('id')
     if (!store.get<Runtime>('runtime', id)) return c.json({ error: 'Runtime not found' }, 404)
     await terminals.closeRuntime(id, async () => {
-      await closeRuntimeConnections(id)
       store.remove('runtime', id)
     })
     options.watchers?.sync()
@@ -102,9 +97,7 @@ export function connectionRoutes({ store, terminals, options, getConnection }: R
     if (connectionKey({ ...s, id }) !== connectionKey(previous)) {
       try {
         await terminals.closeConnection(id, async () => {
-          connectTransport.closeConnection(id)
           await options.closeOpenBridge?.(id)
-          await closeRuntimeConnections(id)
           // A name-only edit may have completed while the old connection closed.
           updated = store.put(
             'connection',
@@ -122,9 +115,7 @@ export function connectionRoutes({ store, terminals, options, getConnection }: R
     const id = c.req.param('id')
     getConnection(id)
     await terminals.closeConnection(id, async () => {
-      connectTransport.closeConnection(id)
       await options.closeOpenBridge?.(id)
-      await closeRuntimeConnections(id)
       store.revokeConnectionToken(id)
       store.remove('connection', id)
     })

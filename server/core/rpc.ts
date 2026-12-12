@@ -228,17 +228,20 @@ export class CoreRpc {
       () => options.signal?.removeEventListener('abort', abort),
       () => options.signal?.removeEventListener('abort', abort),
     )
-    this.socket.once('connect', () => {
-      if (!this.closed)
-        this.socket.write(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: 0,
-            method: 'hello',
-            params: { generation: 1, framed: true },
-          }) + '\n',
-        )
-    })
+    const hello = () => {
+      if (this.closed) return
+      this.socket.write(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 0,
+          method: 'hello',
+          params: { generation: 1, framed: true },
+        }) + '\n',
+      )
+    }
+    // A TCP socket says hello once it connected; a stream that is already open says it now.
+    if ((this.socket as Socket).connecting) this.socket.once('connect', hello)
+    else hello()
     this.socket.on('data', (data) => {
       try {
         this.receive(Buffer.isBuffer(data) ? data : Buffer.from(data))

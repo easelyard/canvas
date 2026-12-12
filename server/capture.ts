@@ -5,7 +5,6 @@ import {
   type OutgoingHttpHeaders,
   type ServerResponse,
 } from 'node:http'
-import type { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
@@ -629,7 +628,7 @@ const MAX_CAPTURE_LINE = 32 * 1024
  */
 export function serveCaptureRequest(
   captures: CaptureService,
-  socket: Socket,
+  socket: Duplex,
   header: Record<string, unknown>,
   context: CaptureRequestContext,
 ): void {
@@ -669,7 +668,6 @@ export function serveCaptureRequest(
     lease.close()
     socket.end()
   })
-  socket.setTimeout(0)
   const lines = new LineSplitter(MAX_CAPTURE_LINE)
   let ready = false
   socket.on('data', (chunk: Buffer) => {

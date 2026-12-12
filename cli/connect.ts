@@ -8,7 +8,7 @@ import { arch, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { Duplex } from 'node:stream'
-import WebSocket from 'ws'
+import WebSocket, { createWebSocketStream } from 'ws'
 import {
   CONNECT_PATH,
   type Build,
@@ -146,13 +146,15 @@ function handshake(socket: WebSocket, config: ConnectConfig, role: HelloFrame['r
     socket.once('close', closed)
     socket.once('error', fail)
     socket.once('open', () => {
-      send(socket, { type: 'auth', token: config.token })
-      send(socket, {
-        type: 'hello',
-        role,
-        build: build(),
-        machine: { name: hostname(), platform: platform(), arch: arch() },
-      })
+      void (async () => {
+        send(socket, { type: 'auth', token: config.token })
+        send(socket, {
+          type: 'hello',
+          role,
+          build: await build(),
+          machine: { name: hostname(), platform: platform(), arch: arch() },
+        })
+      })().catch(fail)
     })
   })
 }
@@ -181,7 +183,7 @@ async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Buil
   })
   const { id, stream } = await opened
   if (stream.kind !== 'bundle') throw new CanvasError('Invalid Canvas CLI response')
-  const payload = await collectBundle(dial(config.endpoint), config, id)
+  const payload = await collectBundle(dial(config.endpoint), id)
   if (createHash('sha256').update(payload).digest('hex') !== server.hash)
     throw new CanvasError('Canvas sent a damaged CLI')
   const incoming = await stageIncoming(payload)
@@ -206,7 +208,7 @@ function stageIncoming(bytes: Buffer) {
 }
 
 /** Dial the stream socket for `id` and read the server's CLI bundle from it. */
-function collectBundle(socket: WebSocket, config: ConnectConfig, id: string) {
+function collectBundle(socket: WebSocket, id: string) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = []
     let total = 0
@@ -246,30 +248,32 @@ async function requiredConfig(): Promise<ConnectConfig> {
 }
 
 /** Opens a socket that carries one short command, once the server accepted it. */
-export async function commandConnection(config = await requiredConfig()): Promise<Duplex> {
-  const socket = dial(config.endpoint)
-  const answer = await handshake(socket, config, 'command')
+export async function commandConnection(config?: ConnectConfig): Promise<Duplex> {
+  const current = config ?? (await requiredConfig())
+  const socket = dial(current.endpoint)
+  const answer = await handshake(socket, current, 'command')
   if ('upgrade' in answer) {
-    const code = await replaceSelf(socket, config, answer.upgrade)
+    const code = await replaceSelf(socket, current, answer.upgrade)
     process.exit(code)
   }
-  return WebSocket.createWebSocketStream(socket, { autoDestroy: true })
+  return createWebSocketStream(socket, { autoDestroy: true })
 }
 
 /** `canvas connect`: keep this machine's connection open until interrupted. */
-export async function runForeground(config = await requiredConfig()): Promise<never> {
+export async function runForeground(config?: ConnectConfig): Promise<never> {
+  const current = config ?? (await requiredConfig())
   let delay = 500
   for (;;) {
-    const socket = dial(config.endpoint)
+    const socket = dial(current.endpoint)
     try {
-      const answer = await handshake(socket, config, 'foreground')
+      const answer = await handshake(socket, current, 'foreground')
       if ('upgrade' in answer) {
-        const code = await replaceSelf(socket, config, answer.upgrade)
+        const code = await replaceSelf(socket, current, answer.upgrade)
         process.exit(code)
       }
       process.stderr.write(`canvas: connected to ${answer.ready.connection.name}\n`)
       delay = 500
-      await serve(socket, config)
+      await serve(socket, current)
     } catch (error) {
       process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
     }
@@ -290,14 +294,14 @@ function serve(socket: WebSocket, config: ConnectConfig) {
         return
       }
       if (frame.type === 'open') void openStream(frame, config)
-      else if (frame.type === 'run') void runOperation(socket, frame, config)
+      else if (frame.type === 'run') void runOperation(socket, frame)
     })
     socket.once('close', resolve)
     socket.once('error', () => resolve())
   })
 }
 
-async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run' }, config: ConnectConfig) {
+async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run' }) {
   let value: unknown
   try {
     value = await operate(frame.request)
@@ -321,7 +325,7 @@ function operate(request: MachineRequest): Promise<unknown> {
     case 'check-files':
       return regularFiles(request.candidates)
     case 'inbox-remove':
-      return removeInboxFiles(JSON.stringify(request.paths))
+      return removeInboxFiles(request.paths)
     default:
       throw new CanvasError('Unknown Canvas operation')
   }
@@ -337,7 +341,7 @@ async function openStream(frame: OpenFrame, config: ConnectConfig) {
       socket.once('error', () => reject(new CanvasError('Canvas connection closed')))
     })
     send(socket, { type: 'stream', id: frame.id })
-    const stream = WebSocket.createWebSocketStream(socket, { autoDestroy: true })
+    const stream = createWebSocketStream(socket, { autoDestroy: true })
     await serveStream(stream, frame.stream)
   } catch {
     socket.terminate()
@@ -376,7 +380,10 @@ function socketPath(path: string): string | { host: string; port: number } {
 }
 
 function pipeToSocket(stream: Duplex, target: string | { host: string; port: number }) {
-  const socket: Socket = createConnection(target)
+  const socket: Socket =
+    typeof target === 'string'
+      ? createConnection(target)
+      : createConnection({ host: target.host, port: target.port })
   stream.on('error', () => socket.destroy())
   socket.on('error', () => stream.destroy())
   socket.pipe(stream)

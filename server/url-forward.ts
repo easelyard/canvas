@@ -5,7 +5,6 @@ import {
   type ServerResponse,
   type OutgoingHttpHeaders,
 } from 'node:http'
-import { request as httpsRequest } from 'node:https'
 import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'

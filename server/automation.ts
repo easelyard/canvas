@@ -3,7 +3,7 @@
 // grant or a person's answer; input needs a takeover of the window, which locks every browser's
 // input to it and refuses every other session's; a window a person keeps refuses takeovers.
 import { randomUUID } from 'node:crypto'
-import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
@@ -537,10 +537,9 @@ export class AutomationService implements Disposable {
     connection: RuntimeConnection,
     window: { id: string; name: string } | undefined,
     header: Record<string, unknown>,
-    socket: Socket,
+    socket: Duplex,
   ): Promise<void> {
     // A request waits for people and programs as long as they take; it ends when its CLI does.
-    socket.setTimeout(0)
     const abort = new AbortController()
     socket.on('data', () => socket.destroy())
     socket.once('end', () => abort.abort())
@@ -572,7 +571,7 @@ export class AutomationService implements Disposable {
     window: { id: string; name: string } | undefined,
     pane: string,
     request: Request,
-    socket: Socket,
+    socket: Duplex,
     signal: AbortSignal,
   ): Promise<object> {
     if (request.action === 'start') {
@@ -660,7 +659,7 @@ export class AutomationService implements Disposable {
   private async serveSession(
     session: AutomationSession,
     request: Request,
-    socket: Socket,
+    socket: Duplex,
     signal: AbortSignal,
     inFlight: InFlight,
   ): Promise<object> {
@@ -839,7 +838,7 @@ export class AutomationService implements Disposable {
     session: AutomationSession,
     resolved: Resolved,
     access: AutomationAccess,
-    socket: Socket,
+    socket: Duplex,
     signal: AbortSignal,
   ): Promise<boolean> {
     const window = { runtimeId: resolved.connection.id, windowId: resolved.window.id }
@@ -864,7 +863,7 @@ export class AutomationService implements Disposable {
     session: AutomationSession,
     resolved: Resolved,
     access: AutomationAccess,
-    socket: Socket,
+    socket: Duplex,
     signal: AbortSignal,
   ): Promise<AutomationAnswer> {
     const key = `${session.id}\n${resolved.connection.connectionId}\n${resolved.connection.id}\n${resolved.window.id}\n${access}`

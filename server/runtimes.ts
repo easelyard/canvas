@@ -161,8 +161,7 @@ export interface Runtime {
   closeWindow(connection: RuntimeConnection, spaceId: string, windowId: string): Promise<void>
   openTerminal(
     connection: RuntimeConnection,
-    spaceId: string,
-    windowId: string,
+    target: { spaceId: string; windowId: string },
   ): Promise<TerminalHandle>
 }
 const runtimeOf = (connection: RuntimeConnection): Runtime =>
@@ -340,5 +339,5 @@ export async function openTerminal(
   windowId: string,
 ): Promise<TerminalHandle> {
   await requireResource(connection, spaceId, windowId)
-  return runtimeOf(connection).openTerminal(connection, spaceId, windowId)
+  return runtimeOf(connection).openTerminal(connection, { spaceId, windowId })
 }

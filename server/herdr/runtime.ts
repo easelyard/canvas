@@ -425,7 +425,7 @@ export const herdrRuntime: Runtime = {
     await requireSpace(connection, spaceId, windowId)
     await requestHerdr(connection, 'tab.close', { tab_id: windowId })
   },
-  async openTerminal(connection, spaceId, windowId) {
+  async openTerminal(connection, { windowId }) {
     // An open window follows its connection for the titles.
     const titles = titlesOf(connection)
     const following = followRuntime(connection, watch, { snapshot() {}, failed() {} })

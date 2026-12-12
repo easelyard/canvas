@@ -6,7 +6,7 @@ import { getRequestListener } from '@hono/node-server'
 import { fileURLToPath } from 'node:url'
 import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
-import WebSocket, { WebSocketServer } from 'ws'
+import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { Store, connectionKey, type Connection, type Runtime } from './state.ts'
 import { createApp } from './app.ts'
 import { AccountStore } from './account.ts'
@@ -41,7 +41,7 @@ import { ConnectService } from './connect.ts'
 import { Machines, setMachines } from './machine.ts'
 import { releaseConnection } from './lifecycle.ts'
 import { bundled, cliPayload } from './cli-payload.ts'
-import type { Build, HelloFrame, ReadyFrame, UpgradeFrame } from '../shared/connect.ts'
+import type { Build, ReadyFrame, UpgradeFrame } from '../shared/connect.ts'
 const hosts = [
   ...new Set(
     (process.env.CANVAS_HOST ?? '127.0.0.1')
@@ -57,7 +57,13 @@ const accounts = new AccountStore(dataDir)
 const account = accounts.account
 const store = new Store(join(dataDir, 'canvas.db'))
 const connect = new ConnectService()
-const machine = new Machines({ store, connect, host: machineHost(hosts), port, log })
+const machine = new Machines({
+  store,
+  connect,
+  host: machineHost(hosts),
+  port,
+  log: (event, fields) => log('connection', event as Parameters<typeof log>[1], fields as Parameters<typeof log>[2]),
+})
 setMachines(machine)
 const urlForwards = new UrlForwardService(store)
 const captures = new CaptureService(store, {
@@ -330,7 +336,7 @@ async function hello(connection: Connection, ws: WebSocket, frame: Record<string
   }
   ws.send(JSON.stringify(ready))
   if (frame.role === 'foreground') return connect.register(connection.id, ws)
-  downloads.serve(connection, WebSocket.createWebSocketStream(ws, { autoDestroy: true }))
+  downloads.serve(connection, createWebSocketStream(ws, { autoDestroy: true }))
 }
 
 const upgrade = (
@@ -454,11 +460,9 @@ function openWindowChannel(
       downloads.directoryReceived(id, channel, session)
     else if (message.type === 'url-received') downloads.urlReceived(id, channel, session)
   })
-  channel.once('close', downloads.retainRuntime(runtime.id, connection.id))
   channel.send({ type: 'status', status: 'connecting' })
   void terminals
     .connect(runtime, { runtimeId, spaceId, windowId }, channel)
-    .then(() => downloads.ensureRuntime(connection, runtime).catch(() => {}))
     .catch((error) => {
       channel.send({ type: 'status', status: 'error', error: error.message })
       channel.close()
@@ -504,7 +508,6 @@ async function stop() {
   // Before the windows close: a recording is saved while its window is still there to hold it.
   await recordings.close()
   await terminals.closeAll()
-  connectTransport.close()
   await downloads.closeAll()
   await assets.close()
   machine.close()

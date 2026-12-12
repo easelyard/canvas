@@ -1,5 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { Writable, type Readable } from 'node:stream'
 import type { TerminalChannel } from './terminal-channels.ts'
@@ -11,7 +10,7 @@ import {
   type Connection,
   type RuntimeConnection,
 } from './state.ts'
-import { paneAddress, runtimeSockets, type RuntimeResource } from './runtimes.ts'
+import { paneAddress, type RuntimeResource } from './runtimes.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
@@ -201,14 +200,14 @@ export class OpenDownloadService {
     string,
     { sessionId: string; assetId: string; timer: ReturnType<typeof setTimeout> }
   >()
-  private stopping = false
 
   constructor(private readonly options: OpenDownloadOptions) {}
 
   /** Serves one command socket of a connection: a kind header, then the request's bytes. */
   serve(connection: Connection, socket: Duplex): void {
     socket.pause()
-    socket.setTimeout(HANDSHAKE_TIMEOUT, () => socket.destroy())
+    const handshake = setTimeout(() => socket.destroy(), HANDSHAKE_TIMEOUT)
+    handshake.unref()
     const lines = new LineSplitter(MAX_HEADER)
     let headerReceived = false
     socket.once('end', () => {
@@ -224,6 +223,7 @@ export class OpenDownloadService {
       }
       if (!complete.length) return
       headerReceived = true
+      clearTimeout(handshake)
       socket.off('data', readHeader)
       socket.pause()
       // The header alone: what follows is sent only after it is answered.
@@ -349,7 +349,6 @@ export class OpenDownloadService {
     socket.once('close', onClose)
     ticket.removeCloseListener = () => socket.off('close', onClose)
     this.tickets.set(id, ticket)
-    socket.setTimeout(0)
     // An open is always a temporary preview for the browser showing this terminal.
     ticket.state = 'accepted'
     this.deadline(ticket, this.options.progressTimeoutMs ?? 60_000, 'timed-out')
@@ -398,7 +397,6 @@ export class OpenDownloadService {
     socket.once('close', onClose)
     socket.once('data', onData)
     recipient.socket.once('close', onClose)
-    socket.setTimeout(0)
     socket.resume()
     try {
       const data =
@@ -675,7 +673,6 @@ export class OpenDownloadService {
   }
 
   async closeAll(): Promise<void> {
-    this.stopping = true
     for (const id of this.tickets.keys()) this.cancelTicket(id)
     for (const id of this.directories.keys()) this.finishDirectory(id, 'not-attached')
     for (const staged of this.staged.values()) clearTimeout(staged.timer)

@@ -2,7 +2,7 @@
 import { constants, type Stats } from 'node:fs'
 import { open as openFile, realpath, type FileHandle } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
-import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { commandConnection } from './connect.ts'
 import {
   CanvasError,
@@ -94,7 +94,7 @@ export const openTimeouts = {
  */
 export async function transferFile(
   identity: TerminalIdentity,
-  socket: Socket,
+  socket: Duplex,
   file: FileHandle,
   size: number,
   progress = new Progress(),
@@ -227,7 +227,7 @@ export async function transferFile(
 /** Sends a directory or web address and waits for the browser to receive it. */
 export async function openReference(
   identity: TerminalIdentity,
-  socket: Socket,
+  socket: Duplex,
   header: Record<string, unknown>,
 ) {
   const noun = header.kind === 'url' ? 'web address' : 'directory'
