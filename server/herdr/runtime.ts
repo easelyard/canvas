@@ -296,7 +296,7 @@ const control: TerminalControl = {
       'pane.read',
       {
         pane_id: pane,
-        connection: 'recent',
+        source: 'recent',
         format: 'text',
         ...(lines !== undefined ? { lines } : {}),
       },
@@ -337,7 +337,7 @@ const control: TerminalControl = {
         'pane.wait_for_output',
         {
           pane_id: pane,
-          connection: 'recent',
+          source: 'recent',
           match: { type: 'substring', value: output },
           timeout_ms: seconds * 1000,
         },

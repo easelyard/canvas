@@ -325,7 +325,7 @@ const loading = computed(
 )
 watch(loading, (on) =>
   log('loading', {
-    w: logWindow({ connectionId: props.data.runtimeId, windowId: props.data.windowId }),
+    w: logWindow({ runtimeId: props.data.runtimeId, windowId: props.data.windowId }),
     on,
     opaque: firstFrame.value,
   }),

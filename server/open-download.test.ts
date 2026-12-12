@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { ReadStream } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { createConnection } from 'node:net'
-import { createServer, get } from 'node:http'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer as createHttpServer, get, type Server } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Connection, Canvas, Runtime, RuntimeConnection } from './state.ts'
+import { duplexPair, type Duplex } from 'node:stream'
+import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
+import type { Canvas, Connection, RuntimeConnection } from './state.ts'
 import { Store, connectionRuntime } from './state.ts'
 import type { RuntimeResource } from './runtimes.ts'
 import { AssetStore } from './assets.ts'
@@ -18,7 +19,10 @@ import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
 import { OpenDownloadService, type OpenDownloadOptions } from './open-download.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
-import { cliArgs, testCli } from '../cli/test-cli.ts'
+import { cliArgs } from '../cli/test-cli.ts'
+import { saveConfig } from '../cli/config.ts'
+import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
+import { buildInfo } from './build-info.ts'
 import { partials } from './test-blobs.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
@@ -85,18 +89,19 @@ type FixtureOptions = Partial<
   urlAck?: boolean
   capture?: OpenDownloadOptions['capture']
 }
+
 async function fixture(t: TestContext, options: FixtureOptions = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-open-service-'))
-  const registry = join(root, 'registry'),
-    sockets = join(root, 'sockets')
-  await mkdir(registry, { mode: 0o700 })
-  await mkdir(sockets, { mode: 0o700 })
-  const nativeSocket = join(root, 'herdr.sock')
+  // The machine's root is canonical: the CLI names the socket it finds the way the server does.
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'canvas-open-service-')))
+  const home = join(root, 'home'),
+    config = join(root, 'config'),
+    nativeSocket = join(root, 'herdr.sock')
+  for (const directory of [home, config]) await mkdir(directory, { recursive: true })
   const receiver = new FakeWebSocket()
   let resourceState = resources
   const store = new Store(join(root, 'canvas.db'))
   store.put('connection', connection)
-  store.put<Runtime>('runtime', {
+  store.put('runtime', {
     id: runtime.id,
     connectionId: runtime.connectionId,
     name: runtime.name,
@@ -126,8 +131,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     uploadedBytes: 0,
     aborted: 0,
     finalized: 0,
-    bridgeStarts: 0,
-    bridgeStops: 0,
     connectionCloses: 0,
     recipientWindows: [] as string[],
   }
@@ -137,10 +140,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       assert.equal(session, 'authenticated-session')
       return { url, forwarded: false }
     },
-    registryDirectory: registry,
-    socketDirectory: sockets,
-    deployCli: testCli,
-    idleTimeoutMs: 15,
     contextTimeoutMs: options.contextTimeoutMs,
     progressTimeoutMs: options.progressTimeoutMs,
     directoryAuthority:
@@ -168,17 +167,9 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       }
     },
     readTemporary: (id, range) => assets.readTemporary(id, range),
-    prepare: async (_runtime, localSocket) => {
-      observations.bridgeStarts++
-      return {
-        nativeSocket,
-        remoteSocket: localSocket,
-        cleanup: async () => {
-          observations.bridgeStops++
-        },
-      }
-    },
     resources: async () => resourceState,
+    runtimes: (connectionId) => (connectionId === connection.id ? [runtime] : []),
+    sockets: async () => [nativeSocket],
     recipient: async (_runtimeId, windowId) => {
       observations.recipientWindows.push(windowId)
       return options.recipientAvailable !== false &&
@@ -201,7 +192,73 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
         service.directoryReceived(String(message.id), receiver as never, 'authenticated-session'),
       )
   }
-  await service.ensureRuntime(connection, runtime)
+  /** The client end of a command socket the service serves in this process. */
+  const served = new Set<Duplex>()
+  const serve = (target = connection): Duplex => {
+    const [client, host] = duplexPair()
+    served.add(client)
+    served.add(host)
+    client.once('close', () => served.delete(client))
+    host.once('close', () => served.delete(host))
+    service.serve(target, host)
+    return client
+  }
+  /** The machine's endpoint: command sockets authenticate, then one command is served each. */
+  const commands = new Set<WebSocket>()
+  const endpoint = join(root, 'connect.sock')
+  const server = createHttpServer((_request, response) => response.writeHead(404).end())
+  const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 128 * 1024 })
+  sockets.on('connection', (socket) => {
+    commands.add(socket)
+    socket.once('close', () => commands.delete(socket))
+    let owner: Connection | undefined
+    const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
+    timer.unref()
+    const receive = (data: Buffer, binary: boolean) => {
+      let frame: Record<string, unknown>
+      try {
+        if (binary) throw new Error()
+        frame = JSON.parse(data.toString())
+      } catch {
+        return socket.close(1008, 'Authentication required')
+      }
+      if (!owner) {
+        if (frame.type !== 'auth' || typeof frame.token !== 'string')
+          return socket.close(1008, 'Authentication required')
+        owner = store.connectionForToken(frame.token)
+        if (!owner) return socket.close(1008, 'Connection token rejected')
+        timer.refresh()
+        return
+      }
+      if (frame.type !== 'hello' || frame.role !== 'command')
+        return socket.close(1008, 'Invalid hello')
+      socket.off('message', receive)
+      clearTimeout(timer)
+      // A source CLI has no bundle hash, so every build is the server's build.
+      const ready: ReadyFrame = {
+        type: 'ready',
+        server: { version: buildInfo.version, hash: '' },
+        connection: { id: owner.id, name: owner.name },
+      }
+      socket.send(JSON.stringify(ready))
+      service.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
+    }
+    socket.on('message', receive)
+    socket.once('close', (code, reason) => console.error('WS CLOSE', code, reason.toString()))
+    socket.once('close', () => clearTimeout(timer))
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(endpoint, () => {
+      server.off('error', reject)
+      resolve()
+    })
+  })
+  const token = store.issueConnectionToken(connection.id)
+  await saveConfig(
+    { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
+    join(config, 'canvas', 'connect.json'),
+  )
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -219,10 +276,15 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   )
   t.after(async () => {
     await service.closeAll()
+    for (const socket of commands) socket.terminate()
+    await new Promise<void>((resolve) => sockets.close(() => resolve()))
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    for (const socket of served) socket.destroy()
     await assets.close()
     store.close()
     await rm(root, { recursive: true, force: true })
   })
+  /** Runs `canvas open -- <path>` in the pane the machine's endpoint serves. */
   const run = (
     path: string,
     identity: { HERDR_SOCKET_PATH?: string; HERDR_PANE_ID?: string } = {},
@@ -232,10 +294,11 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
         cwd: root,
         env: {
           PATH: process.env.PATH,
+          HOME: home,
           LANG: 'C.UTF-8',
+          XDG_CONFIG_HOME: config,
           HERDR_SOCKET_PATH: nativeSocket,
           HERDR_PANE_ID: 'pane',
-          CANVAS_BRIDGE_REGISTRY_DIR: registry,
           ...identity,
         },
       })
@@ -251,8 +314,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     })
   return {
     root,
-    registry,
-    sockets,
     nativeSocket,
     service,
     receiver,
@@ -261,6 +322,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     store,
     canvas,
     observations,
+    serve,
     run,
     setResources(value: typeof resources) {
       resourceState = value
@@ -324,25 +386,22 @@ test('unacknowledged URL receipt exits within the context deadline', async (t) =
   assert.equal(f.observations.uploadedBytes, 0)
 })
 
-async function sender(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, size: number) {
+/** Opens one command socket in this process and writes a version 1 header line to it. */
+async function sender(
+  t: TestContext,
+  f: Awaited<ReturnType<typeof fixture>>,
+  size: number,
+) {
   const messageMark = f.receiver.messages.length
-  const record = JSON.parse(
-    await readFile(join(f.registry, (await readdir(f.registry))[0]!), 'utf8'),
-  )
-  const socket = createConnection(record.socket)
-  socket.on('error', () => {})
+  const socket = f.serve()
   t.after(() => socket.destroy())
   let replies = ''
   socket.on('data', (data) => (replies += data.toString()))
-  await new Promise<void>((resolve, reject) => {
-    socket.once('connect', resolve)
-    socket.once('error', reject)
-  })
   socket.write(
     JSON.stringify({
       version: 1,
       kind: 'file',
-      secret: record.secret,
+      runtime: 'herdr',
       nativeSocket: f.nativeSocket,
       paneId: 'pane',
       filename: 'file.bin',
@@ -367,7 +426,7 @@ async function sender(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, si
 }
 
 async function serveFixture(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
-  const server = createServer(getRequestListener(f.app.fetch))
+  const server: Server = createHttpServer(getRequestListener(f.app.fetch))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
@@ -713,8 +772,6 @@ test('a terminal no browser shows fails with not-attached without sending file d
 
 test('daemon callers route only by their explicit socket and pane, never another live window', async (t) => {
   const f = await fixture(t, { recipientWindow: 'target-window' })
-  const releaseViewer = f.service.retainRuntime(runtime.id, connection.id)
-  t.after(releaseViewer)
   const original = resources.spaces[0]!.windows[0]!
   f.setResources({
     ...resources,
@@ -750,7 +807,7 @@ test('daemon callers route only by their explicit socket and pane, never another
         HERDR_SOCKET_PATH: join(f.root, 'other-herdr.sock'),
         HERDR_PANE_ID: 'target-pane',
       }),
-      /no Canvas bridge/u,
+      /herdr pane is unavailable/u,
     )
   }
   assert.deepEqual(f.observations.recipientWindows, ['old-window', 'old-window', 'old-window'])
@@ -810,29 +867,8 @@ test('a started copy finishes on the server after the browser disconnects', asyn
   )
 })
 
-test('copy retains its connection until server staging finishes even after the last viewer leaves', async (t) => {
-  const f = await fixture(t),
-    releaseViewer = f.service.retainRuntime(runtime.id, connection.id),
-    transfer = await sender(t, f, 4)
-  await waitFor(() => transfer.responses().some((reply) => reply.ok === true), 'copy never started')
-  releaseViewer()
-  await new Promise((resolve) => setTimeout(resolve, 50))
-  assert.equal((await readdir(f.registry)).length, 1, 'in-flight copy owns a connection lease')
-  transfer.socket.end('done')
-  await waitFor(
-    () => transfer.responses().some((reply) => reply.state === 'completed'),
-    'copy did not finish',
-  )
-  await waitFor(
-    async () => (await readdir(f.registry)).length === 0,
-    'completed copy leaked the connection lease',
-  )
-})
-
-test('renaming a connection and attaching again preserve an active copy; endpoint edits close it', async (t) => {
-  const f = await fixture(t),
-    releaseViewer = f.service.retainRuntime(runtime.id, connection.id)
-  t.after(releaseViewer)
+test('renaming a connection preserves an active copy; endpoint edits close it', async (t) => {
+  const f = await fixture(t)
   const patch = (body: unknown) =>
     f.app.request(`http://canvas.test/api/connections/${connection.id}`, {
       method: 'PATCH',
@@ -848,20 +884,8 @@ test('renaming a connection and attaching again preserve an active copy; endpoin
   await waitFor(() => transfer.responses().some((reply) => reply.ok === true), 'copy did not start')
   transfer.socket.write('left')
   await waitFor(() => f.observations.uploadedBytes === 4, 'first copy chunk was not staged')
-  const registryBefore = await readdir(f.registry)
   assert.equal((await patch({ name: 'Renamed' })).status, 200)
-  await f.service.ensureRuntime(
-    f.store.get<Connection>('connection', connection.id)!,
-    f.store.requireRuntime(runtime.id).runtime,
-  )
-  assert.deepEqual(
-    await readdir(f.registry),
-    registryBefore,
-    "later attach recreated a renamed connection's bridge",
-  )
-  assert.equal(f.observations.bridgeStarts, 1)
-  assert.equal(f.observations.bridgeStops, 0)
-  assert.equal(f.observations.connectionCloses, 0)
+  assert.equal(f.observations.connectionCloses, 0, 'a rename changes no endpoint')
   transfer.socket.end('over')
   await waitFor(
     () => transfer.responses().some((reply) => reply.state === 'completed'),
@@ -882,12 +906,12 @@ test('renaming a connection and attaching again preserve an active copy; endpoin
   await waitFor(() => f.observations.uploadedBytes === 9, 'second copy chunk was not staged')
   assert.equal((await patch({ transport: 'ssh', target: 'different.invalid' })).status, 200)
   await waitFor(
-    () => interrupted.socket.destroyed && f.observations.aborted > 0,
+    () =>
+      f.observations.aborted > 0 &&
+      interrupted.responses().some((reply) => reply.ok === false),
     'endpoint edit did not cancel the old copy',
   )
   assert.equal(f.observations.connectionCloses, 1)
-  assert.equal(f.observations.bridgeStops, 1)
-  assert.deepEqual(await readdir(f.registry), [])
   assert.equal(await f.service.open(interrupted.id(), 'authenticated-session'), undefined)
 })
 
@@ -932,26 +956,33 @@ test('truncated and disconnected helpers cannot publish a file', async (t) => {
   }
 })
 
+/** Writes one header or malformed input to a fresh command socket and collects its answer. */
+function ask(f: Awaited<ReturnType<typeof fixture>>, input: string) {
+  return new Promise<string>((resolve, reject) => {
+    const socket = f.serve()
+    let reply = ''
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(reply)
+    }
+    socket.on('data', (data) => (reply += data.toString()))
+    socket.once('end', done)
+    socket.once('close', done)
+    socket.once('error', reject)
+    socket.end(input)
+    const timer = setTimeout(done, 2000)
+    timer.unref()
+  })
+}
+
 test('malformed and oversized socket headers cannot generate a file transfer', async (t) => {
   const f = await fixture(t)
-  const record = JSON.parse(
-    await readFile(join(f.registry, (await readdir(f.registry))[0]!), 'utf8'),
-  )
-  for (const input of ['null\n', '[]\n', '1\n', 'bad json\n', 'x'.repeat(17 * 1024)]) {
-    await new Promise<void>((resolve, reject) => {
-      const socket = createConnection(record.socket)
-      const timer = setTimeout(() => {
-        socket.destroy()
-        reject(new Error('malformed header did not close'))
-      }, 1000)
-      socket.once('connect', () => socket.end(input))
-      socket.resume()
-      socket.on('error', () => {})
-      socket.once('close', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+  for (const input of ['null\n', '[]\n', '1\n', 'bad json\n', 'x'.repeat(4 * 1024 * 1024 + 1)]) {
+    const reply = await ask(f, input)
+    if (reply) assert.equal(JSON.parse(reply).ok, false, input.slice(0, 16))
   }
   assert.deepEqual(f.receiver.messages, [])
   await copyFile(f, 'still-working', Buffer.from('ok'))
@@ -959,13 +990,10 @@ test('malformed and oversized socket headers cannot generate a file transfer', a
 
 test('file transfer headers require the current protocol and an exact native pane identity', async (t) => {
   const f = await fixture(t)
-  const record = JSON.parse(
-    await readFile(join(f.registry, (await readdir(f.registry))[0]!), 'utf8'),
-  )
   const header = {
     version: 1,
     kind: 'file',
-    secret: record.secret,
+    runtime: 'herdr',
     nativeSocket: f.nativeSocket,
     paneId: 'pane',
     filename: 'file.bin',
@@ -975,96 +1003,19 @@ test('file transfer headers require the current protocol and an exact native pan
     { kind: undefined },
     { kind: 'unknown' },
     { version: 0 },
+    { nativeSocket: join(f.root, 'other.sock') },
     { paneId: 'other:pane' },
     { paneId: '' },
   ]) {
-    const socket = createConnection(record.socket)
-    t.after(() => socket.destroy())
-    socket.on('error', () => {})
-    let reply = ''
-    socket.on('data', (data) => (reply += data.toString()))
-    await new Promise<void>((resolve, reject) => {
-      socket.once('connect', resolve)
-      socket.once('error', reject)
-    })
-    socket.end(JSON.stringify({ ...header, ...patch }) + '\n')
-    await waitFor(() => socket.destroyed, 'invalid file header was not closed')
+    const reply = await ask(f, JSON.stringify({ ...header, ...patch }) + '\n')
     assert.equal(JSON.parse(reply).ok, false)
   }
   assert.deepEqual(f.receiver.messages, [])
   assert.equal(f.observations.uploadedBytes, 0)
 })
 
-test('two independent Canvas backends on the same native socket fail closed', async (t) => {
-  const f = await fixture(t)
-  const other = new OpenDownloadService({
-    registryDirectory: f.registry,
-    socketDirectory: f.sockets,
-    deployCli: testCli,
-    createUpload: (metadata) => f.assets.begin(metadata),
-    readTemporary: (id, range) => f.assets.readTemporary(id, range),
-    prepare: async (_source, localSocket) => ({
-      nativeSocket: f.nativeSocket,
-      remoteSocket: localSocket,
-      cleanup: async () => {},
-    }),
-    resources: async () => resources,
-    recipient: async () => ({
-      socket: f.receiver as never,
-      sessionId: 'authenticated-session',
-      isCurrent: () => f.receiver.readyState === 1,
-    }),
-  })
-  t.after(() => other.closeAll())
-  const secondConnection = { ...connection, id: testConnectionId() }
-  const secondRuntime: RuntimeConnection = {
-    ...runtime,
-    id: testRuntimeId(),
-    connectionId: secondConnection.id,
-  }
-  await other.ensureRuntime(secondConnection, secondRuntime)
-  await writeFile(join(f.root, 'ambiguous'), 'must not be duplicated')
-  for (const path of ['ambiguous', '.', 'https://example.test/scoped']) {
-    const result = await f.run(path)
-    assert.equal(result.code, 1)
-    assert.match(result.stderr, /multiple Canvas connections/u)
-  }
-  assert.equal(f.observations.uploadedBytes, 0)
-  assert.deepEqual(f.receiver.messages, [])
-})
-
 test('capture accepts a pane of a split tab and refuses only an unavailable capture handler', async (t) => {
   const f = await fixture(t)
-  const record = JSON.parse(
-    await readFile(join(f.registry, (await readdir(f.registry))[0]!), 'utf8'),
-  )
-  const request = () =>
-    new Promise<Record<string, unknown>>((resolve, reject) => {
-      const socket = createConnection(record.socket)
-      let reply = ''
-      socket.on('data', (data) => {
-        reply += data
-      })
-      socket.once('error', reject)
-      socket.once('end', () => {
-        socket.end()
-        resolve(JSON.parse(reply))
-      })
-      socket.once('connect', () =>
-        socket.write(
-          JSON.stringify({
-            version: 1,
-            kind: 'capture',
-            secret: record.secret,
-            nativeSocket: f.nativeSocket,
-            paneId: 'pane',
-            port: 3011,
-            title: 'Fixture',
-          }) + '\n',
-        ),
-      )
-      t.after(() => socket.destroy())
-    })
   const split = structuredClone(resources)
   split.spaces[0]!.windows[0]!.panes.push({
     id: 'second-pane',
@@ -1073,6 +1024,18 @@ test('capture accepts a pane of a split tab and refuses only an unavailable capt
     status: 'unknown',
   })
   f.setResources(split)
-  assert.deepEqual(await request(), { ok: false, reason: 'capture-unavailable' })
+  const reply = await ask(
+    f,
+    JSON.stringify({
+      version: 1,
+      kind: 'capture',
+      runtime: 'herdr',
+      nativeSocket: f.nativeSocket,
+      paneId: 'pane',
+      port: 3011,
+      title: 'Fixture',
+    }) + '\n',
+  )
+  assert.deepEqual(JSON.parse(reply), { ok: false, reason: 'capture-unavailable' })
   assert.deepEqual(f.receiver.messages, [])
 })

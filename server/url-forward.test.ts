@@ -7,8 +7,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { WebSocket, WebSocketServer } from 'ws'
 import { UrlForwardService, loopbackHost, webUrl } from './url-forward.ts'
+import { createConnection } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { Store, type Connection } from './state.ts'
-import type { prepareLoopback } from './source-connections.ts'
+import { setMachines, type Machines } from './machine.ts'
+
+/** How the fixture reaches the machine: a stream per request, as canvas connect would give. */
+type Prepare = (request: { host: string; port: number }) => Promise<Duplex>
+const passedThrough: Prepare = async ({ host, port }) => createConnection({ host, port })
 
 async function listen(server: Server, host = '127.0.0.1') {
   await new Promise<void>((resolve) => server.listen(0, host, resolve))
@@ -16,7 +22,7 @@ async function listen(server: Server, host = '127.0.0.1') {
   assert(address && typeof address !== 'string')
   return { port: address.port, base: `http://${host}:${address.port}` }
 }
-async function fixture(t: TestContext, prepare?: typeof prepareLoopback, now?: () => number) {
+async function fixture(t: TestContext, prepare: Prepare = passedThrough, now?: () => number) {
   const directory = await mkdtemp(join(tmpdir(), 'canvas-forward-')),
     store = new Store(join(directory, 'state.db'))
   const connection: Connection = {
@@ -27,7 +33,10 @@ async function fixture(t: TestContext, prepare?: typeof prepareLoopback, now?: (
   store.put('connection', connection)
   store.addSession('first')
   store.addSession('second')
-  const service = new UrlForwardService(store, prepare, now)
+  const service = new UrlForwardService(store, now)
+  setMachines({
+    stream: (_connection: Connection, request: { host: string; port: number }) => prepare(request),
+  } as unknown as Machines)
   const server = createServer((req, res) => {
     if (!service.handle(req, res)) res.writeHead(418).end('Other route')
   })
@@ -36,6 +45,7 @@ async function fixture(t: TestContext, prepare?: typeof prepareLoopback, now?: (
   })
   const { base } = await listen(server)
   t.after(async () => {
+    setMachines(undefined)
     await service.close()
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -235,81 +245,65 @@ test('WebSocket proxy echoes frames, strips parent credentials and closes both e
   assert.equal((await fetch(f.base + opened.url)).status, 404)
 })
 
-test('grants share one endpoint while revocation closes only the owning sessions requests', async (t) => {
+test("each request opens its own machine stream, and revocation closes the owning session's", async (t) => {
   const target = await upstream(t)
   let prepared = 0,
     closed = 0
-  const f = await fixture(t, async (_source, host, port) => {
+  const f = await fixture(t, async ({ host, port }) => {
     assert.equal(host, '127.0.0.1')
     assert.equal(port, target.port)
     prepared++
-    return {
-      hostname: host,
-      close: async () => {
-        closed++
-      },
-    }
+    const stream = createConnection({ host, port })
+    stream.once('close', () => closed++)
+    return stream
   })
   const first = f.service.open(f.connection, `http://localhost:${target.port}/pending`, 'first')
   const second = f.service.open(f.connection, `http://localhost:${target.port}/ok`, 'second')
   const pending = fetch(f.base + first.url).catch((error) => error)
   await until(() => target.received.length === 1)
   await (await fetch(f.base + second.url)).text()
-  assert.equal(prepared, 1)
+  assert.equal(prepared, 2)
   f.store.removeSession('first')
+  // The pending request loses its stream; the other session's finished request was its own.
   assert((await pending) instanceof Error)
-  assert.equal(closed, 0)
+  await until(() => closed === 1)
   await (await fetch(f.base + second.url)).text()
   f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
-  await until(() => closed === 1)
   assert.equal((await fetch(f.base + second.url)).status, 404)
   await f.service.close()
-  assert.equal(closed, 1)
 })
 
-test('pending endpoint revocation drains before a replacement grant can prepare the same tunnel', async (t) => {
+test('revocation cancels a pending request; the replacement opens a fresh stream', async (t) => {
   const target = await upstream(t)
-  let resolveFirst!: (value: Awaited<ReturnType<typeof prepareLoopback>>) => void
-  let prepared = 0,
-    closed = 0
-  const f = await fixture(t, async (_source, host) => {
-    if (++prepared === 1)
-      return await new Promise((resolve) => {
-        resolveFirst = resolve
+  let opened!: (value: Duplex) => void
+  let prepared = 0
+  const f = await fixture(t, async ({ host, port }) => {
+    prepared++
+    if (prepared === 1)
+      return await new Promise<Duplex>((resolve) => {
+        opened = resolve
       })
-    return {
-      hostname: host,
-      close: async () => {
-        closed++
-      },
-    }
+    return createConnection({ host, port })
   })
   const first = f.service.open(f.connection, `http://localhost:${target.port}/first`, 'first')
   const pending = fetch(f.base + first.url).catch((error) => error)
   await until(() => prepared === 1)
   f.service.closeConnection(f.connection.id)
   const next = f.service.open(f.connection, `http://localhost:${target.port}/next`, 'first')
+  // Nothing waits on the old request: the replacement dials its own stream at once.
   const replacement = fetch(f.base + next.url)
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(prepared, 1)
-  resolveFirst({
-    hostname: '127.0.0.1',
-    close: async () => {
-      closed++
-    },
-  })
+  opened(createConnection({ host: '127.0.0.1', port: target.port }))
+  // Its grant is gone: the late stream is closed unused, and nothing reached its upstream.
   assert((await pending) instanceof Error)
   const response = await replacement
   assert.equal(response.status, 200)
   await response.text()
   assert.equal(prepared, 2)
-  assert.equal(closed, 1)
   assert.deepEqual(
     target.received.map((item) => item.url),
     ['/next'],
   )
   await f.service.close()
-  assert.equal(closed, 2)
 })
 
 test('idle grants expire, and opening the service again creates a fresh capability', async (t) => {
@@ -325,16 +319,17 @@ test('idle grants expire, and opening the service again creates a fresh capabili
   await (await fetch(f.base + next.url)).text()
 })
 
-test('a cancelled request cannot send a delayed POST after endpoint preparation completes', async (t) => {
+test('a cancelled request cannot send a delayed POST after its stream opens', async (t) => {
   const target = await upstream(t)
-  let complete!: (value: Awaited<ReturnType<typeof prepareLoopback>>) => void
-  const f = await fixture(
-    t,
-    async () =>
-      await new Promise((resolve) => {
+  let complete!: (value: Duplex) => void,
+    dialed = 0
+  const f = await fixture(t, async ({ host, port }) => {
+    if (++dialed === 1)
+      return await new Promise<Duplex>((resolve) => {
         complete = resolve
-      }),
-  )
+      })
+    return createConnection({ host, port })
+  })
   const opened = f.service.open(f.connection, `http://localhost:${target.port}/action`, 'first'),
     controller = new AbortController()
   const pending = fetch(f.base + opened.url, {
@@ -346,7 +341,7 @@ test('a cancelled request cannot send a delayed POST after endpoint preparation 
   controller.abort()
   assert((await pending) instanceof Error)
   await new Promise((resolve) => setTimeout(resolve, 10))
-  complete({ hostname: '127.0.0.1', close: async () => {} })
+  complete(createConnection({ host: '127.0.0.1', port: target.port }))
   await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(target.received.length, 0)
   await (await fetch(f.base + opened.url)).text()

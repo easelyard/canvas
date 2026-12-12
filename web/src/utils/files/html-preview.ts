@@ -19,7 +19,7 @@ export function isolatedHtml(text: string): string {
       'base',
       'audio',
       'video',
-      'connection',
+      'source',
     ],
     FORBID_ATTR: [
       'href',

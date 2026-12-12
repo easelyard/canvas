@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import type { WindowTransport } from '../transport.ts'
-import { closeRuntimeConnections } from '../source-connections.ts'
+import { releaseConnection } from '../lifecycle.ts'
 import { createSpace, listResources, openTerminal } from '../runtimes.ts'
 import { type Connection, type RuntimeConnection } from '../state.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
@@ -123,7 +123,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
   } finally {
     terminal?.kill()
     await command?.cleanup()
-    await closeRuntimeConnections(connection.id)
+    releaseConnection(connection.id)
     try {
       cli('server', 'stop')
     } catch {

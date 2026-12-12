@@ -73,45 +73,60 @@ export class SourcePreviewService {
       return result
     }
     if (this.previews.size >= 32) throw new SourcePreviewError('source-preview-start-failed')
-    let started: { id: string; port: number; path: string }
-    try {
-      const value = (await machines().request(
-        connection,
-        { operation: 'preview-start', file: origin.path },
-        { timeoutMs: 15_000 },
-      )) as { id?: unknown; port?: unknown; path?: unknown }
-      if (
-        typeof value?.id !== 'string' ||
-        !Number.isInteger(value.port) ||
-        (value.port as number) < 1 ||
-        (value.port as number) > 65535 ||
-        typeof value.path !== 'string' ||
-        !/^\/(?:[A-Za-z0-9_.~-]|%[A-Fa-f0-9]{2})+$/u.test(value.path)
-      )
-        throw new SourcePreviewError('source-preview-start-failed')
-      started = value as { id: string; port: number; path: string }
-    } catch (error) {
-      if (error instanceof SourcePreviewError) throw error
-      throw new SourcePreviewError('source-preview-start-failed')
-    }
+    // The entry is reserved before the machine is asked, so a second browser request waits for
+    // this preview instead of starting another server beside it.
     let stopped = false
+    const controller = new AbortController()
+    const start: { id?: string } = {}
     const preview: Preview = {
       origin,
       session,
-      server: started.id,
+      server: '',
       ready: undefined!,
       stop: () => {
         if (stopped) return
         stopped = true
+        controller.abort()
         this.previews.delete(key)
         preview.lease?.close()
-        void machines()
-          .request(connection, { operation: 'preview-stop', id: started.id }, { timeoutMs: 5_000 })
-          .catch(() => {})
+        if (start.id)
+          void machines()
+            .request(connection, { operation: 'preview-stop', id: start.id }, { timeoutMs: 5_000 })
+            .catch(() => {})
       },
     }
     this.previews.set(key, preview)
     preview.ready = (async () => {
+      let started: { id: string; port: number; path: string }
+      try {
+        const value = (await machines().request(
+          connection,
+          { operation: 'preview-start', file: origin.path },
+          { timeoutMs: 15_000, signal: controller.signal },
+        )) as { id?: unknown; port?: unknown; path?: unknown }
+        if (
+          typeof value?.id !== 'string' ||
+          !Number.isInteger(value.port) ||
+          (value.port as number) < 1 ||
+          (value.port as number) > 65535 ||
+          typeof value.path !== 'string' ||
+          !/^\/(?:[A-Za-z0-9_.~-]|%[A-Fa-f0-9]{2})+$/u.test(value.path)
+        )
+          throw new SourcePreviewError('source-preview-start-failed')
+        started = value as { id: string; port: number; path: string }
+      } catch (error) {
+        if (error instanceof SourcePreviewError) throw error
+        throw new SourcePreviewError('source-preview-start-failed')
+      }
+      start.id = started.id
+      preview.server = started.id
+      // A preview stopped while its start was in flight leaves nothing behind.
+      if (stopped) {
+        void machines()
+          .request(connection, { operation: 'preview-stop', id: started.id }, { timeoutMs: 5_000 })
+          .catch(() => {})
+        throw new SourcePreviewError('source-preview-start-failed')
+      }
       this.connection(origin, session)
       preview.lease = this.captures.prepareCapture(connection, {
         publicBase: base,

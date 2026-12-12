@@ -63,8 +63,8 @@ runtimes (herdr-core or herdr); for a local or SSH runtime you may set a herdr
 session or an absolute socket path, and the machine finds the default otherwise.
 Saving a Canvas Connect connection shows a pairing URL: run
 `canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
-available. A machine belongs to one Canvas instance; a second pairing is refused
-unless it replaces the first with `--replace`.
+available. A machine belongs to one Canvas instance; pairing it elsewhere is refused
+unless the pairing explicitly replaces the first.
 
 | Runtime          | Supports                               |
 | ---------------- | -------------------------------------- |

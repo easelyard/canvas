@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { createServer } from 'node:http'
+import { createServer, type Server } from 'node:http'
+import { createConnection, type AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { createReadStream } from 'node:fs'
+import { mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { getRequestListener } from '@hono/node-server'
 import { AssetStore } from './assets.ts'
@@ -11,10 +13,86 @@ import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { SourcePreviewService } from './source-preview.ts'
-import { Store, connectionKey, type Canvas, type FileOrigin, type Connection } from './state.ts'
+import {
+  Store,
+  connectionKey,
+  type Canvas,
+  type FileOrigin,
+  type Connection,
+} from './state.ts'
 import type { TerminalManager } from './terminals.ts'
-import { testCli } from '../cli/test-cli.ts'
 import { Readable } from 'node:stream'
+import { setMachines, type Machines } from './machine.ts'
+import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
+
+/** A path a preview URL may carry: only unreserved characters, everything else percent-encoded. */
+const previewPath = (name: string) =>
+  '/' + encodeURIComponent(name).replace(/[!'()*]/gu, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+
+/**
+ * The machine side of previews: a private static server over the file's directory, its one URL
+ * stream per browser request, and the preview's own start/stop operations.
+ */
+function previewMachine() {
+  const started = new Map<string, Server>()
+  const requests: MachineRequest[] = []
+  const listen = (server: Server) =>
+    new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const staticServer = async (file: string) => {
+    const root = await realpath(dirname(file))
+    const server = createServer(async (request, response) => {
+      let name: string
+      try {
+        name = decodeURIComponent(new URL(request.url || '/', 'http://machine').pathname)
+      } catch {
+        return response.writeHead(400).end()
+      }
+      const among = (path: string) =>
+        path === root || path.startsWith(root + sep)
+      const target = resolve(root, '.' + name)
+      const real = await realpath(target).catch(() => undefined)
+      const info = real ? await stat(real).catch(() => undefined) : undefined
+      if (!among(target) || !real || !among(real) || !info?.isFile())
+        return response.writeHead(404).end()
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+      createReadStream(real).pipe(response)
+    })
+    await listen(server)
+    return server
+  }
+  setMachines({
+    request: async (_connection: Connection, request: MachineRequest) => {
+      requests.push(request)
+      switch (request.operation) {
+        case 'preview-start': {
+          const file = request.file.startsWith('~/')
+            ? join(homedir(), request.file.slice(2))
+            : request.file
+          const info = await stat(file).catch(() => undefined)
+          if (!info?.isFile()) throw new Error('File not found')
+          const server = await staticServer(file)
+          const id = randomUUID()
+          started.set(id, server)
+          return { id, port: (server.address() as AddressInfo).port, path: previewPath(basename(file)) }
+        }
+        case 'preview-stop': {
+          const server = started.get(request.id)
+          started.delete(request.id)
+          await new Promise<void>((done) => (server ? server.close(() => done()) : done()))
+          return {}
+        }
+        default:
+          throw new Error(`Unexpected machine request: ${request.operation}`)
+      }
+    },
+    stream: async (_connection: Connection, request: StreamRequest) => {
+      if (request.kind !== 'url' || request.host !== '127.0.0.1')
+        throw new Error(`Unexpected machine stream: ${JSON.stringify(request)}`)
+      return createConnection({ host: request.host, port: request.port })
+    },
+  } as unknown as Machines)
+  return { requests, started }
+}
 
 async function fixture(t: TestContext, idleTtlMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-source-preview-'))
@@ -28,6 +106,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     transport: 'local',
   }
   store.put('connection', connection)
+  const machine = previewMachine()
   const captures = new CaptureService(store)
   const previews = new SourcePreviewService(store, captures, idleTtlMs)
   const runtime = store.createRuntime({
@@ -36,12 +115,8 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     runtime: 'herdr',
   })
   const downloads = new OpenDownloadService({
-    deployCli: testCli,
     createUpload: (metadata) => assets.begin(metadata),
     readTemporary: (id, range) => assets.readTemporary(id, range),
-    prepare: async () => {
-      throw new Error('Not used by file previews')
-    },
     resources: async () => {
       throw new Error('Not used by file previews')
     },
@@ -143,11 +218,15 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       },
       body: JSON.stringify(body),
     })
+  /** The machine requests, once the preview service has finished the work `act` started. */
+  const requestsSince = (count: number) => machine.requests.slice(count)
   t.after(async () => {
     await previews.close()
     await captures.close()
     await downloads.closeAll()
     await assets.close()
+    for (const preview of machine.started.values())
+      await new Promise<void>((done) => preview.close(() => done()))
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     store.close()
@@ -168,10 +247,20 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     base,
     asset,
     request,
+    requestsSince,
+    previewRequests: () => machine.requests,
   }
 }
 
-test('HTML connection preview serves the original directory through capture and reuses one owned process', async (t) => {
+async function waitFor(check: () => boolean | Promise<boolean>, message: string) {
+  for (let i = 0; i < 150; i++) {
+    if (await check()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  assert.fail(message)
+}
+
+test('HTML connection preview serves the original directory through capture and reuses one preview', async (t) => {
   const f = await fixture(t),
     opened = await f.asset()
   assert.equal(opened.sourcePreview, true)
@@ -188,6 +277,11 @@ test('HTML connection preview serves the original directory through capture and 
   assert.equal(second.status, 200)
   const preview = (await first.json()) as { id: string; url: string }
   assert.deepEqual(await second.json(), preview)
+  // Both browser requests share one machine preview: one static server, started once.
+  assert.deepEqual(
+    f.previewRequests().map((request) => request.operation),
+    ['preview-start'],
+  )
   const page = await fetch(preview.url)
   assert.match(
     await page.text(),
@@ -206,6 +300,10 @@ test('HTML connection preview serves the original directory through capture and 
   assert.equal(f.captures.stop(preview.id, 'other'), false)
   assert.equal(f.captures.stop(preview.id, 'owner'), true)
   assert.equal((await fetch(preview.url)).status, 404)
+  await waitFor(
+    () => f.previewRequests().some((request) => request.operation === 'preview-stop'),
+    'the preview server was not stopped',
+  )
   const homeRelative = await f.previews.open(
     { ...f.origin, path: '~/' + relative(homedir(), f.file) },
     'owner',
@@ -216,6 +314,10 @@ test('HTML connection preview serves the original directory through capture and 
     /Original preview/u,
     'scanner home paths resolve on the connection machine',
   )
+  assert(
+    f.previewRequests().filter((request) => request.operation === 'preview-start').length === 2,
+    'the home-relative path starts its own preview',
+  )
 })
 
 test('preview requires server-side provenance, connection identity and an authenticated ticket owner', async (t) => {
@@ -223,6 +325,7 @@ test('preview requires server-side provenance, connection identity and an authen
     missing = await f.asset(false, false),
     temporary = await f.asset(true)
   assert.equal((await f.request(missing.endpoint)).status, 404)
+  const before = f.previewRequests().length
   assert.equal((await f.request(temporary.endpoint, undefined, 'other')).status, 404)
   assert.equal((await f.request(temporary.endpoint, undefined, 'missing')).status, 401)
   assert.equal((await f.request(temporary.endpoint, { apiBase: f.base, path: f.file })).status, 400)
@@ -230,6 +333,7 @@ test('preview requires server-side provenance, connection identity and an authen
     (await f.request(temporary.endpoint, { apiBase: `${f.base}/different/` })).status,
     400,
   )
+  assert.equal(f.previewRequests().length, before, 'no refusal reached the machine')
   const started = await f.request(temporary.endpoint)
   assert.equal(started.status, 200)
   const preview = (await started.json()) as { url: string }
@@ -239,6 +343,10 @@ test('preview requires server-side provenance, connection identity and an authen
     target: 'changed.invalid',
   })
   assert.equal((await fetch(preview.url)).status, 404)
+  await waitFor(
+    () => f.previewRequests().some((request) => request.operation === 'preview-stop'),
+    'the changed connection did not stop its preview',
+  )
   assert.equal((await f.request(temporary.endpoint)).status, 404)
 })
 
@@ -252,7 +360,9 @@ test('preview detects removed originals, expires on sign-out, and removes durabl
   assert.equal((await fetch(preview.url)).status, 404)
   f.store.addSession('owner')
   await rm(f.file)
-  assert.equal((await f.request(opened.endpoint)).status, 502)
+  // A stopped preview asks the machine again, and the machine no longer has the original.
+  const failed = f.request(opened.endpoint)
+  assert.equal((await failed).status, 502)
   f.store.assets.removeFiles(opened.id)
   assert.equal(f.store.assets.file(opened.id, f.name), undefined, 'the origin goes with its Asset')
 })

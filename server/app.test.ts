@@ -347,6 +347,15 @@ test('every new connection carries a token that names it, whatever its transport
     assert.equal(store.connectionForToken(connection.token)?.id, connection.id)
   }
   assert.equal(new Set(created.map((connection) => connection.token)).size, created.length)
+  assert.equal(
+    (
+      await app.request('http://localhost/api/state', {
+        headers: { Authorization: `Bearer ${created[0]!.token}` },
+      })
+    ).status,
+    401,
+    'a machine token never opens a browser session',
+  )
   // Moving a connection to Canvas Connect pairs its machine again with a fresh token.
   const repaired = (await (
     await call(`/api/connections/${created[0]!.id}`, 'PATCH', { transport: 'connect' })

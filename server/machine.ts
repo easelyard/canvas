@@ -8,7 +8,7 @@ import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
 import { readConfig, saveConfig } from '../cli/config.ts'
 import { ready } from '../cli/internal/install.ts'
 import type { ConnectService } from './connect.ts'
-import { connectionKey, type Connection, type Store } from './state.ts'
+import { connectionKey, type Connection, type RuntimeConnection, type Store } from './state.ts'
 import { cliPayload } from './cli-payload.ts'
 import { commandEnvironment, shellQuote, sshOptions, validateConnection } from './source-command.ts'
 
@@ -62,6 +62,10 @@ fi
 "$node" "$payload" internal configure || exit 1
 exec "$node" "$payload" connect`
 
+/** The Connection a machine request is for: a joined runtime names its owner, never itself. */
+const ownerId = (connection: Connection | RuntimeConnection) =>
+  'connectionId' in connection ? connection.connectionId : connection.id
+
 interface Launcher {
   key: string
   stop: () => void
@@ -82,19 +86,19 @@ export class Machines {
   constructor(private readonly options: MachineOptions) {}
 
   request(
-    connection: Connection,
+    connection: Connection | RuntimeConnection,
     request: MachineRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ) {
-    return this.options.connect.request(connection.id, request, options)
+    return this.options.connect.request(ownerId(connection), request, options)
   }
 
   stream(
-    connection: Connection,
+    connection: Connection | RuntimeConnection,
     request: StreamRequest,
     options: { signal?: AbortSignal; timeoutMs?: number } = {},
   ) {
-    return this.options.connect.openStream(connection.id, request, options)
+    return this.options.connect.openStream(ownerId(connection), request, options)
   }
 
   /** A launcher runs for every local or SSH connection; Connect machines run their own. */
@@ -281,7 +285,7 @@ export class Machines {
 const payloadHash = (path: string) => path.split('/').at(-2)!
 
 let active: Machines | undefined
-export function setMachines(machines: Machines) {
+export function setMachines(machines: Machines | undefined) {
   active = machines
 }
 /** The one machine layer of this server, as the runtime adapters ask it. */

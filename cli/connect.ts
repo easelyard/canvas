@@ -410,7 +410,9 @@ async function serveStream(stream: Duplex, request: StreamRequest) {
           throw new CanvasError('Only loopback previews are served')
         return await pipeToSocket(stream, { host: request.host, port: request.port })
       case 'file':
-        return await readFileTo(request.path, stream)
+        await readFileTo(request.path, stream)
+        // The reader knows the length and treats the end as its only completion signal.
+        return stream.end()
       case 'inbox': {
         const path = await writeInboxFile(request.name, request.size, stream)
         stream.end(JSON.stringify({ path }) + '\n')

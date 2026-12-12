@@ -209,7 +209,13 @@ export class OpenDownloadService {
   serve(connection: Connection, socket: Duplex): void {
     // A CLI may leave mid-reply, as one refusing an existing destination does; its closed stream
     // reports that as an error, and every request here already checks for a destroyed socket.
-    socket.on('error', () => {})
+    socket.on('error', (e) => console.error('SOCK error', (e as Error).message))
+    const rawEnd = socket.end.bind(socket)
+    socket.end = ((...args: Parameters<typeof rawEnd>) => { console.error('SOCK end called\n' + new Error().stack); return rawEnd(...args) }) as typeof socket.end
+    const rawDestroy = socket.destroy.bind(socket)
+    socket.destroy = ((...args: Parameters<typeof rawDestroy>) => { console.error('SOCK destroy called\n' + new Error().stack); return rawDestroy(...args) }) as typeof socket.destroy
+    socket.on('end', () => console.error('SOCK end'))
+    socket.on('close', () => console.error('SOCK close'))
     socket.pause()
     const handshake = setTimeout(() => socket.destroy(), HANDSHAKE_TIMEOUT)
     handshake.unref()
@@ -281,10 +287,11 @@ export class OpenDownloadService {
       header as Record<string, unknown>,
       typeof nativeSocket === 'string' ? nativeSocket : '',
     )
-    if (!request) return refuse()
+    if (!request) { console.error('REFUSE header', JSON.stringify(header)); return refuse() }
     const refused = this.options.refusal?.(connection, request.kind)
-    if (refused) return refuse(refused)
+    if (refused) { console.error('REFUSE settings', refused); return refuse(refused) }
     // Assets need no runtime and no pane: without one they belong to the connection alone.
+    console.error('REQUEST', request.kind, 'runtime', runtime?.id, 'pane', request.paneId)
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')
       const window = runtime ? await this.windowAt(runtime, request.paneId) : undefined
@@ -297,7 +304,7 @@ export class OpenDownloadService {
         socket,
       )
     }
-    if (!runtime) return refuse('pane-unavailable')
+    if (!runtime) { console.error('REFUSE no runtime for socket', nativeSocket); return refuse('pane-unavailable') }
     const matches = await this.windowAt(runtime, request.paneId)
     if (request.kind === 'automation') {
       if (!this.options.automation) return refuse('automation-unavailable')
@@ -355,7 +362,7 @@ export class OpenDownloadService {
       lastProgressAt: 0,
       removeCloseListener: () => {},
     }
-    const onClose = () => this.finish(ticket, 'failed', 'disconnected')
+    const onClose = () => { console.error('TICKET socket close'); this.finish(ticket, 'failed', 'disconnected') }
     socket.once('close', onClose)
     ticket.removeCloseListener = () => socket.off('close', onClose)
     this.tickets.set(id, ticket)
@@ -607,6 +614,7 @@ export class OpenDownloadService {
       socket.off('error', onError)
       socket.off('close', onClose)
     })
+    console.error('TICKET transferring write')
     socket.write(jsonLine({ ok: true, state: 'transferring', transferred: 0, size: ticket.size }))
     socket.pipe(body)
   }

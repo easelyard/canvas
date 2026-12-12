@@ -1,6 +1,6 @@
 // `canvas automation`'s terminal control on each runtime, against isolated official servers: what
 // Core does is the reference, and herdr does as much of it as its API allows.
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -8,10 +8,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
 import { herdrApiRequest } from './herdr/api.ts'
-import { closeRuntimeConnections } from './source-connections.ts'
+import { releaseConnection } from './lifecycle.ts'
 import { listResources, terminalControl } from './runtimes.ts'
 import type { Connection, RuntimeConnection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
+import { stubMachines } from './test-machines.ts'
+
+/** The machine layer each runtime's control asks; it reaches the fixture's own native sockets. */
+const machine = stubMachines()
+after(() => machine.close())
 
 const delay = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
@@ -71,7 +76,7 @@ test(
       herdrSocket: socket,
     })
     t.after(async () => {
-      await closeRuntimeConnections(runtime.id)
+      releaseConnection(runtime.connectionId)
       // Core keeps its terminals in a holder of their own, which outlives `serve` unless Core is
       // told to stop, as the Core fixture does.
       const owner = await CoreRpc.connect(socket, { timeoutMs: 1000 }).catch(() => undefined)
@@ -190,7 +195,7 @@ test(
       herdrSession: session,
     })
     t.after(async () => {
-      await closeRuntimeConnections(runtime.id)
+      releaseConnection(runtime.connectionId)
       await stop(server)
       await rm(root, { recursive: true, force: true })
     })

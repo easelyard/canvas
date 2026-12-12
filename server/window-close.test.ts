@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { createServer, type Socket } from 'node:net'
+import { createConnection, createServer, type Socket } from 'node:net'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -18,10 +18,30 @@ import {
 } from './state.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { TerminalManager } from './terminals.ts'
-import { closeRuntimeConnections } from './source-connections.ts'
+import { releaseConnection } from './lifecycle.ts'
+import { setMachines, type Machines } from './machine.ts'
 import { closeWindow, createSpace, createWindow, listResources } from './runtimes.ts'
 import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
+import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
+
+/**
+ * The machine behind a connection: herdr's sockets as the machine would find them, and one direct
+ * connection per socket stream. Native protocol traffic stays real on the fixture's own sockets.
+ */
+function localMachine(api: string, client: string) {
+  setMachines({
+    request: async (_connection: Connection, request: MachineRequest) => {
+      if (request.operation === 'discover-runtime') return { api, client }
+      throw new Error(`Unexpected machine request: ${request.operation}`)
+    },
+    stream: async (_connection: Connection, request: StreamRequest) => {
+      if (request.kind !== 'socket') throw new Error(`Unexpected machine stream: ${request.kind}`)
+      return createConnection(request.path)
+    },
+  } as unknown as Machines)
+}
+
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -94,11 +114,13 @@ async function fixture(t: TestContext) {
     })
   })
   const client = createServer((socket) => socket.destroy())
-  const apiPath = join(directory, 'herdr.sock')
+  const apiPath = join(directory, 'herdr.sock'),
+    clientPath = join(directory, 'herdr-client.sock')
   await Promise.all([
     new Promise<void>((resolve) => native.listen(apiPath, resolve)),
-    new Promise<void>((resolve) => client.listen(join(directory, 'herdr-client.sock'), resolve)),
+    new Promise<void>((resolve) => client.listen(clientPath, resolve)),
   ])
+  localMachine(apiPath, clientPath)
   const connection = store.put<Connection>('connection', {
     id: testConnectionId(),
     name: 'Connection',
@@ -534,9 +556,13 @@ test('official herdr window and final-pane closes remove references while nonfin
   const runtime = createTestRuntime(store, connection, {
     herdrSocket: join(config, 'herdr/sessions/close-reference/herdr.sock'),
   })
+  localMachine(
+    join(config, 'herdr/sessions/close-reference/herdr.sock'),
+    join(config, 'herdr/sessions/close-reference/herdr-client.sock'),
+  )
   t.after(async () => {
     await manager.closeAll()
-    await closeRuntimeConnections(connection.id)
+    releaseConnection(connection.id)
     if (native.exitCode === null && native.signalCode === null) {
       const done = new Promise<void>((resolve) => native.once('exit', () => resolve()))
       native.kill()
