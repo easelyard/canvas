@@ -24,6 +24,7 @@ import {
 import { type Connection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { shownContent } from './test-grid.ts'
+import { stubMachines } from './test-machines.ts'
 
 test('native herdr transport works with an unmodified server: split rendering, keyboard, mouse and viewport resize', async (t) => {
   const serverBinary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
@@ -31,6 +32,8 @@ test('native herdr transport works with an unmodified server: split rendering, k
     t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY to an unmodified upstream server')
     return
   }
+  // The fixture's runtime is reached through this host's machine layer, as the server reaches one.
+  const machine = stubMachines()
   const root = mkdtempSync(join(tmpdir(), 'canvas-herdr-test-'))
   const shell = process.env.CANVAS_TEST_SHELL || '/bin/sh'
   const prompt = 'CANVAS_TEST_SHELL>'
@@ -168,7 +171,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'pane',
       'report-agent',
       nativePanes[0].pane_id,
-      '--connection',
+      '--source',
       'canvas-test',
       '--agent',
       'pi',
@@ -179,7 +182,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'pane',
       'report-agent',
       nativePanes[1].pane_id,
-      '--connection',
+      '--source',
       'canvas-test',
       '--agent',
       'pi',
@@ -425,6 +428,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
     await closeSpace(runtime, space.id)
     assert.ok(!(await listResources(runtime)).spaces.some((s) => s.id === space.id))
   } finally {
+    machine.close()
     terminal?.kill()
     secondTerminal?.kill()
     await command?.cleanup()

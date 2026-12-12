@@ -17,7 +17,7 @@ import {
   type TerminalNode,
 } from './state.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
-import { TerminalManager } from './terminals.ts'
+import { TerminalManager, terminalKey } from './terminals.ts'
 import { releaseConnection } from './lifecycle.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { closeWindow, createSpace, createWindow, listResources } from './runtimes.ts'
@@ -659,7 +659,7 @@ test('official herdr window and final-pane closes remove references while nonfin
     { runtimeId: runtime.id, spaceId: space.spaceId, windowId: other.windowId },
     client as unknown as TerminalChannel,
   )
-  const terminal = (await manager.entries.get(`${runtime.id}/${other.windowId}`))!
+  const terminal = (await manager.entries.get(terminalKey(runtime.id, other.windowId)))!
   const metadata = terminal.proc.completionSnapshot()!
   const pane = {
     bootId: metadata.state.bootId,

@@ -162,6 +162,9 @@ export interface WindowState {
 }
 /** How long a window no browser shows stays open, as its connection's watch does. */
 const IDLE_MS = 20_000
+/** The key `TerminalManager.entries` holds one runtime's window under. */
+export const terminalKey = (runtimeId: string, windowId: string) =>
+  JSON.stringify([runtimeId, windowId])
 
 export class LiveTerminal {
   /** Every browser channel on the window. */
@@ -928,7 +931,7 @@ export class TerminalManager {
     )
   }
   private key(runtimeId: string, windowId: string) {
-    return JSON.stringify([runtimeId, windowId])
+    return terminalKey(runtimeId, windowId)
   }
   /** Native and program notifications to show, each once. */
   get notifications(): Subscribable<CanvasNotification> {

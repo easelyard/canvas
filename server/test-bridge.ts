@@ -12,7 +12,6 @@ import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { duplexPair, type Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './asset-bridge.ts'
@@ -280,24 +279,12 @@ export async function bridgeFixture(t: TestContext) {
     { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
     join(config, 'canvas', 'connect.json'),
   )
-  /** The other end of a command socket served in this process, for tests that need no CLI. */
-  const served = new Set<Duplex>()
-  const serve = (target: Connection = connection): Duplex => {
-    const [client, host] = duplexPair()
-    served.add(client)
-    served.add(host)
-    client.once('close', () => served.delete(client))
-    host.once('close', () => served.delete(host))
-    service.serve(target, host)
-    return client
-  }
   t.after(async () => {
     automation[Symbol.dispose]()
     await service.closeAll()
     for (const socket of commands) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
-    for (const socket of served) socket.destroy()
     await new Promise<void>((resolve) => herdrSocket.close(() => resolve()))
     await new Promise<void>((resolve) => herdrClientSocket.close(() => resolve()))
     await files.close()
@@ -378,8 +365,6 @@ export async function bridgeFixture(t: TestContext) {
     marks,
     follows,
     watch,
-    /** The command socket the machine's server answers, served in this process. */
-    serve,
     /** A fake window's stable id, as `ls` prints it. */
     terminalId: (windowId: string) => store.automation.terminalId(runtime.id, windowId, undefined),
     /** A new service over the same records, as after Canvas restarts. */

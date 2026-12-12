@@ -15,11 +15,12 @@ import {
   type RuntimeConnection,
 } from './state.ts'
 import { createApp } from './app.ts'
-import { PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
+import { PASTE_SETTLE_QUIET_MS, TerminalManager, terminalKey } from './terminals.ts'
 import { gridText } from './test-grid.ts'
 import type { RuntimeResource } from './runtimes.ts'
 import { closeWindow, createSpace, listResources } from './runtimes.ts'
 import { shellQuote } from './source-command.ts'
+import { stubMachines } from './test-machines.ts'
 import type { writeInboxFile } from './inbox.ts'
 import {
   MAX_PASTE_PARTS,
@@ -730,6 +731,9 @@ test('real native terminal receives no upload paths until the whole batch succee
     t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY for an isolated official server')
     return
   }
+  // The fixture's runtime reaches the native server through this host's machine layer.
+  const machine = stubMachines()
+  t.after(() => machine.close())
   for (const bracketed of [false, true])
     await t.test(bracketed ? 'agent paste events' : 'ordinary shell spacing', async (t) => {
       const root = mkdtempSync(join(tmpdir(), 'cv-upload-batch-')),
@@ -859,7 +863,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         { runtimeId: runtime.id, spaceId: space.id, windowId },
         socket,
       )
-      const terminal = (await manager.entries.get(`${runtime.id}/${windowId}`))!
+      const terminal = (await manager.entries.get(terminalKey(runtime.id, windowId)))!
       await waitFor(
         () => !!terminal.grid && gridText(terminal.grid).join('\n').includes('UPLOAD_READY'),
         'Native receiver is ready',

@@ -32,9 +32,10 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
         output.write(bytes, (error) => (error ? reject(error) : resolve())),
       )
     await write(JSON.stringify({ filename: basename(path), size: info.size }) + '\n')
-    const buffer = Buffer.alloc(65536)
     for (let remaining = info.size, position = 0; remaining;) {
-      const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, remaining), position)
+      // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
+      const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
       if (!bytesRead) throw new Refusal('The file changed while reading')
       await write(buffer.subarray(0, bytesRead))
       remaining -= bytesRead

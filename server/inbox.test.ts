@@ -70,6 +70,12 @@ assert.equal((await stat(inbox)).mode & 0o777, 0o700);
 assert.equal((await readdir(inbox)).some(name => name.endsWith('.part')), false);
 await removeInboxFiles([path]);
 assert.deepEqual(await readdir(inbox), []);
+for (const [badName, size] of [
+  ['', 0], ['../escape', 0], ['part/name', 0], ['part\\\\name', 0],
+  ['.', 0], ['..', 0], ['line\\nname', 0], ['x'.repeat(247), 0],
+  ['file', -1], ['file', Infinity], ['file', 0.5], ['file', Number.MAX_SAFE_INTEGER + 1],
+]) await assert.rejects(writeInboxFile(badName, size, chunks(Buffer.alloc(0))));
+assert.deepEqual(await readdir(inbox), [], 'invalid names and sizes leave nothing behind');
 `,
   )
 })

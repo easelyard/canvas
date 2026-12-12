@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { duplexPair, Writable } from 'node:stream'
+import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { contentCandidates, scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
@@ -44,14 +44,7 @@ function localMachine() {
     stream: async (_connection: Connection, request: StreamRequest) => {
       if (request.kind !== 'file') throw new Error(`Unexpected machine stream: ${request.kind}`)
       const [server, host] = duplexPair()
-      // A pipe retains written chunks until read; `readFileTo` reuses one read buffer, so the
-      // machine's side copies each chunk as a socket would.
-      const sink = new Writable({
-        write(chunk: Buffer, _encoding, callback) {
-          host.write(Buffer.from(chunk), callback)
-        },
-      })
-      void readFileTo(request.path, sink)
+      void readFileTo(request.path, host)
         .then(() => host.end())
         .catch((error: Error) => host.end(JSON.stringify({ error: error.message }) + '\n'))
       return server

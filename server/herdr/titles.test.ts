@@ -11,6 +11,7 @@ import { releaseConnection } from '../lifecycle.ts'
 import { createSpace, listResources, openTerminal } from '../runtimes.ts'
 import { type Connection, type RuntimeConnection } from '../state.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
+import { stubMachines } from '../test-machines.ts'
 
 test('an open window shows each title herdr publishes without waiting for a redraw, and where its programs take the mouse', async (t) => {
   const serverBinary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
@@ -18,6 +19,8 @@ test('an open window shows each title herdr publishes without waiting for a redr
     t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY to an unmodified upstream server')
     return
   }
+  // The fixture's runtime is reached through this host's machine layer, as the server reaches one.
+  const machine = stubMachines()
   const root = mkdtempSync(join(tmpdir(), 'canvas-herdr-titles-'))
   const shell = process.env.CANVAS_TEST_SHELL || '/bin/sh'
   const before = { config: process.env.XDG_CONFIG_HOME, state: process.env.XDG_STATE_HOME }
@@ -81,7 +84,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
       'pane',
       'report-agent',
       agent,
-      '--connection',
+      '--source',
       'canvas-test',
       '--agent',
       'pi',
@@ -121,6 +124,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
       'the right-hand pane, inside its frame',
     )
   } finally {
+    machine.close()
     terminal?.kill()
     await command?.cleanup()
     releaseConnection(connection.id)

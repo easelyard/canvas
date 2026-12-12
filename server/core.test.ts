@@ -19,6 +19,7 @@ import {
 } from './runtimes.ts'
 import { type Connection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
+import { stubMachines } from './test-machines.ts'
 import { CoreRpc } from './core/rpc.ts'
 import { CoreLayout, panes } from './core/layout.ts'
 import type { WindowTransport } from './transport.ts'
@@ -47,6 +48,8 @@ test(
       t.skip('Set CANVAS_TEST_CORE_BINARY to an official isolated herdr-core 0.1.23')
       return
     }
+    // The fixture's runtime is reached through this host's machine layer, as the server reaches one.
+    const machine = stubMachines()
     const root = await mkdtemp(join(tmpdir(), 'cv-core-native-'))
     const socket = join(root, 'core.sock'),
       inputLog = join(root, 'input.jsonl'),
@@ -128,6 +131,7 @@ test(
       assert.fail(`${description}\n${screenText()}\n${diagnostics}`)
     }
     t.after(async () => {
+      machine.close()
       for (const client of clients) client.kill()
       for (const handle of handles) await handle.cleanup()
       releaseConnection(connection.id)

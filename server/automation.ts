@@ -598,7 +598,7 @@ export class AutomationService implements Disposable {
         })
       }
       const session = this.records.start(
-        sessionName(request.name, window?.name ?? connection.name),
+        sessionName(request.name, window?.name ?? connection.connectionName),
         connection.connectionId,
         connection.id,
         window?.id,
