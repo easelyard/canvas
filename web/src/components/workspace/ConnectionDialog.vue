@@ -37,7 +37,7 @@ import { runtimeStatus } from '../../utils/workspace/canvas-status'
 import type { Connection, ProgramStatus, Runtime } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
-const props = defineProps<{ connection?: Connection }>()
+const props = defineProps<{ connection?: Connection; addRuntimeOnOpen?: boolean }>()
 const emit = defineEmits<{ close: [saved: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
@@ -253,6 +253,7 @@ function addRuntime() {
     input?.select()
   })
 }
+if (props.addRuntimeOnOpen) addRuntime()
 /** A type change renames a row that still carries its kind's default name, and only then. */
 function setRuntimeType(runtime: RuntimeRow, value: Runtime['runtime']) {
   if (runtime.runtime === value) return

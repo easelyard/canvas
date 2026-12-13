@@ -42,8 +42,8 @@ export const confirmAssetReplace = async (paths: readonly string[]) =>
   }))
 /** Name a new canvas or rename one. Resolves with the id of a canvas it created. */
 export const editCanvasName = (canvas?: Canvas) => ask<string>(CanvasNameDialog, { canvas })
-export const editConnection = (connection?: Connection) =>
-  ask<boolean>(ConnectionDialog, { connection })
+export const editConnection = (connection?: Connection, options?: { addRuntimeOnOpen?: boolean }) =>
+  ask<boolean>(ConnectionDialog, { connection, ...options })
 /** Choose the terminal an Asset belongs to. Resolves true once it changed. */
 export const editAssetOwner = (asset: AssetView) => ask<boolean>(AssetOwnerDialog, { asset })
 /** Name an Asset and say what it is. Resolves true once it changed. */
