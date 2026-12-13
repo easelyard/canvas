@@ -144,13 +144,16 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
   assert.match((await f.canvas(['assets', 'show', id])).stderr, /no such Asset/u)
 })
 
-test('a named pane the runtime does not list is refused, never guessed at', async (t) => {
+test('a named pane belongs to its window, and an unknown pane is refused', async (t) => {
   const f = await connectFixture(t)
   await writeFile(join(f.work, 'log.txt'), 'output')
+  const pushed = await f.canvas(['assets', 'push', 'log.txt'], 'build-pane')
+  assert.equal(pushed.code, 0, pushed.stderr)
+  const asset = f.store.assets.get(pushed.stdout.trim())!
+  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'build'])
   const refused = await f.canvas(['assets', 'push', 'log.txt'], 'unknown-pane')
   assert.equal(refused.code, 1)
   assert.match(refused.stderr, /herdr pane is unavailable/u)
-  assert.deepEqual(f.store.assets.views(), [])
 })
 
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
