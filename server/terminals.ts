@@ -143,8 +143,8 @@ export interface LiveTerminalOptions {
   reads?: CompletionReads
   /** The window is closed and its connections released. */
   onClose(): void
-  /** The window went away while a browser had it in front. */
-  onFocusedRemove?(): void
+  /** A native snapshot confirmed the window is gone. */
+  onRemoved?(): void
   /** Window state every viewer holds, such as its capture, recording or takeover. */
   states?: readonly WindowState[]
   /** A browser started reading the window. */
@@ -862,11 +862,6 @@ export class LiveTerminal {
   }
   close(reason?: 'removed'): Promise<void> {
     if (this.closing) return this.closing
-    const focused =
-      reason === 'removed' &&
-      [...this.clients].some(
-        ([ws, view]) => view.focused && ws.readyState === 1 && this.canRender(ws),
-      )
     this.closed = true
     for (const waiter of this.outputWaiters) waiter()
     this.owned.dispose()
@@ -874,8 +869,10 @@ export class LiveTerminal {
     this.holders.clear()
     for (const closed of holders) closed(reason === 'removed')
     this.written[Symbol.dispose]()
-    if (reason === 'removed') this.reads?.removeWindow(this.runtime, this.windowId)
-    if (focused) this.options.onFocusedRemove?.()
+    if (reason === 'removed') {
+      this.reads?.removeWindow(this.runtime, this.windowId)
+      this.options.onRemoved?.()
+    }
     clearTimeout(this.idle)
     // A native snapshot confirmed the tab is gone. Notify before asynchronous
     // viewport cleanup so viewers never treat that cleanup as an outage.
@@ -913,10 +910,7 @@ export class TerminalManager {
   readonly listingChanges = new Events<string>()
   constructor(
     private readonly reads?: CompletionReads,
-    private readonly onFocusedWindowRemoved?: (
-      connection: RuntimeConnection,
-      windowId: string,
-    ) => void,
+    private readonly onWindowRemoved?: (connection: RuntimeConnection, windowId: string) => void,
     private readonly normalSize: (runtimeId: string, windowId: string) => Size = () =>
       normalTerminalGrid(defaultWindowSize, defaultTerminalCell()),
     private readonly onWindowRead?: (connection: RuntimeConnection, windowId: string) => void,
@@ -1042,7 +1036,7 @@ export class TerminalManager {
               this.intake.observe(terminal.runtime)
               this.listingChanges.emit(connection.connectionId)
             },
-            onFocusedRemove: () => this.onFocusedWindowRemoved?.(connection, target.windowId),
+            onRemoved: () => this.onWindowRemoved?.(connection, target.windowId),
             states: this.states,
             onReadFocus: () => this.onWindowRead?.(connection, target.windowId),
           })

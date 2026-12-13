@@ -770,15 +770,8 @@ test('each start of a viewer read focus records the window once in the shared st
   )
 })
 
-test('unfocused, hidden, covered and disconnected viewers preserve confirmed closed-window references', async (t) => {
-  for (const mode of [
-    'controller-only',
-    'deselected',
-    'hidden',
-    'covered',
-    'disconnected',
-    'malformed',
-  ])
+test('confirmed native removal cleans references regardless of viewer focus', async (t) => {
+  for (const mode of ['passive', 'blurred', 'hidden', 'focused'])
     await t.test(mode, async (t) => {
       const f = await fixture(t, false, false, true)
       if (!f) return
@@ -788,32 +781,34 @@ test('unfocused, hidden, covered and disconnected viewers preserve confirmed clo
       await f.manager.connect(f.connection, f.target, controller.socket)
       await f.manager.connect(f.connection, f.target, peer.socket)
       await f.ready()
-      if (mode !== 'controller-only')
-        peer.command({
-          type: 'view-visible',
-          visible: true,
-          focused: mode === 'malformed' ? 'true' : true,
-        })
-      if (mode === 'deselected')
-        peer.command({ type: 'view-visible', visible: true, focused: false })
-      if (mode === 'hidden') peer.command({ type: 'view-visible', visible: false, focused: true })
-      if (mode === 'covered') {
-        controller.command({ type: 'focus-resize-begin', token: randomUUID(), cols: 130, rows: 40 })
-        await waitFor(() => size(controller).cols === 130, 'maximized owner did not settle')
-      }
-      if (mode === 'disconnected') {
-        peer.close()
+      if (mode === 'blurred') {
         peer.command({ type: 'view-visible', visible: true, focused: true })
+        peer.command({ type: 'view-visible', visible: true, focused: false })
       }
-      const before = f.store!.snapshot()
-      controller.command({ type: 'input', data: 'exit\r' })
-      await waitFor(() => controller.readyState === 3, 'native exit did not reach remaining viewer')
-      assert.deepEqual(f.store!.snapshot().canvases, before.canvases)
-      assert.deepEqual(f.store!.snapshot().windowSizes, before.windowSizes)
+      if (mode === 'hidden') peer.command({ type: 'view-visible', visible: false, focused: true })
+      if (mode === 'focused') peer.command({ type: 'view-visible', visible: true, focused: true })
+
+      await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
+        tab_id: f.target.windowId,
+      })
+      await waitFor(
+        () => controller.readyState === 3 && peer.readyState === 3,
+        'native removal did not reach both viewers',
+      )
+      assert(f.store!.list<Canvas>('canvas').every((canvas) => canvas.nodes.length === 0))
+      assert.equal(
+        f.store!.snapshot().windowSizes[`${f.connection.id}/${f.target.windowId}`],
+        undefined,
+      )
+      assert.equal(
+        f.store!.snapshot().windowReads[`${f.connection.id}/${f.target.windowId}`],
+        undefined,
+      )
+      assert.equal(messages(controller).at(-1)?.status, 'removed')
     })
 })
 
-test('focus never cleans references after endpoint replacement or an unconfirmed transport closure', async (t) => {
+test('native removal from a replaced endpoint and unconfirmed transport closure preserve references', async (t) => {
   for (const mode of ['replacement', 'transport'])
     await t.test(mode, async (t) => {
       const f = await fixture(t, false, false, true)
