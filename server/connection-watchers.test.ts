@@ -208,6 +208,12 @@ test('online snapshots prune missing references only for the endpoint and state 
     'replacement-window',
     'the old endpoint cannot prune its replacement',
   )
+  assert.equal(
+    f.store.removeMissingWindowReferences(runtime, [], f.store.revision),
+    false,
+    'the store rejects cleanup from a replaced endpoint even at the current revision',
+  )
+  assert.equal(canvas().nodes[0]?.id, 'replacement-window')
   const current = f.follows.at(-1)!
   current.listener.reading?.({ at: 9, sequence: 9 })
   current.listener.snapshot(present([]), { at: 10, sequence: 10 })
