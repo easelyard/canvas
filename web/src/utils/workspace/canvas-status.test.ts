@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import {
   agentIndicator,
   canvasIndicators,
-  connectionIndicator,
   connectionResources,
+  connectionSummary,
+  runtimeStatus,
   windowVisualState,
 } from './canvas-status.ts'
 import type {
@@ -159,47 +160,6 @@ test('an offline connection cannot override live work in another connection or l
   assert.equal(result.overview!.status, 'working')
 })
 
-test('online connections count every window across spaces; unavailable ones keep only their reason', () => {
-  const connection: RuntimeResource = {
-    ...resources[0]!,
-    readAt: 0,
-    spaces: [
-      ...resources[0]!.spaces,
-      { id: 'other', name: 'Other', windows: [window('idle', 'Idle', 'idle')] },
-    ],
-  }
-  assert.deepEqual(connectionIndicator([connection], 'Connecting'), {
-    indicator: { count: 4, status: 'attention' },
-  })
-  assert.deepEqual(
-    connectionIndicator(
-      [{ ...connection, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] }],
-      'Connecting',
-    ),
-    { indicator: { count: 0, status: null } },
-  )
-  assert.deepEqual(
-    connectionIndicator(
-      [{ ...connection, status: 'offline', error: 'Socket missing' }],
-      'Connecting',
-    ),
-    { unavailable: 'Socket missing' },
-  )
-  assert.deepEqual(
-    connectionIndicator([{ ...connection, error: 'Discovery failed' }], 'Connecting'),
-    { unavailable: 'Discovery failed' },
-    'retained live windows of a failing connection are not counted',
-  )
-  assert.deepEqual(connectionIndicator([{ ...connection, status: 'offline' }], 'Connecting'), {
-    unavailable: 'Connecting',
-  })
-  assert.deepEqual(
-    connectionIndicator([], 'Connecting'),
-    { unavailable: 'Connecting' },
-    'an undiscovered connection is still connecting',
-  )
-})
-
 test('a connection summarizes each runtime it has, keyed by runtime id', () => {
   const runtimes: Runtime[] = [
     { id: 'runtime-core', connectionId: 'machine', name: 'Core', runtime: 'hc' },
@@ -218,14 +178,6 @@ test('a connection summarizes each runtime it has, keyed by runtime id', () => {
     ['runtime-core', 'runtime-tui'],
     'listings follow the runtime order, never the connection id',
   )
-  assert.deepEqual(connectionIndicator(listings, 'Connecting'), {
-    indicator: { count: 1, status: 'done' },
-  })
-  assert.deepEqual(connectionResources('runtime-core', runtimes, [core]), [])
-  assert.deepEqual(connectionIndicator([{ ...tui, error: 'No socket' }], 'Connecting'), {
-    unavailable: 'No socket',
-  })
-  assert.deepEqual(connectionIndicator([], 'No runtimes'), { unavailable: 'No runtimes' })
 })
 
 test('agent indicators count agents and report their highest priority; no agents show nothing', () => {
@@ -253,11 +205,248 @@ test('quieted terminals and canvases keep their counts but report nothing', () =
   assert.deepEqual(result.overview, { count: 3, status: 'done' })
   assert.deepEqual(result.done, { count: 2, status: 'done' })
   assert.deepEqual(result.attention, { count: 1, status: 'unknown' })
-  assert.deepEqual(connectionIndicator([resources[0]!], 'Connecting', masks.window), {
-    indicator: { count: 3, status: 'done' },
-  })
   assert.deepEqual(agentIndicator([{ status: 'done' }, { status: 'working' }], true), {
     count: 2,
     status: 'unknown',
   })
+})
+
+const noMask = () => false
+const runtimeOf = (id: string, connectionId = 'machine'): Runtime => ({
+  id,
+  connectionId,
+  name: id,
+  runtime: 'hc',
+})
+const listing = (id: string, rest: Partial<RuntimeResource> = {}): RuntimeResource => ({
+  ...resources[0]!,
+  id,
+  name: id,
+  spaces: [],
+  ...rest,
+})
+const space = (id: string, ...windows: WindowResource[]) => ({ id, name: id, windows })
+
+test('a connection without runtimes is unconfigured, and one without listings is connecting', () => {
+  assert.deepEqual(connectionSummary('machine', [], [], noMask), {
+    state: 'unconfigured',
+    total: 0,
+    online: 0,
+    failed: 0,
+    windows: 0,
+    status: null,
+  })
+  assert.deepEqual(
+    connectionSummary('machine', [runtimeOf('core'), runtimeOf('tui')], [], noMask),
+    {
+      state: 'connecting',
+      total: 2,
+      online: 0,
+      failed: 0,
+      windows: 0,
+      status: null,
+    },
+  )
+  assert.deepEqual(
+    connectionSummary(
+      'machine',
+      [runtimeOf('other', 'elsewhere')],
+      [listing('other', { status: 'offline', error: 'boom' })],
+      noMask,
+    ).state,
+    'unconfigured',
+    'another connection never lends its machines or failures',
+  )
+})
+
+test('every runtime online is online, with every window counted and the highest status shown', () => {
+  const core = listing('core', {
+    status: 'online',
+    spaces: [space('one', window('done', 'Done', 'done'), window('idle', 'Idle', 'idle'))],
+  })
+  const tui = listing('tui', {
+    status: 'online',
+    spaces: [space('two', window('working', 'Working', 'working'))],
+  })
+  assert.deepEqual(
+    connectionSummary('machine', [runtimeOf('core'), runtimeOf('tui')], [tui, core], noMask),
+    {
+      state: 'online',
+      total: 2,
+      online: 2,
+      failed: 0,
+      windows: 3,
+      status: 'done',
+    },
+  )
+})
+
+test('some runtimes online is partial, whether or not another failed', () => {
+  const core = listing('core', {
+    status: 'online',
+    spaces: [space('one', window('done', 'Done', 'done'))],
+  })
+  const quiet = listing('tui', {
+    status: 'offline',
+    spaces: [space('two', window('live', 'Live', 'attention'))],
+  })
+  const runtimes = [runtimeOf('core'), runtimeOf('tui')]
+  assert.deepEqual(connectionSummary('machine', runtimes, [core, quiet], noMask), {
+    state: 'partial',
+    total: 2,
+    online: 1,
+    failed: 0,
+    windows: 2,
+    status: 'done',
+  })
+  const failing = listing('tui', { status: 'offline', error: 'No socket', spaces: quiet.spaces })
+  assert.deepEqual(connectionSummary('machine', runtimes, [core, failing], noMask), {
+    state: 'partial',
+    total: 2,
+    online: 1,
+    failed: 1,
+    windows: 2,
+    status: 'done',
+    reason: 'No socket',
+  })
+})
+
+test('no runtime online is failed with an error, else offline once every runtime is listed', () => {
+  const core = listing('core', {
+    status: 'offline',
+    error: 'Core missing',
+    spaces: [space('one', window('live', 'Live', 'done'))],
+  })
+  const tui = listing('tui', { status: 'offline', error: 'TUI missing' })
+  assert.deepEqual(
+    connectionSummary('machine', [runtimeOf('core'), runtimeOf('tui')], [core, tui], noMask),
+    {
+      state: 'failed',
+      total: 2,
+      online: 0,
+      failed: 2,
+      windows: 1,
+      status: null,
+      reason: 'Core missing',
+    },
+  )
+  const offline = listing('tui', { status: 'offline' })
+  assert.deepEqual(
+    connectionSummary('machine', [runtimeOf('core'), runtimeOf('tui')], [core, offline], noMask),
+    {
+      state: 'failed',
+      total: 2,
+      online: 0,
+      failed: 1,
+      windows: 1,
+      status: null,
+      reason: 'Core missing',
+    },
+  )
+  const quietCore = listing('core', { status: 'offline', spaces: core.spaces })
+  assert.deepEqual(connectionSummary('machine', [runtimeOf('core')], [quietCore], noMask), {
+    state: 'offline',
+    total: 1,
+    online: 0,
+    failed: 0,
+    windows: 1,
+    status: null,
+  })
+})
+
+test('an online listing with an error is a failure, never online', () => {
+  const broken = listing('core', {
+    status: 'online',
+    error: 'probe failed',
+    spaces: [space('one', window('attention', 'Attention', 'attention'))],
+  })
+  assert.deepEqual(connectionSummary('machine', [runtimeOf('core')], [broken], noMask), {
+    state: 'failed',
+    total: 1,
+    online: 0,
+    failed: 1,
+    windows: 1,
+    status: null,
+    reason: 'probe failed',
+  })
+})
+
+test('the mask quiets window status only, never machine health or the count', () => {
+  const busy = listing('core', {
+    status: 'online',
+    spaces: [space('one', window('attention', 'Attention', 'attention'))],
+  })
+  const masked = (runtimeId: string, windowId: string) =>
+    runtimeId === 'core' && windowId === 'attention'
+  assert.deepEqual(connectionSummary('machine', [runtimeOf('core')], [busy], masked), {
+    state: 'online',
+    total: 1,
+    online: 1,
+    failed: 0,
+    windows: 1,
+    status: 'unknown',
+  })
+  const offline = listing('core', { status: 'offline', spaces: busy.spaces })
+  assert.equal(
+    connectionSummary('machine', [runtimeOf('core')], [offline], masked).state,
+    'offline',
+  )
+})
+
+test('an online runtime without windows reports an unknown aggregate, not none', () => {
+  assert.deepEqual(connectionSummary('machine', [runtimeOf('core')], [listing('core')], noMask), {
+    state: 'online',
+    total: 1,
+    online: 1,
+    failed: 0,
+    windows: 0,
+    status: 'unknown',
+  })
+  assert.deepEqual(
+    connectionSummary(
+      'machine',
+      [runtimeOf('core')],
+      [listing('core', { spaces: [space('one')] })],
+      noMask,
+    ).status,
+    'unknown',
+  )
+})
+
+test('a runtime reads as connecting, failed, online or offline, and only online work has a status', () => {
+  assert.deepEqual(runtimeStatus(), { state: 'connecting', status: null })
+  assert.deepEqual(
+    runtimeStatus(
+      listing('core', {
+        status: 'offline',
+        spaces: [space('one', window('attention', 'Attention', 'attention'))],
+      }),
+    ),
+    {
+      state: 'offline',
+      status: null,
+    },
+  )
+  assert.deepEqual(runtimeStatus(listing('core', { status: 'offline', error: 'No socket' })), {
+    state: 'failed',
+    status: null,
+    reason: 'No socket',
+  })
+  assert.deepEqual(runtimeStatus(listing('core', { status: 'online', error: 'probe failed' })), {
+    state: 'failed',
+    status: null,
+    reason: 'probe failed',
+  })
+  assert.deepEqual(
+    runtimeStatus(
+      listing('core', {
+        status: 'online',
+        spaces: [
+          space('one', window('done', 'Done', 'done'), window('working', 'Working', 'working')),
+        ],
+      }),
+    ),
+    { state: 'online', status: 'done' },
+  )
+  assert.deepEqual(runtimeStatus(listing('core')), { state: 'online', status: 'unknown' })
 })

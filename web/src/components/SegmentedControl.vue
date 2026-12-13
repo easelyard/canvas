@@ -33,17 +33,28 @@ const id = useId(),
   root = ref<HTMLElement>(),
   measure = ref<HTMLElement>()
 const row = computed(() => root.value?.closest<HTMLElement>('.settings-field') ?? undefined)
+// Outside a settings row the control sits on a line of its own, so its parent is the room it has.
+const line = computed(() => (row.value ? undefined : (root.value?.parentElement ?? undefined)))
 // The hidden copy always has the segmented width, whichever form is shown. Layout pixels
 // throughout: the label's scroll width is its full length even while it ends in an ellipsis.
 function check() {
   const field = row.value,
     natural = measure.value?.offsetWidth
-  if (!field || !natural) return fit.report(id, true)
-  const label = field.querySelector('[data-slot="label"]')?.scrollWidth ?? 0,
-    gap = parseFloat(getComputedStyle(field).columnGap) || 0
-  fit.report(id, natural <= field.clientWidth - label - gap + 0.5)
+  if (field) {
+    if (!natural) return fit.report(id, true)
+    const label = field.querySelector('[data-slot="label"]')?.scrollWidth ?? 0,
+      gap = parseFloat(getComputedStyle(field).columnGap) || 0
+    fit.report(id, natural <= field.clientWidth - label - gap + 0.5)
+    return
+  }
+  const width = line.value?.clientWidth
+  if (!natural || !width) return fit.report(id, true)
+  fit.report(id, natural <= width + 0.5)
 }
-useResizeObserver(() => [row.value, measure.value].filter((element) => !!element), check)
+useResizeObserver(
+  () => [row.value, line.value, measure.value].filter((element) => !!element),
+  check,
+)
 onBeforeUnmount(() => fit.report(id, true))
 // The pill's first measurement lands after the control appears, so a transition on it would show
 // the pill sliding in from nowhere. Motion is for a choice made, not for the control arriving:

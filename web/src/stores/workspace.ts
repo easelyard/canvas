@@ -12,7 +12,12 @@ import { subscribeState } from '../api/state-events'
 import { connectionIdentity } from '../../../shared/connection-endpoint'
 import { t } from '../plugins/i18n'
 import { notify } from '../composables/notify'
-import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status'
+import {
+  agentIndicator,
+  canvasIndicators,
+  connectionSummary,
+  type ConnectionSummary,
+} from '../utils/workspace/canvas-status'
 import {
   focusedCompletionStatus,
   projectFocusedResources,
@@ -174,6 +179,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   )
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
   const dnd = useDnd()
+  /** Every surface that names a connection reads the same health; a quiet window only quiets it. */
+  const connectionHealth = computed(() => {
+    const health: Record<string, ConnectionSummary> = {}
+    for (const connection of orderedConnections.value)
+      health[connection.id] = connectionSummary(
+        connection.id,
+        runtimes.value,
+        resources.value,
+        dnd.windowMuted,
+      )
+    return health
+  })
   const indicators = computed(() => {
     if (!discovered.value) return {}
     const assets = useViewStore().features.includes('assets')
@@ -510,6 +527,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     discovered,
     allWindows,
     placedWindows,
+    connectionHealth,
     indicators,
     workingSetEntries,
     workingSetIndicator,

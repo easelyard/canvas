@@ -7,24 +7,30 @@ import UPopover from '@nuxt/ui/components/Popover.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import WindowTitle from './WindowTitle.vue'
 import StatusDot from '../StatusDot.vue'
+import ConnectionHealth from './ConnectionHealth.vue'
 import { paneName, statusColor, statusLabel } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { needsAttention, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import {
+  needsAttention,
+  type CanvasIndicator,
+  type ConnectionSummary,
+} from '../../utils/workspace/canvas-status'
 import type { CanvasAgent } from '../../utils/workspace/canvas-agents'
 import type { WindowTarget } from '../../utils/workspace/completion-focus'
 
 defineOptions({ inheritAttrs: false })
-// One sidebar row: a counted item whose status dot lists its agents when it has any, or an
-// unavailable item whose dashed indicator explains why.
+// One sidebar row: a counted item whose status dot lists its agents when it has any, or a
+// connection whose health glyphs read its runtimes' work.
 const props = defineProps<{
   name: string
   icon: string
   active?: boolean
   indicator?: CanvasIndicator
+  /** A connection's health, shared with every surface that names it. */
+  health?: ConnectionSummary
   /** What the indicator says, when it is not its status. */
   detail?: string
-  unavailable?: string
   fresh?: boolean
   agents(): CanvasAgent[]
   actionsAvailable?: boolean
@@ -37,15 +43,32 @@ const emit = defineEmits<{
 }>()
 const { t, n } = useI18n()
 const detail = computed(
-  () =>
-    props.detail ??
-    (props.indicator?.status ? statusLabel(props.indicator.status) : props.unavailable),
+  () => props.detail ?? (props.indicator?.status ? statusLabel(props.indicator.status) : undefined),
 )
+/** The row's accessible name and the drawer's word; the glyphs themselves stay silent there. */
+const healthWord = computed(() => {
+  const summary = props.health
+  if (!summary) return ''
+  if (summary.state === 'online') return statusLabel(summary.status ?? 'unknown')
+  if (summary.state === 'partial')
+    return t('app.connectionPartial', { online: summary.online, total: summary.total })
+  if (summary.state === 'failed') return t('app.connectionFailed')
+  if (summary.state === 'offline') return t('app.connectionOffline')
+  if (summary.state === 'connecting') return t('app.checkingConnection')
+  return t('app.connectionUnconfigured')
+})
 const label = computed(() =>
-  detail.value
-    ? t('canvasUi.canvasStatus', { name: props.name, status: detail.value })
-    : props.name,
+  props.health
+    ? t('canvasUi.connectionStatus', {
+        name: props.name,
+        count: n(props.health.windows),
+        status: healthWord.value,
+      })
+    : detail.value
+      ? t('canvasUi.canvasStatus', { name: props.name, status: detail.value })
+      : props.name,
 )
+const count = computed(() => props.health?.windows ?? props.indicator?.count ?? 0)
 const triggerButton = ref<{ $el: HTMLElement }>(),
   trigger = computed(() => triggerButton.value?.$el),
   panel = ref<HTMLElement>(),
@@ -172,23 +195,23 @@ const content = computed(() => ({
       <UIcon :name="icon" class="size-[16px] shrink-0" />
       <span class="canvas-nav-name">
         <span>{{ name }}</span>
-        <small v-if="indicator && indicator.count > 0" class="canvas-nav-count">
-          {{ n(indicator.count) }}
+        <small v-if="health && health.state !== 'online'" class="canvas-nav-health">
+          {{ healthWord }}
         </small>
+        <small v-if="count > 0" class="canvas-nav-count">{{ n(count) }}</small>
+      </span>
+      <span v-if="health && !currentAgents.length" class="canvas-nav-status col-start-3">
+        <ConnectionHealth :summary="health" :fresh="fresh" decorative />
       </span>
       <span
-        v-if="unavailable !== undefined"
-        class="canvas-nav-status canvas-nav-unavailable col-start-3 text-dimmed"
-        :title="unavailable"
+        v-else-if="!health && indicator && !currentAgents.length"
+        class="canvas-nav-status col-start-3"
       >
-        <UIcon name="i-lucide-circle-dashed" class="size-2.5" />
-      </span>
-      <span v-else-if="indicator && !currentAgents.length" class="canvas-nav-status col-start-3">
         <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />
       </span>
     </UButton>
     <UButton
-      v-if="indicator && currentAgents.length"
+      v-if="currentAgents.length && (indicator || health)"
       ref="triggerButton"
       color="neutral"
       variant="ghost"
@@ -204,7 +227,8 @@ const content = computed(() => ({
       @click.stop="toggle"
       @keydown.esc.stop.prevent="close"
     >
-      <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />
+      <ConnectionHealth v-if="health" :summary="health" :fresh="fresh" decorative />
+      <StatusDot v-else :status="status" :pulse="fresh && needsAttention(status)" decorative />
     </UButton>
     <UPopover
       v-model:open="open"

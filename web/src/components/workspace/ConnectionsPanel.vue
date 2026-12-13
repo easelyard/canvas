@@ -1,37 +1,317 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useMediaQuery } from '@vueuse/core'
 import UButton from '@nuxt/ui/components/Button.vue'
-import UCollapsible from '@nuxt/ui/components/Collapsible.vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import UInput from '@nuxt/ui/components/Input.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import { write, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { statusLabel } from '../../utils/status'
+import FeatureEmpty from '../FeatureEmpty.vue'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { ProgramStatus, Connection, RuntimeResource } from '../../api/types'
-import { needsAttention } from '../../utils/workspace/canvas-status'
+import ConnectionHealth from './ConnectionHealth.vue'
+import WindowActionsMenu from './WindowActionsMenu.vue'
+import WindowTitle from './WindowTitle.vue'
+import type {
+  Connection,
+  ProgramStatus,
+  Runtime,
+  RuntimeResource,
+  SpaceResource,
+} from '../../api/types'
+import {
+  connectionAddress,
+  runtimeMeta,
+  runtimeVersion,
+  transportIcon,
+} from '../../utils/workspace/connection-display'
+import { filterConnectionTree } from '../../utils/workspace/connection-tree'
+import {
+  needsAttention,
+  runtimeStatus,
+  type ConnectionSummary,
+} from '../../utils/workspace/canvas-status'
 import { confirmAction, editConnection } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
-import WindowActionsMenu from './WindowActionsMenu.vue'
-import WindowTitle from './WindowTitle.vue'
 
-// Every connection with its spaces and windows, and the native operations on them.
-const { t } = useI18n()
+// The management tree: machines, the runtimes on them, their spaces and windows. Every operation
+// lives in one menu per row; the rows only indent and describe. A search narrows the tree without
+// touching which branches the user left open, and clearing it restores that shape.
+const { t, n } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell } = scene
 const dnd = useDnd()
 const tree = useTreeActions()
-/** A quieted window reads as not reported here too; its own card keeps the real details. */
-const shownStatus = (status: ProgramStatus, runtimeId: string, windowId: string) =>
-  dnd.windowMuted(runtimeId, windowId) ? 'unknown' : status
-const expanded = ref('')
-/** A click elsewhere closes the panel and keeps the focus that click gave. */
+/** The phone width at which the panel takes the whole viewport instead of its 380px column. */
+const fullWidth = useMediaQuery('(max-width: 480px)')
+const query = ref('')
+const searching = computed(() => !!query.value.trim())
+
+const expandedConnections = ref(new Set<string>())
+/** Runtimes open by default too, so one connection click reaches their spaces and windows. */
+const collapsedRuntimes = ref(new Set<string>())
+/** Spaces open by default, so only the closed ones are remembered. */
+const collapsedSpaces = ref(new Set<string>())
+const spaceKey = (runtimeId: string, spaceId: string) => `${runtimeId}/${spaceId}`
+const connectionOpen = (id: string) => searching.value || expandedConnections.value.has(id)
+const runtimeOpen = (id: string) => searching.value || !collapsedRuntimes.value.has(id)
+const spaceOpen = (runtimeId: string, spaceId: string) =>
+  searching.value || !collapsedSpaces.value.has(spaceKey(runtimeId, spaceId))
+function toggleSet(set: typeof expandedConnections, key: string, open: boolean) {
+  const next = new Set(set.value)
+  if (open) next.add(key)
+  else next.delete(key)
+  set.value = next
+}
+/** A search shows every match expanded; the user's own sets wait for it to clear. */
+function setConnectionOpen(id: string, open: boolean) {
+  if (!searching.value) toggleSet(expandedConnections, id, open)
+}
+function setRuntimeOpen(id: string, open: boolean) {
+  if (!searching.value) toggleSet(collapsedRuntimes, id, !open)
+}
+function setSpaceOpen(runtimeId: string, spaceId: string, open: boolean) {
+  if (!searching.value) toggleSet(collapsedSpaces, spaceKey(runtimeId, spaceId), !open)
+}
+
+const groupId = (id: string) => `connections-group-${id}`
+const runtimeGroupId = (id: string) => `connections-runtime-${id}`
+const spaceGroupId = (runtimeId: string, spaceId: string) =>
+  `connections-space-${runtimeId}-${spaceId}`
+
+const branches = computed(() =>
+  filterConnectionTree(
+    workspace.orderedConnections,
+    workspace.runtimes,
+    workspace.resources,
+    query.value,
+    dnd.windowMuted,
+  ),
+)
+
+/** One open menu at a time; Escape closes it before it reaches the search or the panel. */
+const openMenu = ref('')
+const connectionMenuKey = (id: string) => `connection:${id}`
+const runtimeMenuKey = (id: string) => `runtime:${id}`
+const spaceMenuKey = (runtimeId: string, spaceId: string) => `space:${runtimeId}/${spaceId}`
+const menuOpen = (key: string) => openMenu.value === key
+const spaceMenuOpen = (runtimeId: string, spaceId: string) =>
+  menuOpen(spaceMenuKey(runtimeId, spaceId))
+function setMenuOpen(key: string, open: boolean) {
+  if (open) openMenu.value = key
+  else if (openMenu.value === key) openMenu.value = ''
+}
+/** Desktop keeps its slot but shows the ellipsis on hover; a touch layout never hides it. */
+function menuTriggerClass(key: string) {
+  if (shell.mobile) return ''
+  return menuOpen(key)
+    ? 'opacity-100'
+    : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+}
+
+/**
+ * A dialog takes the menu item that opened it with it. The row's own trigger stays; the dialog
+ * hands focus back to it, so it must receive it before the menu closes.
+ */
+const triggers = new Map<string, HTMLElement>()
+function setTrigger(key: string, target: unknown) {
+  const element =
+    target instanceof HTMLElement ? target : (target as { $el?: unknown } | undefined)?.$el
+  if (element instanceof HTMLElement) triggers.set(key, element)
+  else triggers.delete(key)
+}
+function openDialog(key: string, action: () => unknown) {
+  triggers.get(key)?.focus({ preventScroll: true })
+  void action()
+}
+
+const NO_HEALTH: ConnectionSummary = {
+  state: 'unconfigured',
+  total: 0,
+  online: 0,
+  failed: 0,
+  windows: 0,
+  status: null,
+}
+const healthOf = (connection: Connection) => workspace.connectionHealth[connection.id] ?? NO_HEALTH
+/** The word the connection's meta line carries whenever the glyphs alone would be too quiet. */
+function connectionHealthWord(summary: ConnectionSummary) {
+  if (summary.state === 'partial')
+    return t('app.connectionPartial', { online: summary.online, total: summary.total })
+  if (summary.state === 'failed') return t('app.connectionFailed')
+  if (summary.state === 'offline') return t('app.connectionOffline')
+  if (summary.state === 'connecting') return t('app.checkingConnection')
+  if (summary.state === 'unconfigured') return t('app.connectionUnconfigured')
+  return ''
+}
+
+const isOnline = (resource?: RuntimeResource) => runtimeStatus(resource).state === 'online'
+function runtimeDotState(resource?: RuntimeResource): ProgramStatus {
+  const state = runtimeStatus(resource).state
+  if (state === 'failed') return 'error'
+  if (state === 'online') return runtimeStatus(resource).status ?? 'unknown'
+  return 'unknown'
+}
+function runtimeDotLabel(resource?: RuntimeResource) {
+  const state = runtimeStatus(resource).state
+  if (state === 'failed') return t('app.runtimeNotResponding')
+  if (state === 'offline') return t('app.runtimeOffline')
+  if (state === 'connecting') return t('app.checkingConnection')
+  return statusLabel(runtimeStatus(resource).status ?? 'unknown')
+}
+function runtimeWindowCount(resource?: RuntimeResource) {
+  return resource?.spaces.reduce((count, space) => count + space.windows.length, 0) ?? 0
+}
+const versionOf = (resource?: RuntimeResource) => runtimeVersion(resource?.serverVersion)
+const versionMissing = (resource?: RuntimeResource) => !resource?.serverVersion?.trim()
+
+function removeConnection(connection: Connection) {
+  void confirmAction({
+    title: t('app.removeNamed', { name: connection.name }),
+    description: t('app.removeConnectionDescription'),
+    danger: true,
+    button: t('app.removeConnection'),
+    submit: async () => {
+      await write(`/api/connections/${segment(connection.id)}`, 'DELETE')
+      await workspace.reload()
+    },
+  })
+}
+function openWindow(runtimeId: string, windowId: string) {
+  shell.connectionsOpen = false
+  void scene.reveal.goToWindow({ runtimeId, windowId })
+}
+
+function connectionItems(connection: Connection): DropdownMenuItem[][] {
+  const key = connectionMenuKey(connection.id)
+  return [
+    [
+      {
+        label: t('app.addRuntimeMenu'),
+        icon: 'i-lucide-plus',
+        onSelect: () => openDialog(key, () => editConnection(connection)),
+      },
+      {
+        label: t('app.editConnectionAction'),
+        icon: 'i-lucide-pencil',
+        onSelect: () => openDialog(key, () => editConnection(connection)),
+      },
+    ],
+    [
+      {
+        label: t('app.removeConnectionAction'),
+        icon: 'i-lucide-trash',
+        color: 'error',
+        onSelect: () => openDialog(key, () => removeConnection(connection)),
+      },
+    ],
+  ]
+}
+function runtimeItems(
+  connection: Connection,
+  runtime: Runtime,
+  resource?: RuntimeResource,
+): DropdownMenuItem[][] {
+  const key = runtimeMenuKey(runtime.id)
+  return [
+    [
+      {
+        label: t('app.newSpaceAction'),
+        icon: 'i-lucide-plus',
+        disabled: !isOnline(resource),
+        onSelect: () => tree.newSpace(runtime.id),
+      },
+      {
+        label: t('app.editRuntimeAction'),
+        icon: 'i-lucide-pencil',
+        onSelect: () => openDialog(key, () => editConnection(connection)),
+      },
+    ],
+  ]
+}
+function spaceItems(
+  runtime: Runtime,
+  space: SpaceResource,
+  resource?: RuntimeResource,
+): DropdownMenuItem[][] {
+  const key = spaceMenuKey(runtime.id, space.id)
+  const online = isOnline(resource)
+  return [
+    [
+      {
+        label: t('app.newWindowAction'),
+        icon: 'i-lucide-square-plus',
+        disabled: !online,
+        onSelect: () => openDialog(key, () => tree.newWindow(runtime.id, space.id)),
+      },
+      {
+        label: t('app.renameSpaceAction'),
+        icon: 'i-lucide-pencil',
+        disabled: !online,
+        onSelect: () => openDialog(key, () => tree.renameSpace(runtime.id, space.id)),
+      },
+    ],
+    [
+      {
+        label: t('app.closeSpaceAction'),
+        icon: 'i-lucide-x',
+        color: 'error',
+        disabled: !online,
+        onSelect: () => openDialog(key, () => tree.closeSpace(runtime.id, space.id)),
+      },
+    ],
+  ]
+}
+const connectionMenus = computed(
+  () =>
+    new Map(
+      branches.value.map((branch) => [branch.connection.id, connectionItems(branch.connection)]),
+    ),
+)
+const runtimeMenus = computed(
+  () =>
+    new Map(
+      branches.value.flatMap((branch) =>
+        branch.runtimes.map((runtime) => [
+          runtime.runtime.id,
+          runtimeItems(branch.connection, runtime.runtime, runtime.resource),
+        ]),
+      ),
+    ),
+)
+const spaceMenus = computed(
+  () =>
+    new Map(
+      branches.value.flatMap((branch) =>
+        branch.runtimes.flatMap((runtime) =>
+          runtime.spaces.map((space) => [
+            spaceKey(runtime.runtime.id, space.space.id),
+            spaceItems(runtime.runtime, space.space, runtime.resource),
+          ]),
+        ),
+      ),
+    ),
+)
+const connectionMenu = (id: string) => connectionMenus.value.get(id) ?? []
+const runtimeMenu = (id: string) => runtimeMenus.value.get(id) ?? []
+const spaceMenu = (runtimeId: string, spaceId: string) =>
+  spaceMenus.value.get(spaceKey(runtimeId, spaceId)) ?? []
+const rowMenuUi = (items: DropdownMenuItem[][]) => menuUiFor({ content: 'min-w-[180px]' }, items)
+
+/** A press elsewhere closes the panel and keeps the focus that press gave. */
 let clickedOutside = false
+/** The header's own toggle is not leaving: one press must not close and reopen the panel. */
+function insideToggle(target: EventTarget | null | undefined) {
+  return target instanceof Element && !!target.closest('[data-connections-toggle]')
+}
 // Canvas and terminal gestures stop pointer events before the panel's own outside listener.
 usePointerDismiss(
   computed({
@@ -43,16 +323,36 @@ usePointerDismiss(
   }),
   () => document.querySelector<HTMLElement>('.connections-panel'),
   {
-    // A window's menu opens over the panel, outside its element: choosing from it is not leaving.
-    outside: (event) =>
-      !event.composedPath().some((item) => item instanceof Element && item.role === 'menu'),
+    outside: (event) => {
+      // A window's menu opens over the panel, outside its element: choosing from it is not
+      // leaving.
+      if (insideToggle(event.target)) return false
+      return !event.composedPath().some((item) => item instanceof Element && item.role === 'menu')
+    },
   },
 )
 const content = {
   // Focus returning to a menu's trigger is not a reason to close.
   onFocusOutside: (event: Event) => event.preventDefault(),
-  onPointerDownOutside() {
+  onPointerDownOutside(event: Event) {
+    // The dialog would dismiss on the toggle's own press; the toggle then reopens it. The event
+    // that reaches here is dispatched on the original target.
+    if (insideToggle(event.target)) {
+      event.preventDefault()
+      return
+    }
     clickedOutside = true
+  },
+  // Escape closes an open menu first (its own layer), then clears a search, then the panel.
+  onEscapeKeyDown(event: Event) {
+    if (!query.value.trim()) return
+    event.preventDefault()
+    query.value = ''
+  },
+  // The panel itself takes focus; its search is the first thing a reader reaches from there.
+  onOpenAutoFocus(event: Event) {
+    event.preventDefault()
+    if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true })
   },
 }
 // The panel returns focus to its opener itself: the dialog would also do so after a click
@@ -72,225 +372,631 @@ watch(
   },
   { flush: 'sync' },
 )
-const resourceOf = (runtimeId: string) => workspace.resources.find((item) => item.id === runtimeId)
-const runtimesOf = (connectionId: string) =>
-  workspace.runtimes.filter((runtime) => runtime.connectionId === connectionId)
-const online = (resource?: RuntimeResource) => resource?.status === 'online' && !resource.error
-function removeConnection(connection: Connection) {
-  void confirmAction({
-    title: t('app.removeNamed', { name: connection.name }),
-    description: t('app.removeConnectionDescription'),
-    danger: true,
-    button: t('app.removeConnection'),
-    submit: async () => {
-      await write(`/api/connections/${segment(connection.id)}`, 'DELETE')
-      await workspace.reload()
-    },
-  })
+
+/** Its own trigger stays in the panel; the dialog returns focus there when it closes. */
+function openAddConnection(event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true })
+  void editConnection()
 }
+
+const panelClass = computed(() =>
+  [
+    'connections-panel max-w-none sm:max-w-none',
+    shell.narrow
+      ? 'top-[var(--window-controls-height)]'
+      : 'top-[max(var(--window-controls-height),var(--app-header-height))]',
+    // A phone gets the whole viewport up to 480px; between there and the modal switch it keeps
+    // the panel column so a narrow desktop still reads like a panel.
+    fullWidth.value ? 'w-full' : 'w-[min(380px,var(--ui-viewport-width))]',
+  ].join(' '),
+)
+const panelUi = computed(() => ({
+  overlay: 'top-[var(--window-controls-height)]',
+  content: panelClass.value,
+  body: 'flex min-h-0 flex-1 flex-col overflow-hidden p-0',
+  title: 'text-base',
+}))
 </script>
 
 <template>
   <USlideover
     v-model:open="shell.connectionsOpen"
+    side="right"
     :title="t('app.connectionsWindows')"
-    :modal="false"
-    :overlay="false"
+    :modal="shell.narrow"
+    :overlay="shell.narrow"
     :content="content"
-    :ui="{
-      content:
-        'connections-panel top-[var(--window-controls-height)] w-[min(380px,var(--ui-viewport-width))]',
-      body: 'flex flex-col gap-3',
-    }"
+    :ui="panelUi"
   >
+    <template #actions>
+      <UButton
+        icon="i-lucide-plus"
+        color="neutral"
+        variant="ghost"
+        :size="shell.mobile ? 'xl' : 'sm'"
+        :title="t('app.addConnection')"
+        :aria-label="t('app.addConnection')"
+        @click="openAddConnection"
+      />
+    </template>
     <template #body>
-      <UButton icon="i-lucide-plus" block @click="editConnection()">
-        {{ t('app.addConnection') }}
-      </UButton>
-      <FeatureSkeleton
-        v-if="!workspace.state && !workspace.loadFailure"
-        variant="row"
-        :rows="3"
-        raised
-      />
-      <FeatureFailure
-        v-else-if="!workspace.state"
-        :message="t('app.loadFailed')"
-        @retry="workspace.refresh()"
-      />
-      <UCollapsible
-        v-for="connection in workspace.orderedConnections"
-        :key="connection.id"
-        :open="expanded === connection.id"
-        class="connection-detail border-b border-default"
-        @update:open="expanded = $event ? connection.id : ''"
-      >
-        <div class="flex items-center gap-1 p-1">
-          <UButton
-            class="connection-expand min-w-0 flex-1 justify-start text-left"
-            color="neutral"
-            variant="ghost"
-            :icon="expanded === connection.id ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-            :aria-expanded="expanded === connection.id"
+      <div class="connections-search">
+        <UInput
+          v-model="query"
+          icon="i-lucide-search"
+          :size="shell.mobile ? 'xl' : 'sm'"
+          :placeholder="t('app.searchPlaceholder')"
+          :aria-label="t('app.searchConnections')"
+          class="w-full"
+        >
+          <template v-if="query" #trailing>
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :title="t('app.clearSearch')"
+              :aria-label="t('app.clearSearch')"
+              @click="query = ''"
+            />
+          </template>
+        </UInput>
+      </div>
+      <div class="connections-body" :class="{ touch: shell.mobile }">
+        <FeatureSkeleton
+          v-if="!workspace.state && !workspace.loadFailure"
+          variant="row"
+          :rows="4"
+          raised
+        />
+        <FeatureFailure
+          v-else-if="!workspace.state"
+          :message="t('app.loadFailed')"
+          @retry="workspace.refresh()"
+        />
+        <FeatureEmpty
+          v-else-if="!workspace.orderedConnections.length && !searching"
+          class="flex-1"
+          icon="i-lucide-server"
+          :title="t('app.noConnections')"
+        />
+        <template v-else>
+          <p
+            v-if="searching && !branches.length"
+            class="connections-no-matches text-xs text-muted"
+            role="status"
           >
-            <span class="flex min-w-0 flex-col">
-              <span class="truncate">{{ connection.name }}</span>
-              <span class="flex min-w-0 gap-2 text-xs font-normal text-muted">
-                <span class="connection-address truncate">
-                  {{
-                    connection.transport === 'local'
-                      ? t('app.local')
-                      : connection.transport === 'ssh'
-                        ? connection.target
-                        : t('app.canvasConnect')
-                  }}
-                </span>
-                <span class="min-w-0 truncate">
-                  {{ runtimesOf(connection.id).length }} {{ t('app.runtimesCount') }}
-                </span>
-              </span>
-            </span>
-          </UButton>
-          <UButton
-            icon="i-lucide-pencil"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :title="t('app.editConnection')"
-            :aria-label="t('app.editConnection')"
-            @click.stop="editConnection(connection)"
-          />
-          <UButton
-            icon="i-lucide-trash"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :title="t('app.removeConnection')"
-            :aria-label="t('app.removeConnection')"
-            @click.stop="removeConnection(connection)"
-          />
-        </div>
-        <template #content>
-          <div class="flex flex-col gap-2 border-t border-default p-2">
-            <p v-if="!runtimesOf(connection.id).length" class="px-1 py-2 text-xs text-muted">
-              {{ t('app.noRuntimes') }}
-            </p>
-            <section
-              v-for="runtime in runtimesOf(connection.id)"
-              :key="runtime.id"
-              class="flex flex-col gap-2 border-t border-default py-2"
-            >
-              <header class="flex min-w-0 items-center gap-2 ps-1 text-xs text-muted">
+            {{ t('app.noMatches') }}
+          </p>
+          <section v-for="branch in branches" :key="branch.connection.id" class="connection-group">
+            <div class="tree-row connection-row group">
+              <button
+                type="button"
+                class="connection-expand row-main"
+                :aria-expanded="connectionOpen(branch.connection.id)"
+                :aria-controls="
+                  connectionOpen(branch.connection.id) ? groupId(branch.connection.id) : undefined
+                "
+                @click="
+                  setConnectionOpen(branch.connection.id, !connectionOpen(branch.connection.id))
+                "
+                @keydown.right.prevent="setConnectionOpen(branch.connection.id, true)"
+                @keydown.left.prevent="setConnectionOpen(branch.connection.id, false)"
+              >
                 <UIcon
-                  :name="
-                    runtime.runtime === 'hc'
-                      ? 'i-lucide-terminal-square'
-                      : 'i-lucide-panels-top-left'
-                  "
-                  class="size-3.5 flex-none"
+                  name="i-lucide-chevron-right"
+                  class="twistie size-[16px] shrink-0 text-dimmed"
+                  :class="{ open: connectionOpen(branch.connection.id) }"
                 />
-                <strong class="min-w-0 flex-1 truncate font-medium">{{ runtime.name }}</strong>
-                <span v-if="resourceOf(runtime.id)?.serverVersion" class="truncate">
-                  {{ runtime.runtime === 'hc' ? 'herdr-core' : 'herdr' }}
-                  {{ resourceOf(runtime.id)!.serverVersion }}
+                <UIcon
+                  :name="transportIcon(branch.connection.transport)"
+                  class="size-[16px] shrink-0 text-dimmed"
+                />
+                <span class="connection-body min-w-0 flex-1">
+                  <span
+                    class="truncate text-sm font-medium text-default"
+                    :title="branch.connection.name"
+                  >
+                    {{ branch.connection.name }}
+                  </span>
+                  <span class="flex min-w-0 items-center gap-1 text-xs text-muted">
+                    <span class="truncate" :title="connectionAddress(branch.connection)">
+                      {{ connectionAddress(branch.connection) }}
+                    </span>
+                    <span
+                      class="flex-none text-2xs tabular-nums text-dimmed"
+                      :title="t('app.windowCount', healthOf(branch.connection).windows)"
+                    >
+                      {{ n(healthOf(branch.connection).windows) }}
+                    </span>
+                    <span
+                      v-if="connectionHealthWord(healthOf(branch.connection))"
+                      class="flex-none"
+                      :class="
+                        healthOf(branch.connection).state === 'failed' ? 'text-error' : undefined
+                      "
+                    >
+                      {{ connectionHealthWord(healthOf(branch.connection)) }}
+                    </span>
+                  </span>
                 </span>
-              </header>
-              <FeatureSkeleton
-                v-if="!resourceOf(runtime.id) && !workspace.loadFailure"
-                variant="row"
-                :rows="1"
-                raised
-              />
-              <FeatureFailure
-                v-else-if="!resourceOf(runtime.id)"
-                compact
-                :message="t('app.loadFailed')"
-                @retry="workspace.refresh()"
-              />
-              <p
-                v-else-if="resourceOf(runtime.id)?.error"
-                class="connection-error text-xs text-error"
-              >
-                {{ resourceOf(runtime.id)!.error }}
-              </p>
-              <section
-                v-for="space in resourceOf(runtime.id)?.spaces || []"
-                :key="space.id"
-                class="space-detail"
-              >
-                <header class="flex items-center gap-1">
-                  <UIcon name="i-lucide-layers" class="size-3.5 flex-none text-muted" />
-                  <strong class="min-w-0 flex-1 truncate text-sm font-medium">
-                    {{ space.name }}
-                  </strong>
-                  <UButton
-                    icon="i-lucide-square-plus"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :title="t('app.newWindow')"
-                    :aria-label="t('app.newWindow')"
-                    @click="tree.newWindow(runtime.id, space.id)"
-                  />
-                  <UButton
-                    icon="i-lucide-pencil"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :title="t('app.renameSpace')"
-                    :aria-label="t('app.renameSpace')"
-                    @click="tree.renameSpace(runtime.id, space.id)"
-                  />
-                  <UButton
-                    icon="i-lucide-x"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :title="t('app.closeSpace')"
-                    :aria-label="t('app.closeSpace')"
-                    @click="tree.closeSpace(runtime.id, space.id)"
-                  />
-                </header>
-                <div
-                  v-for="window in space.windows"
-                  :key="window.id"
-                  class="window-detail flex items-center gap-2 ps-5"
+                <ConnectionHealth
+                  class="flex-none"
+                  :summary="healthOf(branch.connection)"
+                  :fresh="workspace.freshStatuses"
+                  :decorative="healthOf(branch.connection).state !== 'online'"
+                />
+              </button>
+              <span class="row-menu flex-none">
+                <UDropdownMenu
+                  :open="menuOpen(connectionMenuKey(branch.connection.id))"
+                  :modal="false"
+                  :items="connectionMenu(branch.connection.id)"
+                  :content="{ side: 'bottom', align: 'end', sideOffset: 4 }"
+                  :ui="rowMenuUi(connectionMenu(branch.connection.id))"
+                  @update:open="
+                    (open: boolean) => setMenuOpen(connectionMenuKey(branch.connection.id), open)
+                  "
                 >
-                  <StatusDot
-                    class="flex-none"
-                    :status="shownStatus(window.status, runtime.id, window.id)"
-                    :pulse="
-                      workspace.freshStatuses &&
-                      online(resourceOf(runtime.id)) &&
-                      needsAttention(shownStatus(window.status, runtime.id, window.id))
+                  <UButton
+                    :active="menuOpen(connectionMenuKey(branch.connection.id))"
+                    :ref="
+                      (target: unknown) =>
+                        setTrigger(connectionMenuKey(branch.connection.id), target)
                     "
-                    :title="statusLabel(shownStatus(window.status, runtime.id, window.id))"
+                    class="transition-opacity motion-reduce:transition-none"
+                    :class="menuTriggerClass(connectionMenuKey(branch.connection.id))"
+                    icon="i-lucide-ellipsis"
+                    color="neutral"
+                    variant="ghost"
+                    :size="shell.mobile ? 'xl' : 'xs'"
+                    :title="t('app.connectionActions')"
+                    :aria-label="t('app.connectionActions')"
                   />
-                  <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
-                  <WindowActionsMenu
-                    :window="{
-                      runtimeId: runtime.id,
-                      spaceId: space.id,
-                      windowId: window.id,
-                    }"
-                  />
-                </div>
-              </section>
-              <UButton
-                class="connection-new-space self-start"
-                icon="i-lucide-plus"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                :disabled="!resourceOf(runtime.id) || !!resourceOf(runtime.id)!.error"
-                @click="tree.newSpace(runtime.id)"
+                </UDropdownMenu>
+              </span>
+            </div>
+            <div
+              v-if="connectionOpen(branch.connection.id)"
+              :id="groupId(branch.connection.id)"
+              class="connection-branch"
+            >
+              <p
+                v-if="!branch.runtimes.length"
+                class="connection-empty-runtimes text-xs text-muted"
               >
-                {{ t('app.newSpace') }}
-              </UButton>
-            </section>
-          </div>
+                {{ t('app.noRuntimes') }}
+              </p>
+              <template v-for="treeRuntime in branch.runtimes" :key="treeRuntime.runtime.id">
+                <div class="tree-row runtime-row group">
+                  <button
+                    type="button"
+                    class="row-main"
+                    :aria-expanded="runtimeOpen(treeRuntime.runtime.id)"
+                    :aria-controls="
+                      runtimeOpen(treeRuntime.runtime.id)
+                        ? runtimeGroupId(treeRuntime.runtime.id)
+                        : undefined
+                    "
+                    @click="
+                      setRuntimeOpen(treeRuntime.runtime.id, !runtimeOpen(treeRuntime.runtime.id))
+                    "
+                    @keydown.right.prevent="setRuntimeOpen(treeRuntime.runtime.id, true)"
+                    @keydown.left.prevent="setRuntimeOpen(treeRuntime.runtime.id, false)"
+                  >
+                    <UIcon
+                      name="i-lucide-chevron-right"
+                      class="twistie size-[16px] shrink-0 text-dimmed"
+                      :class="{ open: runtimeOpen(treeRuntime.runtime.id) }"
+                    />
+                    <UIcon
+                      :name="
+                        treeRuntime.runtime.runtime === 'hc'
+                          ? 'i-lucide-terminal-square'
+                          : 'i-lucide-panels-top-left'
+                      "
+                      class="size-[16px] shrink-0 text-dimmed"
+                    />
+                    <span class="connection-body min-w-0 flex-1">
+                      <span class="flex min-w-0 items-center gap-1">
+                        <span
+                          class="truncate text-xs font-medium text-toned"
+                          :title="treeRuntime.runtime.name"
+                        >
+                          {{ treeRuntime.runtime.name }}
+                        </span>
+                        <span
+                          v-if="treeRuntime.resource"
+                          class="flex-none text-2xs tabular-nums text-dimmed"
+                          :title="t('app.windowCount', runtimeWindowCount(treeRuntime.resource))"
+                        >
+                          {{ n(runtimeWindowCount(treeRuntime.resource)) }}
+                        </span>
+                      </span>
+                      <span
+                        class="truncate text-2xs text-dimmed"
+                        :title="runtimeMeta(treeRuntime.runtime)"
+                      >
+                        {{ runtimeMeta(treeRuntime.runtime) }}
+                      </span>
+                    </span>
+                    <StatusDot
+                      class="flex-none"
+                      :status="runtimeDotState(treeRuntime.resource)"
+                      :title="runtimeDotLabel(treeRuntime.resource)"
+                    />
+                    <span
+                      v-if="isOnline(treeRuntime.resource)"
+                      class="max-w-24 flex-none truncate font-mono text-2xs text-dimmed"
+                      :title="
+                        versionMissing(treeRuntime.resource)
+                          ? t('app.connectionVersionMissing')
+                          : versionOf(treeRuntime.resource)
+                      "
+                    >
+                      {{ versionOf(treeRuntime.resource) }}
+                    </span>
+                    <span
+                      v-else
+                      class="flex-none text-2xs"
+                      :class="
+                        runtimeStatus(treeRuntime.resource).state === 'failed'
+                          ? 'text-error'
+                          : runtimeStatus(treeRuntime.resource).state === 'offline'
+                            ? 'text-muted'
+                            : 'text-dimmed'
+                      "
+                    >
+                      {{
+                        runtimeStatus(treeRuntime.resource).state === 'failed'
+                          ? t('app.connectionFailed')
+                          : runtimeStatus(treeRuntime.resource).state === 'offline'
+                            ? t('app.connectionOffline')
+                            : t('app.checkingConnection')
+                      }}
+                    </span>
+                  </button>
+                  <span class="row-menu flex-none">
+                    <UDropdownMenu
+                      :open="menuOpen(runtimeMenuKey(treeRuntime.runtime.id))"
+                      :modal="false"
+                      :items="runtimeMenu(treeRuntime.runtime.id)"
+                      :content="{ side: 'bottom', align: 'end', sideOffset: 4 }"
+                      :ui="rowMenuUi(runtimeMenu(treeRuntime.runtime.id))"
+                      @update:open="
+                        (open: boolean) => setMenuOpen(runtimeMenuKey(treeRuntime.runtime.id), open)
+                      "
+                    >
+                      <UButton
+                        :active="menuOpen(runtimeMenuKey(treeRuntime.runtime.id))"
+                        :ref="
+                          (target: unknown) =>
+                            setTrigger(runtimeMenuKey(treeRuntime.runtime.id), target)
+                        "
+                        class="transition-opacity motion-reduce:transition-none"
+                        :class="menuTriggerClass(runtimeMenuKey(treeRuntime.runtime.id))"
+                        icon="i-lucide-ellipsis"
+                        color="neutral"
+                        variant="ghost"
+                        :size="shell.mobile ? 'xl' : 'xs'"
+                        :title="t('app.runtimeActions')"
+                        :aria-label="t('app.runtimeActions')"
+                      />
+                    </UDropdownMenu>
+                  </span>
+                </div>
+                <p
+                  v-if="
+                    runtimeStatus(treeRuntime.resource).state === 'failed' ||
+                    runtimeStatus(treeRuntime.resource).state === 'offline'
+                  "
+                  class="runtime-error flex items-center gap-1 text-xs"
+                  :class="
+                    runtimeStatus(treeRuntime.resource).state === 'failed'
+                      ? 'text-error'
+                      : 'text-muted'
+                  "
+                >
+                  <span
+                    class="truncate"
+                    :title="
+                      runtimeStatus(treeRuntime.resource).state === 'failed'
+                        ? treeRuntime.resource?.error
+                        : undefined
+                    "
+                  >
+                    {{
+                      runtimeStatus(treeRuntime.resource).state === 'failed'
+                        ? t('app.runtimeNotResponding')
+                        : t('app.runtimeOffline')
+                    }}
+                  </span>
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    :label="t('common.retry')"
+                    @click="workspace.refresh()"
+                  />
+                </p>
+                <div
+                  v-if="runtimeOpen(treeRuntime.runtime.id)"
+                  :id="runtimeGroupId(treeRuntime.runtime.id)"
+                >
+                  <FeatureSkeleton
+                    v-if="!treeRuntime.resource && !workspace.loadFailure"
+                    variant="row"
+                    :rows="1"
+                    raised
+                  />
+                  <FeatureFailure
+                    v-else-if="!treeRuntime.resource"
+                    compact
+                    :message="t('app.loadFailed')"
+                    @retry="workspace.refresh()"
+                  />
+                  <template v-else>
+                    <div
+                      v-for="treeSpace in treeRuntime.spaces"
+                      :key="treeSpace.space.id"
+                      class="space-group"
+                    >
+                      <div class="tree-row space-row group">
+                        <button
+                          type="button"
+                          class="row-main"
+                          :aria-expanded="spaceOpen(treeRuntime.runtime.id, treeSpace.space.id)"
+                          :aria-controls="
+                            spaceOpen(treeRuntime.runtime.id, treeSpace.space.id)
+                              ? spaceGroupId(treeRuntime.runtime.id, treeSpace.space.id)
+                              : undefined
+                          "
+                          @click="
+                            setSpaceOpen(
+                              treeRuntime.runtime.id,
+                              treeSpace.space.id,
+                              !spaceOpen(treeRuntime.runtime.id, treeSpace.space.id),
+                            )
+                          "
+                          @keydown.right.prevent="
+                            setSpaceOpen(treeRuntime.runtime.id, treeSpace.space.id, true)
+                          "
+                          @keydown.left.prevent="
+                            setSpaceOpen(treeRuntime.runtime.id, treeSpace.space.id, false)
+                          "
+                        >
+                          <UIcon
+                            name="i-lucide-chevron-right"
+                            class="twistie size-[16px] shrink-0 text-dimmed"
+                            :class="{
+                              open: spaceOpen(treeRuntime.runtime.id, treeSpace.space.id),
+                            }"
+                          />
+                          <UIcon name="i-lucide-layers" class="size-[14px] shrink-0 text-dimmed" />
+                          <span
+                            class="truncate text-xs font-medium text-muted"
+                            :title="treeSpace.space.name"
+                          >
+                            {{ treeSpace.space.name }}
+                          </span>
+                          <span
+                            class="flex-none text-2xs tabular-nums text-dimmed"
+                            :title="t('app.windowCount', treeSpace.windows.length)"
+                          >
+                            {{ n(treeSpace.windows.length) }}
+                          </span>
+                        </button>
+                        <span class="row-menu flex-none">
+                          <UDropdownMenu
+                            :open="spaceMenuOpen(treeRuntime.runtime.id, treeSpace.space.id)"
+                            :modal="false"
+                            :items="spaceMenu(treeRuntime.runtime.id, treeSpace.space.id)"
+                            :content="{ side: 'bottom', align: 'end', sideOffset: 4 }"
+                            :ui="rowMenuUi(spaceMenu(treeRuntime.runtime.id, treeSpace.space.id))"
+                            @update:open="
+                              (open: boolean) =>
+                                setMenuOpen(
+                                  spaceMenuKey(treeRuntime.runtime.id, treeSpace.space.id),
+                                  open,
+                                )
+                            "
+                          >
+                            <UButton
+                              :active="spaceMenuOpen(treeRuntime.runtime.id, treeSpace.space.id)"
+                              :ref="
+                                (target: unknown) =>
+                                  setTrigger(
+                                    spaceMenuKey(treeRuntime.runtime.id, treeSpace.space.id),
+                                    target,
+                                  )
+                              "
+                              class="transition-opacity motion-reduce:transition-none"
+                              :class="
+                                menuTriggerClass(
+                                  spaceMenuKey(treeRuntime.runtime.id, treeSpace.space.id),
+                                )
+                              "
+                              icon="i-lucide-ellipsis"
+                              color="neutral"
+                              variant="ghost"
+                              :size="shell.mobile ? 'xl' : 'xs'"
+                              :title="t('app.spaceActions')"
+                              :aria-label="t('app.spaceActions')"
+                            />
+                          </UDropdownMenu>
+                        </span>
+                      </div>
+                      <div
+                        v-if="spaceOpen(treeRuntime.runtime.id, treeSpace.space.id)"
+                        :id="spaceGroupId(treeRuntime.runtime.id, treeSpace.space.id)"
+                      >
+                        <div
+                          v-for="treeWindow in treeSpace.windows"
+                          :key="treeWindow.window.id"
+                          class="tree-row window-row group"
+                        >
+                          <button
+                            type="button"
+                            class="row-main min-w-0 flex-1"
+                            :disabled="!isOnline(treeRuntime.resource)"
+                            :title="
+                              isOnline(treeRuntime.resource)
+                                ? undefined
+                                : t('app.connectionOffline')
+                            "
+                            @click="openWindow(treeRuntime.runtime.id, treeWindow.window.id)"
+                          >
+                            <StatusDot
+                              class="flex-none"
+                              :status="treeWindow.status"
+                              :pulse="
+                                workspace.freshStatuses &&
+                                isOnline(treeRuntime.resource) &&
+                                needsAttention(treeWindow.status)
+                              "
+                              :title="statusLabel(treeWindow.status)"
+                            />
+                            <WindowTitle
+                              :window="treeWindow.window"
+                              class="min-w-0 flex-1 text-xs"
+                            />
+                          </button>
+                          <WindowActionsMenu
+                            :window="{
+                              runtimeId: treeRuntime.runtime.id,
+                              spaceId: treeSpace.space.id,
+                              windowId: treeWindow.window.id,
+                            }"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </section>
         </template>
-      </UCollapsible>
+      </div>
     </template>
   </USlideover>
 </template>
+
+<style scoped>
+/* The search stays put; the tree below it is the one scrollport, with the gutter reserved so a
+   long list never shifts the panel when it starts to scroll. */
+.connections-search {
+  flex: none;
+  padding: 8px 12px 6px;
+}
+.connections-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  padding: 0 8px 8px;
+}
+.connections-no-matches {
+  padding: 16px 8px;
+  text-align: center;
+}
+/* The panel's group is a plain branch container; the Overview's own group keeps its card. */
+.connection-group {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.connection-branch {
+  min-width: 0;
+}
+.connection-empty-runtimes {
+  padding: 4px 8px 8px 24px;
+}
+/* One row is indentation and type only: the ground it shares is the only surface. */
+.tree-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ui-text-toned);
+}
+.tree-row:hover,
+.tree-row:focus-within {
+  background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);
+}
+.tree-row:has(:focus-visible) {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
+.row-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+.row-main:focus-visible {
+  outline: none;
+}
+.connection-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.twistie {
+  transition: transform var(--duration);
+}
+.twistie.open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .twistie {
+    transition: none;
+  }
+}
+.connection-row,
+.runtime-row,
+.space-row,
+.window-row {
+  border-radius: calc(var(--ui-radius) * 1.5);
+  padding-inline: 8px;
+}
+.connection-row {
+  min-height: 42px;
+}
+.runtime-row {
+  min-height: 38px;
+  padding-left: 24px;
+}
+.space-row {
+  min-height: 30px;
+  padding-left: 40px;
+}
+.window-row {
+  min-height: 30px;
+  padding-left: 56px;
+}
+.runtime-error {
+  min-width: 0;
+  padding: 2px 8px 4px 40px;
+}
+.connections-body.touch .connection-row {
+  min-height: 48px;
+}
+.connections-body.touch .runtime-row {
+  min-height: 44px;
+}
+.connections-body.touch .space-row,
+.connections-body.touch .window-row {
+  min-height: 44px;
+}
+</style>

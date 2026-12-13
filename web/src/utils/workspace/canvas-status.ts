@@ -88,27 +88,90 @@ export function connectionResources(
     .flatMap((runtime) => resources.find((resource) => resource.id === runtime.id) ?? [])
 }
 
+export type ConnectionHealthState =
+  'online' | 'partial' | 'failed' | 'offline' | 'connecting' | 'unconfigured'
+
+/** One connection's health, shared by every surface that names it. */
+export interface ConnectionSummary {
+  state: ConnectionHealthState
+  /** Runtimes configured for this connection. */
+  total: number
+  /** Listings with status 'online' and no error. */
+  online: number
+  /** Listings with an error. */
+  failed: number
+  /** Every window across all listings, including live windows kept on offline listings. */
+  windows: number
+  /** The online listings' windows through windowVisualState: 'unknown' if online without windows. */
+  status: ProgramStatus | null
+  /** The first listing error, for the native title only. */
+  reason?: string
+}
+
 /**
- * A connection summarizes every runtime it has: the windows of those that answer, else the first
- * failure, or the connecting label while none has been listed.
+ * A connection summarizes every runtime it has. The mask quiets windows only; whether a machine
+ * answers never depends on it. Health precedes: no runtimes, all online, some online, a failure,
+ * every runtime listed, or still being discovered.
  */
-export function connectionIndicator(
-  listings: readonly RuntimeResource[],
-  connecting: string,
-  mask?: (runtimeId: string, windowId: string) => boolean,
-): { indicator: CanvasIndicator } | { unavailable: string } {
+export function connectionSummary(
+  connectionId: string,
+  runtimes: readonly Runtime[],
+  resources: readonly RuntimeResource[],
+  masked: (runtimeId: string, windowId: string) => boolean,
+): ConnectionSummary {
+  const configured = runtimes.filter((runtime) => runtime.connectionId === connectionId)
+  const listings = connectionResources(connectionId, runtimes, resources)
   const online = listings.filter((listing) => listing.status === 'online' && !listing.error)
-  if (!online.length)
-    return { unavailable: listings.find((listing) => listing.error)?.error || connecting }
+  const failed = listings.filter((listing) => listing.error)
+  const windows = listings.reduce(
+    (count, listing) =>
+      count + listing.spaces.reduce((all, space) => all + space.windows.length, 0),
+    0,
+  )
+  const states = online.flatMap((listing) =>
+    listing.spaces.flatMap((space) =>
+      space.windows.map(
+        (window) => windowVisualState(listing, window, true, masked(listing.id, window.id)).status,
+      ),
+    ),
+  )
+  const state: ConnectionHealthState = !configured.length
+    ? 'unconfigured'
+    : online.length === configured.length
+      ? 'online'
+      : online.length
+        ? 'partial'
+        : failed.length
+          ? 'failed'
+          : listings.length === configured.length
+            ? 'offline'
+            : 'connecting'
+  const reason = listings.find((listing) => listing.error)?.error
   return {
-    indicator: indicator(
-      online.flatMap((listing) =>
-        listing.spaces.flatMap((space) =>
-          space.windows.map(
-            (window) =>
-              windowVisualState(listing, window, true, mask?.(listing.id, window.id)).status,
-          ),
-        ),
+    state,
+    total: configured.length,
+    online: online.length,
+    failed: failed.length,
+    windows,
+    status: online.length ? aggregateStatus(states) : null,
+    ...(reason === undefined ? {} : { reason }),
+  }
+}
+
+/** One runtime's listing as its own row reads it: no answer, a failure, work, or nothing. */
+export function runtimeStatus(resource?: RuntimeResource): {
+  state: 'online' | 'failed' | 'offline' | 'connecting'
+  status: ProgramStatus | null
+  reason?: string
+} {
+  if (!resource) return { state: 'connecting', status: null }
+  if (resource.error) return { state: 'failed', status: null, reason: resource.error }
+  if (resource.status !== 'online') return { state: 'offline', status: null }
+  return {
+    state: 'online',
+    status: aggregateStatus(
+      resource.spaces.flatMap((space) =>
+        space.windows.map((window) => windowVisualState(resource, window, true).status),
       ),
     ),
   }

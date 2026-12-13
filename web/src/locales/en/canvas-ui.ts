@@ -3,6 +3,7 @@ export default {
   agentsInCanvas: 'Agents in {name}',
   agentUnavailable: 'Unavailable',
   canvasStatus: '{name} · {status}',
+  connectionStatus: '{name} · {count} windows · {status}',
   unknownInstance: 'This instance is not saved in this browser.',
   openInstance: 'Open selected instance',
 }

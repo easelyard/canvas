@@ -30,26 +30,53 @@
   width: 21px;
   height: 21px;
 }
-/* Fixed rows reserve the same native gutter as the navigation scrollport. */
+/* Fixed rows reserve the same native gutter as the navigation scrollports. */
 .sidebar > .brand,
-.sidebar-navigation,
+.sidebar-pinned,
 .sidebar-footer {
   overflow: hidden;
   scrollbar-gutter: stable both-edges;
 }
 @supports not selector(::-webkit-scrollbar) {
   .sidebar > .brand,
-  .sidebar-navigation,
+  .sidebar-scroll,
+  .sidebar-pinned,
+  .connection-nav,
   .sidebar-footer {
     scrollbar-width: thin;
   }
 }
+/* Features and canvases share the flexible scrollport; connections stay pinned above the
+   footer in their own capped one, so they are never below the fold. */
 .sidebar-navigation {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
   padding-bottom: 8px;
+}
+/* The pinned divider and Connections label take the same gutter as the scrollports' rows. */
+.sidebar-pinned {
+  flex: none;
+}
+.connection-nav {
+  flex: none;
+  max-height: min(calc(var(--sidebar-row) * 4), 30vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  padding-bottom: 6px;
+}
+.sidebar-open .connection-nav {
+  max-height: min(calc(var(--sidebar-row) * 5), 34vh);
 }
 .sidebar :is(.brand, .nav-item, .nav-section-label) {
   display: grid;
@@ -76,6 +103,11 @@
 .nav-section-label > button {
   grid-column: 3;
   justify-self: center;
+}
+/* The section label counts machines with no online runtime, in the same quiet numerals as rows. */
+.nav-section-count {
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
 }
 .sidebar .nav-item {
   width: 100%;
@@ -116,6 +148,19 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
+/* The drawer gives touch the health word a 168px rail keeps silent. */
+.canvas-nav-health {
+  display: none;
+  flex: none;
+  color: var(--ui-text-dimmed);
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-open .canvas-nav-health {
+  display: inline;
+}
 .canvas-nav-status {
   display: flex;
   justify-content: center;
@@ -123,7 +168,8 @@
 }
 /* Center labels by cap height, independent of each font's ascent and descent.
    Padding keeps descenders and CJK glyphs inside ellipsis clipping. */
-.sidebar :is(.canvas-nav-name > span, .canvas-nav-count, .nav-section-label > span) {
+.sidebar
+  :is(.canvas-nav-name > span, .canvas-nav-count, .canvas-nav-health, .nav-section-label > span) {
   text-box: trim-both cap alphabetic;
   padding-block: 0.3em;
 }
@@ -212,6 +258,11 @@
 }
 .sidebar-open .nav-item {
   font-size: var(--text-base);
+}
+/* Section pins take the drawer's touch target, like the footer's settings button. */
+.sidebar-open .nav-section-label > button {
+  min-width: 44px;
+  min-height: 44px;
 }
 .sidebar-open .canvas-nav-count {
   font-size: var(--text-xs);

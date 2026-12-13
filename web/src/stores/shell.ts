@@ -120,6 +120,7 @@ export const useShellStore = defineStore('shell', () => {
 
   return {
     mobile,
+    narrow,
     viewport,
     viewportStyle,
     fullscreen,

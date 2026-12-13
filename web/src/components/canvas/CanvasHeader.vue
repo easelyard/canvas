@@ -141,10 +141,10 @@ async function deleteCanvas() {
   })
 }
 const connectionsItem = () => ({
-  label: t('app.connections'),
+  label: t(shell.connectionsOpen ? 'app.closeConnections' : 'app.connections'),
   icon: 'i-lucide-server',
   onSelect: () => {
-    shell.connectionsOpen = true
+    shell.connectionsOpen = !shell.connectionsOpen
   },
 })
 const dnd = useDnd()
@@ -414,16 +414,20 @@ const menuUi = ref({
       <!-- Labelled actions form their own group, set apart from the icon actions. -->
       <div v-if="!shell.mobile" class="header-labelled-actions ms-1 flex items-center gap-2">
         <UButton
+          data-connections-toggle
           icon="i-lucide-server"
           color="neutral"
-          variant="subtle"
+          variant="ghost"
+          active-color="primary"
+          active-variant="soft"
           size="sm"
           :active="shell.connectionsOpen"
           :aria-pressed="shell.connectionsOpen"
           :label="t('app.connections')"
-          :title="t('app.connections')"
+          :title="t(shell.connectionsOpen ? 'app.closeConnections' : 'app.connections')"
+          :aria-label="t(shell.connectionsOpen ? 'app.closeConnections' : 'app.connections')"
           :ui="labelled"
-          @click="shell.connectionsOpen = true"
+          @click="shell.connectionsOpen = !shell.connectionsOpen"
         />
         <template v-if="page && featureHeader?.primary">
           <UDropdownMenu
@@ -460,7 +464,7 @@ const menuUi = ref({
           />
         </template>
         <UButton
-          v-else-if="scene.kind.value === 'overview' && !page"
+          v-else-if="scene.kind.value === 'overview' && !page && !workspace.connections.length"
           icon="i-lucide-plus"
           size="sm"
           :label="t('app.addConnection')"

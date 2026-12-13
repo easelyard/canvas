@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { idPattern, newId } from '../shared/ids.ts'
+import { isRuntimeSession } from '../shared/runtime-settings.ts'
 import { isSocketPath } from '../shared/socket-path.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
@@ -49,10 +50,7 @@ export const runtimeSchema = z
       z
         .string()
         .trim()
-        .min(1)
-        .max(64)
-        .regex(/^[a-zA-Z0-9_.-]+$/u)
-        .refine((value) => value !== '.' && value !== '..')
+        .refine(isRuntimeSession, 'Use letters, digits, dots, dashes or underscores')
         .optional(),
     ),
     herdrSocket: z.preprocess(
