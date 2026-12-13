@@ -86,6 +86,7 @@ const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) =
   try {
     const api = await herdrApi(connection, signal)
     const watching = watchHerdr(api, {
+      reading: handlers.reading,
       snapshot: (result, read) => handlers.snapshot(listing(connection, result), read),
       pane: (record) => titles.update(record),
       ended(error) {

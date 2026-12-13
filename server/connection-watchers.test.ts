@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
-import { Store, type Connection, type RuntimeConnection } from './state.ts'
+import { Store, type Canvas, type Connection, type RuntimeConnection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
 
 function fixture(t: TestContext) {
@@ -119,6 +119,99 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   f.store.remove('runtime', f.runtimes[1]!.id)
   f.watchers.sync()
   assert.equal(f.follows[1]!.ended, true)
+})
+
+test('online snapshots prune missing references only for the endpoint and state read', (t) => {
+  const f = fixture(t),
+    runtime = f.runtimes[0]!
+  const canvas = () => f.store.get<Canvas>('canvas', 'windows')!
+  f.store.put<Canvas>('canvas', {
+    id: 'windows',
+    name: 'Windows',
+    nodes: ['closed', 'offline', 'added', 'replaced'].map((windowId) => ({
+      id: windowId,
+      type: 'terminal' as const,
+      runtimeId: runtime.id,
+      spaceId: 'space',
+      windowId,
+      x: 0,
+      y: 0,
+      width: 480,
+      height: 302,
+    })),
+  })
+  f.watchers.view()
+  const original = f.follows[0]!
+  const present = (windows: string[]) => ({
+    spaces: [
+      {
+        id: 'space',
+        name: 'Space',
+        windows: windows.map((id) => ({ id, name: id, status: 'idle' as const, panes: [] })),
+      },
+    ],
+  })
+  original.listener.reading?.({ at: 1, sequence: 1 })
+  original.listener.snapshot(present(['offline', 'added', 'replaced']), { at: 2, sequence: 2 })
+  assert.deepEqual(
+    canvas().nodes.map((node) => node.id),
+    ['offline', 'added', 'replaced'],
+  )
+
+  original.listener.reading?.({ at: 3, sequence: 3 })
+  original.listener.failed(new Error('unreachable'))
+  assert.deepEqual(
+    canvas().nodes.map((node) => node.id),
+    ['offline', 'added', 'replaced'],
+  )
+
+  original.listener.reading?.({ at: 4, sequence: 4 })
+  f.store.put('canvas', {
+    ...canvas(),
+    nodes: [
+      ...canvas().nodes,
+      { ...canvas().nodes[0]!, id: 'added-during-read', windowId: 'added-during-read' },
+    ],
+  })
+  original.listener.snapshot(present([]), { at: 5, sequence: 5 })
+  assert.deepEqual(
+    canvas().nodes.map((node) => node.id),
+    ['offline', 'added', 'replaced', 'added-during-read'],
+  )
+  assert.equal(original.refreshed, 1, 'a changed store schedules a fresh native snapshot')
+  original.listener.reading?.({ at: 6, sequence: 6 })
+  original.listener.snapshot(present([]), { at: 7, sequence: 7 })
+  assert.deepEqual(canvas().nodes, [])
+
+  f.store.put('canvas', {
+    ...canvas(),
+    nodes: [
+      {
+        id: 'replacement-window',
+        type: 'terminal',
+        runtimeId: runtime.id,
+        spaceId: 'space',
+        windowId: 'replacement-window',
+        x: 0,
+        y: 0,
+        width: 480,
+        height: 302,
+      },
+    ],
+  })
+  const replacement = { ...runtime, herdrSession: 'replacement' }
+  f.store.updateRuntime(replacement)
+  f.watchers.sync()
+  original.listener.snapshot(present([]), { at: 8, sequence: 8 })
+  assert.equal(
+    canvas().nodes[0]?.id,
+    'replacement-window',
+    'the old endpoint cannot prune its replacement',
+  )
+  const current = f.follows.at(-1)!
+  current.listener.reading?.({ at: 9, sequence: 9 })
+  current.listener.snapshot(present([]), { at: 10, sequence: 10 })
+  assert.deepEqual(canvas().nodes, [])
 })
 
 test('a listing a browser read for itself that differs from the push has the next reading sent', (t) => {

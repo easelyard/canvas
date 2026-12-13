@@ -14,12 +14,18 @@ interface Watch {
 /** Opens a runtime's watch. It reports until closed, or until it ends. */
 export type StartWatch<T> = (
   connection: RuntimeConnection,
-  handlers: { snapshot(value: T, read: ReadMark): void; ended(error: Error): void },
+  handlers: {
+    snapshot(value: T, read: ReadMark): void
+    reading?(read: ReadMark): void
+    ended(error: Error): void
+  },
   signal: AbortSignal,
 ) => Promise<Watch>
 
 export interface FollowListener<T> {
   snapshot(value: T, read: ReadMark): void
+  /** A native read began; its result can only describe shared state from this point. */
+  reading?(read: ReadMark): void
   /** Nothing is known of the connection until its next snapshot. */
   failed(error: Error): void
   /**
@@ -86,6 +92,9 @@ class Follower<T> {
     }
     signal.addEventListener('abort', () => end(), { signal: done.signal })
     const handlers = {
+      reading: (read: ReadMark) => {
+        if (!done.signal.aborted) this.reading(read)
+      },
       snapshot: (value: T, read: ReadMark) => {
         if (!done.signal.aborted) this.read(value, read)
       },
@@ -106,6 +115,9 @@ class Follower<T> {
     this.delay = FIRST_RETRY_MS
     log('connection', 'watch', { connection: this.name, state: 'read' })
     for (const listener of this.listeners) listener.snapshot(value, read)
+  }
+  private reading(read: ReadMark) {
+    for (const listener of this.listeners) listener.reading?.(read)
   }
   private failed(error: Error) {
     this.failure = error

@@ -67,6 +67,7 @@ const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) =
   const rpc = await connectCore(connection, signal)
   const layout = new CoreLayout(rpc)
   return watchCore(rpc, () => listingOf({ layout, rpc }), {
+    reading: handlers.reading,
     snapshot: (value, read) => handlers.snapshot(value, read),
     ended(error) {
       forgetEndpoint(connection)

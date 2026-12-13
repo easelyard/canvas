@@ -39,6 +39,8 @@ const CHANGES = [
 const RETRY_MS = 1000
 
 export interface HerdrWatchHandlers {
+  /** The native snapshot request is about to begin. */
+  reading?(read: ReadMark): void
   /** The result of a `session.snapshot`. */
   snapshot(result: Record<string, unknown>, read: ReadMark): void
   /** One pane's record, as an event carried it ahead of the next snapshot. */
@@ -85,6 +87,7 @@ export function watchHerdr(
     handlers.ended(error)
   }
   const reread = new Reread(async (read) => {
+    handlers.reading?.(read)
     const result = await herdrApiRequest(api, 'session.snapshot', {}, { signal: aborted.signal })
     if (aborted.signal.aborted) return
     followStatuses(agentPanes(result))

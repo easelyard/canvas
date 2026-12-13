@@ -6,6 +6,8 @@ import type { ReadMark } from '../sequence.ts'
 // what Canvas lists is read again, after the subscription has started.
 
 export interface CoreWatchHandlers<T> {
+  /** The native snapshot request is about to begin. */
+  reading?(read: ReadMark): void
   snapshot(value: T, read: ReadMark): void
   /** Nothing is followed any more; changes since may be unknown. */
   ended(error: Error): void
@@ -32,6 +34,7 @@ export function watchCore<T>(
   }
   const reread = owned.use(
     new Reread(async (mark) => {
+      handlers.reading?.(mark)
       const value = await read()
       if (!closed) handlers.snapshot(value, mark)
     }, fail),

@@ -26,6 +26,8 @@ interface Watched {
   runtime: RuntimeConnection
   key: string
   following: Following
+  /** Revision when the native snapshot started, or none when no read is in flight. */
+  readRevision?: number
   /** The digest of what was last pushed; none when the next reading is pushed whatever it is. */
   sent?: string
 }
@@ -106,13 +108,20 @@ export class ConnectionWatchers implements Disposable {
     const entry = { connection, runtime, key } as Watched
     this.watched.set(runtime.id, entry)
     entry.following = this.options.follow(runtime, {
+      reading: () => {
+        if (this.watched.get(runtime.id) === entry) entry.readRevision = this.options.store.revision
+      },
       snapshot: (listing, read) =>
-        this.publish(entry, {
-          status: 'online',
-          readAt: read.at,
-          readSequence: read.sequence,
-          ...listing,
-        }),
+        this.publish(
+          entry,
+          {
+            status: 'online',
+            readAt: read.at,
+            readSequence: read.sequence,
+            ...listing,
+          },
+          read,
+        ),
       failed: (error) => {
         const read = readMark()
         this.publish(entry, {
@@ -142,15 +151,40 @@ export class ConnectionWatchers implements Disposable {
     entry.sent = undefined
     entry.following.refresh()
   }
-  private publish(entry: Watched, listed: Omit<RuntimeResource, 'id' | 'name' | 'runtime'>) {
+  private publish(
+    entry: Watched,
+    listed: Omit<RuntimeResource, 'id' | 'name' | 'runtime'>,
+    read?: { at: number; sequence: number },
+  ) {
     if (this.watched.get(entry.runtime.id) !== entry) return
     const { runtime } = entry
-    const resource = this.options.project(runtime, {
+    let resource = this.options.project(runtime, {
       id: runtime.id,
       runtime: runtime.runtime,
       name: runtime.name,
       ...listed,
     })
+    if (
+      resource.status === 'online' &&
+      !resource.error &&
+      read &&
+      entry.readRevision !== undefined
+    ) {
+      const removed = this.options.store.removeMissingWindowReferences(
+        runtime,
+        resource.spaces.flatMap((space) => space.windows.map((window) => window.id)),
+        entry.readRevision,
+      )
+      entry.readRevision = undefined
+      if (removed)
+        resource = this.options.project(runtime, {
+          id: runtime.id,
+          runtime: runtime.runtime,
+          name: runtime.name,
+          ...listed,
+        })
+      else entry.following.refresh()
+    }
     const digest = digestOf(resource)
     if (digest === entry.sent) return
     entry.sent = digest

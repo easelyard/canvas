@@ -523,6 +523,35 @@ export class Store extends EventEmitter {
     )
     if (changed) this.changed()
   }
+  /** Prune windows missing from an online snapshot only if Canvas did not change during its read. */
+  removeMissingWindowReferences(
+    runtime: RuntimeConnection,
+    present: readonly string[],
+    revision: number,
+  ): boolean {
+    const connection = this.get<Connection>('connection', runtime.connectionId),
+      current = this.resolveRuntime(runtime.id)?.runtime
+    if (
+      this.revision !== revision ||
+      !connection ||
+      !current ||
+      connectionKey(connection) !== connectionKey(connectionOf(runtime)) ||
+      connectionKey(current) !== connectionKey(runtime)
+    )
+      return false
+    const windows = new Set(present),
+      missing = new Set(
+        this.list<Canvas>('canvas').flatMap((canvas) =>
+          canvas.nodes.flatMap((node) =>
+            isTerminalNode(node) && node.runtimeId === runtime.id && !windows.has(node.windowId)
+              ? [node.windowId]
+              : [],
+          ),
+        ),
+      )
+    this.removeWindowReferences(runtime, [...missing])
+    return true
+  }
   private cancelRemovals(matches: (item: RemovedCard) => boolean): boolean {
     let releasedFile = false
     for (const [token, item] of this.removals)
