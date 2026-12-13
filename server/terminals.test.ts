@@ -1880,8 +1880,8 @@ test('a browser starts from a frame, then takes patches at the revisions the win
   f.terminal.join(client.socket)
   assert.deepEqual(kinds(client), [
     'resume',
-    'capture',
     'normal-size',
+    'capture',
     'pane-focus',
     'FRAME',
     'presentation',
@@ -2186,8 +2186,8 @@ test('a new size drops the old grid and every browser waits for a frame of the n
   assert.deepEqual(cells(late.received), [])
   assert.deepEqual(kinds(late), [
     'resume',
-    'capture',
     'normal-size',
+    'capture',
     'pane-focus',
     'status',
     'focus-resize',

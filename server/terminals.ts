@@ -637,6 +637,7 @@ export class LiveTerminal {
     }
     this.clients.set(ws, view)
     if (!this.controller) this.controller = ws
+    json(ws, { type: 'normal-size', ...this.normalSize })
     this.sendMetadata(ws)
     if (this.mouseAreas !== '[]') this.sendMouseAreas(ws)
     for (const state of this.options.states ?? [])
@@ -838,6 +839,7 @@ export class LiveTerminal {
     if (this.closed || (this.normalSize.cols === size.cols && this.normalSize.rows === size.rows))
       return
     this.normalSize = size
+    for (const ws of this.clients.keys()) json(ws, { type: 'normal-size', ...size })
     // A shared card/font edit changes the restore size while maximized; it never
     // takes input ownership or replaces an active temporary viewport.
     this.geometry.persistent(size)
