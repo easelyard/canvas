@@ -57,7 +57,7 @@ through your supervisor's secret configuration; they apply only when no account 
 
 ## Connections
 
-Add local, SSH or Canvas Connect connections from the sidebar. SSH accepts an
+Add local, SSH or Canvas Connect connections from the Connections panel. SSH accepts an
 alias, `user@host` or `ssh://user@host:port`. Each connection lists zero or more
 runtimes (herdr-core or herdr); for a local or SSH runtime you may set a herdr
 session or an absolute socket path, and the machine finds the default otherwise.

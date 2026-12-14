@@ -223,7 +223,6 @@ function revealProblem(problem: RuntimeDraftProblem) {
   }
   const runtime = draftRuntimes.value[problem.runtime]
   if (!runtime) return
-  expanded.value = runtime.key
   void nextTick(() => {
     rowElements.get(runtime.key)?.scrollIntoView({ block: 'nearest' })
     const inputs =
@@ -236,17 +235,11 @@ function revealProblem(problem: RuntimeDraftProblem) {
   })
 }
 
-/** One runtime editor is open at a time; the summary rows stay collapsed until opened. */
-const expanded = ref<string>()
 const openRuntimeMenu = ref<string>()
-function toggleRuntime(key: string) {
-  expanded.value = expanded.value === key ? undefined : key
-}
 const runtimeDefaults = { hc: 'Core', herdr: 'herdr' } as const
 function addRuntime() {
   const runtime: RuntimeRow = { key: uuid(), name: runtimeDefaults.hc, runtime: 'hc' }
   draftRuntimes.value.push(runtime)
-  expanded.value = runtime.key
   void nextTick(() => {
     const input = nameInputs.get(runtime.key)?.inputRef
     input?.focus()
@@ -271,7 +264,6 @@ function runtimeWindows(runtime: RuntimeRow) {
 }
 function removeRuntime(runtime: RuntimeRow) {
   draftRuntimes.value = draftRuntimes.value.filter((item) => item.key !== runtime.key)
-  if (expanded.value === runtime.key) expanded.value = undefined
 }
 function requestRemoveRuntime(runtime: RuntimeRow) {
   if (!runtime.id || !runtimeWindows(runtime)) {
@@ -616,18 +608,7 @@ provideSegmentedFit()
               class="runtime-draft flex flex-col gap-2"
             >
               <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  class="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  :aria-expanded="expanded === runtime.key"
-                  :aria-controls="expanded === runtime.key ? `runtime-${runtime.key}` : undefined"
-                  @click="toggleRuntime(runtime.key)"
-                >
-                  <UIcon
-                    name="i-lucide-chevron-right"
-                    class="size-[16px] shrink-0 text-dimmed transition-transform motion-reduce:transition-none"
-                    :class="{ 'rotate-90': expanded === runtime.key }"
-                  />
+                <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
                   <UIcon :name="kindIcon" class="size-[16px] shrink-0 text-dimmed" />
                   <span class="flex min-w-0 flex-col">
                     <span
@@ -638,7 +619,7 @@ provideSegmentedFit()
                     </span>
                     <span class="truncate text-2xs text-dimmed" :title="meta">{{ meta }}</span>
                   </span>
-                </button>
+                </div>
                 <template v-if="health">
                   <span
                     v-if="health.state === 'online'"
@@ -703,11 +684,7 @@ provideSegmentedFit()
                   />
                 </UDropdownMenu>
               </div>
-              <div
-                v-if="expanded === runtime.key"
-                :id="`runtime-${runtime.key}`"
-                class="runtime-well flex flex-col"
-              >
+              <div class="runtime-well flex flex-col">
                 <UFormField :label="t('app.runtimeType')" :ui="fieldUi">
                   <SegmentedControl
                     :model-value="runtime.runtime"

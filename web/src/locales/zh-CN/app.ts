@@ -12,7 +12,7 @@ export default {
   layoutConflict: '其他设备已修改布局。可取消编辑以重新加载当前布局。',
   layoutFailed: '未能确认布局是否保存，请检查连接后重试应用。',
 
-  connectionNotVisible: '此连接在总览中没有可显示的内容。',
+  runtimeNotVisible: '此运行时在总览中没有可显示的内容。',
   reorderHint: '拖动排序；触屏请长按后拖动。也可按 Alt + 上 / 下方向键。',
   itemReordered: '{name}：第 {position} 项，共 {count} 项',
   cardRemoved: '已移除 {name}',

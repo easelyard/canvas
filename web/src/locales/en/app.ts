@@ -13,7 +13,7 @@ export default {
   layoutFailed:
     'Could not confirm the layout. Retry Apply or cancel after checking the connection.',
 
-  connectionNotVisible: 'This connection has no visible content in Overview.',
+  runtimeNotVisible: 'This runtime has no visible content in Overview.',
   reorderHint: 'Drag to reorder; on touch, press and hold. Or press Alt + Up / Down.',
   itemReordered: '{name}: position {position} of {count}',
   cardRemoved: 'Removed {name}',

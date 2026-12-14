@@ -41,13 +41,12 @@
   .sidebar > .brand,
   .sidebar-scroll,
   .sidebar-pinned,
-  .connection-nav,
+  .runtime-nav,
   .sidebar-footer {
     scrollbar-width: thin;
   }
 }
-/* Features and canvases share the flexible scrollport; connections stay pinned above the
-   footer in their own capped one, so they are never below the fold. */
+/* Features, canvases and Runtime groups share one scrollable sidebar list. */
 .sidebar-navigation {
   flex: 1;
   min-height: 0;
@@ -67,16 +66,10 @@
 .sidebar-pinned {
   flex: none;
 }
-.connection-nav {
+.runtime-nav {
   flex: none;
-  max-height: min(calc(var(--sidebar-row) * 4), 30vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
+  overflow: visible;
   padding-bottom: 6px;
-}
-.sidebar-open .connection-nav {
-  max-height: min(calc(var(--sidebar-row) * 5), 34vh);
 }
 .sidebar :is(.brand, .nav-item, .nav-section-label) {
   display: grid;
@@ -116,6 +109,53 @@
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   text-align: left;
+}
+.sidebar .runtime-nav-item.nav-item {
+  height: auto;
+  min-height: var(--sidebar-row);
+  padding-block: 3px;
+}
+.runtime-nav-item .canvas-nav-label {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.runtime-nav-item .canvas-nav-name,
+.runtime-nav-item .canvas-nav-subtitle {
+  min-width: 0;
+}
+.runtime-nav-item .canvas-nav-subtitle {
+  overflow: hidden;
+  color: var(--ui-text-dimmed);
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connection-subsection-label {
+  height: var(--sidebar-row);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  padding-inline: calc((var(--sidebar-rail) - var(--sidebar-icon)) / 2);
+  color: var(--ui-text-dimmed);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: grab;
+}
+.connection-subsection-label:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
+.sidebar-open .connection-subsection-label {
+  font-size: var(--text-xs);
+}
+.connection-section + .connection-section {
+  margin-top: 4px;
 }
 .nav-item:hover {
   background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);

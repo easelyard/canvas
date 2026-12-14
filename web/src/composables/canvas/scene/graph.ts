@@ -267,16 +267,16 @@ export function useCanvasGraph(scene: CanvasScene) {
       },
     }
   }
-  /** Overview: every connection as a group, its spaces as rows of window cards. */
+  /** Overview: each Runtime is one group, labelled by its Connection and Runtime names. */
   function overviewNodes(): Node[] {
     const result: Node[] = []
     const creation = view.showsCreation
     let y = 0
     for (const config of orderedItems(workspace.connections, workspace.sidebarOrder.connections)) {
       const runtimes = workspace.runtimes.filter((item) => item.connectionId === config.id)
-      const groups = runtimes.flatMap((runtime) => {
+      for (const runtime of runtimes) {
         const resource = workspace.resources.find((item) => item.id === runtime.id)
-        if (!resource) return []
+        if (!resource) continue
         const visible = visibleOverview.value.find((item) => item.id === resource.id)
         const rows = resource.spaces.flatMap((space) => {
           const windows = visible?.spaces.find((item) => item.id === space.id)?.windows || []
@@ -292,78 +292,42 @@ export function useCanvasGraph(scene: CanvasScene) {
           )
           return [{ space: { ...space, windows }, layout, height: 54 + layout.height }]
         })
-        if (!rows.length && !creation) return []
+        if (!rows.length && !creation) continue
         const width = Math.max(
           defaultWindowSize.width + 48,
           ...rows.map((row) => 48 + row.layout.width),
         )
-        const height = (creation ? 132 : 78) + rows.reduce((sum, row) => sum + row.height, 0)
-        return [{ runtime, resource, rows, width, height }]
-      })
-      if (!groups.length && !creation) continue
-      const width = Math.max(...groups.map((group) => group.width), defaultWindowSize.width + 48)
-      const height = 48 + groups.reduce((sum, group) => sum + group.height, 0)
-      result.push({
-        id: `connection:${config.id}`,
-        type: 'group',
-        position: { x: 0, y },
-        data: {
-          kind: 'connection',
-          name: config.name,
-          subtitle:
-            config.transport === 'local'
-              ? t('app.local')
-              : config.transport === 'ssh'
-                ? config.target || 'SSH'
-                : t('app.canvasConnect'),
-          count: groups.reduce(
-            (sum, group) => sum + group.rows.reduce((n, row) => n + row.space.windows.length, 0),
-            0,
-          ),
-          width,
-          height,
-        },
-        draggable: false,
-        selectable: false,
-        style: { width: `${width}px`, height: `${height}px`, zIndex: '-1', pointerEvents: 'none' },
-      })
-      let groupY = y + 51
-      for (const {
-        runtime,
-        resource,
-        rows,
-        width: runtimeWidth,
-        height: runtimeHeight,
-      } of groups) {
+        const height = 51 + rows.reduce((sum, row) => sum + row.height, 0) + (creation ? 36 : 24)
         result.push({
           id: `runtime:${runtime.id}`,
           type: 'group',
-          position: { x: 24, y: groupY },
+          position: { x: 0, y },
           data: {
             kind: 'runtime',
             name: `${config.name} / ${runtime.name}`,
             count: rows.reduce((sum, row) => sum + row.space.windows.length, 0),
-            width: runtimeWidth - 48,
-            height: runtimeHeight - 36,
+            width,
+            height,
           },
           draggable: false,
           selectable: false,
           style: {
-            width: `${runtimeWidth - 48}px`,
-            height: `${runtimeHeight - 36}px`,
+            width: `${width}px`,
+            height: `${height}px`,
+            zIndex: '-1',
             pointerEvents: 'none',
           },
         })
-        let rowY = groupY + 32
+        let rowY = y + 51
         for (const { space, height: rowHeight, layout } of rows) {
           result.push({
             id: `space:${runtime.id}:${space.id}`,
             type: 'group',
-            position: { x: 48, y: rowY },
+            position: { x: 24, y: rowY },
             data: { kind: 'space', name: space.name, count: space.windows.length },
             draggable: false,
             selectable: false,
-            style: { width: `${runtimeWidth - 96}px`, pointerEvents: 'none' },
+            style: { width: `${width - 48}px`, pointerEvents: 'none' },
           })
           space.windows.forEach((window, index) => {
             const card = layout.cards[index]!
@@ -389,15 +353,14 @@ export function useCanvasGraph(scene: CanvasScene) {
         if (creation)
           result.push(
             createNode(resource, undefined, {
-              x: 48,
+              x: 24,
               y: rowY + 4,
-              width: runtimeWidth - 96,
+              width: width - 48,
               height: 32,
             }),
           )
-        groupY += runtimeHeight
+        y += height + 24
       }
-      y += height + 48
     }
     return result
   }

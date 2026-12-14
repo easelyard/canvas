@@ -38,12 +38,24 @@ test('the minimap pages and quiets windows by runtime', () => {
   assert.doesNotMatch(stage, /node\.data\.connectionId/)
 })
 
-test('the Overview draws connection, runtime and space groups of their own', () => {
-  assert.match(graph, /kind: 'connection'/)
+test('the Overview draws one top-level Runtime group per runtime', () => {
+  assert.match(graph, /id: `runtime:\$\{runtime\.id\}`/)
   assert.match(graph, /kind: 'runtime'/)
-  assert.match(groups, /kind: 'connection' \| 'runtime' \| 'space'/)
-  assert.match(groups, /v-else-if="data\.kind === 'runtime'"/)
-  assert.match(style, /\.connection-group \{/)
-  assert.match(style, /\.runtime-label,/)
-  assert.doesNotMatch(style, /\.source-group|\.source-symbol|\.source-count|\.source-type/)
+  assert.match(graph, /name: `\$\{config\.name\} \/ \$\{runtime\.name\}`/)
+  assert.match(groups, /kind: 'runtime' \| 'space'/)
+  assert.match(groups, /v-if="data\.kind === 'runtime'"/)
+  assert.match(style, /\.runtime-group \{/)
+  assert.doesNotMatch(graph, /id: `connection:/)
+})
+
+test('the sidebar nests full Runtime rows under plain Connection names', () => {
+  const sidebar = read('../../../components/workspace/WorkspaceSidebar.vue')
+  assert.match(sidebar, /class="connection-subsection-label"/)
+  assert.match(sidebar, /class="runtime-nav-item"/)
+  assert.match(sidebar, /handle="\.connection-subsection-label"/)
+  assert.match(sidebar, /:name="runtime\.name"/)
+  assert.match(sidebar, /fitNodeId: `runtime:\$\{id\}`/)
+  assert.match(sidebar, /:items="runtimeConnections"/)
+  assert.doesNotMatch(sidebar, /class="connection-nav-item"/)
+  assert.doesNotMatch(sidebar, /editConnection|addConnection\(/)
 })

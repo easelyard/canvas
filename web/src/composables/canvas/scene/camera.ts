@@ -265,7 +265,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (revealed) void scene.reveal.show()
       return
     }
-    if (request?.fitNodeId) notify.info(t('app.connectionNotVisible'))
+    if (request?.fitNodeId) notify.info(t('app.runtimeNotVisible'))
     const own = scene.route.current()
     const saved = request?.fitAll
       ? undefined

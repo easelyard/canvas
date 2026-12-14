@@ -11,7 +11,7 @@ import { orderedItems } from '../../composables/workspace/sidebar-order'
 import { useI18n } from 'vue-i18n'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ items: T[] }>()
+const props = defineProps<{ items: T[]; handle?: string }>()
 const emit = defineEmits<{ reorder: [ids: string[]] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>(),
@@ -31,6 +31,7 @@ const reducedMotion = useReducedMotion()
 const sortableOptions: UseSortableOptions & { supportPointer: boolean } = {
   animation: reducedMotion.value ? 0 : 150,
   direction: 'vertical',
+  handle: props.handle,
   delay: 200,
   delayOnTouchOnly: true,
   // Native touchmove keeps scrolling available until the long press starts a drag.
@@ -103,6 +104,10 @@ function keydown(event: KeyboardEvent) {
 <style scoped>
 .sidebar-sortable-ghost :deep(button),
 .sidebar-sortable-drag :deep(button) {
+  cursor: grabbing;
+}
+.sidebar-sortable-ghost :deep(.connection-subsection-label),
+.sidebar-sortable-drag :deep(.connection-subsection-label) {
   cursor: grabbing;
 }
 .sidebar-sortable-ghost {

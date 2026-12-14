@@ -29,6 +29,8 @@ const props = defineProps<{
   indicator?: CanvasIndicator
   /** A connection's health, shared with every surface that names it. */
   health?: ConnectionSummary
+  /** A short service detail shown beneath this Runtime row's name. */
+  subtitle?: string
   /** What the indicator says, when it is not its status. */
   detail?: string
   fresh?: boolean
@@ -193,12 +195,15 @@ const content = computed(() => ({
       @click="emit('select')"
     >
       <UIcon :name="icon" class="size-[16px] shrink-0" />
-      <span class="canvas-nav-name">
-        <span>{{ name }}</span>
-        <small v-if="health && health.state !== 'online'" class="canvas-nav-health">
-          {{ healthWord }}
-        </small>
-        <small v-if="count > 0" class="canvas-nav-count">{{ n(count) }}</small>
+      <span class="canvas-nav-label">
+        <span class="canvas-nav-name">
+          <span>{{ name }}</span>
+          <small v-if="count > 0" class="canvas-nav-count">{{ n(count) }}</small>
+          <small v-if="health && health.state !== 'online'" class="canvas-nav-health">
+            {{ healthWord }}
+          </small>
+        </span>
+        <small v-if="subtitle" class="canvas-nav-subtitle">{{ subtitle }}</small>
       </span>
       <span v-if="health && !currentAgents.length" class="canvas-nav-status col-start-3">
         <ConnectionHealth :summary="health" :fresh="fresh" decorative />

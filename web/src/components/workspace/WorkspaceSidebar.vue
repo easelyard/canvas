@@ -11,24 +11,16 @@ import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
 import { contentFontReady } from '../../composables/settings/content-font'
-import type { Canvas, Connection } from '../../api/types'
+import type { Canvas, Connection, Runtime, RuntimeResource } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
-import {
-  connectionResources,
-  runtimeStatus,
-  type CanvasIndicator,
-} from '../../utils/workspace/canvas-status'
-import {
-  connectionAddress,
-  runtimeKind,
-  transportIcon,
-} from '../../utils/workspace/connection-display'
+import { runtimeStatus, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import { runtimeMeta } from '../../utils/workspace/connection-display'
 import { useAssets } from '../../composables/files/assets'
 import { useAutomation } from '../../composables/workspace/automation'
 import type { FeaturePage } from '../../stores/shell'
 import CanvasNavItem from './CanvasNavItem.vue'
-import { editCanvasName, editConnection } from '../../composables/workspace/dialogs'
+import { editCanvasName } from '../../composables/workspace/dialogs'
 import SidebarList from './SidebarList.vue'
 import '../../assets/css/sidebar.css'
 
@@ -82,8 +74,6 @@ watch(
   },
 )
 
-const resourcesOf = (connection: Connection) =>
-  connectionResources(connection.id, workspace.runtimes, workspace.resources)
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
 const dnd = useDnd()
 function agentsOf(canvas?: Canvas, resources = workspace.resources) {
@@ -102,50 +92,48 @@ function workingSetAgents() {
     ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
     : entries
 }
-/** The section label counts the machines that have no online runtime; partials are not offline. */
-const offlineLabel = computed(() => {
-  const offline = workspace.orderedConnections.filter((connection) => {
-    const state = workspace.connectionHealth[connection.id]?.state
-    return state === 'failed' || state === 'offline' || state === 'unconfigured'
-  }).length
-  return offline ? `· ${t('app.connectionsOffline', offline)}` : ''
-})
-/** What the address is, how many windows it holds, then one line per runtime and its version. */
-function connectionTitle(connection: Connection) {
-  const summary = workspace.connectionHealth[connection.id]
-  const lines = [
-    `${connection.name} · ${connectionAddress(connection)} · ${t('app.windowCount', summary?.windows ?? 0)}`,
-  ]
-  for (const runtime of workspace.runtimes.filter((item) => item.connectionId === connection.id)) {
-    const listing = workspace.resources.find((item) => item.id === runtime.id)
-    const status = runtimeStatus(listing)
-    if (status.state === 'online') {
-      const version = listing?.serverVersion
-      lines.push(`${runtime.name}: ${runtimeKind(runtime.runtime)}${version ? ` ${version}` : ''}`)
-    } else {
-      const word =
-        status.state === 'failed'
-          ? t('app.connectionFailed')
-          : status.state === 'offline'
-            ? t('app.connectionOffline')
-            : t('app.checkingConnection')
-      lines.push(`${runtime.name}: ${word}${status.reason ? ` (${status.reason})` : ''}`)
-    }
-  }
-  return lines.join('\n')
+function runtimesOf(connection: Connection) {
+  return workspace.runtimes.filter((runtime) => runtime.connectionId === connection.id)
 }
-function showConnection(id: string) {
+const runtimeConnections = computed(() =>
+  workspace.orderedConnections.filter((connection) => runtimesOf(connection).length),
+)
+function resourceOf(runtime: Runtime): RuntimeResource | undefined {
+  return workspace.resources.find((resource) => resource.id === runtime.id)
+}
+function resourcesOfRuntime(runtime: Runtime): RuntimeResource[] {
+  const resource = resourceOf(runtime)
+  return resource ? [resource] : []
+}
+function runtimeIndicator(runtime: Runtime): CanvasIndicator {
+  const listing = resourceOf(runtime)
+  const status = runtimeStatus(listing)
+  return {
+    count: listing?.spaces.reduce((all, space) => all + space.windows.length, 0) ?? 0,
+    status: status.state === 'failed' ? 'error' : (status.status ?? 'unknown'),
+  }
+}
+function runtimeSubtitle(runtime: Runtime) {
+  const listing = resourceOf(runtime)
+  const state = runtimeStatus(listing).state
+  const detail =
+    state === 'failed'
+      ? t('app.runtimeNotResponding')
+      : state === 'offline'
+        ? t('app.runtimeOffline')
+        : state === 'connecting'
+          ? t('app.checkingConnection')
+          : listing?.serverVersion
+  return [runtimeMeta(runtime), detail].filter(Boolean).join(' · ')
+}
+function showRuntime(id: string) {
   shell.connectionsOpen = false
-  void scene.visit('overview', { fitNodeId: `connection:${id}` })
+  void scene.visit('overview', { fitNodeId: `runtime:${id}` })
 }
 async function newCanvas() {
   shell.sidebarOpen = false
   const created = await editCanvasName()
   if (created) void scene.visit(created)
-}
-function addConnection() {
-  shell.sidebarOpen = false
-  void editConnection()
 }
 </script>
 
@@ -249,51 +237,52 @@ function addConnection() {
             </template>
           </SidebarList>
         </nav>
-      </div>
-      <div class="sidebar-pinned">
         <div class="sidebar-divider" role="separator" />
         <div class="nav-section-label">
-          <span>
-            {{ t('app.connections') }}
-            <span v-if="offlineLabel" class="nav-section-count">
-              {{ offlineLabel }}
-            </span>
-          </span>
-          <UButton
-            icon="i-lucide-plus"
-            color="neutral"
-            variant="ghost"
-            :size="shell.sidebarDrawer ? 'xl' : 'xs'"
-            :title="t('app.addConnection')"
-            :aria-label="t('app.addConnection')"
-            @click="addConnection"
-          />
+          <span>{{ t('app.connections') }}</span>
         </div>
-      </div>
-      <div class="connection-nav">
-        <SidebarList
-          :key="activeInstanceId"
-          :items="workspace.orderedConnections"
-          @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
-        >
-          <template #default="{ item: connection, hint }">
-            <CanvasNavItem
-              class="connection-nav-item"
-              :icon="transportIcon(connection.transport)"
-              :fresh="workspace.freshStatuses"
-              :name="connection.name"
-              :title="connectionTitle(connection)"
-              :health="workspace.connectionHealth[connection.id]"
-              v-bind="agentList(`connection:${connection.id}`)"
-              :agents="() => agentsOf(undefined, resourcesOf(connection))"
-              :actions-available="scene.reveal.available.value"
-              :aria-description="hint"
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-              @go="(target) => scene.reveal.goTo('overview', target)"
-              @select="showConnection(connection.id)"
-            />
-          </template>
-        </SidebarList>
+        <nav class="runtime-nav" :aria-label="t('app.connections')">
+          <SidebarList
+            :key="activeInstanceId"
+            :items="runtimeConnections"
+            handle=".connection-subsection-label"
+            @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
+          >
+            <template #default="{ item: connection, hint }">
+              <section class="connection-section" :aria-label="connection.name">
+                <h2
+                  class="connection-subsection-label"
+                  :title="connection.name"
+                  :aria-label="`${connection.name}. ${hint}`"
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  tabindex="0"
+                >
+                  {{ connection.name }}
+                </h2>
+                <CanvasNavItem
+                  v-for="runtime in runtimesOf(connection)"
+                  :key="runtime.id"
+                  class="runtime-nav-item"
+                  :icon="
+                    runtime.runtime === 'hc'
+                      ? 'i-lucide-terminal-square'
+                      : 'i-lucide-panels-top-left'
+                  "
+                  :fresh="workspace.freshStatuses"
+                  :name="runtime.name"
+                  :subtitle="runtimeSubtitle(runtime)"
+                  :indicator="runtimeIndicator(runtime)"
+                  v-bind="agentList(`runtime:${runtime.id}`)"
+                  :agents="() => agentsOf(undefined, resourcesOfRuntime(runtime))"
+                  :actions-available="scene.reveal.available.value"
+                  :aria-description="hint"
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  @select="showRuntime(runtime.id)"
+                />
+              </section>
+            </template>
+          </SidebarList>
+        </nav>
       </div>
     </div>
     <div class="sidebar-footer">

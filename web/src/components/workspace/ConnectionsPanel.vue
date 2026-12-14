@@ -16,7 +16,6 @@ import FeatureEmpty from '../FeatureEmpty.vue'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import ConnectionHealth from './ConnectionHealth.vue'
 import WindowActionsMenu from './WindowActionsMenu.vue'
 import WindowTitle from './WindowTitle.vue'
 import type {
@@ -33,11 +32,7 @@ import {
   transportIcon,
 } from '../../utils/workspace/connection-display'
 import { filterConnectionTree } from '../../utils/workspace/connection-tree'
-import {
-  needsAttention,
-  runtimeStatus,
-  type ConnectionSummary,
-} from '../../utils/workspace/canvas-status'
+import { needsAttention, runtimeStatus } from '../../utils/workspace/canvas-status'
 import { confirmAction, editConnection } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
@@ -124,26 +119,6 @@ function setTrigger(key: string, target: unknown) {
 function openDialog(key: string, action: () => unknown) {
   triggers.get(key)?.focus({ preventScroll: true })
   void action()
-}
-
-const NO_HEALTH: ConnectionSummary = {
-  state: 'unconfigured',
-  total: 0,
-  online: 0,
-  failed: 0,
-  windows: 0,
-  status: null,
-}
-const healthOf = (connection: Connection) => workspace.connectionHealth[connection.id] ?? NO_HEALTH
-/** The word the connection's meta line carries whenever the glyphs alone would be too quiet. */
-function connectionHealthWord(summary: ConnectionSummary) {
-  if (summary.state === 'partial')
-    return t('app.connectionPartial', { online: summary.online, total: summary.total })
-  if (summary.state === 'failed') return t('app.connectionFailed')
-  if (summary.state === 'offline') return t('app.connectionOffline')
-  if (summary.state === 'connecting') return t('app.checkingConnection')
-  if (summary.state === 'unconfigured') return t('app.connectionUnconfigured')
-  return ''
 }
 
 const isOnline = (resource?: RuntimeResource) => runtimeStatus(resource).state === 'online'
@@ -481,33 +456,13 @@ const panelUi = computed(() => ({
                 >
                   {{ branch.connection.name }}
                 </h2>
-                <span class="flex min-w-0 items-center gap-1 text-xs text-muted">
-                  <span class="truncate" :title="connectionAddress(branch.connection)">
-                    {{ connectionAddress(branch.connection) }}
-                  </span>
-                  <span
-                    class="flex-none text-2xs tabular-nums text-dimmed"
-                    :title="t('app.windowCount', healthOf(branch.connection).windows)"
-                  >
-                    {{ n(healthOf(branch.connection).windows) }}
-                  </span>
-                  <span
-                    v-if="connectionHealthWord(healthOf(branch.connection))"
-                    class="flex-none"
-                    :class="
-                      healthOf(branch.connection).state === 'failed' ? 'text-error' : undefined
-                    "
-                  >
-                    {{ connectionHealthWord(healthOf(branch.connection)) }}
-                  </span>
+                <span
+                  class="truncate text-xs text-muted"
+                  :title="connectionAddress(branch.connection)"
+                >
+                  {{ connectionAddress(branch.connection) }}
                 </span>
               </div>
-              <ConnectionHealth
-                class="flex-none"
-                :summary="healthOf(branch.connection)"
-                :fresh="workspace.freshStatuses"
-                :decorative="healthOf(branch.connection).state !== 'online'"
-              />
               <span class="row-menu flex-none">
                 <UDropdownMenu
                   :open="menuOpen(connectionMenuKey(branch.connection.id))"
@@ -959,6 +914,10 @@ const panelUi = computed(() => ({
 }
 .connection-row {
   min-height: 42px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .runtime-card {
   margin: 0 0 8px;

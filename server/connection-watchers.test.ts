@@ -199,6 +199,7 @@ test('online snapshots prune missing references only for the endpoint and state 
       },
     ],
   })
+  const oldEndpoint = f.store.requireRuntime(runtime.id).runtime
   const replacement = { ...runtime, herdrSession: 'replacement' }
   f.store.updateRuntime(replacement)
   f.watchers.sync()
@@ -209,7 +210,7 @@ test('online snapshots prune missing references only for the endpoint and state 
     'the old endpoint cannot prune its replacement',
   )
   assert.equal(
-    f.store.removeMissingWindowReferences(runtime, [], f.store.revision),
+    f.store.removeMissingWindowReferences(oldEndpoint, [], f.store.revision),
     false,
     'the store rejects cleanup from a replaced endpoint even at the current revision',
   )
