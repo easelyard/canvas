@@ -81,6 +81,7 @@ export default {
   connectionPairingDescription:
     'Run canvas connect pair with this URL, then run canvas connect. The link is valid once for 10 minutes.',
   installCommand: 'Install command',
+  copyInstallCommand: 'Copy {platform} command',
   pairingUrl: 'Pairing URL',
   copyPairingUrl: 'Copy pairing URL',
   resetPairingAction: 'Reset pairing URL…',

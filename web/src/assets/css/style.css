@@ -742,11 +742,16 @@ html {
   padding: var(--ui-safe-top) max(8px, var(--ui-safe-right)) 0 max(4px, var(--ui-safe-left));
   gap: 4px;
 }
-/* Touch toolbars give the same icons more room to tap. */
+/* A toolbar icon fills half its touch target. */
 .mobile-layout :is(.workspace-header, .canvas-toolbar, .feature-page-bar) button {
   min-width: 2.5rem;
   min-height: 2.5rem;
   justify-content: center;
+
+  & > [data-slot='leadingIcon'] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
 }
 .mobile-layout .graph-wrap {
   min-height: 0;

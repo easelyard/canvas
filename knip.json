@@ -13,5 +13,6 @@
     "*.config.ts"
   ],
   "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["@iconify-json/mdi"],
   "ignoreBinaries": ["mkfifo"]
 }
