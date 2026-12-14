@@ -1,13 +1,14 @@
 // Deploying this CLI on a machine: one payload per content hash, and the `canvas` launcher.
 import { createHash, randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { Refusal } from './refusal.ts'
 
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
 export const LAUNCHER_MARKER = '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
+const CMD_MARKER = '@echo off\r\nrem @easelyard/canvas managed launcher\r\n'
 /** The Python helper Canvas used to install as `canvas`; it is Canvas's own, so it is replaced. */
 const HELPER_MARKER = '#!/usr/bin/env python3\n# @easelyard/canvas managed helper\n'
 /** The same launcher and helper written under the package's previous name: Canvas's own, replaced
@@ -18,6 +19,7 @@ const LEGACY_HELPER_MARKER = '#!/usr/bin/env python3\n# @thezzisu/canvas managed
 /** Whether a `canvas` file is one Canvas wrote, under this name or the previous one. */
 const ours = (text: string) =>
   text.startsWith(LAUNCHER_MARKER) ||
+  text.startsWith(CMD_MARKER) ||
   text.startsWith(HELPER_MARKER) ||
   text.startsWith(LEGACY_LAUNCHER_MARKER) ||
   text.startsWith(LEGACY_HELPER_MARKER)
@@ -26,33 +28,39 @@ const STALE_MS = 24 * 60 * 60_000
 
 export const payloadRoot = () => join(homedir(), '.local/share/canvas/cli')
 
-const owner = () => process.getuid?.()
+const windows = process.platform === 'win32'
+export const launcherPath = () => join(homedir(), '.local/bin', windows ? 'canvas.cmd' : 'canvas')
+// Windows protects the user profile with ACLs, not POSIX ownership and mode bits.
+const owned = (info: Stats) => windows || info.uid === process.getuid?.()
+const safe = (info: Stats) => owned(info) && (windows || !(info.mode & 0o002))
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 /** A directory owned by this account that nobody else can write. */
 async function safeDirectory(path: string, mode = 0o700) {
   await mkdir(path, { recursive: true, mode })
   const info = await lstat(path)
-  if (!info.isDirectory() || info.uid !== owner() || info.mode & 0o002)
+  if (!info.isDirectory() || !safe(info))
     throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
 }
 
 /** Points `~/.local/bin/canvas` at this payload, unless that name belongs to something else. */
 async function writeLauncher(node: string, payload: string) {
   const home = homedir()
-  const info = await lstat(home)
-  if (info.uid !== owner() || info.mode & 0o002)
-    throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
-  const bin = join(home, '.local/bin')
+  if (!safe(await lstat(home))) throw new Refusal('Canvas CLI path is unsafe; leaving it untouched')
+  const target = launcherPath()
+  const bin = dirname(target)
   await safeDirectory(join(home, '.local'), 0o755)
   await safeDirectory(bin, 0o755)
-  const target = join(bin, 'canvas')
-  const body = `${LAUNCHER_MARKER}exec ${quote(node)} ${quote(payload)} "$@"\n`
+  // Keep the Windows launcher ASCII even when the user profile has a non-ASCII name.
+  const body = windows
+    ? `${CMD_MARKER}setlocal DisableDelayedExpansion\r\nnode.exe "%~dp0${relative(bin, payload).replaceAll('%', '%%')}" %*\r\n`
+    : `${LAUNCHER_MARKER}exec ${quote(node)} ${quote(payload)} "$@"\n`
   const existing = await lstat(target).catch(() => undefined)
   if (existing) {
-    if (!existing.isFile() || existing.uid !== owner() || existing.size > 64 * 1024) return
+    if (!existing.isFile() || !owned(existing) || existing.size > 64 * 1024) return false
     const current = await readFile(target, 'utf8')
-    if (current === body || !ours(current)) return
+    if (current === body) return true
+    if (!ours(current)) return false
   }
   const temporary = join(bin, `.canvas.${randomBytes(16).toString('hex')}.tmp`)
   const file = await open(
@@ -65,18 +73,20 @@ async function writeLauncher(node: string, payload: string) {
     await file.chmod(0o755)
     await file.sync()
     await file.close()
-    if (!existing) await link(temporary, target).catch(() => {})
+    if (!existing) await link(temporary, target)
     else {
       // Replace only the launcher read above, never one written meanwhile.
       const now = await lstat(target).catch(() => undefined)
       if (
-        now?.isFile() &&
-        now.ino === existing.ino &&
-        now.size === existing.size &&
-        now.mtimeMs === existing.mtimeMs
+        !now?.isFile() ||
+        now.ino !== existing.ino ||
+        now.size !== existing.size ||
+        now.mtimeMs !== existing.mtimeMs
       )
-        await rename(temporary, target)
+        return false
+      await rename(temporary, target)
     }
+    return true
   } finally {
     await file.close().catch(() => {})
     await rm(temporary, { force: true })
@@ -100,16 +110,13 @@ async function pruneStale(keep: string) {
  * Node.js and payload paths the server records in its bridges.
  */
 export async function ready(node: string | undefined, payload: string) {
-  if (!node?.startsWith('/')) throw new Refusal('Invalid Node.js path')
+  if (!node || !isAbsolute(node)) throw new Refusal('Invalid Node.js path')
   const directory = dirname(payload)
   const now = new Date()
   await utimes(directory, now, now).catch(() => {})
   // The launcher is a convenience: a home it cannot write leaves `canvas` unchanged, while the
   // payload still serves every command the machine runs.
-  const launcher = await writeLauncher(node, payload).then(
-    () => true,
-    () => false,
-  )
+  const launcher = await writeLauncher(node, payload).catch(() => false)
   if (dirname(directory) === payloadRoot()) await pruneStale(directory)
   return { node, payload, launcher }
 }
@@ -140,7 +147,7 @@ export async function install(
       await rename(from, to)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code !== 'EEXIST' && code !== 'ENOTEMPTY') throw error
+      if (code !== 'EEXIST' && code !== 'ENOTEMPTY' && !(windows && code === 'EPERM')) throw error
       // A payload already there wins, as it holds the same bytes; a damaged one is replaced.
       const present = await readFile(payload).catch(() => undefined)
       if (!present || createHash('sha256').update(present).digest('hex') !== hash) {

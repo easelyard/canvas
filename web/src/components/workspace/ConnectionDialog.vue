@@ -10,6 +10,7 @@ import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
+import InstallCommand from '../InstallCommand.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import CliSettingsFields from '../settings/CliSettingsFields.vue'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
@@ -18,7 +19,7 @@ import { api, apiContext, isCurrentApi, segment, uuid } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { confirmAction, tokenUrl } from '../../composables/workspace/dialogs'
+import { confirmAction, pairingLink } from '../../composables/workspace/dialogs'
 import { copyText } from '../../utils/clipboard'
 import { connectionIdentity } from '../../../../shared/connection-endpoint'
 import {
@@ -347,15 +348,15 @@ async function submit() {
       sshKnownHostsFile: ssh ? (draft.sshKnownHostsFile?.trim() ?? '') : '',
     }
     const context = apiContext()
-    const saved = await api<Connection & { token?: string }>(
+    const saved = await api<Connection & { code?: string }>(
       id ? `/api/connections/${segment(id)}` : '/api/connections',
       { method: id ? 'PATCH' : 'POST', body: JSON.stringify(connectionBody) },
       context,
     )
     draft.id = saved.id
-    // Pairing tokens are issued only once. Keep the URL through retries of a later runtime write.
+    // Pairing codes are issued only once. Keep the URL through retries of a later runtime write.
     if (saved.transport !== 'connect') pendingPairingUrl = ''
-    else if (saved.token) pendingPairingUrl = tokenUrl(context.base, saved.token)
+    else if (saved.code) pendingPairingUrl = pairingLink(context.base, saved.code)
     for (const row of draftRuntimes.value) {
       const body = JSON.stringify(runtimeBody(row))
       if (row.id && savedRuntimes.get(row.id) === body) continue
@@ -698,6 +699,7 @@ provideSegmentedFit()
           @click="retries++"
         />
       </div>
+      <InstallCommand v-if="pairingUrl" :pairing-url="pairingUrl" />
       <UButton v-if="pairingUrl" @click="emit('close', true)">
         {{ t('app.pairingDone') }}
       </UButton>

@@ -23,6 +23,7 @@ import {
 import { buildInfo } from '../server/build-info.ts'
 import {
   alreadyPaired,
+  configSchema,
   pairsAnotherInstance,
   readConfig,
   saveConfig,
@@ -40,53 +41,41 @@ import { isLoopbackHost } from '../shared/loopback.ts'
 import { isSocketPath } from '../shared/socket-path.ts'
 import { quoteSegment, serveStatic } from './static-server.ts'
 
-/** The pairing URL the Connections page gives: the instance's address and this Connection's token. */
-function parsePairUrl(value: string): { endpoint: ConnectEndpoint; token: string } {
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    throw new UsageError('Use the Canvas connection URL')
-  }
-  const token = url.searchParams.get('token') ?? ''
+/** Keep the code in the fragment so opening the URL never sends it to a web server. */
+function parsePairUrl(value: string) {
+  const url = URL.parse(value)
+  if (!url) throw new UsageError('Use the Canvas connection URL')
+  const code = /^#pair=([A-Za-z0-9_-]{43})$/u.exec(url.hash)?.[1]
   if (
     !['http:', 'https:'].includes(url.protocol) ||
     url.username ||
     url.password ||
-    url.hash ||
-    url.searchParams.size !== 1 ||
-    !/^[A-Za-z0-9_-]{32,128}$/u.test(token)
+    url.search ||
+    !code
   )
     throw new UsageError('Use the complete Canvas connection URL')
-  url.search = ''
-  return { endpoint: { url: url.href.replace(/\/$/u, '') }, token }
+  return { base: url.origin + url.pathname.replace(/\/+$/u, ''), code }
 }
 
 /** `canvas connect pair <url>`: one claim, one saved configuration, no running process. */
 export async function pairCanvas(url: string, options: { replace?: boolean } = {}) {
-  const { endpoint, token } = parsePairUrl(url)
-  const base = 'url' in endpoint ? endpoint.url : undefined
-  if (!base) throw new UsageError('Pair with a Canvas URL')
+  const { base, code } = parsePairUrl(url)
+  const existing = options.replace ? undefined : await readConfig().catch(() => undefined)
   const response = await fetch(`${base}${CONNECT_PATH}/pair`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: '{}',
+    headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connectionId: existing?.connectionId }),
   })
-  if (!response.ok) throw new CanvasError('Canvas rejected this connection token')
-  const paired = (await response.json()) as { connectionId?: unknown; name?: unknown }
-  if (typeof paired.connectionId !== 'string' || typeof paired.name !== 'string')
-    throw new CanvasError('Canvas returned an invalid pairing response')
-  const existing = await readConfig().catch(() => undefined)
-  if (existing && pairsAnotherInstance(existing, paired.connectionId) && !options.replace)
+  if (response.status === 409 && existing) throw new CanvasError(alreadyPaired(existing.name))
+  if (response.status === 401)
+    throw new CanvasError('Pairing code is invalid or expired. Reset pairing to get a new URL.')
+  if (!response.ok) throw new CanvasError(`Canvas pairing failed (HTTP ${response.status})`)
+  const config = configSchema.safeParse({ ...(await response.json()), endpoint: { url: base } })
+  if (!config.success) throw new CanvasError('Canvas returned an invalid pairing response')
+  if (existing && pairsAnotherInstance(existing, config.data.connectionId))
     throw new CanvasError(alreadyPaired(existing.name))
-  const config: ConnectConfig = {
-    endpoint,
-    token,
-    connectionId: paired.connectionId,
-    name: paired.name,
-  }
-  await saveConfig(config)
-  return config
+  await saveConfig(config.data)
+  return config.data
 }
 
 /** The build this process runs, as the server compares it: a source checkout has none. */

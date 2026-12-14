@@ -64,15 +64,26 @@ Add local, SSH or Canvas Connect connections from the Connections panel. SSH acc
 alias, `user@host` or `ssh://user@host:port`. Each connection lists zero or more
 runtimes (herdr-core or herdr). For each runtime you can specify a session or an
 absolute socket path on that machine. Leave both blank to use its default.
-Saving a Canvas Connect connection shows a pairing URL: run
-`canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
-available. Use the URL as shown. It includes the public instance prefix, and the CLI
-appends `/api/connect/pair` for pairing and `/api/connect` for the WebSocket.
-Canvas shows the pairing URL once. The server stores only the token hash. To replace it,
-open the connection's menu and select **Reset pairing URL…**. This disconnects
-the machine and invalidates the old URL. Pair again and restart `canvas connect`.
-A machine belongs to one Canvas instance; pairing it elsewhere is refused
-unless the pairing explicitly replaces the first.
+
+Saving a Canvas Connect connection shows a pairing URL. Use it once within
+10 minutes. Choose **Install command** and copy the command for macOS / Linux
+or Windows PowerShell. Run it on the target machine with Node.js 24 or newer.
+It installs the CLI from the selected server, pairs the machine and runs
+`canvas connect` in the foreground. Keep this process running. Ctrl+C stops it.
+
+If the current CLI is already installed, run `canvas connect pair '<url>'` with
+the complete URL, then `canvas connect`. Both methods redeem the same code.
+The CLI keeps the server prefix for `/api/connect/pair` and `/api/connect`.
+Only the CLI receives the machine token. The server stores hashes of both
+credentials. To issue a new link, select **Reset pairing URL…** in the
+connection menu. This disconnects the machine and revokes its previous
+credentials. Pairing a different connection requires an explicit `--replace`.
+
+**Settings → Global → CLI → Install command** installs without pairing.
+Only run commands from a trusted frontend and server. Use HTTPS for remote
+installation. The launcher is written to `~/.local/bin/canvas` on macOS and
+Linux or `%USERPROFILE%\.local\bin\canvas.cmd` on Windows. Add the directory
+to PATH if needed. Existing unrelated commands are left intact.
 
 | Runtime          | Supports                               |
 | ---------------- | -------------------------------------- |

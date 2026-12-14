@@ -6,7 +6,8 @@ import {
   readConfig,
   saveConfig,
 } from './config.ts'
-import { install, ready } from './internal/install.ts'
+import { pairCanvas, runForeground } from './connect.ts'
+import { install, launcherPath, ready } from './internal/install.ts'
 import { Refusal } from './internal/refusal.ts'
 import { serveStatic } from './static-server.ts'
 
@@ -32,6 +33,19 @@ const operations: Record<string, (args: string[]) => Promise<void>> = {
   'serve-preview': ([root]) => servePreview(root),
   ready: async ([node]) => print(await ready(node, process.argv[1]!)),
   install: async ([hash, node]) => print(await install(hash, node, process.argv[1]!)),
+  /** The public installer stages this bundle, then lets the normal CLI take over. */
+  bootstrap: async ([hash]) => {
+    const url = process.env.CANVAS_PAIR_URL
+    delete process.env.CANVAS_PAIR_URL
+    const { launcher, payload } = await install(hash, process.execPath, process.argv[1]!)
+    console.log(`canvas: installed ${launcher ? launcherPath() : payload}`)
+    if (!launcher)
+      console.warn('canvas: launcher left unchanged. Run the installed file with node.')
+    if (!url) return
+    // The payload moved. Both version checks and self-updates should now see `canvas connect`.
+    process.argv = [process.execPath, payload, 'connect']
+    await runForeground(await pairCanvas(url))
+  },
   configure: async (args) => {
     const parsed = configSchema.safeParse(JSON.parse(await stdinText()))
     if (!parsed.success) throw new Refusal('Invalid Canvas connection configuration')

@@ -78,7 +78,8 @@ export default {
   canvasConnect: 'Canvas Connect',
   connectionPairing: '配对此机器',
   connectionPairingDescription:
-    '在目标机器上用此链接运行 canvas connect pair，再运行 canvas connect。链接仅显示一次。',
+    '在目标机器上用此链接运行 canvas connect pair，再运行 canvas connect。链接 10 分钟内有效，仅可使用一次。',
+  installCommand: '安装命令',
   pairingUrl: '配对链接',
   copyPairingUrl: '复制配对链接',
   resetPairingAction: '重置配对链接…',

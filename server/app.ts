@@ -1,5 +1,6 @@
 // The HTTP app: one typed environment, public and protected APIs, uploads, and errors.
 import { Hono } from 'hono'
+import { cliPayload } from './cli-payload.ts'
 import { z } from 'zod'
 import { allowedOrigin, bearerToken } from './auth.ts'
 import type { Account } from './account.ts'
@@ -8,7 +9,7 @@ import { Store, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { WriteOrder } from './write-order.ts'
 import type { AppEnv, AppOptions, RouteContext } from './routes/context.ts'
-import { jsonBodyLimit, requireJsonBody, requireSession } from './routes/access.ts'
+import { jsonBodyLimit, requireJson, requireJsonBody, requireSession } from './routes/access.ts'
 import { authApi, authPublicApi } from './routes/auth.ts'
 import { connectionsApi } from './routes/connections.ts'
 import { workspaceApi } from './routes/workspace.ts'
@@ -75,11 +76,21 @@ export function createApp(
   })
 
   const publicApi = new Hono<AppEnv>()
-  publicApi.post('/api/connect/pair', async (c) => {
-    // One token per connection, whatever brought its machine up: the token says who it is.
-    const connection = store.connectionForToken(bearerToken(c.req.header('authorization')))
-    if (!connection) return c.json({ error: 'Connection token is invalid' }, 401)
-    return c.json({ connectionId: connection.id, name: connection.name })
+  // The same public program as SSH installs. A pairing code is only sent to /pair.
+  publicApi.get('/api/cli/canvas.mjs', async (c) => {
+    const { bytes, hash } = await cliPayload()
+    c.header('Content-Type', 'application/octet-stream')
+    c.header('X-Canvas-SHA256', hash)
+    return c.body(new Uint8Array(bytes))
+  })
+  publicApi.post('/api/connect/pair', requireJson, jsonBodyLimit, async (c) => {
+    const { connectionId } = z
+      .object({ connectionId: z.string().min(1).optional() })
+      .parse(await c.req.json())
+    const paired = store.redeemPairingCode(bearerToken(c.req.header('authorization')), connectionId)
+    if (!paired) return c.json({ error: 'Pairing code is invalid or expired' }, 401)
+    if (paired === 'conflict') return c.json({ error: 'Machine already paired' }, 409)
+    return c.json(paired)
   })
   publicApi.route('/', authPublicApi)
   publicApi.route('/', mediaPublicApi)

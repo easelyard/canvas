@@ -7,6 +7,7 @@ import { createServer as createHttpServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { json } from 'node:stream/consumers'
 import { WebSocketServer } from 'ws'
 import { CONNECT_PATH } from '../shared/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
@@ -15,16 +16,17 @@ import { saveConfig } from './config.ts'
 import { cliArgs, cliLoader } from './test-cli.ts'
 
 const token = 'A'.repeat(43)
+const code = 'B'.repeat(43)
 const connectionId = 'cnx_abcdefghijkl'
 
 /** A Canvas HTTP endpoint that answers the one pairing claim, recording how it was asked. */
 async function pairServer(
   t: import('node:test').TestContext,
-  answer: (authorization: string | undefined, path: string) => { status: number; body: unknown },
+  answer: (claim: { connectionId?: string }) => { status: number; body: unknown },
 ) {
   const requests: Array<{ method?: string; path: string; authorization?: string }> = []
-  const server = createHttpServer((request, response) => {
-    const { status, body } = answer(request.headers.authorization, request.url ?? '')
+  const server = createHttpServer(async (request, response) => {
+    const { status, body } = answer((await json(request)) as { connectionId?: string })
     requests.push({
       method: request.method,
       path: request.url ?? '',
@@ -52,14 +54,14 @@ async function configHome(t: import('node:test').TestContext) {
   return { root, configFile: join(root, 'config', 'canvas', 'connect.json') }
 }
 
-test('pair URLs keep their endpoint and require one opaque token', async (t) => {
+test('pair URLs carry only a pairing code in the fragment', async (t) => {
   const home = await configHome(t)
   for (const url of [
     'not a URL',
-    `https://canvas.example/?token=${token}&other=value`,
-    `https://canvas.example/?token=short`,
-    `https://user:password@canvas.example/?token=${token}`,
-    `https://canvas.example/?token=${token}#fragment`,
+    `https://canvas.example/?token=${token}`,
+    'https://canvas.example/#pair=short',
+    `https://user@canvas.example/#pair=${code}`,
+    `https://canvas.example/?other=value#pair=${code}`,
   ])
     await assert.rejects(pairCanvas(url), /Use the (complete )?Canvas connection URL/u)
   assert.equal(
@@ -73,14 +75,14 @@ test('pairing validates the Canvas response and saves the credential privately',
   const home = await configHome(t)
   const server = await pairServer(t, () => ({
     status: 200,
-    body: { connectionId, name: 'Laptop' },
+    body: { connectionId, name: 'Laptop', token },
   }))
-  const paired = await pairCanvas(`${server.url}/workspace/?token=${token}`)
+  const paired = await pairCanvas(`${server.url}/workspace/#pair=${code}`)
   assert.deepEqual(server.requests, [
     {
       method: 'POST',
       path: '/workspace/api/connect/pair',
-      authorization: `Bearer ${token}`,
+      authorization: `Bearer ${code}`,
     },
   ])
   assert.deepEqual(paired, {
@@ -94,31 +96,39 @@ test('pairing validates the Canvas response and saves the credential privately',
   assert.equal((await stat(home.configFile)).mode & 0o777, 0o600)
   assert.equal((await stat(join(home.root, 'config', 'canvas'))).mode & 0o777, 0o700)
 
-  const invalid = await pairServer(t, () => ({ status: 200, body: { connectionId } }))
-  await assert.rejects(pairCanvas(`${invalid.url}/?token=${token}`), /invalid pairing response/u)
+  const invalid = await pairServer(t, () => ({
+    status: 200,
+    body: { connectionId, name: 'Laptop' },
+  }))
+  await assert.rejects(pairCanvas(`${invalid.url}#pair=${code}`), /invalid pairing response/u)
   const rejected = await pairServer(t, () => ({ status: 401, body: {} }))
-  await assert.rejects(pairCanvas(`${rejected.url}/?token=${token}`), /rejected this connection/u)
+  await assert.rejects(pairCanvas(`${rejected.url}#pair=${code}`), /invalid or expired/u)
 })
 
 test('one machine stays paired with one Canvas instance unless moved on purpose', async (t) => {
   const home = await configHome(t)
-  const first = await pairServer(t, () => ({ status: 200, body: { connectionId, name: 'Laptop' } }))
-  const second = await pairServer(t, () => ({
+  const first = await pairServer(t, () => ({
     status: 200,
-    body: { connectionId: 'cnx_other12345678', name: 'Desktop' },
+    body: { connectionId, name: 'Laptop', token },
   }))
-  await pairCanvas(`${first.url}/?token=${token}`)
+  const desktop = { connectionId: 'cnx_other12345678', name: 'Desktop', token }
+  const second = await pairServer(t, (claim) =>
+    claim.connectionId && claim.connectionId !== desktop.connectionId
+      ? { status: 409, body: {} }
+      : { status: 200, body: desktop },
+  )
+  await pairCanvas(`${first.url}#pair=${code}`)
   await assert.rejects(
-    pairCanvas(`${second.url}/?token=${token}`),
+    pairCanvas(`${second.url}#pair=${code}`),
     /already connected to Laptop; pass --replace/u,
   )
   assert.equal(JSON.parse(await readFile(home.configFile, 'utf8')).name, 'Laptop')
   // --replace moves the machine; the configuration names the new instance.
-  const moved = await pairCanvas(`${second.url}/?token=${token}`, { replace: true })
+  const moved = await pairCanvas(`${second.url}#pair=${code}`, { replace: true })
   assert.equal(moved.name, 'Desktop')
   assert.deepEqual(JSON.parse(await readFile(home.configFile, 'utf8')), moved)
   // Pairing the same instance again needs no --replace.
-  assert.equal((await pairCanvas(`${second.url}/?token=${token}`)).connectionId, moved.connectionId)
+  assert.equal((await pairCanvas(`${second.url}#pair=${code}`)).connectionId, moved.connectionId)
 })
 
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
@@ -367,7 +377,7 @@ test('the connect command refuses an incomplete pairing URL without a stack trac
   const result = await runCli(home, join(home, 'config'), [
     'connect',
     'pair',
-    'https://canvas.example/?token=short',
+    'https://canvas.example/#pair=short',
   ])
   assert.equal(result.code, 2)
   assert.equal(result.stderr, 'canvas connect: error: Use the complete Canvas connection URL\n')

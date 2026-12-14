@@ -20,7 +20,7 @@ import {
   confirmAction,
   editConnection,
   showPairing,
-  tokenUrl,
+  pairingLink,
 } from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
@@ -114,12 +114,12 @@ async function resetPairing(connection: Connection) {
     danger: true,
     button: t('app.resetPairing'),
     submit: async () => {
-      const { token } = await api<{ token: string }>(
+      const { code } = await api<{ code: string }>(
         `/api/connections/${segment(connection.id)}/reset-pairing`,
         { method: 'POST' },
         context,
       )
-      url = tokenUrl(context.base, token)
+      url = pairingLink(context.base, code)
     },
   })
   if (confirmed) void showPairing(url)

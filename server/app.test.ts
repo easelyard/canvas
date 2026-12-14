@@ -308,7 +308,7 @@ test('connection identity preserves transport and SSH endpoint settings', () => 
     assert.notEqual(connectionKey(remote), connectionKey({ ...remote, ...patch }))
 })
 
-test('a Canvas Connect connection gets a naming token at creation; launchers issue theirs', async (t) => {
+test('Canvas Connect exchanges a single-use pairing code for a machine token', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-connection-token-'))
   const store = new Store(join(dir, 'state.db'))
   t.after(() => {
@@ -335,46 +335,61 @@ test('a Canvas Connect connection gets a naming token at creation; launchers iss
     assert.equal(response.status < 300, true, `${method} ${path}: ${await response.clone().text()}`)
     return response
   }
-  const create = async (body: object) =>
-    (await (await call('/api/connections', 'POST', body)).json()) as Connection & {
-      token?: string
-    }
-  // A pairing URL needs a token when the connection is made; a launcher issues the one it runs.
+  const create = async (body: object) => (await call('/api/connections', 'POST', body)).json()
+  const claim = (code: string, connectionId?: string) =>
+    app.request('http://localhost/api/connect/pair', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ connectionId }),
+    })
   const paired = await create({ name: 'Paired', transport: 'connect' })
-  assert.match(paired.token!, /^[A-Za-z0-9_-]{43}$/u)
-  assert.equal(store.connectionForToken(paired.token!)?.id, paired.id)
+  assert.match(paired.code, /^[A-Za-z0-9_-]{43}$/u)
+  assert.equal(paired.token, undefined)
+  assert.equal(store.connectionForToken(paired.code), undefined)
   const local = await create({ name: 'Local', transport: 'local' })
   const ssh = await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' })
   for (const connection of [local, ssh])
-    assert.equal(Object.hasOwn(connection, 'token'), false, 'its launcher issues the token it uses')
+    assert.equal(connection.code, undefined, 'launchers need no pairing code')
+
+  assert.equal((await claim(paired.code, local.id)).status, 409)
+  const { token } = await (await claim(paired.code)).json()
+  assert.equal(store.connectionForToken(token)?.id, paired.id)
+  assert.equal((await claim(paired.code)).status, 401)
+  assert.equal((await claim(token)).status, 401)
   assert.equal(
     (
       await app.request('http://localhost/api/state', {
-        headers: { Authorization: `Bearer ${paired.token}` },
+        headers: { Authorization: `Bearer ${token}` },
       })
     ).status,
     401,
     'a machine token never opens a browser session',
   )
-  // Moving a connection to Canvas Connect pairs its machine again with a fresh token.
-  const repaired = (await (
-    await call(`/api/connections/${local.id}`, 'PATCH', { transport: 'connect' })
-  ).json()) as Connection & { token: string }
-  assert.match(repaired.token, /^[A-Za-z0-9_-]{43}$/u)
-  assert.equal(store.connectionForToken(repaired.token)?.id, local.id)
-  const reset = (await (
-    await call(`/api/connections/${paired.id}/reset-pairing`, 'POST')
-  ).json()) as { token: string }
-  assert.equal(store.connectionForToken(paired.token!), undefined)
-  assert.equal(store.connectionForToken(reset.token)?.id, paired.id)
-  assert.equal(store.connectionForToken(repaired.token)?.id, local.id)
-  // Removing a connection retires the token it handed out.
+
+  const reset = async () =>
+    (await call(`/api/connections/${paired.id}/reset-pairing`, 'POST')).json()
+  const pending = await reset()
+  assert.equal(store.connectionForToken(token), undefined)
+  const next = await reset()
+  assert.equal((await claim(pending.code)).status, 401)
+  const replacement = await (await claim(next.code, paired.id)).json()
+  assert.equal(store.connectionForToken(replacement.token)?.id, paired.id)
   await call(`/api/connections/${paired.id}`, 'DELETE')
-  assert.equal(store.connectionForToken(reset.token), undefined)
+  assert.equal(store.connectionForToken(replacement.token), undefined)
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const moved = await (
+    await call(`/api/connections/${local.id}`, 'PATCH', { transport: 'connect' })
+  ).json()
+  assert.match(moved.code, /^[A-Za-z0-9_-]{43}$/u)
+  t.mock.timers.tick(10 * 60_000)
+  assert.equal((await claim(moved.code)).status, 401)
   const state = (await (await call('/api/state')).json()) as { connections: Connection[] }
   assert.equal(state.connections.length, 2)
-  for (const connection of state.connections)
-    assert.equal(Object.hasOwn(connection, 'token'), false, 'tokens are only handed out on write')
+  for (const connection of state.connections) {
+    assert.equal(Object.hasOwn(connection, 'token'), false)
+    assert.equal(Object.hasOwn(connection, 'code'), false)
+  }
 })
 
 test('wrong sign-ins stop sign-in for their own app only', async (t) => {

@@ -1,0 +1,47 @@
+// Run through node - on both Unix and Windows. Keep this file ASCII for Windows PowerShell.
+const { createHash } = require('node:crypto')
+const { lstat, mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { homedir } = require('node:os')
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+async function install() {
+  if (parseInt(process.versions.node, 10) < 24) throw new Error('Canvas needs Node.js 24 or newer')
+
+  // An explicit instance always means install only, even in a shell with a stale variable.
+  if (process.argv[2]) delete process.env.CANVAS_PAIR_URL
+  const base = URL.parse(process.argv[2] || process.env.CANVAS_PAIR_URL)
+  if (!base || base.username || base.password || base.search) throw new Error('Invalid Canvas URL')
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)
+  if (base.protocol !== 'https:' && !(local && base.protocol === 'http:'))
+    throw new Error('Use HTTPS to install Canvas from a remote machine')
+
+  // Resolve under the instance prefix, without sending the pairing fragment.
+  base.pathname = base.pathname.replace(/\/+$/, '') + '/'
+  const response = await fetch(new URL('api/cli/canvas.mjs', base), { redirect: 'error' })
+  if (!response.ok) throw new Error(`CLI download failed (HTTP ${response.status})`)
+  const hash = response.headers.get('x-canvas-sha256')
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (createHash('sha256').update(bytes).digest('hex') !== hash)
+    throw new Error('Canvas CLI checksum mismatch')
+
+  const root = join(homedir(), '.local/share/canvas/cli')
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  const info = await lstat(root)
+  if (!info.isDirectory() || (process.getuid && (info.uid !== process.getuid() || info.mode & 2)))
+    throw new Error('Canvas CLI path is unsafe')
+  const incoming = await mkdtemp(join(root, '.incoming.'))
+  try {
+    const file = join(incoming, 'canvas.mjs')
+    await writeFile(file, bytes, { mode: 0o600, flag: 'wx' })
+    process.argv = [process.execPath, file, 'internal', 'bootstrap', hash]
+    await import(pathToFileURL(file).href)
+  } finally {
+    await rm(incoming, { recursive: true, force: true })
+  }
+}
+
+install().catch((error) => {
+  console.error('canvas:', error.message)
+  process.exitCode = 1
+})

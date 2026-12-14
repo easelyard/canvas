@@ -265,6 +265,8 @@ export type SharedState = {
 }
 export class LayoutConflict extends Error {}
 
+const credentialHash = (value: string) => createHash('sha256').update(value).digest('hex')
+
 export class Store extends EventEmitter {
   db: DatabaseSync
   readonly instanceId = randomUUID()
@@ -286,6 +288,7 @@ export class Store extends EventEmitter {
         'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
         'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER)',
         'CREATE TABLE IF NOT EXISTS connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
+        'CREATE TABLE IF NOT EXISTS pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
         // Every stored byte is a content-addressed blob; owners reference its hash.
         'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
         "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
@@ -390,8 +393,10 @@ export class Store extends EventEmitter {
           item.connectionKey !== key,
       )
       // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
-      if (previous && connectionKey(previous) !== key)
+      if (previous && connectionKey(previous) !== key) {
+        this.revokeConnectionCredentials(result.id)
         this.automation.removeConnection(result.id, 'changed')
+      }
     }
     this.changed()
     return result
@@ -427,7 +432,7 @@ export class Store extends EventEmitter {
   }
   remove(kind: string, id: string) {
     if (kind === 'connection') {
-      this.db.prepare('DELETE FROM connection_tokens WHERE connection_id=?').run(id)
+      this.revokeConnectionCredentials(id)
       const runtimes = this.list<Runtime>('runtime').filter(
         (runtime) => runtime.connectionId === id,
       )
@@ -1329,23 +1334,46 @@ export class Store extends EventEmitter {
     this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now())
     this.db.prepare('INSERT INTO sessions VALUES(?,?)').run(id, Date.now() + 7 * 86400000)
   }
+  issuePairingCode(connectionId: string) {
+    const code = randomBytes(32).toString('base64url')
+    using transaction = this.begin()
+    this.revokeConnectionCredentials(connectionId)
+    this.db
+      .prepare('INSERT INTO pairing_codes VALUES(?,?,?)')
+      .run(connectionId, credentialHash(code), Date.now() + 10 * 60_000)
+    transaction.commit()
+    return code
+  }
+  redeemPairingCode(code: string, existingId?: string) {
+    // Roll back the claim if this machine needs --replace, so the same URL still works.
+    using transaction = this.begin()
+    const row = this.db
+      .prepare('DELETE FROM pairing_codes WHERE code_hash=? AND expires>? RETURNING connection_id')
+      .get(credentialHash(code), Date.now())
+    if (!row) return
+    const connection = this.get<Connection>('connection', String(row.connection_id))
+    if (connection?.transport !== 'connect') return
+    if (existingId && existingId !== connection.id) return 'conflict'
+    const token = this.issueConnectionToken(connection.id)
+    transaction.commit()
+    return { connectionId: connection.id, name: connection.name, token }
+  }
   issueConnectionToken(connectionId: string): string {
     const token = randomBytes(32).toString('base64url')
-    const tokenHash = createHash('sha256').update(token).digest('hex')
     this.db
       .prepare('INSERT OR REPLACE INTO connection_tokens VALUES(?,?)')
-      .run(connectionId, tokenHash)
+      .run(connectionId, credentialHash(token))
     return token
   }
   connectionForToken(token: string): Connection | undefined {
-    const tokenHash = createHash('sha256').update(token).digest('hex')
     const row = this.db
       .prepare('SELECT connection_id FROM connection_tokens WHERE token_hash=?')
-      .get(tokenHash)
+      .get(credentialHash(token))
     return row ? this.get<Connection>('connection', String(row.connection_id)) : undefined
   }
-  revokeConnectionToken(connectionId: string) {
+  private revokeConnectionCredentials(connectionId: string) {
     this.db.prepare('DELETE FROM connection_tokens WHERE connection_id=?').run(connectionId)
+    this.db.prepare('DELETE FROM pairing_codes WHERE connection_id=?').run(connectionId)
   }
   hasSession(id: string) {
     return !!this.db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').get(id, Date.now())

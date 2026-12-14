@@ -12,6 +12,7 @@ import SettingsGroupDialog from './SettingsGroupDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
 import RecordingLimits from './RecordingLimits.vue'
 import AutomationSettings from './AutomationSettings.vue'
+import InstallCommand from '../InstallCommand.vue'
 import CliSettingsFields from './CliSettingsFields.vue'
 import { api } from '../../api/api'
 import { notify } from '../../composables/notify'
@@ -678,6 +679,7 @@ defineExpose({ close })
     :title="t('settings.cli')"
     @close="subdialog = undefined"
   >
+    <template #actions><InstallCommand /></template>
     <CliSettingsFields :model-value="settings.cli" @update:model-value="saveCli" />
   </SettingsGroupDialog>
   <SettingsGroupDialog

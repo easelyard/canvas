@@ -47,11 +47,8 @@ export const connectionsApi = new Hono<AppEnv>()
     if (input.id) return c.json({ error: 'ID is assigned by the server' }, 400)
     validateConnection({ ...input, id: 'new' } as Connection)
     const saved = store.put('connection', input)
-    // A pairing URL needs a token now; the server's own launcher issues the token it will use.
     return c.json(
-      saved.transport === 'connect'
-        ? { ...saved, token: store.issueConnectionToken(saved.id) }
-        : saved,
+      saved.transport === 'connect' ? { ...saved, code: store.issuePairingCode(saved.id) } : saved,
       201,
     )
   })
@@ -68,9 +65,9 @@ export const connectionsApi = new Hono<AppEnv>()
     const { id, transport } = getConnection(c.req.param('id'))
     if (transport !== 'connect') return c.json({ error: 'Canvas Connect required' }, 400)
     await terminals.closeConnection(id, () => options.closeOpenCommands?.(id))
-    const token = store.issueConnectionToken(id)
+    const code = store.issuePairingCode(id)
     options.watchers?.sync()
-    return c.json({ token })
+    return c.json({ code })
   })
   .post('/api/connections/:id/probe', async (c) => {
     const { store, getConnection } = c.var.app
@@ -132,9 +129,8 @@ export const connectionsApi = new Hono<AppEnv>()
       connectionSchema.parse({ ...getConnection(id), ...patch, id }),
     )
     options.watchers?.sync()
-    // A connection moved to Canvas Connect is paired with a fresh token, as creation hands one out.
     if (previous.transport !== 'connect' && updated.transport === 'connect')
-      return c.json({ ...updated, token: store.issueConnectionToken(id) })
+      return c.json({ ...updated, code: store.issuePairingCode(id) })
     return c.json(updated)
   })
   .delete('/api/connections/:id', async (c) => {
@@ -143,7 +139,6 @@ export const connectionsApi = new Hono<AppEnv>()
     getConnection(id)
     await terminals.closeConnection(id, async () => {
       await options.closeOpenCommands?.(id)
-      store.revokeConnectionToken(id)
       store.remove('connection', id)
     })
     return c.json({ ok: true })
