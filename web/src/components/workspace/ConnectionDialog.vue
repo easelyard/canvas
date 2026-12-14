@@ -316,11 +316,9 @@ const runtimeRows = computed(() =>
   })),
 )
 
-/** The URL a machine pairs with; the server issues its token. */
+/** The CLI appends its API paths to this instance base, including any proxy prefix. */
 function tokenUrl(base: string, token: string) {
   const url = new URL(base)
-  url.pathname = url.pathname.replace(/\/+$/u, '')
-  url.search = ''
   url.searchParams.set('token', token)
   return url.href
 }
@@ -532,6 +530,7 @@ provideSegmentedFit()
           <div class="flex items-center gap-2">
             <strong class="min-w-0 flex-1 text-sm font-medium">{{ t('app.runtimes') }}</strong>
             <UButton
+              v-if="runtimeRows.length"
               icon="i-lucide-plus"
               color="neutral"
               variant="ghost"
@@ -542,11 +541,23 @@ provideSegmentedFit()
               @click="addRuntime"
             />
           </div>
+          <UButton
+            v-if="!runtimeRows.length"
+            block
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="ghost"
+            class="min-h-12 border border-dashed border-accented text-muted"
+            :disabled="busy"
+            @click="addRuntime"
+          >
+            {{ t('app.addRuntime') }}
+          </UButton>
           <div
             v-for="{ runtime, meta, health } in runtimeRows"
             :key="runtime.key"
             :ref="(element) => bindElement(element, runtime.key)"
-            class="runtime-draft flex flex-col gap-2"
+            class="runtime-draft"
           >
             <div class="flex items-center gap-2">
               <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
@@ -595,69 +606,60 @@ provideSegmentedFit()
                 @click="requestRemoveRuntime(runtime)"
               />
             </div>
-            <div class="runtime-well">
-              <div class="runtime-type-switch">
-                <SegmentedControl
-                  :model-value="runtime.runtime"
-                  :items="runtimeTypes"
-                  :label="t('app.runtimeType')"
-                  class="w-full"
-                  @update:model-value="
-                    (value) => setRuntimeType(runtime, value as Runtime['runtime'])
-                  "
-                />
-              </div>
-              <UFormField
-                :label="t('app.runtimeName')"
-                required
-                :error="!!runtimeMessage(runtime, 'runtimeName')"
-              >
+            <SegmentedControl
+              :model-value="runtime.runtime"
+              :items="runtimeTypes"
+              :label="t('app.runtimeType')"
+              class="w-full"
+              @update:model-value="(value) => setRuntimeType(runtime, value as Runtime['runtime'])"
+            />
+            <UFormField
+              :label="t('app.runtimeName')"
+              required
+              :error="!!runtimeMessage(runtime, 'runtimeName')"
+            >
+              <UInput
+                :ref="(element) => bindInput(nameInputs, element, runtime.key)"
+                v-model="runtime.name"
+                name="runtimeName"
+                maxlength="100"
+                class="w-full"
+                @blur="touch(`${runtime.key}:runtimeName`)"
+              />
+              <template #error>
+                <span role="alert">{{ runtimeMessage(runtime, 'runtimeName') }}</span>
+              </template>
+            </UFormField>
+            <div class="runtime-fields">
+              <UFormField :label="t('app.session')" :error="!!runtimeMessage(runtime, 'session')">
                 <UInput
-                  :ref="(element) => bindInput(nameInputs, element, runtime.key)"
-                  v-model="runtime.name"
-                  name="runtimeName"
-                  maxlength="100"
+                  :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
+                  v-model="runtime.herdrSession"
+                  name="herdrSession"
+                  maxlength="64"
                   class="w-full"
-                  @blur="touch(`${runtime.key}:runtimeName`)"
+                  @blur="touch(`${runtime.key}:session`)"
                 />
                 <template #error>
-                  <span role="alert">{{ runtimeMessage(runtime, 'runtimeName') }}</span>
+                  <span role="alert">{{ runtimeMessage(runtime, 'session') }}</span>
                 </template>
               </UFormField>
-              <div class="runtime-fields">
-                <UFormField :label="t('app.session')" :error="!!runtimeMessage(runtime, 'session')">
-                  <UInput
-                    :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
-                    v-model="runtime.herdrSession"
-                    name="herdrSession"
-                    maxlength="64"
-                    class="w-full"
-                    @blur="touch(`${runtime.key}:session`)"
-                  />
-                  <template #error>
-                    <span role="alert">{{ runtimeMessage(runtime, 'session') }}</span>
-                  </template>
-                </UFormField>
-                <UFormField
-                  :label="t('app.socketPath')"
-                  :error="!!runtimeMessage(runtime, 'socket')"
-                >
-                  <UInput
-                    :ref="(element) => bindInput(socketInputs, element, runtime.key)"
-                    v-model="runtime.herdrSocket"
-                    name="herdrSocket"
-                    maxlength="1000"
-                    :placeholder="
-                      runtime.runtime === 'hc' ? '/path/to/core.sock' : '/path/to/herdr.sock'
-                    "
-                    class="w-full"
-                    @blur="touch(`${runtime.key}:socket`)"
-                  />
-                  <template #error>
-                    <span role="alert">{{ runtimeMessage(runtime, 'socket') }}</span>
-                  </template>
-                </UFormField>
-              </div>
+              <UFormField :label="t('app.socketPath')" :error="!!runtimeMessage(runtime, 'socket')">
+                <UInput
+                  :ref="(element) => bindInput(socketInputs, element, runtime.key)"
+                  v-model="runtime.herdrSocket"
+                  name="herdrSocket"
+                  maxlength="1000"
+                  :placeholder="
+                    runtime.runtime === 'hc' ? '/path/to/core.sock' : '/path/to/herdr.sock'
+                  "
+                  class="w-full"
+                  @blur="touch(`${runtime.key}:socket`)"
+                />
+                <template #error>
+                  <span role="alert">{{ runtimeMessage(runtime, 'socket') }}</span>
+                </template>
+              </UFormField>
             </div>
           </div>
         </div>
@@ -730,10 +732,10 @@ provideSegmentedFit()
 </template>
 
 <style scoped>
-.runtime-type-switch :deep([role='tablist']) {
+.runtime-draft :deep([role='tablist']) {
   background: var(--ui-bg-accented);
 }
-.runtime-well {
+.runtime-draft {
   display: flex;
   flex-direction: column;
   gap: 8px;

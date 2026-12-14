@@ -66,7 +66,9 @@ runtimes (herdr-core or herdr). For each runtime you can specify a session or an
 absolute socket path on that machine. Leave both blank to use its default.
 Saving a Canvas Connect connection shows a pairing URL: run
 `canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
-available. A machine belongs to one Canvas instance; pairing it elsewhere is refused
+available. Use the URL as shown. It includes the public instance prefix, and the CLI
+appends `/api/connect/pair` for pairing and `/api/connect` for the WebSocket.
+A machine belongs to one Canvas instance; pairing it elsewhere is refused
 unless the pairing explicitly replaces the first.
 
 | Runtime          | Supports                               |
