@@ -2,13 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // A person's click or keyboard activation reads an Asset; what is on screen never does. These
 // guards keep read state from being derived again from a fold, a mount or an update: every surface
 // marks through useAssetRead, from the activation itself.
 
-const root = fileURLToPath(new URL('../..', import.meta.url))
+const root = path.resolve(import.meta.dirname, '../..')
 const read = (name: string) => readFileSync(path.join(root, name), 'utf8')
 const surfaces = [
   'components/files/AssetTimeline.vue',

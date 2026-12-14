@@ -1,19 +1,19 @@
-import { log } from '../../utils/diagnostics/log'
-import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
-import { api, apiContext, isCurrentApi } from '../../api/api'
-import { t } from '../../plugins/i18n'
-import type { CanvasFileReference } from '../../utils/files/file-reference'
-import { encodeMouse } from '../../utils/terminal/terminal-encoder'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
-import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults'
-import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
-import { readWindowText } from '../../utils/terminal/content-scan'
-import { bindFileInput } from '../../utils/terminal/uploads'
-import type { TouchpadControl } from '../../utils/touchpad-gesture'
-import { createSession } from './terminal-create'
-import { acceptsFile, receivePaste, uploadReference, windowPath } from './terminal-files'
-import { bindKeyboard } from './terminal-keyboard'
-import { bindTerminalKeyboardLock } from './terminal-keyboard-lock'
+import { log } from '../../utils/diagnostics/log.ts'
+import type { PaneAction, PaneContext } from '../../../../shared/pane-context.ts'
+import { api, apiContext, isCurrentApi } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
+import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
+import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
+import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
+import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
+import { readWindowText } from '../../utils/terminal/content-scan.ts'
+import { bindFileInput } from '../../utils/terminal/uploads.ts'
+import type { TouchpadControl } from '../../utils/touchpad-gesture.ts'
+import { createSession } from './terminal-create.ts'
+import { acceptsFile, receivePaste, uploadReference, windowPath } from './terminal-files.ts'
+import { bindKeyboard } from './terminal-keyboard.ts'
+import { bindTerminalKeyboardLock } from './terminal-keyboard-lock.ts'
 import {
   blurTerminal,
   focusTerminal,
@@ -21,16 +21,16 @@ import {
   pasteText,
   sendInput,
   sendTerminalKey,
-} from './terminal-keys'
-import { liveTerminalMetadata, metadataKey } from './terminal-metadata'
+} from './terminal-keys.ts'
+import { liveTerminalMetadata, metadataKey } from './terminal-metadata.ts'
 import {
   endFocusSize,
   present,
   schedulePresentation,
   setTerminalZoom,
   updateFocusSize,
-} from './terminal-presentation'
-import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus'
+} from './terminal-presentation.ts'
+import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
 import {
   claimFocus,
   contentFocusable,
@@ -44,10 +44,10 @@ import {
   setState,
   type Session,
   type TerminalStatus,
-} from './terminal-session'
-import { defaultTerminalSettings, type TerminalSettings } from './terminal-settings'
-import { disconnect, refreshUploads, setContentHidden, windowRemoved } from './terminal-stream'
-import { installTerminalEvents } from './terminals'
+} from './terminal-session.ts'
+import { defaultTerminalSettings, type TerminalSettings } from './terminal-settings.ts'
+import { disconnect, refreshUploads, setContentHidden, windowRemoved } from './terminal-stream.ts'
+import { installTerminalEvents } from './terminals.ts'
 
 /** A composer send holds terminal input at most this long, so a stalled delivery never freezes typing. */
 const COMPOSER_INPUT_HOLD_MS = 5000

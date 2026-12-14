@@ -1,11 +1,11 @@
-import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
+import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
 import {
   isTerminalNode,
   type Canvas,
   type CanvasNode,
   type RuntimeResource,
   type WindowResource,
-} from '../../api/types'
+} from '../../api/types.ts'
 
 export interface WindowVisualState {
   status: ProgramStatus

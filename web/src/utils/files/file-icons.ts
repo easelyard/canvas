@@ -7,7 +7,7 @@ import {
 } from 'material-icon-theme/dist/material-icons.json'
 import folder from 'material-icon-theme/icons/folder.svg?url&no-inline'
 import folderOpen from 'material-icon-theme/icons/folder-open.svg?url&no-inline'
-import { fileIconAliases, fileIconResolver } from './file-icon'
+import { fileIconAliases, fileIconResolver } from './file-icon.ts'
 
 const icons = '../../../../node_modules/material-icon-theme/icons/'
 const urls = import.meta.glob<string>(

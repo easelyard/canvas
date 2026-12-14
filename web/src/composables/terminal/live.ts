@@ -8,9 +8,9 @@ import {
   type LiveServerSummary,
   type LiveStop,
   type LiveStreamSummary,
-} from '../../../../shared/live'
-import { ApiError, api, segment } from '../../api/api'
-import { t } from '../../plugins/i18n'
+} from '../../../../shared/live.ts'
+import { ApiError, api, segment } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
 
 const lives = shallowReactive(new Map<string, LiveDescriptor>())
 const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`

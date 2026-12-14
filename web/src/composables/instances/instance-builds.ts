@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { BuildInfo } from '../../../../shared/build-info'
+import type { BuildInfo } from '../../../../shared/build-info.ts'
 
 interface Instance {
   id: string

@@ -1,12 +1,12 @@
 import { computed, shallowReactive, shallowRef, watch } from 'vue'
-import { apiContext, apiRevision, isCurrentApi, orderedWrite, segment } from '../../api/api'
-import { insertNoteContent } from '../../utils/notes/note-document'
-import { createKeepaliveCopies, pendingWrites } from '../pending-writes'
-import type { NoteInsertion, NoteOwner } from '../notes/note-uploads'
-import type { ComposerView } from '../../api/types'
-import { createAutosave } from '../../utils/autosave'
-import { notify } from '../notify'
-export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
+import { apiContext, apiRevision, isCurrentApi, orderedWrite, segment } from '../../api/api.ts'
+import { insertNoteContent } from '../../utils/notes/note-document.ts'
+import { createKeepaliveCopies, pendingWrites } from '../pending-writes.ts'
+import type { NoteInsertion, NoteOwner } from '../notes/note-uploads.ts'
+import type { ComposerView } from '../../api/types.ts'
+import { createAutosave } from '../../utils/autosave.ts'
+import { notify } from '../notify.ts'
+export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content.ts'
 
 export interface ComposerTarget {
   runtimeId: string

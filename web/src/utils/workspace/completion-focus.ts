@@ -1,6 +1,6 @@
-import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
-import { sameCompletion, type CompletionToken } from '../../../../shared/completion'
-import type { RuntimeResource } from '../../api/types'
+import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
+import { sameCompletion, type CompletionToken } from '../../../../shared/completion.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
 export interface WindowFocus {
   runtimeId: string

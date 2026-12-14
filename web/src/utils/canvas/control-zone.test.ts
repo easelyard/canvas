@@ -10,7 +10,7 @@ import {
   zoneOf,
   type ZoneMemory,
   type ZonePlace,
-} from './control-zone'
+} from './control-zone.ts'
 
 // The desktop layout: the minimap standing 8px above the toolbar, at the bottom left.
 const minimap = { left: 20, top: 700, right: 172, bottom: 800 }

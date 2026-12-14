@@ -1,5 +1,6 @@
 // `canvas automation`'s terminal control on each runtime, against isolated official servers: what
 // Core does is the reference, and herdr does as much of it as its API allows.
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -18,7 +19,7 @@ import { stubMachines } from './test-machines.ts'
 const machine = stubMachines()
 after(() => machine.close())
 
-const delay = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms))
+const delay = (ms = 50) => sleep(ms)
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
   let last: T | undefined
   for (let i = 0; i < 200; i++) {
@@ -142,7 +143,7 @@ test(
       control.send(runtime, address, 'echo never-typed', { caller }, shut),
       /taken back/u,
     )
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await sleep(500)
     assert.doesNotMatch((await control.read(runtime, address, 20, signal)).text, /never-typed/u)
     await assert.rejects(
       control.read(runtime, 'tnone', undefined, signal),
@@ -250,7 +251,7 @@ test(
       control.send(runtime, pane, 'echo never-typed', { caller }, shut),
       /taken back/u,
     )
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await sleep(500)
     assert.doesNotMatch((await control.read(runtime, pane, 20, signal)).text, /never-typed/u)
     // While herdr runs, a window id closed is not given to another. A restart after a crash may
     // give the ids of its last run again, and herdr names no boot: so automation ends a herdr

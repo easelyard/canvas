@@ -1,15 +1,15 @@
-import { uuid } from '../../api/api'
-import { frameFits, showsCover } from '../../utils/terminal/resize-cover'
-import { log, logging } from '../../utils/diagnostics/log'
+import { uuid } from '../../api/api.ts'
+import { frameFits, showsCover } from '../../utils/terminal/resize-cover.ts'
+import { log, logging } from '../../utils/diagnostics/log.ts'
 import {
   fitTerminalGrid,
   placeFrame,
   sameTerminalGrid as sameGrid,
   type TerminalGrid,
-} from '../../utils/terminal/terminal-geometry'
-import { normalizeContentZoom } from '../canvas/content-zoom'
-import type { CellFontOptions } from './cell-font'
-import { claimFocus, online, paused, sessions, setState, type Session } from './terminal-session'
+} from '../../utils/terminal/terminal-geometry.ts'
+import { normalizeContentZoom } from '../canvas/content-zoom.ts'
+import type { CellFontOptions } from './cell-font.ts'
+import { claimFocus, online, paused, sessions, setState, type Session } from './terminal-session.ts'
 
 // A view is a scaled projection of the shared native window, not its size owner. Only a
 // maximized view asks for a size of its own, and gives it back when it ends.

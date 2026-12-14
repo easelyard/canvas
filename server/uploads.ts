@@ -76,14 +76,20 @@ export class UploadService {
   private closing = new Set<Promise<void>>()
   private sourceGenerations = new Map<string, number>()
   private stopped = false
+  private readonly terminals
+  private readonly options
+
   constructor(
-    private readonly terminals: TerminalManager,
-    private readonly options = {
+    terminals: TerminalManager,
+    options = {
       write: writeInboxFile,
       remove: removeInboxFiles,
       resources: listResources,
     },
-  ) {}
+  ) {
+    this.terminals = terminals
+    this.options = options
+  }
 
   private send(socket: TerminalChannel, value: object) {
     socket.send(value)

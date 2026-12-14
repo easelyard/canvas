@@ -2,10 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const sourceRoot = dirname(import.meta.dirname)
 const run = promisify(execFile)
 
 /** Runs `body` in a server process of its own, with the environment and flags given. */
@@ -13,7 +12,7 @@ async function server(body: string, env: Record<string, string> = {}, flags: str
   const script = `import { log, warn, announceLogging, watchEventLoop } from './server/log.ts';\n${body}`
   const { stdout, stderr } = await run(
     process.execPath,
-    [...flags, '--import', 'tsx', '--input-type=module', '--eval', script],
+    [...flags, '--input-type=module', '--eval', script],
     { cwd: sourceRoot, env: { PATH: process.env.PATH || '/usr/bin:/bin', ...env } },
   )
   return { stdout, stderr }

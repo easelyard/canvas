@@ -1,25 +1,25 @@
-import { areaAt, programTakesMouse, type MouseArea } from '../../../../shared/terminal-mouse'
+import { areaAt, programTakesMouse, type MouseArea } from '../../../../shared/terminal-mouse.ts'
 import {
   UNDERLINE_MASK,
   type CellMirror,
   type CellRun,
   type CellStyle,
-} from '../../../../shared/cell-wire'
-import { isDrawnGlyph } from '../../utils/terminal/cell-glyphs'
-import { detectLinks } from '../../utils/terminal/cell-links'
+} from '../../../../shared/cell-wire.ts'
+import { isDrawnGlyph } from '../../utils/terminal/cell-glyphs.ts'
+import { detectLinks } from '../../utils/terminal/cell-links.ts'
 import {
   cellFromPoint,
   columnEdge,
   unitsToCss,
   type CellMetrics,
-} from '../../utils/terminal/cell-metrics'
+} from '../../utils/terminal/cell-metrics.ts'
 import {
   clusterAt,
   planRow,
   rowText,
   type RowPlan,
   type RowSegment,
-} from '../../utils/terminal/cell-rows'
+} from '../../utils/terminal/cell-rows.ts'
 import {
   cellPaint,
   BACKGROUND,
@@ -29,14 +29,14 @@ import {
   FACE_ITALIC,
   type CellPaint,
   type CellTheme,
-} from '../../utils/terminal/cell-style'
-import { selectedSpan, type CellRange } from '../../utils/terminal/cell-selection'
-import { layoutRatio, measureCellFont, type CellFont, type CellFontOptions } from './cell-font'
+} from '../../utils/terminal/cell-style.ts'
+import { selectedSpan, type CellRange } from '../../utils/terminal/cell-selection.ts'
+import { layoutRatio, measureCellFont, type CellFont, type CellFontOptions } from './cell-font.ts'
 import {
   CORE_CELL,
   type TerminalGraphics,
   type ImageLayer,
-} from '../../../../shared/terminal-graphics'
+} from '../../../../shared/terminal-graphics.ts'
 
 /** The screen a painter shows: the mirror of a window, which the painter only reads. */
 export type CellScreen = Pick<
@@ -203,11 +203,10 @@ export class CellPainter {
   private hoverKey = ''
   private selection: CellRange | undefined
 
-  constructor(
-    host: HTMLElement,
-    private readonly screen: CellScreen,
-    options: CellPainterOptions,
-  ) {
+  private readonly screen
+
+  constructor(host: HTMLElement, screen: CellScreen, options: CellPainterOptions) {
+    this.screen = screen
     this.options = options
     this.fontOptions = options.font
     this.theme = options.theme

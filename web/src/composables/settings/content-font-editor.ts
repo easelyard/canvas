@@ -1,13 +1,13 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { ContentFontSettings, GlobalSettings } from '../../../../shared/settings'
+import type { ContentFontSettings, GlobalSettings } from '../../../../shared/settings.ts'
 import {
   FONT_CATALOG,
   buildFontPresentation,
   ensureContentFont,
   measureTerminalCell,
-} from '../../utils/settings/fonts'
-import { api, apiContext, requireCurrentApi } from '../../api/api'
+} from '../../utils/settings/fonts.ts'
+import { api, apiContext, requireCurrentApi } from '../../api/api.ts'
 
 /**
  * Content font draft owned by the settings dialog, which stays mounted while closed:

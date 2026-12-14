@@ -2,8 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { cardSurfaceProps, menuHasCheckbox, menuUiFor } from '../../composables/canvas/card-surface'
+import {
+  cardSurfaceProps,
+  menuHasCheckbox,
+  menuUiFor,
+} from '../../composables/canvas/card-surface.ts'
 
 // A menu or popover inside a card is opened through useCardSurface: a card stops a press where it
 // starts, so only the surface's capture listener dismisses it, only one card surface is open at a
@@ -51,7 +54,7 @@ test('a card menu is never modal and follows its trigger every frame', () => {
   assert.deepEqual(updates, [false], 'the menu reports its own opening and closing')
 })
 
-const root = fileURLToPath(new URL('../..', import.meta.url))
+const root = path.resolve(import.meta.dirname, '../..')
 const cardDirectories = [
   'components/canvas',
   'components/terminal',
@@ -208,10 +211,7 @@ test('every menu and popover trigger shows its open state', () => {
 })
 
 test('a button shows its active state wherever it is used', () => {
-  const vite = readFileSync(
-    fileURLToPath(new URL('../../../../vite.config.ts', import.meta.url)),
-    'utf8',
-  )
+  const vite = readFileSync(path.resolve(import.meta.dirname, '../../../../vite.config.ts'), 'utf8')
   assert.match(
     vite,
     /button:\s*\{\s*defaultVariants:\s*\{[^}]*activeColor:\s*'neutral'[^}]*activeVariant:\s*'soft'/u,

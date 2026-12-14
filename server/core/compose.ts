@@ -185,11 +185,7 @@ export function composeWindow(
         let rendered = line?.cells[x] ?? empty
         const uri = coreHyperlink(line?.links?.get(x))
         if (uri) {
-          let link = linkIndexes.get(uri)
-          if (link === undefined) {
-            link = frame.hyperlinks.push(uri) - 1
-            linkIndexes.set(uri, link)
-          }
+          const link = linkIndexes.getOrInsertComputed(uri, () => frame.hyperlinks.push(uri) - 1)
           rendered = { ...rendered, hyperlink: link }
         }
         frame.cells[(rect.y + y) * cols + rect.x + x] = rendered

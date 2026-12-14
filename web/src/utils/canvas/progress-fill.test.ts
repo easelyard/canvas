@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { progressLayers, progressShare } from './progress-fill'
+import { progressLayers, progressShare } from './progress-fill.ts'
 
 const card = { x: 100, width: 400 }
 

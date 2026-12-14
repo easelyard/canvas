@@ -38,7 +38,7 @@ Overview. Open **Connections** to manage machines, runtimes, spaces and windows.
 
 ## Quick start
 
-Requirements: Node.js 24+ on a POSIX host (Linux is tested). Connected machines
+Requirements: Node.js 26.8+ on a POSIX host (Linux is tested). Connected machines
 need an existing herdr session and Node.js 24+ as `node` in the user's shell.
 Local and SSH machines need no network access of their own: SSH uses key
 authentication, verified host keys and one reverse OpenSSH Unix-socket forward
@@ -180,10 +180,17 @@ apps must support the forwarded subpath.
 
 ## Development
 
+Use Node.js 26 LTS for development. The build scripts, server and tests run TypeScript
+directly in Node. Use explicit extensions for relative imports and erasable TypeScript syntax.
+The packaged CLI works on Node.js 24+ for connected machines. Serving Canvas requires
+Node.js 26.8+ for native ZIP streaming.
+
 Source builds and tests use Zig 0.17.1 to build the terminal engine on first use. Set
 `ZIG` if the executable is outside your PATH.
 
 ```sh
+nvm install
+nvm use
 npm ci
 npm run server:dev   # backend on 127.0.0.1:3010
 npm run dev          # frontend with hot reload

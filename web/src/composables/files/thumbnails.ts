@@ -1,9 +1,9 @@
 // Image tiles show the image itself, asked for only once a tile is in view. A media ticket per
 // content serves every tile showing it while the ticket lasts, so the browser fetches it once.
 import { watch } from 'vue'
-import { blobUrl } from '../../../../shared/blob-url'
-import { apiContext, apiRevision } from '../../api/api'
-import { mediaTicket } from './media'
+import { blobUrl } from '../../../../shared/blob-url.ts'
+import { apiContext, apiRevision } from '../../api/api.ts'
+import { mediaTicket } from './media.ts'
 
 const tickets = new Map<string, { url: Promise<string>; expiresAt: number }>()
 // Tickets belong to the session that asked for them.

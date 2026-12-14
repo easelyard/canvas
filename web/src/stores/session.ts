@@ -11,23 +11,23 @@ import {
   setSessionToken,
   write,
   ApiError,
-} from '../api/api'
-import { t } from '../plugins/i18n'
+} from '../api/api.ts'
+import { t } from '../plugins/i18n.ts'
 import {
   activeInstance,
   hasActiveInstance,
   invalidInstanceLink,
   rememberInstance,
   rememberInstanceUsername,
-} from '../composables/instances/instances'
-import { isCanvasSession } from '../utils/instances/instance-url'
+} from '../composables/instances/instances.ts'
+import { isCanvasSession } from '../utils/instances/instance-url.ts'
 import {
   instanceBuild,
   observeInstanceBuild,
   staleInstanceBuild,
-} from '../composables/instances/instance-builds'
-import { useEditsStore } from './edits'
-import { useWorkspaceStore } from './workspace'
+} from '../composables/instances/instance-builds.ts'
+import { useEditsStore } from './edits.ts'
+import { useWorkspaceStore } from './workspace.ts'
 
 type LeaveGuard = () => Promise<boolean> | boolean
 

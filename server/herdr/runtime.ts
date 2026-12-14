@@ -1,4 +1,5 @@
 // The herdr runtime: its sockets, resources, operations and windows.
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import type { RuntimeConnection } from '../state.ts'
 import { createHerdrClient } from '../herdr/client.ts'
@@ -71,13 +72,10 @@ export function forgetHerdr(connectionId?: string) {
 }
 onRelease(forgetHerdr)
 function titlesOf(connection: RuntimeConnection): PaneTitles {
-  let entry = followedTitles.get(connection.id)
-  if (!entry)
-    followedTitles.set(
-      connection.id,
-      (entry = { connectionId: connection.connectionId, titles: new PaneTitles() }),
-    )
-  return entry.titles
+  return followedTitles.getOrInsertComputed(connection.id, () => ({
+    connectionId: connection.connectionId,
+    titles: new PaneTitles(),
+  })).titles
 }
 
 const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) => {
@@ -239,17 +237,6 @@ async function requireSpace(connection: RuntimeConnection, spaceId: string, wind
 }
 
 const STATUS_POLL_MS = 500
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(done, ms)
-    function done() {
-      signal.removeEventListener('abort', done)
-      clearTimeout(timer)
-      if (signal.aborted) reject(signal.reason)
-      else resolve()
-    }
-    signal.addEventListener('abort', done, { once: true })
-  })
 /** A pane's agent status, or undefined once herdr no longer has the pane. */
 async function paneStatus(connection: RuntimeConnection, pane: string, signal?: AbortSignal) {
   try {
@@ -276,7 +263,7 @@ async function waitForStatus(
       return { ended: true, reason: 'status', status }
     if (Date.now() >= deadline)
       return { ended: false, reason: 'timeout', status: status === 'unknown' ? null : status }
-    await sleep(Math.min(STATUS_POLL_MS, deadline - Date.now()), signal)
+    await sleep(Math.min(STATUS_POLL_MS, deadline - Date.now()), undefined, { signal })
   }
 }
 /** herdr reports a wait that ran out as an error; Core as a check-in. */

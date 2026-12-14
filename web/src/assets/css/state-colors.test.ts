@@ -2,12 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // A state's colour eases in one place (card-presentation.css), so a card's frame, header and title
 // change together and the dots and minimap follow at the same pace. A transition of its own on any
 // of these elements would replace that rule for the element and set it apart again.
-const connection = fileURLToPath(new URL('../..', import.meta.url))
+const connection = path.resolve(import.meta.dirname, '../..')
 const owner = 'assets/css/card-presentation.css'
 const eased =
   /\.(?:terminal-card|note-card|file-card|terminal-header|note-header|file-header|terminal-name|note-title|file-title|terminal-live-title|program-dot)\b|\.vue-flow__minimap-node\b/

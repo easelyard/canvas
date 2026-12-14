@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import DocumentPreview from './components/files/DocumentPreview.vue'
-import { i18n, watchDocumentLocale } from './plugins/i18n'
+import { i18n, watchDocumentLocale } from './plugins/i18n.ts'
 import './assets/css/ui.css'
 import 'virtual:canvas-fonts.css'
 document.documentElement.classList.add('dark', 'document-mode')

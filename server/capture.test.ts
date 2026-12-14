@@ -1,3 +1,4 @@
+import { setImmediate as tick } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { EventEmitter, once } from 'node:events'
@@ -680,7 +681,7 @@ test('capture cleanup runs once when its owner also closes the lease from onEnde
   })
   await lease.ready()
   f.store.removeSession('first')
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert.equal(ended, 1)
   // Ended once, the capture serves nothing; its lease may still be closed again safely.
   assert.equal((await fetch(lease.publicUrl)).status, 404)
@@ -880,7 +881,7 @@ test('a capture request is prepared, started by one ready line, and refused othe
   ])
   channel.say('{"action":"ready","bootstrap')
   channel.say('Url":"https://app/login"}\n')
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert.equal(leases[0]!.ready, 'https://app/login')
   assert.deepEqual(channel.written.at(-1), { ok: true, state: 'ready' })
   channel.say('{"action":"ready"}\n')

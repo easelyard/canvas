@@ -1,7 +1,7 @@
-import { blobUrl } from '../../../../shared/blob-url'
-import { isAttachmentId } from '../../../../shared/attachment'
-import { isBrowserInstance } from '../instances/instance-id'
-import { resolveApiUrl } from '../instances/instance-url'
+import { blobUrl } from '../../../../shared/blob-url.ts'
+import { isAttachmentId } from '../../../../shared/attachment.ts'
+import { isBrowserInstance } from '../instances/instance-id.ts'
+import { resolveApiUrl } from '../instances/instance-url.ts'
 
 export interface CanvasFileReference {
   instance: string

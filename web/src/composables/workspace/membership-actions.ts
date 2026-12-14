@@ -1,17 +1,17 @@
 // What a card's "Canvases" control asks: which canvases hold it, and joining or leaving one.
 // Every card type goes through here, so add, remove and the current canvas's undo agree.
 import { ref } from 'vue'
-import { segment, uuid, write } from '../../api/api'
-import { notify } from '../notify'
-import type { Canvas } from '../../api/types'
-import type { CanvasScene } from '../canvas/scene/scene'
+import { segment, uuid, write } from '../../api/api.ts'
+import { notify } from '../notify.ts'
+import type { Canvas } from '../../api/types.ts'
+import type { CanvasScene } from '../canvas/scene/scene.ts'
 import {
   nodeForCard,
   nodeForWindow,
   placeBelow,
   placeTerminalNodes,
   type WindowRef,
-} from '../../utils/workspace/canvas-membership'
+} from '../../utils/workspace/canvas-membership.ts'
 
 export type MembershipTarget =
   | ({ kind: 'terminal' } & WindowRef)

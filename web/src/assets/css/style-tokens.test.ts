@@ -2,13 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // Every colour, type size, radius, shadow and transition length is a token from ui.css, so one
 // role looks the same on every surface. Data colours (program, status, note, file type, terminal
 // palette) live in TypeScript and are not stylesheets.
-const connection = fileURLToPath(new URL('../..', import.meta.url))
-const project = fileURLToPath(new URL('../../../..', import.meta.url))
+const connection = path.resolve(import.meta.dirname, '../..')
+const project = path.resolve(import.meta.dirname, '../../../..')
 const tokens = 'assets/css/ui.css'
 // A deliberately loud test pattern for the viewport diagnostics.
 const exempt = new Set(['components/settings/ViewportDiagnostics.vue'])

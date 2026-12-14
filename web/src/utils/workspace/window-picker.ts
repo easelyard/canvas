@@ -1,5 +1,5 @@
-import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types'
-import { windowLabel } from './window-title'
+import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types.ts'
+import { windowLabel } from './window-title.ts'
 
 export interface PickerWindow extends WindowResource {
   key: string

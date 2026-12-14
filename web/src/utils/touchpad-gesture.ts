@@ -24,15 +24,17 @@ export class TouchpadGesture {
     tapDrag: boolean
     dragging: boolean
   }
-  constructor(
-    private readonly actions: {
-      move(x: number, y: number): void
-      scroll(x: number, y: number): void
-      tap(button: TouchpadButton): void
-      startDrag(): boolean
-      endDrag(cancelled: boolean): void
-    },
-  ) {}
+  private readonly actions
+
+  constructor(actions: {
+    move(x: number, y: number): void
+    scroll(x: number, y: number): void
+    tap(button: TouchpadButton): void
+    startDrag(): boolean
+    endDrag(cancelled: boolean): void
+  }) {
+    this.actions = actions
+  }
   update(points: readonly TouchpadPoint[], now: number) {
     if (!points.length) return
     const x = points.reduce((sum, point) => sum + point.clientX, 0) / points.length

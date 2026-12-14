@@ -60,10 +60,10 @@ class Follower<T> {
   private watch?: Watch
   /** Why there is no watch, until one reads again. */
   private failure?: Error
-  constructor(
-    readonly connection: RuntimeConnection,
-    start: StartWatch<T>,
-  ) {
+  readonly connection
+
+  constructor(connection: RuntimeConnection, start: StartWatch<T>) {
+    this.connection = connection
     void this.run(start)
   }
   private get name() {
@@ -163,12 +163,10 @@ export function followRuntime<T>(
   listener: FollowListener<T>,
 ): Following {
   const key = runtimeKey(connection)
-  let follower = followers.get(key) as Follower<T> | undefined
-  if (!follower) {
-    follower = new Follower(connection, start)
-    followers.set(key, follower as Follower<unknown>)
-  }
-  const joined = follower
+  const joined = followers.getOrInsertComputed(
+    key,
+    () => new Follower(connection, start) as Follower<unknown>,
+  ) as Follower<T>
   joined.add(listener)
   return {
     refresh: () => joined.refresh(),

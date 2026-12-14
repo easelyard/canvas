@@ -2,7 +2,7 @@
 
 Single-account terminal canvas for existing herdr windows.
 
-- Use Node.js 24+, npm, TypeScript, Vue 3, VueFlow and the cell painter.
+- Use Node.js 26 LTS via nvm, native TypeScript with explicit .ts imports, npm, TypeScript, Vue 3, VueFlow and the cell painter.
 - A Connection is one machine (one OS user) with 0..N Runtimes (herdr-core or herdr TUI). Herdr
   owns pane layout and runtime. Every window, terminal and automation reference carries only its
   runtime id (`cvu_…`); `Store.resolveRuntime` is the one reverse lookup to its connection.

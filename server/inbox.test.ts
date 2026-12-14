@@ -7,13 +7,12 @@ import { createServer as createHttpServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { CONNECT_PATH } from '../shared/connect.ts'
 import { setMachines, type Machines } from './machine.ts'
 import { writeInboxFile } from './inbox.ts'
 
-const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const sourceRoot = dirname(import.meta.dirname)
 
 /** Runs a script against the machine-side inbox writer, in its own private HOME. */
 async function runIsolated(t: TestContext, body: string) {
@@ -33,20 +32,16 @@ async function* blocked() { yield Buffer.alloc(65536, 7); await new Promise(() =
 ${body}
 `
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '--eval', script],
-      {
-        cwd: sourceRoot,
-        env: {
-          PATH: process.env.PATH || '/usr/bin:/bin',
-          HOME: join(root, 'inbox-home'),
-          LANG: 'C.UTF-8',
-          CANVAS_INBOX_TEST_ROOT: root,
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', script], {
+      cwd: sourceRoot,
+      env: {
+        PATH: process.env.PATH || '/usr/bin:/bin',
+        HOME: join(root, 'inbox-home'),
+        LANG: 'C.UTF-8',
+        CANVAS_INBOX_TEST_ROOT: root,
       },
-    )
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let output = ''
     child.stdout.on('data', (chunk) => (output += chunk))
     child.stderr.on('data', (chunk) => (output += chunk))

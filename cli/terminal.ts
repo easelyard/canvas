@@ -4,9 +4,6 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
 
-/** How to run this CLI again: the same Node.js, loader flags and entry file. */
-export const selfCommand = () => [process.execPath, ...process.execArgv, process.argv[1]!]
-
 /** A failure the CLI reports as `canvas: <message>`; never server text or socket details. */
 export class CanvasError extends Error {}
 /** A wrong invocation, reported with its command's usage and exit status 2. */
@@ -172,28 +169,35 @@ export class Lines {
   private ended = false
   private failure?: Error
   private waiting?: () => void
-  constructor(
-    private readonly socket: Duplex,
-    private readonly maxLength = 32768,
-  ) {
+  private readonly socket: Duplex
+  private readonly maxLength: number
+
+  constructor(socket: Duplex, maxLength = 32768) {
+    this.socket = socket
+    this.maxLength = maxLength
     socket.on('data', (chunk: Buffer) => {
       this.buffered = this.buffered.length ? Buffer.concat([this.buffered, chunk]) : chunk
       // A reader slower than the socket holds it back instead of buffering without end.
       if (this.buffered.length >= HIGH_WATER) socket.pause()
       this.waiting?.()
     })
-    socket.on('end', () => {
+    const end = () => {
       this.ended = true
       this.waiting?.()
-    })
-    socket.on('close', () => {
-      this.ended = true
-      this.waiting?.()
-    })
+    }
+    socket.on('end', end)
+    socket.on('close', end)
     socket.on('error', (error) => {
       this.failure = error
       this.waiting?.()
     })
+  }
+  private async wait(timeout?: number) {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    this.waiting = resolve
+    using _ = timeout === undefined ? undefined : setTimeout(resolve, timeout)
+    await promise
+    this.waiting = undefined
   }
   /** The next `size` raw bytes after the lines read so far, as they arrive. */
   async *bytes(size: number): AsyncGenerator<Buffer> {
@@ -206,12 +210,7 @@ export class Lines {
         continue
       }
       if (this.failure || this.ended) throw new CanvasError('Canvas connection closed')
-      await new Promise<void>((resolve) => {
-        this.waiting = () => {
-          this.waiting = undefined
-          resolve()
-        }
-      })
+      await this.wait()
     }
   }
   private taken(length: number) {
@@ -248,14 +247,7 @@ export class Lines {
       if (this.failure || this.ended) throw new CanvasError(messages.closed)
       const wait = deadline - Date.now()
       if (wait <= 0) throw new CanvasError(messages.timeout)
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, wait)
-        this.waiting = () => {
-          clearTimeout(timer)
-          this.waiting = undefined
-          resolve()
-        }
-      })
+      await this.wait(wait)
     }
   }
 }

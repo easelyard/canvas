@@ -7,9 +7,9 @@ import {
   recallCanvasLocation,
   rememberCanvasLocation,
   type CanvasLocation,
-} from '../../../utils/canvas/canvas-location'
-import type { CanvasTarget } from '../../../utils/canvas/canvas-jump'
-import { useWorkspaceStore } from '../../../stores/workspace'
+} from '../../../utils/canvas/canvas-location.ts'
+import type { CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
+import { useWorkspaceStore } from '../../../stores/workspace.ts'
 
 /** A navigation that arrived from outside the camera: a link, history or `visit`. The
  * view applies it once the canvas has its nodes, then reports the camera it settled on. */

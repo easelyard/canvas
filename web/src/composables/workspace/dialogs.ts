@@ -6,9 +6,9 @@ import CanvasNameDialog from '../../components/workspace/CanvasNameDialog.vue'
 import ConnectionDialog from '../../components/workspace/ConnectionDialog.vue'
 import AssetDetailsDialog from '../../components/files/AssetDetailsDialog.vue'
 import AssetOwnerDialog from '../../components/files/AssetOwnerDialog.vue'
-import type { Canvas, Connection } from '../../api/types'
-import type { AssetView } from '../../../../shared/assets'
-import { t } from '../../plugins/i18n'
+import type { Canvas, Connection } from '../../api/types.ts'
+import type { AssetView } from '../../../../shared/assets.ts'
+import { t } from '../../plugins/i18n.ts'
 
 /** Open a dialog that answers a question; resolves with what it closed with. */
 function ask<T>(component: Component, props: object): Promise<T | undefined> {

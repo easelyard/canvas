@@ -61,8 +61,11 @@ export const MAX_ASSET_FILES = 4096
 const MAX_PATH = 4096
 
 export class AssetConflict extends Error {
-  constructor(readonly paths: string[]) {
+  readonly paths
+
+  constructor(paths: string[]) {
     super(`Already in this Asset: ${paths.join(', ')}`)
+    this.paths = paths
   }
 }
 
@@ -121,7 +124,10 @@ export class AssetRecords {
     }
   >()
 
-  constructor(private readonly store: Store) {
+  private readonly store
+
+  constructor(store: Store) {
+    this.store = store
     // An undo window does not outlive the process that offered it.
     this.store.db.exec('DELETE FROM assets WHERE deleted_at IS NOT NULL')
   }
@@ -249,10 +255,8 @@ export class AssetRecords {
         `SELECT e.asset_id, e.path, e.position, v.version, v.blob_hash, v.created_at, v.origin_path, v.provenance_kind, v.provenance_connection, v.provenance_window, v.provenance_path, v.provenance_restored_from, b.size FROM asset_entries e JOIN asset_versions v ON v.asset_id=e.asset_id AND v.path=e.path JOIN blobs b ON b.hash=v.blob_hash JOIN assets a ON a.id=e.asset_id WHERE a.deleted_at IS NULL${only} ORDER BY e.asset_id, e.position, e.path, v.version DESC`,
       )
       .all(...args)) {
-      const asset = String(row.asset_id),
-        path = String(row.path)
-      const list = files.get(asset) ?? []
-      files.set(asset, list)
+      const path = String(row.path)
+      const list = files.getOrInsertComputed(String(row.asset_id), () => [])
       const version: AssetVersionView = {
         version: Number(row.version),
         hash: String(row.blob_hash),
@@ -261,8 +265,8 @@ export class AssetRecords {
         provenance: provenanceOf(row),
         ...(row.origin_path ? { originPreview: true as const } : {}),
       }
-      const file = list.at(-1)?.path === path ? list.at(-1)! : undefined
-      if (file) file.versions.push(version)
+      const file = list.at(-1)
+      if (file?.path === path) file.versions.push(version)
       else
         list.push({
           path,

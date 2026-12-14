@@ -1,4 +1,5 @@
 // A loopback static server for `canvas preview`: files under one root, never cached.
+import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
@@ -24,14 +25,10 @@ const textual = (type: string) =>
 async function contentType(path: string) {
   const type = getMimeType(path)?.split(';')[0] || 'application/octet-stream'
   if (!textual(type)) return type
-  const file = await open(path, 'r').catch(() => undefined)
-  try {
-    const head = Buffer.alloc(1024)
-    const { bytesRead } = file ? await file.read(head, 0, 1024, 0) : { bytesRead: 0 }
-    if (head.subarray(0, bytesRead).toString('latin1').toLowerCase().includes('charset'))
-      return type
-  } finally {
-    await file?.close()
+  await using file = await open(path, 'r').catch(() => undefined)
+  if (file) {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(1024))
+    if (buffer.toString('latin1', 0, bytesRead).toLowerCase().includes('charset')) return type
   }
   return `${type}; charset=utf-8`
 }
@@ -120,9 +117,7 @@ export async function serveStatic(root: string, port: number): Promise<Server> {
       .on('error', () => response.destroy())
       .pipe(response)
   })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => resolve())
-  })
+  server.listen(port, '127.0.0.1')
+  await once(server, 'listening')
   return server
 }

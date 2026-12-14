@@ -1,8 +1,8 @@
 /// <reference types="vite-plugin-pwa/client" />
 import { computed, ref, shallowRef } from 'vue'
 import { registerSW } from 'virtual:pwa-register'
-import { checkPwaRegistration, followLaunches, pwaUpdateActions } from '../utils/pwa-update'
-import { isBuildInfo, type BuildInfo } from '../../../shared/build-info'
+import { checkPwaRegistration, followLaunches, pwaUpdateActions } from '../utils/pwa-update.ts'
+import { isBuildInfo, type BuildInfo } from '../../../shared/build-info.ts'
 
 interface InstallPrompt extends Event {
   prompt(): Promise<{ outcome: 'accepted' | 'dismissed' }>

@@ -1,4 +1,5 @@
 // `canvas internal <operation>`: what launchers and local previews run on this machine.
+import { once } from 'node:events'
 import {
   alreadyPaired,
   configSchema,
@@ -26,7 +27,7 @@ const print = (value: unknown) => void process.stdout.write(JSON.stringify(value
 async function servePreview(root: string | undefined) {
   if (!root) throw new Refusal('A preview root is required')
   const server = await serveStatic(root, Number(process.env.PORT))
-  await new Promise((resolve) => server.once('close', resolve))
+  await once(server, 'close')
 }
 
 const operations: Record<string, (args: string[]) => Promise<void>> = {

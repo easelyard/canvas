@@ -2,11 +2,11 @@
 // engine. A server copies this file alone to each machine it connects, so nothing it needs may
 // live beside it.
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
 import type { BuildOptions, Plugin } from 'esbuild'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
+const root = dirname(import.meta.dirname)
 
 let engine: string | undefined
 /**

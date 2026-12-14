@@ -1,11 +1,11 @@
 import { effectScope, shallowReactive, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { apiContext, apiUrl } from '../../api/api'
-import { discardFrames } from '../files/retained-frame'
-import { forgetCaptureTrust } from './capture-trust'
-import { captureUrl } from '../../utils/terminal/capture-url'
-import type { CaptureDescriptor } from '../../../../shared/capture'
-import type { Runtime, RuntimeResource } from '../../api/types'
+import { apiContext, apiUrl } from '../../api/api.ts'
+import { discardFrames } from '../files/retained-frame.ts'
+import { forgetCaptureTrust } from './capture-trust.ts'
+import { captureUrl } from '../../utils/terminal/capture-url.ts'
+import type { CaptureDescriptor } from '../../../../shared/capture.ts'
+import type { Runtime, RuntimeResource } from '../../api/types.ts'
 
 /** Whether a capture exists is shared server state; showing it is local to this browser. */
 export interface CapturedApp extends Omit<CaptureDescriptor, 'path' | 'windowId'> {

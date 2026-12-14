@@ -6,10 +6,13 @@ import {
   ApiError,
   isCurrentApi,
   requireCurrentApi,
-} from '../../api/api'
-import { BackgroundCache } from '../../utils/workspace/background-cache'
-import { wallpaperMaterial, type WallpaperMaterial } from '../../utils/workspace/wallpaper-material'
-import { t } from '../../plugins/i18n'
+} from '../../api/api.ts'
+import { BackgroundCache } from '../../utils/workspace/background-cache.ts'
+import {
+  wallpaperMaterial,
+  type WallpaperMaterial,
+} from '../../utils/workspace/wallpaper-material.ts'
+import { t } from '../../plugins/i18n.ts'
 
 const cache = new BackgroundCache(async (path, signal) => {
   const context = apiContext(),

@@ -1,8 +1,8 @@
 import type { Ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { t } from '../../plugins/i18n'
-import { zoomIn, zoomOut } from '../../utils/zoom/zoom-steps'
-import { contentZoomLimits } from './content-zoom'
+import { t } from '../../plugins/i18n.ts'
+import { zoomIn, zoomOut } from '../../utils/zoom/zoom-steps.ts'
+import { contentZoomLimits } from './content-zoom.ts'
 
 export interface ZoomReset {
   reset?: () => void

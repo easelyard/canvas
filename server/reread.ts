@@ -18,11 +18,14 @@ export class Reread implements Disposable {
   private changed = false
   private closed = false
   private began = -Infinity
-  constructor(
-    /** `read` is when the read began: it holds whatever changed before then. */
-    private readonly read: (read: ReadMark) => Promise<void>,
-    private readonly failed: (error: Error) => void,
-  ) {}
+  /** `read` is when the read began: it holds whatever changed before then. */
+  private readonly read
+  private readonly failed
+
+  constructor(read: (read: ReadMark) => Promise<void>, failed: (error: Error) => void) {
+    this.read = read
+    this.failed = failed
+  }
   /** Something changed. */
   schedule(delay = COLLAPSE_MS) {
     if (this.closed) return

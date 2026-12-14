@@ -319,7 +319,11 @@ export function encodePatch(patch: CellPatch): Uint8Array {
 
 class Reader {
   private at = 0
-  constructor(private readonly bytes: Uint8Array) {}
+  private readonly bytes
+
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes
+  }
   get left() {
     return this.bytes.length - this.at
   }

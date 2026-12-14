@@ -4,13 +4,13 @@
 // They are deployed on their own (`npm run deploy:preview`) and are no part of the npm package.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 import { build, type BuildOptions, type Plugin } from 'esbuild'
 import { frameAncestors } from '../preview/ancestors.ts'
 import { katexStylesheet, woff2Only } from './katex.ts'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
-const out = `${root}dist/preview/`
+const root = dirname(import.meta.dirname)
+const out = `${root}/dist/preview/`
 const folder = `${out}__canvas__/`
 const require = createRequire(import.meta.url)
 // One list makes both the header and the shell's own check.
@@ -83,7 +83,7 @@ await build({
 // The boot page also answers every route the host itself does not know (`not_found_handling`), so a
 // site route opened before its worker runs still registers the worker and says what it needs. Its
 // script is an absolute path, so the page works at any address.
-const boot = await readFile(`${root}preview/boot.html`, 'utf8')
+const boot = await readFile(`${root}/preview/boot.html`, 'utf8')
 await writeFile(`${folder}boot.html`, boot)
 await writeFile(`${out}404.html`, boot)
 // Everything else on the origin is the boot page (`not_found_handling`), so a site lives only in the

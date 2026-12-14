@@ -1,8 +1,8 @@
 import { ref } from 'vue'
-import { api, apiContext, apiUrl, isCurrentApi } from '../../api/api'
-import { t } from '../../plugins/i18n'
-import { notify } from '../notify'
-import { requestTrustedPreview } from './trusted-preview'
+import { api, apiContext, apiUrl, isCurrentApi } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import { notify } from '../notify.ts'
+import { requestTrustedPreview } from './trusted-preview.ts'
 
 /** Open synchronously so an authenticated request cannot consume the browser's user gesture. */
 export function useOriginPreview() {

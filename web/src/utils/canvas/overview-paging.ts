@@ -1,4 +1,4 @@
-import type { CanvasViewport } from '../../composables/mobile-layout'
+import type { CanvasViewport } from '../../composables/mobile-layout.ts'
 
 export type PageDirection = 'left' | 'right' | 'up' | 'down'
 export interface OverviewPage {

@@ -1,4 +1,4 @@
-import type { BuildInfo } from '../../../shared/build-info'
+import type { BuildInfo } from '../../../shared/build-info.ts'
 
 declare const __CANVAS_FRONTEND_BUILD__: BuildInfo
 

@@ -60,8 +60,11 @@ const refusals = {
 } as const
 /** A stream refused, by a code each browser says in its own language. */
 export class LiveError extends Error {
-  constructor(readonly reason: keyof typeof refusals) {
+  readonly reason
+
+  constructor(reason: keyof typeof refusals) {
     super(refusals[reason])
+    this.reason = reason
   }
 }
 
@@ -115,9 +118,7 @@ const streamHeader = (cols: number, rows: number) =>
  * missed is shown again rather than replayed.
  */
 class Connection {
-  private readonly opening: Promise<void>
-  private resolveOpen!: () => void
-  private rejectOpen!: (reason: unknown) => void
+  private readonly opening = Promise.withResolvers<void>()
   private connected = false
   private shut = false
   private scene?: FrameData
@@ -128,32 +129,27 @@ class Connection {
   /** Event times count from this connection's first event. */
   private readonly clock = new CastClock(performance.now())
 
-  constructor(
-    private readonly socket: LiveSocket,
-    size: { cols: number; rows: number },
-    private readonly onLost: () => void,
-  ) {
+  private readonly socket
+
+  constructor(socket: LiveSocket, size: { cols: number; rows: number }, onLost: () => void) {
+    this.socket = socket
     this.size = size
-    this.opening = new Promise((resolve, reject) => {
-      this.resolveOpen = resolve
-      this.rejectOpen = reject
-    })
     // A socket that never opens refuses the start rather than holding it forever.
-    this.opening.catch(() => {})
+    this.opening.promise.catch(() => {})
     socket.on('open', () => {
       this.connected = true
       this.write(streamHeader(this.size.cols, this.size.rows))
-      this.resolveOpen()
+      this.opening.resolve()
       this.frame()
     })
     socket.on('error', (reason) => {
-      if (!this.connected) this.rejectOpen(reason)
+      if (!this.connected) this.opening.reject(reason)
     })
     socket.on('close', () => {
       this.shut = true
       clearTimeout(this.frameTimer)
-      if (this.connected) this.onLost()
-      else this.rejectOpen(new Error('The socket closed before it opened'))
+      if (this.connected) onLost()
+      else this.opening.reject(new Error('The socket closed before it opened'))
     })
   }
 
@@ -162,7 +158,7 @@ class Connection {
     const { promise: timedOut, reject } = Promise.withResolvers<never>()
     const timer = setTimeout(() => reject(new Error('The socket did not open')), OPEN_MS)
     timer.unref()
-    return Promise.race([this.opening, timedOut]).finally(() => {
+    return Promise.race([this.opening.promise, timedOut]).finally(() => {
       clearTimeout(timer)
     })
   }
@@ -249,17 +245,18 @@ export class LiveService {
   private readonly sessions = new Map<string, Session>()
   private stopping = false
 
-  constructor(
-    private readonly options: {
-      store: Store
-      terminals: Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
-      /** How the service reaches a server, for a test to stand in for one. */
-      connect?(url: string): LiveSocket
-      /** The server's API, and the wait before a dropped stream attaches again, for a test. */
-      fetch?: typeof fetch
-      reopenMs?: readonly number[]
-    },
-  ) {
+  private readonly options
+
+  constructor(options: {
+    store: Store
+    terminals: Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
+    /** How the service reaches a server, for a test to stand in for one. */
+    connect?(url: string): LiveSocket
+    /** The server's API, and the wait before a dropped stream attaches again, for a test. */
+    fetch?: typeof fetch
+    reopenMs?: readonly number[]
+  }) {
+    this.options = options
     options.terminals.windowState({
       message: (runtimeId, windowId) => this.state(runtimeId, windowId),
     })
@@ -315,7 +312,7 @@ export class LiveService {
 
   /** Whether a window streams to a server now: its credential stays while one does. */
   private inUse(id: string) {
-    return [...this.sessions.values()].some((session) => session.server.id === id)
+    return this.sessions.values().some((session) => session.server.id === id)
   }
 
   /** Every server Canvas knows: the built-in one first, then those added. */

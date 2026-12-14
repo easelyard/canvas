@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
@@ -19,7 +20,11 @@ class TestSocket implements LiveSocket {
   readonly sent: string[] = []
   closed?: { code?: number; reason?: string }
   private readonly listeners = new Map<string, ((...args: unknown[]) => void)[]>()
-  constructor(readonly url: string) {}
+  readonly url
+
+  constructor(url: string) {
+    this.url = url
+  }
   on(event: string, listener: (...args: unknown[]) => void) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener])
   }
@@ -82,7 +87,7 @@ function fakeWindow(connectionId: string, runtimeId: string, cols = 20, rows = 3
 }
 
 /** The wait a frame takes, which a test cannot hurry. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 80))
+const settle = () => sleep(80)
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'canvas-live-'))

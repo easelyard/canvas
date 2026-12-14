@@ -1,23 +1,23 @@
-import type { ContentFontSettings } from '../../../../shared/settings'
-import type { RuntimeResource } from '../../api/types'
-import { t } from '../../plugins/i18n'
-import type { FontPresentation } from '../../utils/settings/fonts'
-import { preventFileNavigation } from '../../utils/terminal/uploads'
-import { metadataAfterListing } from '../../utils/workspace/live-resources'
-import { clearDownloads } from '../files/downloads'
-import { clearWindowStates, removeWindowStates } from './window-states'
-import { clearDirectories } from './directories'
-import { disposeSession } from './terminal-create'
-import { focusTerminal, ownsWheel } from './terminal-keys'
+import type { ContentFontSettings } from '../../../../shared/settings.ts'
+import type { RuntimeResource } from '../../api/types.ts'
+import { t } from '../../plugins/i18n.ts'
+import type { FontPresentation } from '../../utils/settings/fonts.ts'
+import { preventFileNavigation } from '../../utils/terminal/uploads.ts'
+import { metadataAfterListing } from '../../utils/workspace/live-resources.ts'
+import { clearDownloads } from '../files/downloads.ts'
+import { clearWindowStates, removeWindowStates } from './window-states.ts'
+import { clearDirectories } from './directories.ts'
+import { disposeSession } from './terminal-create.ts'
+import { focusTerminal, ownsWheel } from './terminal-keys.ts'
 import {
   liveTerminalMetadata,
   metadataKey,
   metadataPublishedAt,
   metadataRuntimes,
   sawServerTime,
-} from './terminal-metadata'
-import { setTerminalFont } from './terminal-presentation'
-import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus'
+} from './terminal-metadata.ts'
+import { setTerminalFont } from './terminal-presentation.ts'
+import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
 import {
   interactive,
   sessionKey,
@@ -25,11 +25,11 @@ import {
   setState,
   windowSessions,
   type Session,
-} from './terminal-session'
-import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream'
-import { clearUrls } from './urls'
-import { windowPath } from './terminal-files'
-import { api, apiContext } from '../../api/api'
+} from './terminal-session.ts'
+import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
+import { clearUrls } from './urls.ts'
+import { windowPath } from './terminal-files.ts'
+import { api, apiContext } from '../../api/api.ts'
 
 // Every terminal of the signed-in workspace: what the rest of the app asks of them together.
 

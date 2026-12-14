@@ -30,7 +30,10 @@ export class CompletionReads {
   private known = new Map<string, Known>()
   /** The connections whose reads changed. */
   readonly changes = new Events<string>()
-  constructor(private readonly store: Store) {
+  private readonly store
+
+  constructor(store: Store) {
+    this.store = store
     store.on('change', this.pruneRuntimes)
     store.once('close', () => {
       store.off('change', this.pruneRuntimes)

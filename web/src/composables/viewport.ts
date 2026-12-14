@@ -1,11 +1,11 @@
 import { computed, ref, type Ref } from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import type { CanvasViewport } from './mobile-layout'
-import { systemKeyboardVisible } from './terminal/mobile-keyboard'
-import { viewportPolicy } from './developer-mode'
-import { logicalViewportFrame, readViewportFrame, viewportProbe } from '../utils/viewport-frame'
-import { uiZoom } from './ui-scale'
-export { viewportFrame } from '../utils/viewport-frame'
+import type { CanvasViewport } from './mobile-layout.ts'
+import { systemKeyboardVisible } from './terminal/mobile-keyboard.ts'
+import { viewportPolicy } from './developer-mode.ts'
+import { logicalViewportFrame, readViewportFrame, viewportProbe } from '../utils/viewport-frame.ts'
+import { uiZoom } from './ui-scale.ts'
+export { viewportFrame } from '../utils/viewport-frame.ts'
 
 export interface CanvasFrame {
   layoutWidth: number

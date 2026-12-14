@@ -1,15 +1,15 @@
 import { watch } from 'vue'
-import { activeInstance } from '../instances/instances'
-import { pruneCanvasLocations } from '../../utils/local-preferences'
-import { pruneCardZooms } from '../../utils/canvas/card-zoom'
-import { pruneFileViews } from '../files/file-view'
-import { pruneNoteScrolls } from '../notes/note-scroll'
-import { pruneCaptureViews } from '../terminal/capture'
+import { activeInstance } from '../instances/instances.ts'
+import { pruneCanvasLocations } from '../../utils/local-preferences.ts'
+import { pruneCardZooms } from '../../utils/canvas/card-zoom.ts'
+import { pruneFileViews } from '../files/file-view.ts'
+import { pruneNoteScrolls } from '../notes/note-scroll.ts'
+import { pruneCaptureViews } from '../terminal/capture.ts'
 import {
   pruneTerminalPreferences,
   terminalIdentityKey,
-} from '../../utils/terminal/terminal-identity'
-import { useWorkspaceStore } from '../../stores/workspace'
+} from '../../utils/terminal/terminal-identity.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
 
 /**
  * Browser-local reading preferences are removed when their card or native window is

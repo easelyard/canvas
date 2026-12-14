@@ -3,8 +3,8 @@
 // streamed, never both, so the recording control keeps starting a stream out while it records;
 // the menu and the stop dialog of both modes are the recording control's.
 import { computed, ref } from 'vue'
-import { notify } from '../notify'
-import { liveFailure, streamWindow, windowLive } from './live'
+import { notify } from '../notify.ts'
+import { liveFailure, streamWindow, windowLive } from './live.ts'
 
 export function useLiveControl(
   window: () => { runtimeId: string; spaceId: string; windowId: string },

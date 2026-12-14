@@ -1,11 +1,11 @@
 import { useI18n } from 'vue-i18n'
-import { api, apiContext, isCurrentApi, segment } from '../../../api/api'
-import { notify } from '../../notify'
-import { windowLabel } from '../../../utils/workspace/window-title'
-import type { CardRemovalResponse } from '../../../../../shared/card-removal'
-import type { Canvas, TerminalCanvasNode } from '../../../api/types'
-import type { CanvasScene } from './scene'
-import { assetLabel } from '../../files/assets'
+import { api, apiContext, isCurrentApi, segment } from '../../../api/api.ts'
+import { notify } from '../../notify.ts'
+import { windowLabel } from '../../../utils/workspace/window-title.ts'
+import type { CardRemovalResponse } from '../../../../../shared/card-removal.ts'
+import type { Canvas, TerminalCanvasNode } from '../../../api/types.ts'
+import type { CanvasScene } from './scene.ts'
+import { assetLabel } from '../../files/assets.ts'
 
 type WindowRef = Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>
 

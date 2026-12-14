@@ -1,12 +1,12 @@
-import type { CliSettings, GlobalSettings } from '../../../shared/settings'
-import type { AutomationSummary } from '../../../shared/automation'
-import type { NavigationOrder } from '../../../shared/navigation-order'
-import type { ProgramStatus } from '../../../shared/status'
-import type { WindowProgress } from '../../../shared/window-metadata'
-import type { CompletionToken } from '../../../shared/completion'
-import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump'
-import type { AssetSummary, AssetView } from '../../../shared/assets'
-export type { ProgramStatus } from '../../../shared/status'
+import type { CliSettings, GlobalSettings } from '../../../shared/settings.ts'
+import type { AutomationSummary } from '../../../shared/automation.ts'
+import type { NavigationOrder } from '../../../shared/navigation-order.ts'
+import type { ProgramStatus } from '../../../shared/status.ts'
+import type { WindowProgress } from '../../../shared/window-metadata.ts'
+import type { CompletionToken } from '../../../shared/completion.ts'
+import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump.ts'
+import type { AssetSummary, AssetView } from '../../../shared/assets.ts'
+export type { ProgramStatus } from '../../../shared/status.ts'
 
 export interface Connection {
   id: string
@@ -179,7 +179,7 @@ export interface NoteData extends NoteCanvasNode {
   onResize: (id: string, width: number, height: number, x?: number, y?: number) => void
   onResizeStart: (id: string, bounds: Omit<NodeLayout, 'id'>) => void
   onChange: (id: string, patch: NotePatch) => void
-  onAttachment: (value: import('../composables/notes/note-uploads').NoteInsertion) => void
+  onAttachment: (value: import('../composables/notes/note-uploads.ts').NoteInsertion) => void
   onFlush: () => void
   onAction: (action: string, id: string) => void
 }

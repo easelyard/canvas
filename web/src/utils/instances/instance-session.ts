@@ -1,4 +1,4 @@
-import { instanceToken } from './instance-url'
+import { instanceToken } from './instance-url.ts'
 
 interface Instance {
   id: string

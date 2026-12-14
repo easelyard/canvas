@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
@@ -63,7 +64,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
   const waitFor = async (check: () => boolean | Promise<boolean>, message: string, ms = 4500) => {
     for (const end = Date.now() + ms; Date.now() < end;) {
       if (await check()) return
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await sleep(20)
     }
     assert.fail(message)
   }

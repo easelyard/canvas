@@ -1,26 +1,26 @@
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import type { Node } from '@vue-flow/core'
-import { apiContext, isCurrentApi } from '../../../api/api'
-import { activeInstance } from '../../instances/instances'
-import { notificationSurface } from '../../notifications/notification-surface'
-import { notificationTarget } from '../../../utils/notifications/notification-model'
-import { terminalReadFocus } from '../../terminal/terminal-read-focus'
-import { capturedApp } from '../../terminal/capture'
-import { focusPane, focusWindow } from '../../terminal/terminals'
-import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity'
-import { resolveAssetPushAction } from '../../../utils/files/asset-push-target'
-import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas'
-import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus'
-import type { CanvasNotification } from '../../../../../shared/notification'
+import { apiContext, isCurrentApi } from '../../../api/api.ts'
+import { activeInstance } from '../../instances/instances.ts'
+import { notificationSurface } from '../../notifications/notification-surface.ts'
+import { notificationTarget } from '../../../utils/notifications/notification-model.ts'
+import { terminalReadFocus } from '../../terminal/terminal-read-focus.ts'
+import { capturedApp } from '../../terminal/capture.ts'
+import { focusPane, focusWindow } from '../../terminal/terminals.ts'
+import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
+import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
+import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
+import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus.ts'
+import type { CanvasNotification } from '../../../../../shared/notification.ts'
 import {
   adjacentCanvas,
   canvasAnchor,
   type CanvasAnchor,
   type CanvasDirection,
-} from '../../../utils/canvas/canvas-jump'
-import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types'
-import { windowNode } from './graph'
-import type { CanvasScene } from './scene'
+} from '../../../utils/canvas/canvas-jump.ts'
+import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types.ts'
+import { windowNode } from './graph.ts'
+import type { CanvasScene } from './scene.ts'
 
 type JumpFocus = 'terminal' | 'button' | undefined
 const FOCUS_ATTEMPTS = 30

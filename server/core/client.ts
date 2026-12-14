@@ -139,7 +139,10 @@ class CoreWindowClient implements WindowTransport {
   private closed = false
   private initialized = false
 
-  constructor(private readonly options: CoreClientOptions) {
+  private readonly options
+
+  constructor(options: CoreClientOptions) {
+    this.options = options
     validateViewport(options.cols, options.rows, 'core')
     this.cols = options.cols
     this.rows = options.rows
@@ -404,10 +407,7 @@ class CoreWindowClient implements WindowTransport {
   /** A pane for a place `width` columns wide; its program starts beside the scrollbar. */
   private makePane(id: string, address: string, width: number, rows: number): CorePane {
     const cols = paneColumns(width, false)
-    let painted!: () => void
-    const firstPaint = new Promise<void>((resolve) => {
-      painted = resolve
-    })
+    const { promise: firstPaint, resolve: painted } = Promise.withResolvers<void>()
     const engine = new GhosttyTerminal(Math.max(1, cols), Math.max(1, rows), HISTORY, {
       repaint: () => this.render(),
       graphicsReply: (bytes) => {
@@ -653,7 +653,7 @@ class CoreWindowClient implements WindowTransport {
         this.closed ||
         !this.state ||
         !this.tab ||
-        [...this.attached.values()].some((pane) => !pane.ready)
+        this.attached.values().some((pane) => !pane.ready)
       )
         return
       if (this.holdForSync()) return
@@ -802,9 +802,7 @@ class CoreWindowClient implements WindowTransport {
    * never ends it, for the time limit. A pane whose stream ended can no longer end one.
    */
   private holdForSync() {
-    const syncing = [...this.attached.values()].some(
-      (pane) => pane.stream && pane.engine.mode(2026),
-    )
+    const syncing = this.attached.values().some((pane) => pane.stream && pane.engine.mode(2026))
     if (!syncing) {
       clearTimeout(this.sync.timer)
       this.sync = { expired: false }

@@ -1,4 +1,4 @@
-import type { AssetOrder, ProvenanceKind } from '../../../../shared/assets'
+import type { AssetOrder, ProvenanceKind } from '../../../../shared/assets.ts'
 
 /** What a timeline asks the server for: one page, in one order, of everything or a part. */
 export interface AssetPageQuery {

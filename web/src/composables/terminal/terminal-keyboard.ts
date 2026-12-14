@@ -1,8 +1,14 @@
-import { bindDesktopInput } from './desktop-input'
-import { bindMobileInput } from './mobile-input'
-import { bindMobileKeyboard, type MobileKeyboardState } from './mobile-keyboard'
-import { handleKey, inputFocused, pasteText, sendInput, sendTerminalKey } from './terminal-keys'
-import { claimFocus, interactive, setModifiers, setState, type Session } from './terminal-session'
+import { bindDesktopInput } from './desktop-input.ts'
+import { bindMobileInput } from './mobile-input.ts'
+import { bindMobileKeyboard, type MobileKeyboardState } from './mobile-keyboard.ts'
+import { handleKey, inputFocused, pasteText, sendInput, sendTerminalKey } from './terminal-keys.ts'
+import {
+  claimFocus,
+  interactive,
+  setModifiers,
+  setState,
+  type Session,
+} from './terminal-session.ts'
 
 /** The keyboard for the session's form factor: a desktop field, or the touch input and its keyboard. */
 export function bindKeyboard(session: Session) {

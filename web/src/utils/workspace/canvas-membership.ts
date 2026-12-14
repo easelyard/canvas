@@ -1,6 +1,6 @@
 // Which canvases a card is on, and where a terminal lands on one it joins. Shared by every card
 // type and by the canvas picker, so adding a card and listing its canvases cannot disagree.
-import type { Canvas, CanvasNode, TerminalCanvasNode, WindowSize } from '../../api/types'
+import type { Canvas, CanvasNode, TerminalCanvasNode, WindowSize } from '../../api/types.ts'
 
 export interface WindowRef {
   runtimeId: string

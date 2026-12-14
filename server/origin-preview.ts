@@ -6,12 +6,15 @@ import { machines } from './machine.ts'
 import { connectionKey, type FileOrigin, type Connection, type Store } from './state.ts'
 
 export class OriginPreviewError extends Error {
-  constructor(readonly code: 'origin-preview-unavailable' | 'origin-preview-start-failed') {
+  readonly code
+
+  constructor(code: 'origin-preview-unavailable' | 'origin-preview-start-failed') {
     super(
       code === 'origin-preview-unavailable'
         ? 'Original connection is unavailable; open the file again from its connection'
         : 'Could not start the original preview',
     )
+    this.code = code
   }
 }
 interface Preview {
@@ -28,11 +31,14 @@ interface Preview {
 export class OriginPreviewService {
   private previews = new Map<string, Preview>()
   private closed = false
-  constructor(
-    private readonly store: Store,
-    private readonly captures: CaptureService,
-    private readonly idleTtlMs = 30 * 60_000,
-  ) {
+  private readonly store
+  private readonly captures
+  private readonly idleTtlMs
+
+  constructor(store: Store, captures: CaptureService, idleTtlMs = 30 * 60_000) {
+    this.store = store
+    this.captures = captures
+    this.idleTtlMs = idleTtlMs
     store.on('sessions', this.prune)
     store.on('change', this.prune)
   }

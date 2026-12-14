@@ -1,4 +1,4 @@
-import { t } from '../../plugins/i18n'
+import { t } from '../../plugins/i18n.ts'
 
 export const textPreviewLimit = 1024 * 1024
 export class BinaryFileError extends Error {}

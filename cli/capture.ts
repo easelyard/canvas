@@ -1,5 +1,7 @@
 // `canvas capture` and `canvas preview`: run a loopback web app and show it in this terminal's card.
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { constants } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
 import { request } from 'node:http'
@@ -10,7 +12,6 @@ import { commandConnection } from './connect.ts'
 import {
   CanvasError,
   Lines,
-  selfCommand,
   send,
   settingRefusal,
   terminalIdentity,
@@ -90,15 +91,11 @@ export function portOpen(port: number): Promise<boolean> {
   })
 }
 
-function availablePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address() as { port: number }
-      server.close(() => resolve(port))
-    })
-  })
+async function availablePort() {
+  await using server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return (server.address() as { port: number }).port
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
@@ -250,7 +247,7 @@ async function terminate(child: ChildProcess & { terminated?: boolean }) {
     return
   }
   const deadline = Date.now() + 5000
-  while (groupAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+  while (groupAlive(pid) && Date.now() < deadline) await sleep(50)
   if (groupAlive(pid))
     try {
       process.kill(-pid, 'SIGKILL')
@@ -405,7 +402,7 @@ export async function captureApplication(
         throw new CanvasError(
           'command did not become ready on PORT before the startup deadline; use PORT or specify --port',
         )
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await sleep(100)
     }
     if (exit || requested) return requested ? signalled() : exitStatus(exit!)
     await send(connection, { action: 'ready', ...(ready ? { bootstrapUrl: ready } : {}) }, 32768)
@@ -424,7 +421,7 @@ export async function captureApplication(
         }
         throw captureRejected(identity, response, 'continuation')
       }
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await sleep(200)
     }
     return requested ? signalled() : exitStatus(exit!)
   } finally {
@@ -475,7 +472,7 @@ export async function previewApplication(
   }
   return captureApplication(
     {
-      command: [...selfCommand(), 'internal', 'serve-preview', root],
+      command: [process.execPath, process.argv[1]!, 'internal', 'serve-preview', root],
       ready: 'http',
       probe: launchPath,
       env: [],

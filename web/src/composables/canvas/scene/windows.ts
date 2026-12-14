@@ -1,14 +1,14 @@
 import { nextTick, reactive, shallowRef } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { segment, uuid, write } from '../../../api/api'
-import { notify } from '../../notify'
-import { focusWindow } from '../../terminal/terminals'
-import { confirmAction } from '../../workspace/dialogs'
-import { pageViewport } from '../../../utils/canvas/overview-paging'
-import type { OverviewInteraction } from '../../../utils/canvas/overview'
-import type { Canvas, RuntimeResource, TerminalCanvasNode } from '../../../api/types'
-import type { CanvasScene } from './scene'
+import { segment, uuid, write } from '../../../api/api.ts'
+import { notify } from '../../notify.ts'
+import { focusWindow } from '../../terminal/terminals.ts'
+import { confirmAction } from '../../workspace/dialogs.ts'
+import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
+import type { OverviewInteraction } from '../../../utils/canvas/overview.ts'
+import type { Canvas, RuntimeResource, TerminalCanvasNode } from '../../../api/types.ts'
+import type { CanvasScene } from './scene.ts'
 
 /** Where a new window's card goes when it is created from a card on a custom canvas. */
 export interface WindowDestination {

@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useEventListener, useLocalStorage, useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import type { Canvas } from '../../api/types'
+import type { Canvas } from '../../api/types.ts'
 
 /** Browser-local note scroll positions, keyed by stable instance, canvas and note. */
 const prefix = (instance: string) => `canvas:note-scroll:${instance}:`

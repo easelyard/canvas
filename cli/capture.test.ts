@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:net'
 import { createServer as createHttpServer } from 'node:http'
 import { access, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
@@ -9,21 +11,20 @@ import type { Duplex } from 'node:stream'
 import { cliArgs, machineEndpoint } from './test-cli.ts'
 import { randomBytes } from 'node:crypto'
 
-const delay = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check: () => boolean | Promise<boolean>, label: string) {
   const end = Date.now() + 6000
   while (Date.now() < end) {
     if (await check()) return
-    await delay()
+    await delay(20)
   }
   assert.fail(label)
 }
 async function unusedPort() {
-  const server = createServer()
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await using server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
   const address = server.address()
   assert(address && typeof address !== 'string')
-  await new Promise<void>((resolve) => server.close(() => resolve()))
   return address.port
 }
 
@@ -117,10 +118,7 @@ async function fixture(
     child.stderr?.on('data', (data) => {
       stderr += data.toString()
     })
-    const exit = new Promise<number | null>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('exit', resolve)
-    })
+    const exit = once(child, 'exit').then(() => child.exitCode)
     return { child, exit, stdout: () => stdout, stderr: () => stderr }
   }
   return { root, publicUrl, messages, peer: () => peer, prepare: () => prepare?.(), run }
@@ -463,8 +461,9 @@ test(
     }
     const f = await fixture(t),
       unrelated = createHttpServer((_req, res) => res.end('unrelated service'))
-    await new Promise<void>((resolve) => unrelated.listen(0, '127.0.0.1', resolve))
-    t.after(() => new Promise<void>((resolve) => unrelated.close(() => resolve())))
+    unrelated.listen(0, '127.0.0.1')
+    await once(unrelated, 'listening')
+    t.after(() => unrelated[Symbol.asyncDispose]())
     const address = unrelated.address()
     assert(address && typeof address !== 'string')
     const ended = join(f.root, 'stopped'),
@@ -519,8 +518,9 @@ test(
     }
     const f = await fixture(t),
       existing = createServer((socket) => socket.destroy())
-    await new Promise<void>((resolve) => existing.listen(0, '127.0.0.1', resolve))
-    t.after(() => new Promise<void>((resolve) => existing.close(() => resolve())))
+    existing.listen(0, '127.0.0.1')
+    await once(existing, 'listening')
+    t.after(() => existing[Symbol.asyncDispose]())
     const address = existing.address()
     assert(address && typeof address !== 'string')
     const marker = join(f.root, 'must-not-start')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { highlightTokens, languageOfFile, languageOfFence } from './index'
-import { highlightMarkdown } from './markdown'
+import { highlightTokens, languageOfFile, languageOfFence } from './index.ts'
+import { highlightMarkdown } from './markdown.ts'
 
 test('a file’s language comes from its name or its extension, never from a guess', () => {
   for (const [filename, language] of [

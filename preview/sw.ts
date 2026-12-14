@@ -12,8 +12,8 @@ import {
   sitePreviewStored,
   sitePreviewZipKey,
   type SitePreviewManifest,
-} from '../shared/site-preview'
-import { forgetSite, siteResponse, type SiteData } from './site'
+} from '../shared/site-preview.ts'
+import { forgetSite, siteResponse, type SiteData } from './site.ts'
 
 declare const self: ServiceWorkerGlobalScope
 declare const __CANVAS_LISTING_ICONS__: { folder: string; file: string; up: string }

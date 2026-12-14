@@ -18,14 +18,14 @@ import {
   replaceNoteRange,
   selectedAttachment,
   uploadPlaceholder,
-} from './note-editing'
+} from './note-editing.ts'
 import {
   attachmentToken,
   noteDocument,
   noteOffset,
   notePosition,
   serializeNote,
-} from './note-document'
+} from './note-document.ts'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const extensions = [

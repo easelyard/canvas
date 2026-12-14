@@ -1,5 +1,5 @@
-import { t } from '../../plugins/i18n'
-import type { Connection, Runtime } from '../../api/types'
+import { t } from '../../plugins/i18n.ts'
+import type { Connection, Runtime } from '../../api/types.ts'
 
 // What a connection and its runtimes say about themselves, in the words every surface shares:
 // the transport that stands for the endpoint, the address behind it, and a runtime's own details.

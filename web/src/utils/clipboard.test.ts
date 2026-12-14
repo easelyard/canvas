@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { copyText, TerminalClipboard } from './clipboard'
-import { installNotices } from '../composables/notify'
-import type { ProgramCopyMode } from '../composables/terminal/terminal-settings'
+import { copyText, TerminalClipboard } from './clipboard.ts'
+import { installNotices } from '../composables/notify.ts'
+import type { ProgramCopyMode } from '../composables/terminal/terminal-settings.ts'
 
 // Copy feedback is a notice; the last one shown is what the user sees.
 const notices: Array<{ color?: string; actions?: unknown[] }> = []

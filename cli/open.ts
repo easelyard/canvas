@@ -50,15 +50,11 @@ export function formatBytes(value: number) {
 }
 
 /** One redrawn progress line on a terminal's stderr; silent elsewhere. */
-export class Progress {
+class Progress {
   private width = 0
-  constructor(private readonly stream: NodeJS.WriteStream = process.stderr) {}
-  private get enabled() {
-    return !!this.stream.isTTY
-  }
   private draw(text: string) {
-    if (!this.enabled) return
-    this.stream.write('\r' + text + ' '.repeat(Math.max(0, this.width - text.length)))
+    if (!process.stderr.isTTY) return
+    process.stderr.write('\r' + text + ' '.repeat(Math.max(0, this.width - text.length)))
     this.width = text.length
   }
   waiting() {
@@ -72,7 +68,7 @@ export class Progress {
     )
   }
   finish() {
-    if (this.enabled && this.width) this.stream.write('\n')
+    if (process.stderr.isTTY && this.width) process.stderr.write('\n')
     this.width = 0
   }
 }
@@ -92,13 +88,13 @@ export const openTimeouts = {
  * wrote to staging; a writable socket alone is not progress, since an SSH buffer can accept data
  * while storage is stuck. Timeouts measure inactivity, so a progressing copy has no total limit.
  */
-export async function transferFile(
+async function transferFile(
   identity: TerminalIdentity,
   socket: Duplex,
   file: FileHandle,
   size: number,
-  progress = new Progress(),
 ): Promise<void> {
+  const progress = new Progress()
   const timeouts = openTimeouts
   const invalid = () => new CanvasError('invalid copy response')
   let started = false,
@@ -179,17 +175,16 @@ export async function transferFile(
     }
     wake?.()
   })
+  socket.on('drain', () => wake?.())
   socket.on('end', () => fail(new CanvasError('copy connection closed')))
   socket.on('error', () => fail(new CanvasError('copy connection closed')))
-  const sleep = () =>
-    new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, Math.max(0, deadline - Date.now()))
-      wake = () => {
-        clearTimeout(timer)
-        wake = undefined
-        resolve()
-      }
-    })
+  const sleep = async () => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    using _ = setTimeout(resolve, Math.max(0, deadline - Date.now()))
+    wake = resolve
+    await promise
+    wake = undefined
+  }
   progress.waiting()
   try {
     const buffer = Buffer.alloc(65536)
@@ -198,15 +193,8 @@ export async function transferFile(
       if (failure) throw failure
       if (Date.now() >= deadline)
         throw new CanvasError(started ? 'copy timed out' : 'copy did not start')
-      if (!started || socket.writableEnded || socket.writableNeedDrain) {
-        // A full socket buffer still reads cancellations: replies wake this wait.
-        if (socket.writableNeedDrain) socket.once('drain', () => wake?.())
-        await sleep()
-        continue
-      }
-      if (sent === size) {
-        // The declared length is the end of the transfer; the commit reply follows the bytes,
-        // so the socket stays open until it arrives.
+      // The socket stays open at the declared length for the commit reply.
+      if (!started || socket.writableEnded || socket.writableNeedDrain || sent === size) {
         await sleep()
         continue
       }

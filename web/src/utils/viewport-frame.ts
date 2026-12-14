@@ -1,4 +1,4 @@
-import { viewportPolicy, type InteractiveWidget } from '../composables/developer-mode'
+import { viewportPolicy, type InteractiveWidget } from '../composables/developer-mode.ts'
 
 export interface ViewportFrame {
   width: number

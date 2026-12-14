@@ -5,7 +5,7 @@ import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
-import { zipSize, zipStream } from '../zip.ts'
+import { assetArchive } from '../zip.ts'
 import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../shared/assets.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
@@ -183,24 +183,8 @@ export const assetsApi = new Hono<AppEnv>()
     const { store, options } = c.var.app
     const asset = store.assets.get(c.req.param('id'))
     if (!asset || !options.assets) return c.json({ error: 'Asset not found' }, 404)
-    const files = options.assets
-    const entries = asset.files.map((file) => ({
-      path: file.path,
-      size: file.current.size,
-      modified: file.current.createdAt,
-      open: () => files.readBlob(file.current.hash, file.current.size),
-    }))
-    const stream = zipStream(entries)
-    const name = `${asset.name}.zip`
-    const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
-    return c.newResponse(Readable.toWeb(stream) as ReadableStream, 200, {
-      'Content-Type': 'application/zip',
-      // A media ticket serves only content of a known length.
-      'Content-Length': String(zipSize(entries)),
-      'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-    })
+    const { body, headers } = assetArchive(asset, options.assets)
+    return c.newResponse(Readable.toWeb(body) as ReadableStream, 200, headers)
   })
   .post('/api/canvases/:id/assets', async (c) => {
     const { store } = c.var.app

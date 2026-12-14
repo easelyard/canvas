@@ -11,10 +11,7 @@ const expandHome = (path: string) => (path.startsWith('~/') ? join(homedir(), pa
 export async function readFileTo(argument: string | undefined, output: NodeJS.WritableStream) {
   const path = expandHome(argument || '')
   if (!isAbsolute(path)) throw new Refusal('An absolute file path is required')
-  let file
-  try {
-    file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
-  } catch (error) {
+  await using file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch((error) => {
     const code = (error as NodeJS.ErrnoException).code
     throw new Refusal(
       code === 'ENOENT'
@@ -23,26 +20,22 @@ export async function readFileTo(argument: string | undefined, output: NodeJS.Wr
           ? 'Cannot read this file'
           : 'Could not read this file',
     )
-  }
-  try {
-    const info = await file.stat()
-    if (!info.isFile()) throw new Refusal('Choose a regular file')
-    const write = (bytes: Uint8Array | string) =>
-      new Promise<void>((resolve, reject) =>
-        output.write(bytes, (error) => (error ? reject(error) : resolve())),
-      )
-    await write(JSON.stringify({ filename: basename(path), size: info.size }) + '\n')
-    for (let remaining = info.size, position = 0; remaining;) {
-      // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
-      const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
-      if (!bytesRead) throw new Refusal('The file changed while reading')
-      await write(buffer.subarray(0, bytesRead))
-      remaining -= bytesRead
-      position += bytesRead
-    }
-  } finally {
-    await file.close()
+  })
+  const info = await file.stat()
+  if (!info.isFile()) throw new Refusal('Choose a regular file')
+  const write = (bytes: Uint8Array | string) =>
+    new Promise<void>((resolve, reject) =>
+      output.write(bytes, (error) => (error ? reject(error) : resolve())),
+    )
+  await write(JSON.stringify({ filename: basename(path), size: info.size }) + '\n')
+  for (let remaining = info.size, position = 0; remaining;) {
+    // A fresh buffer per chunk: a buffering consumer may hold the chunk after `write` returns.
+    const buffer = Buffer.allocUnsafe(Math.min(65536, remaining))
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
+    if (!bytesRead) throw new Refusal('The file changed while reading')
+    await write(buffer.subarray(0, bytesRead))
+    remaining -= bytesRead
+    position += bytesRead
   }
 }
 

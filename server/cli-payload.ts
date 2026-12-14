@@ -1,10 +1,9 @@
 // The one-file Canvas CLI this server ships: its bytes, hash and managed path, or a build of
 // the source checkout it runs from.
-import { createHash } from 'node:crypto'
+import { hash as digest } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 declare const __CANVAS_BUNDLE__: boolean | undefined
 /** Built as one file: the CLI is this very file. From source, it runs the TypeScript entry. */
@@ -20,13 +19,13 @@ let payload: Promise<Payload> | undefined
 export function cliPayload(): Promise<Payload> {
   return (payload ??= (async () => {
     if (bundled) {
-      const path = fileURLToPath(import.meta.url),
+      const path = import.meta.filename,
         bytes = await readFile(path)
-      return { path, bytes, hash: createHash('sha256').update(bytes).digest('hex') }
+      return { path, bytes, hash: digest('sha256', bytes) }
     }
     const { bundleCli } = await import('./cli-bundle.ts')
     const bytes = await bundleCli()
-    const hash = createHash('sha256').update(bytes).digest('hex')
+    const hash = digest('sha256', bytes)
     const root = join(tmpdir(), `canvas-cli-${process.getuid?.() ?? 'user'}`),
       directory = join(root, hash)
     await mkdir(directory, { recursive: true, mode: 0o700 })

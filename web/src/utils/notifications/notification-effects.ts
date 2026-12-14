@@ -1,10 +1,10 @@
-import type { CanvasNotification } from '../../../../shared/notification'
+import type { CanvasNotification } from '../../../../shared/notification.ts'
 import {
   canPlayNotificationSound,
   notificationSystemEnabled,
   playNotificationSound,
   showSystemNotification,
-} from '../../composables/notifications/notification-settings'
+} from '../../composables/notifications/notification-settings.ts'
 
 type Focus = { runtimeId: string; windowId: string; paneId?: string }
 type Delivery = {

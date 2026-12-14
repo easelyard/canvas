@@ -1,7 +1,7 @@
 import { shallowRef, watch } from 'vue'
-import { log } from '../../utils/diagnostics/log'
-import { sameCompletion } from '../../../../shared/completion'
-import type { PaneFocus, WindowFocus } from '../../utils/workspace/completion-focus'
+import { log } from '../../utils/diagnostics/log.ts'
+import { sameCompletion } from '../../../../shared/completion.ts'
+import type { PaneFocus, WindowFocus } from '../../utils/workspace/completion-focus.ts'
 import {
   interactive,
   online,
@@ -9,7 +9,7 @@ import {
   sessions,
   windowSessions,
   type Session,
-} from './terminal-session'
+} from './terminal-session.ts'
 
 // Which pane the user is reading: the focused pane of the window that has logical attention,
 // while its card is really on screen. A completion painted there is reported as read.

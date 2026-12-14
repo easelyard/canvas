@@ -1,5 +1,5 @@
 import { watchEffect } from 'vue'
-import { t } from '../../plugins/i18n'
+import { t } from '../../plugins/i18n.ts'
 
 interface MobileInputOptions {
   active(): boolean

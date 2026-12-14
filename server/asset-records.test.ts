@@ -1,9 +1,11 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { hash as cryptoHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ZipBuffer } from 'node:zlib'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
@@ -250,7 +252,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   }
   const index = await send('<h1>hi</h1>'),
     style = await send('h1{}')
-  assert.equal(index.hash, createHash('sha256').update('<h1>hi</h1>').digest('hex'))
+  assert.equal(index.hash, cryptoHash('sha256', '<h1>hi</h1>'))
   assert.equal((await fetchLike(f, '/api/blobs?size=99', 'short')).status, 400)
   const created = await f.request('/api/assets', 'POST', {
     files: [{ path: 'page/index.html', hash: index.hash }],
@@ -302,10 +304,10 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert.equal(archive.headers.get('content-type'), 'application/zip')
   assert.match(archive.headers.get('content-disposition')!, /Landing page\.zip/u)
   const zip = Buffer.from(await archive.arrayBuffer())
-  assert.equal(zip.readUInt32LE(0), 0x04034b50)
-  assert(zip.includes(Buffer.from('page/index.html')) && zip.includes(Buffer.from('<h1>hi</h1>')))
-  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50)
-  assert.equal(zip.readUInt16LE(zip.length - 12), 2, 'the archive lists both files')
+  const entries = new ZipBuffer(zip)
+  assert.deepEqual([...entries.keys()], ['page/index.html', 'page/style.css'])
+  assert.equal(entries.get('page/index.html').contentSync().toString(), '<h1>hi</h1>')
+  assert.equal(entries.get('page/style.css').contentSync().toString(), 'h1{}')
   assert.equal(Number(archive.headers.get('content-length')), zip.length, 'its length is exact')
   // A browser download goes through a media ticket, which serves the same archive.
   const ticket = await f.request('/api/media-tickets', 'POST', {
@@ -523,7 +525,7 @@ test('timelines come a page at a time, newest first, for everything or one termi
   f.records.update(made[0]!.id, { description: 'edited' })
   assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, newest[0])
   // New files are: that Asset moves to the top.
-  await new Promise((resolve) => setTimeout(resolve, 2))
+  await sleep(2)
   f.records.addFiles(made[0]!.id, [{ path: 'extra.txt', hash }], { provenance: upload })
   assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, made[0]!.id)
   // Over HTTP, with the browser's query.
@@ -648,7 +650,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     unseen: [],
   })
   // Reads and changes are compared by the millisecond.
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 2))
+  const tick = () => sleep(2)
   await tick()
   const announced: Omit<CanvasNotification, 'id'>[] = []
   f.store.on('asset-push', (push: Omit<CanvasNotification, 'id'>) => announced.push(push))

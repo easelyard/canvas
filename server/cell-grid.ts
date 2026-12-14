@@ -94,7 +94,11 @@ const sameCursor = (a: CellCursor, b: CellCursor) =>
  * grid it was last sent to the one given, so grids in between are never encoded.
  */
 export class GridEncoder {
-  constructor(private readonly paneBackground = false) {}
+  private readonly paneBackground
+
+  constructor(paneBackground = false) {
+    this.paneBackground = paneBackground
+  }
   private sent?: { grid: FrameData; cursor: CellCursor; revision: number }
   private readonly tables = new CellTables()
   private readonly row = new RowEncoder()

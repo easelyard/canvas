@@ -1,6 +1,6 @@
-import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
+import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { computed, shallowRef } from 'vue'
-import { vscodeDirectoryUri } from '../../utils/terminal/editor-links'
+import { vscodeDirectoryUri } from '../../utils/terminal/editor-links.ts'
 
 interface DirectoryRequest {
   id: string

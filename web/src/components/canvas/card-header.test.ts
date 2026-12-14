@@ -2,12 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // Every header lays itself out, pads the status bar and avoids the camera through CardHeader, and
 // decides which shortcuts show through useHeaderCapacity. Headers that did this each their own way
 // disagreed about what a touch header shows, so these tests fail any copy of either.
-const root = fileURLToPath(new URL('../..', import.meta.url))
+const root = path.resolve(import.meta.dirname, '../..')
 const connections = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => /\.(vue|ts|css)$/.test(name) && !name.endsWith('.test.ts'))
   .map((name) => ({

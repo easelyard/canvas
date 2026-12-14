@@ -1,3 +1,4 @@
+import { setImmediate as settle } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CompletionToken } from '../shared/completion.ts'
@@ -62,7 +63,6 @@ function harness() {
 
 const receive = (intake: NotificationIntake, window: object) =>
   intake.receive(connection, window as never, { kind: 'done', paneId: 'pane', windowId: 'window' })
-const settle = () => new Promise((resolve) => setImmediate(resolve))
 
 test('a completion the boot snapshot already holds is not delivered again', async () => {
   const { intake, window, emitted } = harness()

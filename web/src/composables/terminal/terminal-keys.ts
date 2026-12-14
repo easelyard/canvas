@@ -1,14 +1,14 @@
-import { inputKind } from '../../../../shared/log-line'
-import { log, logging } from '../../utils/diagnostics/log'
-import { clipboardBorrowingFocus } from '../../utils/clipboard'
-import { encodeFocus, encodePaste } from '../../utils/terminal/terminal-encoder'
+import { inputKind } from '../../../../shared/log-line.ts'
+import { log, logging } from '../../utils/diagnostics/log.ts'
+import { clipboardBorrowingFocus } from '../../utils/clipboard.ts'
+import { encodeFocus, encodePaste } from '../../utils/terminal/terminal-encoder.ts'
 import {
   hasModifiers,
   pressedKey,
   terminalShortcut,
   type TerminalModifiers,
-} from '../../utils/terminal/terminal-input'
-import { terminalInputChunks } from '../../utils/terminal/terminal-input-chunks'
+} from '../../utils/terminal/terminal-input.ts'
+import { terminalInputChunks } from '../../utils/terminal/terminal-input-chunks.ts'
 import {
   claimFocus,
   contentFocusable,
@@ -18,7 +18,7 @@ import {
   online,
   setModifiers,
   type Session,
-} from './terminal-session'
+} from './terminal-session.ts'
 
 // What the user types, pastes and focuses, on its way to the window.
 

@@ -9,24 +9,24 @@ import {
   type AutomationSessionView,
   type AutomationTrust,
   type AutomationWindow,
-} from '../../../../shared/automation'
-import { api, apiContext, isCurrentApi, segment } from '../../api/api'
-import { t } from '../../plugins/i18n'
-import { useShellStore } from '../../stores/shell'
-import { useViewStore } from '../../stores/view'
-import { useWorkspaceStore } from '../../stores/workspace'
-import type { CanvasIndicator } from '../../utils/workspace/canvas-status'
-import { notify, toastAction } from '../notify'
-import { useCanvasScene } from '../canvas/scene/scene'
+} from '../../../../shared/automation.ts'
+import { api, apiContext, isCurrentApi, segment } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import { useShellStore } from '../../stores/shell.ts'
+import { useViewStore } from '../../stores/view.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
+import type { CanvasIndicator } from '../../utils/workspace/canvas-status.ts'
+import { notify, toastAction } from '../notify.ts'
+import { useCanvasScene } from '../canvas/scene/scene.ts'
 import {
   placeLabel,
   placeText,
   sentenceName,
   useWindowPlace,
   type PlaceLinkLabel,
-} from './window-place'
-import { windowAutomation } from '../terminal/window-automation'
-import { usePagedList } from '../paged-list'
+} from './window-place.ts'
+import { windowAutomation } from '../terminal/window-automation.ts'
+import { usePagedList } from '../paged-list.ts'
 
 export function useAutomation() {
   const workspace = useWorkspaceStore()

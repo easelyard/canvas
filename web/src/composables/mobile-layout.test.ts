@@ -103,8 +103,6 @@ test('shared layout reacts to preferences and media changes, persists choices an
   execFileSync(
     process.execPath,
     [
-      '--import',
-      'tsx',
       '--input-type=module',
       '-e',
       String.raw`

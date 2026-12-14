@@ -1,5 +1,5 @@
-import type { CellRun } from '../../../../shared/cell-wire'
-import { rowText } from './cell-rows'
+import type { CellRun } from '../../../../shared/cell-wire.ts'
+import { rowText } from './cell-rows.ts'
 
 export interface CellPoint {
   column: number

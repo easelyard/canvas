@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { HerdrInputRouter, wordBounds } from './input.ts'
@@ -178,16 +179,6 @@ function fixture() {
     },
   }
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (value: Error) => void
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes
-    reject = no
-  })
-  return { promise, resolve, reject }
-}
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 test('native input parses fragmented Unicode, controls, escape and bracketed paste once', () => {
   const text = Buffer.from('中😀')
@@ -458,11 +449,11 @@ test('standalone escape is emitted after its delay and disposal cancels pending 
       5,
     )
   parser.write('\x1b')
-  await new Promise((resolve) => setTimeout(resolve, 15))
+  await sleep(15)
   assert.deepEqual(events(values).map(keyShape), [{ code: 'Esc', modifiers: 0 }])
   parser.write('\x1b')
   parser[Symbol.dispose]()
-  await new Promise((resolve) => setTimeout(resolve, 15))
+  await sleep(15)
   assert.equal(values.length, 1)
 })
 
@@ -495,7 +486,7 @@ test('input batches plain typing while retaining endpoint and focus ordering', a
 
 test('click then type is bound immediately but held until native focus succeeds', async () => {
   const f = fixture(),
-    focus = deferred<unknown>()
+    focus = Promise.withResolvers<unknown>()
   f.handler = async (method) => (method === 'pane.focus' ? focus.promise : {})
   f.router.write(mouse(0, 22, 2))
   await tick()
@@ -518,7 +509,7 @@ test('click then type is bound immediately but held until native focus succeeds'
 
 test('failed focus drops already queued input without misrouting it to the old pane', async () => {
   const f = fixture(),
-    focus = deferred<unknown>()
+    focus = Promise.withResolvers<unknown>()
   f.handler = async () => focus.promise
   f.router.write(mouse(0, 22, 2) + 'never')
   await tick()
@@ -535,7 +526,7 @@ test('failed focus drops already queued input without misrouting it to the old p
 test('pending input cannot cross tab, boot, removed-pane or popup boundaries', async () => {
   for (const change of ['tab', 'boot', 'pane', 'popup']) {
     const f = fixture(),
-      focus = deferred<unknown>()
+      focus = Promise.withResolvers<unknown>()
     f.handler = async () => focus.promise
     f.router.write(mouse(0, 22, 2) + 'never')
     await tick()
@@ -742,7 +733,7 @@ test('ordinary shell drag selection highlights viewport cells and copies absolut
 test('selection refresh and newer input invalidate late copy replies', async () => {
   for (const change of ['key', 'content', 'scroll', 'geometry', 'dispose']) {
     const f = fixture(),
-      read = deferred<unknown>()
+      read = Promise.withResolvers<unknown>()
     f.handler = async () => read.promise
     f.router.write(mouse(0, 2, 2) + mouse(32, 7, 2) + mouse(0, 7, 2, true))
     await tick()
@@ -903,7 +894,7 @@ test('oversized terminal replies remain ignored across fragmented terminators', 
     )
   parser.write('\x1b]52;c;' + 'a'.repeat(1024 * 1024))
   parser.write('\x1b')
-  await new Promise((resolve) => setTimeout(resolve, 5))
+  await sleep(5)
   parser.write('\\z')
   assert.equal(errors.length, 1)
   assert.deepEqual(events(values).map(keyShape), [{ code: { Char: 'z' }, modifiers: 0 }])
@@ -920,7 +911,7 @@ test('extended control keys retain explicit semantics instead of reinterpreting 
 
 test('external resize clamps queued mouse and focus-loss release to the current pane size', async () => {
   const f = fixture(),
-    focus = deferred<unknown>()
+    focus = Promise.withResolvers<unknown>()
   f.panes[1]!.mouse_reporting = true
   f.handler = async () => focus.promise
   f.router.write(mouse(0, 37, 10))
@@ -978,7 +969,7 @@ test('unrelated button release does not end an active application drag', async (
 
 test('a slow selection read never blocks typing and cannot copy after newer input', async () => {
   const f = fixture(),
-    read = deferred<unknown>()
+    read = Promise.withResolvers<unknown>()
   f.handler = async () => read.promise
   f.router.write(mouse(0, 2, 2) + mouse(32, 7, 2) + mouse(0, 7, 2, true))
   await tick()
@@ -1020,7 +1011,7 @@ test('selection autoscroll ticks while held and stops on release, blur, disposal
     const f = fixture()
     f.router.write(mouse(0, 4, 5) + mouse(32, 4, 0))
     await f.router.drain()
-    await new Promise((resolve) => setTimeout(resolve, 45))
+    await sleep(45)
     await f.router.drain()
     assert.ok(f.requests.filter((request) => request.method === 'pane.scroll').length >= 2, stop)
     if (stop === 'release') f.router.write(mouse(0, 4, 0, true))
@@ -1029,7 +1020,7 @@ test('selection autoscroll ticks while held and stops on release, blur, disposal
     if (stop === 'inside') f.router.write(mouse(32, 4, 4))
     await f.router.drain()
     const count = f.requests.filter((request) => request.method === 'pane.scroll').length
-    await new Promise((resolve) => setTimeout(resolve, 55))
+    await sleep(55)
     await f.router.drain()
     assert.equal(
       f.requests.filter((request) => request.method === 'pane.scroll').length,
@@ -1047,7 +1038,7 @@ test('selection autoscroll stops at scroll bounds and never runs in alternate sc
     f.panes[0]!.scroll!.offset_from_bottom = 99
     f.router.write(mouse(0, 4, 5) + mouse(32, 4, 0))
     await f.router.drain()
-    await new Promise((resolve) => setTimeout(resolve, 45))
+    await sleep(45)
     await f.router.drain()
     assert.deepEqual(
       f.requests.map((request) => request.params.offset_from_bottom),
@@ -1059,7 +1050,7 @@ test('selection autoscroll stops at scroll bounds and never runs in alternate sc
 
 test('blur cancels unsent selection scroll requests behind an in-flight focus operation', async () => {
   const f = fixture(),
-    focus = deferred<unknown>()
+    focus = Promise.withResolvers<unknown>()
   f.handler = async (method) => (method === 'pane.focus' ? focus.promise : {})
   f.router.write(mouse(0, 24, 5) + mouse(32, 24, 0))
   await tick()

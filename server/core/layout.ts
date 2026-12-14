@@ -449,7 +449,11 @@ function tabNode(id: string, name: string, address: string): CoreTab {
 }
 
 export class CoreLayout {
-  constructor(readonly rpc: CoreApi) {}
+  readonly rpc
+
+  constructor(rpc: CoreApi) {
+    this.rpc = rpc
+  }
 
   private async document(on?: string): Promise<CoreDocumentState> {
     const response = await this.rpc.call('doc.get', { name: 'herdr-app', ...(on ? { on } : {}) })

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -533,8 +534,7 @@ test('the pane map route authenticates, names an unpainted window and reads no f
 test('a pending pane map is refused after logout or a changed connection', async (t) => {
   for (const cause of ['logout', 'connection'] as const)
     await t.test(cause, async (t) => {
-      let release!: () => void
-      const pending = new Promise<void>((resolve) => (release = resolve))
+      const { promise: pending, resolve: release } = Promise.withResolvers<void>()
       const f = await fixture(t, undefined, undefined, async () => {
         await pending
         return { layout: randomUUID(), cols: 1, rows: 1, panes: [] }
@@ -542,7 +542,7 @@ test('a pending pane map is refused after logout or a changed connection', async
       const response = f.app.request(`http://canvas.test${f.windowPath}/pane-map`, {
         headers: { Authorization: 'Bearer first-session' },
       })
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await sleep(10)
       if (cause === 'logout') f.store.removeSession('first-session')
       else
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
@@ -792,10 +792,7 @@ test('unavailable metadata returns available links with a partial-result flag', 
 test('connection replacement, logout and request cancellation abort an ongoing metadata scan', async (t) => {
   for (const cause of ['connection', 'logout', 'request'] as const)
     await t.test(cause, async (t) => {
-      let started!: () => void
-      const ready = new Promise<void>((resolve) => {
-        started = resolve
-      })
+      const { promise: ready, resolve: started } = Promise.withResolvers<void>()
       const f = await fixture(t, undefined, async (_source, _paths, signal) => {
         started()
         await new Promise<void>((resolve) =>
@@ -821,10 +818,7 @@ test('connection replacement, logout and request cancellation abort an ongoing m
 })
 
 test('cancelling a selected-file transfer removes staged partials and never adds a card', async (t) => {
-  let started!: () => void
-  const ready = new Promise<void>((resolve) => {
-    started = resolve
-  })
+  const { promise: ready, resolve: started } = Promise.withResolvers<void>()
   const f = await fixture(t, async (_source, _path, signal) => ({
     filename: 'report.txt',
     size: 20,
@@ -879,10 +873,7 @@ test('cancellation before asset commit also removes the partial file', async (t)
 test('logout or connection replacement cancels an active pull and cleans partials', async (t) => {
   for (const cause of ['logout', 'connection'] as const)
     await t.test(cause, async (t) => {
-      let started!: () => void
-      const ready = new Promise<void>((resolve) => {
-        started = resolve
-      })
+      const { promise: ready, resolve: started } = Promise.withResolvers<void>()
       const f = await fixture(t, async (_source, _path, signal) => ({
         filename: 'report.txt',
         size: 20,

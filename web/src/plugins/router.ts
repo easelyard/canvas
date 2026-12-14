@@ -4,8 +4,8 @@ import {
   canvasPattern,
   locationQuery,
   recallLastCanvasLocation,
-} from '../utils/canvas/canvas-location'
-import { instancePattern } from '../utils/instances/instance-id'
+} from '../utils/canvas/canvas-location.ts'
+import { instancePattern } from '../utils/instances/instance-id.ts'
 import {
   activeInstance,
   hasActiveInstance,
@@ -13,8 +13,8 @@ import {
   instances,
   invalidInstanceLink,
   selectInstance,
-} from '../composables/instances/instances'
-import { useSessionStore } from '../stores/session'
+} from '../composables/instances/instances.ts'
+import { useSessionStore } from '../stores/session.ts'
 
 /** Where this browser last was on an instance. */
 function lastRoute(instance: string): RouteLocationRaw {

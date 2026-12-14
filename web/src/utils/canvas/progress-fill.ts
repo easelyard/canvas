@@ -1,4 +1,4 @@
-import type { WindowProgress } from '../../../../shared/window-metadata'
+import type { WindowProgress } from '../../../../shared/window-metadata.ts'
 
 /**
  * How far a progress report fills its card, from 0 to 1. A report without a percentage

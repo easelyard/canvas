@@ -148,7 +148,11 @@ export function frameOutput(after: FrameData, before?: FrameData): string {
  */
 export class CastClock {
   /** @param written The time of the event before the first, when the clock goes on from one. */
-  constructor(private last = 0) {}
+  private last
+
+  constructor(last = 0) {
+    this.last = last
+  }
   /** The time, in whole milliseconds, of the last event. */
   get written() {
     return this.last

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveAssetPushAction, type AssetPushContext } from './asset-push-target'
+import { resolveAssetPushAction, type AssetPushContext } from './asset-push-target.ts'
 
 const base: AssetPushContext = {
   assetsEnabled: true,

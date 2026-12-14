@@ -36,7 +36,11 @@ export class Latest<T> implements Subscribable<T>, Disposable {
   private value?: { current: T; key: unknown }
   private closed = false
 
-  constructor(private readonly key?: (value: T) => unknown) {}
+  private readonly key?: (value: T) => unknown
+
+  constructor(key?: (value: T) => unknown) {
+    this.key = key
+  }
 
   get current(): T | undefined {
     return this.value?.current

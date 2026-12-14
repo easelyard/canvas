@@ -2,13 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // A grid that names its rows but not its columns leaves one implicit, content-sized column: a
 // nowrap child then sizes the track, and everything beside it (the site preview's frame) wider
 // than its dialog. A rows-only grid must state its column behaviour; an implicit column that may
 // be content-sized is the defect.
-const connection = fileURLToPath(new URL('../..', import.meta.url))
+const connection = path.resolve(import.meta.dirname, '../..')
 const relative = (file: string) => path.relative(connection, file).split(path.sep).join('/')
 
 function files(dir: string): string[] {

@@ -1,13 +1,13 @@
-import { layoutFields, type LayoutGeometry, type LayoutUpdate } from '../../../../shared/layout'
+import { layoutFields, type LayoutGeometry, type LayoutUpdate } from '../../../../shared/layout.ts'
 
 /** Only geometry is staged. Content and unrelated peer changes never enter a draft. */
 export class LayoutDraft {
   readonly baseline: Map<string, LayoutGeometry>
   readonly changes = new Map<string, LayoutUpdate>()
-  constructor(
-    readonly canvasId: string,
-    nodes: Array<{ id: string } & LayoutGeometry>,
-  ) {
+  readonly canvasId
+
+  constructor(canvasId: string, nodes: Array<{ id: string } & LayoutGeometry>) {
+    this.canvasId = canvasId
     this.baseline = new Map(
       nodes.map(({ id, x, y, width, height }) => [id, { x, y, width, height }]),
     )

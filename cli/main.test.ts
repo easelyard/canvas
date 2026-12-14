@@ -1,25 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempDisposableSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { cliArgs } from './test-cli.ts'
 
-const entry = fileURLToPath(new URL('./main.ts', import.meta.url))
-const loader = fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url))
 function run(args: string[]) {
-  const directory = mkdtempSync(join(tmpdir(), 'canvas-cli-'))
-  try {
-    return spawnSync(process.execPath, ['--import', loader, entry, ...args], {
-      cwd: directory,
-      env: { PATH: '/usr/bin:/bin', HOME: directory, CANVAS_DATA_DIR: join(directory, 'data') },
-      encoding: 'utf8',
-      timeout: 10000,
-    })
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+  using directory = mkdtempDisposableSync(join(tmpdir(), 'canvas-cli-'))
+  return spawnSync(process.execPath, cliArgs(args), {
+    cwd: directory.path,
+    env: {
+      PATH: '/usr/bin:/bin',
+      HOME: directory.path,
+      CANVAS_DATA_DIR: join(directory.path, 'data'),
+    },
+    encoding: 'utf8',
+    timeout: 10000,
+  })
 }
 
 test('help and version need neither an account nor package working directory', () => {

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
-import { apiContext, isCurrentApi } from '../api/api'
-import { errorMessage } from './notify'
+import { apiContext, isCurrentApi } from '../api/api.ts'
+import { errorMessage } from './notify.ts'
 
 /** A dialog's one write: busy while it runs, and its failure shown in the dialog. */
 export function useSubmit() {

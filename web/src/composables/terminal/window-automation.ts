@@ -3,7 +3,7 @@
 // Features; like the window's recording, it arrives on the window's channel and is kept here by
 // window, for every card of it.
 import { shallowReactive } from 'vue'
-import type { AutomationWindowState } from '../../../../shared/automation'
+import type { AutomationWindowState } from '../../../../shared/automation.ts'
 
 type WindowAutomation = Omit<AutomationWindowState, 'type'>
 const windows = shallowReactive(new Map<string, WindowAutomation>())

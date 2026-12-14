@@ -9,10 +9,14 @@ import {
   sitePreviewFolder,
   type SitePreviewManifest,
   type SitePreviewManifestFile,
-} from '../shared/site-preview'
-import { formatBytes } from '../web/src/utils/files/bytes'
-import { resolveSitePath, siteContentType, siteListing } from '../web/src/utils/files/site-preview'
-import { listingPage } from './listing'
+} from '../shared/site-preview.ts'
+import { formatBytes } from '../web/src/utils/files/bytes.ts'
+import {
+  resolveSitePath,
+  siteContentType,
+  siteListing,
+} from '../web/src/utils/files/site-preview.ts'
+import { listingPage } from './listing.ts'
 
 /** What a site is served from: the manifest Canvas sent, and the ZIP it came in. */
 export interface SiteData {

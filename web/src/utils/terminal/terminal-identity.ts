@@ -1,4 +1,4 @@
-import type { Connection, RuntimeResource } from '../../api/types'
+import type { Connection, RuntimeResource } from '../../api/types.ts'
 
 /** The native tab, not its name, canvas reference or browser tab, owns the preference. */
 export function terminalIdentityKey(
@@ -24,7 +24,7 @@ const prefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:']
 export function pruneTerminalPreferences(
   instance: string,
   connections: readonly Connection[],
-  runtimes: readonly import('../../api/types').Runtime[],
+  runtimes: readonly import('../../api/types.ts').Runtime[],
   resources: readonly RuntimeResource[],
   storage?: Storage,
 ) {

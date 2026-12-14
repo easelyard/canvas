@@ -1,4 +1,4 @@
-import type { WindowResource } from '../../api/types'
+import type { WindowResource } from '../../api/types.ts'
 
 type WindowTitle = Pick<WindowResource, 'name' | 'panes'>
 

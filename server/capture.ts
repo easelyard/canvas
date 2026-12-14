@@ -24,8 +24,10 @@ const unavailable = 'Captured application unavailable'
 
 /** Public failure categories; transport responses never expose internal errors. */
 export class CaptureError extends Error {
+  readonly reason
+
   constructor(
-    readonly reason:
+    reason:
       | 'capture-stopping'
       | 'capture-sign-in'
       | 'capture-connection-changed'
@@ -38,6 +40,7 @@ export class CaptureError extends Error {
     message: string,
   ) {
     super(message)
+    this.reason = reason
   }
 }
 
@@ -94,10 +97,12 @@ export class CaptureService {
   private readonly captures = new Map<string, Capture>()
   private closed = false
   private timer: ReturnType<typeof setInterval>
-  constructor(
-    private readonly store: Store,
-    private readonly options: CaptureOptions = {},
-  ) {
+  private readonly store
+  private readonly options
+
+  constructor(store: Store, options: CaptureOptions = {}) {
+    this.store = store
+    this.options = options
     store.on('sessions', this.prune)
     store.on('change', this.prune)
     this.timer = setInterval(this.prune, 1000)
@@ -122,10 +127,12 @@ export class CaptureService {
     this.prune()
     if (
       options.windowId &&
-      [...this.captures.values()].some(
-        (capture) =>
-          capture.runtimeId === options.runtimeId && capture.windowId === options.windowId,
-      )
+      this.captures
+        .values()
+        .some(
+          (capture) =>
+            capture.runtimeId === options.runtimeId && capture.windowId === options.windowId,
+        )
     )
       throw new CaptureError(
         'capture-already-active',
@@ -173,13 +180,15 @@ export class CaptureService {
     }
   }
   current(runtimeId: string, windowId: string): CaptureDescriptor | null {
-    const capture = [...this.captures.values()].find(
-      (capture) =>
-        capture.runtimeId === runtimeId &&
-        capture.windowId === windowId &&
-        capture.path !== undefined &&
-        this.valid(capture),
-    )
+    const capture = this.captures
+      .values()
+      .find(
+        (capture) =>
+          capture.runtimeId === runtimeId &&
+          capture.windowId === windowId &&
+          capture.path !== undefined &&
+          this.valid(capture),
+      )
     return capture
       ? {
           id: capture.id,

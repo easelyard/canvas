@@ -15,6 +15,7 @@ import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
 import { LineSplitter } from './lines.ts'
+import { contentDisposition } from './media.ts'
 
 /** One request line may name 4096 files; the client's own limit is the real bound. */
 export const MAX_HEADER = 4 * 1024 * 1024
@@ -183,18 +184,6 @@ function openRequest(
   }
 }
 
-function contentDisposition(
-  filename: string,
-  mode: 'attachment' | 'inline' = 'attachment',
-): string {
-  const fallback = filename.replace(/[^\x20-\x7e]|["\\]/gu, '_')
-  const encoded = encodeURIComponent(filename).replace(
-    /[!'()*]/gu,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  )
-  return `${mode}; filename="${fallback}"; filename*=UTF-8''${encoded}`
-}
-
 export class OpenDownloadService {
   private tickets = new Map<string, DownloadTicket>()
   private directories = new Map<string, DirectoryTicket>()
@@ -203,7 +192,11 @@ export class OpenDownloadService {
     { sessionId: string; assetId: string; timer: ReturnType<typeof setTimeout> }
   >()
 
-  constructor(private readonly options: OpenDownloadOptions) {}
+  private readonly options
+
+  constructor(options: OpenDownloadOptions) {
+    this.options = options
+  }
 
   /** Serves one command socket of a connection: a kind header, then the request's bytes. */
   serve(connection: Connection, socket: Duplex): void {

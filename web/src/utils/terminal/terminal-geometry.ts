@@ -1,4 +1,4 @@
-import { cells } from '../../../../shared/window-size'
+import { cells } from '../../../../shared/window-size.ts'
 
 export interface TerminalGrid {
   cols: number

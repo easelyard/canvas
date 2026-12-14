@@ -2,10 +2,10 @@
 // this composable keeps the setting and exposes it for the active or a named instance.
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { activeInstanceId } from '../instances/instances'
-import { windowDndKey, type DndState, type DndStore } from '../../utils/workspace/dnd'
+import { activeInstanceId } from '../instances/instances.ts'
+import { windowDndKey, type DndState, type DndStore } from '../../utils/workspace/dnd.ts'
 
-export * from '../../utils/workspace/dnd'
+export * from '../../utils/workspace/dnd.ts'
 
 const empty = (): DndState => ({ windows: {}, canvases: {} })
 const stored = useLocalStorage<DndStore>('canvas:dnd', {}, { deep: true })

@@ -1,8 +1,8 @@
 import { ref } from 'vue'
-import type { GlobalSettings } from '../../../../shared/settings'
-import { setContentFont } from '../terminal/terminals'
-import { notify } from '../notify'
-import { buildFontPresentation, ensureContentFont } from '../../utils/settings/fonts'
+import type { GlobalSettings } from '../../../../shared/settings.ts'
+import { setContentFont } from '../terminal/terminals.ts'
+import { notify } from '../notify.ts'
+import { buildFontPresentation, ensureContentFont } from '../../utils/settings/fonts.ts'
 
 /** CSS variables for note, file and terminal text; empty until the first font has loaded. */
 export const contentFontStyle = ref<Record<string, string>>({})

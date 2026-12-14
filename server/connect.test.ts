@@ -1,3 +1,4 @@
+import { setImmediate as settle } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
@@ -15,7 +16,6 @@ class FakeSocket extends EventEmitter {
 }
 
 const socket = () => new FakeSocket() as unknown as WebSocket & FakeSocket
-const settle = () => new Promise((resolve) => setImmediate(resolve))
 
 test('an upgrading client keeps its stream when the foreground is replaced', async () => {
   const service = new ConnectService()

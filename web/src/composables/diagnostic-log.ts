@@ -1,6 +1,6 @@
 import { useLocalStorage } from '@vueuse/core'
 import { computed, shallowRef, watch } from 'vue'
-import { frontendBuild } from '../utils/build-info'
+import { frontendBuild } from '../utils/build-info.ts'
 import {
   logIdentifier,
   logLine,
@@ -8,9 +8,9 @@ import {
   logType,
   type LogEvent,
   type LogFields,
-} from '../../../shared/log-line'
-import { batchesToDrop, logFileName, serverBuild, setLogSink } from '../utils/diagnostics/log'
-import { developerMode, viewportPolicy } from './developer-mode'
+} from '../../../shared/log-line.ts'
+import { batchesToDrop, logFileName, serverBuild, setLogSink } from '../utils/diagnostics/log.ts'
+import { developerMode, viewportPolicy } from './developer-mode.ts'
 
 // The diagnostic log of this browser: what the page did and when, kept in IndexedDB so that it
 // outlives the page, and handed to nobody until it is downloaded. Lines are written in batches;

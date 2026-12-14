@@ -1,6 +1,6 @@
 import { watch, type Ref } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import type { Canvas } from '../../api/types'
+import type { Canvas } from '../../api/types.ts'
 
 const prefix = 'canvas:window-canvas:'
 

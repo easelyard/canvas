@@ -1,14 +1,20 @@
 import { computed, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { normalizeApiBase, parseInstanceLink } from '../../utils/instances/instance-url'
-import { canvasHref } from '../../utils/canvas/canvas-location'
-import { removeSessionToken } from '../../utils/instances/instance-session'
-import { instanceConfiguration, type CanvasInstance } from '../../utils/instances/instance-config'
-import { clearInstancePreferences, pruneInstancePreferences } from '../../utils/local-preferences'
-import { newBrowserInstance } from '../../utils/instances/instance-id'
-import { forgetInstanceBuild } from './instance-builds'
+import { normalizeApiBase, parseInstanceLink } from '../../utils/instances/instance-url.ts'
+import { canvasHref } from '../../utils/canvas/canvas-location.ts'
+import { removeSessionToken } from '../../utils/instances/instance-session.ts'
+import {
+  instanceConfiguration,
+  type CanvasInstance,
+} from '../../utils/instances/instance-config.ts'
+import {
+  clearInstancePreferences,
+  pruneInstancePreferences,
+} from '../../utils/local-preferences.ts'
+import { newBrowserInstance } from '../../utils/instances/instance-id.ts'
+import { forgetInstanceBuild } from './instance-builds.ts'
 
-export type { CanvasInstance } from '../../utils/instances/instance-config'
+export type { CanvasInstance } from '../../utils/instances/instance-config.ts'
 /** A browser-local key, in its own namespace: no Canvas API ever resolves it. */
 function identity() {
   return newBrowserInstance(crypto.getRandomValues(new Uint8Array(12)))

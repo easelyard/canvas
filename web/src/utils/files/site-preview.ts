@@ -1,8 +1,8 @@
 import mimeTypes from 'mime'
 import { unzip } from 'fflate'
-import { forceDirView, type SiteListing } from '../../../../shared/site-preview'
-import { isMarkdownFile } from '../notes/markdown-file'
-import { byName } from './sort-name'
+import { forceDirView, type SiteListing } from '../../../../shared/site-preview.ts'
+import { isMarkdownFile } from '../notes/markdown-file.ts'
+import { byName } from './sort-name.ts'
 
 // An Asset as a site: where it starts, which of its files a request names, what a folder without a
 // page lists, and how a `.zip` of one unpacks. The site preview answers only from what these rules
@@ -168,8 +168,11 @@ export function siteContentType(path: string): string {
 export const maxSiteBytes = 256 * 1024 * 1024
 export const maxSiteFiles = 10_000
 export class SiteArchiveError extends Error {
-  constructor(readonly reason: 'large' | 'unreadable' | 'empty') {
+  readonly reason
+
+  constructor(reason: 'large' | 'unreadable' | 'empty') {
     super(`Site archive ${reason}`)
+    this.reason = reason
   }
 }
 

@@ -274,7 +274,11 @@ export class Writer {
 
 class Reader {
   offset = 0
-  constructor(private readonly bytes: Buffer) {}
+  private readonly bytes
+
+  constructor(bytes: Buffer) {
+    this.bytes = bytes
+  }
   take(length: number) {
     if (!Number.isSafeInteger(length) || length < 0 || length > this.bytes.length - this.offset)
       throw new Error('Truncated herdr frame')

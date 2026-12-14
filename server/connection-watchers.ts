@@ -1,6 +1,6 @@
 // What every connection lists, pushed while a browser listens. The runtimes say when to read; the
 // server keeps no copy, only a digest so that a read which found nothing new is not sent.
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { Events } from './channels.ts'
 import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
@@ -17,9 +17,7 @@ import {
 const GRACE_MS = 20_000
 // When it was read is no news by itself.
 const digestOf = (resource: RuntimeResource) =>
-  createHash('sha256')
-    .update(JSON.stringify({ ...resource, readAt: 0, readSequence: 0 }))
-    .digest('base64')
+  hash('sha256', JSON.stringify({ ...resource, readAt: 0, readSequence: 0 }), 'base64')
 
 interface Watched {
   connection: Connection
@@ -39,15 +37,17 @@ export class ConnectionWatchers implements Disposable {
   private running = false
   private closed = false
   private grace?: ReturnType<typeof setTimeout>
-  constructor(
-    private readonly options: {
-      store: Store
-      follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
-      /** Adds what Canvas itself knows of the runtime's windows. */
-      project(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource
-      graceMs?: number
-    },
-  ) {}
+  private readonly options
+
+  constructor(options: {
+    store: Store
+    follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
+    /** Adds what Canvas itself knows of the runtime's windows. */
+    project(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource
+    graceMs?: number
+  }) {
+    this.options = options
+  }
 
   /** A browser listens until disposed. It is sent every connection as it is read now. */
   view(): Disposable {

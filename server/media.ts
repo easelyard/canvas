@@ -2,6 +2,18 @@ import { randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { mediaPath } from '../shared/blob-url.ts'
 
+export function contentDisposition(
+  filename: string,
+  mode: 'attachment' | 'inline' = 'attachment',
+): string {
+  const fallback = filename.replace(/[^\x20-\x7e]|["\\]/gu, '_')
+  const encoded = encodeURIComponent(filename).replace(
+    /[!'()*]/gu,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  )
+  return `${mode}; filename="${fallback}"; filename*=UTF-8''${encoded}`
+}
+
 export interface DownloadResponse {
   body: Readable
   headers: Record<string, string>
@@ -25,12 +37,22 @@ const lifetime = 10 * 60_000
 
 export class MediaTickets {
   private tickets = new Map<string, MediaTicket>()
+  private readonly validSession
+  private readonly read
+  private readonly origins
+  private readonly now
+
   constructor(
-    private validSession: (session: string) => boolean,
-    private read: ReadMedia,
-    private origins: ReadonlySet<string>,
-    private now = Date.now,
-  ) {}
+    validSession: (session: string) => boolean,
+    read: ReadMedia,
+    origins: ReadonlySet<string>,
+    now = Date.now,
+  ) {
+    this.validSession = validSession
+    this.read = read
+    this.origins = origins
+    this.now = now
+  }
 
   async create(path: string, session: string, download = false) {
     if (!mediaPath.test(path) || !this.validSession(session)) return

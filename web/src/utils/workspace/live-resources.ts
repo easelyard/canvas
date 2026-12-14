@@ -1,5 +1,5 @@
-import type { WindowMetadata } from '../../../../shared/window-metadata'
-import type { RuntimeResource } from '../../api/types'
+import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
 export type LiveWindowMetadata = WindowMetadata | null
 

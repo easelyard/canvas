@@ -3,7 +3,6 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
-import { fileURLToPath } from 'node:url'
 import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
@@ -226,9 +225,7 @@ app.use('*', async (c, next) => {
   c.header('Referrer-Policy', 'same-origin')
   return next()
 })
-const staticDir = resolve(
-  process.env.CANVAS_STATIC_DIR ?? fileURLToPath(new URL('./web/', import.meta.url)),
-)
+const staticDir = resolve(process.env.CANVAS_STATIC_DIR ?? join(import.meta.dirname, 'web'))
 const documents = new Hono()
 documents.use('/api/document/:id/*', async (c, next) => {
   if (!captures.hasStaticPreview(c.req.param('id')!)) return c.notFound()

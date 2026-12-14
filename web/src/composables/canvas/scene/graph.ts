@@ -2,27 +2,27 @@ import { computed, ref, watch } from 'vue'
 import type { Node, NodeChange, NodePositionChange } from '@vue-flow/core'
 import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { apiRevision } from '../../../api/api'
-import { activeInstance } from '../../instances/instances'
-import { defaultWindowSize } from '../../../../../shared/window-size'
-import { notify } from '../../notify'
-import { windowVisualState } from '../../../utils/workspace/canvas-status'
-import { windowIsClosed } from '../../../utils/workspace/live-resources'
-import { insertNoteContent } from '../../../utils/notes/note-document'
-import { noteScrollKey } from '../../notes/note-scroll'
-import { liveTerminalMetadata } from '../../terminal/terminal-metadata'
-import { cachedTerminalView } from '../../terminal/terminals'
-import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity'
-import { adjacentCanvas } from '../../../utils/canvas/canvas-jump'
-import { cardZoomKey } from '../../../utils/canvas/card-zoom'
-import { useOrderTransition } from '../order-transition'
+import { apiRevision } from '../../../api/api.ts'
+import { activeInstance } from '../../instances/instances.ts'
+import { defaultWindowSize } from '../../../../../shared/window-size.ts'
+import { notify } from '../../notify.ts'
+import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
+import { windowIsClosed } from '../../../utils/workspace/live-resources.ts'
+import { insertNoteContent } from '../../../utils/notes/note-document.ts'
+import { noteScrollKey } from '../../notes/note-scroll.ts'
+import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
+import { cachedTerminalView } from '../../terminal/terminals.ts'
+import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
+import { adjacentCanvas } from '../../../utils/canvas/canvas-jump.ts'
+import { cardZoomKey } from '../../../utils/canvas/card-zoom.ts'
+import { useOrderTransition } from '../order-transition.ts'
 import {
   overviewResources,
   overviewSpaceLayout,
   type OverviewInteraction,
-} from '../../../utils/canvas/overview'
-import { ringLayout, type RingPin } from '../../../utils/canvas/ring-layout'
-import { windowKey } from '../../../stores/workspace'
+} from '../../../utils/canvas/overview.ts'
+import { ringLayout, type RingPin } from '../../../utils/canvas/ring-layout.ts'
+import { windowKey } from '../../../stores/workspace.ts'
 import {
   isTerminalNode,
   type CanvasNode,
@@ -33,8 +33,8 @@ import {
   type RuntimeResource,
   type TerminalCanvasNode,
   type TerminalData,
-} from '../../../api/types'
-import type { CanvasScene } from './scene'
+} from '../../../api/types.ts'
+import type { CanvasScene } from './scene.ts'
 
 const NOTE_LIMIT = 200_000
 const cardTypes = ['terminal', 'note', 'asset'] as const

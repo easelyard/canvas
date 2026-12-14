@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { installNotices, notify } from './notify'
+import { installNotices, notify } from './notify.ts'
 
 test('the same notice again is the same toast; an explicit id is kept', () => {
   const shown: { id?: string | number }[] = []

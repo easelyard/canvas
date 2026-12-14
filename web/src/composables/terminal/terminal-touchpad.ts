@@ -1,11 +1,11 @@
 import { effectScope } from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
+import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import {
   TouchpadGesture,
   type TouchpadButton,
   type TouchpadControl,
-} from '../../utils/touchpad-gesture'
+} from '../../utils/touchpad-gesture.ts'
 
 interface TouchpadOptions {
   active(): boolean

@@ -7,12 +7,22 @@ import { fontChain, type ResolvedFont } from './font-catalog.ts'
 class Face {
   status: FontFaceLoadStatus = 'unloaded'
   calls = 0
+  readonly family
+  readonly style
+  readonly weight
+  private complete
+
   constructor(
-    readonly family: string,
-    readonly style: string,
-    readonly weight: string,
-    private complete: () => Promise<void> = async () => {},
-  ) {}
+    family: string,
+    style: string,
+    weight: string,
+    complete: () => Promise<void> = async () => {},
+  ) {
+    this.family = family
+    this.style = style
+    this.weight = weight
+    this.complete = complete
+  }
   load(): Promise<FontFace> {
     this.calls++
     this.status = 'loading'

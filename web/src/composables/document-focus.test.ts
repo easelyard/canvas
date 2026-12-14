@@ -6,10 +6,13 @@ import { popupOwner } from './document-focus.ts'
 // end, outside what opened them.
 class Node {
   parentElement: Node | null = null
-  constructor(
-    readonly id = '',
-    readonly controls = '',
-  ) {}
+  readonly id
+  readonly controls
+
+  constructor(id = '', controls = '') {
+    this.id = id
+    this.controls = controls
+  }
   closest(selector: string): Node | null {
     assert.equal(selector, '[id]')
     return this.id ? this : (this.parentElement?.closest(selector) ?? null)

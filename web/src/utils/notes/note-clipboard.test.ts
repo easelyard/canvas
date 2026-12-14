@@ -7,8 +7,8 @@ import {
   loadNoteClipboard,
   terminalNoteClipboard,
   reusedNoteClipboard,
-} from './note-clipboard'
-import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from './note-document'
+} from './note-clipboard.ts'
+import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from './note-document.ts'
 
 const id = '11111111-1111-4111-8111-111111111111',
   instance = {

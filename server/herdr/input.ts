@@ -242,7 +242,10 @@ export class HerdrInputRouter implements Disposable {
   private selectionScrollTimer?: ReturnType<typeof setTimeout>
   private lastClick?: { pane: string; point: Point; at: number }
   private scrollTargets = new Map<string, { offset: number; revision: number }>()
-  constructor(private readonly options: RouterOptions) {
+  private readonly options
+
+  constructor(options: RouterOptions) {
+    this.options = options
     this.parser = new VtInputParser(
       (input) => this.route(input),
       (error) => options.onError?.(error),

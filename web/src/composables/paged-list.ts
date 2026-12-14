@@ -2,9 +2,9 @@
 // the page a browser asks for, read again whenever the list changes, and how many rows it shows.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { defaultPageSize, pageSizes, type Page } from '../../../shared/paging'
-import { api, apiContext, isCurrentApi } from '../api/api'
-import { useWorkspaceStore } from '../stores/workspace'
+import { defaultPageSize, pageSizes, type Page } from '../../../shared/paging.ts'
+import { api, apiContext, isCurrentApi } from '../api/api.ts'
+import { useWorkspaceStore } from '../stores/workspace.ts'
 
 /**
  * One page of a list at `path`, asked with `params` (none: nothing is asked) and read again when

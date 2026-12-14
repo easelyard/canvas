@@ -1,5 +1,5 @@
-import { t } from '../plugins/i18n'
-import { notify } from '../composables/notify'
+import { t } from '../plugins/i18n.ts'
+import { notify } from '../composables/notify.ts'
 
 export type CopyFeedbackKind = 'copied' | 'cut' | 'failed'
 let revision = 0

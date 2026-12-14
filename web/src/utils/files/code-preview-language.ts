@@ -1,4 +1,4 @@
-import { languageOfFile } from '../../../../shared/highlight'
+import { languageOfFile } from '../../../../shared/highlight/index.ts'
 
 export interface CodePreviewRequest {
   text: string

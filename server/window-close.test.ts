@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -249,14 +250,11 @@ async function fixture(t: TestContext) {
       failDiscovery = true
     },
     hold() {
-      let release!: () => void
-      hold = new Promise<void>((resolve) => {
-        release = resolve
-      })
-      const started = new Promise<void>((resolve) => {
-        notifyStarted = resolve
-      })
-      return { started, release }
+      const { promise, resolve: release } = Promise.withResolvers<void>()
+      hold = promise
+      const waiting = Promise.withResolvers<void>()
+      notifyStarted = waiting.resolve
+      return { started: waiting.promise, release }
     },
     delayedLayout() {
       let release!: () => void
@@ -578,7 +576,7 @@ test('official herdr window and final-pane closes remove references while nonfin
       Date.now() < deadline && native.exitCode === null,
       'isolated native server did not become ready',
     )
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    await sleep(25)
   }
   const space = await createSpace(runtime, 'Close fixture'),
     other = await createWindow(runtime, space.spaceId, 'Keep')

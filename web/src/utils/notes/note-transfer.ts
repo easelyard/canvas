@@ -1,4 +1,4 @@
-import { CANVAS_FILE_TYPE } from '../files/file-reference'
+import { CANVAS_FILE_TYPE } from '../files/file-reference.ts'
 
 export const NOTE_TEXT_TYPE = 'application/x-canvas-note-text'
 

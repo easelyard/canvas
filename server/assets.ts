@@ -89,11 +89,12 @@ export class AssetStore {
     }
   >()
 
-  constructor(
-    dataDirectory: string,
-    private readonly store: Store,
-    private readonly options: { temporaryTtlMs?: number } = {},
-  ) {
+  private readonly store
+  private readonly options
+
+  constructor(dataDirectory: string, store: Store, options: { temporaryTtlMs?: number } = {}) {
+    this.store = store
+    this.options = options
     this.blobs = join(dataDirectory, 'blobs')
     this.temporary = join(dataDirectory, 'tmp')
     store.on('change', this.scheduleCollect)
@@ -398,7 +399,7 @@ export class AssetStore {
   /** Removes content no record and no staged download owns; callers hold its lock. */
   private async releaseIfUnowned(hash: string) {
     if (this.holds.has(hash)) return
-    if ([...this.stagedFiles.values()].some((staged) => staged.attachment.hash === hash)) return
+    if (this.stagedFiles.values().some((staged) => staged.attachment.hash === hash)) return
     if (this.store.removeBlobIfUnreferenced(hash)) await rm(this.blobPath(hash), { force: true })
   }
 

@@ -1,7 +1,7 @@
 // A folder of a previewed site that has no page, as a static host lists one (nginx's autoindex),
 // in Canvas's look: where it is, a way up, its folders, then its files, with their sizes and times
 // where the site knows them. Every name is the site's own text, so all of it is escaped here.
-import { forceDirView, sitePreviewFolder, type SiteListing } from '../shared/site-preview'
+import { forceDirView, sitePreviewFolder, type SiteListing } from '../shared/site-preview.ts'
 
 export interface ListingOptions {
   /** The listing was asked for: its links to folders ask for theirs too. */

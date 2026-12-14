@@ -58,10 +58,12 @@ export class UrlForwardService {
   private grants = new Map<string, Grant>()
   private timer: ReturnType<typeof setInterval>
   private closing?: Promise<void>
-  constructor(
-    private readonly store: Store,
-    private readonly now = Date.now,
-  ) {
+  private readonly store
+  private readonly now
+
+  constructor(store: Store, now = Date.now) {
+    this.store = store
+    this.now = now
     store.on('sessions', this.prune)
     store.on('change', this.prune)
     this.timer = setInterval(this.prune, 60_000)
@@ -79,13 +81,15 @@ export class UrlForwardService {
     if (!host) return { url: url.href, forwarded: false }
     const key = connectionKey(connection),
       port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
-    let grant = [...this.grants.values()].find(
-      (g) =>
-        g.session === session &&
-        g.connectionId === connection.id &&
-        g.connectionKey === key &&
-        g.origin === url.origin,
-    )
+    let grant = this.grants
+      .values()
+      .find(
+        (g) =>
+          g.session === session &&
+          g.connectionId === connection.id &&
+          g.connectionKey === key &&
+          g.origin === url.origin,
+      )
     if (!grant) {
       if (this.grants.size >= 64) throw new Error('Too many open web services')
       grant = {

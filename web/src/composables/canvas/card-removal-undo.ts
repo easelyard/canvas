@@ -1,7 +1,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToast } from '@nuxt/ui/composables/useToast'
-import type { CardRemovalUndo } from '../../../../shared/card-removal'
+import type { CardRemovalUndo } from '../../../../shared/card-removal.ts'
 import {
   api,
   apiRevision,
@@ -10,12 +10,12 @@ import {
   segment,
   uuid,
   type ApiContext,
-} from '../../api/api'
-import { assetCardKeys, filePreferenceKeys } from '../files/file-view'
-import { noteScrollKey } from '../notes/note-scroll'
-import { cardZoomKey } from '../../utils/canvas/card-zoom'
-import type { CanvasNode } from '../../api/types'
-import { toastAction } from '../notify'
+} from '../../api/api.ts'
+import { assetCardKeys, filePreferenceKeys } from '../files/file-view.ts'
+import { noteScrollKey } from '../notes/note-scroll.ts'
+import { cardZoomKey } from '../../utils/canvas/card-zoom.ts'
+import type { CanvasNode } from '../../api/types.ts'
+import { toastAction } from '../notify.ts'
 
 interface Removal {
   id: string

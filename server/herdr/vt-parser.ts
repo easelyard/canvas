@@ -115,11 +115,19 @@ export class VtInputParser implements Disposable {
   private discardControl?: boolean
   private escapeTimer?: ReturnType<typeof setTimeout>
   private disposed = false
+  private readonly emit
+  private readonly failed
+  private readonly escapeDelay
+
   constructor(
-    private readonly emit: (input: ParsedInput) => void,
-    private readonly failed: (error: Error) => void,
-    private readonly escapeDelay = 35,
-  ) {}
+    emit: (input: ParsedInput) => void,
+    failed: (error: Error) => void,
+    escapeDelay = 35,
+  ) {
+    this.emit = emit
+    this.failed = failed
+    this.escapeDelay = escapeDelay
+  }
 
   write(data: string | Buffer) {
     if (this.disposed || !data.length) return

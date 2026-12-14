@@ -1,14 +1,14 @@
 import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import { useLocalStorage } from '@vueuse/core'
-import { activeInstance } from '../composables/instances/instances'
+import { activeInstance } from '../composables/instances/instances.ts'
 import {
   overviewFocusStatuses,
   overviewStatuses,
   type OverviewOrder,
   type OverviewScope,
-} from '../utils/canvas/overview'
-import type { ProgramStatus } from '../../../shared/status'
+} from '../utils/canvas/overview.ts'
+import type { ProgramStatus } from '../../../shared/status.ts'
 
 const local = { listenToStorageChanges: false, writeDefaults: false }
 export const allFeatures = ['working-set', 'assets', 'automation'] as const

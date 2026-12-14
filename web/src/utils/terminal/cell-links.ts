@@ -1,4 +1,4 @@
-import { terminalLinkTarget } from './terminal-links'
+import { terminalLinkTarget } from './terminal-links.ts'
 
 /** A web address found in a row's text, as UTF-16 offsets. */
 export interface DetectedLink {

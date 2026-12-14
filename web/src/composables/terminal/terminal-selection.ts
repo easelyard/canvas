@@ -1,12 +1,12 @@
-import type { CellMirror } from '../../../../shared/cell-wire'
+import type { CellMirror } from '../../../../shared/cell-wire.ts'
 import {
   cellRange,
   selectionText,
   wordRange,
   type CellPoint,
   type CellRange,
-} from '../../utils/terminal/cell-selection'
-import type { CellPainter } from './cell-painter'
+} from '../../utils/terminal/cell-selection.ts'
+import type { CellPainter } from './cell-painter.ts'
 
 /**
  * A selection of cells this browser makes over a window's screen. The program is not told of it.
@@ -17,10 +17,13 @@ export class TerminalSelection {
   /** What the gesture started on: a cell, a word or a row. */
   private anchor: CellRange | undefined
 
-  constructor(
-    private readonly mirror: CellMirror,
-    private readonly painter: CellPainter,
-  ) {}
+  private readonly mirror
+  private readonly painter
+
+  constructor(mirror: CellMirror, painter: CellPainter) {
+    this.mirror = mirror
+    this.painter = painter
+  }
 
   get text(): string {
     return this.range ? selectionText(this.mirror.lines, this.range) : ''

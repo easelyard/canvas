@@ -1,5 +1,5 @@
-import { t } from '../plugins/i18n'
-import type { NoteColor, PaneResource, ProgramStatus } from '../api/types'
+import { t } from '../plugins/i18n.ts'
+import type { NoteColor, PaneResource, ProgramStatus } from '../api/types.ts'
 
 // Herdr’s default Catppuccin Mocha status palette.
 export const statusColors: Record<ProgramStatus, string> = {

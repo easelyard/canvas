@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canvasAgents } from './canvas-agents'
-import type { Canvas, PaneResource, RuntimeResource } from '../../api/types'
+import { canvasAgents } from './canvas-agents.ts'
+import type { Canvas, PaneResource, RuntimeResource } from '../../api/types.ts'
 
 const pane = (id: string, status: PaneResource['status'], agent?: string): PaneResource => ({
   id,

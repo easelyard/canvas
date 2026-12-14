@@ -30,13 +30,7 @@ const runtime: RuntimeConnection = {
 const target = { runtimeId: runtime.id, spaceId: 'space', windowId: 'window' }
 const key = JSON.stringify([runtime.id, target.windowId])
 const socket = () => ({ readyState: 1 }) as unknown as TerminalChannel
-function gate() {
-  let resolve!: () => void
-  const promise = new Promise<void>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
+
 function entry(manager: TerminalManager, currentRuntime = runtime) {
   const terminal = {
     connectionId: currentRuntime.connectionId,
@@ -69,9 +63,9 @@ for (const method of ['PATCH', 'DELETE'] as const)
     })
     store.put('connection', connection)
     store.addSession('fixture')
-    const cleaning = gate(),
-      release = gate()
-    t.after(release.resolve)
+    const cleaning = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>()
+    t.after(() => release.resolve())
     const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
       closeOpenCommands: async () => {
         cleaning.resolve()
@@ -174,9 +168,9 @@ test('existing transport identity must match the requested endpoint', async (t) 
 test('an attachment resolving during retirement never joins its waiting browser', async (t) => {
   const manager = new TerminalManager(),
     terminal = entry(manager),
-    ready = gate()
+    ready = Promise.withResolvers<void>()
   t.after(() => manager.closeAll())
-  t.after(ready.resolve)
+  t.after(() => ready.resolve())
   manager.entries.set(key, ready.promise.then(() => terminal) as never)
   const connecting = manager.connect(runtime, target, socket())
   const rejected = assert.rejects(connecting, /closing/)

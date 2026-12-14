@@ -1,10 +1,10 @@
-import { languageOfFile, highlightTokens } from '../../../../shared/highlight'
+import { languageOfFile, highlightTokens } from '../../../../shared/highlight/index.ts'
 import {
   parsers,
   textCapabilities,
   type CodePreviewRequest,
   type CodePreviewResult,
-} from './code-preview-language'
+} from './code-preview-language.ts'
 import type { Plugin } from 'prettier'
 
 async function format(text: string, language: string): Promise<string> {

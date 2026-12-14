@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attachmentToken, noteDocument, noteText, serializeNote } from './note-document'
+import { attachmentToken, noteDocument, noteText, serializeNote } from './note-document.ts'
 
 const id = 'b80dd9e4-5825-4e89-8b5b-4dc8619a2783'
 test('notes preserve paragraphs, spaces, trailing lines and inline attachment order', () => {
@@ -42,7 +42,7 @@ test('upload insertion positions survive paragraphs, hard breaks and atomic toke
       noteAttachment: { inline: true, group: 'inline', atom: true, attrs: { id: {} } },
     },
   })
-  const { noteOffset, notePosition } = await import('./note-document')
+  const { noteOffset, notePosition } = await import('./note-document.ts')
   for (const text of ['', '\n', 'a\n\nb\n', `a${attachmentToken(id)}b\n\nc`]) {
     const doc = schema.nodeFromJSON(noteDocument(text))
     const boundaries = new Set<number>()
@@ -79,7 +79,7 @@ test('upload insertion positions survive paragraphs, hard breaks and atomic toke
 })
 
 test('upload fallback preserves existing capsules after another browser changes the body', async () => {
-  const { insertNoteContent } = await import('./note-document')
+  const { insertNoteContent } = await import('./note-document.ts')
   const insertNoteAttachment = (content: string, offset: number, id: string) =>
     insertNoteContent(content, { content: attachmentToken(id), offset, end: offset, replaced: '' })
   const next = '29698b01-5c04-4f14-983a-0f4e2a9283f1'

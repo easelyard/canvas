@@ -1,24 +1,24 @@
-import { apiContext, isCurrentApi, segment, uuid } from '../../api/api'
-import { useWorkspaceStore } from '../../stores/workspace'
-import { t } from '../../plugins/i18n'
-import type { CanvasFileReference } from '../../utils/files/file-reference'
-import { loadCanvasFile } from '../../utils/files/file-transfer'
+import { apiContext, isCurrentApi, segment, uuid } from '../../api/api.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
+import { t } from '../../plugins/i18n.ts'
+import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
+import { loadCanvasFile } from '../../utils/files/file-transfer.ts'
 import {
   loadNoteClipboard,
   readNoteClipboard,
   terminalNoteClipboard,
   type NoteClipboard,
-} from '../../utils/notes/note-clipboard'
-import { previewWindowFile } from '../../utils/terminal/content-scan'
-import { captureRichPaste } from '../../utils/terminal/rich-paste'
-import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer'
-import { clipboardFormat } from '../../utils/clipboard-formats'
-import { activateTerminalLink } from '../../utils/terminal/terminal-links'
-import { reportDownloadError } from '../files/downloads'
-import { previewRichPaste } from './rich-paste-dialog'
-import { focusTerminal, operable, pasteText } from './terminal-keys'
-import { paused, setState, type Session } from './terminal-session'
-import { presentSourceUrl, presentUrl } from './urls'
+} from '../../utils/notes/note-clipboard.ts'
+import { previewWindowFile } from '../../utils/terminal/content-scan.ts'
+import { captureRichPaste } from '../../utils/terminal/rich-paste.ts'
+import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer.ts'
+import { clipboardFormat } from '../../utils/clipboard-formats.ts'
+import { activateTerminalLink } from '../../utils/terminal/terminal-links.ts'
+import { reportDownloadError } from '../files/downloads.ts'
+import { previewRichPaste } from './rich-paste-dialog.ts'
+import { focusTerminal, operable, pasteText } from './terminal-keys.ts'
+import { paused, setState, type Session } from './terminal-session.ts'
+import { presentSourceUrl, presentUrl } from './urls.ts'
 
 // Files and links between this browser and the window's connection.
 

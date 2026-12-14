@@ -1,9 +1,9 @@
-import { isPasteShortcut } from './clipboard-shortcuts'
-import { beginCopyFeedback } from './copy-feedback'
-import { notify, noticeDuration, toastAction } from '../composables/notify'
-import { t } from '../plugins/i18n'
-import type { ProgramCopyMode } from '../composables/terminal/terminal-settings'
-import { clipboardHtml } from './clipboard-formats'
+import { isPasteShortcut } from './clipboard-shortcuts.ts'
+import { beginCopyFeedback } from './copy-feedback.ts'
+import { notify, noticeDuration, toastAction } from '../composables/notify.ts'
+import { t } from '../plugins/i18n.ts'
+import type { ProgramCopyMode } from '../composables/terminal/terminal-settings.ts'
+import { clipboardHtml } from './clipboard-formats.ts'
 
 const MAX_COPY_BYTES = 1024 * 1024
 const COPY_GESTURE_MS = 3000
@@ -151,10 +151,12 @@ export class TerminalClipboard {
   private noticeTimer?: ReturnType<typeof setTimeout>
   private disposed = false
 
-  constructor(
-    private readonly surface: HTMLElement,
-    private readonly options: ClipboardOptions,
-  ) {
+  private readonly surface
+  private readonly options
+
+  constructor(surface: HTMLElement, options: ClipboardOptions) {
+    this.surface = surface
+    this.options = options
     surface.addEventListener('mousedown', this.mouseDown, true)
     document.addEventListener('mousemove', this.mouseMove, true)
     document.addEventListener('mouseup', this.mouseUp)

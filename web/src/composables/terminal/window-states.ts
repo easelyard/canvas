@@ -1,10 +1,10 @@
 // The states every viewer of a window holds, as the server keeps them (TerminalManager.windowState):
 // its capture, recording and automation. Each arrives on the window's channel and is kept by
 // window; this is the one place they are taken in, and forgotten with their window or connection.
-import { clearCaptures, receiveCapture, removeCaptures } from './capture'
-import { clearLives, receiveLive, removeLives } from './live'
-import { clearRecordings, receiveRecording, removeRecordings } from './recording'
-import { clearAutomation, receiveAutomation, removeAutomation } from './window-automation'
+import { clearCaptures, receiveCapture, removeCaptures } from './capture.ts'
+import { clearLives, receiveLive, removeLives } from './live.ts'
+import { clearRecordings, receiveRecording, removeRecordings } from './recording.ts'
+import { clearAutomation, receiveAutomation, removeAutomation } from './window-automation.ts'
 
 const states = [
   { receive: receiveCapture, remove: removeCaptures, clear: clearCaptures },

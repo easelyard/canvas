@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { coverBackground, materialBox } from './mica'
-import { MATERIAL_MARGIN } from '../../utils/workspace/wallpaper-material'
+import { coverBackground, materialBox } from './mica.ts'
+import { MATERIAL_MARGIN } from '../../utils/workspace/wallpaper-material.ts'
 
 const stage = { left: 200, top: 100, width: 1000, height: 600 }
 

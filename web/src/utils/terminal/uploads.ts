@@ -1,8 +1,12 @@
-import { t } from '../../plugins/i18n'
-import { transferError } from '../../api/transfer-error'
-import { MAX_PASTE_PARTS, MAX_UPLOAD_BEGIN_BYTES, type PastePart } from '../../../../shared/paste'
-import { apiContext, apiFetch, apiUrl, isCurrentApi, uuid, type ApiContext } from '../../api/api'
-import { hasFileTransfer, readFileTransfer } from '../browser-file-input'
+import { t } from '../../plugins/i18n.ts'
+import { transferError } from '../../api/transfer-error.ts'
+import {
+  MAX_PASTE_PARTS,
+  MAX_UPLOAD_BEGIN_BYTES,
+  type PastePart,
+} from '../../../../shared/paste.ts'
+import { apiContext, apiFetch, apiUrl, isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
+import { hasFileTransfer, readFileTransfer } from '../browser-file-input.ts'
 
 export interface TerminalUploadState {
   id?: string
@@ -52,7 +56,11 @@ export class TerminalUploads {
   private state?: TerminalUploadState
   private timer?: ReturnType<typeof setTimeout>
   private dismissed?: ReturnType<typeof setTimeout>
-  constructor(private readonly options: UploadOptions) {}
+  private readonly options
+
+  constructor(options: UploadOptions) {
+    this.options = options
+  }
 
   private update(patch: Partial<TerminalUploadState>) {
     if (!this.state) return

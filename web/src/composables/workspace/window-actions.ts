@@ -5,10 +5,10 @@
 import { computed, type ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { keepWindow, useAutomation } from './automation'
-import { useDnd } from './dnd'
-import type { CanvasScene } from '../canvas/scene/scene'
-import type { WindowRef } from '../../utils/workspace/canvas-membership'
+import { keepWindow, useAutomation } from './automation.ts'
+import { useDnd } from './dnd.ts'
+import type { CanvasScene } from '../canvas/scene/scene.ts'
+import type { WindowRef } from '../../utils/workspace/canvas-membership.ts'
 
 export interface WindowActionState {
   /** The window is on a connection that answers, so it can be renamed or closed. */

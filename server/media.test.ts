@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
@@ -286,7 +287,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
   })
   const stream = reads.at(-1)!.stream
   await cancelled.body!.cancel()
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await sleep(20)
   assert.equal(stream.destroyed, true, 'cancellation closes the selected file stream')
   assert(
     stream.bytesRead < bytes.length - 1700000,
@@ -304,17 +305,14 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
 test('range open drops its late stream when session or ticket expires while seeking', async () => {
   for (const revoke of ['session', 'ticket'] as const) {
     let active = true,
-      now = 1000,
-      settle!: (stream: Readable) => void
+      now = 1000
+    const { promise, resolve: settle } = Promise.withResolvers<Readable>()
     const tickets = new MediaTickets(
       () => active,
       async () => ({
         body: Readable.from(['fixture']),
         headers: { 'Content-Length': '7' },
-        readRange: () =>
-          new Promise((resolve) => {
-            settle = resolve
-          }),
+        readRange: () => promise,
       }),
       new Set(),
       () => now,

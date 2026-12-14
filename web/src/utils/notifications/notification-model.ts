@@ -1,7 +1,7 @@
-import { isCompletionToken, sameCompletion } from '../../../../shared/completion'
-import { notificationKey, type CanvasNotification } from '../../../../shared/notification'
-import { aggregateStatus, type ProgramStatus } from '../../../../shared/status'
-import type { RuntimeResource } from '../../api/types'
+import { isCompletionToken, sameCompletion } from '../../../../shared/completion.ts'
+import { notificationKey, type CanvasNotification } from '../../../../shared/notification.ts'
+import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
 export function isCanvasNotification(value: unknown): value is CanvasNotification {
   if (!value || typeof value !== 'object') return false

@@ -1,8 +1,8 @@
 import { shallowRef } from 'vue'
-import type { WindowMetadata } from '../../../../shared/window-metadata'
-import type { LiveWindowMetadata } from '../../utils/workspace/live-resources'
-import { refreshReadFocus } from './terminal-read-focus'
-import { windowSessions, type Session } from './terminal-session'
+import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
+import type { LiveWindowMetadata } from '../../utils/workspace/live-resources.ts'
+import { refreshReadFocus } from './terminal-read-focus.ts'
+import { windowSessions, type Session } from './terminal-session.ts'
 
 /** What connected terminals know of their windows, ahead of the next listing; null once removed. */
 export const liveTerminalMetadata = shallowRef<ReadonlyMap<string, LiveWindowMetadata>>(new Map())

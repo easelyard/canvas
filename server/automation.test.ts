@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -15,7 +16,7 @@ async function prompted(f: Awaited<ReturnType<typeof connectFixture>>, count = 1
   for (let i = 0; i < 400; i++) {
     const prompts = f.store.snapshot().automation.prompts
     if (prompts.length >= count) return prompts
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await sleep(10)
   }
   assert.fail('no prompt reached the browsers')
 }
@@ -634,19 +635,18 @@ test('automation: a request whose CLI has gone takes no “only this time” fro
   const [prompt] = await prompted(f)
   // A read lists the connection three times (its pane, its session's terminal, its target), then
   // joins the question at once.
-  let lists = 0,
-    listed!: () => void
-  const joined = new Promise<void>((resolve) => (listed = resolve))
+  let lists = 0
+  const { promise: joined, resolve: listed } = Promise.withResolvers<void>()
   f.slow.listing = () => {
     if (++lists === 3) listed()
   }
   const live = f.canvas(['automation', 'read', f.terminalId('docs')])
   await joined
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   f.slow.listing = undefined
   stop.abort()
   await gone
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   f.automation.answer(prompt!.id, 'once')
   assert.equal((await live).code, 0, 'the one still waiting is the one allowed')
   assert.deepEqual(f.store.snapshot().automation.prompts, [], 'and nobody is asked again')
@@ -663,11 +663,9 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
   assert.equal(f.store.automation.endedBecause(session), 'terminal')
   const kept = (await f.canvas(['automation', 'start'])).stdout.trim()
   // A start lists the connection twice: the CLI finds its pane, then the start reads it.
-  let lists = 0,
-    listed!: () => void
-  const looking = new Promise<void>((resolve) => (listed = resolve))
-  let reached!: () => void
-  const atStart = new Promise<void>((resolve) => (reached = resolve))
+  let lists = 0
+  const { promise: looking, resolve: listed } = Promise.withResolvers<void>()
+  const { promise: atStart, resolve: reached } = Promise.withResolvers<void>()
   f.slow.listing = () => {
     if (++lists !== 2) return
     reached()
@@ -678,9 +676,9 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
   await atStart
   stop.abort()
   await starting
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   listed()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   assert.ok(f.store.automation.session(kept), 'the pane keeps its session')
   assert.deepEqual(
     f.store.automation.sessionsOf(f.connection.id).map((item) => item.id),
@@ -757,7 +755,7 @@ test('automation: a broken watch on herdr ends its sessions with their rights; a
   f.automation.setExclusive(target(f, 'origin'), true)
   assert.equal(f.follows.length, 1, 'a herdr connection is followed while sessions run on it')
   f.follows[0]!.listener.failed(new Error('herdr went away'))
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert.equal(f.store.automation.session(session), undefined)
   assert.equal(f.store.automation.endedBecause(session), 'lost')
   assert.equal(f.automation.locked(f.runtime.id, 'build'), false)
@@ -861,8 +859,7 @@ test('automation: a takeover idles from its last input; a send waiting on its ou
   // Typed, what remains is a wait, which holds nothing: idle, the takeover goes.
   reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   typed()
-  for (let i = 0; i < 100 && !f.calls.some((call) => call.op === 'send'); i++)
-    await new Promise((resolve) => setTimeout(resolve, 10))
+  for (let i = 0; i < 100 && !f.calls.some((call) => call.op === 'send'); i++) await sleep(10)
   longAgo()
   f.automation.sweep()
   assert.equal(f.automation.locked(f.runtime.id, 'build'), false)
@@ -898,11 +895,9 @@ test('automation: input is counted where it happens, and whatever stops it after
   // connection three times: the CLI finds the pane, the session its terminal, and the target.
   const other = (await f.canvas(['automation', 'start'], 'docs-pane')).stdout.trim()
   f.automation.setTrust(other, 'readwrite')
-  let lists = 0,
-    listed!: () => void
-  const looking = new Promise<void>((resolve) => (listed = resolve))
-  let reached!: () => void
-  const atTarget = new Promise<void>((resolve) => (reached = resolve))
+  let lists = 0
+  const { promise: looking, resolve: listed } = Promise.withResolvers<void>()
+  const { promise: atTarget, resolve: reached } = Promise.withResolvers<void>()
   f.slow.listing = () => {
     if (++lists !== 3) return
     reached()
@@ -918,9 +913,9 @@ test('automation: input is counted where it happens, and whatever stops it after
   await atTarget
   stop.abort()
   await taking
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   listed()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await sleep(50)
   assert.equal(f.automation.locked(f.runtime.id, 'origin'), false)
 })
 
@@ -950,8 +945,7 @@ test('automation: a wait holds no takeover, and stops when the session may no lo
   f.store.updateSettings({ automation: { promptSeconds: 30 } })
   reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   const once = f.canvas(['automation', 'wait', f.terminalId('docs')])
-  for (let i = 0; i < 100 && !f.store.snapshot().automation.prompts.length; i++)
-    await new Promise((resolve) => setTimeout(resolve, 10))
+  for (let i = 0; i < 100 && !f.store.snapshot().automation.prompts.length; i++) await sleep(10)
   f.automation.answer(f.store.snapshot().automation.prompts[0]!.id, 'once')
   await reached
   f.automation.setTrust(session, 'read')

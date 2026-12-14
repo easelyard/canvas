@@ -2,8 +2,13 @@
 // change it. A live stream is another mode of the same control (live-control.ts); the control
 // composes both and says what the card shows.
 import { computed, ref } from 'vue'
-import { notify } from '../notify'
-import { recordingFailure, recordWindow, windowRecording, type RecordingAction } from './recording'
+import { notify } from '../notify.ts'
+import {
+  recordingFailure,
+  recordWindow,
+  windowRecording,
+  type RecordingAction,
+} from './recording.ts'
 
 export function useRecordingMode(
   window: () => { runtimeId: string; spaceId: string; windowId: string },

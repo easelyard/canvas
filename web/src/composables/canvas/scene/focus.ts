@@ -1,15 +1,18 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { apiContext, apiRevision, isCurrentApi } from '../../../api/api'
-import { cardMenuOpen } from '../card-menu'
-import { useDocumentFocus } from '../../document-focus'
-import { hideMobileKeyboard } from '../../terminal/mobile-keyboard'
-import { liveTerminalMetadata } from '../../terminal/terminal-metadata'
-import { prepareTerminalReadFocus, setTerminalReadFocus } from '../../terminal/terminal-read-focus'
-import type { WindowFocus } from '../../../utils/workspace/completion-focus'
-import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types'
-import { windowKey } from '../../../stores/workspace'
-import type { CanvasScene } from './scene'
+import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
+import { cardMenuOpen } from '../card-menu.ts'
+import { useDocumentFocus } from '../../document-focus.ts'
+import { hideMobileKeyboard } from '../../terminal/mobile-keyboard.ts'
+import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
+import {
+  prepareTerminalReadFocus,
+  setTerminalReadFocus,
+} from '../../terminal/terminal-read-focus.ts'
+import type { WindowFocus } from '../../../utils/workspace/completion-focus.ts'
+import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types.ts'
+import { windowKey } from '../../../stores/workspace.ts'
+import type { CanvasScene } from './scene.ts'
 
 /** What holds the user's attention: a maximized card, and the terminal they last chose. */
 export function useCardFocus(scene: CanvasScene) {

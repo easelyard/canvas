@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createServer, type Server } from 'node:http'
@@ -228,7 +229,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
 async function waitFor(check: () => boolean | Promise<boolean>, message: string) {
   for (let i = 0; i < 150; i++) {
     if (await check()) return
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await sleep(20)
   }
   assert.fail(message)
 }

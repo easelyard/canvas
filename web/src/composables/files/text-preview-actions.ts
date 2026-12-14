@@ -1,8 +1,8 @@
 import { computed, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { t } from '../../plugins/i18n'
-import { isMarkdownFile } from '../../utils/notes/markdown'
-import { textCapabilities } from '../../utils/files/code-preview-language'
+import { t } from '../../plugins/i18n.ts'
+import { isMarkdownFile } from '../../utils/notes/markdown.ts'
+import { textCapabilities } from '../../utils/files/code-preview-language.ts'
 
 type View = Record<'rendered' | 'wrap' | 'formatted' | 'highlighted', Ref<boolean>>
 /**

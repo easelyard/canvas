@@ -1,17 +1,24 @@
 import { shallowReactive, watch } from 'vue'
-import { api, apiContext, apiRevision, apiUpload, requireCurrentApi, segment } from '../../api/api'
-import { reportDownloadError } from '../files/downloads'
-import { loadCanvasFile } from '../../utils/files/file-transfer'
-import { attachmentToken } from '../../utils/notes/note-document'
-import type { NoteRange } from '../../utils/notes/note-editing'
+import {
+  api,
+  apiContext,
+  apiRevision,
+  apiUpload,
+  requireCurrentApi,
+  segment,
+} from '../../api/api.ts'
+import { reportDownloadError } from '../files/downloads.ts'
+import { loadCanvasFile } from '../../utils/files/file-transfer.ts'
+import { attachmentToken } from '../../utils/notes/note-document.ts'
+import type { NoteRange } from '../../utils/notes/note-editing.ts'
 import {
   loadNoteClipboard,
   reusedNoteClipboard,
   type NoteClipboard,
-} from '../../utils/notes/note-clipboard'
-import { pendingWrites } from '../pending-writes'
-import type { PastePart } from '../../../../shared/paste'
-import type { Attachment } from '../../api/types'
+} from '../../utils/notes/note-clipboard.ts'
+import { pendingWrites } from '../pending-writes.ts'
+import type { PastePart } from '../../../../shared/paste.ts'
+import type { Attachment } from '../../api/types.ts'
 
 export interface NoteInsertion extends NoteRange {
   content: string

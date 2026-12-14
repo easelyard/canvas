@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Socket } from 'node:net'
@@ -13,7 +14,6 @@ import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import { shownContent } from '../test-grid.ts'
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check: () => boolean | Promise<boolean>) {
   for (let i = 0; i < 100; i++) {
     if (await check()) return
@@ -694,12 +694,12 @@ test('pane menu targets the rendered pane and maps only current native actions',
 })
 
 test('a delayed independent selection read never holds the endpoint keyboard lane', async (t) => {
-  let started = false,
-    complete!: (value: unknown) => void
+  const { promise, resolve: complete } = Promise.withResolvers<unknown>()
+  let started = false
   const f = await fixture(t, {
     readSelection: () => {
       started = true
-      return new Promise((resolve) => (complete = resolve))
+      return promise
     },
   })
   const client = await f.connect()

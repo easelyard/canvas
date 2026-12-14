@@ -4,9 +4,9 @@ import {
   clearInstancePreferences,
   pruneCanvasLocations,
   pruneInstancePreferences,
-} from './local-preferences'
-import { terminalIdentityKey } from './terminal/terminal-identity'
-import type { Connection, Runtime } from '../api/types'
+} from './local-preferences.ts'
+import { terminalIdentityKey } from './terminal/terminal-identity.ts'
+import type { Connection, Runtime } from '../api/types.ts'
 
 function storage(): Storage {
   const values = new Map<string, string>()

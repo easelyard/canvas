@@ -3,9 +3,8 @@ import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+const sourceRoot = dirname(import.meta.dirname)
 
 async function isolated(
   t: TestContext,
@@ -49,20 +48,16 @@ const connection = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport
 ${body}
 `
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--input-type=module', '--eval', script],
-      {
-        cwd: sourceRoot,
-        env: {
-          PATH: `${bin}:${process.env.PATH || '/usr/bin:/bin'}`,
-          LANG: 'C.UTF-8',
-          CANVAS_AUTHORITY_TEST_ROOT: root,
-          ...env,
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', script], {
+      cwd: sourceRoot,
+      env: {
+        PATH: `${bin}:${process.env.PATH || '/usr/bin:/bin'}`,
+        LANG: 'C.UTF-8',
+        CANVAS_AUTHORITY_TEST_ROOT: root,
+        ...env,
       },
-    )
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let output = ''
     child.stdout.on('data', (chunk) => (output += chunk))
     child.stderr.on('data', (chunk) => (output += chunk))

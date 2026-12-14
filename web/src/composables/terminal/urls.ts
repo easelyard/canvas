@@ -1,6 +1,6 @@
-import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
+import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { computed, shallowRef } from 'vue'
-import { api, apiUrl, requireCurrentApi, uuid, type ApiContext } from '../../api/api'
+import { api, apiUrl, requireCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
 
 interface UrlRequest {
   id: string

@@ -21,8 +21,8 @@ import {
   type SitePreviewManifest,
   type SitePreviewPending,
   type SitePreviewReady,
-} from '../shared/site-preview'
-import { originAllowed } from './ancestors'
+} from '../shared/site-preview.ts'
+import { originAllowed } from './ancestors.ts'
 
 declare const __CANVAS_PREVIEW_ANCESTORS__: string[]
 

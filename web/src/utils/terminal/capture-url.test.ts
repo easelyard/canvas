@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { captureUrl } from './capture-url'
+import { captureUrl } from './capture-url.ts'
 
 test('capture paths resolve under each viewer API base and retain application bootstrap query/hash', () => {
   const path = '/login?ticket=fixture#return'

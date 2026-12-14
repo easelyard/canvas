@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createFeatureHeader } from './feature-header'
+import { createFeatureHeader } from './feature-header.ts'
 
 test('feature header keeps the newest page owner across overlapping mounts and unmounts', () => {
   const header = createFeatureHeader()

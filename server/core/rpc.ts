@@ -74,11 +74,15 @@ export class CoreStream {
   private started = false
   private ended = false
   private closeReason?: Record<string, unknown>
-  constructor(
-    readonly channel: number,
-    private readonly rpc: CoreRpc,
-    private readonly automaticInput = false,
-  ) {}
+  readonly channel
+  private readonly rpc
+  private readonly automaticInput
+
+  constructor(channel: number, rpc: CoreRpc, automaticInput = false) {
+    this.channel = channel
+    this.rpc = rpc
+    this.automaticInput = automaticInput
+  }
   onData(listener: Listener<Buffer>): Disposable {
     this.dataListeners.add(listener)
     this.started = true
@@ -204,18 +208,12 @@ export class CoreRpc {
   private readonly retired = new Set<number>()
   private readonly closeListeners = new Set<(error: Error) => void>()
   private failure?: Error
-  private resolveReady!: (rpc: CoreRpc) => void
-  private rejectReady!: (error: Error) => void
-  private readonly ready: Promise<CoreRpc>
+  private readonly ready = Promise.withResolvers<CoreRpc>()
   private readonly deadline: ReturnType<typeof setTimeout>
   get connected(): boolean {
     return !this.closed
   }
   private constructor(socket: Duplex, options: CoreCallOptions) {
-    this.ready = new Promise((resolve, reject) => {
-      this.resolveReady = resolve
-      this.rejectReady = reject
-    })
     this.socket = socket
     this.deadline = setTimeout(
       () => this.fail(new Error('Core handshake timed out')),
@@ -224,7 +222,7 @@ export class CoreRpc {
     this.deadline.unref()
     const abort = () => this.fail(new DOMException('Core connection cancelled', 'AbortError'))
     options.signal?.addEventListener('abort', abort, { once: true })
-    void this.ready.then(
+    void this.ready.promise.then(
       () => options.signal?.removeEventListener('abort', abort),
       () => options.signal?.removeEventListener('abort', abort),
     )
@@ -264,14 +262,14 @@ export class CoreRpc {
   static connect(socketPath: string, options: CoreCallOptions = {}): Promise<CoreRpc> {
     if (options.signal?.aborted)
       return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))
-    return new CoreRpc(createConnection(socketPath), options).ready
+    return new CoreRpc(createConnection(socketPath), options).ready.promise
   }
   static connectSocket(socket: Duplex, options: CoreCallOptions = {}): Promise<CoreRpc> {
     if (options.signal?.aborted) {
       socket.destroy()
       return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))
     }
-    return new CoreRpc(socket, options).ready
+    return new CoreRpc(socket, options).ready.promise
   }
   onClose(listener: (error: Error) => void): Disposable {
     this.closeListeners.add(listener)
@@ -466,7 +464,7 @@ export class CoreRpc {
       this.hello = hello as unknown as CoreHello
       this.framed = true
       clearTimeout(this.deadline)
-      this.resolveReady(this)
+      this.ready.resolve(this)
     }
     while (this.input.length >= HEADER) {
       const channel = this.input.readUInt32LE(0),
@@ -561,7 +559,7 @@ export class CoreRpc {
     this.failure = error
     clearTimeout(this.deadline)
     this.socket.destroy()
-    this.rejectReady(error)
+    this.ready.reject(error)
     for (const [id, pending] of this.pending) {
       this.clear(id)
       pending.reject(error)

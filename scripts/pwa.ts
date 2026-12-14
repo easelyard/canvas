@@ -1,6 +1,6 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa'
 import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { cachedCodePreview, cachedFont, shellNavigation } from '../web/src/utils/pwa-routes.ts'
 
 const notificationSource = readFileSync(
@@ -9,7 +9,7 @@ const notificationSource = readFileSync(
 )
 export const notificationWorker = {
   connection: notificationSource,
-  fileName: `assets/notification-worker-${createHash('sha256').update(notificationSource).digest('hex').slice(0, 12)}.js`,
+  fileName: `assets/notification-worker-${hash('sha256', notificationSource).slice(0, 12)}.js`,
 }
 
 export const pwaOptions: Partial<VitePWAOptions> = {

@@ -1,5 +1,5 @@
 // Deploying this CLI on a machine: one payload per content hash, and the `canvas` launcher.
-import { createHash, randomBytes } from 'node:crypto'
+import { hash as digest, randomBytes } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -138,8 +138,7 @@ export async function install(
   try {
     if (!hash || !/^[a-f0-9]{64}$/u.test(hash)) throw new Refusal('Invalid Canvas CLI hash')
     const bytes = await readFile(incoming)
-    if (createHash('sha256').update(bytes).digest('hex') !== hash)
-      throw new Refusal('Canvas CLI checksum mismatch')
+    if (digest('sha256', bytes) !== hash) throw new Refusal('Canvas CLI checksum mismatch')
     await safeDirectory(root)
     const to = join(root, hash),
       payload = join(to, 'canvas.mjs')
@@ -150,7 +149,7 @@ export async function install(
       if (code !== 'EEXIST' && code !== 'ENOTEMPTY' && !(windows && code === 'EPERM')) throw error
       // A payload already there wins, as it holds the same bytes; a damaged one is replaced.
       const present = await readFile(payload).catch(() => undefined)
-      if (!present || createHash('sha256').update(present).digest('hex') !== hash) {
+      if (!present || digest('sha256', present) !== hash) {
         await rm(to, { recursive: true, force: true })
         await rename(from, to)
       }

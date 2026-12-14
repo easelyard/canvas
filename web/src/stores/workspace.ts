@@ -7,37 +7,37 @@ import {
   useIntervalFn,
   useNow,
 } from '@vueuse/core'
-import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api'
-import { subscribeState } from '../api/state-events'
-import { runtimeIdentity } from '../../../shared/connection-endpoint'
-import { t } from '../plugins/i18n'
-import { notify } from '../composables/notify'
-import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status'
+import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api.ts'
+import { subscribeState } from '../api/state-events.ts'
+import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
+import { t } from '../plugins/i18n.ts'
+import { notify } from '../composables/notify.ts'
+import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
 import {
   focusedCompletionStatus,
   projectFocusedResources,
   type FocusedStatus,
-} from '../utils/workspace/completion-focus'
-import { mergeLiveResources, newerListings } from '../utils/workspace/live-resources'
-import { RetryDelay } from '../utils/workspace/retry-delay'
-import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order'
-import { workingSet } from '../utils/workspace/working-set'
-import { useDnd } from '../composables/workspace/dnd'
-import { retainBackgrounds } from '../composables/workspace/backgrounds'
-import { applyComposers } from '../composables/terminal/composers'
-import { clearCaptureTrust } from '../composables/terminal/capture-trust'
-import { hideMobileKeyboard } from '../composables/terminal/mobile-keyboard'
-import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata'
-import { terminalReadFocus } from '../composables/terminal/terminal-read-focus'
+} from '../utils/workspace/completion-focus.ts'
+import { mergeLiveResources, newerListings } from '../utils/workspace/live-resources.ts'
+import { RetryDelay } from '../utils/workspace/retry-delay.ts'
+import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
+import { workingSet } from '../utils/workspace/working-set.ts'
+import { useDnd } from '../composables/workspace/dnd.ts'
+import { retainBackgrounds } from '../composables/workspace/backgrounds.ts'
+import { applyComposers } from '../composables/terminal/composers.ts'
+import { clearCaptureTrust } from '../composables/terminal/capture-trust.ts'
+import { hideMobileKeyboard } from '../composables/terminal/mobile-keyboard.ts'
+import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata.ts'
+import { terminalReadFocus } from '../composables/terminal/terminal-read-focus.ts'
 import {
   acknowledgeTerminalMetadata,
   clearTerminals,
   hasLiveTerminal,
   retainTerminalMetadata,
-} from '../composables/terminal/terminals'
-import { closeTrustedPreview } from '../composables/files/trusted-preview'
-import { applyContentFont, resetContentFont } from '../composables/settings/content-font'
-import { defaultWindowSize } from '../../../shared/window-size'
+} from '../composables/terminal/terminals.ts'
+import { closeTrustedPreview } from '../composables/files/trusted-preview.ts'
+import { applyContentFont, resetContentFont } from '../composables/settings/content-font.ts'
+import { defaultWindowSize } from '../../../shared/window-size.ts'
 import {
   isTerminalNode,
   type Canvas,
@@ -46,10 +46,10 @@ import {
   type RuntimeResource,
   type TerminalCanvasNode,
   type WindowSize,
-} from '../api/types'
-import { useEditsStore } from './edits'
-import { useSessionStore } from './session'
-import { useViewStore } from './view'
+} from '../api/types.ts'
+import { useEditsStore } from './edits.ts'
+import { useSessionStore } from './session.ts'
+import { useViewStore } from './view.ts'
 
 export const windowKey = (window: { runtimeId: string; windowId: string }) =>
   `${window.runtimeId}/${window.windowId}`

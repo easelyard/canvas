@@ -1,6 +1,6 @@
 import { onBeforeUnmount, watch, type Ref } from 'vue'
-import { useMobileLayout } from '../mobile-layout'
-import { bindDocumentInput } from './document-input'
+import { useMobileLayout } from '../mobile-layout.ts'
+import { bindDocumentInput } from './document-input.ts'
 
 /** One iframe per resource survives card remounts, maximize and canvas switches.
  * `moveBefore` keeps the frame's document alive while it changes parent; browsers

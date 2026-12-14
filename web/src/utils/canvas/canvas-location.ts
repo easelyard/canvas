@@ -1,8 +1,8 @@
-import type { CanvasViewport } from '../../composables/mobile-layout'
-import { idSource, isId } from '../../../../shared/ids'
-import { isBrowserInstance } from '../instances/instance-id'
-import { retainPage, type OverviewPage } from './overview-paging'
-import { systemCanvases, type SystemCanvas } from '../../../../shared/system-canvases'
+import type { CanvasViewport } from '../../composables/mobile-layout.ts'
+import { idSource, isId } from '../../../../shared/ids.ts'
+import { isBrowserInstance } from '../instances/instance-id.ts'
+import { retainPage, type OverviewPage } from './overview-paging.ts'
+import { systemCanvases, type SystemCanvas } from '../../../../shared/system-canvases.ts'
 
 export interface CanvasCamera {
   x: number

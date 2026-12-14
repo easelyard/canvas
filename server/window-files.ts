@@ -35,7 +35,10 @@ export interface WindowFileOptions {
  */
 export class WindowFileService {
   private readonly active = new Map<AbortController, Access & { transfer: boolean }>()
-  constructor(private readonly options: WindowFileOptions) {
+  private readonly options
+
+  constructor(options: WindowFileOptions) {
+    this.options = options
     options.store.on('sessions', this.invalidate)
     options.store.on('change', this.invalidate)
   }

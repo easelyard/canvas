@@ -1,6 +1,6 @@
 // `canvas assets`: keep files from this terminal in Canvas, and take them back.
 import { randomBytes } from 'node:crypto'
-import { constants, createWriteStream } from 'node:fs'
+import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -185,21 +185,17 @@ export async function push(
     async (current) => {
       await answer(current)
       for (const file of files) {
-        const handle = await open(file.connection, constants.O_RDONLY | constants.O_NOFOLLOW)
-        try {
-          let sent = 0
-          for await (const chunk of handle.createReadStream({
-            autoClose: false,
-          }) as AsyncIterable<Buffer>) {
-            sent += chunk.length
-            if (sent > file.size) throw new CanvasError(`${file.path} changed while it was sent`)
-            if (!current.socket.write(chunk)) await writable(current.socket)
-            if (current.socket.destroyed) throw new CanvasError('Canvas connection closed')
-          }
-          if (sent !== file.size) throw new CanvasError(`${file.path} changed while it was sent`)
-        } finally {
-          await handle.close()
+        await using handle = await open(file.connection, constants.O_RDONLY | constants.O_NOFOLLOW)
+        let sent = 0
+        for await (const chunk of handle.createReadStream({
+          autoClose: false,
+        }) as AsyncIterable<Buffer>) {
+          sent += chunk.length
+          if (sent > file.size) throw new CanvasError(`${file.path} changed while it was sent`)
+          if (!current.socket.write(chunk)) await writable(current.socket)
+          if (current.socket.destroyed) throw new CanvasError('Canvas connection closed')
         }
+        if (sent !== file.size) throw new CanvasError(`${file.path} changed while it was sent`)
       }
       const done = await answer(current, 10 * 60_000)
       const changed = Array.isArray(done.changed) ? done.changed.length : 0,
@@ -303,12 +299,7 @@ export async function pull(
       })
       // Nothing is written when anything would be overwritten.
       for (const target of targets)
-        if (
-          await lstat(target).then(
-            () => true,
-            () => false,
-          )
-        )
+        if (await lstat(target).catch(() => undefined))
           throw new CanvasError(`already exists: ${target}`)
       const written: string[] = []
       try {
@@ -316,14 +307,11 @@ export async function pull(
           const target = targets[index]!,
             partial = `${target}.${randomBytes(4).toString('hex')}.canvas-part`
           await mkdir(dirname(target), { recursive: true })
-          const output = createWriteStream(partial, { flags: 'wx', mode: 0o600 })
-          written.push(partial)
-          for await (const chunk of current.lines.bytes(file.size)) {
-            if (!output.write(chunk)) await writable(output)
+          {
+            await using output = await open(partial, 'wx', 0o600)
+            written.push(partial)
+            await output.writeFile(current.lines.bytes(file.size))
           }
-          await new Promise<void>((resolve, reject) =>
-            output.end((error?: Error | null) => (error ? reject(error) : resolve())),
-          )
           // A link never replaces a file that appeared meanwhile, as a rename would.
           await link(partial, target).catch((error: NodeJS.ErrnoException) => {
             throw error.code === 'EEXIST' ? new CanvasError(`already exists: ${target}`) : error

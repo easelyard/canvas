@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { build } from 'esbuild'
 import { bundleOptions } from './cli-bundle.ts'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
+const root = dirname(import.meta.dirname)
 
 // A server copies its one-file CLI to every machine it connects, and nothing beside it. Built the
 // way `canvas.mjs` is, alone in an empty folder, the bundle must still have its terminal engine.

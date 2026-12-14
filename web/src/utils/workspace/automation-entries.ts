@@ -2,7 +2,7 @@ import type {
   AutomationEventRow,
   AutomationLogRow,
   AutomationLogTarget,
-} from '../../../../shared/automation'
+} from '../../../../shared/automation.ts'
 
 // What a timeline says, whichever rows it is built from: a session's rows, or one terminal's. The
 // same action on the same terminal is one entry with its count, so a burst reads as one line.

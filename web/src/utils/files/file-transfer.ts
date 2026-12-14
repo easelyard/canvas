@@ -1,11 +1,11 @@
-import { apiContext } from '../../api/api'
-import { instances } from '../../composables/instances/instances'
-import { sessionToken } from '../instances/instance-session'
-import { readReferencedFile, type CanvasFileReference } from './file-reference'
-import { copyText } from '../clipboard'
-import { NOTE_CLIPBOARD_TYPE, type NoteClipboard } from '../notes/note-clipboard'
-import { beginCopyFeedback } from '../copy-feedback'
-import type { Attachment } from '../../api/types'
+import { apiContext } from '../../api/api.ts'
+import { instances } from '../../composables/instances/instances.ts'
+import { sessionToken } from '../instances/instance-session.ts'
+import { readReferencedFile, type CanvasFileReference } from './file-reference.ts'
+import { copyText } from '../clipboard.ts'
+import { NOTE_CLIPBOARD_TYPE, type NoteClipboard } from '../notes/note-clipboard.ts'
+import { beginCopyFeedback } from '../copy-feedback.ts'
+import type { Attachment } from '../../api/types.ts'
 
 function sourceAccess(id: string) {
   const instance = instances.value.find((value) => value.id === id)

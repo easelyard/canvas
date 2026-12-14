@@ -1,4 +1,4 @@
-import { inputKind } from '../../../../shared/log-line'
+import { inputKind } from '../../../../shared/log-line.ts'
 
 /** Keys and pastes, kept until taken so that they can be sent again. */
 interface Owed {
@@ -21,12 +21,15 @@ export class TerminalView {
   private owed: Owed[] = []
   /** The server has taken every message up to this one. */
   taken = 0
-  constructor(
-    /** Random, so no other page's view has it. */
-    readonly id: string,
-    /** Whether the view is maximized now, which a new channel tells the server. */
-    readonly maximized: () => boolean = () => false,
-  ) {}
+  /** Random, so no other page's view has it. */
+  readonly id
+  /** Whether the view is maximized now, which a new channel tells the server. */
+  readonly maximized
+
+  constructor(id: string, maximized: () => boolean = () => false) {
+    this.id = id
+    this.maximized = maximized
+  }
   /** Another channel for this view: a later one is never mistaken for an earlier one. */
   attempt() {
     return ++this.attempts

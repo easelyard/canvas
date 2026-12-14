@@ -3,16 +3,21 @@
 // the site works while Canvas is open and after it closes. This page hands the ZIP over once per
 // version and only says which Asset to show and where the site is.
 import { computed, ref, shallowReactive, watch, type Ref } from 'vue'
-import { blobUrl } from '../../../../shared/blob-url'
-import { sitePreviewBoot } from '../../../../shared/site-preview'
-import { apiContext, apiFetch, segment } from '../../api/api'
-import { assetFileName, type AssetView } from '../../../../shared/assets'
-import { assetLabel, downloadAsset } from './assets'
-import { reportDownloadError } from './downloads'
-import { downloadMedia } from './media'
-import { activeInstance } from '../instances/instances'
-import { useRetainedFrame } from './retained-frame'
-import { connectSite, type SitePayload, type SiteSession, type SiteState } from './site-connection'
+import { blobUrl } from '../../../../shared/blob-url.ts'
+import { sitePreviewBoot } from '../../../../shared/site-preview.ts'
+import { apiContext, apiFetch, segment } from '../../api/api.ts'
+import { assetFileName, type AssetView } from '../../../../shared/assets.ts'
+import { assetLabel, downloadAsset } from './assets.ts'
+import { reportDownloadError } from './downloads.ts'
+import { downloadMedia } from './media.ts'
+import { activeInstance } from '../instances/instances.ts'
+import { useRetainedFrame } from './retained-frame.ts'
+import {
+  connectSite,
+  type SitePayload,
+  type SiteSession,
+  type SiteState,
+} from './site-connection.ts'
 import {
   listSite,
   maxSiteBytes,
@@ -23,7 +28,7 @@ import {
   siteOrigin,
   sitePlan,
   siteVersion,
-} from '../../utils/files/site-preview'
+} from '../../utils/files/site-preview.ts'
 
 const template = import.meta.env.VITE_CANVAS_SITE_PREVIEW as string | undefined
 /** A frontend built without a preview origin, or not served securely, has no site preview. */

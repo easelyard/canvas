@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createServer as createHttpServer } from 'node:http'
@@ -13,7 +14,7 @@ import { CONNECT_PATH } from '../shared/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
 import { pairCanvas } from './connect.ts'
 import { saveConfig } from './config.ts'
-import { cliArgs, cliLoader } from './test-cli.ts'
+import { cliArgs, runNode } from './test-cli.ts'
 
 const token = 'A'.repeat(43)
 const code = 'B'.repeat(43)
@@ -36,7 +37,7 @@ async function pairServer(
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  t.after(() => server[Symbol.asyncDispose]())
   const { port } = server.address() as { port: number }
   return { url: `http://127.0.0.1:${port}`, requests }
 }
@@ -134,20 +135,14 @@ test('one machine stays paired with one Canvas instance unless moved on purpose'
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-own-build-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const report = () =>
-    `import { ownBuild } from ${JSON.stringify(new URL('./connect.ts', import.meta.url).href)}\nconsole.log(JSON.stringify(await ownBuild()))\n`
+  const report = `import { ownBuild } from ${JSON.stringify(import.meta.resolve('./connect.ts'))}\nconsole.log(JSON.stringify(await ownBuild()))\n`
   const run = async (extension: '.mjs' | '.mts') => {
     const shim = join(root, `own-build${extension}`)
-    await writeFile(shim, report())
-    const child = spawn(process.execPath, ['--import', cliLoader, shim], {
+    await writeFile(shim, report)
+    const { code, stdout, stderr } = await runNode([shim], {
       cwd: root,
       env: { PATH: process.env.PATH, HOME: root },
     })
-    let stdout = '',
-      stderr = ''
-    child.stdout.on('data', (data) => (stdout += data))
-    child.stderr.on('data', (data) => (stderr += data))
-    const code = await new Promise<number | null>((resolve) => child.once('close', resolve))
     assert.equal(code, 0, stderr)
     return { shim, build: JSON.parse(stdout) as { version: string; hash: string } }
   }
@@ -155,9 +150,7 @@ test('a source CLI has no build hash, and a built one hashes its own entry', asy
   assert.equal(built.build.version, buildInfo.version)
   assert.equal(
     built.build.hash,
-    createHash('sha256')
-      .update(await readFile(built.shim))
-      .digest('hex'),
+    hash('sha256', await readFile(built.shim)),
     'a deployed .mjs CLI names itself by its content',
   )
   // A source entry is TypeScript, which no build hash names: the server's build is the machine's.
@@ -175,8 +168,7 @@ async function machineServer(
   const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 16 * 1024 * 1024 })
   const hellos: Array<Record<string, unknown>> = []
   const headers: Array<Record<string, unknown>> = []
-  let answered!: (value: unknown) => void
-  const result = new Promise<unknown>((resolve) => (answered = resolve))
+  const { promise: result, resolve: answered } = Promise.withResolvers<unknown>()
   sockets.on('connection', (socket) => {
     let stage = 'auth'
     socket.on('message', (data: Buffer, binary: boolean) => {
@@ -233,37 +225,23 @@ async function machineServer(
   t.after(async () => {
     for (const socket of sockets.clients) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server[Symbol.asyncDispose]()
   })
   return { url: `http://127.0.0.1:${port}`, hellos, headers, result, sockets }
 }
 
 /** Runs the CLI on this machine against an endpoint it is configured for. */
-function runCli(
-  home: string,
-  configDirectory: string,
-  args: string[],
-  env: NodeJS.ProcessEnv = {},
-) {
-  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, cliArgs(args), {
-      cwd: home,
-      env: {
-        PATH: process.env.PATH,
-        HOME: home,
-        LANG: 'C.UTF-8',
-        XDG_CONFIG_HOME: configDirectory,
-        HERDR_SOCKET_PATH: join(home, 'herdr.sock'),
-        HERDR_PANE_ID: 'w1:p1',
-        ...env,
-      },
-    })
-    let stdout = '',
-      stderr = ''
-    child.stdout.on('data', (data) => (stdout += data))
-    child.stderr.on('data', (data) => (stderr += data))
-    child.once('error', reject)
-    child.once('close', (code) => resolve({ code, stdout, stderr }))
+function runCli(home: string, configDirectory: string, args: string[]) {
+  return runNode(cliArgs(args), {
+    cwd: home,
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      LANG: 'C.UTF-8',
+      XDG_CONFIG_HOME: configDirectory,
+      HERDR_SOCKET_PATH: join(home, 'herdr.sock'),
+      HERDR_PANE_ID: 'w1:p1',
+    },
   })
 }
 
@@ -301,8 +279,8 @@ test('a matching build runs the command over the machine connection', async (t) 
 
 test('another build is fetched, installed under its hash and re-executed with the same arguments', async (t) => {
   const bytes = Buffer.from('console.log(JSON.stringify(process.argv.slice(2)))\nprocess.exit(7)\n')
-  const hash = createHash('sha256').update(bytes).digest('hex')
-  const server = await machineServer(t, { mode: 'upgrade', bytes, hash })
+  const digest = hash('sha256', bytes)
+  const server = await machineServer(t, { mode: 'upgrade', bytes, hash: digest })
   const machine = await pairMachine(t, server.url)
   const result = await runCli(machine.home, machine.configDirectory, [
     'open',
@@ -310,7 +288,7 @@ test('another build is fetched, installed under its hash and re-executed with th
   ])
   assert.equal(result.code, 7, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout), ['open', 'https://example.test/page'])
-  const installed = join(machine.home, '.local/share/canvas/cli', hash, 'canvas.mjs')
+  const installed = join(machine.home, '.local/share/canvas/cli', digest, 'canvas.mjs')
   assert.deepEqual(await readFile(installed), bytes)
 })
 
@@ -349,7 +327,7 @@ test('a foreground connection answers the machine operations the server asks for
   const deadline = Date.now() + 10_000
   while (!stderr.includes('canvas: connected to Fixture')) {
     if (Date.now() > deadline) assert.fail(`foreground never connected: ${stderr}`)
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    await sleep(25)
   }
   // The foreground is registered; the server asks this machine which candidates are files.
   const [socket] = [...server.sockets.clients]
@@ -368,7 +346,7 @@ test('a foreground connection answers the machine operations the server asks for
   assert.equal(server.hellos.length, 1)
   assert.equal(server.hellos[0]!.role, 'foreground')
   child.kill('SIGTERM')
-  await new Promise<void>((resolve) => child.once('close', () => resolve()))
+  await once(child, 'close')
 })
 
 test('the connect command refuses an incomplete pairing URL without a stack trace', async (t) => {

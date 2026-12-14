@@ -12,7 +12,10 @@ import {
   type ShallowRef,
 } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
-import { MATERIAL_MARGIN, type WallpaperMaterial } from '../../utils/workspace/wallpaper-material'
+import {
+  MATERIAL_MARGIN,
+  type WallpaperMaterial,
+} from '../../utils/workspace/wallpaper-material.ts'
 
 export interface Box {
   left: number

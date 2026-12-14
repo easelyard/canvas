@@ -2,12 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // The browser cannot load Node.js built-ins: Vite replaces them with a stub that throws when used,
 // so a shared module that imports one breaks only the code path that touches it. Every module the
 // web app reaches, its own and the shared ones, stays free of them.
-const connection = fileURLToPath(new URL('.', import.meta.url))
+const connection = import.meta.dirname
 const entry = path.join(connection, 'main.ts')
 
 const imports = (code: string) =>

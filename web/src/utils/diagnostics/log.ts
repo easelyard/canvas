@@ -2,7 +2,7 @@
  * The browser's diagnostic log: where its lines go and how much of them it keeps. The line
  * itself, and what a line may carry, is `shared/log-line.ts`.
  */
-import { logTime, type LogEvent, type LogFields } from '../../../../shared/log-line'
+import { logTime, type LogEvent, type LogFields } from '../../../../shared/log-line.ts'
 
 /** The log keeps at most this much, and drops its oldest batches for the newest. */
 export const LOG_CAP = 50 * 1024 * 1024

@@ -1,5 +1,5 @@
-import { canvasAgents, type CanvasAgent } from './canvas-agents'
-import type { RuntimeResource } from '../../api/types'
+import { canvasAgents, type CanvasAgent } from './canvas-agents.ts'
+import type { RuntimeResource } from '../../api/types.ts'
 
 /** A settled (idle or unknown) window stays in the working set this long after it was last read. */
 export const WORKING_SET_RECENT_MS = 15 * 60_000

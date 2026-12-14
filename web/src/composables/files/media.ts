@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { mediaPath } from '../../../../shared/blob-url'
-import { api, apiContext, apiRevision, apiUrl, isCurrentApi } from '../../api/api'
+import { mediaPath } from '../../../../shared/blob-url.ts'
+import { api, apiContext, apiRevision, apiUrl, isCurrentApi } from '../../api/api.ts'
 
 export async function mediaTicket(
   path: string,

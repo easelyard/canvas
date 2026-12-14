@@ -1,13 +1,13 @@
-import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
+import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { computed, shallowRef } from 'vue'
-import { apiUrl } from '../../api/api'
-import { notify } from '../notify'
-import { readAsset } from './assets'
-import { downloadMedia } from './media'
-import { filePreview, type FilePreview } from '../../utils/files/file-preview'
-import { assetFileName, type AssetFileView, type AssetView } from '../../../../shared/assets'
-import { blobUrl } from '../../../../shared/blob-url'
-import { assetLabel } from './assets'
+import { apiUrl } from '../../api/api.ts'
+import { notify } from '../notify.ts'
+import { readAsset } from './assets.ts'
+import { downloadMedia } from './media.ts'
+import { filePreview, type FilePreview } from '../../utils/files/file-preview.ts'
+import { assetFileName, type AssetFileView, type AssetView } from '../../../../shared/assets.ts'
+import { blobUrl } from '../../../../shared/blob-url.ts'
+import { assetLabel } from './assets.ts'
 
 export interface DownloadPreview {
   id: string

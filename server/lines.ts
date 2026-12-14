@@ -12,7 +12,11 @@ export class LineTooLong extends Error {
  */
 export class LineSplitter {
   private pending: Buffer = Buffer.alloc(0)
-  constructor(private readonly max: number) {}
+  private readonly max
+
+  constructor(max: number) {
+    this.max = max
+  }
   /** The lines this chunk completes, without their newline. Throws `LineTooLong`. */
   push(chunk: Uint8Array): Buffer[] {
     this.pending = this.pending.length

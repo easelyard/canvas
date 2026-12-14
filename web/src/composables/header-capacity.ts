@@ -1,6 +1,6 @@
 import { computed, type Ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
-import { headerShortcuts, type HeaderOrder } from '../utils/header-capacity'
+import { headerShortcuts, type HeaderOrder } from '../utils/header-capacity.ts'
 
 /**
  * Whether each of a header's shortcuts shows on it, rather than in its menu: on a touch header,

@@ -1,4 +1,4 @@
-import { PAGE_GESTURE_IDLE_MS } from './canvas/overview-paging'
+import { PAGE_GESTURE_IDLE_MS } from './canvas/overview-paging.ts'
 
 /** A wheel stream keeps its owner through momentum and moving content. */
 export class WheelOwner<T> {

@@ -1,11 +1,11 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
-import type { Attachment } from '../../api/types'
+import type { Attachment } from '../../api/types.ts'
 
 import {
   attachmentToken,
   attachmentTokens as attachmentPattern,
-} from '../../../../shared/attachment'
+} from '../../../../shared/attachment.ts'
 export { attachmentToken }
 
 /** Plain paragraphs and atomic references keep note storage independent of editor internals. */

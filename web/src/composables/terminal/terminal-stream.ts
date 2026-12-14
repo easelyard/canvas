@@ -1,31 +1,31 @@
-import { isCompletionToken } from '../../../../shared/completion'
-import { isLayoutToken } from '../../../../shared/pane-context'
-import { isMouseAreas } from '../../../../shared/terminal-mouse'
-import { isWindowMetadata } from '../../../../shared/window-metadata'
-import { apiContext, isCurrentApi, uuid } from '../../api/api'
-import { t } from '../../plugins/i18n'
-import { sameTerminalGrid } from '../../utils/terminal/terminal-geometry'
-import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect'
-import { disconnectDownloads, receiveDownload } from '../files/downloads'
-import { receiveWindowState, removeWindowStates } from './window-states'
-import { receiveDirectory } from './directories'
-import type { TerminalConnection } from '../../utils/terminal/terminal-channels'
-import { log, logging } from '../../utils/diagnostics/log'
-import { openTerminalConnection, terminalAccess } from './terminal-connection'
+import { isCompletionToken } from '../../../../shared/completion.ts'
+import { isLayoutToken } from '../../../../shared/pane-context.ts'
+import { isMouseAreas } from '../../../../shared/terminal-mouse.ts'
+import { isWindowMetadata } from '../../../../shared/window-metadata.ts'
+import { apiContext, isCurrentApi, uuid } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import { sameTerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
+import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect.ts'
+import { disconnectDownloads, receiveDownload } from '../files/downloads.ts'
+import { receiveWindowState, removeWindowStates } from './window-states.ts'
+import { receiveDirectory } from './directories.ts'
+import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
+import { log, logging } from '../../utils/diagnostics/log.ts'
+import { openTerminalConnection, terminalAccess } from './terminal-connection.ts'
 import {
   liveTerminalMetadata,
   metadataKey,
   metadataPublishedAt,
   sawServerTime,
   updateMetadata,
-} from './terminal-metadata'
+} from './terminal-metadata.ts'
 import {
   endFocusSize,
   present,
   schedulePresentation,
   updateFocusSize,
-} from './terminal-presentation'
-import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus'
+} from './terminal-presentation.ts'
+import { refreshReadFocus, syncViewVisibility } from './terminal-read-focus.ts'
 import {
   afterPaint,
   claimFocus,
@@ -35,10 +35,10 @@ import {
   windowSessions,
   type CompletionFrame,
   type Session,
-} from './terminal-session'
-import { receiveUrl } from './urls'
-import { playBellSound } from '../notifications/notification-settings'
-import type { TerminalGraphics } from '../../../../shared/terminal-graphics'
+} from './terminal-session.ts'
+import { receiveUrl } from './urls.ts'
+import { playBellSound } from '../notifications/notification-settings.ts'
+import type { TerminalGraphics } from '../../../../shared/terminal-graphics.ts'
 
 // A session's stream: the connection, what arrives on it, and when the screen shows it.
 

@@ -1,18 +1,22 @@
 import { defineStore } from 'pinia'
 import { createEventHook } from '@vueuse/core'
-import { apiContext, isCurrentApi, orderedWrite, requireCurrentApi, segment } from '../api/api'
-import { createAutosave } from '../utils/autosave'
-import { notify } from '../composables/notify'
-import { createKeepaliveCopies, guardPageExit, pendingWrites } from '../composables/pending-writes'
-import { createLayoutSaves, type LayoutPatch } from '../utils/canvas/layout-saves'
+import { apiContext, isCurrentApi, orderedWrite, requireCurrentApi, segment } from '../api/api.ts'
+import { createAutosave } from '../utils/autosave.ts'
+import { notify } from '../composables/notify.ts'
+import {
+  createKeepaliveCopies,
+  guardPageExit,
+  pendingWrites,
+} from '../composables/pending-writes.ts'
+import { createLayoutSaves, type LayoutPatch } from '../utils/canvas/layout-saves.ts'
 import {
   createPendingEdits,
   mergeNoteEdits,
   retargetNoteEdit,
   type NoteEdit,
-} from '../utils/canvas/pending-edits'
-import type { Canvas, NotePatch } from '../api/types'
-import { useWorkspaceStore } from './workspace'
+} from '../utils/canvas/pending-edits.ts'
+import type { Canvas, NotePatch } from '../api/types.ts'
+import { useWorkspaceStore } from './workspace.ts'
 
 const LAYOUT_SAVE_DELAY_MS = 450
 const noteKey = (canvasId: string, id: string) => `${canvasId}/${id}`

@@ -1,6 +1,6 @@
-import { statusPriority, type ProgramStatus } from '../../../../shared/status'
-import type { OverviewOrder } from '../canvas/overview'
-import type { Canvas, PaneResource, RuntimeResource, WindowResource } from '../../api/types'
+import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
+import type { OverviewOrder } from '../canvas/overview.ts'
+import type { Canvas, PaneResource, RuntimeResource, WindowResource } from '../../api/types.ts'
 
 export interface CanvasAgent {
   key: string

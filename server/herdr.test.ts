@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
@@ -94,7 +95,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
   const waitFor = async (check: () => boolean | Promise<boolean>, message: string) => {
     for (let i = 0; i < 150; i++) {
       if (await check()) return
-      await new Promise((resolve) => setTimeout(resolve, 30))
+      await sleep(30)
     }
     assert.fail(`${message}: ${screenText()}`)
   }

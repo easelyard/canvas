@@ -2,6 +2,7 @@
 // terminals. Every request is decided here, on the server: reads need the session's trust, a
 // grant or a person's answer; input needs a takeover of the window, which locks every browser's
 // input to it and refuses every other session's; a window a person keeps refuses takeovers.
+import { setTimeout as sleep } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
@@ -72,18 +73,6 @@ const nothingShown: AutomationWindowState = {
 /** How often a quiet wait reads the screen; any change restarts its quiet period. */
 const QUIET_POLL_MS = 250
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      if (signal.aborted) reject(signal.reason)
-      else resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
-
 /**
  * Wait until the screen has been unchanged for `quiet` seconds: how an agent waits for a TUI
  * program, whose screen is the only reliable sign that its turn is done. A screen is what a read
@@ -107,7 +96,7 @@ async function waitForQuiet(
     if (left <= 0) return { ended: true, reason: 'quiet' }
     const pause = Math.min(QUIET_POLL_MS, left, deadline - Date.now())
     if (pause <= 0) return { ended: false, reason: 'timeout' }
-    await sleep(pause, signal)
+    await sleep(pause, undefined, { signal })
     const next = await screen()
     if (next !== text) {
       text = next
@@ -157,11 +146,13 @@ const targetActions = new Set<Request['action']>([
 
 /** A refusal the CLI says in its own fixed words; nothing from a runtime reaches the terminal. */
 class Refused extends Error {
-  constructor(
-    readonly reason: string,
-    readonly extra: Record<string, unknown> = {},
-  ) {
+  readonly reason
+  readonly extra
+
+  constructor(reason: string, extra: Record<string, unknown> = {}) {
     super(reason)
+    this.reason = reason
+    this.extra = extra
   }
 }
 
@@ -237,13 +228,16 @@ export class AutomationService implements Disposable {
   /** The herdr connections followed while sessions run on them, by connection id. */
   private readonly followed = new Map<string, { key: string; following: Following }>()
 
-  constructor(private readonly options: AutomationOptions) {
+  private readonly options
+
+  constructor(options: AutomationOptions) {
+    this.options = options
     this.store = options.store
     this.records = options.store.automation
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
       [...this.inFlight].some((request) => request.sessionId === id) ||
-      [...this.pending.values()].some((pending) => pending.prompt.sessionId === id)
+      this.pending.values().some((pending) => pending.prompt.sessionId === id)
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -308,7 +302,7 @@ export class AutomationService implements Disposable {
   }
   /** A person's answer to a prompt; false when it is gone or the answer cannot apply to it. */
   answer(id: string, answer: AutomationAnswer): boolean {
-    const pending = [...this.pending.values()].find((item) => item.prompt.id === id)
+    const pending = this.pending.values().find((item) => item.prompt.id === id)
     if (!pending) return false
     const { prompt } = pending
     if (answer === 'trust-read' && prompt.access !== 'read') return false
@@ -491,22 +485,11 @@ export class AutomationService implements Disposable {
     released: ReadonlyMap<string, AutomationReleaseReason>,
   ) {
     const shown = new Map<string, { window: AutomationWindow; state: AutomationWindowState }>()
-    const entry = (window: AutomationWindow) => {
-      const key = windowKey(window)
-      let found = shown.get(key)
-      if (!found)
-        shown.set(
-          key,
-          (found = {
-            window: {
-              runtimeId: window.runtimeId,
-              windowId: window.windowId,
-            },
-            state: { ...nothingShown },
-          }),
-        )
-      return found!.state
-    }
+    const entry = (window: AutomationWindow) =>
+      shown.getOrInsertComputed(windowKey(window), () => ({
+        window: { runtimeId: window.runtimeId, windowId: window.windowId },
+        state: { ...nothingShown },
+      })).state
     for (const item of takeovers)
       entry(item).takeover = { sessionId: item.sessionId, name: item.name }
     for (const item of this.records.exclusiveWindows()) entry(item).exclusive = true
@@ -870,8 +853,7 @@ export class AutomationService implements Disposable {
     let pending: Pending | undefined = this.pending.get(key)
     if (!pending) {
       const seconds = this.store.settings().automation.promptSeconds
-      let settle!: (answer: AutomationAnswer) => void
-      const answered = new Promise<AutomationAnswer>((resolve) => (settle = resolve))
+      const { promise: answered, resolve: settle } = Promise.withResolvers<AutomationAnswer>()
       const created: Pending = (pending = {
         key,
         prompt: {

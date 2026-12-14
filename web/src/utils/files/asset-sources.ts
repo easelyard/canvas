@@ -1,6 +1,6 @@
 // A browser selection or drop as the files of one Asset: folders become trees, and a selection
 // that cannot be read whole is refused.
-import { readFileTransfer } from '../browser-file-input'
+import { readFileTransfer } from '../browser-file-input.ts'
 
 /** One file of a selection, at the path it takes inside an Asset. */
 export interface AssetSource {

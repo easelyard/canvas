@@ -144,18 +144,14 @@ class HerdrClient implements WindowTransport {
   private cols: number
   private rows: number
   private readonly deadline: ReturnType<typeof setTimeout>
-  readonly connected: Promise<WindowTransport>
-  private resolve!: (client: WindowTransport) => void
-  private reject!: (error: Error) => void
+  readonly connected = Promise.withResolvers<WindowTransport>()
+  private readonly options
 
-  constructor(private readonly options: HerdrClientOptions) {
+  constructor(options: HerdrClientOptions) {
+    this.options = options
     validateViewport(options.cols, options.rows, 'herdr')
     this.cols = options.cols
     this.rows = options.rows
-    this.connected = new Promise((resolve, reject) => {
-      this.resolve = resolve
-      this.reject = reject
-    })
     this.input = this.owned.use(
       new HerdrInputRouter({
         tabId: options.tabId,
@@ -582,7 +578,7 @@ class HerdrClient implements WindowTransport {
     if (!this.initialized) {
       this.initialized = true
       clearTimeout(this.deadline)
-      this.resolve(this)
+      this.connected.resolve(this)
     }
     const metadata = this.metadata.current
     this.renderedMetadata = metadata
@@ -782,14 +778,14 @@ class HerdrClient implements WindowTransport {
   }
   private fail(reason: unknown) {
     const error = reason instanceof Error ? reason : new Error(String(reason))
-    if (!this.initialized) this.reject(error)
+    if (!this.initialized) this.connected.reject(error)
     this.finish({ exitCode: 1 }, error)
   }
   private finish(exit: TransportExit, error = new Error('Herdr endpoint connection closed')) {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.deadline)
-    if (!this.initialized) this.reject(error)
+    if (!this.initialized) this.connected.reject(error)
     this.owned.dispose()
     for (const request of this.requests.values()) {
       clearTimeout(request.timer)
@@ -808,5 +804,5 @@ class HerdrClient implements WindowTransport {
 export async function createHerdrClient(options: HerdrClientOptions): Promise<WindowTransport> {
   if ((!options.socket && !options.socketPath) || !options.tabId)
     throw new Error('Herdr socket and tab are required')
-  return new HerdrClient(options).connected
+  return new HerdrClient(options).connected.promise
 }

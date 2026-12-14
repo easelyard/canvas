@@ -1,8 +1,8 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import type { useVueFlow } from '@vue-flow/core'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
-import { uiZoom } from '../ui-scale'
-import { useDocumentFocus } from '../document-focus'
+import { uiZoom } from '../ui-scale.ts'
+import { useDocumentFocus } from '../document-focus.ts'
 import {
   inZone,
   leftZone,
@@ -17,7 +17,7 @@ import {
   type Point,
   type Rect,
   type ZonePlace,
-} from '../../utils/canvas/control-zone'
+} from '../../utils/canvas/control-zone.ts'
 
 export type { ControlsLook }
 

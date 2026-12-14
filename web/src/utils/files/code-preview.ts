@@ -2,9 +2,9 @@ import {
   textCapabilities,
   type CodePreviewRequest,
   type CodePreviewResult,
-} from './code-preview-language'
-export { textCapabilities } from './code-preview-language'
-export type { CodePreviewRequest, CodePreviewResult } from './code-preview-language'
+} from './code-preview-language.ts'
+export { textCapabilities } from './code-preview-language.ts'
+export type { CodePreviewRequest, CodePreviewResult } from './code-preview-language.ts'
 
 let worker: Worker | undefined,
   sequence = 0

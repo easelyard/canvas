@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { VtInputParser } from '../../../../server/herdr/vt-parser.ts'
 import {
   encodeFocus,
@@ -20,7 +20,7 @@ interface Key extends EncodedKey {
 // These digests record the outputs that matched.
 const KEY_DIGEST = '1d9540110f63ff1abfc22e8e7d66f7c0e3eec13d433bc66a1a76fad4ffdbac5c'
 const MOUSE_DIGEST = '12bbe4b7b93277198fd50b88d1da554c7637ef9cb909fe2a4e0a6256e7e66571'
-const digest = (lines: string[]) => createHash('sha256').update(lines.join('\n')).digest('hex')
+const digest = (lines: string[]) => hash('sha256', lines.join('\n'))
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz'
 const DIGITS = ')!@#$%^&*('

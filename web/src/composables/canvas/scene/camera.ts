@@ -2,13 +2,13 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import type { Node, NodeMouseEvent } from '@vue-flow/core'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { apiContext, apiRevision, isCurrentApi } from '../../../api/api'
-import { activeInstance, activeInstanceId } from '../../instances/instances'
-import { notify } from '../../notify'
-import { uiZoom } from '../../ui-scale'
-import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../../viewport'
-import { useCanvasNavigation } from '../canvas-navigation'
-import { anchoredViewport } from '../../../utils/canvas/canvas-jump'
+import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
+import { activeInstance, activeInstanceId } from '../../instances/instances.ts'
+import { notify } from '../../notify.ts'
+import { uiZoom } from '../../ui-scale.ts'
+import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../../viewport.ts'
+import { useCanvasNavigation } from '../canvas-navigation.ts'
+import { anchoredViewport } from '../../../utils/canvas/canvas-jump.ts'
 import {
   cameraFromViewport,
   recallCanvasLocation,
@@ -17,11 +17,11 @@ import {
   restoreCanvasPage,
   viewportFromCamera,
   type CanvasLocation,
-} from '../../../utils/canvas/canvas-location'
-import { pageViewport } from '../../../utils/canvas/overview-paging'
-import { isCard, windowNode } from './graph'
-import { pageMotion } from './paging'
-import type { CanvasScene } from './scene'
+} from '../../../utils/canvas/canvas-location.ts'
+import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
+import { isCard, windowNode } from './graph.ts'
+import { pageMotion } from './paging.ts'
+import type { CanvasScene } from './scene.ts'
 
 const FIT = { padding: 0.14, maxZoom: 1 }
 

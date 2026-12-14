@@ -1,6 +1,6 @@
 import { nextTick, shallowRef, watch } from 'vue'
 import type { Node } from '@vue-flow/core'
-import type { CanvasScene } from './scene'
+import type { CanvasScene } from './scene.ts'
 
 interface Morph {
   phase: 'leave' | 'wait' | 'enter'

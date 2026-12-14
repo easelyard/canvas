@@ -5,16 +5,22 @@
   "engines": {
     "node": ">=24"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^26.15.0"
+    }
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "server:dev": "node --import tsx server/main.ts",
+    "server:dev": "node server/main.ts",
     "server": "node dist/canvas.mjs serve",
     "build:wasm": "bash wasm/ghostty/build.sh",
-    "build:server": "node --import tsx scripts/build-server.ts",
+    "build:server": "node scripts/build-server.ts",
     "prebuild:server": "npm run build:wasm",
     "build:web": "vite build",
     "deploy:web": "wrangler pages deploy dist/web",
-    "build:preview": "node --import tsx scripts/build-preview.ts",
+    "build:preview": "node scripts/build-preview.ts",
     "deploy:preview": "wrangler deploy -c preview/wrangler.jsonc",
     "build": "npm run build:server && npm run build:web",
     "start": "node dist/canvas.mjs serve",
@@ -22,7 +28,7 @@
     "preserver:dev": "npm run build:wasm",
     "pretest": "npm run build:wasm",
     "typecheck": "vue-tsc --noEmit && tsc --noEmit -p preview",
-    "test": "node --import tsx --test \"{server,shared,web/src,cli,preview}/**/*.test.ts\"",
+    "test": "node --test \"{server,shared,web/src,cli,preview}/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
@@ -75,7 +81,6 @@
     "smol-toml": "^1.9.1",
     "sortablejs": "^1.15.7",
     "tailwindcss": "^4.3.4",
-    "tsx": "^4.23.15",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
     "typescript": "^6.0.3",

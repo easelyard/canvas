@@ -135,10 +135,12 @@ export class LinkWatch {
    */
   private waitFrom: number
   private ended = false
-  constructor(
-    private readonly link: Link,
-    private readonly now: () => number,
-  ) {
+  private readonly link
+  private readonly now
+
+  constructor(link: Link, now: () => number) {
+    this.link = link
+    this.now = now
     this.heard = this.waitFrom = now()
   }
   /** The timeout now, doubled for each that passed without progress. */

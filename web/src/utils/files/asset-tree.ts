@@ -1,6 +1,6 @@
 import { toRaw } from 'vue'
-import { byName } from './sort-name'
-import { assetFolder, type AssetFileView, type AssetView } from '../../../../shared/assets'
+import { byName } from './sort-name.ts'
+import { assetFolder, type AssetFileView, type AssetView } from '../../../../shared/assets.ts'
 
 /** A row of an Asset's file tree: a folder, or a file. */
 export interface AssetTreeNode {

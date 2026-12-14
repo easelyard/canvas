@@ -1,22 +1,22 @@
-import { systemKeyboardVisible } from '../terminal/mobile-keyboard'
-import type { GlobalSettings } from '../../../../shared/settings'
+import { systemKeyboardVisible } from '../terminal/mobile-keyboard.ts'
+import type { GlobalSettings } from '../../../../shared/settings.ts'
 import {
   developerMode,
   viewportFit,
   interactiveWidget,
   viewportPolicy,
   viewportReloadRequired,
-} from '../developer-mode'
-import { cutoutPosition, cutoutWidth } from '../display-cutout'
-import { languagePreference, locale } from '../../plugins/i18n'
-import { keepScreenAwake, screenWakeLockState } from '../screen-wake-lock'
+} from '../developer-mode.ts'
+import { cutoutPosition, cutoutWidth } from '../display-cutout.ts'
+import { languagePreference, locale } from '../../plugins/i18n.ts'
+import { keepScreenAwake, screenWakeLockState } from '../screen-wake-lock.ts'
 import {
   keyboardLockState,
   keyboardLockUnavailableReason,
   keyboardLockError,
-} from '../terminal/terminal-keyboard-lock'
-import { inputMode, isMobileLayout, type MobileCapabilities } from '../mobile-layout'
-import { uiScale } from '../ui-scale'
+} from '../terminal/terminal-keyboard-lock.ts'
+import { inputMode, isMobileLayout, type MobileCapabilities } from '../mobile-layout.ts'
+import { uiScale } from '../ui-scale.ts'
 
 /** Explicit, local-only geometry and viewport policy. No terminal content or identity. */
 export function collectViewportDiagnostics(settings?: GlobalSettings | null) {

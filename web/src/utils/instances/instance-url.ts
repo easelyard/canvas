@@ -1,4 +1,4 @@
-import { isBuildInfo, type BuildInfo } from '../../../../shared/build-info'
+import { isBuildInfo, type BuildInfo } from '../../../../shared/build-info.ts'
 
 export function normalizeApiBase(value: string): string {
   const url = new URL(value.trim())

@@ -26,7 +26,11 @@ export class TerminalReconnect {
   private retryTimer?: ReturnType<typeof setTimeout>
   private handshakeTimer?: ReturnType<typeof setTimeout>
   private stableTimer?: ReturnType<typeof setTimeout>
-  constructor(private readonly options: ReconnectOptions) {}
+  private readonly options
+
+  constructor(options: ReconnectOptions) {
+    this.options = options
+  }
 
   private connect() {
     this.retryTimer = undefined

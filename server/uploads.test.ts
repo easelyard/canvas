@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -40,13 +41,7 @@ class FakeSocket {
     this.messages.push(JSON.parse(JSON.stringify(value)))
   }
 }
-function gate() {
-  let resolve!: () => void
-  const promise = new Promise<void>((ok) => {
-    resolve = ok
-  })
-  return { promise, resolve }
-}
+
 function uploadRequest(bytes: Uint8Array, signal?: AbortSignal) {
   return new Request('http://canvas.test/api/uploads/fixture', {
     method: 'PUT',
@@ -243,7 +238,7 @@ test('multi-file batches preserve order and paste each quoted path separately on
 })
 
 test('confirmed rich paste inserts the complete rendered content only after the final file is durable', async (t) => {
-  const writing = gate()
+  const writing = Promise.withResolvers<void>()
   let writes = 0
   const f = fixture(t, {
     beforeWrite: async () => {
@@ -274,7 +269,7 @@ test('confirmed rich paste inserts the complete rendered content only after the 
   assert.deepEqual(f.pasted, [])
   f.windows.add('other-active-window')
   const pending = f.service.receive(tokens[1]!, 'session-a', uploadRequest(Buffer.from('two')))
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert.deepEqual(f.pasted, [])
   writing.resolve()
   assert.equal(await pending, 204)
@@ -432,11 +427,11 @@ test('upload tokens reject other sessions, out-of-order writes and replays', asy
 })
 
 test('progress only advances after the writer confirms bytes, and duplicate batches cannot overlap a window', async (t) => {
-  const writing = gate(),
+  const writing = Promise.withResolvers<void>(),
     f = fixture(t, { beforeWrite: () => writing.promise })
   const tokens = await f.begin([{ name: 'data', size: 4 }])
   const receiving = f.service.receive(tokens[0]!, 'session-a', uploadRequest(Buffer.from('data')))
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert(
     f.socket.messages
       .filter((message) => message.type === 'upload-progress')
@@ -453,7 +448,7 @@ test('progress only advances after the writer confirms bytes, and duplicate batc
 })
 
 test('connection renames preserve active uploads and future uploads from the same attached view', async (t) => {
-  const writing = gate(),
+  const writing = Promise.withResolvers<void>(),
     f = fixture(t, { beforeWrite: () => writing.promise })
   const root = mkdtempSync(join(tmpdir(), 'canvas-upload-rename-')),
     store = new Store(join(root, 'state.db'))
@@ -564,12 +559,12 @@ test('closed native windows and failed paste callbacks retain complete files wit
 })
 
 test('cancellation uses the owning socket and prevents a pending paste', async (t) => {
-  const writing = gate(),
+  const writing = Promise.withResolvers<void>(),
     f = fixture(t, { beforeWrite: () => writing.promise })
   const [token] = await f.begin([{ name: 'one', size: 3 }])
   f.service.cancel(f.other as never, 'batch')
   const receiving = f.service.receive(token!, 'session-a', uploadRequest(Buffer.from('one')))
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   f.service.cancel(f.socket as never, 'batch')
   writing.resolve()
   assert.equal(await receiving, 409)
@@ -580,11 +575,11 @@ test('cancellation uses the owning socket and prevents a pending paste', async (
 })
 
 test('cancellation after the last write but before the paste starts inserts nothing', async (t) => {
-  const checking = gate(),
+  const checking = Promise.withResolvers<void>(),
     f = fixture(t, { beforeResources: () => checking.promise })
   const [token] = await f.begin([{ name: 'one', size: 3 }])
   const receiving = f.service.receive(token!, 'session-a', uploadRequest(Buffer.from('one')))
-  while (!f.files.size) await new Promise((resolve) => setImmediate(resolve))
+  while (!f.files.size) await tick()
   f.service.cancel(f.socket as never, 'batch')
   checking.resolve()
   assert.equal(await receiving, 409)
@@ -595,7 +590,7 @@ test('cancellation after the last write but before the paste starts inserts noth
 })
 
 test('a started paste is committed: cancellation and disconnects cannot split it', async (t) => {
-  const paste = gate(),
+  const paste = Promise.withResolvers<void>(),
     f = fixture(t, { beforePaste: () => paste.promise })
   const [token] = await f.begin([{ name: 'one', size: 3 }], 'window-a', 'committed', [
     'Before ',
@@ -603,8 +598,8 @@ test('a started paste is committed: cancellation and disconnects cannot split it
     ' after',
   ])
   const receiving = f.service.receive(token!, 'session-a', uploadRequest(Buffer.from('one')))
-  while (!f.files.size) await new Promise((resolve) => setImmediate(resolve))
-  await new Promise((resolve) => setImmediate(resolve))
+  while (!f.files.size) await tick()
+  await tick()
   f.service.cancel(f.socket as never, 'committed')
   f.service.disconnected(f.socket as never)
   await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
@@ -647,7 +642,7 @@ test('network request abort and connection failure retain completed files withou
       signal: controller.signal,
     } as RequestInit)
     const receiving = f.service.receive(tokens[1]!, 'session-a', request)
-    await new Promise((resolve) => setImmediate(resolve))
+    await tick()
     if (action === 'abort') controller.abort()
     else f.service.closeConnection(f.connection.id)
     assert.equal(await receiving, 409)
@@ -684,7 +679,7 @@ test('validation and unavailable terminal capture never issue upload tokens', as
 
 test('shutdown or connection removal during terminal capture cannot create a late upload batch', async (t) => {
   for (const action of ['shutdown', 'connection-close'] as const) {
-    const capturing = gate(),
+    const capturing = Promise.withResolvers<void>(),
       f = fixture(t, { capture: () => capturing.promise })
     const beginning = f.service.begin(
       f.connection,
@@ -697,7 +692,7 @@ test('shutdown or connection removal during terminal capture cannot create a lat
         files: [{ name: 'never-started', size: 0 }],
       },
     )
-    await new Promise((resolve) => setImmediate(resolve))
+    await tick()
     if (action === 'shutdown') await f.service.closeAll()
     else f.service.closeConnection(f.connection.id)
     capturing.resolve()
@@ -712,11 +707,11 @@ test('shutdown or connection removal during terminal capture cannot create a lat
 })
 
 test('late writer progress cannot revive a cancelled upload', async (t) => {
-  const writing = gate(),
+  const writing = Promise.withResolvers<void>(),
     f = fixture(t, { beforeWrite: () => writing.promise, reportAfterAbort: true })
   const [token] = await f.begin([{ name: 'cancelled', size: 4 }])
   const receiving = f.service.receive(token!, 'session-a', uploadRequest(Buffer.from('data')))
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   f.service.cancel(f.socket as never, 'batch')
   writing.resolve()
   assert.equal(await receiving, 409)
@@ -781,7 +776,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         stdio: 'ignore',
       })
       const manager = new TerminalManager(),
-        writing = gate(),
+        writing = Promise.withResolvers<void>(),
         files: string[] = []
       let writes = 0
       const service = new UploadService(manager, {
@@ -825,7 +820,7 @@ test('real native terminal receives no upload paths until the whole batch succee
       const waitFor = async (ready: () => boolean | Promise<boolean>, label: string) => {
         for (let i = 0; i < 300; i++) {
           if (await ready()) return
-          await new Promise((resolve) => setTimeout(resolve, 10))
+          await sleep(10)
         }
         assert.fail(label)
       }

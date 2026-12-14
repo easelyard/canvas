@@ -3,7 +3,7 @@
 // so a fence whose language no grammar names keeps its text exactly as written.
 import { highlightCodeBlocks } from 'comark/plugins/shiki/core'
 import type { MarkdownDocument } from 'comark'
-import { highlightThemes, languageOfFence, loadGrammar } from './index'
+import { highlightThemes, languageOfFence, loadGrammar } from './index.ts'
 
 export async function highlightMarkdown(tree: MarkdownDocument): Promise<MarkdownDocument> {
   const languages = new Set<string>()

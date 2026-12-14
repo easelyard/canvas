@@ -3,7 +3,7 @@ import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/syst
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { hash, randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -265,7 +265,7 @@ export type SharedState = {
 }
 export class LayoutConflict extends Error {}
 
-const credentialHash = (value: string) => createHash('sha256').update(value).digest('hex')
+const credentialHash = (value: string) => hash('sha256', value)
 
 export class Store extends EventEmitter {
   db: DatabaseSync
@@ -1246,12 +1246,14 @@ export class Store extends EventEmitter {
     )
       return true
     if (
-      [...this.removals.values()].some(
-        (item) =>
-          !item.restored &&
-          item.expiresAt > Date.now() &&
-          this.nodeReferencesAsset(item.node, owners),
-      )
+      this.removals
+        .values()
+        .some(
+          (item) =>
+            !item.restored &&
+            item.expiresAt > Date.now() &&
+            this.nodeReferencesAsset(item.node, owners),
+        )
     )
       return true
     const canvases = this.db

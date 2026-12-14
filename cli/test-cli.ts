@@ -1,11 +1,11 @@
 // Test helpers: the CLI as a terminal runs it, and the machine endpoint it works with.
 import type { TestContext } from 'node:test'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { createWebSocketStream, WebSocket, WebSocketServer } from 'ws'
@@ -14,16 +14,11 @@ import { buildInfo } from '../server/build-info.ts'
 import { saveConfig, type ConnectConfig } from './config.ts'
 
 /** The CLI entry a test spawns. */
-export const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url))
-export const cliLoader = fileURLToPath(
-  new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url),
-)
+export const cliEntry = join(import.meta.dirname, 'main.ts')
 
-/** Node.js arguments that run `canvas <args>`, with an optional preload that changes the CLI. */
+/** Node.js arguments for a CLI invocation, optionally with test-only startup code. */
 export const cliArgs = (args: string[], hooks?: string) => [
-  '--import',
-  cliLoader,
-  ...(hooks ? ['--import', hooks] : []),
+  ...(hooks ? ['--import', 'data:text/javascript,' + encodeURIComponent(hooks)] : []),
   cliEntry,
   ...args,
 ]
@@ -32,11 +27,11 @@ export const cliArgs = (args: string[], hooks?: string) => [
  * A preload for one CLI run, as a test changes what a person cannot: shorter open timeouts, or a
  * terminal on stderr.
  */
-export function cliHooks(options: { timeouts?: { start: number; idle: number }; tty?: boolean }) {
-  const { timeouts, tty } = options
+function cliHooks({ timeouts, tty }: RunOptions) {
+  if (!timeouts && !tty) return
   return `${
     timeouts
-      ? `const { openTimeouts } = await import(${JSON.stringify(new URL('./open.ts', import.meta.url).href)})
+      ? `const { openTimeouts } = await import(${JSON.stringify(import.meta.resolve('./open.ts'))})
 openTimeouts.start = openTimeouts.reference = ${timeouts.start * 1000}
 openTimeouts.idle = ${timeouts.idle * 1000}`
       : ''
@@ -45,13 +40,17 @@ ${tty ? "Object.defineProperty(process.stderr, 'isTTY', { value: true })" : ''}
 `
 }
 
-export interface CliRun {
-  code: number | null
-  stdout: string
-  stderr: string
+export async function runNode(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
+  const child = spawn(process.execPath, args, options)
+  let stdout = '',
+    stderr = ''
+  child.stdout.setEncoding('utf8').on('data', (data) => (stdout += data))
+  child.stderr.setEncoding('utf8').on('data', (data) => (stderr += data))
+  await once(child, 'close')
+  return { code: child.exitCode, stdout, stderr }
 }
 
-export interface RunOptions {
+interface RunOptions {
   /** More environment for this run; it overrides the connection's own. */
   env?: NodeJS.ProcessEnv
   /** The herdr pane this process runs in, or null outside any (a daemon, a tmux-like session). */
@@ -60,16 +59,6 @@ export interface RunOptions {
   timeouts?: { start: number; idle: number }
   tty?: boolean
 }
-
-/** Waits for a server's socket to be listenable. */
-const listening = (server: ReturnType<typeof createHttpServer>, path: string) =>
-  new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(path, () => {
-      server.off('error', reject)
-      resolve()
-    })
-  })
 
 /**
  * One machine's `canvas connect` endpoint, as every CLI command reaches it: a real `/api/connect`
@@ -137,7 +126,8 @@ export async function machineEndpoint(t: TestContext) {
     socket.on('message', receive)
     socket.once('close', () => clearTimeout(timer))
   })
-  await listening(server, endpoint)
+  server.listen(endpoint)
+  await once(server, 'listening')
   const config: ConnectConfig = {
     endpoint: { unix: endpoint },
     token,
@@ -146,41 +136,20 @@ export async function machineEndpoint(t: TestContext) {
   }
   const configFile = join(configDirectory, 'canvas', 'connect.json')
   await saveConfig(config, configFile)
-  let runs = 0
-  const run = (args: string[], runOptions: RunOptions = {}) =>
-    new Promise<CliRun>((resolve, reject) => {
-      const hooks =
-        runOptions.timeouts || runOptions.tty ? join(root, `hooks-${++runs}.mjs`) : undefined
-      const start = async () => {
-        if (hooks)
-          await writeFile(
-            hooks,
-            cliHooks({
-              ...(runOptions.timeouts ? { timeouts: runOptions.timeouts } : {}),
-              tty: !!runOptions.tty,
-            }),
-          )
-        const pane = runOptions.pane === undefined ? 'w1:p1' : runOptions.pane
-        const child = spawn(process.execPath, cliArgs(args, hooks), {
-          cwd: runOptions.cwd ?? work,
-          env: {
-            PATH: process.env.PATH,
-            HOME: home,
-            LANG: 'C.UTF-8',
-            XDG_CONFIG_HOME: configDirectory,
-            ...(pane === null ? {} : { HERDR_SOCKET_PATH: nativeSocket, HERDR_PANE_ID: pane }),
-            ...runOptions.env,
-          },
-        })
-        let stdout = '',
-          stderr = ''
-        child.stdout.on('data', (data) => (stdout += data))
-        child.stderr.on('data', (data) => (stderr += data))
-        child.once('error', reject)
-        child.once('close', (code) => resolve({ code, stdout, stderr }))
-      }
-      void start().catch(reject)
+  const run = (args: string[], runOptions: RunOptions = {}) => {
+    const pane = runOptions.pane === undefined ? 'w1:p1' : runOptions.pane
+    return runNode(cliArgs(args, cliHooks(runOptions)), {
+      cwd: runOptions.cwd ?? work,
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        LANG: 'C.UTF-8',
+        XDG_CONFIG_HOME: configDirectory,
+        ...(pane === null ? {} : { HERDR_SOCKET_PATH: nativeSocket, HERDR_PANE_ID: pane }),
+        ...runOptions.env,
+      },
     })
+  }
   /** The next command socket of this endpoint, after its handshake. */
   const next = () =>
     new Promise<Duplex>((resolve) => {
@@ -196,7 +165,7 @@ export async function machineEndpoint(t: TestContext) {
   t.after(async () => {
     for (const socket of commands) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await server[Symbol.asyncDispose]()
     for (const stream of queued) stream.destroy()
     await rm(root, { recursive: true, force: true })
   })

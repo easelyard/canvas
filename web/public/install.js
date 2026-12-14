@@ -1,5 +1,5 @@
 // Run through node - on both Unix and Windows. Keep this file ASCII for Windows PowerShell.
-const { createHash } = require('node:crypto')
+const { hash: digest } = require('node:crypto')
 const { lstat, mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
 const { join } = require('node:path')
@@ -21,8 +21,8 @@ async function install() {
   const response = await fetch(new URL('api/cli/canvas.mjs', base), { redirect: 'error' })
   if (!response.ok) throw new Error(`CLI download failed (HTTP ${response.status})`)
   const hash = response.headers.get('x-canvas-sha256')
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (createHash('sha256').update(bytes).digest('hex') !== hash)
+  const bytes = await response.bytes()
+  if (digest('sha256', bytes) !== hash)
     throw new Error('Canvas CLI checksum mismatch')
 
   const root = join(homedir(), '.local/share/canvas/cli')

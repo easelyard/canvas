@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { AssetFileView } from '../../../../shared/assets'
+import type { AssetFileView } from '../../../../shared/assets.ts'
 import {
   ASSET_ROOT,
   assetTree,

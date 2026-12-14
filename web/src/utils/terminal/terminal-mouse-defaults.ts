@@ -1,4 +1,4 @@
-import type { RightClickMode } from '../../composables/terminal/terminal-settings'
+import type { RightClickMode } from '../../composables/terminal/terminal-settings.ts'
 
 export type RightMouseAction = 'down' | 'drag' | 'up'
 

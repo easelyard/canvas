@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http'
@@ -116,7 +117,7 @@ async function until(check: () => boolean) {
   const deadline = Date.now() + 2000
   while (!check()) {
     if (Date.now() > deadline) assert.fail('Fixture did not reach expected state')
-    await new Promise((resolve) => setTimeout(resolve, 5))
+    await sleep(5)
   }
 }
 
@@ -275,14 +276,11 @@ test("each request opens its own machine stream, and revocation closes the ownin
 
 test('revocation cancels a pending request; the replacement opens a fresh stream', async (t) => {
   const target = await upstream(t)
-  let opened!: (value: Duplex) => void
+  const { promise, resolve: opened } = Promise.withResolvers<Duplex>()
   let prepared = 0
   const f = await fixture(t, async ({ host, port }) => {
     prepared++
-    if (prepared === 1)
-      return await new Promise<Duplex>((resolve) => {
-        opened = resolve
-      })
+    if (prepared === 1) return promise
     return createConnection({ host, port })
   })
   const first = f.service.open(f.connection, `http://localhost:${target.port}/first`, 'first')
@@ -321,13 +319,10 @@ test('idle grants expire, and opening the service again creates a fresh capabili
 
 test('a cancelled request cannot send a delayed POST after its stream opens', async (t) => {
   const target = await upstream(t)
-  let complete!: (value: Duplex) => void,
-    dialed = 0
+  const { promise, resolve: complete } = Promise.withResolvers<Duplex>()
+  let dialed = 0
   const f = await fixture(t, async ({ host, port }) => {
-    if (++dialed === 1)
-      return await new Promise<Duplex>((resolve) => {
-        complete = resolve
-      })
+    if (++dialed === 1) return promise
     return createConnection({ host, port })
   })
   const opened = f.service.open(f.connection, `http://localhost:${target.port}/action`, 'first'),
@@ -337,12 +332,12 @@ test('a cancelled request cannot send a delayed POST after its stream opens', as
     body: 'do not deliver',
     signal: controller.signal,
   }).catch((error) => error)
-  await until(() => !!complete)
+  await until(() => dialed === 1)
   controller.abort()
   assert((await pending) instanceof Error)
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await sleep(10)
   complete(createConnection({ host: '127.0.0.1', port: target.port }))
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await sleep(10)
   assert.equal(target.received.length, 0)
   await (await fetch(f.base + opened.url)).text()
   assert.equal(target.received[0]!.method, 'GET')

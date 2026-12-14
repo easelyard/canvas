@@ -12,8 +12,8 @@
 import { computed, ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 import type { DropdownMenuItem, DropdownMenuProps } from '@nuxt/ui/components/DropdownMenu.vue'
-import { cardMenuOpen, useCardMenu } from './card-menu'
-import { usePointerDismiss } from '../pointer-dismiss'
+import { cardMenuOpen, useCardMenu } from './card-menu.ts'
+import { usePointerDismiss } from '../pointer-dismiss.ts'
 
 type Content = NonNullable<DropdownMenuProps['content']>
 type Ui = NonNullable<DropdownMenuProps['ui']>

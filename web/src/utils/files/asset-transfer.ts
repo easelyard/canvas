@@ -1,8 +1,8 @@
-import type { AssetView } from '../../../../shared/assets'
-import { isId } from '../../../../shared/ids'
-import { copyText } from '../clipboard'
-import { readAsset } from '../../composables/files/assets'
-import { activeInstance } from '../../composables/instances/instances'
+import type { AssetView } from '../../../../shared/assets.ts'
+import { isId } from '../../../../shared/ids.ts'
+import { copyText } from '../clipboard.ts'
+import { readAsset } from '../../composables/files/assets.ts'
+import { activeInstance } from '../../composables/instances/instances.ts'
 
 /** Carries a whole Asset to a terminal, which pastes the command that pulls it. */
 export const CANVAS_ASSET_TYPE = 'application/x-canvas-asset'

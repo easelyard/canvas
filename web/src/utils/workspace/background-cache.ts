@@ -8,10 +8,16 @@ interface Entry {
 /** Original image bytes live only for the current signed-in instance. */
 export class BackgroundCache {
   private readonly entries = new Map<string, Entry>()
+  private readonly load
+  private readonly urls
+
   constructor(
-    private readonly load: (path: string, signal: AbortSignal) => Promise<Blob>,
-    private readonly urls: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL,
-  ) {}
+    load: (path: string, signal: AbortSignal) => Promise<Blob>,
+    urls: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'> = URL,
+  ) {
+    this.load = load
+    this.urls = urls
+  }
 
   peek(path: string) {
     return this.entries.get(path)?.url

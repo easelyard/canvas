@@ -1,5 +1,5 @@
-import { apiContext, apiFetch, isCurrentApi } from './api'
-import { readStateEvents } from './state-stream'
+import { apiContext, apiFetch, isCurrentApi } from './api.ts'
+import { readStateEvents } from './state-stream.ts'
 
 /** The server sends a keepalive every 15 s: two missed and the stream is taken for stuck. */
 const SILENCE_MS = 35_000

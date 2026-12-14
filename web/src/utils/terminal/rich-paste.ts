@@ -1,7 +1,7 @@
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
-import { renderPasteParts, type PastePart } from '../../../../shared/paste'
-import { readFileTransfer } from '../browser-file-input'
+import { renderPasteParts, type PastePart } from '../../../../shared/paste.ts'
+import { readFileTransfer } from '../browser-file-input.ts'
 
 interface Attachment {
   name: string

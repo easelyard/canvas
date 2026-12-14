@@ -3,7 +3,6 @@
 // Local and SSH differ only in how `canvas connect` is started there; every request and stream
 // afterwards goes through the connection's foreground socket, exactly as Connect does.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
 import { alreadyPaired, readConfig, saveConfig } from '../cli/config.ts'
 import { ready } from '../cli/internal/install.ts'
@@ -22,19 +21,6 @@ import {
   sshOptions,
   validateConnection,
 } from './connection-command.ts'
-
-declare const __CANVAS_BUNDLE__: boolean | undefined
-
-/** Running this server's CLI from source on the same machine: its loader flags and entry. */
-function sourceEntry() {
-  const loaders: string[] = []
-  for (let at = 0; at < process.execArgv.length; at++) {
-    const flag = process.execArgv[at]!
-    if (flag === '--import' || flag === '--require') loaders.push(flag, process.execArgv[++at]!)
-    else if (/^--(?:import|require)=/u.test(flag)) loaders.push(flag)
-  }
-  return [...loaders, fileURLToPath(new URL('../cli/main.ts', import.meta.url))]
-}
 
 /**
  * The one POSIX shell step no `canvas` command can take: find Node.js 24 as the user's terminal
@@ -98,7 +84,11 @@ export interface MachineOptions {
 export class Machines {
   private readonly launchers = new Map<string, Launcher>()
 
-  constructor(private readonly options: MachineOptions) {}
+  private readonly options
+
+  constructor(options: MachineOptions) {
+    this.options = options
+  }
 
   request(
     connection: Connection | RuntimeConnection,
@@ -199,11 +189,7 @@ export class Machines {
       const payload = await cliPayload()
       await ready(process.execPath, payload.path)
       if (launcher.stopped) return
-      const bundled = typeof __CANVAS_BUNDLE__ !== 'undefined'
-      const args = bundled
-        ? [fileURLToPath(import.meta.url), 'connect']
-        : sourceEntry().concat('connect')
-      const child = spawn(process.execPath, args, {
+      const child = spawn(process.execPath, [payload.path, 'connect'], {
         env: commandEnvironment(),
         stdio: ['ignore', 'inherit', 'inherit'],
       })

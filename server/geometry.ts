@@ -22,12 +22,19 @@ export class GeometryController<Owner extends object> {
   private queue: Promise<void> = Promise.resolve()
   private stopped = false
 
+  readonly apply
+  readonly notify
+  readonly failure
+
   constructor(
     initial: Size,
-    readonly apply: (size: Size) => void,
-    readonly notify: (reason?: FocusGeometry['reason']) => void,
-    readonly failure: (error: unknown) => void,
+    apply: (size: Size) => void,
+    notify: (reason?: FocusGeometry['reason']) => void,
+    failure: (error: unknown) => void,
   ) {
+    this.apply = apply
+    this.notify = notify
+    this.failure = failure
     this.current = initial
   }
 

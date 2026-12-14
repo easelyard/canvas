@@ -1,18 +1,19 @@
 import { ref, watch } from 'vue'
-import { t } from '../plugins/i18n'
-import { activeInstance } from '../composables/instances/instances'
-import { resolveApiUrl } from '../utils/instances/instance-url'
-import { sessionToken, storeSessionToken, tokenKey } from '../utils/instances/instance-session'
-import { keepaliveFetch, pendingWrites } from '../composables/pending-writes'
+import { t } from '../plugins/i18n.ts'
+import { activeInstance } from '../composables/instances/instances.ts'
+import { resolveApiUrl } from '../utils/instances/instance-url.ts'
+import { sessionToken, storeSessionToken, tokenKey } from '../utils/instances/instance-session.ts'
+import { keepaliveFetch, pendingWrites } from '../composables/pending-writes.ts'
 
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    /** The response's JSON, which may name what failed. */
-    readonly body?: unknown,
-  ) {
+  readonly status
+  /** The response's JSON, which may name what failed. */
+  readonly body?: unknown
+
+  constructor(status: number, message: string, body?: unknown) {
     super(message)
+    this.status = status
+    this.body = body
   }
 }
 

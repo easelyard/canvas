@@ -108,10 +108,7 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
   for (const reason of ['note', 'session'] as const)
     await t.test(reason, async (t) => {
       const f = await fixture(t)
-      let ready!: () => void
-      const reading = new Promise<void>((resolve) => {
-        ready = resolve
-      })
+      const { promise: reading, resolve: ready } = Promise.withResolvers<void>()
       const stream = new ReadableStream<Uint8Array>({
         pull() {
           ready()

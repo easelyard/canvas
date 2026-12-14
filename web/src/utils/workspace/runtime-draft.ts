@@ -1,6 +1,6 @@
-import { isRuntimeSession } from '../../../../shared/runtime-settings'
-import { isSocketPath } from '../../../../shared/socket-path'
-import type { Connection, Runtime } from '../../api/types'
+import { isRuntimeSession } from '../../../../shared/runtime-settings.ts'
+import { isSocketPath } from '../../../../shared/socket-path.ts'
+import type { Connection, Runtime } from '../../api/types.ts'
 
 // The connection editor's draft, checked before its first request. The server applies the same
 // session and socket rules; names over 100 characters share the one 100-character message, and

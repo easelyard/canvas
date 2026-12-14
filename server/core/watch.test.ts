@@ -83,8 +83,8 @@ test('heartbeats and sizes cause no read; missed events cause one at once', asyn
 test('a change during a read is read afterwards, never beside it', async () => {
   const f = fixture()
   await sleep(5)
-  let release!: () => void
-  f.hold(new Promise<void>((resolve) => (release = resolve)))
+  const { promise, resolve: release } = Promise.withResolvers<void>()
+  f.hold(promise)
   f.emit('missed')
   f.emit('missed')
   await sleep(120)

@@ -3,13 +3,13 @@ import type {
   PaneMap,
   WindowContentOpen,
   WindowContentScan,
-} from '../../../../shared/window-content'
-import { scanContent } from '../../../../shared/content-candidates'
-import { mirrorTextWidth, paneContent, windowText } from '../../../../shared/pane-content'
-import type { CellMirror } from '../../../../shared/cell-wire'
-import { api, apiUrl, requireCurrentApi, type ApiContext } from '../../api/api'
-import { presentDownload } from '../../composables/files/downloads'
-import { t } from '../../plugins/i18n'
+} from '../../../../shared/window-content.ts'
+import { scanContent } from '../../../../shared/content-candidates.ts'
+import { mirrorTextWidth, paneContent, windowText } from '../../../../shared/pane-content.ts'
+import type { CellMirror } from '../../../../shared/cell-wire.ts'
+import { api, apiUrl, requireCurrentApi, type ApiContext } from '../../api/api.ts'
+import { presentDownload } from '../../composables/files/downloads.ts'
+import { t } from '../../plugins/i18n.ts'
 
 /** The screen a window shows in this browser, and the layout token of its painted panes. */
 export interface ShownScreen {

@@ -8,7 +8,7 @@ import {
   placeBelow,
   placeTerminalNodes,
 } from './canvas-membership.ts'
-import type { AssetCanvasNode, Canvas, CanvasNode, TerminalCanvasNode } from '../../api/types'
+import type { AssetCanvasNode, Canvas, CanvasNode, TerminalCanvasNode } from '../../api/types.ts'
 
 const terminal = (
   id: string,

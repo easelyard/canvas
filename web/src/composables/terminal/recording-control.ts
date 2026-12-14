@@ -7,11 +7,11 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { t } from '../../plugins/i18n'
-import { clock } from '../../utils/duration'
-import { formatBytes } from '../../utils/files/bytes'
-import { useLiveControl } from './live-control'
-import { useRecordingMode } from './recording-mode'
+import { t } from '../../plugins/i18n.ts'
+import { clock } from '../../utils/duration.ts'
+import { formatBytes } from '../../utils/files/bytes.ts'
+import { useLiveControl } from './live-control.ts'
+import { useRecordingMode } from './recording-mode.ts'
 
 export const recordingIcons = {
   idle: 'i-lucide-circle-dot',

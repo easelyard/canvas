@@ -60,10 +60,13 @@ test('single finger motion is relative and never also clicks on release', () => 
 
 test('native Touch coordinates may be prototype getters rather than enumerable fields', () => {
   class Finger {
-    constructor(
-      private readonly x: number,
-      private readonly y: number,
-    ) {}
+    private readonly x
+    private readonly y
+
+    constructor(x: number, y: number) {
+      this.x = x
+      this.y = y
+    }
     get identifier() {
       return 1
     }

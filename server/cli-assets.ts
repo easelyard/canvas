@@ -13,7 +13,10 @@ class ByteReader {
   private chunks: Buffer[] = []
   private waiting?: () => void
   private ended = false
-  constructor(private readonly socket: Duplex) {
+  private readonly socket
+
+  constructor(socket: Duplex) {
+    this.socket = socket
     socket.on('data', (chunk: Buffer) => {
       this.chunks.push(chunk)
       socket.pause()

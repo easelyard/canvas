@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import type { NavigationOrder, NavigationOrderKind } from '../../../../shared/navigation-order'
+import type { NavigationOrder, NavigationOrderKind } from '../../../../shared/navigation-order.ts'
 
 /** Apply known preferences, retaining new or unranked items in their supplied order. */
 export function orderedItems<T extends { id: string }>(items: readonly T[], order: unknown): T[] {

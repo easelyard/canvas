@@ -22,7 +22,11 @@ export function parseWriteMark(header: string | undefined): WriteMark {
  */
 export class WriteOrder {
   private readonly applied = new Map<string, Map<string, number>>()
-  constructor(private readonly limit = 8192) {}
+  private readonly limit
+
+  constructor(limit = 8192) {
+    this.limit = limit
+  }
 
   /** The fields of `resource` that no newer write of the same page has stored. */
   fresh<Field extends string>(

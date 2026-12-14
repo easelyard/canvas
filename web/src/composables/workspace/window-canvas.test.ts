@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { lastWindowCanvas } from './window-canvas.ts'
-import type { Canvas } from '../../api/types'
+import type { Canvas } from '../../api/types.ts'
 
 const canvases: Canvas[] = [
   {

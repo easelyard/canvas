@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { workingSet } from './working-set'
-import type { PaneResource, RuntimeResource } from '../../api/types'
+import { workingSet } from './working-set.ts'
+import type { PaneResource, RuntimeResource } from '../../api/types.ts'
 
 const pane = (id: string, status: PaneResource['status'], agent?: string): PaneResource => ({
   id,

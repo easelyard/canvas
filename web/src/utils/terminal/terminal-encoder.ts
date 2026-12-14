@@ -4,7 +4,7 @@
  * SGR encoding and focus reporting. Pure: no DOM, no state.
  */
 
-import { bracketedPaste } from '../../../../shared/paste'
+import { bracketedPaste } from '../../../../shared/paste.ts'
 
 export type EncodedKey = Pick<
   KeyboardEvent,

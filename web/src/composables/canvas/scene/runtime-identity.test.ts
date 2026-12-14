@@ -1,13 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 
 // Scene code addresses a card by the Runtime and window it shows, and the card publishes them as
 // data-runtime-id/data-window-id. A sweep that renamed only one side left selection, read focus,
 // reveal and minimap lookups reading an attribute no card sets, so these tests hold both sides
 // to the same keys.
-const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const terminal = read('../../../components/terminal/TerminalNode.vue')
 const create = read('../../../components/canvas/OverviewCreateNode.vue')
 const focus = read('./focus.ts')

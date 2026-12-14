@@ -16,13 +16,14 @@ export interface LiveStreamResponse {
 
 /** A server's refusal, with what it said in its own words. */
 export class LiveApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    /** The server's own code for it, as its JSON says, such as `run_superseded`. */
-    readonly type?: string,
-  ) {
+  readonly status
+  /** The server's own code for it, as its JSON says, such as `run_superseded`. */
+  readonly type?: string
+
+  constructor(status: number, message: string, type?: string) {
     super(message)
+    this.status = status
+    this.type = type
   }
 }
 

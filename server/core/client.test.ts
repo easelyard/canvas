@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createCoreClient, windowProgress } from './client.ts'
@@ -11,7 +12,6 @@ import type { NativeNotification } from '../../shared/notification.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import { shownContent } from '../test-grid.ts'
 
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 const report = (state: string) => `\x1b]7501;state=${state}:app=fixture\x1b\\`
 
 function fixture(split = false, subscriptionSeq = 0) {
@@ -673,13 +673,8 @@ test('non-exit finished records retain their layout while Core owns recovery', a
 test('a missing-record lookup cannot commit an old layout after a newer pane action', async () => {
   const f = fixture()
   const client = await open(f, 'READY\x1b[?9001l')
-  let release!: () => void, started!: () => void
-  const gate = new Promise<void>((resolve) => {
-      release = resolve
-    }),
-    entered = new Promise<void>((resolve) => {
-      started = resolve
-    })
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const { promise: entered, resolve: started } = Promise.withResolvers<void>()
   const call = f.rpc.call.bind(f.rpc)
   f.rpc.call = async (method: string, params = {}) => {
     if (method === 'terminal.get' && params.terminal === 'missing') {
@@ -749,13 +744,10 @@ test('a delayed seen-label write cannot replace newer event state with its respo
   try {
     await tick()
     await client.completionFence()
-    let release!: () => void
-    const started = new Promise<void>((resolve) => {
-      f.controls.labelStarted = resolve
-    })
-    f.controls.labelGate = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const { promise: started, resolve: notify } = Promise.withResolvers<void>()
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+    f.controls.labelStarted = notify
+    f.controls.labelGate = gate
     const acknowledgement = client.acknowledgeCompletion!('pane', { bootId: 'core', sequence: 1 })
     await started
     await f.event('status', { status: { state: 'working' } }, 21)
@@ -878,10 +870,8 @@ test('rapid core resize retires a late pane attachment and can reveal it again',
   const f = fixture(true)
   const client = await open(f, 'LEFT\x1b[?9001l', 2)
   try {
-    let release!: () => void
-    f.controls.attachGate = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const { promise, resolve: release } = Promise.withResolvers<void>()
+    f.controls.attachGate = promise
     client.resize(40, 6)
     await tick()
     assert.deepEqual(f.attached, ['t1', 't2'])
@@ -1165,13 +1155,8 @@ test('a delayed older document cannot remove a window already restored by a newe
     const exits: unknown[] = []
     client.exit.subscribe((value) => exits.push(value))
     const snapshot = f.layout.snapshot.bind(f.layout)
-    let release!: () => void, observed!: () => void
-    const gate = new Promise<void>((resolve) => {
-        release = resolve
-      }),
-      captured = new Promise<void>((resolve) => {
-        observed = resolve
-      })
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+    const { promise: captured, resolve: observed } = Promise.withResolvers<void>()
     f.layout.snapshot = async () => {
       const state = await snapshot()
       if (state.documentVersion === 2) {
@@ -1773,7 +1758,7 @@ test('a synchronized update is painted when it ends, or after the limit when it 
     await tick()
     await tick()
     assert.equal(seen.paints, done)
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    await sleep(80)
     assert.match(seen.text, /STUCK/u, 'an update that never ends is shown after the limit')
   } finally {
     client.kill()
@@ -1800,7 +1785,7 @@ test('a pane whose stream ended mid-update does not stop the hold for the others
     // The second pane's program stops in the middle of an update and its stream ends.
     f.streams[1]!.receive({ kind: 'data', data: Buffer.from('\x1b[?2026hSTUCK') })
     f.streams[1]!.receive({ kind: 'close', reason: { reason: 'disconnected' } })
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    await sleep(80)
     const before = seen.paints
     f.streams[0]!.receive({ kind: 'data', data: Buffer.from('\x1b[?2026hHALF') })
     await tick()

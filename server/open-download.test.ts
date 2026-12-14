@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -332,7 +333,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
 async function waitFor(check: () => boolean | Promise<boolean>, message: string) {
   for (let i = 0; i < 150; i++) {
     if (await check()) return
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await sleep(20)
   }
   assert.fail(message)
 }
@@ -637,7 +638,7 @@ test('directory completion requires acknowledgement from the original socket and
     false,
   )
   assert.equal(f.service.directoryReceived(id, f.receiver as never, 'other-session'), false)
-  await new Promise((resolve) => setTimeout(resolve, 40))
+  await sleep(40)
   assert.equal(exited, false)
   assert.equal(f.service.directoryReceived(id, f.receiver as never, 'authenticated-session'), true)
   assert.deepEqual(await running, { code: 0, stderr: '' })
@@ -694,7 +695,7 @@ test('directory resolution cannot deliver after timeout or a browser disconnect'
   f.receiver.emit('close')
   assert.equal((await running).code, 1)
   resolveAuthority({ hostName: '192.0.2.10' })
-  await new Promise((resolve) => setImmediate(resolve))
+  await tick()
   assert.deepEqual(f.receiver.messages, [])
 })
 

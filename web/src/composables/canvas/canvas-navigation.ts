@@ -1,17 +1,17 @@
-import { t } from '../../plugins/i18n'
+import { t } from '../../plugins/i18n.ts'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { touchViewport, type TouchPosition } from '../mobile-layout'
-import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../viewport'
+import { touchViewport, type TouchPosition } from '../mobile-layout.ts'
+import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../viewport.ts'
 import {
   PageWheelGesture,
   swipePage,
   pageDragOffset,
   PAGE_GESTURE_IDLE_MS,
   type PageDirection,
-} from '../../utils/canvas/overview-paging'
-import { WheelOwner } from '../../utils/wheel-owner'
-import { wheelRule } from './card-wheel'
-import { cardKey, cardPressed } from './card-activation'
+} from '../../utils/canvas/overview-paging.ts'
+import { WheelOwner } from '../../utils/wheel-owner.ts'
+import { wheelRule } from './card-wheel.ts'
+import { cardKey, cardPressed } from './card-activation.ts'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {

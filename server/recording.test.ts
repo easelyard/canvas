@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
@@ -279,8 +280,8 @@ async function fixture(
     failOpen: (value: boolean) => (failOpen = value),
     /** Holds every open until the returned release. */
     hold: () => {
-      let release!: () => void
-      gate = new Promise((resolve) => (release = resolve))
+      const { promise, resolve: release } = Promise.withResolvers<void>()
+      gate = promise
       return () => {
         gate = undefined
         release()
@@ -288,7 +289,6 @@ async function fixture(
     },
   }
 }
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 async function until(check: () => boolean | Promise<boolean>, label: string) {
   for (let i = 0; i < 400; i++) {
     if (await check()) return

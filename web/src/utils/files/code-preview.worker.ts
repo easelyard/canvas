@@ -1,5 +1,5 @@
-import { processCode } from './code-preview-process'
-import type { CodePreviewRequest, CodePreviewResult } from './code-preview-language'
+import { processCode } from './code-preview-process.ts'
+import type { CodePreviewRequest, CodePreviewResult } from './code-preview-language.ts'
 
 declare const self: {
   onmessage: ((event: MessageEvent<{ id: number; request: CodePreviewRequest }>) => void) | null

@@ -5,10 +5,10 @@ import {
   processCodePreview,
   type CodePreviewRequest,
   type CodePreviewResult,
-} from './code-preview'
-import { parsers } from './code-preview-language'
-import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process'
-import { loadGrammar } from '../../../../shared/highlight'
+} from './code-preview.ts'
+import { parsers } from './code-preview-language.ts'
+import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process.ts'
+import { loadGrammar } from '../../../../shared/highlight/index.ts'
 
 const request = (filename: string, text: string, format = false, highlight = false) => ({
   filename,

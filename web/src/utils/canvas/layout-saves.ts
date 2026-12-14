@@ -1,5 +1,5 @@
-import type { CanvasNode } from '../../api/types'
-import { createKeepaliveCopies } from '../../composables/pending-writes'
+import type { CanvasNode } from '../../api/types.ts'
+import { createKeepaliveCopies } from '../../composables/pending-writes.ts'
 
 export type LayoutPatch = Partial<Pick<CanvasNode, 'x' | 'y' | 'width' | 'height'>>
 

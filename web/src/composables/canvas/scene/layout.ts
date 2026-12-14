@@ -8,20 +8,20 @@ import {
   requireCurrentApi,
   segment,
   ApiError,
-} from '../../../api/api'
-import { inputMode } from '../../mobile-layout'
+} from '../../../api/api.ts'
+import { inputMode } from '../../mobile-layout.ts'
 import {
   resizeFromDelta,
   snapCardPosition,
   snapCardResize,
   type CardBounds,
-} from '../../../utils/canvas/card-alignment'
-import { LayoutDraft } from '../../../utils/canvas/layout-draft'
-import { layoutEditingKey } from '../layout-editing'
-import { windowKey } from '../../../stores/workspace'
-import { isTerminalNode } from '../../../api/types'
-import { isCard } from './graph'
-import type { CanvasScene } from './scene'
+} from '../../../utils/canvas/card-alignment.ts'
+import { LayoutDraft } from '../../../utils/canvas/layout-draft.ts'
+import { layoutEditingKey } from '../layout-editing.ts'
+import { windowKey } from '../../../stores/workspace.ts'
+import { isTerminalNode } from '../../../api/types.ts'
+import { isCard } from './graph.ts'
+import type { CanvasScene } from './scene.ts'
 
 const cardBounds = (node: Node): CardBounds => ({
   id: node.id,

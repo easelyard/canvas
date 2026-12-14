@@ -1,7 +1,7 @@
 // Browser files becoming Assets: upload each file, then name them in one Asset.
-import type { AssetAssociation, AssetView } from '../../../../shared/assets'
-import { ApiError, api, apiContext, apiUpload, segment, type ApiContext } from '../../api/api'
-import type { AssetSource } from './asset-sources'
+import type { AssetAssociation, AssetView } from '../../../../shared/assets.ts'
+import { ApiError, api, apiContext, apiUpload, segment, type ApiContext } from '../../api/api.ts'
+import type { AssetSource } from './asset-sources.ts'
 
 export interface AssetUploadProgress {
   name: string

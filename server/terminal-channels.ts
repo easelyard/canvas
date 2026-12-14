@@ -78,13 +78,16 @@ export class TerminalSocket {
   private bytes = 0
   private messageAt = performance.now()
   private owedAck?: ReturnType<typeof setTimeout>
+  readonly ws
+
   constructor(
-    readonly ws: WebSocket,
+    ws: WebSocket,
     /** The stream under the socket, whose bytes say that the browser's way up moves. */
     stream?: {
       prependListener(event: 'data', listener: (chunk: { length: number }) => void): unknown
     },
   ) {
+    this.ws = ws
     ws.on('message', () => {
       this.got++
       this.messageAt = performance.now()
@@ -149,21 +152,38 @@ export class TerminalChannel extends EventEmitter<{
   /** Who ended it, for the log. */
   endedBy?: Extract<LogWord, 'browser' | 'server' | 'superseded' | 'socket'>
   private acked = 0
+  private readonly socket
+  readonly id
+  /** The page's view this channel carries, and which of its channels this is. */
+  readonly view
+  readonly attempt
+  /** The view is maximized: it keeps the window's size from the channel before. */
+  readonly maximized
+  /** The browser logs, so what is sent says when. */
+  private readonly timed
+  /** The names both logs use for the socket and the window. */
+  readonly names
+  readonly paneBackground
+
   constructor(
-    private readonly socket: TerminalSocket,
-    readonly id: number,
-    /** The page's view this channel carries, and which of its channels this is. */
-    readonly view: string,
-    readonly attempt: number,
-    /** The view is maximized: it keeps the window's size from the channel before. */
-    readonly maximized: boolean,
-    /** The browser logs, so what is sent says when. */
-    private readonly timed = false,
-    /** The names both logs use for the socket and the window. */
-    readonly names: Record<string, ReturnType<typeof logIdentifier>> = {},
-    readonly paneBackground = false,
+    socket: TerminalSocket,
+    id: number,
+    view: string,
+    attempt: number,
+    maximized: boolean,
+    timed = false,
+    names: Record<string, ReturnType<typeof logIdentifier>> = {},
+    paneBackground = false,
   ) {
     super()
+    this.socket = socket
+    this.id = id
+    this.view = view
+    this.attempt = attempt
+    this.maximized = maximized
+    this.timed = timed
+    this.names = names
+    this.paneBackground = paneBackground
   }
   /** Takes a numbered message; false for one that was taken before or has no number. */
   take(seq: unknown): boolean {

@@ -78,8 +78,11 @@ const refusals = {
 } as const
 /** A recording refused, by a code each browser says in its own language. */
 export class RecordingError extends Error {
-  constructor(readonly reason: keyof typeof refusals) {
+  readonly reason
+
+  constructor(reason: keyof typeof refusals) {
     super(refusals[reason])
+    this.reason = reason
   }
 }
 
@@ -151,13 +154,18 @@ class Recorder {
   timer?: ReturnType<typeof setInterval>
   reopening?: { timer: ReturnType<typeof setTimeout>; attempt: number }
 
+  readonly directory
+  readonly meta
+
   constructor(
-    readonly directory: string,
-    readonly meta: Meta,
+    directory: string,
+    meta: Meta,
     size: { cols: number; rows: number },
     /** The recording time of its last event, when it continues one already on disk. */
     at = 0,
   ) {
+    this.directory = directory
+    this.meta = meta
     this.size = size
     this.base = at
     this.clock = new CastClock(at)
@@ -367,21 +375,22 @@ export class RecordingService {
   /** Saves under way, which the server waits for before it stops. */
   private readonly saving = new Set<Promise<unknown>>()
   private stopping = false
-  constructor(
-    private readonly options: {
-      store: Store
-      assets: AssetStore
-      terminals: RecordingTerminals
-      /** Where recordings are written as they are made, beside the rest of Canvas's data. */
-      directory: string
-      /** Bytes free on the disk that holds `directory`. */
-      freeSpace?(directory: string): Promise<number>
-      resources?(connection: RuntimeConnection): Promise<RuntimeResource>
-      segmentMs?: number
-      tickMs?: number
-      reopenMs?: readonly number[]
-    },
-  ) {
+  private readonly options
+
+  constructor(options: {
+    store: Store
+    assets: AssetStore
+    terminals: RecordingTerminals
+    /** Where recordings are written as they are made, beside the rest of Canvas's data. */
+    directory: string
+    /** Bytes free on the disk that holds `directory`. */
+    freeSpace?(directory: string): Promise<number>
+    resources?(connection: RuntimeConnection): Promise<RuntimeResource>
+    segmentMs?: number
+    tickMs?: number
+    reopenMs?: readonly number[]
+  }) {
+    this.options = options
     options.terminals.windowState({
       message: (runtimeId, windowId) => this.state(runtimeId, windowId),
     })
@@ -839,9 +848,12 @@ async function recordedIn(directory: string, segment: Segment): Promise<number> 
 
 /** `<window name> <local time>.cast`, a name every system can keep. */
 export function recordingName(window: string, at: number): string {
-  const time = new Date(at)
-  const two = (value: number) => String(value).padStart(2, '0')
-  const stamp = `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())} ${two(time.getHours())}.${two(time.getMinutes())}.${two(time.getSeconds())}`
+  const stamp = Temporal.Instant.fromEpochMilliseconds(at)
+    .toZonedDateTimeISO(Temporal.Now.timeZoneId())
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'second' })
+    .replace('T', ' ')
+    .replaceAll(':', '.')
   const characters = [
     ...window
       .replace(/[\\/:*?"<>|\x00-\x1f\x7f]/gu, ' ')

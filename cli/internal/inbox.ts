@@ -17,12 +17,8 @@ export async function privateDirectory(path: string, refusal: string) {
 }
 
 async function syncDirectory(path: string) {
-  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
-  try {
-    await directory.sync()
-  } finally {
-    await directory.close()
-  }
+  await using directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY)
+  await directory.sync()
 }
 
 /** Removes files this protocol wrote; anything else is refused. */

@@ -1,9 +1,10 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { hash as cryptoHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
@@ -22,7 +23,7 @@ async function waitForRemoval(path: string) {
   const deadline = Date.now() + 1000
   while (Date.now() < deadline) {
     if (!(await stat(path).catch(() => undefined))) return
-    await new Promise((resolve) => setTimeout(resolve, 5))
+    await sleep(5)
   }
   assert.fail('asset bytes were not removed after their last canvas reference')
 }
@@ -350,7 +351,7 @@ test('identical content is stored once, and its blob outlives every owner but th
     write('second.txt'),
     write('staged.txt', 'overview'),
   ])
-  assert.equal(first.hash, createHash('sha256').update('same').digest('hex'))
+  assert.equal(first.hash, cryptoHash('sha256', 'same'))
   assert.equal(second.hash, first.hash)
   assert.equal(staged.hash, first.hash)
   assert.notEqual(first.id, second.id, 'each owner keeps its own name and identity')

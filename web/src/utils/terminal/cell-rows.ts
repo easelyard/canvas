@@ -1,6 +1,6 @@
-import type { CellRun } from '../../../../shared/cell-wire'
-import { inkMix, isDrawnGlyph, type Glyphs } from './cell-glyphs'
-import { BACKGROUND, type CellPaint } from './cell-style'
+import type { CellRun } from '../../../../shared/cell-wire.ts'
+import { inkMix, isDrawnGlyph, type Glyphs } from './cell-glyphs.ts'
+import { BACKGROUND, type CellPaint } from './cell-style.ts'
 
 /** What a row needs to know about the font. */
 export interface RowFont {

@@ -18,8 +18,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+import { hash as cryptoHash } from 'node:crypto'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import {
@@ -38,7 +37,7 @@ import { testConnectionId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
 
-const sourceRoot = fileURLToPath(new URL('../', import.meta.url))
+const sourceRoot = dirname(import.meta.dirname)
 /** The machine layer the runtime adapters ask; each test records and clears what it asked. */
 const machine = stubMachines()
 after(() => machine.close())
@@ -545,8 +544,6 @@ test('a payload installs only under its own content hash, once', (t) => {
     spawnSync(
       process.execPath,
       [
-        '--import',
-        'tsx',
         '--input-type=module',
         '--eval',
         `
@@ -558,7 +555,7 @@ test('a payload installs only under its own content hash, once', (t) => {
       { cwd: sourceRoot, env: { HOME: root, PATH: '/usr/bin:/bin' }, encoding: 'utf8' },
     )
   const body = 'export {}\n',
-    hash = createHash('sha256').update(body).digest('hex')
+    hash = cryptoHash('sha256', body)
   const wrong = install(incoming(body), '0'.repeat(64))
   assert.notEqual(wrong.status, 0)
   assert.match(wrong.stderr, /checksum mismatch/u)

@@ -2,13 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 // Every limit in the settings dialogs is the one compact number control. A bare UInputNumber
 // takes the touch layout's text-entry size on a phone, which made its field twice the height of
 // the other row controls and its box the loudest thing in the dialog. A new numeric setting goes
 // through SettingNumber.
-const root = fileURLToPath(new URL('.', import.meta.url))
+const root = import.meta.dirname
 const read = (name: string) => readFileSync(path.join(root, name), 'utf8')
 
 test('settings numbers share one compact control', () => {

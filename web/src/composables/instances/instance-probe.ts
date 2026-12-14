@@ -1,10 +1,10 @@
 import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import type { BuildInfo } from '../../../../shared/build-info'
+import type { BuildInfo } from '../../../../shared/build-info.ts'
 import {
   isCanvasSession,
   normalizeApiBase,
   resolveApiUrl,
-} from '../../utils/instances/instance-url'
+} from '../../utils/instances/instance-url.ts'
 
 export async function probeInstance(
   base: string,

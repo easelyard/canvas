@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { createServer, type Socket } from 'node:net'
@@ -14,7 +15,7 @@ const hello = {
   methods: ['terminal.list', 'terminal.attach', 'events.subscribe', 'doc.get'],
   features: ['framed', 'attach', 'events', 'resize_notifications'],
 }
-const delay = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms))
+const delay = (ms = 5) => sleep(ms)
 function encoded(
   channel: number,
   kind: number,
@@ -125,10 +126,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     resize_notifications: true,
   })
   assert.equal(attached.resize_notifications, true)
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => {
-      release = resolve
-    }),
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>(),
     seen: string[] = []
   attached.stream.onResize(async (size) => {
     seen.push(`resize:${size.cols}:${size.rows}`)

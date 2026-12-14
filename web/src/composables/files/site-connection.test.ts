@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { AssetView } from '../../../../shared/assets'
-import type { SitePreviewManifest } from '../../../../shared/site-preview'
+import type { AssetView } from '../../../../shared/assets.ts'
+import type { SitePreviewManifest } from '../../../../shared/site-preview.ts'
 import { connectSite, type SitePayload } from './site-connection.ts'
 import { SiteArchiveError } from '../../utils/files/site-preview.ts'
 

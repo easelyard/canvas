@@ -3,7 +3,7 @@ import { Readable } from 'node:stream'
 import { Hono } from 'hono'
 import { requireFileBytes, requireSession } from './access.ts'
 import { z } from 'zod'
-import { MediaTickets } from '../media.ts'
+import { contentDisposition, MediaTickets } from '../media.ts'
 import { mediaPath } from '../../shared/blob-url.ts'
 import { idSource } from '../../shared/ids.ts'
 import { receiveFile } from '../canvas-files.ts'
@@ -11,7 +11,7 @@ import { captureAddress } from '../capture-address.ts'
 import { OriginPreviewError } from '../origin-preview.ts'
 import { isBlobHash } from '../assets.ts'
 import { storedBackgroundContentType } from '../backgrounds.ts'
-import { zipSize, zipStream } from '../zip.ts'
+import { assetArchive } from '../zip.ts'
 import { storedFilesSchema } from './schemas.ts'
 import { getMimeType } from 'hono/utils/mime'
 import type { AppEnv, RouteContext } from './context.ts'
@@ -23,18 +23,12 @@ function mediaReaders(store: RouteContext['store'], options: RouteContext['optio
     const body = size === undefined ? undefined : await options.assets.readBlob(hash, size)
     if (!body || size === undefined) return
     const mime = getMimeType(filename) || 'application/octet-stream'
-    const disposition = download ? 'attachment' : 'inline'
-    const fallback = filename.replace(/[^\x20-\x7e]|["\\]/gu, '_')
-    const encoded = encodeURIComponent(filename).replace(
-      /[!'()*]/gu,
-      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-    )
     return {
       body,
       headers: {
         'Content-Type': mime,
         'Content-Length': String(size),
-        'Content-Disposition': `${disposition}; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+        'Content-Disposition': contentDisposition(filename, download ? 'attachment' : 'inline'),
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
         'Content-Security-Policy':
@@ -88,30 +82,7 @@ function mediaReaders(store: RouteContext['store'], options: RouteContext['optio
     const archiveMatch = new RegExp(`^/api/assets/(${idSource('asset')})/archive$`, 'u').exec(path)
     if (!archiveMatch || !options.assets) return
     const asset = store.assets.get(archiveMatch[1]!)
-    if (!asset) return
-    const files = options.assets
-    const entries = asset.files.map((file) => ({
-      path: file.path,
-      size: file.current.size,
-      modified: file.current.createdAt,
-      open: () => files.readBlob(file.current.hash, file.current.size),
-    }))
-    const name = `${asset.name}.zip`
-    const fallback = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
-    const encoded = encodeURIComponent(name).replace(
-      /[!'()*]/gu,
-      (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-    )
-    return {
-      body: Readable.from(zipStream(entries)),
-      headers: {
-        'Content-Type': 'application/zip',
-        'Content-Length': String(zipSize(entries)),
-        'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    }
+    return asset && assetArchive(asset, options.assets)
   }
 
   return { blob, read }

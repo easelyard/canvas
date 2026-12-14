@@ -2,7 +2,7 @@
 // every list of the same Asset follows them. The set changes in place, so a fold re-renders only
 // the trees that read that folder.
 import { computed, reactive, type Ref } from 'vue'
-import { folderTrail, type AssetTreeNode } from '../../utils/files/asset-tree'
+import { folderTrail, type AssetTreeNode } from '../../utils/files/asset-tree.ts'
 
 const closed = reactive(new Set<string>())
 const standing = reactive(new Map<string, string>())

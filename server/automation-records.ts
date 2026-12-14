@@ -154,10 +154,12 @@ export class AutomationRecords {
   /** Why takeovers ended since the service last asked, by `connectionId/windowId`. */
   private released = new Map<string, AutomationReleaseReason>()
 
-  constructor(
-    private readonly store: Store,
-    private readonly now: () => number = Date.now,
-  ) {
+  private readonly store
+  private readonly now
+
+  constructor(store: Store, now: () => number = Date.now) {
+    this.store = store
+    this.now = now
     // Records kept from before a restart stay older than every listing read after it.
     continueSequence(
       Number(

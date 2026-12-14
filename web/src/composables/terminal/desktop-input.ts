@@ -1,6 +1,6 @@
 import { watchEffect } from 'vue'
-import { t } from '../../plugins/i18n'
-import { encodeKey } from '../../utils/terminal/terminal-encoder'
+import { t } from '../../plugins/i18n.ts'
+import { encodeKey } from '../../utils/terminal/terminal-encoder.ts'
 
 interface DesktopInputOptions {
   active(): boolean

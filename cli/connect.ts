@@ -1,12 +1,13 @@
 // `canvas connect`: pairing this machine with one Canvas instance, keeping that connection open,
 // and serving what the server asks of the machine.
-import { createHash, randomUUID } from 'node:crypto'
+import { hash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import type { Server } from 'node:http'
 import { arch, homedir, hostname, platform } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream } from 'ws'
 import {
@@ -84,10 +85,7 @@ export async function ownBuild(): Promise<Build> {
   if (!entry.endsWith('.mjs') && !entry.endsWith('.js'))
     return { version: buildInfo.version, hash: '' }
   try {
-    const hash = createHash('sha256')
-      .update(await readFile(entry))
-      .digest('hex')
-    return { version: buildInfo.version, hash }
+    return { version: buildInfo.version, hash: hash('sha256', await readFile(entry)) }
   } catch {
     return { version: buildInfo.version, hash: '' }
   }
@@ -202,8 +200,7 @@ async function fetchBuild(socket: WebSocket, config: ConnectConfig, server: Buil
   const { id, stream } = await opened
   if (stream.kind !== 'bundle') throw new CanvasError('Invalid Canvas CLI response')
   const payload = await collectBundle(dial(config.endpoint), config, id)
-  if (createHash('sha256').update(payload).digest('hex') !== server.hash)
-    throw new CanvasError('Canvas sent a damaged CLI')
+  if (hash('sha256', payload) !== server.hash) throw new CanvasError('Canvas sent a damaged CLI')
   const incoming = await stageIncoming(payload)
   const { payload: installed } = await install(server.hash, process.execPath, incoming)
   return installed
@@ -311,7 +308,7 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
       }
       process.stderr.write(`canvas: ${(error as Error).message}; retrying\n`)
     }
-    await new Promise((resolve) => setTimeout(resolve, delay))
+    await sleep(delay)
     delay = Math.min(delay * 2, 30_000)
   }
 }
@@ -417,48 +414,13 @@ async function openStream(frame: OpenFrame, config: ConnectConfig) {
  * The first `size` bytes of a duplex, then nothing more: the reader stops on the declared length
  * instead of an end a WebSocket cannot send, leaving the stream open for the answer.
  */
-function exactBytes(stream: Duplex, size: number): AsyncIterable<Uint8Array> {
-  return {
-    [Symbol.asyncIterator]() {
-      let remaining = size
-      const queue: Buffer[] = []
-      let finished = false
-      let failure: Error | undefined
-      let notify: (() => void) | undefined
-      const wake = () => {
-        notify?.()
-        notify = undefined
-      }
-      stream.on('data', (chunk: Buffer) => {
-        if (remaining === 0) return
-        if (chunk.length > remaining) failure = new Refusal('Excess upload bytes')
-        remaining -= Math.min(chunk.length, remaining)
-        queue.push(chunk)
-        if (remaining === 0) stream.pause()
-        wake()
-      })
-      stream.once('end', () => {
-        finished = true
-        wake()
-      })
-      stream.once('error', (error) => {
-        failure = error
-        finished = true
-        wake()
-      })
-      return {
-        async next() {
-          for (;;) {
-            const chunk = queue.shift()
-            if (chunk) return { value: chunk, done: false }
-            if (failure) throw failure
-            // The declared length is the end: nothing more is waited for.
-            if (finished || remaining === 0) return { value: undefined, done: true }
-            await new Promise<void>((resolve) => (notify = resolve))
-          }
-        },
-      }
-    },
+async function* exactBytes(stream: Duplex, size: number): AsyncGenerator<Buffer> {
+  if (size === 0) return
+  for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
+    if (chunk.length > size) throw new Refusal('Excess upload bytes')
+    yield chunk
+    size -= chunk.length
+    if (size === 0) return
   }
 }
 

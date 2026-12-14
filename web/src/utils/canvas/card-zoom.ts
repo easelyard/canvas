@@ -1,4 +1,4 @@
-import type { Canvas } from '../../api/types'
+import type { Canvas } from '../../api/types.ts'
 
 const prefix = (instance: string) => `canvas:card-zoom:${instance}:`
 export const cardZoomKey = (instance: string, node: string) => prefix(instance) + node

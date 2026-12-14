@@ -1,6 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { createSharedComposable, useLocalStorage, type UseStorageOptions } from '@vueuse/core'
-import { contentZoomLimits } from '../canvas/content-zoom'
+import { contentZoomLimits } from '../canvas/content-zoom.ts'
 
 export type RightClickMode = 'menu' | 'terminal'
 export type ShiftPasteMode = 'paste' | 'terminal'

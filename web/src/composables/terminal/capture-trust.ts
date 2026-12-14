@@ -1,5 +1,5 @@
 import { useSessionStorage } from '@vueuse/core'
-import { apiContext } from '../../api/api'
+import { apiContext } from '../../api/api.ts'
 
 /** One approval per native window; it survives reload only in this browser tab. */
 const approvals = useSessionStorage<Record<string, string>>(

@@ -3,7 +3,7 @@
 // site asks for afterwards its own service worker answers from that ZIP, so Canvas only ever says
 // which Asset to show and where the site is.
 import { shallowRef, type ShallowRef } from 'vue'
-import type { AssetView } from '../../../../shared/assets'
+import type { AssetView } from '../../../../shared/assets.ts'
 import type {
   SitePreviewBootMessage,
   SitePreviewInit,
@@ -11,8 +11,8 @@ import type {
   SitePreviewManifest,
   SitePreviewPending,
   SitePreviewReady,
-} from '../../../../shared/site-preview'
-import { SiteArchiveError } from '../../utils/files/site-preview'
+} from '../../../../shared/site-preview.ts'
+import { SiteArchiveError } from '../../utils/files/site-preview.ts'
 
 export type SiteFailure = 'blocked' | 'timeout' | 'large' | 'unreadable' | 'empty'
 export type SiteState =

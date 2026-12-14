@@ -1,3 +1,4 @@
+import { setImmediate as tick, setTimeout as sleep } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -94,7 +95,7 @@ const size = (client: Client) => ({ cols: client.mirror.cols, rows: client.mirro
 async function waitFor(check: () => boolean | Promise<boolean>, label: string) {
   for (let i = 0; i < 200; i++) {
     if (await check()) return
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    await sleep(25)
   }
   assert.fail(label)
 }
@@ -452,7 +453,7 @@ test('one existing native endpoint per connection delivers live notifications ac
   )
   assert.equal((await f.notify('First event')).shown, true)
   await waitFor(() => events.length === 1, 'native notification was not delivered')
-  await new Promise((resolve) => setTimeout(resolve, 80))
+  await sleep(80)
   assert.equal(
     events.length,
     1,
@@ -483,7 +484,7 @@ test('one existing native endpoint per connection delivers live notifications ac
   assert.equal((await f.notify('Disconnected event')).shown, false)
   const reconnected = new Client()
   await f.manager.connect(f.connection, f.target, reconnected.socket)
-  await new Promise((resolve) => setTimeout(resolve, 80))
+  await sleep(80)
   assert.equal(events.length, 2, 'reconnect replayed a notification from before attachment')
   assert.equal((await f.notify('Reconnected event')).shown, true)
   await waitFor(
@@ -493,7 +494,7 @@ test('one existing native endpoint per connection delivers live notifications ac
   assert.equal(events[2]!.title, 'Reconnected event')
   subscription[Symbol.dispose]()
   assert.equal((await f.notify('Disposed event')).shown, true)
-  await new Promise((resolve) => setTimeout(resolve, 80))
+  await sleep(80)
   assert.equal(events.length, 3)
 })
 
@@ -539,7 +540,7 @@ test('native agent metadata reaches both viewers and late joiners without resour
     [f.machineConnection.id, f.target.spaceId, f.target.windowId, paneId],
   )
   second.command({ type: 'focus' })
-  await new Promise((resolve) => setTimeout(resolve, 100))
+  await sleep(100)
   assert.equal(
     metadata(first).status,
     'done',
@@ -607,10 +608,7 @@ test('native shell EOF removes every viewer before maximized cleanup without a r
   await waitFor(() => size(maximized).cols === 130, 'maximized viewport did not settle')
   const terminal = (await f.manager.entries.get(terminalKey(f.connection.id, f.target.windowId)))!
   const close = terminal.geometry.close.bind(terminal.geometry)
-  let release!: () => void
-  const cleanup = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { promise: cleanup, resolve: release } = Promise.withResolvers<void>()
   terminal.geometry.close = async () => {
     await cleanup
     await close()
@@ -1064,13 +1062,8 @@ test('visibility resumes and late viewers stay paused until maximized restoratio
   assert.equal(presentation(owner).owned, true)
 
   const end = terminal.geometry.end.bind(terminal.geometry)
-  let restored!: () => void, release!: () => void
-  const restoring = new Promise<void>((resolve) => {
-    restored = resolve
-  })
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { promise: restoring, resolve: restored } = Promise.withResolvers<void>()
+  const { promise: held, resolve: release } = Promise.withResolvers<void>()
   terminal.geometry.end = async (ws, lease) => {
     await end(ws, lease)
     restored()
@@ -1633,7 +1626,7 @@ test('shared completion reads follow native frame fences and persist without con
     () => messages(peer).filter((message) => message.type === 'completion-frame').length > 1,
     'resumed view receives a new frame fence',
   )
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await sleep(20)
   peer.command({ type: 'completion-read', generation: 0, paneId, ...token })
   await waitFor(
     () =>
@@ -1860,7 +1853,6 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     },
   }
 }
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 const kinds = (client: Client, from = 0) =>
   client.received
     .slice(from)
@@ -2376,7 +2368,7 @@ test('a view no longer maximized gives the size back when its new channel joins'
   f.terminal.join(next.socket)
   await f.terminal.geometry.drain()
   assert.equal(f.sizes.length, 2)
-  await new Promise((resolve) => setTimeout(resolve, 5))
+  await sleep(5)
   const shared = f.sizes[1]!
   f.show('screen', shared.cols, shared.rows)
   assert.equal(presentation(next)?.maximized, false)

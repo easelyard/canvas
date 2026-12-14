@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import type { RichPaste, buildRichPaste } from '../../utils/terminal/rich-paste'
+import type { RichPaste, buildRichPaste } from '../../utils/terminal/rich-paste.ts'
 
 export type RichPasteResult = ReturnType<typeof buildRichPaste>
 interface PasteRequest {

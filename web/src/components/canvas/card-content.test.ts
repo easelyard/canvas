@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { parse } from 'vue/compiler-sfc'
 
 // Everything on a card follows one of two rules, each kept in one place. A card body is a
@@ -10,7 +9,7 @@ import { parse } from 'vue/compiler-sfc'
 // or by a wheel rule of its own. A control is v-card-control: a press, drag or double-click on it
 // acts there alone. Bodies and controls wired by hand drifted apart and lost scrolling or dragged
 // their card more than once, so these tests read every template for a hand-wired copy.
-const root = fileURLToPath(new URL('../..', import.meta.url))
+const root = path.resolve(import.meta.dirname, '../..')
 const components = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => name.endsWith('.vue'))
   .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))

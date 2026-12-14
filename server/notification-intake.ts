@@ -39,13 +39,21 @@ export class NotificationIntake implements Disposable {
   /** Which connection each runtime belongs to, for forgetting a whole connection. */
   private readonly owners = new Map<string, string>()
 
+  private readonly reads
+  /** The open window that takes in the connection's notices, if any. */
+  private readonly owner
+  /** Whether the connection's notices are wanted now. */
+  private readonly accepting
+
   constructor(
-    private readonly reads: CompletionReads | undefined,
-    /** The open window that takes in the connection's notices, if any. */
-    private readonly owner: (connection: RuntimeConnection) => Window | undefined,
-    /** Whether the connection's notices are wanted now. */
-    private readonly accepting: (connectionId: string, runtimeId?: string) => boolean,
-  ) {}
+    reads: CompletionReads | undefined,
+    owner: (connection: RuntimeConnection) => Window | undefined,
+    accepting: (connectionId: string, runtimeId?: string) => boolean,
+  ) {
+    this.reads = reads
+    this.owner = owner
+    this.accepting = accepting
+  }
 
   /** The connection's windows or native state changed: read its completions through its owner. */
   observe(connection: RuntimeConnection) {

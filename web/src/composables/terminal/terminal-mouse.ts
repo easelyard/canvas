@@ -1,6 +1,6 @@
-import type { CellPoint } from '../../utils/terminal/cell-selection'
-import { encodeMouse, type EncodedMouse } from '../../utils/terminal/terminal-encoder'
-import type { TerminalSelection } from './terminal-selection'
+import type { CellPoint } from '../../utils/terminal/cell-selection.ts'
+import { encodeMouse, type EncodedMouse } from '../../utils/terminal/terminal-encoder.ts'
+import type { TerminalSelection } from './terminal-selection.ts'
 
 interface MouseOptions {
   /** This view may send input now. */

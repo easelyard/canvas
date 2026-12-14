@@ -341,12 +341,10 @@ export class GhosttyTerminal {
   /** The render state's colours the tint was made from. */
   private colours = new Uint8Array(0)
 
-  constructor(
-    cols: number,
-    rows: number,
-    scrollback: number,
-    readonly events: GhosttyEvents = {},
-  ) {
+  readonly events
+
+  constructor(cols: number, rows: number, scrollback: number, events: GhosttyEvents = {}) {
+    this.events = events
     const { g, callbacks, terminals } = this.k,
       x = g.x
     this.handle = g.handle((slot) => x.ghostty_terminal_new!(0, slot, cols, rows))

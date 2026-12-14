@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -29,7 +30,7 @@ import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { PaneContext } from '../shared/pane-context.ts'
 import { shownContent } from './test-grid.ts'
 
-const delay = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
+const delay = (ms = 30) => sleep(ms)
 async function stop(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const done = new Promise<void>((resolve) => child.once('exit', () => resolve()))

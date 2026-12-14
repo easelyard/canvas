@@ -2,11 +2,11 @@
 // connection alone, or a connection that is gone. A place is said one way wherever it is shown, as
 // a PlaceLink in a list and as text inside a sentence, so its names, its icon and its link never
 // differ from one feature to the next.
-import { readableName } from '../../../../shared/automation'
-import { t } from '../../plugins/i18n'
-import { useWorkspaceStore } from '../../stores/workspace'
-import type { PlaceNames } from '../../utils/files/provenance'
-import type { WindowReveal } from '../canvas/scene/reveal'
+import { readableName } from '../../../../shared/automation.ts'
+import { t } from '../../plugins/i18n.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
+import type { PlaceNames } from '../../utils/files/provenance.ts'
+import type { WindowReveal } from '../canvas/scene/reveal.ts'
 
 export type WindowPlace =
   | { kind: 'removed' }

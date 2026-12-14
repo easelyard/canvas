@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           package-manager-cache: false
           registry-url: https://registry.npmjs.org
 
@@ -51,7 +51,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --global 'npm@^11.5.1'
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs'
           import { execFileSync } from 'node:child_process'

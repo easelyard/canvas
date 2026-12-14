@@ -1,5 +1,5 @@
-import type { CellPoint } from './cell-selection'
-import { encodeMouse } from './terminal-encoder'
+import type { CellPoint } from './cell-selection.ts'
+import { encodeMouse } from './terminal-encoder.ts'
 
 export type TerminalTouchMode = 'scroll' | 'mouse' | 'select' | 'touchpad'
 interface TouchOptions {

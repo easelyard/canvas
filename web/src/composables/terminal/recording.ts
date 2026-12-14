@@ -2,13 +2,13 @@
 // recorded is the server's to say, to every browser on the window; like capture state, it arrives
 // on the window's channel and is kept here by window, for every card that shows it.
 import { shallowReactive } from 'vue'
-import type { RecordingDescriptor, RecordingStop } from '../../../../shared/recording'
-import { blobUrl } from '../../../../shared/blob-url'
-import { ApiError, api, segment } from '../../api/api'
-import { t } from '../../plugins/i18n'
-import { useViewStore } from '../../stores/view'
-import { downloadMedia } from '../files/media'
-import { reportDownloadError } from '../files/downloads'
+import type { RecordingDescriptor, RecordingStop } from '../../../../shared/recording.ts'
+import { blobUrl } from '../../../../shared/blob-url.ts'
+import { ApiError, api, segment } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
+import { useViewStore } from '../../stores/view.ts'
+import { downloadMedia } from '../files/media.ts'
+import { reportDownloadError } from '../files/downloads.ts'
 
 const recordings = shallowReactive(new Map<string, RecordingDescriptor>())
 const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`

@@ -1,9 +1,9 @@
-import { parseFileReference, type CanvasFileReference } from '../files/file-reference'
-import type { Attachment } from '../../api/types'
-import type { PastePart } from '../../../../shared/paste'
-import { attachmentToken } from './note-document'
-import { attachmentTokens as attachmentPattern } from '../../../../shared/attachment'
-import { clipboardFormat } from '../clipboard-formats'
+import { parseFileReference, type CanvasFileReference } from '../files/file-reference.ts'
+import type { Attachment } from '../../api/types.ts'
+import type { PastePart } from '../../../../shared/paste.ts'
+import { attachmentToken } from './note-document.ts'
+import { attachmentTokens as attachmentPattern } from '../../../../shared/attachment.ts'
+import { clipboardFormat } from '../clipboard-formats.ts'
 
 export const NOTE_CLIPBOARD_TYPE = 'application/x-canvas-note'
 export interface NoteClipboard {

@@ -16,8 +16,8 @@ import html from 'comark/plugins/html'
 import linkify from 'comark/plugins/linkify'
 import math from 'comark/plugins/math'
 import taskList from 'comark/plugins/task-list'
-import { sitePreviewFolder } from '../shared/site-preview'
-import { highlightMarkdown } from '../shared/highlight/markdown'
+import { sitePreviewFolder } from '../shared/site-preview.ts'
+import { highlightMarkdown } from '../shared/highlight/markdown.ts'
 
 /** Lucide icons for GitHub's alerts, read from the icon set when the page is built. */
 declare const __CANVAS_ALERT_ICONS__: Record<string, string>

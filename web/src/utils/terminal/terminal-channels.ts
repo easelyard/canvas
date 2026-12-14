@@ -1,8 +1,8 @@
-import { inputKind, logIdentifier, logType, logWindow } from '../../../../shared/log-line'
-import type { LogId } from '../../../../shared/log-line'
-import { log, logging, sawServer } from '../diagnostics/log'
-import { LinkWatch, Outbox, type Stamp, type StallReason } from './link-watch'
-import type { TerminalView } from './terminal-view'
+import { inputKind, logIdentifier, logType, logWindow } from '../../../../shared/log-line.ts'
+import type { LogId } from '../../../../shared/log-line.ts'
+import { log, logging, sawServer } from '../diagnostics/log.ts'
+import { LinkWatch, Outbox, type Stamp, type StallReason } from './link-watch.ts'
+import type { TerminalView } from './terminal-view.ts'
 
 /**
  * How long a stuck socket is left open after it was given up. Closing it at once would release
@@ -102,16 +102,23 @@ export class TerminalChannels {
   private next = 0
   private readonly unfollow?: () => void
 
+  private readonly socket
+  private readonly idle
+  private readonly page
+
   constructor(
-    private readonly socket: WebSocket,
+    socket: WebSocket,
     token: string,
-    private readonly idle: () => void,
-    private readonly page: TerminalPage = {
+    idle: () => void,
+    page: TerminalPage = {
       now: () => performance.now(),
       visible: () => !document.hidden,
       onNetwork: followNetwork,
     },
   ) {
+    this.socket = socket
+    this.idle = idle
+    this.page = page
     this.watch = new LinkWatch(
       {
         oldest: () => this.outbox?.oldest,

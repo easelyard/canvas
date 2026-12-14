@@ -3,11 +3,11 @@ const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
 export class BackgroundError extends Error {
-  constructor(
-    message: string,
-    public status: 400 | 415,
-  ) {
+  readonly status
+
+  constructor(message: string, status: 400 | 415) {
     super(message)
+    this.status = status
   }
 }
 

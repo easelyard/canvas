@@ -1,6 +1,6 @@
 // How Canvas shows where an Asset write came from: one icon per kind, and its names only where
 // the Asset's place beside it does not already say them.
-import type { AssetProvenance, ProvenanceKind } from '../../../../shared/assets'
+import type { AssetProvenance, ProvenanceKind } from '../../../../shared/assets.ts'
 
 export const provenanceIcons: Record<ProvenanceKind, string> = {
   upload: 'i-lucide-upload',

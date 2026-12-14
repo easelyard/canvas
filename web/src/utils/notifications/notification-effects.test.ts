@@ -109,8 +109,8 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       else Reflect.deleteProperty(globalThis, name)
     }
   })
-  const settings = await import('../../composables/notifications/notification-settings')
-  const effects = await import('./notification-effects')
+  const settings = await import('../../composables/notifications/notification-settings.ts')
+  const effects = await import('./notification-effects.ts')
   settings.notificationSystemEnabled.value = true
   settings.notificationSoundEnabled.value = true
   await settings.unlockNotificationSound()

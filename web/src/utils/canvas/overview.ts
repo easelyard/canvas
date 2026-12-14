@@ -1,5 +1,5 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
-import type { RuntimeResource } from '../../api/types'
+import type { RuntimeResource } from '../../api/types.ts'
 
 export const overviewStatuses = ['attention', 'done', 'working', 'idle', 'unknown'] as const
 /** The task-focused preset keeps windows that need attention or are active. */

@@ -1,5 +1,5 @@
-import type { Canvas, NotePatch } from '../../api/types'
-import type { LayoutPatch } from './layout-saves'
+import type { Canvas, NotePatch } from '../../api/types.ts'
+import type { LayoutPatch } from './layout-saves.ts'
 
 export interface NoteEdit {
   canvasId: string

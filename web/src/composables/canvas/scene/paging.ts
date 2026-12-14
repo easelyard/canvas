@@ -6,10 +6,10 @@ import {
   retainPage,
   type OverviewPage,
   type PageDirection,
-} from '../../../utils/canvas/overview-paging'
-import { ringNeighbour } from '../../../utils/canvas/ring-layout'
-import { windowKey } from '../../../stores/workspace'
-import type { CanvasScene } from './scene'
+} from '../../../utils/canvas/overview-paging.ts'
+import { ringNeighbour } from '../../../utils/canvas/ring-layout.ts'
+import { windowKey } from '../../../stores/workspace.ts'
+import type { CanvasScene } from './scene.ts'
 
 const ease = (value: number) => 1 - (1 - value) ** 3
 /** Camera moves between whole windows share one short, decelerating motion. */

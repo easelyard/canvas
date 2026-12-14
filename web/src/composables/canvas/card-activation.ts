@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, watch, type Ref } from 'vue'
-import { useDocumentFocus } from '../document-focus'
+import { useDocumentFocus } from '../document-focus.ts'
 
 // A card is active or not, nothing in between: active while focus is anywhere in it, as a window
 // is while anything in it holds focus: its content, its header and its buttons, a panel it opened

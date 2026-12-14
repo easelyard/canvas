@@ -5,7 +5,7 @@ import {
   UNDERLINE_MASK,
   UNDERLINE_SHIFT,
   type CellStyle,
-} from '../../../../shared/cell-wire'
+} from '../../../../shared/cell-wire.ts'
 
 /** Colours the grid itself does not carry. All are 0xRRGGBB. */
 export interface CellTheme {
@@ -48,7 +48,7 @@ export function cellPalette(theme: CellTheme): readonly number[] {
     : xtermPalette
 }
 
-import { cssColour } from '../../../../shared/terminal-theme'
+import { cssColour } from '../../../../shared/terminal-theme.ts'
 export { cssColour }
 
 export const FOREGROUND = 'var(--tg-fg)'

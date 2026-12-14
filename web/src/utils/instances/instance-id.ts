@@ -1,4 +1,4 @@
-import { idDigits, idDigitsPattern, randomDigits } from '../../../../shared/ids'
+import { idDigits, idDigitsPattern, randomDigits } from '../../../../shared/ids.ts'
 
 /**
  * A saved instance's key: `i_` and twelve Crockford digits. It names a browser's own saved

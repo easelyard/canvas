@@ -224,7 +224,10 @@ export class LiveTerminal {
   readonly windowId: string
   readonly proc: WindowTransport
   private readonly reads?: CompletionReads
-  constructor(private readonly options: LiveTerminalOptions) {
+  private readonly options
+
+  constructor(options: LiveTerminalOptions) {
+    this.options = options
     const { connection, target, proc, reads } = options,
       { cols, rows } = options.size
     this.connectionId = connection.connectionId
@@ -908,13 +911,22 @@ export class TerminalManager {
   private readonly intake: NotificationIntake
   /** Connections whose open windows changed what Canvas adds to their listing. */
   readonly listingChanges = new Events<string>()
+  private readonly reads?: CompletionReads
+  private readonly onWindowRemoved?: (connection: RuntimeConnection, windowId: string) => void
+  private readonly normalSize
+  private readonly onWindowRead?: (connection: RuntimeConnection, windowId: string) => void
+
   constructor(
-    private readonly reads?: CompletionReads,
-    private readonly onWindowRemoved?: (connection: RuntimeConnection, windowId: string) => void,
-    private readonly normalSize: (runtimeId: string, windowId: string) => Size = () =>
+    reads?: CompletionReads,
+    onWindowRemoved?: (connection: RuntimeConnection, windowId: string) => void,
+    normalSize: (runtimeId: string, windowId: string) => Size = () =>
       normalTerminalGrid(defaultWindowSize, defaultTerminalCell()),
-    private readonly onWindowRead?: (connection: RuntimeConnection, windowId: string) => void,
+    onWindowRead?: (connection: RuntimeConnection, windowId: string) => void,
   ) {
+    this.reads = reads
+    this.onWindowRemoved = onWindowRemoved
+    this.normalSize = normalSize
+    this.onWindowRead = onWindowRead
     this.intake = new NotificationIntake(
       reads,
       (connection) => this.owner(connection),

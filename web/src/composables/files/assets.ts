@@ -7,17 +7,17 @@ import {
   type AssetAssociation,
   type AssetOrder,
   type AssetView,
-} from '../../../../shared/assets'
-import { api, apiContext, segment } from '../../api/api'
-import { i18n, t } from '../../plugins/i18n'
-import { formatBytes } from '../../utils/files/bytes'
-import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page'
-import { useWorkspaceStore } from '../../stores/workspace'
-import { useViewStore } from '../../stores/view'
-import { useWindowPlace, type WindowPlace } from '../workspace/window-place'
-import { usePageSize, usePagedList } from '../paged-list'
-import { downloadMedia } from '../files/media'
-import { notify, toastAction } from '../notify'
+} from '../../../../shared/assets.ts'
+import { api, apiContext, segment } from '../../api/api.ts'
+import { i18n, t } from '../../plugins/i18n.ts'
+import { formatBytes } from '../../utils/files/bytes.ts'
+import { assetPageParams, type AssetPageQuery } from '../../utils/files/asset-page.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
+import { useViewStore } from '../../stores/view.ts'
+import { useWindowPlace, type WindowPlace } from '../workspace/window-place.ts'
+import { usePageSize, usePagedList } from '../paged-list.ts'
+import { downloadMedia } from '../files/media.ts'
+import { notify, toastAction } from '../notify.ts'
 
 /** How timelines show an Asset's files: as a tree, or as icons in folders. */
 export type AssetDisplay = 'tree' | 'icons'

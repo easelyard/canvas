@@ -1,6 +1,6 @@
 import { useLocalStorage } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
-import { t } from '../plugins/i18n'
+import { t } from '../plugins/i18n.ts'
 
 type WakeLockState = 'off' | 'pending' | 'active' | 'released' | 'denied'
 interface ScreenLock extends EventTarget {
@@ -16,10 +16,13 @@ export class ScreenWakeLockController {
   private revision = 0
   private lock?: ScreenLock
   private onRelease?: () => void
-  constructor(
-    private readonly request: () => Promise<ScreenLock>,
-    private readonly changed: (state: WakeLockState) => void,
-  ) {}
+  private readonly request
+  private readonly changed
+
+  constructor(request: () => Promise<ScreenLock>, changed: (state: WakeLockState) => void) {
+    this.request = request
+    this.changed = changed
+  }
 
   setActive(active: boolean) {
     if (this.disposed || active === this.active) return

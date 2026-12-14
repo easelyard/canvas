@@ -1,7 +1,7 @@
-import { createGlyphs, type Glyphs } from '../../utils/terminal/cell-glyphs'
-import { cellGeometry, type CellGeometry } from '../../utils/terminal/cell-metrics'
-import type { RowFont } from '../../utils/terminal/cell-rows'
-import { FACE_BOLD, FACE_ITALIC } from '../../utils/terminal/cell-style'
+import { createGlyphs, type Glyphs } from '../../utils/terminal/cell-glyphs.ts'
+import { cellGeometry, type CellGeometry } from '../../utils/terminal/cell-metrics.ts'
+import type { RowFont } from '../../utils/terminal/cell-rows.ts'
+import { FACE_BOLD, FACE_ITALIC } from '../../utils/terminal/cell-style.ts'
 
 export interface CellFontOptions {
   /** A CSS font-family list. Its fonts must have loaded. */
