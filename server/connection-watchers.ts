@@ -79,7 +79,7 @@ export class ConnectionWatchers implements Disposable {
         {
           connection: resolved.connection,
           runtime: resolved.runtime,
-          key: JSON.stringify([connectionKey(resolved.runtime), item]),
+          key: connectionKey(resolved.runtime),
         },
       ]
     })

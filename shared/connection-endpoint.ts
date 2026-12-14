@@ -16,3 +16,22 @@ export function connectionIdentity(connection: {
       : {}),
   }
 }
+
+/** Runtime identity is its owning machine endpoint and the service socket it names. */
+export function runtimeIdentity(
+  runtime: {
+    connectionId: string
+    runtime: string
+    herdrSession?: string
+    herdrSocket?: string
+  },
+  connection?: Parameters<typeof connectionIdentity>[0],
+) {
+  return JSON.stringify([
+    runtime.connectionId,
+    runtime.runtime,
+    runtime.herdrSession?.trim() || '',
+    runtime.herdrSocket?.trim() || '',
+    connection ? connectionIdentity(connection) : null,
+  ])
+}

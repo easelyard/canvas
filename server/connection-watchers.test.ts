@@ -108,6 +108,11 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
     [1, 1],
   )
 
+  f.store.updateRuntime({ ...f.runtimes[0]!, name: 'Renamed' })
+  f.watchers.sync()
+  assert.equal(f.follows.length, 2, 'a rename keeps both watches')
+  assert.equal(f.follows[0]!.refreshed, 2)
+
   f.store.updateRuntime({ ...f.runtimes[0]!, runtime: 'hc' })
   f.watchers.sync()
   assert.equal(f.follows[0]!.ended, true)

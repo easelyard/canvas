@@ -1,4 +1,4 @@
-import { connectionIdentity } from '../shared/connection-endpoint.ts'
+import { connectionIdentity, runtimeIdentity } from '../shared/connection-endpoint.ts'
 import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
@@ -414,14 +414,7 @@ export class Store extends EventEmitter {
     const previous = this.get<Runtime>('runtime', runtime.id)
     if (!previous) throw new Error('Runtime not found')
     this.upsert('runtime', runtime.id, runtime)
-    const identity = (value: Runtime) =>
-      JSON.stringify([
-        value.connectionId,
-        value.runtime,
-        value.herdrSession ?? null,
-        value.herdrSocket ?? null,
-      ])
-    if (identity(previous) !== identity(runtime)) {
+    if (runtimeIdentity(previous) !== runtimeIdentity(runtime)) {
       // Pointed elsewhere, the runtime is another terminal server: restored cards would name
       // windows of the old one, and nothing that held its windows may carry over.
       this.cancelRemovals(

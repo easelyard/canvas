@@ -194,13 +194,13 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
   assert.equal(renamed.status, 200)
   assert.equal((await renamed.json()).name, 'Renamed')
   assert.equal(closedConnections.length, 0)
-  const runtimeSettings = {
-    name: originalRuntime.name,
-    runtime: originalRuntime.runtime,
-  }
-  const unchanged = await call(runtimePath, 'PATCH', runtimeSettings)
-  assert.equal(unchanged.status, 200)
-  assert.equal((await unchanged.json()).herdrSession, 'named')
+  const runtimeSettings = { name: 'Renamed runtime', runtime: originalRuntime.runtime }
+  const runtimeRename = await call(runtimePath, 'PATCH', runtimeSettings)
+  assert.equal(runtimeRename.status, 200)
+  const renamedBody = await runtimeRename.json()
+  assert.equal(renamedBody.name, runtimeSettings.name)
+  assert.equal(renamedBody.herdrSession, 'named')
+  assert.deepEqual(closedRuntimes, [], 'renaming a runtime does not close its terminals')
   assert.equal(
     store.get<Runtime>('runtime', originalRuntime.id)?.herdrSocket,
     '/fixture/custom.sock',
@@ -218,9 +218,9 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
   ]) {
     assert.equal(Object.hasOwn(body, 'herdrSession'), false)
     assert.equal(Object.hasOwn(body, 'herdrSocket'), false)
-    assert.equal(body.name, 'Herdr runtime')
+    assert.equal(body.name, 'Renamed runtime')
   }
-  assert.deepEqual(closedRuntimes, [originalRuntime.id, originalRuntime.id])
+  assert.deepEqual(closedRuntimes, [originalRuntime.id])
   assert.deepEqual(
     Object.keys(store.get<Record<string, unknown>>('runtime', originalRuntime.id)!).sort(),
     ['connectionId', 'id', 'name', 'runtime'],
@@ -267,7 +267,7 @@ test('empty herdr settings explicitly clear overrides while omitted PATCH fields
   assert.equal((await call(`/api/runtimes/${defaultBody.id}`, 'DELETE')).status, 200)
   assert.equal(store.get<Runtime>('runtime', defaultBody.id), undefined)
   assert.equal(store.get<Connection>('connection', original.id)?.name, 'Renamed')
-  assert.deepEqual(closedRuntimes, [originalRuntime.id, originalRuntime.id, defaultBody.id])
+  assert.deepEqual(closedRuntimes, [originalRuntime.id, defaultBody.id])
   assert.deepEqual(closedConnections, [])
 })
 

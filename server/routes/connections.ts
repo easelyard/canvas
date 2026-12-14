@@ -11,6 +11,7 @@ import {
 import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
 import { validateConnection } from '../connection-command.ts'
+import { runtimeIdentity } from '../../shared/connection-endpoint.ts'
 import type { AppEnv } from './context.ts'
 
 export const connectionsApi = new Hono<AppEnv>()
@@ -79,15 +80,20 @@ export const connectionsApi = new Hono<AppEnv>()
   .patch('/api/runtimes/:id', async (c) => {
     const { store, terminals, options } = c.var.app
     const id = c.req.param('id')
+    const input = runtimeSchema.omit({ id: true, connectionId: true }).parse(await c.req.json())
     const current = store.get<Runtime>('runtime', id)
     if (!current) return c.json({ error: 'Runtime not found' }, 404)
-    const input = runtimeSchema.omit({ id: true, connectionId: true }).parse(await c.req.json())
-    await terminals.closeRuntime(id, async () => {
-      // Only the runtime's own fields are stored; the join with its connection never is.
-      store.updateRuntime({ ...current, ...input, id })
-    })
+    const updated = { ...current, ...input }
+    if (runtimeIdentity(current) !== runtimeIdentity(updated)) {
+      await terminals.closeRuntime(id, () => {
+        // A rename can complete while the previous endpoint is closing.
+        const latest = store.get<Runtime>('runtime', id)
+        if (latest && updated.name === current.name) updated.name = latest.name
+        store.updateRuntime(updated)
+      })
+    } else if (updated.name !== current.name) store.updateRuntime(updated)
     options.watchers?.sync()
-    return c.json({ ...current, ...input })
+    return c.json(updated)
   })
   .delete('/api/runtimes/:id', async (c) => {
     const { store, terminals, options } = c.var.app
