@@ -49,18 +49,15 @@ const rows = computed(() => [
         class="flex w-[min(28rem,calc(var(--ui-viewport-width)-3rem))] max-h-(--reka-popover-content-available-height) flex-col gap-4 overflow-auto p-4"
       >
         <div v-for="row in rows" :key="row.label" class="flex min-w-0 flex-col gap-1.5">
-          <div class="flex items-center gap-1.5 text-sm font-medium">
+          <div class="flex items-center gap-1.5 text-sm/5">
+            <span class="sr-only">{{ row.label }}</span>
             <template v-if="row.windows">
               <UIcon name="i-mdi-microsoft-windows" class="size-5" />
-              Windows
-              <span class="text-xs font-normal text-muted">PowerShell</span>
+              PowerShell
             </template>
             <template v-else>
               <UIcon name="i-mdi-linux" class="size-5" />
-              Linux
-              <span class="text-dimmed">·</span>
               <UIcon name="i-mdi-apple" class="size-5" />
-              macOS
             </template>
           </div>
           <div class="flex items-center gap-2 rounded-md bg-muted py-1 ps-3 pe-1">
