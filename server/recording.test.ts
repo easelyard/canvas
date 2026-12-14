@@ -146,7 +146,10 @@ class Viewer extends EventEmitter {
   }
 }
 
-async function fixture(t: TestContext, options: { free?: () => number; quiet?: boolean } = {}) {
+async function fixture(
+  t: TestContext,
+  options: { free?: () => number; quiet?: boolean; segmentMs?: number } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-recording-'))
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
@@ -204,7 +207,7 @@ async function fixture(t: TestContext, options: { free?: () => number; quiet?: b
       directory: join(root, 'recordings'),
       freeSpace: async () => options.free?.() ?? 1e12,
       resources: (listing ?? (async () => ({ status: 'offline', spaces: [] }))) as never,
-      segmentMs: 150,
+      segmentMs: options.segmentMs ?? 150,
       tickMs: 25,
       reopenMs: [20],
     })
@@ -386,7 +389,8 @@ test('a window resized while recorded says so, then shows itself whole at its ne
 })
 
 test('near its cap a recording says so; told to go on it passes it; else it stops and saves', async (t) => {
-  const f = await fixture(t)
+  // Rotating would repeat the large frame and take the recording straight past its cap.
+  const f = await fixture(t, { segmentMs: Infinity })
   f.store.updateSettings({
     recording: {
       maxSeconds: 3600,
