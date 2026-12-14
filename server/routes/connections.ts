@@ -63,6 +63,15 @@ export const connectionsApi = new Hono<AppEnv>()
     options.watchers?.sync()
     return c.json(runtime, 201)
   })
+  .post('/api/connections/:id/reset-pairing', async (c) => {
+    const { store, terminals, options, getConnection } = c.var.app
+    const { id, transport } = getConnection(c.req.param('id'))
+    if (transport !== 'connect') return c.json({ error: 'Canvas Connect required' }, 400)
+    await terminals.closeConnection(id, () => options.closeOpenCommands?.(id))
+    const token = store.issueConnectionToken(id)
+    options.watchers?.sync()
+    return c.json({ token })
+  })
   .post('/api/connections/:id/probe', async (c) => {
     const { store, getConnection } = c.var.app
     const connection = getConnection(c.req.param('id'))

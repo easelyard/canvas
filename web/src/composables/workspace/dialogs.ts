@@ -46,6 +46,13 @@ export const editConnection = (
   connection?: Connection,
   options?: { addRuntimeOnOpen?: boolean; runtimeId?: string },
 ) => ask<boolean>(ConnectionDialog, { connection, ...options })
+/** The CLI appends its API paths to this instance base, including any proxy prefix. */
+export function tokenUrl(base: string, token: string) {
+  const url = new URL(base)
+  url.searchParams.set('token', token)
+  return url.href
+}
+export const showPairing = (pairingUrl: string) => ask<boolean>(ConnectionDialog, { pairingUrl })
 /** Choose the terminal an Asset belongs to. Resolves true once it changed. */
 export const editAssetOwner = (asset: AssetView) => ask<boolean>(AssetOwnerDialog, { asset })
 /** Name an Asset and say what it is. Resolves true once it changed. */

@@ -136,7 +136,8 @@ watchers.changes.subscribe((resource) => automation.observe(resource))
 const uploads = new UploadService(terminals)
 const originPreviews = new OriginPreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
-const socketSessions = new WeakMap<import('ws').WebSocket, string>()
+const socketSessions = new WeakMap<WebSocket, string>()
+const machineSockets = new WeakMap<WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
 const downloads = new OpenDownloadService({
   capture: async (runtime, windowId, header, socket, recipient) =>
@@ -199,6 +200,8 @@ const app = createApp(store, account, terminals, {
   },
   closeOpenCommands: (connectionId) => {
     machine.stop(connectionId)
+    // Retire the foreground, command and stream sockets together, including pending handshakes.
+    for (const ws of wss.clients) if (machineSockets.get(ws) === connectionId) ws.terminate()
     releaseConnection(connectionId)
     uploads.closeConnection(connectionId)
     windowFiles.closeConnection(connectionId)
@@ -294,6 +297,7 @@ function serveConnectSocket(ws: WebSocket) {
         return ws.close(1008, 'Authentication required')
       connection = store.connectionForToken(frame.token)
       if (!connection) return ws.close(1008, 'Connection token rejected')
+      machineSockets.set(ws, connection.id)
       timer.refresh()
       return
     }

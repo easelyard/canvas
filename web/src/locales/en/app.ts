@@ -78,9 +78,15 @@ export default {
   local: 'Local',
   canvasConnect: 'Canvas Connect',
   connectionPairing: 'Pair this machine',
-  connectionPairingDescription: 'Run canvas connect pair with this URL on the machine.',
+  connectionPairingDescription:
+    'Run canvas connect pair with this URL, then run canvas connect. The URL is shown only once.',
+  pairingUrl: 'Pairing URL',
   copyPairingUrl: 'Copy pairing URL',
-  pairingUrlCopied: 'Pairing URL copied',
+  resetPairingAction: 'Reset pairing URL…',
+  resetPairing: 'Reset pairing URL',
+  resetPairingTitle: 'Reset pairing for “{name}”?',
+  resetPairingDescription:
+    'The current URL will stop working and the machine will disconnect. Pair it again using the new URL.',
   pairingDone: 'Done',
   runtimes: 'Runtimes',
   runtimeName: 'Runtime name',

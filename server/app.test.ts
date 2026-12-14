@@ -362,9 +362,15 @@ test('a Canvas Connect connection gets a naming token at creation; launchers iss
   ).json()) as Connection & { token: string }
   assert.match(repaired.token, /^[A-Za-z0-9_-]{43}$/u)
   assert.equal(store.connectionForToken(repaired.token)?.id, local.id)
+  const reset = (await (
+    await call(`/api/connections/${paired.id}/reset-pairing`, 'POST')
+  ).json()) as { token: string }
+  assert.equal(store.connectionForToken(paired.token!), undefined)
+  assert.equal(store.connectionForToken(reset.token)?.id, paired.id)
+  assert.equal(store.connectionForToken(repaired.token)?.id, local.id)
   // Removing a connection retires the token it handed out.
   await call(`/api/connections/${paired.id}`, 'DELETE')
-  assert.equal(store.connectionForToken(paired.token!), undefined)
+  assert.equal(store.connectionForToken(reset.token), undefined)
   const state = (await (await call('/api/state')).json()) as { connections: Connection[] }
   assert.equal(state.connections.length, 2)
   for (const connection of state.connections)

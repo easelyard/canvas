@@ -7,7 +7,7 @@ import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/Dropdo
 import { runtimeKind, transportLabel } from '../../utils/workspace/connection-display'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
-import { write, segment } from '../../api/api'
+import { api, apiContext, write, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { statusLabel } from '../../utils/status'
@@ -16,7 +16,12 @@ import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
 import type { ProgramStatus, Connection, Runtime, RuntimeResource } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import { confirmAction, editConnection } from '../../composables/workspace/dialogs'
+import {
+  confirmAction,
+  editConnection,
+  showPairing,
+  tokenUrl,
+} from '../../composables/workspace/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowActionsMenu from './WindowActionsMenu.vue'
@@ -100,6 +105,25 @@ function removeRuntime(runtime: Runtime) {
     },
   })
 }
+async function resetPairing(connection: Connection) {
+  const context = apiContext()
+  let url = ''
+  const confirmed = await confirmAction({
+    title: t('app.resetPairingTitle', { name: connection.name }),
+    description: t('app.resetPairingDescription'),
+    danger: true,
+    button: t('app.resetPairing'),
+    submit: async () => {
+      const { token } = await api<{ token: string }>(
+        `/api/connections/${segment(connection.id)}/reset-pairing`,
+        { method: 'POST' },
+        context,
+      )
+      url = tokenUrl(context.base, token)
+    },
+  })
+  if (confirmed) void showPairing(url)
+}
 function connectionItems(connection: Connection): DropdownMenuItem[][] {
   return [
     [
@@ -113,6 +137,15 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
         icon: 'i-lucide-pencil',
         onSelect: () => editConnection(connection),
       },
+      ...(connection.transport === 'connect'
+        ? [
+            {
+              label: t('app.resetPairingAction'),
+              icon: 'i-lucide-key-round',
+              onSelect: () => resetPairing(connection),
+            },
+          ]
+        : []),
     ],
     [
       {
@@ -190,8 +223,8 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
           icon="i-lucide-plus"
           color="neutral"
           variant="ghost"
-          size="sm"
-          class="self-start"
+          block
+          class="min-h-12 rounded-md border border-dashed border-accented text-muted"
           @click="editConnection(connection, { addRuntimeOnOpen: true })"
         >
           {{ t('app.addRuntime') }}

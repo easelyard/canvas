@@ -68,6 +68,9 @@ Saving a Canvas Connect connection shows a pairing URL: run
 `canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
 available. Use the URL as shown. It includes the public instance prefix, and the CLI
 appends `/api/connect/pair` for pairing and `/api/connect` for the WebSocket.
+Canvas shows the pairing URL once. The server stores only the token hash. To replace it,
+open the connection's menu and select **Reset pairing URL…**. This disconnects
+the machine and invalidates the old URL. Pair again and restart `canvas connect`.
 A machine belongs to one Canvas instance; pairing it elsewhere is refused
 unless the pairing explicitly replaces the first.
 

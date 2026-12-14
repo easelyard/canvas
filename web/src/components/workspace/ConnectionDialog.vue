@@ -18,7 +18,8 @@ import { api, apiContext, isCurrentApi, segment, uuid } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { confirmAction } from '../../composables/workspace/dialogs'
+import { confirmAction, tokenUrl } from '../../composables/workspace/dialogs'
+import { copyText } from '../../utils/clipboard'
 import { connectionIdentity } from '../../../../shared/connection-endpoint'
 import {
   connectionNameError,
@@ -37,12 +38,13 @@ const props = defineProps<{
   connection?: Connection
   addRuntimeOnOpen?: boolean
   runtimeId?: string
+  pairingUrl?: string
 }>()
 const emit = defineEmits<{ close: [saved: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const formId = useId()
-const pairingUrl = ref('')
+const pairingUrl = ref(props.pairingUrl ?? '')
 const existing = props.connection
 const draft = reactive<Connection>({
   id: '',
@@ -316,12 +318,6 @@ const runtimeRows = computed(() =>
   })),
 )
 
-/** The CLI appends its API paths to this instance base, including any proxy prefix. */
-function tokenUrl(base: string, token: string) {
-  const url = new URL(base)
-  url.searchParams.set('token', token)
-  return url.href
-}
 function runtimeBody(runtime: RuntimeRow) {
   return {
     name: runtime.name.trim(),
@@ -388,15 +384,6 @@ async function submit() {
   notify.success(t('app.connectionSaved'))
   if (!pairingUrl.value) emit('close', true)
 }
-async function copyPairingUrl() {
-  try {
-    await navigator.clipboard.writeText(pairingUrl.value)
-    notify.brief(t('app.pairingUrlCopied'))
-  } catch (reason) {
-    notify.error(reason)
-  }
-}
-
 const transports = computed(() =>
   (
     [
@@ -433,14 +420,19 @@ provideSegmentedFit()
       <div v-if="pairingUrl" class="flex flex-col gap-2" role="status">
         <p>{{ t('app.connectionPairingDescription') }}</p>
         <div class="flex min-w-0 gap-2">
-          <UInput :model-value="pairingUrl" readonly class="min-w-0 flex-1" />
+          <UInput
+            :model-value="pairingUrl"
+            :aria-label="t('app.pairingUrl')"
+            readonly
+            class="min-w-0 flex-1"
+          />
           <UButton
             icon="i-lucide-copy"
             color="neutral"
             variant="outline"
             :aria-label="t('app.copyPairingUrl')"
             :title="t('app.copyPairingUrl')"
-            @click="copyPairingUrl"
+            @click="copyText(pairingUrl)"
           />
         </div>
       </div>
