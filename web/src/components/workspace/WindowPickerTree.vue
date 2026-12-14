@@ -70,30 +70,9 @@ const items = computed<PickerItem[]>(() => {
     props.resources,
     props.query,
     props.existing ?? new Set(),
+    !!props.single,
   )
-  // A single choice also offers runtimes with nothing open, found by the runtime's own name too.
-  const search = props.query.trim().toLocaleLowerCase()
-  const listed = props.single
-    ? props.connections.flatMap((connection) =>
-        props.runtimes
-          .filter((runtime) => runtime.connectionId === connection.id)
-          .map(
-            (runtime) =>
-              groups.find((group) => group.runtimeId === runtime.id) ?? {
-                id: runtime.id,
-                name: `${connection.name} / ${runtime.name}`,
-                runtimeId: runtime.id,
-                spaces: [],
-                eligible: [],
-              },
-          )
-          .filter(
-            (group) =>
-              !search || group.spaces.length > 0 || group.name.toLocaleLowerCase().includes(search),
-          ),
-      )
-    : groups
-  const rows: PickerItem[] = listed.map((group) => ({
+  const rows: PickerItem[] = groups.map((group) => ({
     key: group.runtimeId,
     label: group.name,
     icon: 'i-lucide-server',

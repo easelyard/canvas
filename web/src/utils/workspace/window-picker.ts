@@ -13,8 +13,7 @@ export interface PickerSpace {
   eligible: string[]
 }
 /** A runtime group: a connection's runtime with the spaces its listing shows. */
-export interface PickerGroup {
-  id: string
+interface PickerGroup {
   name: string
   runtimeId: string
   spaces: PickerSpace[]
@@ -27,6 +26,7 @@ export function pickerGroups(
   resources: readonly RuntimeResource[],
   query: string,
   existing: ReadonlySet<string>,
+  includeEmptyRuntimes = false,
 ): PickerGroup[] {
   const search = query.trim().toLocaleLowerCase()
   return connections.flatMap((connection) =>
@@ -57,10 +57,9 @@ export function pickerGroups(
               ]
             : []
         })
-        return spaces.length
+        return spaces.length || (includeEmptyRuntimes && name.toLocaleLowerCase().includes(search))
           ? [
               {
-                id: runtime.id,
                 runtimeId: runtime.id,
                 name,
                 spaces,

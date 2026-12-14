@@ -176,7 +176,6 @@ const targetMessage = computed(() =>
 )
 function runtimeMessage(runtime: RuntimeRow, field: 'runtimeName' | 'session' | 'socket') {
   if (!shows(`${runtime.key}:${field}`)) return undefined
-  if (draft.transport === 'connect' && field !== 'runtimeName') return undefined
   const message =
     field === 'runtimeName'
       ? runtimeNameError(runtime.name)
@@ -185,15 +184,6 @@ function runtimeMessage(runtime: RuntimeRow, field: 'runtimeName' | 'session' | 
         : socketError(runtime.herdrSocket)
   return message ? t(message) : undefined
 }
-/** Canvas Connect supplies its own session and socket; the hidden fields do not block a save. */
-function validationRuntimes(): RuntimeDraft[] {
-  return draftRuntimes.value.map(({ name, runtime, herdrSession, herdrSocket }) =>
-    draft.transport === 'connect'
-      ? { name, runtime }
-      : { name, runtime, herdrSession, herdrSocket },
-  )
-}
-
 /** Just what the editor needs from a UInput: the native input it holds. */
 interface InputField {
   inputRef: HTMLInputElement | null
@@ -338,34 +328,29 @@ function runtimeBody(runtime: RuntimeRow) {
   return {
     name: runtime.name.trim(),
     runtime: runtime.runtime,
-    // A Canvas Connect runtime brings its own session and socket; the editor never writes them.
-    ...(draft.transport === 'connect'
-      ? {}
-      : {
-          herdrSession: runtime.herdrSession?.trim() || '',
-          herdrSocket: runtime.herdrSocket?.trim() || '',
-        }),
+    herdrSession: runtime.herdrSession?.trim() || '',
+    herdrSocket: runtime.herdrSocket?.trim() || '',
   }
 }
 /** Save waits for a valid draft; submit still blocks Enter and stale form states. */
-const valid = computed(() => runtimeDraftError(draft, validationRuntimes()) === undefined)
+const problem = computed(() => runtimeDraftError(draft, draftRuntimes.value))
 
 async function submit() {
   if (busy.value || pairingUrl.value) return
-  const problem = runtimeDraftError(draft, validationRuntimes())
-  if (problem) {
+  if (problem.value) {
     attempted.value = true
-    revealProblem(problem)
+    revealProblem(problem.value)
     return
   }
   const done = await run(async () => {
     const { id, ...values } = draft
+    const ssh = draft.transport === 'ssh'
     const connectionBody = {
       ...values,
       name: draft.name.trim(),
-      target: draft.transport === 'ssh' ? (draft.target?.trim() ?? '') : '',
-      sshIdentityFile: draft.sshIdentityFile?.trim() ?? '',
-      sshKnownHostsFile: draft.sshKnownHostsFile?.trim() ?? '',
+      target: ssh ? (draft.target?.trim() ?? '') : '',
+      sshIdentityFile: ssh ? (draft.sshIdentityFile?.trim() ?? '') : '',
+      sshKnownHostsFile: ssh ? (draft.sshKnownHostsFile?.trim() ?? '') : '',
     }
     const context = apiContext()
     const saved = await api<Connection & { token?: string }>(
@@ -436,275 +421,266 @@ provideSegmentedFit()
 
 <template>
   <UModal
-    :title="t(draft.id ? 'app.editConnection' : 'app.addConnection')"
+    :title="
+      pairingUrl
+        ? t('app.connectionPairing')
+        : t(draft.id ? 'app.editConnection' : 'app.addConnection')
+    "
     :content="{ onOpenAutoFocus: focusRuntime }"
     :dismissible="!busy"
     :close="{ disabled: busy }"
     :ui="{ content: 'connection-modal [--dialog-width:30rem]' }"
   >
     <template #body>
-      <div class="flex flex-col gap-4">
-        <UForm :id="formId" :disabled="busy" class="flex flex-col gap-4" @submit="submit">
-          <UFormField :label="t('app.connectionName')" required :error="!!connectionNameMessage">
-            <UInput
-              ref="connectionNameInput"
-              v-model="draft.name"
-              name="connectionName"
-              :placeholder="t('app.connectionNamePlaceholder')"
-              maxlength="100"
-              class="w-full"
-              @blur="touch('connectionName')"
-            />
-            <template #error>
-              <span role="alert">{{ connectionNameMessage }}</span>
-            </template>
-          </UFormField>
-          <SegmentedControl
-            v-model="draft.transport"
-            :items="transports"
-            :label="t('app.connections')"
-            class="w-full"
+      <div v-if="pairingUrl" class="flex flex-col gap-2" role="status">
+        <p>{{ t('app.connectionPairingDescription') }}</p>
+        <div class="flex min-w-0 gap-2">
+          <UInput :model-value="pairingUrl" readonly class="min-w-0 flex-1" />
+          <UButton
+            icon="i-lucide-copy"
+            color="neutral"
+            variant="outline"
+            :aria-label="t('app.copyPairingUrl')"
+            :title="t('app.copyPairingUrl')"
+            @click="copyPairingUrl"
           />
-          <UFormField
-            v-if="draft.transport === 'ssh'"
-            :label="t('app.sshAddress')"
-            required
-            :error="!!targetMessage"
-          >
-            <UInput
-              ref="targetInput"
-              v-model="draft.target"
-              name="target"
-              placeholder="ssh://user@hostname:22"
-              maxlength="500"
-              class="w-full"
-              @blur="touch('target')"
-            />
-            <template #error>
-              <span role="alert">{{ targetMessage }}</span>
-            </template>
-          </UFormField>
-          <UCollapsible
-            v-if="draft.transport === 'ssh'"
-            :unmount-on-hide="false"
+        </div>
+      </div>
+      <UForm v-else :id="formId" :disabled="busy" class="flex flex-col gap-4" @submit="submit">
+        <UFormField :label="t('app.connectionName')" required :error="!!connectionNameMessage">
+          <UInput
+            ref="connectionNameInput"
+            v-model="draft.name"
+            name="connectionName"
+            :placeholder="t('app.connectionNamePlaceholder')"
+            maxlength="100"
+            class="w-full"
+            @blur="touch('connectionName')"
+          />
+          <template #error>
+            <span role="alert">{{ connectionNameMessage }}</span>
+          </template>
+        </UFormField>
+        <SegmentedControl
+          v-model="draft.transport"
+          :items="transports"
+          :label="t('app.connections')"
+          class="w-full"
+        />
+        <UFormField
+          v-if="draft.transport === 'ssh'"
+          :label="t('app.sshAddress')"
+          required
+          :error="!!targetMessage"
+        >
+          <UInput
+            ref="targetInput"
+            v-model="draft.target"
+            name="target"
+            placeholder="ssh://user@hostname:22"
+            maxlength="500"
+            class="w-full"
+            @blur="touch('target')"
+          />
+          <template #error>
+            <span role="alert">{{ targetMessage }}</span>
+          </template>
+        </UFormField>
+        <UCollapsible
+          v-if="draft.transport === 'ssh'"
+          :unmount-on-hide="false"
+          :disabled="busy"
+          class="flex flex-col gap-4"
+        >
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            trailing-icon="i-lucide-chevron-down"
+            class="group self-start"
             :disabled="busy"
-            class="flex flex-col gap-4"
+            :ui="{
+              trailingIcon:
+                'group-data-[state=open]:rotate-180 transition-transform motion-reduce:transition-none',
+            }"
           >
+            {{ t('app.advanced') }}
+          </UButton>
+          <template #content>
+            <div class="flex flex-col gap-4">
+              <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')">
+                <UInput
+                  v-model="draft.sshIdentityFile"
+                  name="sshIdentityFile"
+                  placeholder="/path/to/id_ed25519"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')">
+                <UInput
+                  v-model="draft.sshKnownHostsFile"
+                  name="sshKnownHostsFile"
+                  placeholder="/path/to/known_hosts"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </template>
+        </UCollapsible>
+
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <strong class="min-w-0 flex-1 text-sm font-medium">{{ t('app.runtimes') }}</strong>
             <UButton
-              type="button"
+              icon="i-lucide-plus"
               color="neutral"
               variant="ghost"
-              trailing-icon="i-lucide-chevron-down"
-              class="group self-start"
+              size="sm"
               :disabled="busy"
-              :ui="{
-                trailingIcon:
-                  'group-data-[state=open]:rotate-180 transition-transform motion-reduce:transition-none',
-              }"
-            >
-              {{ t('app.advanced') }}
-            </UButton>
-            <template #content>
-              <div class="flex flex-col gap-4">
-                <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')">
-                  <UInput
-                    v-model="draft.sshIdentityFile"
-                    name="sshIdentityFile"
-                    placeholder="/path/to/id_ed25519"
-                    class="w-full"
-                  />
-                </UFormField>
-                <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')">
-                  <UInput
-                    v-model="draft.sshKnownHostsFile"
-                    name="sshKnownHostsFile"
-                    placeholder="/path/to/known_hosts"
-                    class="w-full"
-                  />
-                </UFormField>
-              </div>
-            </template>
-          </UCollapsible>
-          <UAlert
-            v-if="pairingUrl"
-            color="primary"
-            variant="subtle"
-            :title="t('app.connectionPairing')"
-            role="status"
+              :title="t('app.addRuntime')"
+              :aria-label="t('app.addRuntime')"
+              @click="addRuntime"
+            />
+          </div>
+          <div
+            v-for="{ runtime, meta, health } in runtimeRows"
+            :key="runtime.key"
+            :ref="(element) => bindElement(element, runtime.key)"
+            class="runtime-draft flex flex-col gap-2"
           >
-            <template #description>
-              <p class="mb-2">{{ t('app.connectionPairingDescription') }}</p>
-              <div class="flex min-w-0 gap-2">
-                <UInput :model-value="pairingUrl" readonly class="min-w-0 flex-1" />
-                <UButton
-                  type="button"
-                  icon="i-lucide-copy"
-                  color="neutral"
-                  variant="outline"
-                  :aria-label="t('app.copyPairingUrl')"
-                  :title="t('app.copyPairingUrl')"
-                  @click="copyPairingUrl"
-                />
-              </div>
-            </template>
-          </UAlert>
-
-          <div class="flex flex-col gap-2">
             <div class="flex items-center gap-2">
-              <strong class="min-w-0 flex-1 text-sm font-medium">{{ t('app.runtimes') }}</strong>
+              <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <UIcon name="i-lucide-server" class="size-[16px] shrink-0 text-dimmed" />
+                <span class="flex min-w-0 flex-col">
+                  <span
+                    class="truncate text-sm font-medium"
+                    :class="{ 'text-muted': !runtime.name.trim() }"
+                  >
+                    {{ runtime.name.trim() || t('app.runtimeName') }}
+                  </span>
+                  <span class="truncate text-2xs text-dimmed" :title="meta">{{ meta }}</span>
+                </span>
+              </div>
+              <template v-if="health">
+                <span
+                  v-if="health.state === 'online'"
+                  class="max-w-[40%] truncate text-xs text-muted"
+                  :title="health.version?.trim() || t('app.connectionVersionMissing')"
+                >
+                  {{ runtimeVersion(health.version) }}
+                </span>
+                <span
+                  v-else
+                  class="shrink-0 text-2xs"
+                  :class="
+                    health.state === 'failed'
+                      ? 'text-error'
+                      : health.state === 'offline'
+                        ? 'text-muted'
+                        : 'text-dimmed'
+                  "
+                  :title="health.reason || healthWord(health.state)"
+                >
+                  {{ healthWord(health.state) }}
+                </span>
+              </template>
               <UButton
-                icon="i-lucide-plus"
+                icon="i-lucide-trash"
                 color="neutral"
                 variant="ghost"
-                size="sm"
+                size="xs"
                 :disabled="busy"
-                :title="t('app.addRuntime')"
-                :aria-label="t('app.addRuntime')"
-                @click="addRuntime"
+                :title="t('app.removeRuntime')"
+                :aria-label="t('app.removeRuntime')"
+                @click="requestRemoveRuntime(runtime)"
               />
             </div>
-            <div
-              v-for="{ runtime, meta, health } in runtimeRows"
-              :key="runtime.key"
-              :ref="(element) => bindElement(element, runtime.key)"
-              class="runtime-draft flex flex-col gap-2"
-            >
-              <div class="flex items-center gap-2">
-                <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
-                  <UIcon name="i-lucide-server" class="size-[16px] shrink-0 text-dimmed" />
-                  <span class="flex min-w-0 flex-col">
-                    <span
-                      class="truncate text-sm font-medium"
-                      :class="{ 'text-muted': !runtime.name.trim() }"
-                    >
-                      {{ runtime.name.trim() || t('app.runtimeName') }}
-                    </span>
-                    <span class="truncate text-2xs text-dimmed" :title="meta">{{ meta }}</span>
-                  </span>
-                </div>
-                <template v-if="health">
-                  <span
-                    v-if="health.state === 'online'"
-                    class="max-w-[40%] truncate text-xs text-muted"
-                    :title="health.version?.trim() || t('app.connectionVersionMissing')"
-                  >
-                    {{ runtimeVersion(health.version) }}
-                  </span>
-                  <span
-                    v-else
-                    class="shrink-0 text-2xs"
-                    :class="
-                      health.state === 'failed'
-                        ? 'text-error'
-                        : health.state === 'offline'
-                          ? 'text-muted'
-                          : 'text-dimmed'
-                    "
-                    :title="health.reason || healthWord(health.state)"
-                  >
-                    {{ healthWord(health.state) }}
-                  </span>
-                </template>
-                <UButton
-                  icon="i-lucide-trash"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :disabled="busy"
-                  :title="t('app.removeRuntime')"
-                  :aria-label="t('app.removeRuntime')"
-                  @click="requestRemoveRuntime(runtime)"
+            <div class="runtime-well">
+              <div class="runtime-type-switch">
+                <SegmentedControl
+                  :model-value="runtime.runtime"
+                  :items="runtimeTypes"
+                  :label="t('app.runtimeType')"
+                  class="w-full"
+                  @update:model-value="
+                    (value) => setRuntimeType(runtime, value as Runtime['runtime'])
+                  "
                 />
               </div>
-              <div class="runtime-well">
-                <div class="runtime-type-switch">
-                  <SegmentedControl
-                    :model-value="runtime.runtime"
-                    :items="runtimeTypes"
-                    :label="t('app.runtimeType')"
-                    class="w-full"
-                    @update:model-value="
-                      (value) => setRuntimeType(runtime, value as Runtime['runtime'])
-                    "
-                  />
-                </div>
-                <UFormField
-                  :label="t('app.runtimeName')"
-                  required
-                  :error="!!runtimeMessage(runtime, 'runtimeName')"
-                >
+              <UFormField
+                :label="t('app.runtimeName')"
+                required
+                :error="!!runtimeMessage(runtime, 'runtimeName')"
+              >
+                <UInput
+                  :ref="(element) => bindInput(nameInputs, element, runtime.key)"
+                  v-model="runtime.name"
+                  name="runtimeName"
+                  maxlength="100"
+                  class="w-full"
+                  @blur="touch(`${runtime.key}:runtimeName`)"
+                />
+                <template #error>
+                  <span role="alert">{{ runtimeMessage(runtime, 'runtimeName') }}</span>
+                </template>
+              </UFormField>
+              <div class="runtime-fields">
+                <UFormField :label="t('app.session')" :error="!!runtimeMessage(runtime, 'session')">
                   <UInput
-                    :ref="(element) => bindInput(nameInputs, element, runtime.key)"
-                    v-model="runtime.name"
-                    name="runtimeName"
-                    maxlength="100"
+                    :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
+                    v-model="runtime.herdrSession"
+                    name="herdrSession"
+                    maxlength="64"
                     class="w-full"
-                    @blur="touch(`${runtime.key}:runtimeName`)"
+                    @blur="touch(`${runtime.key}:session`)"
                   />
                   <template #error>
-                    <span role="alert">{{ runtimeMessage(runtime, 'runtimeName') }}</span>
+                    <span role="alert">{{ runtimeMessage(runtime, 'session') }}</span>
                   </template>
                 </UFormField>
-                <div v-if="draft.transport !== 'connect'" class="runtime-fields">
-                  <UFormField
-                    :label="t('app.session')"
-                    :error="!!runtimeMessage(runtime, 'session')"
-                  >
-                    <UInput
-                      :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
-                      v-model="runtime.herdrSession"
-                      name="herdrSession"
-                      maxlength="64"
-                      class="w-full"
-                      @blur="touch(`${runtime.key}:session`)"
-                    />
-                    <template #error>
-                      <span role="alert">{{ runtimeMessage(runtime, 'session') }}</span>
-                    </template>
-                  </UFormField>
-                  <UFormField
-                    :label="t('app.socketPath')"
-                    :error="!!runtimeMessage(runtime, 'socket')"
-                  >
-                    <UInput
-                      :ref="(element) => bindInput(socketInputs, element, runtime.key)"
-                      v-model="runtime.herdrSocket"
-                      name="herdrSocket"
-                      maxlength="1000"
-                      :placeholder="
-                        runtime.runtime === 'hc' ? '/path/to/core.sock' : '/path/to/herdr.sock'
-                      "
-                      class="w-full"
-                      @blur="touch(`${runtime.key}:socket`)"
-                    />
-                    <template #error>
-                      <span role="alert">{{ runtimeMessage(runtime, 'socket') }}</span>
-                    </template>
-                  </UFormField>
-                </div>
+                <UFormField
+                  :label="t('app.socketPath')"
+                  :error="!!runtimeMessage(runtime, 'socket')"
+                >
+                  <UInput
+                    :ref="(element) => bindInput(socketInputs, element, runtime.key)"
+                    v-model="runtime.herdrSocket"
+                    name="herdrSocket"
+                    maxlength="1000"
+                    :placeholder="
+                      runtime.runtime === 'hc' ? '/path/to/core.sock' : '/path/to/herdr.sock'
+                    "
+                    class="w-full"
+                    @blur="touch(`${runtime.key}:socket`)"
+                  />
+                  <template #error>
+                    <span role="alert">{{ runtimeMessage(runtime, 'socket') }}</span>
+                  </template>
+                </UFormField>
               </div>
             </div>
           </div>
+        </div>
 
-          <template v-if="workspace.settings?.cli">
-            <USeparator :label="t('settings.cli')" :ui="settingsSeparator" />
-            <div class="grid gap-3">
-              <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
-            </div>
-          </template>
-          <UAlert
-            v-if="error"
-            color="error"
-            variant="subtle"
-            :title="error"
-            role="alert"
-            class="[overflow-wrap:anywhere]"
-          />
-        </UForm>
-      </div>
+        <template v-if="workspace.settings?.cli">
+          <USeparator :label="t('settings.cli')" :ui="settingsSeparator" />
+          <div class="grid gap-3">
+            <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
+          </div>
+        </template>
+        <UAlert
+          v-if="error"
+          color="error"
+          variant="subtle"
+          :title="error"
+          role="alert"
+          class="[overflow-wrap:anywhere]"
+        />
+      </UForm>
     </template>
     <template #footer>
       <div
+        v-if="!pairingUrl"
         class="connection-probe-status flex min-w-0 flex-1 items-center gap-1.5 text-xs"
         :class="probeStatus.error ? 'text-error' : 'text-muted'"
         role="status"
@@ -728,20 +704,24 @@ provideSegmentedFit()
           @click="retries++"
         />
       </div>
+      <UButton v-if="pairingUrl" @click="emit('close', true)">
+        {{ t('app.pairingDone') }}
+      </UButton>
       <UButton
+        v-else
         color="neutral"
         variant="outline"
         :disabled="busy"
-        @click="emit('close', !!pairingUrl)"
+        @click="emit('close', false)"
       >
-        {{ t(pairingUrl ? 'app.pairingDone' : 'common.cancel') }}
+        {{ t('common.cancel') }}
       </UButton>
       <UButton
         v-if="!pairingUrl"
         type="submit"
         :form="formId"
         :loading="busy"
-        :disabled="busy || !valid"
+        :disabled="busy || !!problem"
       >
         {{ t('common.save') }}
       </UButton>

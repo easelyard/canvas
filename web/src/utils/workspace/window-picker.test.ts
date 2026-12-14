@@ -51,7 +51,7 @@ test('window picker retains configured connection order and excludes added windo
   ]
   const groups = pickerGroups(connections, runtimes, resources, '', new Set(['rb/existing']))
   assert.deepEqual(
-    groups.map((group) => group.id),
+    groups.map((group) => group.runtimeId),
     ['rb', 'ra'],
   )
   assert.deepEqual(groups[0]!.eligible, ['rb/moved/new'])

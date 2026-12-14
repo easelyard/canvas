@@ -62,8 +62,8 @@ through your supervisor's secret configuration; they apply only when no account 
 
 Add local, SSH or Canvas Connect connections from the Connections panel. SSH accepts an
 alias, `user@host` or `ssh://user@host:port`. Each connection lists zero or more
-runtimes (herdr-core or herdr); for a local or SSH runtime you may set a herdr
-session or an absolute socket path, and the machine finds the default otherwise.
+runtimes (herdr-core or herdr). For each runtime you can specify a session or an
+absolute socket path on that machine. Leave both blank to use its default.
 Saving a Canvas Connect connection shows a pairing URL: run
 `canvas connect pair <url>` on that machine once, then `canvas connect` to keep it
 available. A machine belongs to one Canvas instance; pairing it elsewhere is refused
