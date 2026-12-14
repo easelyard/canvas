@@ -275,7 +275,7 @@ async function newCanvas() {
         icon="i-lucide-settings"
         color="neutral"
         variant="ghost"
-        :size="shell.mobile ? 'xl' : 'sm'"
+        size="sm"
         :title="t('common.settings')"
         :aria-label="t('common.settings')"
         :disabled="!workspace.settings"

@@ -79,7 +79,6 @@ const props = defineProps<{
 const { t } = useI18n()
 const format = useTimeFormat()
 const touch = useMobileLayout()
-const buttonSize = computed(() => (touch.value ? 'lg' : 'sm'))
 const assets = useAssets()
 // A click anywhere on a row reads its Asset, and so does opening or closing it from the keyboard.
 const read = useAssetRead()
@@ -452,7 +451,7 @@ useFeatureHeader(() =>
           icon="i-lucide-ellipsis"
           color="neutral"
           variant="ghost"
-          :size="buttonSize"
+          size="sm"
           :aria-label="t('common.more')"
           :title="t('common.more')"
         />
@@ -466,7 +465,7 @@ useFeatureHeader(() =>
           active-color="primary"
           active-variant="soft"
           :active="provenanceOpen || !!provenance || unreadOnly"
-          :size="buttonSize"
+          size="sm"
           :aria-label="t('assets.filter.title')"
           :title="t('assets.filter.title')"
         />
@@ -477,7 +476,7 @@ useFeatureHeader(() =>
           icon="i-lucide-arrow-down-wide-narrow"
           color="neutral"
           variant="ghost"
-          :size="buttonSize"
+          size="sm"
           :aria-label="t('assets.order')"
           :title="t('assets.order')"
         />
@@ -486,7 +485,7 @@ useFeatureHeader(() =>
         icon="i-lucide-upload"
         color="neutral"
         variant="ghost"
-        :size="buttonSize"
+        size="sm"
         :label="t('assets.upload')"
         :aria-label="t('assets.upload')"
         :title="t('assets.upload')"
@@ -497,7 +496,7 @@ useFeatureHeader(() =>
         icon="i-lucide-folder-up"
         color="neutral"
         variant="ghost"
-        :size="buttonSize"
+        size="sm"
         :label="t('assets.uploadFolder')"
         :aria-label="t('assets.uploadFolder')"
         :title="t('assets.uploadFolder')"

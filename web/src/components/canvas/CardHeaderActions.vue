@@ -124,7 +124,7 @@ const { open, surface } = useCardSurface({
           variant: 'ghost',
           activeColor: 'primary',
           activeVariant: 'soft',
-          size: mobile ? 'xl' : 'md',
+          size: 'md',
           square: true,
           class: mobile ? 'min-w-[44px] min-h-[44px] flex-none justify-center' : undefined,
         },
@@ -226,13 +226,9 @@ const { open, surface } = useCardSurface({
    shortcut is in it, and on its item there. Something live (a recording) has its own: red and
    breathing, at the bottom corner, so the two can show at once. */
 /* At the icon's corner, whatever the button's size: a touch target is wider than its icon. */
-/* The icon is Nuxt UI's: md (size-5) on a card header, xl (size-6) on a touch one. */
 .card-header-actions :is(.has-draft, .card-more) {
   position: relative;
-  --dot-icon: 1.25rem;
-}
-.card-header-touch :is(.has-draft, .card-more) {
-  --dot-icon: 1.5rem;
+  --dot-icon: 1.25rem; /* Nuxt UI's md icon (size-5). */
 }
 .card-on-dot {
   position: absolute;

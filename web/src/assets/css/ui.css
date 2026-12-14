@@ -3,8 +3,8 @@
 @source "../../../../vite.config.ts";
 
 /* Canvas is a dense tool on a 13px root, so the type scale is the app's own: 2xs (10px) for counts
-   and badges; xs/sm/base (11/12/13px) for text; touch (16px) where a phone needs it (inputs
-   that must not zoom, readable notes); display sizes for the wordmark and large glyphs. Tailwind's lg/xl/2xl stay as
+   and badges; xs/sm/base (11/12/13px) for text; touch (16px) for notes and the mobile keyboard;
+   display sizes for the wordmark and large glyphs. Tailwind's lg/xl/2xl stay as
    they are, for Nuxt UI's own components. Static, so plain CSS can use them as variables. */
 @theme static {
   --text-2xs: 10px;

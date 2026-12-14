@@ -178,7 +178,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
     :as="{ link: 'div' }"
     :get-key="(item) => picked(item).key"
     color="neutral"
-    :size="touch ? 'lg' : 'sm'"
+    size="sm"
     class="window-picker-tree max-h-[min(420px,calc(var(--mobile-height,var(--ui-viewport-height))/2))] overflow-auto overscroll-contain rounded-md p-1 ring ring-default"
     :ui="{
       link: touch ? 'min-h-[44px]' : undefined,

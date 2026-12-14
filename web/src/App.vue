@@ -37,13 +37,9 @@ useTitle(() =>
     ? `${workspace.canvasName(String(route.params.canvas))} - Canvas`
     : 'Canvas',
 )
-// Touch layouts: 44px menu rows; text entry uses 16px so focusing a field never zooms the page.
 const touchTheme = {
   dropdownMenu: { item: 'min-h-[44px] items-center' },
   contextMenu: { item: 'min-h-[44px] items-center' },
-  input: { base: 'text-touch' },
-  inputMenu: { base: 'text-touch' },
-  inputNumber: { base: 'text-touch' },
 }
 </script>
 

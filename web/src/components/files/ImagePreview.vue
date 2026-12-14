@@ -343,7 +343,6 @@ onBeforeUnmount(() => {
           button: {
             color: 'neutral',
             variant: 'ghost',
-            size: touch ? 'xl' : 'md',
             square: true,
             class: touch ? 'min-w-[44px] min-h-[44px] justify-center' : undefined,
           },

@@ -12,13 +12,11 @@ import {
   interactiveWidget,
   viewportReloadRequired,
 } from '../../composables/developer-mode'
-import { useMobileLayout } from '../../composables/mobile-layout'
 
 const props = defineProps<{ settings?: GlobalSettings | null; reloadBlocked?: boolean }>()
 const { t } = useI18n()
 const open = ref(false)
 const toolbar = ref<{ $el: HTMLElement }>()
-const touch = useMobileLayout()
 const panel = ref<HTMLElement>()
 const bounds = ref<HTMLElement>()
 const boundsVisible = ref(false)
@@ -94,13 +92,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <UFieldGroup
-    ref="toolbar"
-    :size="touch ? 'xl' : 'sm'"
-    class="debug-toolbar"
-    @pointerdown.stop
-    @click.stop
-  >
+  <UFieldGroup ref="toolbar" size="sm" class="debug-toolbar" @pointerdown.stop @click.stop>
     <UButton
       color="neutral"
       variant="outline"
@@ -134,7 +126,7 @@ onBeforeUnmount(() => {
           <div class="grid gap-2" role="group" aria-label="viewport-fit">
             <code class="text-xs text-muted">viewport-fit</code>
             <!-- Buttons, not tabs: the panel cancels pointerdown to keep the terminal focused. -->
-            <UFieldGroup :size="touch ? 'xl' : 'sm'" class="w-full">
+            <UFieldGroup size="sm" class="w-full">
               <UButton
                 v-for="value in ['cover', 'contain'] as const"
                 :key="value"
@@ -152,7 +144,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="grid gap-2" role="group" aria-label="interactive-widget">
             <code class="text-xs text-muted">interactive-widget</code>
-            <UFieldGroup :size="touch ? 'xl' : 'sm'" orientation="vertical" class="w-full">
+            <UFieldGroup size="sm" orientation="vertical" class="w-full">
               <UButton
                 v-for="value in ['resizes-content', 'resizes-visual', 'overlays-content'] as const"
                 :key="value"
@@ -175,7 +167,7 @@ onBeforeUnmount(() => {
             <UButton
               color="neutral"
               variant="outline"
-              :size="touch ? 'xl' : 'sm'"
+              size="sm"
               class="debug-reload"
               :disabled="reloadBlocked"
               @click="reloadPage"
@@ -188,7 +180,7 @@ onBeforeUnmount(() => {
             variant="outline"
             active-color="primary"
             active-variant="subtle"
-            :size="touch ? 'xl' : 'sm'"
+            size="sm"
             class="debug-bounds-toggle justify-self-start"
             :active="boundsVisible"
             :aria-pressed="boundsVisible"

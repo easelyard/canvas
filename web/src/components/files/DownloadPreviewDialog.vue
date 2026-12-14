@@ -412,7 +412,6 @@ onBeforeUnmount(() => request?.abort())
                   variant: 'ghost',
                   activeColor: 'primary',
                   activeVariant: 'soft',
-                  size: mobileHeader ? 'xl' : 'md',
                   square: true,
                   class: mobileHeader
                     ? 'min-w-[44px] min-h-[44px] flex-none justify-center'

@@ -11,7 +11,6 @@ const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, camera, paging } = scene
 const fullscreen = camera.navigation.fullscreen
-const size = computed(() => (shell.mobile ? 'lg' : 'sm'))
 const fitLabel = computed(() =>
   t(
     paging.active.value
@@ -42,7 +41,7 @@ async function toggleSnap() {
 const control = (pressed?: boolean) => ({
   color: pressed ? ('primary' as const) : ('neutral' as const),
   variant: pressed ? ('soft' as const) : ('ghost' as const),
-  size: size.value,
+  size: 'sm' as const,
   square: true,
   'aria-pressed': pressed,
 })

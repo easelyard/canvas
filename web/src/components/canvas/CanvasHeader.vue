@@ -23,7 +23,6 @@ const props = defineProps<{ fileDrop?: InstanceType<typeof CanvasFileDrop> }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, edits, shell, view, menus } = scene
-const size = computed(() => (shell.mobile ? 'xl' : 'sm'))
 /** A Feature's page covers the canvas; the bar names it and keeps only what still applies. */
 const assetsOn = computed(() => view.features.includes('assets'))
 const page = computed(() =>
@@ -266,7 +265,7 @@ const menuUi = ref({
         icon="i-lucide-menu"
         color="neutral"
         variant="ghost"
-        :size="size"
+        size="sm"
         :aria-label="t('app.openCanvasList')"
         aria-controls="canvas-sidebar"
         :aria-expanded="shell.sidebarOpen"
@@ -278,7 +277,7 @@ const menuUi = ref({
         icon="i-lucide-arrow-left"
         color="neutral"
         variant="ghost"
-        :size="size"
+        size="sm"
         :title="featureHeader.back.label"
         :aria-label="featureHeader.back.label"
         @click="featureHeader.back.onClick()"
@@ -313,7 +312,7 @@ const menuUi = ref({
       class="header-actions flex shrink-0 items-center gap-1"
       :inert="workspace.pending || scene.layout.editing.value || undefined"
     >
-      <OverviewDisplayMenu v-if="scene.kind.value === 'overview' && !page" :size="size" />
+      <OverviewDisplayMenu v-if="scene.kind.value === 'overview' && !page" />
       <template v-if="page && featureHeader">
         <UDropdownMenu
           v-for="menu in featureHeader.menus ?? []"
@@ -331,7 +330,7 @@ const menuUi = ref({
             :icon="menu.icon"
             color="neutral"
             :variant="menu.active ? 'soft' : 'ghost'"
-            :size="size"
+            size="sm"
             :title="menu.label"
             :aria-label="menu.label"
           >
@@ -354,7 +353,7 @@ const menuUi = ref({
               :icon="featureHeader.primary.icon"
               color="neutral"
               variant="ghost"
-              :size="size"
+              size="sm"
               :disabled="featureHeader.primary.disabled"
               :title="featureHeader.primary.label"
               :aria-label="featureHeader.primary.label"
@@ -365,7 +364,7 @@ const menuUi = ref({
             :icon="featureHeader.primary.icon"
             color="neutral"
             variant="ghost"
-            :size="size"
+            size="sm"
             :disabled="featureHeader.primary.disabled"
             :title="featureHeader.primary.label"
             :aria-label="featureHeader.primary.label"
@@ -385,7 +384,7 @@ const menuUi = ref({
             icon="i-lucide-plus"
             color="neutral"
             variant="ghost"
-            :size="size"
+            size="sm"
             :title="t('app.addContent')"
             :aria-label="t('app.addContent')"
           />
@@ -406,7 +405,7 @@ const menuUi = ref({
           icon="i-lucide-ellipsis"
           color="neutral"
           variant="ghost"
-          :size="size"
+          size="sm"
           :title="page ? t('common.more') : t('app.canvasSettings')"
           :aria-label="page ? t('common.more') : t('app.canvasSettings')"
         />

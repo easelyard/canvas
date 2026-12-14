@@ -18,7 +18,6 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 // Which windows Overview lists (filters) and how it lays them out (arrangement).
 // Only filters hide windows, so only they mark the trigger.
-defineProps<{ size: 'sm' | 'xl' }>()
 const { t } = useI18n()
 const view = useViewStore()
 const open = useCanvasScene().menus.display
@@ -114,7 +113,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
       icon="i-lucide-list-filter"
       color="neutral"
       :variant="view.filtered ? 'soft' : 'ghost'"
-      :size="size"
+      size="sm"
       :title="t('app.filterSort')"
       :aria-label="t('app.overviewFilterSort')"
     >
