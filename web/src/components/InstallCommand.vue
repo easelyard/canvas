@@ -9,6 +9,7 @@ import { copyText } from '../utils/clipboard'
 
 const props = defineProps<{ pairingUrl?: string }>()
 const { t } = useI18n()
+const open = ref(false)
 const platforms = [
   { value: 'unix', label: 'macOS / Linux' },
   { value: 'windows', label: 'Windows' },
@@ -36,9 +37,10 @@ const command = computed(() => {
 </script>
 
 <template>
-  <UPopover v-if="available" :content="{ side: 'top', align: 'start' }">
+  <UPopover v-if="available" v-model:open="open" :content="{ side: 'top', align: 'start' }">
     <UButton
       icon="i-lucide-terminal"
+      :active="open"
       color="neutral"
       variant="ghost"
       class="me-auto"
