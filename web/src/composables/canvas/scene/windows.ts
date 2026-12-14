@@ -166,7 +166,11 @@ export function useCanvasWindows(scene: CanvasScene) {
     const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
     void confirmAction({
       title: t('app.newWindow'),
-      description: [connection?.name, resource?.spaces.find((space) => space.id === spaceId)?.name]
+      description: [
+        connection?.name,
+        runtime?.name,
+        resource?.spaces.find((space) => space.id === spaceId)?.name,
+      ]
         .filter(Boolean)
         .join(' / '),
       label: t('app.name'),
@@ -183,7 +187,7 @@ export function useCanvasWindows(scene: CanvasScene) {
     void confirmAction({
       title: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
       description: rename
-        ? machine?.name || resource.name
+        ? [machine?.name, runtime?.name ?? resource.name].filter(Boolean).join(' / ')
         : t('app.closeSpaceDescription', { name: space?.name || '' }),
       label: rename ? t('app.name') : undefined,
       value: rename ? space?.name : undefined,

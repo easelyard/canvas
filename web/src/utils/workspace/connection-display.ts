@@ -4,17 +4,6 @@ import type { Connection, Runtime } from '../../api/types'
 // What a connection and its runtimes say about themselves, in the words every surface shares:
 // the transport that stands for the endpoint, the address behind it, and a runtime's own details.
 
-const transportIcons: Record<Connection['transport'], string> = {
-  local: 'i-lucide-server',
-  ssh: 'i-lucide-globe',
-  connect: 'i-lucide-radio',
-}
-
-/** The glyph a transport reads by, the same one the editor's transport control uses. */
-export function transportIcon(transport: Connection['transport']) {
-  return transportIcons[transport]
-}
-
 /** What a transport is called: Local, Remote SSH or Canvas Connect. */
 export function transportLabel(transport: Connection['transport']) {
   return t(

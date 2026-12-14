@@ -19,9 +19,12 @@ herdr); the machine runs one `canvas connect`, and the server reaches it only
 through that connection. Canvas speaks the herdr protocols itself; herdr keeps
 owning panes, layouts and processes.
 
+Select a runtime under its connection in the sidebar to frame its windows in
+Overview. Open **Connections** to manage machines, runtimes, spaces and windows.
+
 ## Features
 
-- **Overview** of all windows, grouped by connection and Space, with agent-status
+- **Overview** of all windows, grouped by runtime and space, with agent-status
   filters, a minimap and one-window-at-a-time paging.
 - **Custom canvases** with draggable terminal references, notes and files,
   synchronized between browsers.

@@ -5,18 +5,7 @@ import {
   runtimeKind,
   runtimeMeta,
   runtimeVersion,
-  transportIcon,
-  transportLabel,
 } from './connection-display.ts'
-
-test('each transport reads by its own glyph and name, as the editor offers them', () => {
-  assert.equal(transportIcon('local'), 'i-lucide-server')
-  assert.equal(transportIcon('ssh'), 'i-lucide-globe')
-  assert.equal(transportIcon('connect'), 'i-lucide-radio')
-  assert.equal(transportLabel('local'), 'Local')
-  assert.equal(transportLabel('ssh'), 'Remote SSH')
-  assert.equal(transportLabel('connect'), 'Canvas Connect')
-})
 
 test('an address is the SSH target without its scheme, or the transport itself', () => {
   assert.equal(connectionAddress({ transport: 'local' }), 'Local')

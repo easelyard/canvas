@@ -8,7 +8,6 @@ import { defaultWindowSize } from '../../../../../shared/window-size'
 import { notify } from '../../notify'
 import { windowVisualState } from '../../../utils/workspace/canvas-status'
 import { windowIsClosed } from '../../../utils/workspace/live-resources'
-import { orderedItems } from '../../workspace/sidebar-order'
 import { insertNoteContent } from '../../../utils/notes/note-document'
 import { noteScrollKey } from '../../notes/note-scroll'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata'
@@ -272,10 +271,8 @@ export function useCanvasGraph(scene: CanvasScene) {
     const result: Node[] = []
     const creation = view.showsCreation
     let y = 0
-    for (const config of orderedItems(workspace.connections, workspace.sidebarOrder.connections)) {
-      const runtimes = workspace.runtimes.filter((item) => item.connectionId === config.id)
-      for (const runtime of runtimes) {
-        const resource = workspace.resources.find((item) => item.id === runtime.id)
+    for (const { connection: config, runtimes } of workspace.connectionGroups) {
+      for (const { runtime, resource } of runtimes) {
         if (!resource) continue
         const visible = visibleOverview.value.find((item) => item.id === resource.id)
         const rows = resource.spaces.flatMap((space) => {
@@ -297,7 +294,7 @@ export function useCanvasGraph(scene: CanvasScene) {
           defaultWindowSize.width + 48,
           ...rows.map((row) => 48 + row.layout.width),
         )
-        const height = 51 + rows.reduce((sum, row) => sum + row.height, 0) + (creation ? 36 : 24)
+        const height = (creation ? 132 : 78) + rows.reduce((sum, row) => sum + row.height, 0)
         result.push({
           id: `runtime:${runtime.id}`,
           type: 'group',
@@ -305,6 +302,12 @@ export function useCanvasGraph(scene: CanvasScene) {
           data: {
             kind: 'runtime',
             name: `${config.name} / ${runtime.name}`,
+            subtitle:
+              config.transport === 'local'
+                ? t('app.local')
+                : config.transport === 'ssh'
+                  ? 'SSH'
+                  : t('app.canvasConnect'),
             count: rows.reduce((sum, row) => sum + row.space.windows.length, 0),
             width,
             height,
@@ -318,7 +321,7 @@ export function useCanvasGraph(scene: CanvasScene) {
             pointerEvents: 'none',
           },
         })
-        let rowY = y + 51
+        let rowY = y + 68
         for (const { space, height: rowHeight, layout } of rows) {
           result.push({
             id: `space:${runtime.id}:${space.id}`,
@@ -359,7 +362,7 @@ export function useCanvasGraph(scene: CanvasScene) {
               height: 32,
             }),
           )
-        y += height + 24
+        y += height + 48
       }
     }
     return result
@@ -556,15 +559,10 @@ export function useCanvasGraph(scene: CanvasScene) {
       const orderChanged = JSON.stringify(order) !== orderSignature
       orderSignature = JSON.stringify(order)
       const layout = JSON.stringify(
-        next.map((connection) => {
-          const config = workspace.connections.find((item) => item.id === connection.id)
-          return [
-            connection.id,
-            config?.transport,
-            config?.target,
-            connection.spaces.map((space) => [space.id, space.windows.map((window) => window.id)]),
-          ]
-        }),
+        next.map((runtime) => [
+          runtime.id,
+          runtime.spaces.map((space) => [space.id, space.windows.map((window) => window.id)]),
+        ]),
       )
       const changed = layout !== layoutSignature
       layoutSignature = layout
@@ -577,7 +575,12 @@ export function useCanvasGraph(scene: CanvasScene) {
   // Shared state: rebuild only when this canvas's cards or the window sizes changed.
   let stateSignature = ''
   const stateShape = () =>
-    JSON.stringify([scene.canvas.value?.nodes, workspace.windowSizes, workspace.connections])
+    JSON.stringify([
+      scene.canvas.value?.nodes,
+      workspace.windowSizes,
+      workspace.connections,
+      workspace.runtimes,
+    ])
   workspace.onApplied(({ topologyChanged }) => {
     if (topologyChanged) resourceSignature = layoutSignature = orderSignature = ''
     const signature = stateShape()

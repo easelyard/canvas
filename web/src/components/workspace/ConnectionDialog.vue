@@ -5,19 +5,16 @@ import UModal from '../CanvasModal.vue'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCollapsible from '@nuxt/ui/components/Collapsible.vue'
-import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
 import SegmentedControl from '../SegmentedControl.vue'
-import StatusDot from '../StatusDot.vue'
 import CliSettingsFields from '../settings/CliSettingsFields.vue'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
-import { useMobileLayout } from '../../composables/mobile-layout'
 import { settingsSeparator } from '../../utils/settings/settings-field'
-import { api, apiContext, isCurrentApi, segment, uuid, write } from '../../api/api'
+import { api, apiContext, isCurrentApi, segment, uuid } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -33,15 +30,17 @@ import {
   type RuntimeDraftProblem,
 } from '../../utils/workspace/runtime-draft'
 import { runtimeKind, runtimeMeta, runtimeVersion } from '../../utils/workspace/connection-display'
-import { runtimeStatus } from '../../utils/workspace/canvas-status'
-import type { Connection, ProgramStatus, Runtime } from '../../api/types'
+import type { Connection, Runtime } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
-const props = defineProps<{ connection?: Connection; addRuntimeOnOpen?: boolean }>()
+const props = defineProps<{
+  connection?: Connection
+  addRuntimeOnOpen?: boolean
+  runtimeId?: string
+}>()
 const emit = defineEmits<{ close: [saved: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
-const mobile = useMobileLayout()
 const formId = useId()
 const pairingUrl = ref('')
 const existing = props.connection
@@ -71,9 +70,11 @@ const draftRuntimes = ref<RuntimeRow[]>(
         }))
     : [],
 )
-const savedRuntimeIds = new Set(
-  draftRuntimes.value.flatMap((runtime) => (runtime.id ? [runtime.id] : [])),
+// Compare to the draft as opened, so editing one row cannot overwrite a sibling's newer settings.
+const savedRuntimes = new Map(
+  draftRuntimes.value.map((row) => [row.id!, JSON.stringify(runtimeBody(row))]),
 )
+let pendingPairingUrl = ''
 const runtimeProbeConfig = (runtimes: readonly RuntimeDraft[]) =>
   runtimes.map(({ runtime, herdrSession, herdrSocket }) => ({
     runtime,
@@ -126,12 +127,12 @@ watch(
           { method: 'POST', signal: controller.signal },
           context,
         )
-        if (!isCurrentApi(context)) return
+        if (controller.signal.aborted || !isCurrentApi(context)) return
         const answers: Record<string, ProbeAnswer> = {}
         for (const runtime of result.runtimes) answers[runtime.id] = runtime
         probe.value = { pending: false, failed: false, total: result.runtimes.length, answers }
       } catch {
-        if (isCurrentApi(context))
+        if (!controller.signal.aborted && isCurrentApi(context))
           probe.value = { pending: false, failed: true, total: 0, answers: {} }
       }
     }, PROBE_DELAY_MS)
@@ -158,8 +159,7 @@ const probeStatus = computed(() => {
   }
 })
 
-// Validation runs on the whole draft before the first request; a refused Save opens the row that
-// holds the first problem and puts the cursor on the field.
+// Validate all rows before writing and focus the first invalid field.
 const attempted = ref(false)
 const touched = reactive(new Set<string>())
 const shows = (key: string) => attempted.value || touched.has(key)
@@ -235,7 +235,6 @@ function revealProblem(problem: RuntimeDraftProblem) {
   })
 }
 
-const openRuntimeMenu = ref<string>()
 const runtimeDefaults = { hc: 'Core', herdr: 'herdr' } as const
 function addRuntime() {
   const runtime: RuntimeRow = { key: uuid(), name: runtimeDefaults.hc, runtime: 'hc' }
@@ -247,6 +246,17 @@ function addRuntime() {
   })
 }
 if (props.addRuntimeOnOpen) addRuntime()
+function focusRuntime(event: Event) {
+  const key =
+    props.runtimeId ?? (props.addRuntimeOnOpen ? draftRuntimes.value.at(-1)?.key : undefined)
+  if (!key) return
+  const input = nameInputs.get(key)?.inputRef
+  if (!input) return
+  event.preventDefault()
+  rowElements.get(key)?.scrollIntoView({ block: 'nearest' })
+  input.focus()
+  input.select()
+}
 /** A type change renames a row that still carries its kind's default name, and only then. */
 function setRuntimeType(runtime: RuntimeRow, value: Runtime['runtime']) {
   if (runtime.runtime === value) return
@@ -282,7 +292,6 @@ function requestRemoveRuntime(runtime: RuntimeRow) {
 /** A runtime's own health: the probe while it is current, else the workspace's live listing. */
 interface RowHealth {
   state: 'online' | 'failed' | 'offline' | 'connecting'
-  status: ProgramStatus | null
   version?: string
   reason?: string
 }
@@ -294,18 +303,14 @@ function rowHealth(runtime: RuntimeRow): RowHealth | undefined {
   if (answer)
     return {
       state: answer.status === 'online' ? 'online' : 'offline',
-      status: listing ? runtimeStatus(listing).status : null,
       version: answer.serverVersion,
       reason: listing?.error,
     }
-  if (!listing) return { state: 'connecting', status: null }
-  const status = runtimeStatus(listing)
-  return {
-    state: status.state,
-    status: status.status,
-    version: listing.serverVersion,
-    reason: status.reason,
-  }
+  if (!listing) return { state: 'connecting' }
+  if (listing.error) return { state: 'failed', reason: listing.error }
+  return listing.status === 'online'
+    ? { state: 'online', version: listing.serverVersion }
+    : { state: 'offline' }
 }
 function healthWord(state: RowHealth['state']) {
   if (state === 'failed') return t('app.connectionFailed')
@@ -318,7 +323,6 @@ const runtimeRows = computed(() =>
     runtime,
     meta: runtimeMeta(runtime),
     health: rowHealth(runtime),
-    kindIcon: runtime.runtime === 'hc' ? 'i-lucide-terminal-square' : 'i-lucide-panels-top-left',
   })),
 )
 
@@ -347,7 +351,7 @@ function runtimeBody(runtime: RuntimeRow) {
 const valid = computed(() => runtimeDraftError(draft, validationRuntimes()) === undefined)
 
 async function submit() {
-  if (busy.value) return
+  if (busy.value || pairingUrl.value) return
   const problem = runtimeDraftError(draft, validationRuntimes())
   if (problem) {
     attempted.value = true
@@ -355,71 +359,47 @@ async function submit() {
     return
   }
   const done = await run(async () => {
-    let newPairingUrl = ''
     const { id, ...values } = draft
     const connectionBody = {
       ...values,
       name: draft.name.trim(),
-      target: draft.target?.trim() ?? '',
+      target: draft.transport === 'ssh' ? (draft.target?.trim() ?? '') : '',
       sshIdentityFile: draft.sshIdentityFile?.trim() ?? '',
       sshKnownHostsFile: draft.sshKnownHostsFile?.trim() ?? '',
     }
     const context = apiContext()
-    let connectionId = id
-    if (connectionId) {
-      const updated = await api<Connection & { token?: string }>(
-        `/api/connections/${segment(connectionId)}`,
-        { method: 'PATCH', body: JSON.stringify({ id: connectionId, ...connectionBody }) },
+    const saved = await api<Connection & { token?: string }>(
+      id ? `/api/connections/${segment(id)}` : '/api/connections',
+      { method: id ? 'PATCH' : 'POST', body: JSON.stringify(connectionBody) },
+      context,
+    )
+    draft.id = saved.id
+    // Pairing tokens are issued only once. Keep the URL through retries of a later runtime write.
+    if (saved.transport !== 'connect') pendingPairingUrl = ''
+    else if (saved.token) pendingPairingUrl = tokenUrl(context.base, saved.token)
+    for (const row of draftRuntimes.value) {
+      const body = JSON.stringify(runtimeBody(row))
+      if (row.id && savedRuntimes.get(row.id) === body) continue
+      const runtime = await api<Runtime>(
+        row.id
+          ? `/api/runtimes/${segment(row.id)}`
+          : `/api/connections/${segment(saved.id)}/runtimes`,
+        { method: row.id ? 'PATCH' : 'POST', body },
         context,
       )
-      if (updated.transport === 'connect' && updated.token)
-        newPairingUrl = tokenUrl(context.base, updated.token)
-    } else {
-      const created = await api<Connection & { token?: string }>(
-        '/api/connections',
-        { method: 'POST', body: JSON.stringify(connectionBody) },
-        context,
-      )
-      connectionId = created.id
-      draft.id = connectionId
-      if (created.transport === 'connect' && created.token)
-        newPairingUrl = tokenUrl(context.base, created.token)
-    }
-    // Saved rows first, then the new ones; each id is remembered as soon as it exists, so a retry
-    // after a mid-sequence failure resumes instead of creating a second runtime.
-    for (const runtime of draftRuntimes.value.filter(
-      (item) => item.id && savedRuntimeIds.has(item.id),
-    ))
-      await write(`/api/runtimes/${segment(runtime.id!)}`, 'PATCH', runtimeBody(runtime))
-    for (const runtime of draftRuntimes.value.filter(
-      (item) => !(item.id && savedRuntimeIds.has(item.id)),
-    )) {
-      const created = await api<Runtime>(`/api/connections/${segment(connectionId)}/runtimes`, {
-        method: 'POST',
-        body: JSON.stringify(runtimeBody(runtime)),
-      })
-      const index = draftRuntimes.value.findIndex((item) => item.key === runtime.key)
-      if (index >= 0)
-        draftRuntimes.value[index] = {
-          key: runtime.key,
-          id: created.id,
-          name: created.name,
-          runtime: created.runtime,
-          herdrSession: created.herdrSession,
-          herdrSocket: created.herdrSocket,
-        }
-      savedRuntimeIds.add(created.id)
+      row.id = runtime.id
+      savedRuntimes.set(runtime.id, body)
     }
     const remainingIds = new Set(
       draftRuntimes.value.flatMap((runtime) => (runtime.id ? [runtime.id] : [])),
     )
-    for (const runtimeId of savedRuntimeIds)
+    for (const runtimeId of savedRuntimes.keys())
       if (!remainingIds.has(runtimeId)) {
-        await write(`/api/runtimes/${segment(runtimeId)}`, 'DELETE')
-        savedRuntimeIds.delete(runtimeId)
+        await api(`/api/runtimes/${segment(runtimeId)}`, { method: 'DELETE' }, context)
+        savedRuntimes.delete(runtimeId)
       }
     await workspace.reload()
-    pairingUrl.value = newPairingUrl
+    pairingUrl.value = pendingPairingUrl
   })
   if (!done) return
   notify.success(t('app.connectionSaved'))
@@ -451,24 +431,13 @@ const runtimeTypes = computed(() =>
     ] as const
   ).map((item) => ({ ...item, disabled: busy.value })),
 )
-const fieldUi = { label: 'text-xs', error: 'mt-0.5 text-xs' }
-const runtimeMenu = (runtime: RuntimeRow) => [
-  [
-    {
-      label: t('app.removeRuntimeAction'),
-      icon: 'i-lucide-trash',
-      color: 'error' as const,
-      disabled: busy.value,
-      onSelect: () => requestRemoveRuntime(runtime),
-    },
-  ],
-]
 provideSegmentedFit()
 </script>
 
 <template>
   <UModal
     :title="t(draft.id ? 'app.editConnection' : 'app.addConnection')"
+    :content="{ onOpenAutoFocus: focusRuntime }"
     :dismissible="!busy"
     :close="{ disabled: busy }"
     :ui="{ content: 'connection-modal [--dialog-width:30rem]' }"
@@ -476,12 +445,7 @@ provideSegmentedFit()
     <template #body>
       <div class="flex flex-col gap-4">
         <UForm :id="formId" :disabled="busy" class="flex flex-col gap-4" @submit="submit">
-          <UFormField
-            :label="t('app.connectionName')"
-            required
-            :error="!!connectionNameMessage"
-            :ui="fieldUi"
-          >
+          <UFormField :label="t('app.connectionName')" required :error="!!connectionNameMessage">
             <UInput
               ref="connectionNameInput"
               v-model="draft.name"
@@ -506,7 +470,6 @@ provideSegmentedFit()
             :label="t('app.sshAddress')"
             required
             :error="!!targetMessage"
-            :ui="fieldUi"
           >
             <UInput
               ref="targetInput"
@@ -543,7 +506,7 @@ provideSegmentedFit()
             </UButton>
             <template #content>
               <div class="flex flex-col gap-4">
-                <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')" :ui="fieldUi">
+                <UFormField :label="t('app.sshIdentity')" :hint="t('app.optional')">
                   <UInput
                     v-model="draft.sshIdentityFile"
                     name="sshIdentityFile"
@@ -551,7 +514,7 @@ provideSegmentedFit()
                     class="w-full"
                   />
                 </UFormField>
-                <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')" :ui="fieldUi">
+                <UFormField :label="t('app.sshKnownHosts')" :hint="t('app.optional')">
                   <UInput
                     v-model="draft.sshKnownHostsFile"
                     name="sshKnownHostsFile"
@@ -594,7 +557,6 @@ provideSegmentedFit()
                 color="neutral"
                 variant="ghost"
                 size="sm"
-                :class="mobile ? 'min-h-[44px] min-w-[44px] justify-center' : undefined"
                 :disabled="busy"
                 :title="t('app.addRuntime')"
                 :aria-label="t('app.addRuntime')"
@@ -602,14 +564,14 @@ provideSegmentedFit()
               />
             </div>
             <div
-              v-for="{ runtime, meta, health, kindIcon } in runtimeRows"
+              v-for="{ runtime, meta, health } in runtimeRows"
               :key="runtime.key"
               :ref="(element) => bindElement(element, runtime.key)"
               class="runtime-draft flex flex-col gap-2"
             >
               <div class="flex items-center gap-2">
                 <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
-                  <UIcon :name="kindIcon" class="size-[16px] shrink-0 text-dimmed" />
+                  <UIcon name="i-lucide-server" class="size-[16px] shrink-0 text-dimmed" />
                   <span class="flex min-w-0 flex-col">
                     <span
                       class="truncate text-sm font-medium"
@@ -623,8 +585,8 @@ provideSegmentedFit()
                 <template v-if="health">
                   <span
                     v-if="health.state === 'online'"
-                    class="shrink-0 font-mono text-2xs text-dimmed"
-                    :title="health.version?.trim() ? undefined : t('app.connectionVersionMissing')"
+                    class="max-w-[40%] truncate text-xs text-muted"
+                    :title="health.version?.trim() || t('app.connectionVersionMissing')"
                   >
                     {{ runtimeVersion(health.version) }}
                   </span>
@@ -642,50 +604,20 @@ provideSegmentedFit()
                   >
                     {{ healthWord(health.state) }}
                   </span>
-                  <StatusDot
-                    v-if="health.state === 'online'"
-                    :status="health.status ?? 'unknown'"
-                    decorative
-                  />
-                  <UIcon
-                    v-else-if="health.state === 'failed'"
-                    name="i-lucide-circle-alert"
-                    class="size-[10px] shrink-0 text-error"
-                  />
-                  <UIcon
-                    v-else-if="health.state === 'offline'"
-                    name="i-lucide-circle-dashed"
-                    class="size-[10px] shrink-0 text-dimmed"
-                  />
-                  <UIcon
-                    v-else
-                    name="i-lucide-loader-circle"
-                    class="size-[12px] shrink-0 text-dimmed motion-safe:animate-spin"
-                  />
                 </template>
-                <UDropdownMenu
-                  :open="openRuntimeMenu === runtime.key"
-                  :items="runtimeMenu(runtime)"
-                  :modal="false"
-                  :content="{ side: 'bottom', align: 'end', sideOffset: 4 }"
-                  :ui="{ content: 'min-w-[180px]' }"
-                  @update:open="(open) => (openRuntimeMenu = open ? runtime.key : undefined)"
-                >
-                  <UButton
-                    icon="i-lucide-ellipsis"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    :class="mobile ? 'min-h-[44px] min-w-[44px] justify-center' : undefined"
-                    :active="openRuntimeMenu === runtime.key"
-                    :disabled="busy"
-                    :title="t('app.runtimeActions')"
-                    :aria-label="t('app.runtimeActions')"
-                  />
-                </UDropdownMenu>
+                <UButton
+                  icon="i-lucide-trash"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="busy"
+                  :title="t('app.removeRuntime')"
+                  :aria-label="t('app.removeRuntime')"
+                  @click="requestRemoveRuntime(runtime)"
+                />
               </div>
-              <div class="runtime-well flex flex-col">
-                <UFormField :label="t('app.runtimeType')" :ui="fieldUi">
+              <div class="runtime-well">
+                <div class="runtime-type-switch">
                   <SegmentedControl
                     :model-value="runtime.runtime"
                     :items="runtimeTypes"
@@ -695,12 +627,11 @@ provideSegmentedFit()
                       (value) => setRuntimeType(runtime, value as Runtime['runtime'])
                     "
                   />
-                </UFormField>
+                </div>
                 <UFormField
                   :label="t('app.runtimeName')"
                   required
                   :error="!!runtimeMessage(runtime, 'runtimeName')"
-                  :ui="fieldUi"
                 >
                   <UInput
                     :ref="(element) => bindInput(nameInputs, element, runtime.key)"
@@ -718,7 +649,6 @@ provideSegmentedFit()
                   <UFormField
                     :label="t('app.session')"
                     :error="!!runtimeMessage(runtime, 'session')"
-                    :ui="fieldUi"
                   >
                     <UInput
                       :ref="(element) => bindInput(sessionInputs, element, runtime.key)"
@@ -735,7 +665,6 @@ provideSegmentedFit()
                   <UFormField
                     :label="t('app.socketPath')"
                     :error="!!runtimeMessage(runtime, 'socket')"
-                    :ui="fieldUi"
                   >
                     <UInput
                       :ref="(element) => bindInput(socketInputs, element, runtime.key)"
@@ -821,6 +750,9 @@ provideSegmentedFit()
 </template>
 
 <style scoped>
+.runtime-type-switch :deep([role='tablist']) {
+  background: var(--ui-bg-accented);
+}
 .runtime-well {
   display: flex;
   flex-direction: column;

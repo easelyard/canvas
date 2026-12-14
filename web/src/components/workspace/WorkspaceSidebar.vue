@@ -14,8 +14,8 @@ import { contentFontReady } from '../../composables/settings/content-font'
 import type { Canvas, Connection, Runtime, RuntimeResource } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
-import { runtimeStatus, type CanvasIndicator } from '../../utils/workspace/canvas-status'
-import { runtimeMeta } from '../../utils/workspace/connection-display'
+import { runtimeIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import { connectionAddress, runtimeKind } from '../../utils/workspace/connection-display'
 import { useAssets } from '../../composables/files/assets'
 import { useAutomation } from '../../composables/workspace/automation'
 import type { FeaturePage } from '../../stores/shell'
@@ -92,39 +92,18 @@ function workingSetAgents() {
     ? entries.map((agent) => ({ ...agent, status: 'unknown' as const }))
     : entries
 }
-function runtimesOf(connection: Connection) {
-  return workspace.runtimes.filter((runtime) => runtime.connectionId === connection.id)
-}
 const runtimeConnections = computed(() =>
-  workspace.orderedConnections.filter((connection) => runtimesOf(connection).length),
+  workspace.connectionGroups.filter((group) => group.runtimes.length),
 )
-function resourceOf(runtime: Runtime): RuntimeResource | undefined {
-  return workspace.resources.find((resource) => resource.id === runtime.id)
-}
-function resourcesOfRuntime(runtime: Runtime): RuntimeResource[] {
-  const resource = resourceOf(runtime)
-  return resource ? [resource] : []
-}
-function runtimeIndicator(runtime: Runtime): CanvasIndicator {
-  const listing = resourceOf(runtime)
-  const status = runtimeStatus(listing)
-  return {
-    count: listing?.spaces.reduce((all, space) => all + space.windows.length, 0) ?? 0,
-    status: status.state === 'failed' ? 'error' : (status.status ?? 'unknown'),
-  }
-}
-function runtimeSubtitle(runtime: Runtime) {
-  const listing = resourceOf(runtime)
-  const state = runtimeStatus(listing).state
-  const detail =
-    state === 'failed'
-      ? t('app.runtimeNotResponding')
-      : state === 'offline'
-        ? t('app.runtimeOffline')
-        : state === 'connecting'
-          ? t('app.checkingConnection')
-          : listing?.serverVersion
-  return [runtimeMeta(runtime), detail].filter(Boolean).join(' · ')
+function runtimeTitle(connection: Connection, runtime: Runtime, resource?: RuntimeResource) {
+  const version = resource?.serverVersion
+  return [
+    runtime.name,
+    connectionAddress(connection),
+    version && `${runtimeKind(runtime.runtime)} ${version}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 function showRuntime(id: string) {
   shell.connectionsOpen = false
@@ -140,150 +119,148 @@ async function newCanvas() {
 <template>
   <DefineNavigation>
     <div class="sidebar-navigation">
-      <div class="sidebar-scroll">
-        <template v-if="view.features.length">
-          <div class="nav-section-label">
-            <span>{{ t('app.features') }}</span>
-          </div>
-          <nav class="feature-nav" :aria-label="t('app.features')">
-            <CanvasNavItem
-              v-if="view.features.includes('working-set')"
-              class="feature-nav-item"
-              icon="i-lucide-clock-fading"
-              :fresh="workspace.freshStatuses"
-              :name="t('app.workingSet')"
-              :active="current === 'working-set'"
-              :indicator="workspace.workingSetIndicator"
-              v-bind="agentList('working-set')"
-              :agents="workingSetAgents"
-              :actions-available="scene.reveal.available.value"
-              @go="(target) => scene.reveal.goTo('working-set', target)"
-              @select="scene.visit('working-set')"
-            />
-            <CanvasNavItem
-              v-if="view.features.includes('assets')"
-              class="feature-nav-item"
-              icon="i-lucide-package"
-              :name="t('assets.title')"
-              :active="shell.featurePage?.feature === 'assets'"
-              :indicator="assetsIndicator"
-              :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
-              :fresh="workspace.freshStatuses"
-              :agents="() => []"
-              @select="openPage('assets')"
-            />
-            <CanvasNavItem
-              v-if="view.features.includes('automation')"
-              class="feature-nav-item"
-              icon="i-lucide-bot"
-              :name="t('automation.title')"
-              :active="shell.featurePage?.feature === 'automation'"
-              :indicator="automation.indicator.value"
-              :detail="prompts ? t('automation.waiting', prompts) : undefined"
-              :fresh="workspace.freshStatuses"
-              :agents="() => []"
-              @select="openPage('automation')"
-            />
-          </nav>
-          <div class="sidebar-divider" role="separator" />
-        </template>
+      <template v-if="view.features.length">
         <div class="nav-section-label">
-          <span>{{ t('app.canvases') }}</span>
-          <UButton
-            icon="i-lucide-plus"
-            color="neutral"
-            variant="ghost"
-            :size="shell.sidebarDrawer ? 'xl' : 'xs'"
-            :title="t('app.newCanvas')"
-            :aria-label="t('app.newCanvas')"
-            @click="newCanvas"
-          />
+          <span>{{ t('app.features') }}</span>
         </div>
-        <nav class="canvas-nav" :aria-label="t('app.canvases')">
+        <nav class="feature-nav" :aria-label="t('app.features')">
           <CanvasNavItem
-            class="canvas-nav-item"
-            icon="i-lucide-layout-grid"
+            v-if="view.features.includes('working-set')"
+            class="feature-nav-item"
+            icon="i-lucide-clock-fading"
             :fresh="workspace.freshStatuses"
-            :name="t('app.overview')"
-            :active="current === 'overview'"
-            :indicator="workspace.indicators.overview"
-            v-bind="agentList('overview')"
-            :agents="() => agentsOf()"
+            :name="t('app.workingSet')"
+            :active="current === 'working-set'"
+            :indicator="workspace.workingSetIndicator"
+            v-bind="agentList('working-set')"
+            :agents="workingSetAgents"
             :actions-available="scene.reveal.available.value"
-            @go="(target) => scene.reveal.goTo('overview', target)"
-            @select="scene.visit('overview')"
+            @go="(target) => scene.reveal.goTo('working-set', target)"
+            @select="scene.visit('working-set')"
           />
-          <SidebarList
-            :key="activeInstanceId"
-            :items="workspace.orderedCanvases"
-            @reorder="(ids) => workspace.rememberSidebarOrder('canvases', ids)"
-          >
-            <template #default="{ item: canvas, hint }">
+          <CanvasNavItem
+            v-if="view.features.includes('assets')"
+            class="feature-nav-item"
+            icon="i-lucide-package"
+            :name="t('assets.title')"
+            :active="shell.featurePage?.feature === 'assets'"
+            :indicator="assetsIndicator"
+            :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
+            :fresh="workspace.freshStatuses"
+            :agents="() => []"
+            @select="openPage('assets')"
+          />
+          <CanvasNavItem
+            v-if="view.features.includes('automation')"
+            class="feature-nav-item"
+            icon="i-lucide-bot"
+            :name="t('automation.title')"
+            :active="shell.featurePage?.feature === 'automation'"
+            :indicator="automation.indicator.value"
+            :detail="prompts ? t('automation.waiting', prompts) : undefined"
+            :fresh="workspace.freshStatuses"
+            :agents="() => []"
+            @select="openPage('automation')"
+          />
+        </nav>
+        <div class="sidebar-divider" role="separator" />
+      </template>
+      <div class="nav-section-label">
+        <span>{{ t('app.canvases') }}</span>
+        <UButton
+          icon="i-lucide-plus"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :title="t('app.newCanvas')"
+          :aria-label="t('app.newCanvas')"
+          @click="newCanvas"
+        />
+      </div>
+      <nav class="canvas-nav" :aria-label="t('app.canvases')">
+        <CanvasNavItem
+          class="canvas-nav-item"
+          icon="i-lucide-layout-grid"
+          :fresh="workspace.freshStatuses"
+          :name="t('app.overview')"
+          :active="current === 'overview'"
+          :indicator="workspace.indicators.overview"
+          v-bind="agentList('overview')"
+          :agents="() => agentsOf()"
+          :actions-available="scene.reveal.available.value"
+          @go="(target) => scene.reveal.goTo('overview', target)"
+          @select="scene.visit('overview')"
+        />
+        <SidebarList
+          :key="activeInstanceId"
+          :items="workspace.orderedCanvases"
+          @reorder="(ids) => workspace.rememberSidebarOrder('canvases', ids)"
+        >
+          <template #default="{ item: canvas, hint }">
+            <CanvasNavItem
+              class="canvas-nav-item"
+              icon="i-lucide-panels-top-left"
+              :fresh="workspace.freshStatuses"
+              :name="canvas.name"
+              :active="current === canvas.id"
+              :indicator="workspace.indicators[canvas.id]"
+              v-bind="agentList(canvas.id)"
+              :agents="() => agentsOf(canvas)"
+              :actions-available="scene.reveal.available.value"
+              :aria-description="hint"
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              @go="(target) => scene.reveal.goTo(canvas.id, target)"
+              @select="scene.visit(canvas.id)"
+            />
+          </template>
+        </SidebarList>
+      </nav>
+      <nav v-if="runtimeConnections.length" class="runtime-nav" :aria-label="t('app.connections')">
+        <SidebarList
+          :key="activeInstanceId"
+          :items="runtimeConnections"
+          handle=".connection-subsection-label"
+          @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
+        >
+          <template #default="{ item: group, hint }">
+            <section class="connection-section" :aria-label="group.name">
+              <div class="sidebar-divider" role="separator" />
+              <h2
+                class="connection-subsection-label"
+                :title="group.name"
+                :aria-label="`${group.name}. ${hint}`"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                tabindex="0"
+              >
+                <span class="truncate">{{ group.name }}</span>
+              </h2>
               <CanvasNavItem
-                class="canvas-nav-item"
-                icon="i-lucide-panels-top-left"
+                v-for="{ runtime, resource } in group.runtimes"
+                :key="runtime.id"
+                class="runtime-nav-item"
+                icon="i-lucide-server"
                 :fresh="workspace.freshStatuses"
-                :name="canvas.name"
-                :active="current === canvas.id"
-                :indicator="workspace.indicators[canvas.id]"
-                v-bind="agentList(canvas.id)"
-                :agents="() => agentsOf(canvas)"
+                :name="runtime.name"
+                :title="runtimeTitle(group.connection, runtime, resource)"
+                v-bind="{
+                  ...runtimeIndicator(
+                    resource,
+                    t('terminal.connection.connecting'),
+                    dnd.windowMuted,
+                  ),
+                  ...agentList(`runtime:${runtime.id}`),
+                }"
+                :agents="() => agentsOf(undefined, resource ? [resource] : [])"
                 :actions-available="scene.reveal.available.value"
                 :aria-description="hint"
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                @go="(target) => scene.reveal.goTo(canvas.id, target)"
-                @select="scene.visit(canvas.id)"
+                @go="(target) => scene.reveal.goTo('overview', target)"
+                @select="showRuntime(runtime.id)"
               />
-            </template>
-          </SidebarList>
-        </nav>
-        <div class="sidebar-divider" role="separator" />
-        <div class="nav-section-label">
-          <span>{{ t('app.connections') }}</span>
-        </div>
-        <nav class="runtime-nav" :aria-label="t('app.connections')">
-          <SidebarList
-            :key="activeInstanceId"
-            :items="runtimeConnections"
-            handle=".connection-subsection-label"
-            @reorder="(ids) => workspace.rememberSidebarOrder('connections', ids)"
-          >
-            <template #default="{ item: connection, hint }">
-              <section class="connection-section" :aria-label="connection.name">
-                <h2
-                  class="connection-subsection-label"
-                  :title="connection.name"
-                  :aria-label="`${connection.name}. ${hint}`"
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  tabindex="0"
-                >
-                  {{ connection.name }}
-                </h2>
-                <CanvasNavItem
-                  v-for="runtime in runtimesOf(connection)"
-                  :key="runtime.id"
-                  class="runtime-nav-item"
-                  :icon="
-                    runtime.runtime === 'hc'
-                      ? 'i-lucide-terminal-square'
-                      : 'i-lucide-panels-top-left'
-                  "
-                  :fresh="workspace.freshStatuses"
-                  :name="runtime.name"
-                  :subtitle="runtimeSubtitle(runtime)"
-                  :indicator="runtimeIndicator(runtime)"
-                  v-bind="agentList(`runtime:${runtime.id}`)"
-                  :agents="() => agentsOf(undefined, resourcesOfRuntime(runtime))"
-                  :actions-available="scene.reveal.available.value"
-                  :aria-description="hint"
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  @select="showRuntime(runtime.id)"
-                />
-              </section>
-            </template>
-          </SidebarList>
-        </nav>
-      </div>
+            </section>
+          </template>
+        </SidebarList>
+      </nav>
     </div>
     <div class="sidebar-footer">
       <InstancePicker

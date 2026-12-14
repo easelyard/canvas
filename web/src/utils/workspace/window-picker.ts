@@ -33,13 +33,12 @@ export function pickerGroups(
     runtimes
       .filter((runtime) => runtime.connectionId === connection.id)
       .flatMap((runtime) => {
+        const name = `${connection.name} / ${runtime.name}`
         const resource = resources.find((item) => item.id === runtime.id)
         const spaces = (resource?.spaces || []).flatMap((space) => {
           const windows = space.windows
             .filter((window) =>
-              `${connection.name} ${space.name} ${windowLabel(window)}`
-                .toLocaleLowerCase()
-                .includes(search),
+              `${name} ${space.name} ${windowLabel(window)}`.toLocaleLowerCase().includes(search),
             )
             .map((window) => ({
               ...window,
@@ -63,7 +62,7 @@ export function pickerGroups(
               {
                 id: runtime.id,
                 runtimeId: runtime.id,
-                name: `${connection.name} / ${runtime.name}`,
+                name,
                 spaces,
                 eligible: spaces.flatMap((space) => space.eligible),
               },

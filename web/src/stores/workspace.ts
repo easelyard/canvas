@@ -9,15 +9,10 @@ import {
 } from '@vueuse/core'
 import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api'
 import { subscribeState } from '../api/state-events'
-import { connectionIdentity } from '../../../shared/connection-endpoint'
+import { runtimeIdentity } from '../../../shared/connection-endpoint'
 import { t } from '../plugins/i18n'
 import { notify } from '../composables/notify'
-import {
-  agentIndicator,
-  canvasIndicators,
-  connectionSummary,
-  type ConnectionSummary,
-} from '../utils/workspace/canvas-status'
+import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status'
 import {
   focusedCompletionStatus,
   projectFocusedResources,
@@ -48,7 +43,6 @@ import {
   type Canvas,
   type SharedState,
   type Connection,
-  type Runtime,
   type RuntimeResource,
   type TerminalCanvasNode,
   type WindowSize,
@@ -57,17 +51,6 @@ import { useEditsStore } from './edits'
 import { useSessionStore } from './session'
 import { useViewStore } from './view'
 
-/** What identifies a Runtime's endpoint; a rename or a CLI change keeps its live terminals. */
-function runtimeIdentity(runtime: Runtime, connections: readonly Connection[]) {
-  const connection = connections.find((item) => item.id === runtime.connectionId)
-  return JSON.stringify([
-    runtime.connectionId,
-    runtime.runtime,
-    runtime.herdrSession?.trim() || '',
-    runtime.herdrSocket?.trim() || '',
-    connection ? connectionIdentity(connection) : null,
-  ])
-}
 export const windowKey = (window: { runtimeId: string; windowId: string }) =>
   `${window.runtimeId}/${window.windowId}`
 
@@ -112,15 +95,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     orderedItems(connections.value, sidebarOrder.value.connections),
   )
   const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.value.canvases))
-  /** Runtime resources follow Connection order, then each Connection's Runtime order. */
-  const resources = computed(() =>
-    orderedConnections.value.flatMap((connection) =>
-      runtimes.value
+  const connectionGroups = computed(() => {
+    const listings = new Map(
+      projectFocusedResources(rawResources.value, focusedStatus.value).map((resource) => [
+        resource.id,
+        resource,
+      ]),
+    )
+    return orderedConnections.value.map((connection) => ({
+      id: connection.id,
+      name: connection.name,
+      connection,
+      runtimes: runtimes.value
         .filter((runtime) => runtime.connectionId === connection.id)
-        .flatMap((runtime) => {
-          const resource = rawResources.value.find((item) => item.id === runtime.id)
-          return resource ? projectFocusedResources([resource], focusedStatus.value) : []
-        }),
+        .map((runtime) => ({ runtime, resource: listings.get(runtime.id) })),
+    }))
+  })
+  const resources = computed(() =>
+    connectionGroups.value.flatMap((group) =>
+      group.runtimes.flatMap(({ resource }) => resource ?? []),
     ),
   )
   const resourcesFresh = ref(false)
@@ -179,18 +172,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   )
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
   const dnd = useDnd()
-  /** Every surface that names a connection reads the same health; a quiet window only quiets it. */
-  const connectionHealth = computed(() => {
-    const health: Record<string, ConnectionSummary> = {}
-    for (const connection of orderedConnections.value)
-      health[connection.id] = connectionSummary(
-        connection.id,
-        runtimes.value,
-        resources.value,
-        dnd.windowMuted,
-      )
-    return health
-  })
   const indicators = computed(() => {
     if (!discovered.value) return {}
     const assets = useViewStore().features.includes('assets')
@@ -281,8 +262,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         const next = snapshot.runtimes.find((runtime) => runtime.id === previous.id)
         return (
           next &&
-          runtimeIdentity(previous, connections.value) !==
-            runtimeIdentity(next, snapshot.connections)
+          runtimeIdentity(
+            previous,
+            connections.value.find((connection) => connection.id === previous.connectionId),
+          ) !==
+            runtimeIdentity(
+              next,
+              snapshot.connections.find((connection) => connection.id === next.connectionId),
+            )
         )
       })
       .map((runtime) => runtime.id)
@@ -527,7 +514,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     discovered,
     allWindows,
     placedWindows,
-    connectionHealth,
+    connectionGroups,
     indicators,
     workingSetEntries,
     workingSetIndicator,

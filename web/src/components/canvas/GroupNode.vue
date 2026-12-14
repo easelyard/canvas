@@ -22,17 +22,17 @@ defineProps<
     :style="{ width: `${data.width}px`, height: `${data.height}px` }"
   >
     <header>
-      <UIcon name="i-lucide-cpu" class="size-[16px] text-dimmed" />
-      <strong>{{ data.name }}</strong>
-      <span v-if="data.subtitle" class="runtime-type">{{ data.subtitle }}</span>
-      <span class="runtime-count">
+      <span class="runtime-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span>
+      <strong class="min-w-0 truncate">{{ data.name }}</strong>
+      <span class="runtime-count shrink-0">
         {{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}
       </span>
+      <span class="runtime-type">{{ data.subtitle }}</span>
     </header>
   </div>
   <div v-else class="space-label">
     <UIcon name="i-lucide-layers" class="size-[15px]" />
-    <strong>{{ data.name }}</strong>
+    <strong class="min-w-0 truncate">{{ data.name }}</strong>
     <i />
     <span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>
   </div>

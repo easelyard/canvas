@@ -58,7 +58,7 @@ export function useWindowPlace() {
             kind: 'terminal',
             runtimeId: runtime.id,
             windowId: window.id,
-            name: connection.name,
+            name: `${connection.name} / ${runtime.name}`,
             window: window.name,
           }
       }
