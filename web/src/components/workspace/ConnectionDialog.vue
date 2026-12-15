@@ -32,7 +32,7 @@ import {
   type RuntimeDraftProblem,
 } from '../../utils/workspace/runtime-draft'
 import { runtimeKind, runtimeMeta, runtimeVersion } from '../../utils/workspace/connection-display'
-import type { Connection, Runtime } from '../../api/types'
+import type { Connection, Runtime, RuntimeResource } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
 const props = defineProps<{
@@ -102,41 +102,29 @@ const { busy, error, run } = useSubmit()
 
 // The probe answers per runtime, so its versions and failures land on their own rows; the footer
 // keeps one fixed slot that counts the answers and never joins versions into a sentence.
-interface ProbeAnswer {
-  id: string
-  status: string
-  serverVersion?: string
-}
+type ProbeAnswer = Pick<RuntimeResource, 'id' | 'status' | 'serverVersion' | 'readAt' | 'error'>
 const PROBE_DELAY_MS = 500
 const retries = ref(0)
-const probe = ref<{
-  pending: boolean
-  failed: boolean
-  total: number
-  answers: Record<string, ProbeAnswer>
-}>({ pending: false, failed: false, total: 0, answers: {} })
+const probe = ref<'pending' | 'failed' | ProbeAnswer[]>()
 watch(
   [draftKey, retries],
   (_values, _previous, onCleanup) => {
-    probe.value = { pending: false, failed: false, total: 0, answers: {} }
+    probe.value = undefined
     if (!existing || existing.transport === 'connect' || !unchanged.value) return
     const controller = new AbortController(),
       context = apiContext()
-    probe.value = { pending: true, failed: false, total: 0, answers: {} }
+    probe.value = 'pending'
     const timer = setTimeout(async () => {
+      const current = () => !controller.signal.aborted && isCurrentApi(context)
       try {
         const result = await api<{ runtimes: ProbeAnswer[] }>(
           `/api/connections/${segment(existing.id)}/probe`,
           { method: 'POST', signal: controller.signal },
           context,
         )
-        if (controller.signal.aborted || !isCurrentApi(context)) return
-        const answers: Record<string, ProbeAnswer> = {}
-        for (const runtime of result.runtimes) answers[runtime.id] = runtime
-        probe.value = { pending: false, failed: false, total: result.runtimes.length, answers }
+        if (current()) probe.value = result.runtimes
       } catch {
-        if (!controller.signal.aborted && isCurrentApi(context))
-          probe.value = { pending: false, failed: true, total: 0, answers: {} }
+        if (current()) probe.value = 'failed'
       }
     }, PROBE_DELAY_MS)
     onCleanup(() => {
@@ -146,21 +134,6 @@ watch(
   },
   { immediate: true },
 )
-const probeStatus = computed(() => {
-  if (probe.value.pending) return { text: t('app.checkingConnection'), error: false, retry: false }
-  if (probe.value.failed) return { text: t('app.connectionProbeFailed'), error: true, retry: true }
-  if (!probe.value.total) return { text: '', error: false, retry: false }
-  const answered = Object.values(probe.value.answers).filter(
-    (answer) => answer.status === 'online',
-  ).length
-  if (answered === probe.value.total) return { text: '', error: false, retry: false }
-  if (!answered) return { text: t('app.connectionProbeFailed'), error: true, retry: true }
-  return {
-    text: t('app.connectionProbePartial', { answered, total: probe.value.total }),
-    error: false,
-    retry: false,
-  }
-})
 
 // Validate all rows before writing and focus the first invalid field.
 const attempted = ref(false)
@@ -282,35 +255,29 @@ function requestRemoveRuntime(runtime: RuntimeRow) {
   })
 }
 
-/** A runtime's own health: the probe while it is current, else the workspace's live listing. */
-interface RowHealth {
-  state: 'online' | 'failed' | 'offline' | 'connecting'
-  version?: string
-  reason?: string
-}
-function rowHealth(runtime: RuntimeRow): RowHealth | undefined {
-  const id = runtime.id
-  if (!id) return undefined
-  const listing = workspace.resources.find((item) => item.id === id)
-  const answer = probe.value.answers[id]
-  if (answer)
+// A later listing supersedes the probe, even when the probe was slow to return.
+function rowHealth(runtime: RuntimeRow) {
+  const { id, key } = runtime
+  // New rows keep their draft key through save and close. A partial save can leave them here.
+  if (!id || (key !== id && !error.value)) return
+  const listing = workspace.listedResources.find((item) => item.id === id)
+  const answer = Array.isArray(probe.value) && probe.value.find((item) => item.id === id)
+  const current = !answer || (listing && listing.readAt > answer.readAt) ? listing : answer
+  if (!current) return { state: 'connecting', text: t('app.checkingConnection') }
+  if (current.status === 'disconnected')
+    return { state: 'disconnected', text: t('app.connectionDisconnected') }
+  if (current.status !== 'online' || current.error)
     return {
-      state: answer.status === 'online' ? 'online' : 'offline',
-      version: answer.serverVersion,
-      reason: listing?.error,
+      state: 'failed',
+      text: t('app.connectionFailed'),
+      title: current.error || listing?.error,
     }
-  if (!listing) return { state: 'connecting' }
-  if (listing.error) return { state: 'failed', reason: listing.error }
-  return listing.status === 'online'
-    ? { state: 'online', version: listing.serverVersion }
-    : { state: 'offline' }
+  return {
+    state: 'online',
+    text: runtimeVersion(current.serverVersion),
+    title: current.serverVersion?.trim() || t('app.connectionVersionMissing'),
+  }
 }
-function healthWord(state: RowHealth['state']) {
-  if (state === 'failed') return t('app.connectionFailed')
-  if (state === 'offline') return t('app.connectionOffline')
-  return t('app.checkingConnection')
-}
-/** Each summary row's one line of details and its own health, read once per render. */
 const runtimeRows = computed(() =>
   draftRuntimes.value.map((runtime) => ({
     runtime,
@@ -318,6 +285,20 @@ const runtimeRows = computed(() =>
     health: rowHealth(runtime),
   })),
 )
+const probeStatus = computed(() => {
+  if (probe.value === 'pending') return { text: t('app.checkingConnection') }
+  if (probe.value === 'failed')
+    return { text: t('app.connectionProbeFailed'), error: true, retry: true }
+  if (!probe.value?.length) return
+  const rows = runtimeRows.value
+  if (!rows.length) return
+  const answered = rows.filter(({ health }) => health?.state === 'online').length
+  if (answered === rows.length) return
+  if (answered) return { text: t('app.connectionProbePartial', { answered, total: rows.length }) }
+  if (rows.every(({ health }) => health?.state === 'disconnected'))
+    return { text: t('app.connectionDisconnected'), retry: true }
+  return { text: t('app.connectionProbeFailed'), error: true, retry: true }
+})
 
 function runtimeBody(runtime: RuntimeRow) {
   return {
@@ -410,7 +391,7 @@ provideSegmentedFit()
     :title="
       pairingUrl
         ? t('app.connectionPairing')
-        : t(draft.id ? 'app.editConnection' : 'app.addConnection')
+        : t(existing ? 'app.editConnection' : 'app.addConnection')
     "
     :content="{ onOpenAutoFocus: focusRuntime }"
     :dismissible="!busy"
@@ -565,29 +546,17 @@ provideSegmentedFit()
                   <span class="truncate text-2xs text-dimmed" :title="meta">{{ meta }}</span>
                 </span>
               </div>
-              <template v-if="health">
-                <span
-                  v-if="health.state === 'online'"
-                  class="max-w-[40%] truncate text-xs text-muted"
-                  :title="health.version?.trim() || t('app.connectionVersionMissing')"
-                >
-                  {{ runtimeVersion(health.version) }}
-                </span>
-                <span
-                  v-else
-                  class="shrink-0 text-2xs"
-                  :class="
-                    health.state === 'failed'
-                      ? 'text-error'
-                      : health.state === 'offline'
-                        ? 'text-muted'
-                        : 'text-dimmed'
-                  "
-                  :title="health.reason || healthWord(health.state)"
-                >
-                  {{ healthWord(health.state) }}
-                </span>
-              </template>
+              <span
+                v-if="health"
+                class="max-w-[40%] truncate"
+                :class="[
+                  health.state === 'online' ? 'text-xs' : 'text-2xs',
+                  health.state === 'failed' ? 'text-error' : 'text-muted',
+                ]"
+                :title="health.title || health.text"
+              >
+                {{ health.text }}
+              </span>
               <UButton
                 icon="i-lucide-trash"
                 color="neutral"
@@ -677,17 +646,17 @@ provideSegmentedFit()
       <div
         v-if="!pairingUrl"
         class="connection-probe-status flex min-w-0 flex-1 items-center gap-1.5 text-xs"
-        :class="probeStatus.error ? 'text-error' : 'text-muted'"
+        :class="probeStatus?.error ? 'text-error' : 'text-muted'"
         role="status"
       >
         <UIcon
-          v-if="probe.pending"
+          v-if="probe === 'pending'"
           name="i-lucide-loader-circle"
           class="size-3.5 shrink-0 motion-safe:animate-spin"
         />
-        <span class="truncate">{{ probeStatus.text }}</span>
+        <span class="truncate">{{ probeStatus?.text }}</span>
         <UButton
-          v-if="probeStatus.retry"
+          v-if="probeStatus?.retry"
           type="button"
           color="neutral"
           variant="ghost"

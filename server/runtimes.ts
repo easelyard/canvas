@@ -6,6 +6,7 @@ import { type ProgramStatus } from '../shared/status.ts'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { validateConnection } from './connection-command.ts'
 import { readMark } from './sequence.ts'
+import { ConnectionOffline } from './connect.ts'
 import { machines } from './machine.ts'
 import { parseCoreSocket } from './core/endpoint.ts'
 import { discoverRuntime } from './runtime-endpoints.ts'
@@ -48,7 +49,7 @@ export interface RuntimeResource {
   id: string
   runtime: 'herdr' | 'hc'
   name: string
-  status: 'online' | 'offline'
+  status: 'online' | 'offline' | 'disconnected'
   error?: string
   serverVersion?: string
   /** When the read of it began, on the server's clock. */
@@ -166,16 +167,20 @@ export interface Runtime {
 const runtimeOf = (connection: RuntimeConnection): Runtime =>
   connection.runtime === 'hc' ? coreRuntime : herdrRuntime
 
+// An absent machine link tells us nothing about the runtime behind it.
+export const runtimeFailureStatus = (error: unknown) =>
+  error instanceof ConnectionOffline ? 'disconnected' : 'offline'
+
 /** Whether a configured runtime answers on its machine, and which version it is. */
 export async function probeRuntime(
   runtime: RuntimeConnection,
   signal?: AbortSignal,
-): Promise<{ status: 'online' | 'offline'; serverVersion?: string }> {
+): Promise<Pick<RuntimeResource, 'status' | 'serverVersion'>> {
   try {
     return { status: 'online', serverVersion: await runtimeOf(runtime).version(runtime, signal) }
-  } catch {
-    if (signal?.aborted) throw signal.reason
-    return { status: 'offline' }
+  } catch (error) {
+    signal?.throwIfAborted()
+    return { status: runtimeFailureStatus(error) }
   }
 }
 
@@ -201,7 +206,7 @@ export async function listResources(runtime: RuntimeConnection): Promise<Runtime
   try {
     Object.assign(result, await runtimeOf(runtime).resources(runtime))
   } catch (error) {
-    result.status = 'offline'
+    result.status = runtimeFailureStatus(error)
     result.error = error instanceof Error ? error.message : 'Connection failed'
   }
   return result

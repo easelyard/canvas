@@ -94,7 +94,7 @@ export default {
   runtimeName: 'Runtime name',
   addRuntime: 'Add runtime',
   removeRuntime: 'Remove runtime',
-  connectionOffline: 'Offline',
+  connectionDisconnected: 'Disconnected',
   connectionFailed: 'Failed',
   runtimeOffline: 'Runtime offline',
   connectionActions: 'Connection actions',

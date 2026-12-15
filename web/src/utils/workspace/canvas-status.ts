@@ -1,3 +1,4 @@
+import { t } from '../../plugins/i18n.ts'
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
 import {
   isTerminalNode,
@@ -82,6 +83,7 @@ export function runtimeIndicator(
   connecting: string,
   mask?: (runtimeId: string, windowId: string) => boolean,
 ): { indicator: CanvasIndicator } | { unavailable: string } {
+  if (runtime?.status === 'disconnected') return { unavailable: t('app.connectionDisconnected') }
   if (runtime?.status !== 'online' || runtime.error)
     return { unavailable: runtime?.error || connecting }
   return {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
+import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
 import { Store, type Canvas, type Connection, type RuntimeConnection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
@@ -82,16 +83,17 @@ test('only a listing that differs is pushed; a new browser refreshes each runtim
   assert.equal(f.pushed.length, 2)
 })
 
-test('a broken runtime is pushed as offline at once, and only once', (t) => {
+test('a runtime failure and a disconnected machine each publish once', (t) => {
   const f = fixture(t)
   f.watchers.view()
   const { listener } = f.follows[0]!
   listener.snapshot(listing('a'), { at: 4, sequence: 4 })
   listener.failed(new Error('unreachable'))
   listener.failed(new Error('unreachable'))
+  listener.failed(new ConnectionOffline())
   assert.deepEqual(
     f.pushed.map((resource) => resource.status),
-    ['online', 'offline'],
+    ['online', 'offline', 'disconnected'],
   )
   listener.snapshot(listing('a'), { at: 5, sequence: 5 })
   assert.equal(f.pushed.at(-1)!.status, 'online')

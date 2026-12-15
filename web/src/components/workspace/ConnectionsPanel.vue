@@ -297,7 +297,13 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                 :message="t('app.loadFailed')"
                 @retry="workspace.refresh()"
               />
-              <p v-else-if="resource?.error" class="runtime-error text-xs text-error wrap-anywhere">
+              <p
+                v-else-if="resource.status === 'disconnected'"
+                class="runtime-error text-xs text-muted"
+              >
+                {{ t('app.connectionDisconnected') }}
+              </p>
+              <p v-else-if="resource.error" class="runtime-error text-xs text-error wrap-anywhere">
                 {{ resource.error }}
               </p>
               <p v-else-if="!online(resource)" class="runtime-error text-xs text-muted">

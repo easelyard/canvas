@@ -10,6 +10,7 @@ import {
 } from '../state.ts'
 import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
+import { readMark } from '../sequence.ts'
 import { validateConnection } from '../connection-command.ts'
 import { runtimeIdentity } from '../../shared/connection-endpoint.ts'
 import type { AppEnv } from './context.ts'
@@ -78,7 +79,12 @@ export const connectionsApi = new Hono<AppEnv>()
         .filter((runtime) => runtime.connectionId === connection.id)
         .map(async (runtime) => {
           const { runtime: joined } = store.requireRuntime(runtime.id)
-          return { id: runtime.id, ...(await runtimes.probeRuntime(joined, c.req.raw.signal)) }
+          const { at: readAt } = readMark()
+          return {
+            id: runtime.id,
+            readAt,
+            ...(await runtimes.probeRuntime(joined, c.req.raw.signal)),
+          }
         }),
     )
     return c.json({ runtimes: found })

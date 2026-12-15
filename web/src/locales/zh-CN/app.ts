@@ -92,7 +92,7 @@ export default {
   runtimeName: '运行时名称',
   addRuntime: '添加运行时',
   removeRuntime: '移除运行时',
-  connectionOffline: '离线',
+  connectionDisconnected: '已断开',
   connectionFailed: '失败',
   runtimeOffline: '运行时离线',
   connectionActions: '连接操作',

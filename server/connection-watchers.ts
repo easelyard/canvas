@@ -2,7 +2,7 @@
 // server keeps no copy, only a digest so that a read which found nothing new is not sent.
 import { hash } from 'node:crypto'
 import { Events } from './channels.ts'
-import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
+import { runtimeFailureStatus, type RuntimeListing, type RuntimeResource } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
 import {
@@ -125,7 +125,7 @@ export class ConnectionWatchers implements Disposable {
       failed: (error) => {
         const read = readMark()
         this.publish(entry, {
-          status: 'offline',
+          status: runtimeFailureStatus(error),
           error: error.message,
           readAt: read.at,
           readSequence: read.sequence,
