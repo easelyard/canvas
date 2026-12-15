@@ -37,7 +37,7 @@ import {
   sitePlan,
   siteVersion,
   supported,
-} from '@easelyard/whiteboard/source'
+} from '@easelyard/whiteboard'
 
 const template = import.meta.env.VITE_CANVAS_WHITEBOARD_ORIGIN as string | undefined
 export const sitePreviewAvailable = !!template && supported(template)
