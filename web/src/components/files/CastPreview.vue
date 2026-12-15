@@ -257,13 +257,15 @@ onBeforeUnmount(() => {
   --term-color-14: var(--cast-14);
   --term-color-15: var(--cast-15);
   border-radius: 0;
+  /* Keep the fitted terminal centered above the controls, even when the recording resizes. */
+  min-width: 100%;
+  min-height: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  place-items: center;
 }
-/* It starts at the top, as a terminal does; what its shape leaves free is the terminal's ground. */
-.cast-player :deep(.ap-wrapper) {
-  align-items: flex-start;
-}
-/* Its controls are the app's: its type, sizes and timing, not the player's own. */
 .cast-player :deep(.ap-control-bar) {
+  position: relative;
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   transition-duration: var(--duration);
