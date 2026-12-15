@@ -43,7 +43,7 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node24',
+    target: 'node26.8',
     // CommonJS dependencies (ws) still call require; optional native addons stay out.
     banner: {
       js:

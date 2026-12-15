@@ -22,18 +22,22 @@ import {
   validateConnection,
 } from './connection-command.ts'
 
-/**
- * The one POSIX shell step no `canvas` command can take: find Node.js 24 as the user's terminal
- * does, deploy the CLI payload by hash, and start `canvas connect`. Startup files may print, so
- * Node.js reports itself after a marker.
- */
+// Login files can print first. Only accept a marked path from a compatible Node.
 const BOOTSTRAP = String.raw`set -u
 hash=$1
 action=${'$'}{2:-state}
-node=$(CANVAS_RESOLVING_ENVIRONMENT=1 "${'$'}{SHELL:-/bin/sh}" -i -l -c "node -p \"'canvas-node:'+process.execPath\"" </dev/null 2>/dev/null | sed -n 's/^canvas-node://p' | tail -n 1)
-case $node in /*) ;; *) node=$(command -v node 2>/dev/null) || node= ;; esac
-if [ -z "$node" ] || ! "$node" -e 'process.exit(+process.versions.node.split(".")[0] >= 24 ? 0 : 1)' 2>/dev/null; then
-  echo 'Canvas needs Node.js 24 or newer as node in your shell' >&2
+probe='const [major, minor] = process.versions.node.split(".").map(Number)
+if (major < 26 || (major === 26 && minor < 8)) process.exit(1)
+console.log("canvas-node:" + process.execPath)'
+node=$(CANVAS_RESOLVING_ENVIRONMENT=1 CANVAS_NODE_PROBE="$probe" "${'$'}{SHELL:-/bin/sh}" -i -l -c '
+  node -e "$CANVAS_NODE_PROBE" || "$(nvm which 26)" -e "$CANVAS_NODE_PROBE"
+' </dev/null 2>/dev/null | sed -n 's/^canvas-node://p' | tail -n 1)
+case $node in
+  /*) ;;
+  *) node=$(node -e "$probe" 2>/dev/null | sed -n 's/^canvas-node://p') ;;
+esac
+if [ -z "$node" ]; then
+  echo 'Canvas requires Node.js 26.8 or newer. Install it in your shell or with nvm install 26.' >&2
   exit 3
 fi
 root=$HOME/.local/share/canvas/cli
@@ -46,15 +50,15 @@ if [ "$action" = install ]; then
   if ! cat > "$incoming/canvas.mjs"; then rm -rf "$incoming"; exit 1; fi
   "$node" "$incoming/canvas.mjs" internal install "$hash" "$node" >/dev/null || exit 1
   rm -f "$sock"
-  printf 'present\n%s\n%s\n%s\n' "$node" "$payload" "$sock"
+  printf 'present\n%s\n' "$sock"
   exit 0
 fi
-if [ ! -f "$payload" ]; then printf 'missing\n%s\n' "$node"; exit 0; fi
+if [ ! -f "$payload" ]; then printf 'missing\n'; exit 0; fi
 if [ "$action" = state ]; then
   mkdir -p "$HOME/.local/state/canvas" || exit 1
   rm -f "$sock"
   configured=$("$node" "$payload" internal configured 2>/dev/null | tail -n 1)
-  printf 'present\n%s\n%s\n%s\n%s\n' "$node" "$payload" "$sock" "$configured"
+  printf 'present\n%s\n%s\n' "$sock" "$configured"
   exit 0
 fi
 if [ "${'$'}{3:-}" = replace ]; then
@@ -249,13 +253,8 @@ export class Machines {
     if (state[0] === 'missing') {
       state = await this.bootstrap(connection, [BOOTSTRAP, hash, 'install'], bytes)
     }
-    const [where, node, payload, socket, reported] = state
-    if (
-      where !== 'present' ||
-      !node?.startsWith('/') ||
-      !payload?.startsWith('/') ||
-      !socket?.startsWith('/')
-    )
+    const [where, socket, reported] = state
+    if (where !== 'present' || !socket?.startsWith('/'))
       throw new Error('Invalid Canvas CLI bootstrap response')
     // The connection the machine is configured for now, as the payload reports it.
     let configured: string | undefined
@@ -263,7 +262,7 @@ export class Machines {
       const value = JSON.parse(reported ?? '') as { connectionId?: unknown }
       if (typeof value.connectionId === 'string') configured = value.connectionId
     } catch {}
-    return { hash, node, payload, socket, configured }
+    return { hash, socket, configured }
   }
 
   private async bootstrap(connection: Connection, args: string[], input?: Buffer) {

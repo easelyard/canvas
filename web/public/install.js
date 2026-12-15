@@ -6,7 +6,9 @@ const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 async function install() {
-  if (parseInt(process.versions.node, 10) < 24) throw new Error('Canvas needs Node.js 24 or newer')
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 26 || (major === 26 && minor < 8))
+    throw new Error('Canvas requires Node.js 26.8 or newer.')
 
   // An explicit instance always means install only, even in a shell with a stale variable.
   if (process.argv[2]) delete process.env.CANVAS_PAIR_URL

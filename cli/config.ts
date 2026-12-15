@@ -1,5 +1,4 @@
 // This machine's Canvas configuration: the one instance it is paired with, and its token.
-import { constants } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { homedir, platform } from 'node:os'
@@ -60,11 +59,7 @@ export async function saveConfig(config: ConnectConfig, path = configPath()) {
   const directory = dirname(path)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const temporary = join(directory, `.connect.${randomBytes(8).toString('hex')}.tmp`)
-  const file = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
-    0o600,
-  )
+  const file = await open(temporary, 'wx', 0o600)
   try {
     await file.writeFile(JSON.stringify(config) + '\n')
     await file.sync()

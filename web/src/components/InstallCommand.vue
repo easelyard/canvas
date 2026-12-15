@@ -73,7 +73,7 @@ const rows = computed(() => [
             />
           </div>
         </div>
-        <span class="text-xs text-muted">Node.js 24+</span>
+        <span class="text-xs text-muted">Node.js 26.8+</span>
       </div>
     </template>
   </UPopover>

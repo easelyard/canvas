@@ -572,6 +572,11 @@ async function automationCommand(argv: string[]): Promise<number> {
 }
 
 async function main(argv: string[]): Promise<number> {
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 26 || (major === 26 && minor < 8)) {
+    process.stderr.write('Canvas requires Node.js 26.8 or newer.\n')
+    return 1
+  }
   const [command = 'serve', ...args] = argv
   if (
     ['--help', '-h', 'help'].includes(command) ||
@@ -585,11 +590,6 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
   if (command === 'serve' && !args.length) {
-    const [major, minor] = process.versions.node.split('.').map(Number)
-    if (major < 26 || (major === 26 && minor < 8)) {
-      process.stderr.write('Canvas server requires Node.js 26.8 or newer.\n')
-      return 1
-    }
     await import('../server/main.ts')
     return -1
   }
