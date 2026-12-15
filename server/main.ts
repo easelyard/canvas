@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -226,6 +227,10 @@ app.use('*', async (c, next) => {
   return next()
 })
 const staticDir = resolve(process.env.CANVAS_STATIC_DIR ?? join(import.meta.dirname, 'web'))
+if (bundled && !(await stat(join(staticDir, 'index.html')).catch(() => undefined))?.isFile())
+  console.warn(
+    'Canvas Web is unavailable. Serving API only. Install @easelyard/canvas or set CANVAS_STATIC_DIR to a built frontend.',
+  )
 const documents = new Hono()
 documents.use('/api/document/:id/*', async (c, next) => {
   if (!captures.hasStaticPreview(c.req.param('id')!)) return c.notFound()

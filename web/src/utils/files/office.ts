@@ -1,5 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { maxSiteBytes, maxSiteFiles } from './site-preview.ts'
+
+const maxExpandedBytes = 256 * 1024 * 1024
+const maxEntries = 10_000
 
 export const officeLimit = 50 * 1024 * 1024
 
@@ -16,7 +18,7 @@ export function officeBytes(buffer: ArrayBuffer, extension: string) {
     filter({ name, originalSize }) {
       names.add(name)
       total += originalSize
-      if (names.size > maxSiteFiles || total > maxSiteBytes)
+      if (names.size > maxEntries || total > maxExpandedBytes)
         throw new Error('Office archive too large')
       return extension === 'pptx' && name === manifest
     },

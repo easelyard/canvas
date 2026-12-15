@@ -188,14 +188,29 @@ apps must support the forwarded subpath.
 - The frontend can be hosted separately: build it with
   `VITE_CANVAS_BUILTIN_SERVER=false npm run build:web` and add servers by URL.
   HTTPS enables installation as a PWA.
-- Static sites kept as Assets (a folder with `index.html`, `index.md` or
-  `README.md`, a `.zip`, or one HTML file) preview in the browser on an origin
-  of their own, one subdomain per Asset. Build the frontend with
-  `VITE_CANVAS_SITE_PREVIEW=https://{id}.example.net` and serve that wildcard
-  with the static files of `npm run build:preview` (a Cloudflare Worker:
-  `npm run deploy:preview`, configured in `preview/wrangler.jsonc`).
-  `CANVAS_PREVIEW_ANCESTORS` sets the frontends allowed to embed it, as CSP
-  sources. Without the variable, or without HTTPS, there is no site preview.
+- The standalone CLI delivered to connected machines has no bundled Web files.
+  Running `canvas serve` there starts the API and prints a notice. Install
+  `@easelyard/canvas` for the full interface or set `CANVAS_STATIC_DIR` to the
+  directory containing a built frontend's index.html.
+
+### Optional static site previews
+
+Canvas Web can preview an Asset as a website using
+[Easelyard™ Whiteboard](https://github.com/easelyard/whiteboard). The default
+build and the npm frontend leave this feature off. File browsing, Markdown,
+downloads, `canvas preview` and `canvas capture` work independently.
+
+Deploy Whiteboard on a separate wildcard domain. Allow the frontend origin
+with `WHITEBOARD_ANCESTORS` when building that runtime. Then build Canvas Web:
+
+```sh
+VITE_CANVAS_WHITEBOARD_ORIGIN='https://{id}.preview.example.net' npm run build:web
+```
+
+Use HTTPS. The template belongs to this frontend and applies across the servers
+it connects to. Only use a runtime you trust to read a site's files. No public
+service is contacted as a fallback. When a configured preview fails, the user
+can retry or download the files.
 
 ## Development
 
