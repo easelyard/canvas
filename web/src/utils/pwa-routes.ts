@@ -11,4 +11,4 @@ export const cachedFont = ({ request, url, sameOrigin }: Route) =>
 export const cachedCodePreview = ({ request, url, sameOrigin }: Route) =>
   sameOrigin &&
   ['script', 'worker'].includes(request.destination) &&
-  /^\/assets\/code-preview\/[^/]+-[\w-]{8,}\.js$/.test(url.pathname)
+  /^\/assets\/(?:code|office)-preview\/[^/]+-[\w-]{8,}\.js$/.test(url.pathname)

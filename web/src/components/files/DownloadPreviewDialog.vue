@@ -12,6 +12,7 @@ import UTheme from '@nuxt/ui/components/Theme.vue'
 import { DialogTitle } from 'reka-ui'
 import FileIcon from './FileIcon.vue'
 import ImagePreview from './ImagePreview.vue'
+import OfficePreview from './OfficePreview.vue'
 import MediaPreview from './MediaPreview.vue'
 import TextPreview from './TextPreview.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
@@ -24,11 +25,16 @@ import {
   downloadPreviewCount,
   dismissDownloadPreview,
   stepDownloadPreview,
+  previewVideo,
 } from '../../composables/files/downloads'
 import { levelFiles } from '../../utils/files/asset-tree'
 import { castControlBar, castPreloadBytes } from '../../utils/files/cast'
 import { previewDialogKey, previewPreparing, stepOffset } from '../../utils/files/preview-step'
-import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
+import {
+  BinaryFileError,
+  TransportStreamError,
+  readTextPreview,
+} from '../../utils/files/text-preview'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
 import { lazySurface } from '../../utils/lazy-surface'
 import { reportDownloadError } from '../../composables/files/downloads'
@@ -54,10 +60,10 @@ const CastPreview = lazySurface(
 const { t, n } = useI18n()
 
 const pdfPreview = navigator.pdfViewerEnabled
-/** What shows without a media ticket: text and recordings are read through the API, a site
+/** What shows without a media ticket: text, documents and recordings are read through the API, a site
  * through its own frame, and a file without a preview is only offered. */
 const ticketless = computed(() =>
-  ['text', 'cast', 'file', 'site'].includes(downloadPreview.value?.preview || ''),
+  ['text', 'cast', 'office', 'file', 'site'].includes(downloadPreview.value?.preview || ''),
 )
 const {
   url: previewUrl,
@@ -267,13 +273,15 @@ async function loadText() {
       preview.size,
       current.signal,
       apiFetch,
+      preview.filename,
     )
     if (request !== current || current.signal.aborted) return
     text.value = result.text
     truncated.value = result.truncated
   } catch (reason) {
     if (request === current && !current.signal.aborted) {
-      if (reason instanceof BinaryFileError) {
+      if (reason instanceof TransportStreamError) previewVideo(preview)
+      else if (reason instanceof BinaryFileError) {
         download()
         dismissDownloadPreview()
       } else error.value = reason instanceof Error ? reason : 'panels.preview.unavailable'
@@ -545,6 +553,16 @@ onBeforeUnmount(() => request?.abort())
           @loaded="mediaLoaded"
           @failed="mediaFailed"
         />
+        <OfficePreview
+          v-else-if="downloadPreview.preview === 'office'"
+          :key="downloadPreview.id"
+          :path="downloadPreview.url"
+          :filename="downloadPreview.filename"
+          :size="downloadPreview.size"
+          @step="step"
+          @escape="expanded ? (expanded = false) : dismissDownloadPreview()"
+          @download="download"
+        />
         <CastPreview
           v-else-if="downloadPreview.preview === 'cast'"
           :key="downloadPreview.id"
@@ -766,6 +784,7 @@ onBeforeUnmount(() => request?.abort())
 .download-preview-content:is(
   [data-preview-kind='text'],
   [data-preview-kind='site'],
+  [data-preview-kind='office'],
   [data-preview-kind='pdf']
 ) {
   padding: 0;

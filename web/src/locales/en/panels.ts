@@ -51,6 +51,7 @@ export default {
     exitFullscreen: 'Exit fullscreen preview',
     unavailable: 'Unable to preview this file',
     mediaUnavailable: 'This browser cannot play this file.',
+    officeTooLarge: 'Office previews are limited to 50 MiB.',
     pdfUnavailable: 'This browser cannot preview PDFs',
     truncated: 'Showing the first 1 MiB',
   },

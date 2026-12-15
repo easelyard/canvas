@@ -31,6 +31,10 @@ export interface DownloadPreview {
 const previews = shallowRef<DownloadPreview[]>([])
 export const downloadPreview = computed(() => previews.value[0])
 export const downloadPreviewCount = computed(() => previews.value.length)
+export function previewVideo(item: DownloadPreview) {
+  if (item === downloadPreview.value)
+    previews.value = [{ ...item, preview: 'video' }, ...previews.value.slice(1)]
+}
 export function dismissDownloadPreview() {
   previews.value = previews.value.slice(1)
 }

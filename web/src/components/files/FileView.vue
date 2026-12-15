@@ -2,10 +2,15 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
-import { BinaryFileError, readTextPreview } from '../../utils/files/text-preview'
+import {
+  BinaryFileError,
+  TransportStreamError,
+  readTextPreview,
+} from '../../utils/files/text-preview'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview'
 import type { ReadingPosition } from '../../composables/files/file-view'
 import TextPreview from './TextPreview.vue'
+import OfficePreview from './OfficePreview.vue'
 import MediaPreview from './MediaPreview.vue'
 import ImagePreview from './ImagePreview.vue'
 import FileIcon from './FileIcon.vue'
@@ -40,17 +45,21 @@ const props = defineProps<{
 }>()
 const formatted = defineModel<boolean>('formatted', { required: true })
 const highlighted = defineModel<boolean>('highlighted', { required: true })
-const emit = defineEmits<{ reading: [value: ReadingPosition]; kind: [kind: FilePreview] }>()
+const emit = defineEmits<{
+  reading: [value: ReadingPosition]
+  kind: [kind: FilePreview]
+  step: [offset: -1 | 1]
+}>()
 const { t } = useI18n()
-const binary = ref(false)
-const preview = computed<FilePreview>(() =>
-  binary.value ? 'file' : filePreview({ filename: props.filename }),
+const binary = ref<'file' | 'video'>()
+const preview = computed<FilePreview>(
+  () => binary.value ?? filePreview({ filename: props.filename }),
 )
 watch(preview, (kind) => emit('kind', kind), { immediate: true })
 watch(
   () => props.path,
   () => {
-    binary.value = false
+    binary.value = undefined
     imageFailed.value = false
   },
 )
@@ -71,7 +80,7 @@ function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)
 }
 defineExpose({ download, focus: () => content.value?.focus() })
-// The body follows the one card content rule (CardContent); a PDF takes its first click on a layer.
+// The body follows the one card content rule (CardContent); a frame takes its first click on a layer.
 const content = ref<InstanceType<typeof CardContent>>()
 const body = computed(() => content.value?.element)
 // Whether the file holds focus; the card shows itself active while it does.
@@ -105,13 +114,20 @@ async function loadText() {
   textError.value = ''
   truncated.value = false
   try {
-    const result = await readTextPreview(props.path, props.size, current.signal, apiFetch)
+    const result = await readTextPreview(
+      props.path,
+      props.size,
+      current.signal,
+      apiFetch,
+      props.filename,
+    )
     if (request !== current || current.signal.aborted) return
     text.value = result.text
     truncated.value = result.truncated
   } catch (reason) {
     if (request === current && !current.signal.aborted) {
-      if (reason instanceof BinaryFileError) binary.value = true
+      if (reason instanceof BinaryFileError)
+        binary.value = reason instanceof TransportStreamError ? 'video' : 'file'
       else textError.value = reason instanceof Error ? reason : 'panels.file.unreadable'
     }
   } finally {
@@ -156,7 +172,7 @@ onBeforeUnmount(() => {
     :data-preview-kind="preview"
     :label="filename"
     :read-only="readOnly"
-    :layer="preview === 'pdf' && pdfPreview && !!url"
+    :layer="preview === 'office' || (preview === 'pdf' && pdfPreview && !!url)"
   >
     <PreviewStatus
       v-if="
@@ -182,6 +198,18 @@ onBeforeUnmount(() => {
       :title="filename"
       :read-only="readOnly"
       @failed="previewFailed"
+      @download="download"
+    />
+    <OfficePreview
+      v-else-if="preview === 'office'"
+      :key="path"
+      :path="path"
+      :filename="filename"
+      :size="size"
+      :read-only="readOnly"
+      :tabindex="!mobile && !active ? -1 : 0"
+      @step="emit('step', $event)"
+      @escape="content?.focus()"
       @download="download"
     />
     <CastPreview

@@ -51,6 +51,7 @@ export default {
     exitFullscreen: '退出全屏预览',
     unavailable: '无法预览此文件',
     mediaUnavailable: '当前浏览器无法播放此文件。',
+    officeTooLarge: 'Office 文件超过 50 MiB，无法预览。',
     pdfUnavailable: '浏览器不支持 PDF 预览',
     truncated: '已显示前 1 MiB',
   },

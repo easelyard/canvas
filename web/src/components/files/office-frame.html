@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; connect-src blob:; script-src 'nonce-NONCE'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'"
+/>
+<style>
+  html,
+  body,
+  #app {
+    margin: 0;
+    height: 100%;
+  }
+  body {
+    background: #e9eaec;
+  }
+  .docx-wrapper {
+    background: transparent !important;
+    padding: 12px !important;
+  }
+  .pptx-preview-wrapper {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .pptx-preview-slide-wrapper {
+    margin: 0 auto 12px !important;
+  }
+  .vue-office-pptx {
+    padding-top: 12px;
+  }
+</style>
+<div id="app"></div>
+<script nonce="NONCE">
+  // The standalone PPTX bundle reads the build mode at startup.
+  const process = { env: { NODE_ENV: 'production' } }
+  window.onmessage = ({ source, data, ports }) => {
+    if (source !== parent || !ports.length) return
+    window.onmessage = null
+    const { format, bytes } = data
+    const report = (value) => ports[0].postMessage(value)
+    // A spreadsheet owns its arrow keys. Other documents step through adjacent files.
+    window.onkeydown = (event) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return
+      const step =
+        renderer !== 'excel' &&
+        getSelection().isCollapsed &&
+        ['ArrowLeft', 'ArrowRight'].includes(event.key)
+      if (step || event.key === 'Escape') {
+        event.preventDefault()
+        report(event.key)
+      }
+    }
+    window.onerror = () => report(false)
+    window.onunhandledrejection = () => report(false)
+    function rendered() {
+      const page = document.querySelector('section.docx, .pptx-preview-slide-wrapper')
+      if (renderer === 'excel') return report(!!document.querySelector('canvas'))
+      if (!page) return report(false)
+      const viewer = document.querySelector('.vue-office-pptx') || page.parentElement
+      function fit() {
+        const width = document.documentElement.clientWidth - 24
+        if (width <= 0 || innerHeight <= 24) return
+        viewer.style.zoom = Math.min(
+          1,
+          width / page.offsetWidth,
+          format === 'pptx' ? (innerHeight - 24) / page.offsetHeight : 1,
+        )
+      }
+      fit()
+      window.onresize = fit
+      report(true)
+    }
+    const renderer = format.startsWith('xls') ? 'excel' : format
+    const options = { width: 1280, xls: format === 'xls', renderAltChunks: false }
+    Vue.createApp({
+      render: () =>
+        Vue.h(window['vue-office-' + renderer], {
+          src: bytes,
+          options,
+          onRendered: rendered,
+          onError: () => report(false),
+        }),
+    }).mount('#app')
+  }
+</script>

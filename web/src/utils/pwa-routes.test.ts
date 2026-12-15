@@ -27,6 +27,7 @@ test('API, private-document and capture URLs never get the shell fallback or a r
   assert(cachedFont(route('/assets/regular-A1b2C3d4.woff2', 'font')))
   for (const destination of ['script', 'worker'] as const)
     assert(cachedCodePreview(route('/assets/code-preview/html-A1b2C3d4.js', destination)))
+  assert(cachedCodePreview(route('/assets/office-preview/lib-A1b2C3d4.js', 'script')))
   for (const path of [
     '/api/files/font.woff2',
     '/api/forward/id/assets/font-A1b2C3d4.woff2',

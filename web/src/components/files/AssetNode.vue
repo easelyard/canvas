@@ -506,6 +506,7 @@ const summary = computed(() =>
       :wrap="wrap"
       :reading="reading"
       @reading="remember"
+      @step="step($event, true)"
       @kind="(value) => (kind = value)"
     />
     <!-- Every click in a list does something: its first click only picks it (CardContent's layer). -->

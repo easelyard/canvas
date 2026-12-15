@@ -122,6 +122,11 @@ canvas preview ./site                   # serve a static site in the card
 canvas capture npm run dev              # show a trusted web app in the card (experimental)
 ```
 
+Canvas previews DOCX, XLS, XLSX and PPTX files up to 50 MiB in the browser.
+Use the original download for exact formatting. For `.ts` and `.mts`, Canvas
+checks the content to distinguish TypeScript from MPEG transport streams.
+Video playback depends on browser support.
+
 In a terminal nested in both runtimes, `open`, `preview` and `capture` take
 `--runtime hc` or `--runtime herdr`.
 
