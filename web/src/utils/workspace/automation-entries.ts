@@ -105,14 +105,13 @@ export function entriesOf(
   )
 }
 
+type Translate = (key: string, params?: Record<string, unknown>) => string
+
 /**
  * An entry's words, in the page's language: a count of reads or writes says its own, an event says
  * what happened. The same text serves a card's line and a session's page.
  */
-export function entryLabel(
-  entry: AutomationEntry,
-  tr: (key: string, params?: Record<string, unknown>) => string,
-): string {
+export function entryLabel(entry: AutomationEntry, tr: Translate): string {
   if (entry.kind === 'read') return tr('automation.reads', { count: entry.count })
   if (entry.kind === 'write') return tr('automation.writes', { count: entry.count })
   const row = entry.row
@@ -121,7 +120,7 @@ export function entryLabel(
     case 'start':
       return tr('automation.event.start')
     case 'end':
-      return tr('automation.event.end', { reason: tr(`automation.endReason.${row.reason}`) })
+      return tr(`automation.endReason.${row.reason}`)
     case 'answer':
       return tr(`automation.event.answer.${row.access}`, {
         answer: tr(`automation.answer.${row.answer}`),
@@ -151,48 +150,28 @@ export const rowsOf = (rows: readonly AutomationLogRow[], target: AutomationLogT
       : sameTarget(row.target, target),
   )
 
-/** What a card's one line counts: the kinds of action, folded together, most telling first. */
-export type AutomationSummaryKind =
-  'refused' | 'rights' | 'takeover' | 'answer' | 'lifecycle' | 'read' | 'write'
-const summaryOf: Record<AutomationEntryKind, AutomationSummaryKind> = {
-  refused: 'refused',
-  trust: 'rights',
-  grant: 'rights',
-  'grant-revoked': 'rights',
-  answer: 'answer',
-  take: 'takeover',
-  release: 'takeover',
-  start: 'lifecycle',
-  end: 'lifecycle',
-  read: 'read',
-  write: 'write',
-}
-const summaryOrder: Record<AutomationSummaryKind, number> = {
-  refused: 0,
-  rights: 1,
-  takeover: 2,
-  answer: 3,
-  read: 4,
-  write: 5,
-  lifecycle: 6,
-}
-
-/**
- * A window's actions folded into the kinds a card counts: two grants and a revocation are three
- * rights changes, five writes are five writes. A page lists the actions themselves; this is the
- * card's line.
- */
-export function summaryOfRows(
-  rows: readonly AutomationLogRow[],
-): Array<{ kind: AutomationSummaryKind; count: number }> {
-  const counts = new Map<AutomationSummaryKind, number>()
-  for (const entry of entriesOf(rows)) {
-    const kind = summaryOf[entry.kind]
-    counts.set(kind, (counts.get(kind) ?? 0) + entry.count)
+// A compact time window leads with its ending. Keep activity counts in display order.
+export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate): string {
+  const counts = { refused: 0, rights: 0, takeover: 0, answer: 0, read: 0, write: 0 }
+  let started = false
+  let end = ''
+  for (const row of rows) {
+    if (row.kind === 'activity') {
+      for (const terminal of row.terminals) {
+        counts.read += terminal.reads
+        counts.write += terminal.writes
+      }
+    } else if (row.event === 'end') end = tr(`automation.endReason.${row.reason}`)
+    else if (row.event === 'start') started = true
+    else if (row.event === 'take' || row.event === 'release') counts.takeover += row.count
+    else if (row.event === 'answer' || row.event === 'refused') counts[row.event] += row.count
+    else counts.rights += row.count
   }
-  return [...counts]
-    .map(([kind, count]) => ({ kind, count }))
-    .sort((a, b) => summaryOrder[a.kind] - summaryOrder[b.kind])
+  const parts = end ? [end] : []
+  for (const [kind, count] of Object.entries(counts))
+    if (count) parts.push(tr(`automation.summary.${kind}`, { count }))
+  if (started && !end) parts.push(tr('automation.event.start'))
+  return parts.join(' · ')
 }
 
 /**

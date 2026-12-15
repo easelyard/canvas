@@ -422,7 +422,7 @@ export class Store extends EventEmitter {
       this.cancelRemovals(
         (item) => item.node.type === 'terminal' && item.node.runtimeId === runtime.id,
       )
-      this.automation.removeRuntime(runtime.id)
+      this.automation.removeRuntime(runtime.id, 'runtime-changed')
     }
     this.changed()
     return runtime
@@ -433,8 +433,9 @@ export class Store extends EventEmitter {
       const runtimes = this.list<Runtime>('runtime').filter(
         (runtime) => runtime.connectionId === id,
       )
-      for (const runtime of runtimes) this.remove('runtime', runtime.id)
+      // End all sessions with the machine's reason before removing its runtimes.
       this.automation.removeConnection(id)
+      for (const runtime of runtimes) this.remove('runtime', runtime.id)
       for (const key of this.closedWindows.keys())
         if (runtimes.some((runtime) => key.startsWith(`${runtime.id}/`)))
           this.closedWindows.delete(key)

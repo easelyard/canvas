@@ -82,6 +82,8 @@ const endings: Record<string, string> = {
   disabled: 'automation is off for its connection',
   connection: 'its connection was removed',
   changed: 'its connection changed',
+  runtime: 'its runtime was removed',
+  'runtime-changed': 'its runtime changed',
   terminal: 'its terminal closed',
   idle: 'it was idle too long',
   lost: 'Canvas lost its connection to the terminals',

@@ -125,8 +125,10 @@ export const connectionsApi = new Hono<AppEnv>()
     const input = { ...connectionSchema.parse({ ...previous, ...patch, id }), id }
     validateConnection(input)
     if (connectionKey(input) !== connectionKey(previous)) {
-      await terminals.closeConnection(id, async () => {
-        await options.closeOpenCommands?.(id)
+      await terminals.closeConnection(id, () => {
+        // Closing command sockets breaks herdr watches, which would record an incidental loss.
+        store.automation.end((session) => session.connectionId === id, 'changed')
+        return options.closeOpenCommands?.(id)
       })
     }
     // Saved once the old connection released, so a name-only edit racing the close still wins.
@@ -144,6 +146,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const id = c.req.param('id')
     getConnection(id)
     await terminals.closeConnection(id, async () => {
+      store.automation.end((session) => session.connectionId === id, 'connection')
       await options.closeOpenCommands?.(id)
       store.remove('connection', id)
     })

@@ -49,7 +49,6 @@ export default {
     rights: '授权调整 {count} 次',
     takeover: '接管 {count} 次',
     answer: '答复 {count} 次',
-    lifecycle: '会话变动 {count} 次',
     read: '终端读 {count} 次',
     write: '终端写 {count} 次',
   },
@@ -95,7 +94,6 @@ export default {
   },
   event: {
     start: '会话开始',
-    end: '会话结束：{reason}',
     answer: {
       read: '读取请求：{answer}',
       take: '接管请求：{answer}',
@@ -117,9 +115,11 @@ export default {
   endReason: {
     end: '会话自行结束',
     revoked: '在 Canvas 中结束',
-    disabled: '其连接已关闭自动化',
+    disabled: '自动化已禁用',
     connection: '连接已移除',
     changed: '连接已更改',
+    runtime: '运行时已移除',
+    'runtime-changed': '运行时已更改',
     terminal: '起始终端已关闭',
     idle: '闲置超时',
     lost: '连接中断',

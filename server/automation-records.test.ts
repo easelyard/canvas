@@ -191,6 +191,7 @@ test('closing a window ends the sessions it started and every takeover, grant an
   const ended = events(records).find((row) => row.event === 'end')
   assert.equal(ended && 'reason' in ended && ended.reason, 'terminal')
   store.remove('connection', connection.id)
+  assert.equal(records.endedBecause(other.id), 'connection')
   assert.deepEqual(records.sessions(), [], 'a removed connection ends every session from it')
 })
 
@@ -247,7 +248,7 @@ test('a connection pointed elsewhere keeps nothing of its sessions or windows', 
   store.put('connection', { ...connection, name: 'Renamed' })
   assert.ok(records.session(session.id), 'a new name is the same connection')
   store.put('connection', { ...connection, transport: 'ssh', target: 'elsewhere' })
-  assert.equal(records.session(session.id), undefined)
+  assert.equal(records.endedBecause(session.id), 'changed')
   assert.equal(records.exclusive(window('w1')), false)
 })
 

@@ -40,10 +40,9 @@ const label = (entry: AutomationEntry) => entryLabel(entry, t)
 const counted = (entry: AutomationEntry) =>
   entry.count > 1 && entry.kind !== 'read' && entry.kind !== 'write'
 /** A card's line: the window's actions folded into their kinds, counted, most telling first. */
-const summary = (dot: AutomationDot) =>
-  summaryOfRows(dot.rows)
-    .map(({ kind, count }) => t(`automation.summary.${kind}`, { count }))
-    .join(' · ')
+const summaries = computed(() =>
+  props.compact ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
+)
 const entryKey = (entry: AutomationEntry, index: number) =>
   `${entry.kind}:${entry.target?.runtimeId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
 const target = (entry: AutomationEntry): AutomationLogTarget | undefined => entry.target
@@ -76,8 +75,8 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
         <div class="automation-entry-line">
           <time class="automation-entry-time">{{ span(dot) }}</time>
           <!-- A card keeps its dot on one line, cut with an ellipsis when it is long. -->
-          <span v-if="compact" class="automation-summary" :title="summary(dot)">
-            {{ summary(dot) }}
+          <span v-if="compact" class="automation-summary" :title="summaries[index]">
+            {{ summaries[index] }}
           </span>
           <ul v-else class="automation-entry-body">
             <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">

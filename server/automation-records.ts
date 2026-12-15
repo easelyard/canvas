@@ -836,9 +836,9 @@ export class AutomationRecords {
     if (changed) this.touched()
     return changed
   }
-  /** A Runtime removed; its windows and terminal sessions no longer have an owner. */
-  removeRuntime(runtimeId: string) {
-    const ended = this.end((session) => session.runtimeId === runtimeId, 'connection', false)
+  /** A removed or repointed runtime loses its sessions and all rights to its old windows. */
+  removeRuntime(runtimeId: string, reason: 'runtime' | 'runtime-changed' = 'runtime') {
+    const ended = this.end((session) => session.runtimeId === runtimeId, reason, false)
     for (const takeover of this.takeovers())
       if (takeover.runtimeId === runtimeId) this.releaseRow(takeover, 'closed')
     for (const table of [
