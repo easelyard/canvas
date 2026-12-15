@@ -306,6 +306,7 @@ test('another build is fetched, installed under its hash and re-executed with th
     'https://example.test/page',
   ])
   assert.equal(result.code, 7, result.stderr)
+  assert.equal(result.stderr, '')
   assert.deepEqual(JSON.parse(result.stdout), ['open', 'https://example.test/page'])
   const installed = join(machine.home, '.local/share/canvas/cli', digest, 'canvas.mjs')
   assert.deepEqual(await readFile(installed), bytes)
@@ -349,7 +350,7 @@ async function startForeground(
     if (Date.now() > deadline) assert.fail(`foreground never connected: ${stderr}`)
     await sleep(25)
   }
-  return Object.assign(child, { output: () => stdout })
+  return Object.assign(child, { output: () => stdout, diagnostics: () => stderr })
 }
 
 test('a dropped foreground reconnects, then yields to its replacement without retrying', async (t) => {
@@ -362,6 +363,7 @@ test('a dropped foreground reconnects, then yields to its replacement without re
   const exit = once(first, 'close', { signal: AbortSignal.timeout(10_000) })
   const second = await startForeground(t, machine)
   assert.deepEqual(await exit, [0, null])
+  assert.doesNotMatch(first.diagnostics(), /updating/u)
   const commands = await Promise.all(
     [1, 2].map(() =>
       runCli(machine.home, machine.configDirectory, ['open', 'https://example.test/']),
@@ -402,6 +404,14 @@ test(
     })
     child.kill()
     await Promise.all([closed, disconnected])
+    const { version } = buildInfo
+    const [first, second] = builds.map(({ hash }) => `${version} (${hash.slice(0, 7)})`)
+    assert.equal(
+      child.diagnostics(),
+      `canvas: updating ${version} → ${first}\n` +
+        `canvas: updating ${first} → ${second}\n` +
+        'canvas: connected to Fixture\n',
+    )
     assert.deepEqual(child.output().trim().split('\n'), Array(3).fill(String(child.pid)))
     assert.deepEqual(
       server.hellos.map(({ build }) => (build as { hash: string }).hash),

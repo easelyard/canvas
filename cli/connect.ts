@@ -90,6 +90,10 @@ export async function ownBuild(): Promise<Build> {
   }
 }
 
+function buildLabel({ version, hash }: Build) {
+  return hash ? `${version} (${hash.slice(0, 7)})` : version
+}
+
 function dial(endpoint: ConnectEndpoint): WebSocket {
   if ('unix' in endpoint)
     return new WebSocket(`ws://localhost${CONNECT_PATH}`, {
@@ -293,6 +297,9 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
     try {
       const answer = await handshake(socket, current, 'foreground')
       if ('upgrade' in answer) {
+        process.stderr.write(
+          `canvas: updating ${buildLabel(await build())} → ${buildLabel(answer.upgrade)}\n`,
+        )
         const code = await replaceSelf(socket, current, answer.upgrade, answer.frames)
         process.exit(code)
       }
