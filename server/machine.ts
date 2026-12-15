@@ -2,9 +2,12 @@
 //
 // Local and SSH differ only in how `canvas connect` is started there; every request and stream
 // afterwards goes through the connection's foreground socket, exactly as Connect does.
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
-import { alreadyPaired, readConfig, saveConfig } from '../cli/config.ts'
+import { saveConfig } from '../cli/config.ts'
 import { ready } from '../cli/internal/install.ts'
 import type { ConnectService } from './connect.ts'
 import {
@@ -25,7 +28,7 @@ import {
 // Login files can print first. Only accept a marked path from a compatible Node.
 const BOOTSTRAP = String.raw`set -u
 hash=$1
-action=${'$'}{2:-state}
+action=$2
 probe='const [major, minor] = process.versions.node.split(".").map(Number)
 if (major < 26 || (major === 26 && minor < 8)) process.exit(1)
 console.log("canvas-node:" + process.execPath)'
@@ -42,38 +45,33 @@ if [ -z "$node" ]; then
 fi
 root=$HOME/.local/share/canvas/cli
 payload=$root/$hash/canvas.mjs
+if [ "$action" = connect ]; then exec "$node" "$payload" connect; fi
 sock=$HOME/.local/state/canvas/connect.sock
+umask 077
 if [ "$action" = install ]; then
-  umask 077
-  mkdir -p "$root" "$HOME/.local/state/canvas" || exit 1
+  # Only the first line is configuration. The remaining bytes are the missing CLI.
+  IFS= read -r config || exit 1
+  mkdir -p "$root" || exit 1
   incoming=$(mktemp -d "$root/.incoming.XXXXXX") || exit 1
-  if ! cat > "$incoming/canvas.mjs"; then rm -rf "$incoming"; exit 1; fi
-  "$node" "$incoming/canvas.mjs" internal install "$hash" "$node" >/dev/null || exit 1
-  rm -f "$sock"
-  printf 'present\n%s\n' "$sock"
-  exit 0
-fi
-if [ ! -f "$payload" ]; then printf 'missing\n'; exit 0; fi
-if [ "$action" = state ]; then
-  mkdir -p "$HOME/.local/state/canvas" || exit 1
-  rm -f "$sock"
-  configured=$("$node" "$payload" internal configured 2>/dev/null | tail -n 1)
-  printf 'present\n%s\n%s\n' "$sock" "$configured"
-  exit 0
-fi
-if [ "${'$'}{3:-}" = replace ]; then
-  "$node" "$payload" internal configure --replace || exit 1
+  trap 'rm -rf "$incoming"' EXIT
+  cat > "$incoming/canvas.mjs" || exit 1
+  printf '%s\n' "$config" | "$node" "$incoming/canvas.mjs" internal configure "$sock" "$hash" || exit 1
+elif [ -f "$payload" ]; then
+  "$node" "$payload" internal configure "$sock" || exit 1
 else
-  "$node" "$payload" internal configure || exit 1
+  printf 'missing\n'
+  exit 0
 fi
-exec "$node" "$payload" connect`
+# Only the owner may clear a stale forward.
+mkdir -p "$HOME/.local/state/canvas" || exit 1
+rm -f "$sock" || exit 1
+printf 'present\n%s\n' "$sock"`
+
+const run = promisify(execFile)
 
 interface Launcher {
   key: string
-  stopped: boolean
-  /** This launcher's child processes, ended the moment the launcher is replaced or stopped. */
-  running: Set<ChildProcess>
-  stop: () => void
+  controller: AbortController
 }
 
 export interface MachineOptions {
@@ -128,198 +126,90 @@ export class Machines {
     const key = connectionKey(connection)
     const current = this.launchers.get(connection.id)
     if (current?.key === key) return
-    current?.stop()
-    this.launchers.delete(connection.id)
+    this.stop(connection.id)
     if (connection.transport === 'connect') return
-    const launcher: Launcher = {
-      key,
-      stopped: false,
-      running: new Set(),
-      stop: () => {
-        launcher.stopped = true
-        for (const child of launcher.running) child.kill('SIGTERM')
-        launcher.running.clear()
-      },
-    }
-    this.launchers.set(connection.id, launcher)
-    void this.keep(connection, launcher).catch((error) =>
-      this.options.log('launcher', { connection: connection.id, error: (error as Error).message }),
-    )
+    const controller = new AbortController()
+    this.launchers.set(connection.id, { key, controller })
+    void this.keep(connection, controller.signal)
   }
 
   stop(connectionId: string) {
-    this.launchers.get(connectionId)?.stop()
+    this.launchers.get(connectionId)?.controller.abort()
     this.launchers.delete(connectionId)
   }
 
   close() {
-    for (const launcher of this.launchers.values()) launcher.stop()
-    this.launchers.clear()
+    for (const id of this.launchers.keys()) this.stop(id)
   }
 
-  /** Starts the launcher, and starts it again whenever it ends, until this launcher is replaced. */
-  private async keep(connection: Connection, launcher: Launcher) {
+  /** A replacement foreground can outlive our child. Leave it and its token alone. */
+  private async keep(connection: Connection, signal: AbortSignal) {
     let delay = 1_000
-    while (!launcher.stopped) {
+    while (!signal.aborted) {
       try {
-        await this.launch(connection, launcher)
+        if (!this.options.connect.online(connection.id)) await this.launch(connection, signal)
       } catch (error) {
+        if (signal.aborted) return
         this.options.log('launcher', { connection: connection.id, error: (error as Error).message })
       }
-      if (launcher.stopped) return
-      await new Promise((resolve) => setTimeout(resolve, delay))
+      await sleep(delay, undefined, { signal }).catch(() => {})
       delay = Math.min(delay * 2, 30_000)
     }
   }
 
-  private async launch(connection: Connection, launcher: Launcher) {
+  private async launch(connection: Connection, signal: AbortSignal) {
     validateConnection(connection)
-    const token = this.options.store.issueConnectionToken(connection.id)
-    if (connection.transport === 'local') {
-      const endpoint = {
-        url: `http://${this.options.host}:${this.options.port}`,
-      }
-      const existing = await readConfig().catch(() => undefined)
-      if (launcher.stopped) return
-      const other = this.otherConnection(connection, existing?.connectionId)
-      if (other) throw new Error(alreadyPaired(other.name))
-      await saveConfig({
-        endpoint,
-        token,
-        connectionId: connection.id,
-        name: connection.name,
-      })
-      // The machine's own shell finds the same build the server runs: the managed launcher.
-      const payload = await cliPayload()
-      await ready(process.execPath, payload.path)
-      if (launcher.stopped) return
-      const child = spawn(process.execPath, [payload.path, 'connect'], {
-        env: commandEnvironment(),
-        stdio: ['ignore', 'inherit', 'inherit'],
-      })
-      launcher.running.add(child)
-      try {
-        await this.ended(child)
-      } finally {
-        launcher.running.delete(child)
-      }
-      return
-    }
-    const { hash, socket, configured } = await this.deploy(connection)
-    if (launcher.stopped) return
-    const other = this.otherConnection(connection, configured)
-    if (other) throw new Error(alreadyPaired(other.name))
-    const config = JSON.stringify({
-      endpoint: { unix: socket },
-      token,
+    const { path, hash, bytes } = await cliPayload()
+    signal.throwIfAborted()
+    if (this.options.connect.online(connection.id)) return
+    const config = {
       connectionId: connection.id,
       name: connection.name,
-    })
-    const child = this.ssh(
-      connection,
-      [
-        BOOTSTRAP,
-        hash,
-        'connect',
-        ...(configured && configured !== connection.id ? ['replace'] : []),
-      ],
-      {
-        forward: `${socket}:${this.options.host}:${this.options.port}`,
-        stdin: config + '\n',
-      },
-    )
-    launcher.running.add(child)
-    this.options.log('launcher', { connection: connection.id, state: 'connected' })
-    try {
-      await this.ended(child)
-    } finally {
-      launcher.running.delete(child)
+      token: this.options.store.issueConnectionToken(connection.id),
     }
-  }
-
-  /**
-   * The live connection this machine is configured for, if it is not this launcher's: a config
-   * naming a connection this server no longer has is stale, and this launch replaces it.
-   */
-  private otherConnection(connection: Connection, configured: string | undefined) {
-    if (!configured || configured === connection.id) return undefined
-    return this.options.store.get<Connection>('connection', configured)
-  }
-
-  /** The CLI and the connect socket on an SSH machine; deploys the payload when it is missing. */
-  private async deploy(connection: Connection) {
-    const { hash, bytes } = await cliPayload()
-    let state = await this.bootstrap(connection, [BOOTSTRAP, hash, 'state'])
-    if (state[0] === 'missing') {
-      state = await this.bootstrap(connection, [BOOTSTRAP, hash, 'install'], bytes)
+    const env = commandEnvironment()
+    const address = `${this.options.host}:${this.options.port}`
+    if (connection.transport === 'local') {
+      await saveConfig({ ...config, endpoint: { url: `http://${address}` } })
+      await ready(process.execPath, path)
+      signal.throwIfAborted()
+      const child = spawn(process.execPath, [path, 'connect'], {
+        env,
+        signal,
+        stdio: ['ignore', 'inherit', 'inherit'],
+      })
+      await once(child, 'close')
+      return
     }
-    const [where, socket, reported] = state
+
+    const remote = (action: string, extra?: string[]) => [
+      ...sshOptions(connection, extra),
+      `exec /bin/sh -c ${shellQuote(BOOTSTRAP)} canvas-bootstrap ${shellQuote(hash)} ${action}`,
+    ]
+    const prepare = async (action: 'state' | 'install') => {
+      const setup = run('ssh', remote(action), { env, signal, maxBuffer: 64 * 1024 })
+      const stdin = setup.child.stdin!
+      stdin.on('error', () => {})
+      stdin.write(JSON.stringify(config) + '\n')
+      stdin.end(action === 'install' ? bytes : undefined)
+      try {
+        const { stdout } = await setup
+        // Ignore any login banners before the bootstrap answer.
+        return stdout.trimEnd().split('\n').slice(-2)
+      } catch (error) {
+        const reason = (error as { stderr?: string }).stderr?.trim().split('\n').pop()
+        throw new Error(reason || 'Canvas CLI setup failed')
+      }
+    }
+    let state = await prepare('state')
+    if (state.at(-1) === 'missing') state = await prepare('install')
+    const [where, socket] = state
     if (where !== 'present' || !socket?.startsWith('/'))
       throw new Error('Invalid Canvas CLI bootstrap response')
-    // The connection the machine is configured for now, as the payload reports it.
-    let configured: string | undefined
-    try {
-      const value = JSON.parse(reported ?? '') as { connectionId?: unknown }
-      if (typeof value.connectionId === 'string') configured = value.connectionId
-    } catch {}
-    return { hash, socket, configured }
-  }
-
-  private async bootstrap(connection: Connection, args: string[], input?: Buffer) {
-    const child = this.ssh(connection, args, { input })
-    const chunks: Buffer[] = []
-    let size = 0
-    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
-      size += chunk.length
-      if (size > 64 * 1024) child.kill()
-      chunks.push(chunk)
-    }
-    const code = await new Promise<number | null>((resolve) => child.once('close', resolve))
-    if (code !== 0) {
-      const stderr =
-        (await child.stderrText()).trim().split('\n').pop() || 'Canvas CLI setup failed'
-      throw new Error(stderr)
-    }
-    // Startup files may print first; the bootstrap's own lines come last.
-    const lines = Buffer.concat(chunks).toString().split('\n')
-    const at = Math.max(lines.lastIndexOf('present'), lines.lastIndexOf('missing'))
-    if (at < 0) throw new Error('Invalid Canvas CLI bootstrap response')
-    return lines.slice(at).filter(Boolean)
-  }
-
-  private ssh(
-    connection: Connection,
-    args: string[],
-    options: { input?: Buffer; stdin?: string; forward?: string } = {},
-  ) {
-    const ssh = sshOptions(connection, options.forward ? ['-R', options.forward] : [])
-    const command = [
-      ...ssh,
-      `exec /bin/sh -c ${shellQuote(args[0]!)} canvas-bootstrap ${args.slice(1).map(shellQuote).join(' ')}`,
-    ]
-    const child = spawn('ssh', command, {
-      env: commandEnvironment(),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-    const stderr: Buffer[] = []
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.reduce((total, part) => total + part.length, 0) < 8192) stderr.push(chunk)
-    })
-    child.stdin.on('error', () => {})
-    if (options.input) child.stdin.end(options.input)
-    else if (options.stdin !== undefined) child.stdin.end(options.stdin)
-    else child.stdin.end()
-    ;(child as ChildProcess & { stderrText(): Promise<string> }).stderrText = async () =>
-      Buffer.concat(stderr).toString()
-    return child as ChildProcess & { stderrText(): Promise<string> }
-  }
-
-  /** Resolves when the launcher's child is gone; stopping the launcher kills it there and then. */
-  private ended(child: ChildProcess) {
-    return new Promise<void>((resolve) => {
-      child.once('error', () => resolve())
-      child.once('close', () => resolve())
-    })
+    signal.throwIfAborted()
+    const args = remote('connect', ['-o', 'ExitOnForwardFailure=yes', '-R', `${socket}:${address}`])
+    const child = spawn('ssh', args, { env, signal, stdio: 'ignore' })
+    await once(child, 'close')
   }
 }
 

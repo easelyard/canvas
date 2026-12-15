@@ -4,6 +4,8 @@
 // server-initiated requests; a command socket carries one short command. Every server-initiated
 // stream is its own WebSocket, dialled by the machine after an 'open'.
 export const CONNECT_PATH = '/api/connect'
+/** Another foreground took over. The displaced process must not reconnect. */
+export const CONNECTION_REPLACED = 4001
 
 /** What a Canvas build is called: its version, and the CLI bundle it ships. */
 export interface Build {

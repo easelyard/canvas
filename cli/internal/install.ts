@@ -130,6 +130,11 @@ export async function install(
   node: string | undefined,
   incoming: string,
 ) {
+  return ready(node, await storePayload(hash, incoming))
+}
+
+/** Stage verified bytes without changing the current machine's launcher. */
+export async function storePayload(hash: string | undefined, incoming: string) {
   const root = payloadRoot(),
     from = dirname(incoming)
   // Only an upload the bootstrap made is this step's to move or remove.
@@ -154,7 +159,7 @@ export async function install(
         await rename(from, to)
       }
     }
-    return await ready(node, payload)
+    return payload
   } finally {
     await rm(from, { recursive: true, force: true })
   }

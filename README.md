@@ -81,6 +81,14 @@ credentials. To issue a new link, select **Reset pairing URL…** in the
 connection menu. This disconnects the machine and revokes its previous
 credentials. Pairing a different connection requires an explicit `--replace`.
 
+Each OS user keeps one connection. Running `canvas connect` again takes over
+the same connection and the previous foreground exits. Before moving to a
+different connection, stop the old foreground or remove its Local or SSH
+connection from Canvas. Local and SSH never overwrite a different pairing.
+If you deleted the old connection and need to recreate it, move the old
+`connect.json` aside privately on that machine (under `$XDG_CONFIG_HOME/canvas`
+or `~/.config/canvas` by default) before starting the new connection.
+
 **Settings → Global → CLI → Install command** installs without pairing.
 Only run commands from a trusted frontend and server. Use HTTPS for remote
 installation. The launcher is written to `~/.local/bin/canvas` on macOS and

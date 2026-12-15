@@ -1,6 +1,7 @@
 // `canvas connect`: pairing this machine with one Canvas instance, keeping that connection open,
 // and serving what the server asks of the machine.
 import { hash, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import type { Server } from 'node:http'
@@ -11,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream } from 'ws'
 import {
+  CONNECTION_REPLACED,
   CONNECT_PATH,
   type Build,
   type ClientFrame,
@@ -25,7 +27,6 @@ import { buildInfo } from '../server/build-info.ts'
 import {
   alreadyPaired,
   configSchema,
-  pairsAnotherInstance,
   readConfig,
   saveConfig,
   type ConnectConfig,
@@ -61,7 +62,7 @@ function parsePairUrl(value: string) {
 /** `canvas connect pair <url>`: one claim, one saved configuration, no running process. */
 export async function pairCanvas(url: string, options: { replace?: boolean } = {}) {
   const { base, code } = parsePairUrl(url)
-  const existing = options.replace ? undefined : await readConfig().catch(() => undefined)
+  const existing = options.replace ? undefined : await readConfig()
   const response = await fetch(`${base}${CONNECT_PATH}/pair`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
@@ -73,9 +74,7 @@ export async function pairCanvas(url: string, options: { replace?: boolean } = {
   if (!response.ok) throw new CanvasError(`Canvas pairing failed (HTTP ${response.status})`)
   const config = configSchema.safeParse({ ...(await response.json()), endpoint: { url: base } })
   if (!config.success) throw new CanvasError('Canvas returned an invalid pairing response')
-  if (existing && pairsAnotherInstance(existing, config.data.connectionId))
-    throw new CanvasError(alreadyPaired(existing.name))
-  await saveConfig(config.data)
+  await saveConfig(config.data, undefined, options.replace)
   return config.data
 }
 
@@ -248,13 +247,14 @@ async function replaceSelf(
 ): Promise<number> {
   const payload = await fetchBuild(socket, config, server, frames)
   socket.close()
-  const child = spawn(process.execPath, [payload, ...process.argv.slice(2)], {
-    stdio: 'inherit',
-  })
-  return new Promise<number>((resolve) => {
-    child.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)))
-    child.once('error', () => resolve(1))
-  })
+  const args = [payload, ...process.argv.slice(2)]
+  // POSIX keeps the PID and terminal across any number of upgrades.
+  if (process.platform !== 'win32' && process.execve)
+    process.execve(process.execPath, [process.execPath, ...args])
+
+  const child = spawn(process.execPath, args, { stdio: 'inherit' })
+  const [code] = await once(child, 'exit')
+  return code ?? 1
 }
 
 async function requiredConfig(): Promise<ConnectConfig> {
@@ -298,7 +298,11 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
       }
       process.stderr.write(`canvas: connected to ${answer.ready.connection.name}\n`)
       delay = 500
-      await serve(socket, current, answer.frames)
+      if ((await serve(socket, current, answer.frames)) === CONNECTION_REPLACED) {
+        process.stderr.write('canvas: another connection took over\n')
+        // The old process may still have preview servers and open streams.
+        process.exit(0)
+      }
     } catch (error) {
       // The failed socket is this attempt's alone; the next attempt dials a new one.
       socket.terminate()
@@ -315,14 +319,11 @@ export async function runForeground(config?: ConnectConfig): Promise<never> {
 
 /** What a foreground socket is asked, until it closes. */
 function serve(socket: WebSocket, config: ConnectConfig, frames: Frames) {
-  return new Promise<void>((resolve) => {
-    frames.consume((frame) => {
-      if (frame.type === 'open') void openStream(frame, config)
-      else if (frame.type === 'run') void runOperation(socket, frame)
-    })
-    socket.once('close', resolve)
-    socket.once('error', () => resolve())
+  frames.consume((frame) => {
+    if (frame.type === 'open') void openStream(frame, config)
+    else if (frame.type === 'run') void runOperation(socket, frame)
   })
+  return new Promise<number>((resolve) => socket.once('close', resolve))
 }
 
 async function runOperation(socket: WebSocket, frame: ServerFrame & { type: 'run' }) {

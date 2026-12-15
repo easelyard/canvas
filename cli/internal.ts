@@ -1,14 +1,8 @@
 // `canvas internal <operation>`: what launchers and local previews run on this machine.
 import { once } from 'node:events'
-import {
-  alreadyPaired,
-  configSchema,
-  pairsAnotherInstance,
-  readConfig,
-  saveConfig,
-} from './config.ts'
+import { configSchema, saveConfig } from './config.ts'
 import { pairCanvas, runForeground } from './connect.ts'
-import { install, launcherPath, ready } from './internal/install.ts'
+import { launcherPath, ready, storePayload } from './internal/install.ts'
 import { Refusal } from './internal/refusal.ts'
 import { serveStatic } from './static-server.ts'
 
@@ -33,36 +27,28 @@ async function servePreview(root: string | undefined) {
 const operations: Record<string, (args: string[]) => Promise<void>> = {
   'serve-preview': ([root]) => servePreview(root),
   ready: async ([node]) => print(await ready(node, process.argv[1]!)),
-  install: async ([hash, node]) => print(await install(hash, node, process.argv[1]!)),
   /** The public installer stages this bundle, then lets the normal CLI take over. */
   bootstrap: async ([hash]) => {
     const url = process.env.CANVAS_PAIR_URL
     delete process.env.CANVAS_PAIR_URL
-    const { launcher, payload } = await install(hash, process.execPath, process.argv[1]!)
+    const payload = await storePayload(hash, process.argv[1]!)
+    const config = url ? await pairCanvas(url) : undefined
+    const { launcher } = await ready(process.execPath, payload)
     console.log(`canvas: installed ${launcher ? launcherPath() : payload}`)
     if (!launcher)
       console.warn('canvas: launcher left unchanged. Run the installed file with node.')
-    if (!url) return
+    if (!config) return
     // The payload moved. Both version checks and self-updates should now see `canvas connect`.
     process.argv = [process.execPath, payload, 'connect']
-    await runForeground(await pairCanvas(url))
+    await runForeground(config)
   },
-  configure: async (args) => {
-    const parsed = configSchema.safeParse(JSON.parse(await stdinText()))
-    if (!parsed.success) throw new Refusal('Invalid Canvas connection configuration')
-    const existing = await readConfig().catch(() => undefined)
-    if (
-      existing &&
-      pairsAnotherInstance(existing, parsed.data.connectionId) &&
-      !args.includes('--replace')
-    )
-      throw new Refusal(alreadyPaired(existing.name))
-    await saveConfig(parsed.data)
-  },
-  /** The connection this machine is configured for, as launchers check one instance per machine. */
-  configured: async () => {
-    const existing = await readConfig().catch(() => undefined)
-    print(existing ? { connectionId: existing.connectionId } : {})
+  /** The SSH bootstrap claims this machine before changing its launcher or forward. */
+  configure: async ([unix, hash]) => {
+    const config = configSchema.safeParse({ ...JSON.parse(await stdinText()), endpoint: { unix } })
+    if (!config.success) throw new Refusal('Invalid Canvas connection configuration')
+    const payload = hash ? await storePayload(hash, process.argv[1]!) : process.argv[1]!
+    await saveConfig(config.data)
+    await ready(process.execPath, payload)
   },
 }
 

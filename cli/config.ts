@@ -1,9 +1,10 @@
 // This machine's Canvas configuration: the one instance it is paired with, and its token.
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { link, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { homedir, platform } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
+import { CanvasError } from './terminal.ts'
 
 export type ConnectEndpoint = { url: string } | { unix: string }
 
@@ -34,10 +35,6 @@ export function configPath() {
   return join(base, 'canvas', 'connect.json')
 }
 
-/** Whether another Canvas instance already owns this machine. */
-export const pairsAnotherInstance = (existing: ConnectConfig | undefined, connectionId: string) =>
-  !!existing && existing.connectionId !== connectionId
-
 /** The one refusal every layer repeats for that rule, naming the instance that holds the machine. */
 export const alreadyPaired = (name: string) =>
   `This machine is already connected to ${name}; pass --replace to move it`
@@ -47,15 +44,17 @@ export async function readConfig(path = configPath()): Promise<ConnectConfig | u
   let value: unknown
   try {
     value = JSON.parse(await readFile(path, 'utf8'))
-  } catch {
-    return undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw new CanvasError('Cannot read Canvas configuration; pair this machine again')
   }
   const parsed = configSchema.safeParse(value)
-  if (!parsed.success) throw new Error('The Canvas connection is invalid; pair this machine again')
+  if (!parsed.success)
+    throw new CanvasError('The Canvas connection is invalid; pair this machine again')
   return parsed.data
 }
 
-export async function saveConfig(config: ConnectConfig, path = configPath()) {
+export async function saveConfig(config: ConnectConfig, path = configPath(), replace = false) {
   const directory = dirname(path)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const temporary = join(directory, `.connect.${randomBytes(8).toString('hex')}.tmp`)
@@ -64,6 +63,18 @@ export async function saveConfig(config: ConnectConfig, path = configPath()) {
     await file.writeFile(JSON.stringify(config) + '\n')
     await file.sync()
     await file.close()
+    if (!replace) {
+      // Publish a complete first configuration without overwriting a racing claim.
+      try {
+        await link(temporary, path)
+        return
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+      const existing = await readConfig(path)
+      if (existing && existing.connectionId !== config.connectionId)
+        throw new CanvasError(alreadyPaired(existing.name))
+    }
     await rename(temporary, path)
   } finally {
     await file.close().catch(() => {})

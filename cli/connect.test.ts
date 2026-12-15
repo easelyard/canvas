@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { json } from 'node:stream/consumers'
 import { WebSocketServer } from 'ws'
 import { CONNECT_PATH } from '../shared/connect.ts'
+import { ConnectService } from '../server/connect.ts'
 import { buildInfo } from '../server/build-info.ts'
 import { pairCanvas } from './connect.ts'
 import { saveConfig } from './config.ts'
@@ -132,6 +133,21 @@ test('one machine stays paired with one Canvas instance unless moved on purpose'
   assert.equal((await pairCanvas(`${second.url}#pair=${code}`)).connectionId, moved.connectionId)
 })
 
+test('two initial configurations cannot both claim a machine', async (t) => {
+  const { configFile } = await configHome(t)
+  const claim = (id: string) =>
+    saveConfig(
+      { endpoint: { url: 'http://localhost' }, token, connectionId: id, name: id },
+      configFile,
+    )
+  const results = await Promise.allSettled([claim('first'), claim('second')])
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1)
+  const owner = JSON.parse(await readFile(configFile, 'utf8')).connectionId
+  await assert.rejects(claim('third'), /already connected/u)
+  await claim(owner)
+  assert.equal(JSON.parse(await readFile(configFile, 'utf8')).connectionId, owner)
+})
+
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-own-build-'))
   t.after(() => rm(root, { recursive: true, force: true }))
@@ -166,6 +182,7 @@ async function machineServer(
 ) {
   const server = createHttpServer((_request, response) => response.writeHead(404).end())
   const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 16 * 1024 * 1024 })
+  const service = new ConnectService()
   const hellos: Array<Record<string, unknown>> = []
   const headers: Array<Record<string, unknown>> = []
   const { promise: result, resolve: answered } = Promise.withResolvers<unknown>()
@@ -193,6 +210,7 @@ async function machineServer(
           socket.send(JSON.stringify({ type: 'open', id: 'bundle-1', stream: { kind: 'bundle' } }))
           return
         }
+        if (frame.role === 'foreground') service.register(connectionId, socket)
         stage = 'command'
         socket.send(
           JSON.stringify({
@@ -223,6 +241,7 @@ async function machineServer(
   await once(server, 'listening')
   const { port } = server.address() as { port: number }
   t.after(async () => {
+    service.close()
     for (const socket of sockets.clients) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
     await server[Symbol.asyncDispose]()
@@ -305,12 +324,11 @@ test('a damaged build is refused before anything runs', async (t) => {
   assert.match(result.stderr, /damaged CLI/u)
 })
 
-test('a foreground connection answers the machine operations the server asks for', async (t) => {
-  const server = await machineServer(t, { mode: 'ready' })
-  const machine = await pairMachine(t, server.url)
-  const file = join(machine.home, 'present.txt')
-  await writeFile(file, 'present')
-  const child = spawn(process.execPath, cliArgs(['connect']), {
+async function startForeground(
+  t: import('node:test').TestContext,
+  machine: Awaited<ReturnType<typeof pairMachine>>,
+) {
+  const child = spawn(process.execPath, cliArgs(['connect'], 'console.log(process.pid)'), {
     cwd: machine.home,
     env: {
       PATH: process.env.PATH,
@@ -319,6 +337,8 @@ test('a foreground connection answers the machine operations the server asks for
       XDG_CONFIG_HOME: machine.configDirectory,
     },
   })
+  let stdout = ''
+  child.stdout.on('data', (data) => (stdout += data))
   let stderr = ''
   child.stderr.on('data', (data) => (stderr += data))
   t.after(() => {
@@ -329,6 +349,73 @@ test('a foreground connection answers the machine operations the server asks for
     if (Date.now() > deadline) assert.fail(`foreground never connected: ${stderr}`)
     await sleep(25)
   }
+  return Object.assign(child, { output: () => stdout })
+}
+
+test('a dropped foreground reconnects, then yields to its replacement without retrying', async (t) => {
+  const server = await machineServer(t, { mode: 'ready' })
+  const machine = await pairMachine(t, server.url)
+  const first = await startForeground(t, machine)
+  const reconnected = once(server.sockets, 'connection', { signal: AbortSignal.timeout(10_000) })
+  for (const socket of server.sockets.clients) socket.terminate()
+  await reconnected
+  const exit = once(first, 'close', { signal: AbortSignal.timeout(10_000) })
+  const second = await startForeground(t, machine)
+  assert.deepEqual(await exit, [0, null])
+  const commands = await Promise.all(
+    [1, 2].map(() =>
+      runCli(machine.home, machine.configDirectory, ['open', 'https://example.test/']),
+    ),
+  )
+  assert.deepEqual(
+    commands.map((run) => run.code),
+    [0, 0],
+  )
+  assert.equal(server.hellos.filter((hello) => hello.role === 'foreground').length, 3)
+  assert.equal(second.exitCode, null)
+  assert.equal(server.sockets.clients.size, 1)
+})
+
+test(
+  'successive foreground upgrades preserve the original POSIX process',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const entry = JSON.stringify(import.meta.resolve('./main.ts'))
+    const builds = [1, 2].map((version) => {
+      const bytes = Buffer.from(
+        `// version ${version}\nconsole.log(process.pid)\nawait import(${entry})\n`,
+      )
+      return { bytes, hash: hash('sha256', bytes) }
+    })
+    const options = { mode: 'upgrade' as const, ...builds[0] }
+    const server = await machineServer(t, options)
+    const machine = await pairMachine(t, server.url)
+    let count = 0
+    server.sockets.on('connection', () => {
+      if (++count === 3) Object.assign(options, builds[1])
+      if (count === 5) Object.assign(options, { mode: 'ready' })
+    })
+    const child = await startForeground(t, machine)
+    const closed = once(child, 'close', { signal: AbortSignal.timeout(10_000) })
+    const disconnected = once([...server.sockets.clients][0], 'close', {
+      signal: AbortSignal.timeout(10_000),
+    })
+    child.kill()
+    await Promise.all([closed, disconnected])
+    assert.deepEqual(child.output().trim().split('\n'), Array(3).fill(String(child.pid)))
+    assert.deepEqual(
+      server.hellos.map(({ build }) => (build as { hash: string }).hash),
+      ['', ...builds.map((b) => b.hash)],
+    )
+  },
+)
+
+test('a foreground connection answers the machine operations the server asks for', async (t) => {
+  const server = await machineServer(t, { mode: 'ready' })
+  const machine = await pairMachine(t, server.url)
+  const file = join(machine.home, 'present.txt')
+  await writeFile(file, 'present')
+  const child = await startForeground(t, machine)
   // The foreground is registered; the server asks this machine which candidates are files.
   const [socket] = [...server.sockets.clients]
   assert(socket)

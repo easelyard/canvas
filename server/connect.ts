@@ -6,6 +6,7 @@
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import WebSocket, { createWebSocketStream } from 'ws'
+import { CONNECTION_REPLACED } from '../shared/connect.ts'
 import type {
   MachineRequest,
   OpenFrame,
@@ -66,7 +67,7 @@ export class ConnectService {
     const previous = this.foregrounds.get(connectionId)
     if (previous) {
       this.fail(previous, new ConnectionOffline())
-      previous.socket.close(1000, 'Connection replaced')
+      previous.socket.close(CONNECTION_REPLACED, 'Connection replaced')
     }
     const foreground: Foreground = { socket, alive: true, streams: new Map(), runs: new Map() }
     this.foregrounds.set(connectionId, foreground)
