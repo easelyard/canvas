@@ -346,9 +346,6 @@ function imageFailed(id: string) {
 function openChanged(open: boolean) {
   if (!open) dismissDownloadPreview()
 }
-function preventReturnFocus(event: Event) {
-  event.preventDefault()
-}
 function stopEscape(event: Event) {
   event.stopPropagation()
   if (expanded.value) {
@@ -359,7 +356,6 @@ function stopEscape(event: Event) {
 const modalContent = computed(() => ({
   style: modalStyle.value,
   'aria-busy': preparing.value,
-  onCloseAutoFocus: preventReturnFocus,
   onEscapeKeyDown: stopEscape,
 }))
 onBeforeUnmount(() => request?.abort())

@@ -74,13 +74,13 @@ defineExpose({ focus, element: body })
 </script>
 
 <template>
-  <!-- `nowheel`: vue-flow zooms on a wheel with its zoom key held unless the body says no. -->
+  <!-- Keys and wheel gestures inside content must not also move a node or zoom the canvas. -->
   <component
     :is="tag"
     ref="body"
     v-card-control
     v-bind="$attrs"
-    class="card-content nowheel"
+    class="card-content nowheel nokey"
     :class="{
       relative: layer,
       'outline-primary/25 -outline-offset-3 focus-visible:outline-3': tabindex === 0 && !readOnly,
