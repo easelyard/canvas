@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
-import type { Node, NodeChange } from '@vue-flow/core'
+import type { Node, NodeChange, NodeDragEvent } from '@vue-flow/core'
 import { useI18n } from 'vue-i18n'
 import {
   apiContext,
@@ -86,15 +86,23 @@ export function useCanvasLayout(scene: CanvasScene) {
     }
     endGesture()
   }
-  function snapDrag(event: { node: Node; nodes?: Node[] }) {
-    if (locked() || !scene.custom.value || !snaps()) return
-    const moving = event.nodes?.length ? event.nodes : [event.node]
+  // Vue Flow auto-pans in a 40px band. Snapping to the moving grid there
+  // makes the card jump under a stationary pointer, so defer it until drop.
+  function autoPanning(event: NodeDragEvent['event']) {
+    const bounds = flow.vueFlowRef.value?.getBoundingClientRect()
+    const pointer = 'touches' in event ? event.touches[0] : event
+    if (!bounds || !pointer) return false
+    const { clientX: x, clientY: y } = pointer
+    return Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y) < 40
+  }
+  function snapDrag({ node, nodes: moving, event }: NodeDragEvent, dropping = false) {
+    if (locked() || !scene.custom.value || !snaps() || (!dropping && autoPanning(event))) return
     const ids = new Set(moving.map((node) => node.id))
     const rects = moving.map(cardBounds)
     const x = Math.min(...rects.map((rect) => rect.x)),
       y = Math.min(...rects.map((rect) => rect.y))
     const group = {
-      id: event.node.id,
+      id: node.id,
       x,
       y,
       width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x,
@@ -109,15 +117,14 @@ export function useCanvasLayout(scene: CanvasScene) {
     if (draft.value) draft.value.update(id, patch)
     else if (scene.canvas.value) edits.editLayout(scene.canvas.value.id, id, patch)
   }
-  function dragStop(event: { node: Node; nodes?: Node[]; event?: Event }) {
+  function dragStop(event: NodeDragEvent) {
     if (locked()) return
-    if (editing.value && (!before || event.event?.type === 'touchcancel')) {
+    if (editing.value && (!before || event.event.type === 'touchcancel')) {
       cancelGesture()
       return
     }
-    snapDrag(event)
-    for (const node of event.nodes?.length ? event.nodes : [event.node])
-      store(node.id, { x: node.position.x, y: node.position.y })
+    snapDrag(event, true)
+    for (const node of event.nodes) store(node.id, { x: node.position.x, y: node.position.y })
     endGesture()
     scene.graph.rebuild()
   }
