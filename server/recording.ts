@@ -90,6 +90,7 @@ export class RecordingError extends Error {
 interface Meta {
   mode: RecordingMode
   input: boolean
+  connectionId: string
   runtimeId: string
   spaceId: string
   windowId: string
@@ -445,6 +446,7 @@ export class RecordingService {
       {
         mode,
         input,
+        connectionId: connection.connectionId,
         runtimeId: target.runtimeId,
         spaceId: target.spaceId,
         windowId: target.windowId,
@@ -739,7 +741,8 @@ export class RecordingService {
           runtimeId: meta.runtimeId,
           windowId: meta.windowId,
         },
-        pushed: true,
+        pushedBy:
+          meta.connectionId ?? this.options.store.resolveRuntime(meta.runtimeId)?.connection.id,
         files: [{ path: name, hash }],
       }),
     )

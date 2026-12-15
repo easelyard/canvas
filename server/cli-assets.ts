@@ -322,7 +322,7 @@ export async function serveAssetRequest(
             header.to !== undefined
               ? records.addFiles(header.to as string, files, {
                   replace: header.replace === true,
-                  pushed: true,
+                  pushedBy: current.id,
                   provenance,
                   ...(header.name !== undefined ? { name: header.name as string } : {}),
                   ...(header.description !== undefined
@@ -342,7 +342,7 @@ export async function serveAssetRequest(
                           },
                         }
                       : {}),
-                    pushed: true,
+                    pushedBy: current.id,
                     files,
                   }),
                   changed: files.map((file) => file.path),

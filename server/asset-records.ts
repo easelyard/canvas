@@ -309,12 +309,11 @@ export class AssetRecords {
   }
 
   /** Material arrived: every browser hears of it as a notice, as it happens. */
-  private announced(asset: AssetView) {
-    const runtime = asset.runtimeId ? this.store.resolveRuntime(asset.runtimeId) : undefined
+  private announced(asset: AssetView, connectionId: string) {
     this.store.emit('asset-push', {
       kind: 'asset',
-      connectionId: runtime?.connection.id ?? '',
-      ...(runtime ? { runtimeId: runtime.runtime.id } : {}),
+      connectionId,
+      ...(asset.runtimeId ? { runtimeId: asset.runtimeId } : {}),
       ...(asset.windowId ? { windowId: asset.windowId } : {}),
       assetId: asset.id,
       title: asset.name,
@@ -355,8 +354,8 @@ export class AssetRecords {
     name?: string
     description?: string
     association?: AssetAssociation
-    /** A terminal sent it: browsers announce it. */
-    pushed?: boolean
+    /** The connection announcing the push, independent of the Asset’s optional window. */
+    pushedBy?: string
     /** A card for it on this canvas, made with it or not at all. */
     card?: { canvasId: string; x: number; y: number }
     files: NewFile[]
@@ -384,7 +383,7 @@ export class AssetRecords {
           id,
           now,
           now,
-          input.pushed ? now : null,
+          input.pushedBy ? now : null,
           ...columns.values,
           name,
           (input.description ?? '').slice(0, 2000),
@@ -400,7 +399,7 @@ export class AssetRecords {
     })
     this.changed()
     const asset = this.get(id)!
-    if (input.pushed) this.announced(asset)
+    if (input.pushedBy) this.announced(asset, input.pushedBy)
     return asset
   }
 
@@ -456,7 +455,7 @@ export class AssetRecords {
       replace?: boolean
       name?: string
       description?: string
-      pushed?: boolean
+      pushedBy?: string
       /** Where these files came from: each one written records it as its version's provenance. */
       provenance: ProvenanceWrite
     },
@@ -513,13 +512,13 @@ export class AssetRecords {
       }
       // Only content makes an Asset unread: a new name or description is not new material.
       if (changed.length) this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
-      if (changed.length && options.pushed)
+      if (changed.length && options.pushedBy)
         this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
       this.prune(this.store.settings().assetVersionLimit, id)
     })
     this.changed()
     const asset = this.get(id)!
-    if (changed.length && options.pushed) this.announced(asset)
+    if (changed.length && options.pushedBy) this.announced(asset, options.pushedBy)
     return { asset, changed, unchanged }
   }
 

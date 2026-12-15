@@ -384,6 +384,8 @@ test('pushes are dated apart from edits, and each version keeps the connection i
     name: 'herdr',
     runtime: 'herdr',
   })
+  const senders: string[] = []
+  f.store.on('asset-push', (notice: CanvasNotification) => senders.push(notice.connectionId))
   const fromA = {
       connectionId: f.connection.id,
       connectionKey: 'key-a',
@@ -392,7 +394,7 @@ test('pushes are dated apart from edits, and each version keeps the connection i
     fromB = { connectionId: other.id, connectionKey: 'key-b', path: '/b/page.html' }
   const asset = f.records.create({
     provenance: cli,
-    pushed: true,
+    pushedBy: f.connection.id,
     files: [{ path: 'page.html', hash: a, origin: fromA }],
   })
   const pushed = asset.pushedAt
@@ -406,10 +408,15 @@ test('pushes are dated apart from edits, and each version keeps the connection i
   )
   const later = f.records.addFiles(asset.id, [{ path: 'page.html', hash: b, origin: fromB }], {
     replace: true,
-    pushed: true,
+    pushedBy: other.id,
     provenance: cli,
   }).asset
   assert(later.pushedAt! >= pushed)
+  assert.deepEqual(
+    senders,
+    [f.connection.id, other.id],
+    'even without a runtime each push names its sender',
+  )
   assert.deepEqual(f.records.file(asset.id, 'page.html')?.origin, fromB)
   assert.deepEqual(f.records.file(asset.id, 'page.html', 1)?.origin, fromA)
   assert.equal(f.records.file(asset.id, 'notes.txt')?.origin, undefined)
@@ -656,7 +663,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   f.store.on('asset-push', (push: Omit<CanvasNotification, 'id'>) => announced.push(push))
   const pushed = f.records.create({
     provenance: cli,
-    pushed: true,
+    pushedBy: f.connection.id,
     association: terminal,
     files: [{ path: 'report.md', hash }],
   })

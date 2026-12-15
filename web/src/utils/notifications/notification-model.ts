@@ -128,19 +128,6 @@ export function faviconStatus(
   return statuses.length ? aggregateStatus(statuses) : undefined
 }
 
-/**
- * The toast a notice shows in. A notice that says again exactly what its pane's toast says is the
- * same toast, which then pulses instead of stacking a copy; anything new is a toast of its own.
- */
-export function notificationToastId(
-  prefix: string,
-  event: CanvasNotification,
-  heading: string,
-  body: string,
-) {
-  return `${prefix}${notificationKey(event)}:${event.kind}:${heading}\n${body}`
-}
-
 export { notificationKey }
 
 /** A completion remains the same event after its shared read state becomes Idle. */

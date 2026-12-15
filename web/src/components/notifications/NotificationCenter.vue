@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { useToast } from '@nuxt/ui/composables/useToast'
+import { useToast, type Toast } from '@nuxt/ui/composables/useToast'
 import type { CanvasNotification } from '../../../../shared/notification'
 import type { RuntimeResource } from '../../api/types'
 import { sameCompletion } from '../../../../shared/completion'
@@ -17,7 +17,6 @@ import {
   notificationTarget,
   notificationCurrent,
   notificationStands,
-  notificationToastId,
 } from '../../utils/notifications/notification-model'
 import {
   deliverNotificationEffects,
@@ -37,6 +36,7 @@ import { toastAction } from '../../composables/notify'
 import { agentNotificationAllowed, useDnd } from '../../composables/workspace/dnd'
 import { canvasHref } from '../../utils/canvas/canvas-location'
 import { useWorkspaceStore } from '../../stores/workspace'
+import { useViewStore } from '../../stores/view'
 import canvasIcon from '../../../public/icons/canvas.svg?raw'
 
 const props = defineProps<{
@@ -53,6 +53,7 @@ const { t } = useI18n()
 const toast = useToast(),
   context = apiContext()
 const workspace = useWorkspaceStore()
+const view = useViewStore()
 const dnd = useDnd(props.instanceId)
 /** An agent's own status change, as opposed to a notice a program asked for or an update. */
 function agentNotice(event: CanvasNotification) {
@@ -79,13 +80,7 @@ interface Notice {
   /** The toast showing it, if one was shown. */
   toast?: string
 }
-/** Each notice shown again gets a toast of its own: a toast being dismissed still takes an add of
- *  its id, which merges into it while it closes instead of showing again (useToast). */
-let shown = 0
 const active = new Map<string, Notice>()
-// Every Asset of one connection is one line of news: the newest replaces the toast before it,
-// and the Assets list keeps the unread instead of a count of them.
-const assetToasts = new Map<string, string>()
 const pending = new Map<
   string,
   { event: CanvasNotification; expires: number; notBefore?: number; focus?: PaneFocus }
@@ -201,6 +196,23 @@ function description(event: CanvasNotification) {
     .filter(Boolean)
     .join('\n')
 }
+// Queued adds share one id until dismissal. A closing toast may leave the stack
+// before Nuxt's delayed removal, so its id must never be reused.
+let assetGeneration = 0
+function showAsset(connectionId: string, options: Partial<Toast>) {
+  const slot = `${toastPrefix}asset:${connectionId}:`
+  const visible = toast.toasts.value.find((item) => item.open && String(item.id).startsWith(slot))
+  if (visible) return toast.update(visible.id, options)
+  toast.add({
+    ...options,
+    id: slot + assetGeneration,
+    ui: { title: 'truncate', description: 'truncate' },
+    'onUpdate:open': (open) => {
+      if (!open) assetGeneration++
+    },
+  })
+}
+
 function show(event: CanvasNotification, focus?: PaneFocus) {
   // A quieted agent's status change is no interruption, but the notice keeps its place in history.
   if (agentNotice(event) && !agentAllowed(event)) return
@@ -227,22 +239,14 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
   }
   const target = notificationTarget(event, props.resources)
   const heading = title(event),
-    body = description(event),
-    id = `${notificationToastId(toastPrefix, event, heading, focus ? '' : body)}\n#${++shown}`
-  // A pane's next notice replaces its last, a program's as an agent's; the same one again is the
-  // same toast, which pulses.
-  if (previous?.toast && previous.toast !== id) toast.remove(previous.toast)
-  if (event.kind === 'asset') {
-    const slot = `${event.connectionId}/assets`
-    toast.remove(assetToasts.get(slot) ?? '')
-    assetToasts.set(slot, id)
-  }
+    body = description(event)
+  if (previous?.toast) toast.remove(previous.toast)
+  const id = toastPrefix + event.id
   const notice: Notice = { event, focus, toast: id }
   if (important || event.origin === 'program') active.set(key, notice)
   const duration = focus ? 3000 : event.kind === 'attention' ? Infinity : important ? 15000 : 3500
-  if (document.hasFocus() && !document.hidden)
-    toast.add({
-      id,
+  if (document.hasFocus() && !document.hidden) {
+    const options: Partial<Toast> = {
       title: heading,
       description: focus ? undefined : body,
       color:
@@ -281,7 +285,10 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
                   ]),
             ]
           : [],
-    })
+    }
+    if (event.kind === 'asset') showAsset(event.connectionId, options)
+    else toast.add({ id, ...options })
+  }
   if (!important) return
   const url = new URL(location.href)
   url.hash = canvasHref({
@@ -355,6 +362,7 @@ function reconcile() {
 }
 function receive(value: unknown) {
   if (!current() || !isCanvasNotification(value)) return
+  if (value.kind === 'asset' && !view.features.includes('assets')) return
   // A fact Canvas raised is shown whatever its window shows now; a pane's notice waits for it.
   if (!isNotice(value) && !online(value.runtimeId)) return
   if (value.kind === 'attention' || value.kind === 'done') {
