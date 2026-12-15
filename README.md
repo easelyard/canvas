@@ -95,9 +95,13 @@ to PATH if needed. Existing unrelated commands are left intact.
 No TUI or desktop app process needs to stay open. For local and SSH connections
 the server starts and keeps one `canvas connect` running; a Canvas Connect machine
 runs its own. While a browser is open, Canvas follows each machine's changes and
-pushes window lists rather than polling. On Windows, only
-Canvas Connect is supported for now: herdr-core and herdr are reached through
-named pipes, and that path is not yet verified on hardware.
+pushes window lists rather than polling.
+
+On Windows, run Canvas Connect as the same user as herdr or herdr-core. Leave
+both Session and Socket path empty for the default session. For a named session,
+enter just its name. For a custom endpoint, enter the local named pipe or, for
+herdr, the absolute API socket path reported by `herdr server`. Canvas derives
+the client pipe automatically.
 
 ## Terminal commands
 

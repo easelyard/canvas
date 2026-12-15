@@ -11,6 +11,7 @@ import {
   parseHerdrSockets,
   validateHerdrLocation,
 } from './api.ts'
+import { terminalIdentity } from '../../cli/terminal.ts'
 import { createApp } from '../app.ts'
 import { setMachines, type Machines } from '../machine.ts'
 import { Store, type Connection } from '../state.ts'
@@ -65,6 +66,28 @@ test('herdr socket paths follow release session/XDG rules with explicit override
     assert.throws(() => validateHerdrLocation({ herdrSession }))
   assert.doesNotThrow(() => validateHerdrLocation({ herdrSession: '_work.1' }))
   assert.throws(() => parseHerdrSockets('{"api":"relative","client":"/tmp/client.sock"}'))
+})
+
+test('Windows herdr discovery and pane commands address the same local pipes', async () => {
+  const env = { APPDATA: 'C:\\Users\\Test User\\AppData\\Roaming' }
+  const marker = env.APPDATA + '\\herdr\\herdr.sock'
+  const paths = herdrSocketPaths({}, env, 'win32')
+  assert.deepEqual(parseHerdrSockets(paths), {
+    api: '\\\\.\\pipe\\' + marker,
+    client: '\\\\.\\pipe\\' + env.APPDATA + '\\herdr\\herdr-client.sock',
+  })
+  const pane = await terminalIdentity('herdr', {
+    HERDR_SOCKET_PATH: marker,
+    HERDR_PANE_ID: 'w1:p1',
+  })
+  assert.equal(pane.nativeSocket, paths.api)
+  assert.deepEqual(herdrSocketPaths({ herdrSocket: paths.api }, {}, 'win32'), paths)
+  assert.equal(
+    herdrSocketPaths({ herdrSession: 'work' }, { ...env, XDG_CONFIG_HOME: 'D:\\设置' }, 'win32')
+      .client,
+    '\\\\.\\pipe\\D:\\设置\\herdr\\sessions\\work\\herdr-client.sock',
+  )
+  assert.throws(() => validateHerdrLocation({ herdrSocket: '\\\\remote\\pipe\\herdr.sock' }))
 })
 
 test('direct herdr JSON API handles fragmented responses, errors, bounds and timeouts', async (t) => {

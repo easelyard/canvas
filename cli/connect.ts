@@ -457,7 +457,7 @@ async function serveStream(stream: Duplex, request: StreamRequest) {
 
 /** Unix sockets and Windows named pipes, both as a path Node.js connects to. */
 function socketPath(path: string): string {
-  if (isSocketPath(path)) return path
+  if (isSocketPath(path, process.platform)) return path
   throw new CanvasError('Invalid runtime socket path')
 }
 

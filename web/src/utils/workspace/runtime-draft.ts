@@ -1,5 +1,5 @@
 import { isRuntimeSession } from '../../../../shared/runtime-settings.ts'
-import { isSocketPath } from '../../../../shared/socket-path.ts'
+import { isRuntimeSocket } from '../../../../shared/socket-path.ts'
 import type { Connection, Runtime } from '../../api/types.ts'
 
 // The connection editor's draft, checked before its first request. The server applies the same
@@ -64,9 +64,12 @@ export function sessionError(session: string | undefined): RuntimeDraftMessage |
 }
 
 /** Which rule an optional socket path breaks, if any. */
-export function socketError(socket: string | undefined): RuntimeDraftMessage | undefined {
+export function socketError(
+  socket: string | undefined,
+  runtime: Runtime['runtime'],
+): RuntimeDraftMessage | undefined {
   const trimmed = socket?.trim()
-  if (trimmed && !isSocketPath(trimmed)) return 'app.socketInvalid'
+  if (trimmed && !isRuntimeSocket(runtime, trimmed)) return 'app.socketInvalid'
 }
 
 /** The first problem in form order, or undefined when the whole draft may be sent. */
@@ -83,7 +86,7 @@ export function runtimeDraftError(
     if (name) return { field: 'runtimeName', runtime: index, message: name }
     const session = sessionError(runtime.herdrSession)
     if (session) return { field: 'session', runtime: index, message: session }
-    const socket = socketError(runtime.herdrSocket)
+    const socket = socketError(runtime.herdrSocket, runtime.runtime)
     if (socket) return { field: 'socket', runtime: index, message: socket }
   }
   return undefined

@@ -4,8 +4,14 @@ import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 import { tmpdir } from 'node:os'
-import { dirname, join, parse } from 'node:path'
-import { isSocketPath } from '../../shared/socket-path.ts'
+import { posix, win32 } from 'node:path'
+import { isRuntimeSession } from '../../shared/runtime-settings.ts'
+import {
+  herdrEndpoint,
+  isNamedPipe,
+  isRuntimeSocket,
+  isSocketPath,
+} from '../../shared/socket-path.ts'
 
 export interface HerdrLocation {
   herdrSocket?: string
@@ -21,41 +27,49 @@ export type HerdrSocketProvider = string | (() => Promise<Duplex>)
 export type HerdrEndpoint = HerdrSocketProvider | Duplex
 
 export function validateHerdrLocation(location: HerdrLocation): void {
-  if (location.herdrSocket !== undefined && !isSocketPath(location.herdrSocket))
+  if (location.herdrSocket !== undefined && !isRuntimeSocket('herdr', location.herdrSocket))
     throw new Error('Herdr socket must be an absolute socket path')
-  if (
-    location.herdrSession !== undefined &&
-    (!/^[a-zA-Z0-9_.-]{1,64}$/u.test(location.herdrSession) ||
-      location.herdrSession === '.' ||
-      location.herdrSession === '..')
-  )
+  if (location.herdrSession !== undefined && !isRuntimeSession(location.herdrSession))
     throw new Error('Invalid herdr session name')
+}
+
+function configHome(env: NodeJS.ProcessEnv, windows: boolean) {
+  if (env.XDG_CONFIG_HOME !== undefined) return env.XDG_CONFIG_HOME
+  if (windows) {
+    if (env.APPDATA !== undefined) return env.APPDATA
+    if (env.USERPROFILE) return win32.join(env.USERPROFILE, 'AppData', 'Roaming')
+  }
+  return env.HOME !== undefined ? (windows ? win32 : posix).join(env.HOME, '.config') : tmpdir()
 }
 
 export function herdrSocketPaths(
   location: HerdrLocation,
-  environment: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
 ): HerdrSockets {
   validateHerdrLocation(location)
+  const windows = platform === 'win32'
+  const path = windows ? win32 : posix
   const session = location.herdrSession || 'default'
-  const root =
-    environment.XDG_CONFIG_HOME !== undefined
-      ? join(environment.XDG_CONFIG_HOME, 'herdr')
-      : environment.HOME !== undefined
-        ? join(environment.HOME, '.config', 'herdr')
-        : join(tmpdir(), 'herdr')
-  const api =
-    location.herdrSocket ||
-    join(root, ...(session === 'default' ? [] : ['sessions', session]), 'herdr.sock')
-  const stem = parse(api).name
-  const client = join(dirname(api), `${stem}-client.sock`)
-  if (!isSocketPath(api) || !isSocketPath(client))
-    throw new Error('Herdr configuration directory must be absolute')
+  const marker =
+    location.herdrSocket ??
+    path.join(
+      configHome(env, windows),
+      'herdr',
+      ...(session === 'default' ? [] : ['sessions', session]),
+      'herdr.sock',
+    )
+  const api = windows ? herdrEndpoint(marker) : marker
+  const { dir, name } = path.parse(api)
+  const client = path.join(dir, name + '-client.sock')
+  if (!isSocketPath(api, platform) || !isSocketPath(client, platform))
+    throw new Error('Invalid herdr socket path for this machine')
   return { api, client }
 }
 
 export async function localHerdrSockets(location: HerdrLocation): Promise<HerdrSockets> {
   const paths = herdrSocketPaths(location)
+  if (isNamedPipe(paths.api)) return paths
   const found = (path: string) =>
     realpath(path).catch((error: NodeJS.ErrnoException) => {
       throw error.code === 'ENOENT'

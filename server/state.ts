@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { idPattern, newId } from '../shared/ids.ts'
 import { isRuntimeSession } from '../shared/runtime-settings.ts'
-import { isSocketPath } from '../shared/socket-path.ts'
+import { isRuntimeSocket } from '../shared/socket-path.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
@@ -39,10 +39,8 @@ export const connectionSchema = z
   })
   .strict()
   .refine((s) => s.transport !== 'ssh' || !!s.target?.trim(), 'SSH target is required')
-export const runtimeSchema = z
+export const runtimeInputSchema = z
   .object({
-    id: z.string().regex(idPattern('runtime')).optional(),
-    connectionId: z.string().regex(idPattern('connection')),
     name: z.string().trim().min(1).max(100),
     runtime: z.enum(['herdr', 'hc']),
     herdrSession: z.preprocess(
@@ -55,19 +53,18 @@ export const runtimeSchema = z
     ),
     herdrSocket: z.preprocess(
       (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
-      z
-        .string()
-        .trim()
-        .max(1000)
-        .refine(isSocketPath, 'Use an absolute socket path or a named pipe')
-        .optional(),
+      z.string().trim().max(1000).optional(),
     ),
   })
   .strict()
+  .refine(({ runtime, herdrSocket }) => !herdrSocket || isRuntimeSocket(runtime, herdrSocket), {
+    path: ['herdrSocket'],
+    message: 'Use an absolute socket path or a named pipe',
+  })
 export type Connection = z.infer<typeof connectionSchema> & {
   id: string
 }
-export type Runtime = z.infer<typeof runtimeSchema> & { id: string }
+export type Runtime = z.infer<typeof runtimeInputSchema> & { id: string; connectionId: string }
 export type RuntimeConnection = Runtime & {
   connectionName: string
   transport: Connection['transport']

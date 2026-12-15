@@ -11,6 +11,7 @@ import {
   type RuntimeConnection,
 } from './state.ts'
 import { paneAddress, type RuntimeResource } from './runtimes.ts'
+import { isNamedPipe } from '../shared/socket-path.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
 import { webUrl, type OpenedUrl } from './url-forward.ts'
@@ -238,9 +239,11 @@ export class OpenDownloadService {
   /** The runtime a command names, by the native socket it reported itself at. */
   private async runtimeAt(connection: Connection, nativeSocket: string) {
     const matches: RuntimeConnection[] = []
+    const key = (socket: string) => (isNamedPipe(socket) ? socket.toLowerCase() : socket)
+    const target = key(nativeSocket)
     for (const runtime of this.options.runtimes(connection.id)) {
       const sockets = await this.options.sockets(runtime).catch(() => [] as string[])
-      if (sockets.includes(nativeSocket)) matches.push(runtime)
+      if (sockets.some((socket) => key(socket) === target)) matches.push(runtime)
     }
     // Runtimes sharing a socket are the same server twice: neither is the one the command meant.
     return matches.length === 1 ? matches[0] : undefined

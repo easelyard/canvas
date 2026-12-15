@@ -2,6 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
+import { isRuntimeSession } from '../../shared/runtime-settings.ts'
 import { isNamedPipe, isSocketPath } from '../../shared/socket-path.ts'
 
 export interface CoreLocation {
@@ -11,11 +12,7 @@ export interface CoreLocation {
 export function validateCoreLocation(location: CoreLocation): void {
   if (location.herdrSocket !== undefined && !isSocketPath(location.herdrSocket))
     throw new Error('Core socket must be an absolute socket path')
-  if (
-    location.herdrSession !== undefined &&
-    (!/^[a-zA-Z0-9_.-]{1,64}$/u.test(location.herdrSession) ||
-      ['.', '..'].includes(location.herdrSession))
-  )
+  if (location.herdrSession !== undefined && !isRuntimeSession(location.herdrSession))
     throw new Error('Invalid core session name')
 }
 
@@ -60,12 +57,14 @@ export async function localCoreSocket(
   const home = env.HOME || homedir()
   let chosen = location.herdrSocket || env.HC_SOCKET
   if (!chosen) {
+    const configHome =
+      env.XDG_CONFIG_HOME ||
+      (process.platform === 'win32'
+        ? (env.APPDATA ?? join(env.USERPROFILE ?? homedir(), 'AppData', 'Roaming'))
+        : join(home, '.config'))
     let text: string | undefined
     try {
-      text = await readFile(
-        join(env.XDG_CONFIG_HOME || join(home, '.config'), 'herdr-core/config.toml'),
-        'utf8',
-      )
+      text = await readFile(join(configHome, 'herdr-core/config.toml'), 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
@@ -80,6 +79,10 @@ export async function localCoreSocket(
         throw new Error('Invalid core config socket')
       chosen = config.socket as string | undefined
     }
+  }
+  if (!chosen && process.platform === 'win32') {
+    const user = (env.USERNAME ?? '').replace(/[^a-zA-Z0-9]/gu, '')
+    chosen = '\\\\.\\pipe\\herdr-core-' + user + '-' + session + '.sock'
   }
   if (!chosen) {
     let run = env.XDG_RUNTIME_DIR
@@ -96,7 +99,8 @@ export async function localCoreSocket(
           `${session}.sock`,
         )
   }
-  if (!isSocketPath(chosen)) throw new Error('Core socket must be an absolute path or a named pipe')
+  if (!isSocketPath(chosen, process.platform))
+    throw new Error('Invalid core socket path for this machine')
   // A named pipe is resolved by the machine's own client, not by this filesystem.
   if (isNamedPipe(chosen)) return chosen
   let resolved: string

@@ -98,16 +98,19 @@ test('a session is optional, but must match the server rule when present', () =>
 })
 
 test('a socket is optional, but must be an absolute path or a named pipe when present', () => {
-  for (const socket of [undefined, '', '   ']) assert.equal(socketError(socket), undefined)
+  for (const socket of [undefined, '', '   ']) assert.equal(socketError(socket, 'hc'), undefined)
   for (const socket of ['/run/core.sock', '/tmp/a b.sock', '\\\\.\\pipe\\canvas'])
-    assert.equal(socketError(socket), undefined)
+    assert.equal(socketError(socket, 'hc'), undefined)
+  const marker = 'C:\\Users\\User\\AppData\\Roaming\\herdr\\herdr.sock'
+  assert.equal(socketError(marker, 'herdr'), undefined)
+  assert.equal(socketError(marker, 'hc'), 'app.socketInvalid')
   for (const socket of [
     'core.sock',
     './core.sock',
     'http://host/core.sock',
     '/' + 'a'.repeat(1000),
   ])
-    assert.equal(socketError(socket), 'app.socketInvalid')
+    assert.equal(socketError(socket, 'hc'), 'app.socketInvalid')
   assert.deepEqual(runtimeDraftError(connection, [{ ...core, herdrSocket: 'relative.sock' }]), {
     field: 'socket',
     runtime: 0,

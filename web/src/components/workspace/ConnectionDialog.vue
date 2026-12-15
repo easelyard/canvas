@@ -184,7 +184,7 @@ function runtimeMessage(runtime: RuntimeRow, field: 'runtimeName' | 'session' | 
       ? runtimeNameError(runtime.name)
       : field === 'session'
         ? sessionError(runtime.herdrSession)
-        : socketError(runtime.herdrSocket)
+        : socketError(runtime.herdrSocket, runtime.runtime)
   return message ? t(message) : undefined
 }
 /** Just what the editor needs from a UInput: the native input it holds. */

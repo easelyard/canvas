@@ -2,7 +2,7 @@
 import { readlink, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
-import { isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
+import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.ts'
 
 /** A failure the CLI reports as `canvas: <message>`; never server text or socket details. */
 export class CanvasError extends Error {}
@@ -31,6 +31,7 @@ export type Runtime = 'hc' | 'herdr'
  * Python's os.path.realpath. A missing path keeps its remaining components as written.
  */
 async function canonical(path: string, depth = 0): Promise<string> {
+  if (isNamedPipe(path)) return path
   try {
     return await realpath(path)
   } catch {
@@ -76,8 +77,9 @@ export async function terminalIdentity(
 ): Promise<TerminalIdentity> {
   const runtime = identityRuntime(selected, env)
   const [socketKey, paneKey] = names(runtime)
-  const socket = env[socketKey] || '',
-    pane = env[paneKey] || ''
+  const raw = env[socketKey] || ''
+  const socket = runtime === 'herdr' ? herdrEndpoint(raw) : raw
+  const pane = env[paneKey] || ''
   if (
     socket &&
     pane &&
@@ -85,7 +87,7 @@ export async function terminalIdentity(
     pane.length <= 256 &&
     !/[\x00-\x1f\x7f]/u.test(pane)
   )
-    return { runtime, nativeSocket: isNamedPipe(socket) ? socket : await canonical(socket), pane }
+    return { runtime, nativeSocket: await canonical(socket), pane }
   throw new CanvasError('run this command inside a connected herdr pane')
 }
 

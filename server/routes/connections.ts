@@ -4,7 +4,7 @@ import { z } from 'zod'
 import {
   connectionSchema,
   connectionKey,
-  runtimeSchema,
+  runtimeInputSchema,
   type Connection,
   type Runtime,
 } from '../state.ts'
@@ -55,7 +55,7 @@ export const connectionsApi = new Hono<AppEnv>()
   .post('/api/connections/:id/runtimes', async (c) => {
     const { store, options, getConnection } = c.var.app
     const connection = getConnection(c.req.param('id'))
-    const input = runtimeSchema.omit({ id: true, connectionId: true }).parse(await c.req.json())
+    const input = runtimeInputSchema.parse(await c.req.json())
     const runtime = store.createRuntime({ ...input, connectionId: connection.id })
     options.watchers?.sync()
     return c.json(runtime, 201)
@@ -86,7 +86,7 @@ export const connectionsApi = new Hono<AppEnv>()
   .patch('/api/runtimes/:id', async (c) => {
     const { store, terminals, options } = c.var.app
     const id = c.req.param('id')
-    const input = runtimeSchema.omit({ id: true, connectionId: true }).parse(await c.req.json())
+    const input = runtimeInputSchema.parse(await c.req.json())
     const current = store.get<Runtime>('runtime', id)
     if (!current) return c.json({ error: 'Runtime not found' }, 404)
     const updated = { ...current, ...input }

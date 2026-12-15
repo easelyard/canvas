@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
 import type { RuntimeConnection, Connection } from './state.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
+import { validateCoreLocation } from './core/endpoint.ts'
 
 export const COMMAND_TIMEOUT = 15_000
 
@@ -61,11 +62,10 @@ export function validateConnection(connection: Connection | RuntimeConnection): 
   )
     throw new Error('Invalid connection')
   if (connection.transport === 'ssh') parseSshTarget(connection.target ?? '')
-  if ('runtime' in connection)
-    validateHerdrLocation({
-      herdrSession: connection.herdrSession,
-      herdrSocket: connection.herdrSocket,
-    })
+  if ('runtime' in connection) {
+    if (connection.runtime === 'hc') validateCoreLocation(connection)
+    else validateHerdrLocation(connection)
+  }
   for (const value of [
     'herdrSession' in connection ? connection.herdrSession : undefined,
     connection.sshIdentityFile,
