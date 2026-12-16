@@ -19,7 +19,6 @@ import '@vue-flow/node-resizer/dist/style.css'
 import './assets/css/style.css'
 import './assets/css/card-presentation.css'
 
-document.documentElement.classList.add('dark')
 initializeViewportPolicy()
 initializeUiScale()
 initializePwa((path) => void router.push(path))

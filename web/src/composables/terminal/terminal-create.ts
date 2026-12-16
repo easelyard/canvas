@@ -1,11 +1,9 @@
 import { logWindow } from '../../../../shared/log-line.ts'
 import { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import { CellMirror } from '../../../../shared/cell-wire.ts'
-import { terminalTheme } from '../../../../shared/terminal-theme.ts'
 import { isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { TerminalClipboard } from '../../utils/clipboard.ts'
-import type { CellTheme } from '../../utils/terminal/cell-style.ts'
 import { emptyModifiers } from '../../utils/terminal/terminal-input.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
 import { TerminalReconnect } from '../../utils/terminal/terminal-reconnect.ts'
@@ -15,7 +13,12 @@ import { pendingWrites } from '../pending-writes.ts'
 import { CellPainter } from './cell-painter.ts'
 import { openTerminalLink } from './terminal-files.ts'
 import { focusTerminal, operable, sendInput } from './terminal-keys.ts'
-import { schedulePresentation, terminalFont, terminalTextSize } from './terminal-presentation.ts'
+import {
+  schedulePresentation,
+  terminalFont,
+  terminalTextSize,
+  terminalTheme,
+} from './terminal-presentation.ts'
 import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-focus.ts'
 import {
   contentFocusable,
@@ -32,8 +35,6 @@ import { connect, connectionFailed, painted, refreshUploads } from './terminal-s
 import { bindTerminalMouse } from './terminal-mouse.ts'
 import { bindTerminalTouchpad } from './terminal-touchpad.ts'
 
-const theme: CellTheme = terminalTheme
-
 /** Shift selects in this browser instead of reaching the program, except on a Mac. */
 const selects = (event: MouseEvent) => event.shiftKey && !/Mac/.test(navigator.platform)
 
@@ -49,7 +50,7 @@ export function createSession(
   Object.assign(surface.style, { transformOrigin: 'top left', width: '100%', height: '100%' })
   const painter = new CellPainter(surface, mirror, {
     font: terminalFont(terminalTextSize),
-    theme,
+    theme: terminalTheme,
     onPaint: (revision) => painted(session, revision),
     onMetrics: () => schedulePresentation(session),
     // A selection gesture ending on a link selects; a tap of the virtual pointer never selects.

@@ -23,18 +23,19 @@ const props = withDefaults(
 void load()
 const dimension = computed(() => (typeof props.size === 'number' ? `${props.size}px` : props.size))
 const style = computed(() => {
-  const url = icons.value?.fileIconUrl(props.name, props.open)
+  const icon = icons.value?.fileIconUrls(props.name, props.open)
   return {
     width: dimension.value,
     height: dimension.value,
-    backgroundImage: url && `url("${url}")`,
+    '--file-icon': icon && `url("${icon.dark}")`,
+    '--file-icon-light': icon?.light && `url("${icon.light}")`,
   }
 })
 </script>
 
 <template>
   <span
-    class="inline-block flex-none align-middle bg-center bg-contain bg-no-repeat"
+    class="inline-block flex-none align-middle bg-center bg-contain bg-no-repeat bg-[image:var(--file-icon-light,var(--file-icon))] dark:bg-(image:--file-icon)"
     aria-hidden="true"
     :style="style"
   />

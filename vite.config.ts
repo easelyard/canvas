@@ -54,7 +54,6 @@ export default defineConfig({
     ui({
       prose: true,
       router: false,
-      colorMode: false,
       autoImport: false,
       components: false,
       dts: false,

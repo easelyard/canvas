@@ -8,6 +8,7 @@ import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { Store, connectionKey, type Connection, type Runtime } from './state.ts'
+import { terminalMode } from './transport.ts'
 import { createApp } from './app.ts'
 import { AccountStore } from './account.ts'
 import { CompletionReads } from './completion-reads.ts'
@@ -62,6 +63,8 @@ const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/can
 const accounts = new AccountStore(dataDir)
 const account = accounts.account
 const store = new Store(join(dataDir, 'canvas.db'))
+terminalMode.set(store.settings().terminalTheme)
+store.on('terminal-theme', (mode) => terminalMode.set(mode))
 const connect = new ConnectService()
 const machine = new Machines({
   store,

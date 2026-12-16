@@ -1,6 +1,6 @@
 :is(.terminal-card, .note-card, .file-card) {
   /* Nuxt UI semantic color: every primary control inside a card follows the card. */
-  --ui-primary: var(--program-color, var(--note-color, var(--ui-color-neutral-400)));
+  --ui-primary: var(--program-color, var(--note-color, var(--ui-text-muted)));
 }
 
 @media (prefers-reduced-motion: no-preference) {

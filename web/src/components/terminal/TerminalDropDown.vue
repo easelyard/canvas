@@ -139,7 +139,7 @@ defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
   width: 36px;
   height: 4px;
   border-radius: 999px;
-  background: var(--ui-color-neutral-600);
+  background: var(--control-edge);
 }
 .mobile .terminal-drop-down-handle {
   flex-basis: 20px;

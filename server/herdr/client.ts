@@ -35,11 +35,12 @@ import {
   type TerminalGraphicImage,
   type TerminalGraphics,
 } from '../../shared/terminal-graphics.ts'
-import { terminalTheme } from '../../shared/terminal-theme.ts'
+import { terminalThemes } from '../../shared/terminal-theme.ts'
 import { Events, Latest } from '../channels.ts'
 import {
   isClipboardPayload,
   nextPaint,
+  terminalMode,
   validateViewport,
   type Screen,
   type TransportExit,
@@ -203,14 +204,18 @@ class HerdrClient implements WindowTransport {
             }),
           },
         })
-        // Programs asking for their colours are told the ones Canvas paints with.
-        for (const update of [
-          { Appearance: 'Dark' },
-          { DefaultColor: { kind: 'Foreground', color: terminalTheme.foreground } },
-          { DefaultColor: { kind: 'Background', color: terminalTheme.background } },
-          { PaletteColors: terminalTheme.ansi.map((color, index) => [index, color]) },
-        ] as HostThemeUpdate[])
-          this.send({ ClientShellHostTheme: update })
+        this.owned.use(
+          terminalMode.subscribe((mode) => {
+            const theme = terminalThemes[mode]
+            for (const update of [
+              { Appearance: mode === 'dark' ? 'Dark' : 'Light' },
+              { DefaultColor: { kind: 'Foreground', color: theme.foreground } },
+              { DefaultColor: { kind: 'Background', color: theme.background } },
+              { PaletteColors: theme.ansi.map((color, index) => [index, color]) },
+            ] satisfies HostThemeUpdate[])
+              if (!this.closed) this.send({ ClientShellHostTheme: update })
+          }),
+        )
       } catch (error) {
         this.fail(error)
       }

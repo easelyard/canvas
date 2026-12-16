@@ -49,6 +49,8 @@ export default {
   left: 'Left',
   center: 'Center',
   right: 'Right',
+  theme: 'Theme',
+  terminal: 'Terminal',
   contentFont: 'Content font',
   addFont: 'Add font',
   add: 'Add',

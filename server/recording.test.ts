@@ -301,7 +301,9 @@ const directories = async (root: string) =>
 
 test('a recording is saved as an Asset of its window: asciicast v3, input and markers', async (t) => {
   const f = await fixture(t)
+  f.store.updateSettings({ terminalTheme: 'light' })
   assert.equal((await f.request({ action: 'start', mode: 'normal', input: true })).status, 200)
+  f.store.updateSettings({ terminalTheme: 'dark' })
   assert.equal(
     (await f.request({ action: 'start', mode: 'dashcam', input: false })).status,
     409,
@@ -334,6 +336,7 @@ test('a recording is saved as an Asset of its window: asciicast v3, input and ma
   assert.deepEqual(asset.provenance, { kind: 'recording', connection: 'Server', window: 'Build' })
   assert(asset.pushedAt, 'browsers announce it as they announce what terminals send')
   assert.equal(header.version, 3)
+  assert.equal(header.term.theme.bg, '#f7f8fa')
   assert.deepEqual([header.term.cols, header.term.rows, header.title], [20, 3, 'Build'])
   assert.equal(events[0]!.interval, 0, 'it starts at its first event')
   assert.match(events[0]!.data, /\x1b\[2J/u, 'with a full frame')

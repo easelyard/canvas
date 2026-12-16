@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { create, type Player } from 'asciinema-player'
 import 'asciinema-player/dist/bundle/asciinema-player.css'
 import { apiFetch } from '../../api/api'
-import { cssColour, terminalTheme } from '../../../../shared/terminal-theme'
+import { cssColour, terminalThemes } from '../../../../shared/terminal-theme'
 import { formatBytes } from '../../utils/files/bytes'
 import {
   castControlBar,
@@ -19,7 +19,7 @@ import { terminalTextSize } from '../../composables/terminal/terminal-presentati
 import PreviewStatus from './PreviewStatus.vue'
 
 // A terminal recording (asciicast) played where it is shown: in a card, or in the preview. It
-// reads through the signed-in API like any file, and plays in Canvas's terminal colours and
+// reads through the signed-in API like any file, and uses the recorded palette and Canvas's
 // content font, with the app's own type around it. This module, and the player with it, loads only
 // when a recording is first shown. Read, it says its own size (`loaded`): its terminal at the size
 // terminal text has, with the controls under it, which a preview takes as an image's.
@@ -33,7 +33,8 @@ const { t, n } = useI18n()
 const host = ref<HTMLElement>()
 /** Waiting to be played (`idle`), being read, playable, or not a recording this player can play. */
 const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
-/** The terminal theme, as the variables the player's `canvas` theme reads (style below). */
+/** Recordings without a palette use Canvas's default. */
+const terminalTheme = terminalThemes.dark
 const theme = {
   '--cast-foreground': cssColour(terminalTheme.foreground),
   '--cast-background': cssColour(terminalTheme.background),
@@ -125,7 +126,7 @@ function mount(play: boolean, at?: number) {
   // Paused on its first second with its controls in view, it is a still of the terminal that
   // plays where it is pressed; a card that is only a preview shows the still alone.
   player = create({ data: listed }, host.value, {
-    theme: 'canvas',
+    theme: 'auto/canvas',
     fit: 'both',
     terminalFontFamily: 'var(--content-font-family)',
     controls: !props.readOnly,
@@ -206,7 +207,7 @@ onBeforeUnmount(() => {
   z-index: 2;
   top: 8px;
   inset-inline-end: 8px;
-  background: color-mix(in oklab, var(--terminal-bg) 78%, transparent);
+  background: color-mix(in oklab, var(--ui-bg) 90%, transparent);
   backdrop-filter: blur(8px);
   font-variant-numeric: tabular-nums;
 }
@@ -218,7 +219,7 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--terminal-bg);
+  background: var(--ui-bg);
 }
 .cast-player {
   flex: 1;

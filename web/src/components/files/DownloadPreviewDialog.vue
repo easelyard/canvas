@@ -785,16 +785,13 @@ onBeforeUnmount(() => request?.abort())
 ) {
   padding: 0;
 }
-.download-preview-content .cast-preview {
-  --preview-stage: var(--terminal-bg);
-}
 .download-preview-content .image-preview-viewer,
 .download-preview-content .media-preview,
 .download-preview-content .cast-preview {
   overflow: hidden;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
-  background: var(--preview-stage, var(--ui-bg-elevated));
+  background: var(--ui-bg-elevated);
 }
 .download-preview-pdf {
   display: block;

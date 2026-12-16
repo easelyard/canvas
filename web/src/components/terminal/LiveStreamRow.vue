@@ -47,6 +47,6 @@ defineProps<{
 }
 /* Nothing streams to it: the same dot, without its colour. */
 .live-dot.is-idle {
-  background: var(--ui-color-neutral-600);
+  background: var(--control-edge);
 }
 </style>

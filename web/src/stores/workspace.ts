@@ -36,6 +36,7 @@ import {
   retainTerminalMetadata,
 } from '../composables/terminal/terminals.ts'
 import { closeTrustedPreview } from '../composables/files/trusted-preview.ts'
+import { setTerminalTheme } from '../composables/terminal/terminal-presentation.ts'
 import { applyContentFont, resetContentFont } from '../composables/settings/content-font.ts'
 import { defaultWindowSize } from '../../../shared/window-size.ts'
 import {
@@ -286,6 +287,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ...snapshot.canvases.map((canvas) => canvas.background),
       ].flatMap((background) => (background ? [background.url] : [])),
     )
+    setTerminalTheme(snapshot.settings.terminalTheme)
     applyContentFont(snapshot.settings.contentFont)
     const sizes = { ...snapshot.windowSizes }
     for (const canvas of snapshot.canvases)

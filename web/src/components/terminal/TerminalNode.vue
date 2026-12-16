@@ -1524,7 +1524,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--ui-border-inverted));
 }
 .terminal-card.card-active.program-unknown {
-  --frame-rest: var(--ui-color-neutral-300);
+  --frame-rest: var(--ui-text-toned);
 }
 .terminal-card.card-active .terminal-header {
   background: color-mix(in srgb, var(--program-color) 27%, var(--ui-bg-elevated));

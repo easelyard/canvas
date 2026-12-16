@@ -4,6 +4,7 @@ import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
+import UColorModeSelect from '@nuxt/ui/components/color-mode/ColorModeSelect.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
 import USlider from '@nuxt/ui/components/Slider.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
@@ -57,6 +58,7 @@ import {
   testNotificationSound,
   testSystemNotification,
 } from '../../composables/notifications/notification-settings'
+import { uiLocale } from '../../plugins/i18n'
 import LanguageSelect from '../LanguageSelect.vue'
 import PwaControls from '../PwaControls.vue'
 import { frontendBuild } from '../../utils/build-info'
@@ -196,7 +198,7 @@ function reloadPage() {
   if (canReload.value) window.location.reload()
 }
 const subdialog = ref<
-  'terminal' | 'font' | 'features' | 'recording' | 'cli' | 'automation' | 'assets'
+  'terminal' | 'terminalTheme' | 'font' | 'features' | 'recording' | 'cli' | 'automation' | 'assets'
 >()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
@@ -211,6 +213,18 @@ function saveCli(cli: Partial<CliSettings>) {
   )
   if (Object.keys(changed).length)
     void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ cli: changed }) }).catch(
+      notify.error,
+    )
+}
+const terminalThemes = computed(() =>
+  (['light', 'dark'] as const).map((value) => ({
+    value,
+    label: uiLocale.value.messages.colorMode[value],
+  })),
+)
+function saveTerminalTheme(terminalTheme: GlobalSettings['terminalTheme']) {
+  if (terminalTheme !== props.settings.terminalTheme)
+    void api('/api/settings', { method: 'PATCH', body: JSON.stringify({ terminalTheme }) }).catch(
       notify.error,
     )
 }
@@ -303,6 +317,13 @@ defineExpose({ close })
             <section class="settings-section">
               <UFormField :label="t('common.language')" orientation="horizontal" :ui="field">
                 <LanguageSelect />
+              </UFormField>
+              <UFormField :label="t('settings.theme')" orientation="horizontal" :ui="field">
+                <UColorModeSelect
+                  color="neutral"
+                  class="w-36 max-w-full"
+                  :aria-label="t('settings.theme')"
+                />
               </UFormField>
               <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field">
                 <SegmentedControl
@@ -578,6 +599,21 @@ defineExpose({ close })
                   {{ t('common.open') }}
                 </UButton>
               </UFormField>
+              <UFormField
+                v-if="settings.terminalTheme"
+                :label="t('settings.terminal')"
+                orientation="horizontal"
+                :ui="field"
+              >
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="subdialog = 'terminalTheme'"
+                >
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
               <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field">
                 <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'assets'">
                   {{ t('common.open') }}
@@ -667,6 +703,20 @@ defineExpose({ close })
   >
     <template #body><ContentFontSettings :editor="fontEditor" /></template>
   </UModal>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'terminalTheme'"
+    :title="t('settings.terminal')"
+    @close="subdialog = undefined"
+  >
+    <UFormField :label="t('settings.theme')" orientation="horizontal" :ui="field">
+      <SegmentedControl
+        :model-value="settings.terminalTheme"
+        :items="terminalThemes"
+        :label="t('settings.theme')"
+        @update:model-value="saveTerminalTheme"
+      />
+    </UFormField>
+  </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'recording'"
     :title="t('settings.recording')"

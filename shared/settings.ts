@@ -1,3 +1,5 @@
+import type { TerminalMode } from './terminal-theme.ts'
+
 export interface FontSelection {
   family: string
 }
@@ -59,6 +61,7 @@ export const resolveCli = (
 ): CliSettings => ({ ...defaults, ...override })
 export interface GlobalSettings {
   contentFont: ContentFontSettings
+  terminalTheme: TerminalMode
   terminalCell: TerminalCell
   /** Versions each Asset file keeps, its current one included; 0 keeps every version. */
   assetVersionLimit: number
@@ -88,6 +91,7 @@ export const defaultContentFont = (): ContentFontSettings => ({
 })
 export const defaultSettings = (): GlobalSettings => ({
   contentFont: defaultContentFont(),
+  terminalTheme: 'dark',
   terminalCell: defaultTerminalCell(),
   assetVersionLimit: 0,
   recording: defaultRecordingLimits(),

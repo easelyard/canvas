@@ -36,11 +36,13 @@ test('unknown and extensionless names fall back to the default file icon', () =>
     assert.equal(resolve(name), manifest.file)
 })
 
-test('every resolvable icon ships an SVG outside the excluded folder and light variants', () => {
+test('every resolvable icon ships an SVG outside the excluded folders', () => {
   for (const icon of new Set([
     manifest.file,
     ...Object.values(manifest.fileNames),
     ...Object.values(manifest.fileExtensions),
+    ...Object.values(manifest.light.fileNames),
+    ...Object.values(manifest.light.fileExtensions),
     ...Object.values(fileIconAliases),
   ])) {
     const file = (manifest.iconDefinitions as Record<string, { iconPath: string }>)[icon].iconPath
@@ -52,6 +54,6 @@ test('every resolvable icon ships an SVG outside the excluded folder and light v
       ),
       file,
     )
-    assert(!file.startsWith('folder') && !file.includes('_light.'), file)
+    assert(!file.startsWith('folder'), file)
   }
 })

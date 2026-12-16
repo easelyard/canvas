@@ -3,10 +3,17 @@ import type { NativeNotification } from '../shared/notification.ts'
 import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import type { Latest, Subscribable } from './channels.ts'
+import { Latest, type Subscribable } from './channels.ts'
 import type { PaneMap } from '../shared/window-content.ts'
 import type { FrameData } from './herdr/wire.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
+import { terminalThemes, type TerminalMode } from '../shared/terminal-theme.ts'
+import { defaultSettings } from '../shared/settings.ts'
+
+/** The single host appearance reported by every native client of this server. */
+export const terminalMode = new Latest<TerminalMode>((mode) => mode)
+terminalMode.set(defaultSettings().terminalTheme)
+export const terminalTheme = () => terminalThemes[terminalMode.current!]
 
 /** A window's composed grid, with where its programs take the mouse. */
 export interface Screen {

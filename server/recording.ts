@@ -43,7 +43,7 @@ import type {
   RecordingStop,
 } from '../shared/recording.ts'
 import { assetNameValue } from '../shared/assets.ts'
-import { cssColour, terminalTheme } from '../shared/terminal-theme.ts'
+import type { TerminalMode } from '../shared/terminal-theme.ts'
 import { logType, logWindow } from '../shared/log-line.ts'
 import { warn } from './log.ts'
 import {
@@ -103,6 +103,7 @@ interface Meta {
 
 /** A segment's first line: the terminal it starts at, and when. */
 interface SegmentHead {
+  terminalTheme: TerminalMode
   cols: number
   rows: number
   /** Wall-clock milliseconds, for the recording's timestamp. */
@@ -279,22 +280,23 @@ class Recorder {
   }
 
   /** Makes its directory, records what it is, and starts its first segment, in that order. */
-  begin() {
+  begin(theme: TerminalMode) {
     this.writes = this.writes
       .then(async () => void (await mkdir(this.directory, { mode: 0o700 })))
       .catch((error) => this.fail(error))
     void this.persist()
-    return this.rotate()
+    return this.rotate(theme)
   }
   /**
    * Starts the next segment, from a full frame of what it shows. What came before goes to the
    * segment before; the writes stay in order, so nothing is recorded in between or lost.
    */
-  rotate() {
+  rotate(terminalTheme: TerminalMode) {
     const text = this.pending
     this.pending = ''
     const index = (this.segments.at(-1)?.index ?? -1) + 1
     const head: SegmentHead = {
+      terminalTheme,
       cols: this.scene?.width ?? this.size.cols,
       rows: this.scene?.height ?? this.size.rows,
       startedAt: Date.now(),
@@ -457,7 +459,7 @@ export class RecordingService {
       { cols: terminal.cols, rows: terminal.rows },
     )
     this.recorders.set(key, recorder)
-    const begun = recorder.begin()
+    const begun = recorder.begin(this.options.store.settings().terminalTheme)
     this.run(recorder)
     this.attach(recorder, terminal)
     this.publish(target.runtimeId, target.windowId)
@@ -645,10 +647,10 @@ export class RecordingService {
   private async tick(recorder: Recorder, segmentMs: number) {
     if (this.recorders.get(recorder.key) !== recorder) return
     if (recorder.failed) return void (await this.fail(recorder))
-    const settings = this.options.store.settings().recording
+    const { recording: settings, terminalTheme } = this.options.store.settings()
     const now = recorder.now()
     const rotating = now - recorder.segments.at(-1)!.at >= segmentMs
-    await (rotating ? recorder.rotate() : recorder.flush())
+    await (rotating ? recorder.rotate(terminalTheme) : recorder.flush())
     if (rotating && recorder.meta.mode === 'dashcam')
       await recorder.trim({ seconds: settings.dashcamSeconds, bytes: settings.dashcamBytes })
     let changed = false
@@ -684,7 +686,7 @@ export class RecordingService {
     const segments = [...recorder.segments]
     const blob = await this.options.assets.beginBlob()
     // The header gives the terminal the first event finds.
-    const header = (at: { cols: number; rows: number; startedAt: number }) =>
+    const header = (at: SegmentHead) =>
       blob.write(
         Buffer.from(
           castHeader({
@@ -692,11 +694,7 @@ export class RecordingService {
             rows: at.rows,
             timestamp: Math.floor(at.startedAt / 1000),
             title: meta.window,
-            theme: {
-              fg: cssColour(terminalTheme.foreground),
-              bg: cssColour(terminalTheme.background),
-              palette: terminalTheme.ansi.map(cssColour).join(':'),
-            },
+            theme: at.terminalTheme,
           }),
         ),
       )
@@ -790,7 +788,7 @@ export class RecordingService {
           continue
         }
         this.recorders.set(key, recorder)
-        void recorder.rotate()
+        void recorder.rotate(this.options.store.settings().terminalTheme)
         this.run(recorder)
         void this.tryOpen(recorder)
       } catch {

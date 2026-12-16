@@ -43,64 +43,93 @@
   --color-peach-950: oklch(22% 0.04 57);
 }
 
+/* Nuxt UI supplies the text, chrome, border and control scales. The canvas sits on muted,
+   cards and the sidebar on surface, headers and keys on elevated. */
 :root {
-  /* Canvas is a dense dark tool: rem-based component sizes follow a 13px root. */
   font-size: 13px;
-}
-/* Every colour, shadow and duration in the app is one of these tokens; a test rejects raw values
-   anywhere else. Text, surfaces and borders use Nuxt UI's semantic tokens, so stock components
-   and Canvas's own CSS share one scale:
-   - text: highlighted > default > toned > muted > dimmed;
-   - surfaces: default (content wells) < muted (app chrome and canvas) < --surface (what sits
-     on them: cards, sidebar, minimap, keyboard, preview dialog) < elevated (headers, keys, chips)
-     < accented (pressed, scrollbars);
-   - borders: default (app chrome) < accented (cards, controls).
-   Canvas surfaces are darker than Nuxt UI's defaults; the brand primary is peach 300, and cards
-   override --ui-primary with their own colour. Error and success are the status colours. */
-.dark {
-  --ui-primary: var(--ui-color-primary-300);
-  --ui-error: #f38ba8;
-  --ui-success: #94e2d5;
-  --ui-bg: var(--ui-color-neutral-950);
-  --ui-bg-muted: var(--ui-color-neutral-900);
+  color-scheme: light;
+  --ui-primary: var(--ui-color-primary-700);
+  --ui-error: #b1264c;
+  --ui-success: #106960;
+  --ui-warning: #7f541a;
+  --ui-info: var(--ui-color-info-700);
+  --ui-text-muted: color-mix(in oklab, var(--ui-color-neutral-600) 70%, var(--ui-color-neutral-500));
+  --ui-text-dimmed: var(--ui-color-neutral-500);
 
-  /* The scene: what is drawn straight on the canvas or its wallpaper. It is translucent, so any
-     wallpaper shows through and reads the same on the plain canvas. */
-  --scene-line: rgb(255 255 255 / 0.15);
-  --scene-line-strong: rgb(255 255 255 / 0.45);
+  --surface: var(--ui-bg);
+  --material: var(--ui-bg-elevated);
+  --control-edge: var(--ui-color-neutral-400);
+  --ink: 0 0 0;
+  --shadow-color: rgb(0 0 0 / 0.1);
+  --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.16);
+
+  --status-error: var(--ui-error);
+  --status-attention: var(--ui-error);
+  --status-done: var(--ui-success);
+  --status-working: var(--ui-warning);
+  --status-idle: #296b3b;
+  --status-unknown: #5b687f;
+  --note-yellow: #905718;
+  --note-blue: #33669a;
+  --note-green: var(--ui-success);
+  --note-pink: #8e4871;
+  --note-neutral: #54637a;
+  --asset-color: var(--status-unknown);
+
+  --scene-line: rgb(var(--ink) / 0.15);
+  --scene-line-strong: rgb(var(--ink) / 0.45);
   --scene-panel: color-mix(in oklab, var(--ui-bg-muted) 40%, transparent);
   --scene-tint: color-mix(in oklab, var(--ui-bg) 30%, transparent);
   --scene-dot: var(--ui-border-accented);
-  /* Between the canvas and a header: card bodies and panels that lift off the canvas. */
-  --surface: color-mix(in oklab, var(--ui-bg-muted) 60%, var(--ui-bg-elevated));
-  /* Covers inside a card: closed, loading, dropping, unavailable. */
   --scrim: color-mix(in oklab, var(--ui-bg) 80%, transparent);
-  /* The terminal theme's default background (shared/terminal-theme.ts) and the transition material
-     that covers a terminal without a wallpaper (CanvasStage.vue, wallpaper-material.ts); a test
-     keeps the copies equal. */
+  /* The workspace sets this from the shared terminal theme, independent of the UI. */
   --terminal-bg: #111317;
-  --material: #1b1f26;
-  /* Pages that are white by nature: PDFs, captured web pages, rendered previews. */
   --paper: #fff;
-  --scrollbar: var(--ui-color-neutral-600);
-  /* A program's progress (OSC 9;4) only adds light, so a card keeps its status colour under it:
-     the filled part of a header is lighter, with a sweep while it runs and a mark where it
-     stopped. A minimap block is already light, so there the unfilled part is dimmed instead. */
-  --progress-fill: rgb(255 255 255 / 0.09);
-  --progress-sweep: rgb(255 255 255 / 0.13);
-  --progress-edge: rgb(255 255 255 / 0.45);
-  --progress-rest: rgb(0 0 0 / 0.42);
+
+  /* Progress follows the contrast of the header. On the minimap, dim the remaining part. */
+  --progress-fill: rgb(var(--ink) / 0.09);
+  --progress-sweep: rgb(var(--ink) / 0.13);
+  --progress-edge: var(--scene-line-strong);
+  --progress-rest: color-mix(in srgb, var(--ui-bg) 42%, transparent);
   --progress-glint: rgb(255 255 255 / 0.55);
   --progress-mark: rgb(255 255 255 / 0.7);
 
-  --card-shadow: 0 5px 16px rgb(0 0 0 / 0.2);
-  --float-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
-  --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.33);
-  --key-rest-shadow: inset 0 1px 0 rgb(255 255 255 / 0.02), 0 1px 1px rgb(0 0 0 / 0.2);
+  --card-shadow: 0 5px 16px var(--shadow-color);
+  --float-shadow: 0 6px 20px var(--shadow-color);
+  --key-rest-shadow: inset 0 1px 0 rgb(255 255 255 / 0.02), 0 1px 1px var(--shadow-color);
   --key-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07);
-  --key-pressed-shadow: inset 0 1px 2px rgb(0 0 0 / 0.2);
-
+  --key-pressed-shadow: inset 0 1px 2px var(--shadow-color);
   --duration: 150ms;
+}
+
+.dark {
+  color-scheme: dark;
+  --ui-primary: var(--ui-color-primary-300);
+  --ui-error: #f38ba8;
+  --ui-success: #94e2d5;
+  --ui-warning: var(--ui-color-warning-400);
+  --ui-info: var(--ui-color-info-400);
+  --ui-text-muted: var(--ui-color-neutral-400);
+  --ui-bg: var(--ui-color-neutral-950);
+  --ui-bg-muted: var(--ui-color-neutral-900);
+
+  --surface: color-mix(in oklab, var(--ui-bg-muted) 60%, var(--ui-bg-elevated));
+  --material: #1b1f26;
+  --control-edge: var(--ui-color-neutral-600);
+  --ink: 255 255 255;
+  --shadow-color: rgb(0 0 0 / 0.2);
+  --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.33);
+  --progress-rest: rgb(0 0 0 / 0.42);
+
+  --status-working: #f9e2af;
+  --status-idle: #a6e3a1;
+  --status-unknown: #6c7086;
+  --note-yellow: #d6b565;
+  --note-blue: #76a8dd;
+  --note-green: #78b39a;
+  --note-pink: #cd91af;
+  --note-neutral: #919aa9;
+  --asset-color: #8796b3;
 }
 /* Tokens that templates use as utilities, the way Nuxt UI exposes its own (`border-scene`, `bg-paper`). */
 @theme inline {

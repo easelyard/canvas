@@ -25,7 +25,9 @@ export function useOriginPreview() {
     tab.opener = null
     tab.document.title = filename
     tab.document.body.textContent = t('panels.preview.siteStarting')
-    tab.document.documentElement.style.colorScheme = 'dark'
+    tab.document.documentElement.style.colorScheme = getComputedStyle(
+      document.documentElement,
+    ).colorScheme
     const context = apiContext()
     busy.value = true
     try {

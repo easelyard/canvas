@@ -30,7 +30,6 @@ import {
   refreshNotificationPermission,
   unlockNotificationSound,
 } from '../../composables/notifications/notification-settings'
-import { statusColor } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { toastAction } from '../../composables/notify'
 import { agentNotificationAllowed, useDnd } from '../../composables/workspace/dnd'
@@ -90,13 +89,22 @@ let timer: ReturnType<typeof setTimeout> | undefined,
 const summary = computed(() => attentionSummary(props.displayResources, agentMuted))
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const originalIcon = `${import.meta.env.BASE_URL}icons/canvas.svg`
+// The favicon is a standalone SVG on a permanently dark tile.
+const badgeColors = {
+  error: '#f38ba8',
+  attention: '#f38ba8',
+  working: '#f9e2af',
+  done: '#94e2d5',
+  idle: '#a6e3a1',
+  unknown: '#6c7086',
+}
 const favicon = computed(() => {
   const status = faviconStatus(props.displayResources, agentMuted)
   return status
     ? `data:image/svg+xml,${encodeURIComponent(
         canvasIcon.replace(
           '</svg>',
-          `<circle cx="51" cy="51" r="11" fill="${statusColor(status)}" stroke="#15191d" stroke-width="4"/></svg>`,
+          `<circle cx="51" cy="51" r="11" fill="${badgeColors[status]}" stroke="#15191d" stroke-width="4"/></svg>`,
         ),
       )}`
     : originalIcon

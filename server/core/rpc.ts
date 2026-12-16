@@ -1,6 +1,7 @@
 import { createConnection, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
+import { coreDisplay } from './display.ts'
 
 const HEADER = 9
 export const CORE_MAX_PAYLOAD = 16 * 1024 * 1024
@@ -156,6 +157,9 @@ export class CoreStream {
   }
   focus(focused: boolean): void {
     this.send(4, Buffer.from([focused ? 1 : 0]))
+  }
+  updateDisplay(): void {
+    this.send(5, Buffer.from(JSON.stringify(coreDisplay())))
   }
   credit(bytes: number): void {
     if (!Number.isInteger(bytes) || bytes < 0 || bytes > 0xffffffff)

@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { cssColour, terminalThemes } from '../../../../shared/terminal-theme.ts'
 
-// Every colour, type size, radius, shadow and transition length is a token from ui.css, so one
-// role looks the same on every surface. Data colours (program, status, note, file type, terminal
-// palette) live in TypeScript and are not stylesheets.
+// Shared colours, type sizes, radii, shadows and durations come from ui.css.
+// SVG image data and terminal palettes carry their own colours.
 const connection = path.resolve(import.meta.dirname, '../..')
 const project = path.resolve(import.meta.dirname, '../../../..')
 const tokens = 'assets/css/ui.css'
@@ -143,37 +143,7 @@ test('templates use token utilities, not raw colours or arbitrary sizes', () => 
   )
 })
 
-/** The sRGB hex of an OKLCH colour, as the browser paints it. */
-function oklchHex(lightness: number, chroma: number, hue: number) {
-  const a = chroma * Math.cos((hue * Math.PI) / 180),
-    b = chroma * Math.sin((hue * Math.PI) / 180)
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3,
-    m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3,
-    s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3
-  const linear = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ]
-  return `#${linear
-    .map((c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))
-    .map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0'))
-    .join('')}`
-}
-
-test('colours that cannot read a token are kept equal to it', () => {
-  const token = (name: string) => read(tokens).match(new RegExp(`--${name}: (#[0-9a-f]{6});`))?.[1]
-  assert.equal(
-    token('terminal-bg'),
-    `#${readFileSync(path.join(project, 'shared/terminal-theme.ts'), 'utf8').match(/\bbackground: 0x([0-9a-f]{6})/)?.[1]}`,
-  )
-  assert.match(read('utils/workspace/wallpaper-material.ts'), new RegExp(`fillStyle = '${token('material')}'`))
-  // The app chrome is the muted surface, neutral 900; the browser and installed app paint it too.
-  const [, lightness, chroma, hue] = read(tokens).match(/--color-canvas-900: oklch\(([\d.]+)% ([\d.]+) ([\d.]+)\)/)!
-  const chrome = oklchHex(Number(lightness) / 100, Number(chroma), Number(hue))
-  const html = readFileSync(path.join(project, 'web/index.html'), 'utf8')
-  const pwa = readFileSync(path.join(project, 'scripts/pwa.ts'), 'utf8')
-  assert.match(html, new RegExp(`name="theme-color" content="${chrome}"`))
-  assert.match(pwa, new RegExp(`theme_color: '${chrome}',\\s*background_color: '${chrome}'`))
-  assert.match(read('components/notifications/NotificationCenter.vue'), new RegExp(`stroke="${chrome}"`))
+test('the initial terminal background matches the shared default', () => {
+  const background = read(tokens).match(/--terminal-bg: (#[0-9a-f]{6});/)?.[1]
+  assert.equal(background, cssColour(terminalThemes.dark.background))
 })

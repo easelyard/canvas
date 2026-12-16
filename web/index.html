@@ -6,7 +6,34 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#15191d" />
+    <meta name="theme-color" />
+    <style>
+      html {
+        background: var(--ui-bg-muted, var(--chrome));
+      }
+    </style>
+    <script>
+      // Paint before the app loads. Nuxt UI owns the class from then on.
+      {
+        const root = document.documentElement
+        let mode
+        try {
+          mode = localStorage.getItem('vueuse-color-scheme')
+        } catch {}
+        if (
+          mode === 'dark' ||
+          (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        )
+          root.classList.add('dark')
+        const bar = document.querySelector('meta[name="theme-color"]')
+        const update = () => {
+          bar.content = root.classList.contains('dark') ? '#15191d' : '#f5f7fa'
+          root.style.setProperty('--chrome', bar.content)
+        }
+        update()
+        new MutationObserver(update).observe(root, { attributes: true, attributeFilter: ['class'] })
+      }
+    </script>
     <title>Canvas</title>
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/canvas.svg" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />

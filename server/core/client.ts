@@ -17,6 +17,7 @@ import { Events, Latest } from '../channels.ts'
 import {
   isClipboardPayload,
   nextPaint,
+  terminalMode,
   validateViewport,
   type Screen,
   type TransportExit,
@@ -164,6 +165,9 @@ class CoreWindowClient implements WindowTransport {
 
   async initialize(): Promise<WindowTransport> {
     this.owned.use(this.options.rpc.onClose(() => this.finish({ exitCode: 1 })))
+    this.owned.use(
+      terminalMode.subscribe(() => void this.enqueue(() => this.applyTheme()), { replay: false }),
+    )
     // Subscribe before reading documents; doc changes are not part of the terminal snapshot.
     const subscription = await this.options.rpc.subscribe({}, (event) => this.event(event))
     this.owned.defer(() => subscription.close())
@@ -198,6 +202,14 @@ class CoreWindowClient implements WindowTransport {
     } finally {
       clearTimeout(timeout)
     }
+  }
+
+  private applyTheme() {
+    for (const pane of this.attached.values()) {
+      pane.engine.applyTheme()
+      pane.stream?.updateDisplay()
+    }
+    this.render()
   }
 
   private enqueue(action: () => Promise<void> | void): Promise<void> {
@@ -317,6 +329,7 @@ class CoreWindowClient implements WindowTransport {
       return
     }
     try {
+      const mode = terminalMode.current
       const attached = await this.options.rpc.attach({
         terminal: pane.address,
         cols: pane.wanted.cols,
@@ -332,6 +345,8 @@ class CoreWindowClient implements WindowTransport {
       }
       pane.stream = attached.stream
       pane.resources.defer(() => attached.stream.close())
+      // An in-flight attach has no stream to receive a theme change.
+      if (mode !== terminalMode.current) attached.stream.updateDisplay()
       const nativeCols = Number(attached.terminal.cols),
         nativeRows = Number(attached.terminal.rows)
       validateViewport(nativeCols, nativeRows, 'core')

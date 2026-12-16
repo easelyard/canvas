@@ -1,3 +1,4 @@
+import { cssColour, terminalThemes, type TerminalMode } from '../../../../shared/terminal-theme.ts'
 import { uuid } from '../../api/api.ts'
 import { frameFits, showsCover } from '../../utils/terminal/resize-cover.ts'
 import { log, logging } from '../../utils/diagnostics/log.ts'
@@ -141,6 +142,18 @@ export function endFocusSize(session: Session) {
     focusResize: undefined,
     presentation: request.suspended ? session.state.presentation : undefined,
   })
+}
+
+export let terminalTheme: (typeof terminalThemes)[TerminalMode] = terminalThemes.dark
+export function setTerminalTheme(mode: TerminalMode = 'dark') {
+  const theme = terminalThemes[mode]
+  if (theme === terminalTheme) return
+  terminalTheme = theme
+  document.documentElement.style.setProperty('--terminal-bg', cssColour(theme.background))
+  for (const { painter, host } of sessions.values()) {
+    painter.setTheme(theme)
+    if (host) host.style.backgroundColor = painter.background
+  }
 }
 
 // The content font every terminal shows; the app loads it before any terminal mounts.

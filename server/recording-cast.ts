@@ -7,6 +7,7 @@
 // style only where it changes, then the cursor. A segment starts from nothing, so its first frame
 // clears the screen and writes every row. Canvas's own selection highlight is the viewer's, not
 // the window's, and is left out; so are links and images, which players do not show.
+import { terminalThemes, cssColour, type TerminalMode } from '../shared/terminal-theme.ts'
 import type { CellData, FrameData } from './herdr/wire.ts'
 import { cellWidth } from './ghostty/module.ts'
 import { SELECTED } from './herdr/screen.ts'
@@ -180,15 +181,20 @@ export function castHeader(header: {
   /** Unix seconds, when the first event happened. */
   timestamp: number
   title?: string
-  theme?: { fg: string; bg: string; palette: string }
+  theme: TerminalMode
 }): string {
+  const theme = terminalThemes[header.theme]
   return `${JSON.stringify({
     version: 3,
     term: {
       cols: header.cols,
       rows: header.rows,
       type: 'xterm-256color',
-      ...(header.theme ? { theme: header.theme } : {}),
+      theme: {
+        fg: cssColour(theme.foreground),
+        bg: cssColour(theme.background),
+        palette: theme.ansi.map(cssColour).join(':'),
+      },
     },
     timestamp: header.timestamp,
     ...(header.title ? { title: header.title.toWellFormed() } : {}),

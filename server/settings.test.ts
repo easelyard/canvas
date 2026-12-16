@@ -34,6 +34,7 @@ test('global font defaults do not write data; generic chains persist and publish
       ],
       ligatures: true,
     },
+    terminalTheme: 'light' as const,
     terminalCell: { width: 8, height: 18 },
     assetVersionLimit: 0,
   }

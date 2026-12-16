@@ -1,6 +1,7 @@
 import type { CellData } from '../herdr/wire.ts'
 import { ghostty, type GhosttyModule, type Pointer } from './module.ts'
-import { rgbBytes, terminalTheme } from '../../shared/terminal-theme.ts'
+import { terminalTheme } from '../transport.ts'
+import { rgbBytes } from '../../shared/terminal-theme.ts'
 import {
   CORE_CELL,
   type TerminalGraphicImage,
@@ -362,15 +363,7 @@ export class GhosttyTerminal {
     this.set('MODE_DEFAULT', g.out)
     g.view.setUint8(g.out, 1)
     this.set('DEFAULT_CURSOR_BLINK', g.out)
-    // Canvas's own colours are the defaults a program changes and resets.
-    for (const [option, colour] of [
-      ['COLOR_FOREGROUND', terminalTheme.foreground],
-      ['COLOR_BACKGROUND', terminalTheme.background],
-      ['COLOR_CURSOR', terminalTheme.cursor],
-    ] as const) {
-      g.bytes.set(rgbBytes(colour), g.out)
-      this.set(option, g.out)
-    }
+    this.applyTheme()
     this.palette = g.bytes.slice(
       this.get('COLOR_PALETTE_DEFAULT', this.k.palette),
       this.k.palette + 768,
@@ -382,6 +375,20 @@ export class GhosttyTerminal {
     this.set('PWD_CHANGED', callbacks.pwd)
     this.set('DESKTOP_NOTIFICATION', callbacks.notification)
     this.set('PROGRESS_REPORT', callbacks.progress)
+  }
+  /** Change the defaults underneath the program's own OSC colours. */
+  applyTheme() {
+    const { g } = this.k
+    const theme = terminalTheme()
+    for (const [option, colour] of [
+      ['COLOR_FOREGROUND', theme.foreground],
+      ['COLOR_BACKGROUND', theme.background],
+      ['COLOR_CURSOR', theme.cursor],
+    ] as const) {
+      g.bytes.set(rgbBytes(colour), g.out)
+      this.set(option, g.out)
+    }
+    this.colours = new Uint8Array(0)
   }
   /** Returns the terminal's memory to the module. Nothing else may be called afterwards. */
   free() {
@@ -686,9 +693,10 @@ export class GhosttyTerminal {
       )
         palette.set(index, rgb(p))
     }
+    const theme = terminalTheme()
     this.tint = {
-      ...(fg !== terminalTheme.foreground && { fg }),
-      ...(bg !== terminalTheme.background && { bg }),
+      ...(fg !== theme.foreground && { fg }),
+      ...(bg !== theme.background && { bg }),
       palette,
     }
     return true

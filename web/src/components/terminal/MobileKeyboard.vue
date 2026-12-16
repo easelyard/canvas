@@ -910,7 +910,7 @@ onBeforeUnmount(() => {
   min-width: 44px;
   padding: 0 6px;
   border: 1px solid var(--ui-border-accented);
-  border-bottom-color: var(--ui-color-neutral-600);
+  border-bottom-color: var(--control-edge);
   border-radius: calc(var(--ui-radius) * 1.5);
   /* Letter keys above modifier keys above the panel, as on a system keyboard. */
   background: color-mix(in oklab, var(--ui-bg-elevated) 60%, var(--ui-bg-accented));
@@ -975,7 +975,7 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
   touch-action: pan-y;
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
+  scrollbar-color: var(--control-edge) transparent;
 }
 .mobile-key-deck-row {
   flex: none;
@@ -1050,7 +1050,7 @@ onBeforeUnmount(() => {
 @media (hover: hover) {
   .mobile-keyboard button:hover:not(:disabled):not([aria-pressed='true']):not(.active) {
     background: var(--ui-bg-accented);
-    border-color: var(--ui-color-neutral-600);
+    border-color: var(--control-edge);
   }
 }
 </style>

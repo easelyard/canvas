@@ -119,13 +119,13 @@ test('lines are valid JSON and UTF-8 whatever text they carry', () => {
   assert.deepEqual(JSON.parse(line), [0.25, 'o', 'é�\x1b[0m'])
   assert.deepEqual(readInterval(line), { interval: 0.25, rest: '"o","é�\\u001b[0m"]\n' })
   assert.deepEqual(JSON.parse(withInterval(line, 0)), [0, 'o', 'é�\x1b[0m'])
-  const header = JSON.parse(castHeader({ cols: 80, rows: 24, timestamp: 1, title: 'w' }))
-  assert.deepEqual(header, {
-    version: 3,
-    term: { cols: 80, rows: 24, type: 'xterm-256color' },
-    timestamp: 1,
-    title: 'w',
-  })
+  const header = JSON.parse(
+    castHeader({ cols: 80, rows: 24, timestamp: 1, title: 'w', theme: 'light' }),
+  )
+  assert.equal(header.version, 3)
+  assert.equal(header.term.theme.bg, '#f7f8fa')
+  assert.equal(header.term.cols, 80)
+  assert.equal(header.title, 'w')
 })
 
 test('a dashcam drops its oldest segments past either limit, never the one being written', () => {

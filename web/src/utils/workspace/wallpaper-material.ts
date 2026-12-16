@@ -1,4 +1,4 @@
-/** A wallpaper's material: the opaque tinted image, and the size of the wallpaper it was made of. */
+/** A wallpaper's material: the translucent blurred image, and the size of the wallpaper it was made of. */
 export interface WallpaperMaterial {
   url: string
   width: number
@@ -16,7 +16,7 @@ const BLUR = (CELL * 2) / 3
 /** Cells repeated beyond the edge, so the blur fades outside the material and not into it. */
 const PAD = 4
 
-/** Bake an opaque wallpaper tint once; terminal output never enters this image. */
+/** CSS paints the current theme's base behind this one reusable wallpaper tint. */
 export async function wallpaperMaterial(url: string): Promise<WallpaperMaterial> {
   const image = new Image()
   image.src = url
@@ -48,8 +48,6 @@ export async function wallpaperMaterial(url: string): Promise<WallpaperMaterial>
   surface.width = surface.height = (8 + 2 * margin) * CELL
   const context = surface.getContext('2d')
   if (!context) throw new Error('No canvas')
-  context.fillStyle = '#1b1f26'
-  context.fillRect(0, 0, surface.width, surface.height)
   context.imageSmoothingQuality = 'high'
   context.globalAlpha = 0.22
   context.filter = `blur(${BLUR}px)`

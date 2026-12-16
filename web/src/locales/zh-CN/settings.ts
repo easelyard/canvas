@@ -49,6 +49,8 @@ export default {
   left: '左',
   center: '中',
   right: '右',
+  theme: '主题',
+  terminal: '终端',
   contentFont: '内容字体',
   addFont: '添加字体',
   add: '添加',

@@ -156,7 +156,7 @@ function minimapColor(node: GraphNode) {
       dnd.windowMuted(node.data.runtimeId, node.data.windowId) ? 'unknown' : node.data.status,
     )
   if (node.type === 'note') return noteColor(node.data.color)
-  return node.type === 'asset' ? '#8796b3' : 'transparent'
+  return node.type === 'asset' ? 'var(--asset-color)' : 'transparent'
 }
 </script>
 

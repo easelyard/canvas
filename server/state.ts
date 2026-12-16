@@ -759,6 +759,8 @@ export class Store extends EventEmitter {
     if (settings.assetVersionLimit !== previous.assetVersionLimit)
       this.assets.prune(settings.assetVersionLimit)
     transaction.commit()
+    if (settings.terminalTheme !== previous.terminalTheme)
+      this.emit('terminal-theme', settings.terminalTheme)
     this.changed(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
     return settings
   }

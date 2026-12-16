@@ -14,7 +14,6 @@ const urls = import.meta.glob<string>(
   [
     '../../../../node_modules/material-icon-theme/icons/*.svg',
     '!../../../../node_modules/material-icon-theme/icons/folder*.svg',
-    '!../../../../node_modules/material-icon-theme/icons/*_light.*',
   ],
   { query: '?url&no-inline', import: 'default', eager: true },
 )
@@ -22,8 +21,9 @@ const definitions: Record<string, { iconPath: string }> = iconDefinitions
 const resolve = fileIconResolver({ file, fileExtensions, fileNames, aliases: fileIconAliases })
 
 /** The icon for a file name; a name ending in `/` is a folder, shown open or closed. */
-export function fileIconUrl(filename: string, open = false) {
-  if (filename.endsWith('/')) return open ? folderOpen : folder
+export function fileIconUrls(filename: string, open = false) {
+  if (filename.endsWith('/')) return { dark: open ? folderOpen : folder }
   const path = definitions[resolve(filename)].iconPath
-  return urls[icons + path.slice(path.lastIndexOf('/') + 1)]
+  const svg = icons + path.slice(path.lastIndexOf('/') + 1)
+  return { dark: urls[svg], light: urls[svg.replace(/\.svg$/, '_light.svg')] }
 }

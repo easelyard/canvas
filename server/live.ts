@@ -17,7 +17,7 @@ import type { FrameData } from './herdr/wire.ts'
 import { listResources } from './runtimes.ts'
 import type { RuntimeConnection, Store } from './state.ts'
 import type { LiveTerminal, TerminalManager, TerminalTarget } from './terminals.ts'
-import { cssColour, terminalTheme } from '../shared/terminal-theme.ts'
+import type { TerminalMode } from '../shared/terminal-theme.ts'
 import {
   defaultLiveServer,
   livePageUrl,
@@ -99,19 +99,6 @@ function streamSocket(value: string | undefined): string | undefined {
   }
 }
 
-/** The stream's header, as a recording's: where it starts, and in what colours. */
-const streamHeader = (cols: number, rows: number) =>
-  castHeader({
-    cols,
-    rows,
-    timestamp: Math.floor(Date.now() / 1000),
-    theme: {
-      fg: cssColour(terminalTheme.foreground),
-      bg: cssColour(terminalTheme.background),
-      palette: terminalTheme.ansi.map(cssColour).join(':'),
-    },
-  })
-
 /**
  * One socket to the server's producer endpoint, and what the screen looks like as it last sent
  * it. A connection that opens begins with the stream's header and a full frame, so whatever it
@@ -131,14 +118,19 @@ class Connection {
 
   private readonly socket
 
-  constructor(socket: LiveSocket, size: { cols: number; rows: number }, onLost: () => void) {
+  constructor(
+    socket: LiveSocket,
+    theme: TerminalMode,
+    size: { cols: number; rows: number },
+    onLost: () => void,
+  ) {
     this.socket = socket
     this.size = size
     // A socket that never opens refuses the start rather than holding it forever.
     this.opening.promise.catch(() => {})
     socket.on('open', () => {
       this.connected = true
-      this.write(streamHeader(this.size.cols, this.size.rows))
+      this.write(castHeader({ ...this.size, timestamp: Math.floor(Date.now() / 1000), theme }))
       this.opening.resolve()
       this.frame()
     })
@@ -505,6 +497,7 @@ export class LiveService {
     const socket = this.options.connect?.(session.wsUrl) ?? socketFor(session.wsUrl)
     const connection = new Connection(
       socket,
+      this.options.store.settings().terminalTheme,
       session.grid
         ? { cols: session.grid.width, rows: session.grid.height }
         : { cols: session.terminal?.cols ?? 80, rows: session.terminal?.rows ?? 24 },
