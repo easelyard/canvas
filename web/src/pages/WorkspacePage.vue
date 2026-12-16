@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef, watch } from 'vue'
+import { useDark } from '@vueuse/core'
 import { isSystemCanvas } from '../../../shared/system-canvases'
 import type { CanvasNotification } from '../../../shared/notification'
 import { useI18n } from 'vue-i18n'
@@ -32,6 +33,7 @@ import { capturedApp } from '../composables/terminal/capture'
 import DirectoryDialog from '../components/terminal/DirectoryDialog.vue'
 import RichPasteDialog from '../components/terminal/RichPasteDialog.vue'
 import TerminalNode from '../components/terminal/TerminalNode.vue'
+import { setTerminalTheme } from '../composables/terminal/terminal-presentation'
 import { terminalReadFocus } from '../composables/terminal/terminal-read-focus'
 import UrlDialog from '../components/terminal/UrlDialog.vue'
 import WindowContentDialog from '../components/terminal/WindowContentDialog.vue'
@@ -44,6 +46,12 @@ import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 const { t } = useI18n()
 const scene = createCanvasScene()
 const { workspace, session, shell, focus, layout, morph, graph, view } = scene
+const dark = useDark()
+watch(
+  [() => workspace.settings?.terminalTheme, dark],
+  ([mode, dark]) => setTerminalTheme(mode ?? 'dark', dark ? 'dark' : 'light'),
+  { immediate: true, flush: 'sync' },
+)
 // A notice is an ordinary notification whose target is somewhere other than a window.
 function openNotice(notice: CanvasNotification) {
   void scene.reveal.openNotice(notice)

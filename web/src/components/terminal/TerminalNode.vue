@@ -809,6 +809,7 @@ function action(name: string) {
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
 const scene = useCanvasScene()
+const terminalMode = computed(() => scene.workspace.settings?.terminalTheme ?? 'dark')
 watch(scene.reveal.terminalAssets, (request) => {
   if (
     !request ||
@@ -949,6 +950,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       },
       `program-${frameStatus}`,
     ]"
+    :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-space-id="data.spaceId"
     :data-window-id="data.windowId"
@@ -973,6 +975,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   >
     <CardHeader
       class="terminal-header drag-handle"
+      :class="terminalMode"
       :split="mobileFocus"
       :edge="mobileFocus"
       :inert="mobilePreview || undefined"
@@ -1521,13 +1524,13 @@ async function resized(event: { params: { width: number; height: number; x: numb
   cursor: inherit;
 }
 .terminal-card.card-active {
-  --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--ui-border-inverted));
+  --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--frame-contrast));
 }
 .terminal-card.card-active.program-unknown {
   --frame-rest: var(--ui-text-toned);
 }
 .terminal-card.card-active .terminal-header {
-  background: color-mix(in srgb, var(--program-color) 27%, var(--ui-bg-elevated));
+  --terminal-tint: var(--terminal-active-tint);
 }
 /* The chips give way before the title does, and neither reaches the actions beside them. */
 .terminal-chips {

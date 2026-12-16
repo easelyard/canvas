@@ -306,6 +306,8 @@ html {
 }
 .terminal-header {
   position: relative;
+  color: var(--ui-text);
+  --ui-primary: var(--program-color);
   height: 30px;
   min-height: 30px;
   display: flex;
@@ -552,7 +554,7 @@ html {
   background: var(--program-color, var(--control-edge));
 }
 .terminal-card {
-  --frame-rest: color-mix(in srgb, var(--program-color, var(--control-edge)) 70%, var(--ui-border-accented));
+  --frame-rest: color-mix(in srgb, var(--program-color) 70%, var(--frame-edge));
   border-color: var(--frame-rest);
 }
 @media (hover: hover) {
@@ -561,7 +563,7 @@ html {
   }
 }
 .terminal-card.focused {
-  --frame-rest: color-mix(in srgb, var(--program-color, var(--control-edge)) 82%, var(--ui-border-inverted));
+  --frame-rest: color-mix(in srgb, var(--program-color) 82%, var(--frame-contrast));
 }
 .terminal-card.program-unknown:hover {
   --frame-rest: var(--ui-color-neutral-500);
@@ -569,8 +571,8 @@ html {
 .terminal-card.program-unknown.focused {
   --frame-rest: var(--ui-text-muted);
 }
-.terminal-card:not(.program-unknown) .terminal-header {
-  background: color-mix(in srgb, var(--program-color) 11%, var(--ui-bg-elevated));
+.terminal-card:is(.card-active, :not(.program-unknown)) .terminal-header {
+  background: color-mix(in srgb, var(--program-color) var(--terminal-tint), var(--ui-bg-elevated));
 }
 
 .graph-wrap.has-background {

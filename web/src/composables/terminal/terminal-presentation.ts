@@ -144,9 +144,15 @@ export function endFocusSize(session: Session) {
   })
 }
 
-export let terminalTheme: (typeof terminalThemes)[TerminalMode] = terminalThemes.dark
-export function setTerminalTheme(mode: TerminalMode = 'dark') {
-  const theme = terminalThemes[mode]
+// Only the viewer's defaults change against a contrasting canvas. Explicit cell and
+// window colours, program queries and recordings keep their original values.
+const mixedThemes = {
+  dark: { ...terminalThemes.dark, background: 0x20252d, foreground: 0xe0e4ea },
+  light: { ...terminalThemes.light, background: 0xeff1f4 },
+}
+export let terminalTheme: (typeof mixedThemes)[TerminalMode] = terminalThemes.dark
+export function setTerminalTheme(mode: TerminalMode, appearance: TerminalMode) {
+  const theme = (mode === appearance ? terminalThemes : mixedThemes)[mode]
   if (theme === terminalTheme) return
   terminalTheme = theme
   document.documentElement.style.setProperty('--terminal-bg', cssColour(theme.background))

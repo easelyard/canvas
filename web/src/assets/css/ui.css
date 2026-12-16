@@ -47,11 +47,15 @@
    cards and the sidebar on surface, headers and keys on elevated. */
 :root {
   font-size: 13px;
+  --terminal-bg: #111317;
+}
+:root,
+.light {
   color-scheme: light;
+  --terminal-tint: 3%;
+  --terminal-active-tint: 8%;
   --ui-primary: var(--ui-color-primary-700);
-  --ui-error: #b1264c;
-  --ui-success: #106960;
-  --ui-warning: #7f541a;
+  --ui-warning: var(--status-working);
   --ui-info: var(--ui-color-info-700);
   --ui-text-muted: color-mix(in oklab, var(--ui-color-neutral-600) 70%, var(--ui-color-neutral-500));
   --ui-text-dimmed: var(--ui-color-neutral-500);
@@ -63,12 +67,6 @@
   --shadow-color: rgb(0 0 0 / 0.1);
   --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.16);
 
-  --status-error: var(--ui-error);
-  --status-attention: var(--ui-error);
-  --status-done: var(--ui-success);
-  --status-working: var(--ui-warning);
-  --status-idle: #296b3b;
-  --status-unknown: #5b687f;
   --note-yellow: #905718;
   --note-blue: #33669a;
   --note-green: var(--ui-success);
@@ -82,14 +80,8 @@
   --scene-tint: color-mix(in oklab, var(--ui-bg) 30%, transparent);
   --scene-dot: var(--ui-border-accented);
   --scrim: color-mix(in oklab, var(--ui-bg) 80%, transparent);
-  /* The workspace sets this from the shared terminal theme, independent of the UI. */
-  --terminal-bg: #111317;
   --paper: #fff;
 
-  /* Progress follows the contrast of the header. On the minimap, dim the remaining part. */
-  --progress-fill: rgb(var(--ink) / 0.09);
-  --progress-sweep: rgb(var(--ink) / 0.13);
-  --progress-edge: var(--scene-line-strong);
   --progress-rest: color-mix(in srgb, var(--ui-bg) 42%, transparent);
   --progress-glint: rgb(255 255 255 / 0.55);
   --progress-mark: rgb(255 255 255 / 0.7);
@@ -104,9 +96,9 @@
 
 .dark {
   color-scheme: dark;
+  --terminal-tint: 11%;
+  --terminal-active-tint: 27%;
   --ui-primary: var(--ui-color-primary-300);
-  --ui-error: #f38ba8;
-  --ui-success: #94e2d5;
   --ui-warning: var(--ui-color-warning-400);
   --ui-info: var(--ui-color-info-400);
   --ui-text-muted: var(--ui-color-neutral-400);
@@ -121,9 +113,6 @@
   --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.33);
   --progress-rest: rgb(0 0 0 / 0.42);
 
-  --status-working: #f9e2af;
-  --status-idle: #a6e3a1;
-  --status-unknown: #6c7086;
   --note-yellow: #d6b565;
   --note-blue: #76a8dd;
   --note-green: #78b39a;
@@ -131,6 +120,41 @@
   --note-neutral: #919aa9;
   --asset-color: #8796b3;
 }
+
+/* Only the frame and header follow the terminal. The panels keep the app's UI colours. */
+:root:not(.dark),
+[data-terminal-theme='light'] {
+  --status-error: #b1264c;
+  --status-done: #106960;
+  --status-working: #7f541a;
+  --status-idle: #296b3b;
+  --status-unknown: #5b687f;
+  --frame-edge: var(--ui-color-neutral-300);
+  --frame-contrast: var(--ui-color-neutral-900);
+}
+:root.dark,
+[data-terminal-theme='dark'] {
+  --status-error: #f38ba8;
+  --status-done: #94e2d5;
+  --status-working: #f9e2af;
+  --status-idle: #a6e3a1;
+  --status-unknown: #6c7086;
+  --frame-edge: var(--ui-color-neutral-700);
+  --frame-contrast: var(--paper);
+}
+:root,
+[data-terminal-theme] {
+  --status-attention: var(--status-error);
+}
+:root,
+.terminal-header {
+  --ui-error: var(--status-error);
+  --ui-success: var(--status-done);
+  --progress-fill: rgb(var(--ink) / 0.09);
+  --progress-sweep: rgb(var(--ink) / 0.13);
+  --progress-edge: rgb(var(--ink) / 0.45);
+}
+
 /* Keep the terminal status hue. Small map tiles need a lighter fill than text on white. */
 .minimap-window {
   fill: oklch(from currentColor 74% clamp(0.055, c, 0.115) h);
