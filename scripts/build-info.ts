@@ -9,22 +9,20 @@ export function readBuildInfo(root = dirname(import.meta.dirname)): BuildInfo {
     version: string
   }
   const expected = process.env.CANVAS_RELEASE_REVISION
-  let revision: string | null = null,
-    dirty = false
+  // An unpacked source archive must never inherit a parent repository's revision.
+  const git = (...args: string[]) =>
+    execFileSync('git', ['--git-dir=.git', '--work-tree=.', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  let revision: string, dirty: boolean
   try {
-    revision = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    dirty = !!execFileSync('git', ['status', '--porcelain'], {
-      cwd: root,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    revision = git('rev-parse', 'HEAD')
+    dirty = !!git('status', '--porcelain')
   } catch (error) {
-    // Source archives can build without Git. Releases must prove their revision.
     if (expected) throw error
+    return { version, revision: null, dirty: false }
   }
   if (expected && (dirty || revision !== expected))
     throw new Error(`Release build requires a clean checkout of ${expected}. Check git status.`)

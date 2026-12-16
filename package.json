@@ -97,11 +97,9 @@
     "zod": "^4.6.7"
   },
   "files": [
-    "dist",
-    "!dist/preview",
-    "!dist/**/.vite/license.md",
-    "LICENSE",
-    "README.md"
+    "dist/canvas.mjs",
+    "dist/web",
+    "!dist/**/.vite/license.md"
   ],
   "description": "A browser workspace for local and SSH-connected herdr windows",
   "license": "Apache-2.0",
