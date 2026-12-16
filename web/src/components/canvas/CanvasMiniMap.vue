@@ -35,6 +35,7 @@ function clicked(event: MouseEvent, node: GraphNode) {
           <rect
             v-if="value(props.nodeColor, node) !== 'transparent'"
             class="minimap-card-backing"
+            :class="{ 'minimap-window-shape': node.type === 'terminal' }"
             :x="node.computedPosition.x"
             :y="node.computedPosition.y"
             :width="node.dimensions.width"
@@ -51,7 +52,8 @@ function clicked(event: MouseEvent, node: GraphNode) {
             :selected="node.selected"
             :dragging="node.dragging"
             :class="value(props.nodeClassName, node)"
-            :color="value(props.nodeColor, node)"
+            color="currentColor"
+            :style="{ color: value(props.nodeColor, node) }"
             :border-radius="slot.borderRadius"
             :stroke-color="value(props.nodeStrokeColor, node)"
             :stroke-width="slot.strokeWidth"
@@ -65,7 +67,6 @@ function clicked(event: MouseEvent, node: GraphNode) {
             :y="node.computedPosition.y"
             :width="node.dimensions.width"
             :height="node.dimensions.height"
-            :radius="slot.borderRadius"
           />
         </g>
       </g>

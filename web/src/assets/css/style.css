@@ -853,7 +853,18 @@ html {
   pointer-events: none;
 }
 .vue-flow__minimap-mask {
-  fill: color-mix(in oklab, var(--ui-bg) 70%, transparent);
+  fill: color-mix(in oklab, var(--ui-bg-muted) 36%, transparent);
+  stroke: var(--ui-text);
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  shape-rendering: geometricPrecision;
+}
+.minimap-window,
+.minimap-window-shape {
+  shape-rendering: geometricPrecision;
+  rx: 1.25%;
+  ry: 1.85%;
 }
 .minimap-card-backing {
   fill: var(--surface);

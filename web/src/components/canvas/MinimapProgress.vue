@@ -10,7 +10,6 @@ const props = defineProps<{
   y: number
   width: number
   height: number
-  radius?: number
 }>()
 const id = useId()
 const layers = computed(() => progressLayers(props.progress, { x: props.x, width: props.width }))
@@ -25,7 +24,7 @@ const layers = computed(() => progressLayers(props.progress, { x: props.x, width
   >
     <defs>
       <clipPath :id="`${id}-card`">
-        <rect :x="x" :y="y" :width="width" :height="height" :rx="radius" :ry="radius" />
+        <rect class="minimap-window-shape" :x="x" :y="y" :width="width" :height="height" />
       </clipPath>
       <clipPath :id="`${id}-filled`">
         <rect :x="layers.filled.x" :y="y" :width="layers.filled.width" :height="height" />

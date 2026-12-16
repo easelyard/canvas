@@ -131,6 +131,11 @@
   --note-neutral: #919aa9;
   --asset-color: #8796b3;
 }
+/* Keep the terminal status hue. Small map tiles need a lighter fill than text on white. */
+.minimap-window {
+  fill: oklch(from currentColor 74% clamp(0.055, c, 0.115) h);
+}
+
 /* Tokens that templates use as utilities, the way Nuxt UI exposes its own (`border-scene`, `bg-paper`). */
 @theme inline {
   --border-color-scene: var(--scene-line);
