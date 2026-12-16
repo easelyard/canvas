@@ -105,6 +105,11 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         comments: { legal: true },
+        entryFileNames: 'assets/[name]-[hash:12].js',
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith('.css'))
+            ? 'assets/[name]-[hash:12][extname]'
+            : 'assets/[name]-[hash][extname]',
         // Fetch syntax grammars and Office renderers only when first used. Subdirectories
         // stay out of the shell precache, which takes only `assets/*.js` at the top level.
         chunkFileNames: (chunk) =>
@@ -114,7 +119,7 @@ export default defineConfig({
             ? 'assets/office-preview/[name]-[hash].js'
             : chunk.moduleIds.some((id) => /\/@shikijs\/langs\/|\/shiki\/dist\/langs\//u.test(id))
               ? 'assets/code-preview/[name]-[hash].js'
-              : 'assets/[name]-[hash].js',
+              : 'assets/[name]-[hash:12].js',
       },
     },
   },
