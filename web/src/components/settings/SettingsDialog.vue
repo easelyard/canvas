@@ -22,7 +22,6 @@ import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
 import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
-import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
 import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
@@ -143,7 +142,6 @@ async function testNotification(kind: 'sound' | 'system') {
     if (valid()) testingNotification.value = undefined
   }
 }
-const viewportFits = ['cover', 'contain'].map((value) => ({ value, label: value }))
 // The stored log's size and the span of time it covers.
 const logSummary = computed(() => {
   const status = diagnosticLogStatus.value
@@ -162,6 +160,13 @@ watch(
   },
   { immediate: true },
 )
+// Keep all local choices aligned, including the optional cutout and developer settings.
+const localSelect = {
+  color: 'neutral',
+  class: 'w-48 max-w-[calc(100cqi-6rem)]',
+  ui: { content: 'min-w-max' },
+} as const
+const viewportFits = ['cover', 'contain']
 const interactiveWidgets = ['resizes-content', 'resizes-visual', 'overlays-content']
 const inputModes = computed(() => [
   { value: 'auto', label: t('settings.inputAuto') },
@@ -228,7 +233,6 @@ function saveTerminalTheme(terminalTheme: GlobalSettings['terminalTheme']) {
       notify.error,
     )
 }
-provideSegmentedFit()
 const separator = settingsSeparator
 // The switch shows on, off and waiting; text says only why the screen is not kept awake.
 const wakeStatus = computed(
@@ -316,20 +320,21 @@ defineExpose({ close })
           <template #local>
             <section class="settings-section">
               <UFormField :label="t('common.language')" orientation="horizontal" :ui="field">
-                <LanguageSelect />
+                <LanguageSelect v-bind="localSelect" />
               </UFormField>
               <UFormField :label="t('settings.theme')" orientation="horizontal" :ui="field">
                 <UColorModeSelect
-                  color="neutral"
-                  class="w-36 max-w-full"
+                  v-bind="localSelect"
+                  :ui="{ ...localSelect.ui, leading: 'hidden', base: 'ps-2.5' }"
                   :aria-label="t('settings.theme')"
                 />
               </UFormField>
               <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field">
-                <SegmentedControl
+                <USelect
+                  v-bind="localSelect"
                   v-model="inputMode"
                   :items="inputModes"
-                  :label="t('settings.inputMode')"
+                  :aria-label="t('settings.inputMode')"
                 />
               </UFormField>
               <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field">
@@ -369,10 +374,11 @@ defineExpose({ close })
               <USeparator :label="t('settings.cutout')" :ui="separator" />
               <section class="settings-section" :aria-label="t('settings.cutout')">
                 <UFormField :label="t('settings.position')" orientation="horizontal" :ui="field">
-                  <SegmentedControl
+                  <USelect
+                    v-bind="localSelect"
                     v-model="cutoutPosition"
                     :items="cutoutPositions"
-                    :label="t('settings.position')"
+                    :aria-label="t('settings.position')"
                   />
                 </UFormField>
                 <UFormField :label="t('settings.width')" :hint="`${n(displayedCutoutWidth)} px`">
@@ -517,10 +523,11 @@ defineExpose({ close })
                   orientation="horizontal"
                   :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
                 >
-                  <SegmentedControl
+                  <USelect
+                    v-bind="localSelect"
                     v-model="viewportFit"
                     :items="viewportFits"
-                    label="viewport-fit"
+                    aria-label="viewport-fit"
                   />
                 </UFormField>
                 <UFormField
@@ -529,10 +536,9 @@ defineExpose({ close })
                   :ui="{ ...field, label: `${field.label} font-mono font-normal text-muted` }"
                 >
                   <USelect
+                    v-bind="localSelect"
                     v-model="interactiveWidget"
                     :items="interactiveWidgets"
-                    color="neutral"
-                    class="w-36 max-w-full"
                     aria-label="interactive-widget"
                   />
                 </UFormField>
@@ -766,6 +772,7 @@ defineExpose({ close })
   }
 }
 .settings-section {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
