@@ -24,7 +24,7 @@ const layers = computed(() => progressLayers(props.progress, { x: props.x, width
   >
     <defs>
       <clipPath :id="`${id}-card`">
-        <rect class="minimap-window-shape" :x="x" :y="y" :width="width" :height="height" />
+        <rect class="minimap-card" :x="x" :y="y" :width="width" :height="height" />
       </clipPath>
       <clipPath :id="`${id}-filled`">
         <rect :x="layers.filled.x" :y="y" :width="layers.filled.width" :height="height" />

@@ -860,8 +860,8 @@ html {
   vector-effect: non-scaling-stroke;
   shape-rendering: geometricPrecision;
 }
-.minimap-window,
-.minimap-window-shape {
+.minimap-card,
+.minimap-card-backing {
   shape-rendering: geometricPrecision;
   rx: 1.25%;
   ry: 1.85%;

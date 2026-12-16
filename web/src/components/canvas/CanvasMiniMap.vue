@@ -35,13 +35,10 @@ function clicked(event: MouseEvent, node: GraphNode) {
           <rect
             v-if="value(props.nodeColor, node) !== 'transparent'"
             class="minimap-card-backing"
-            :class="{ 'minimap-window-shape': node.type === 'terminal' }"
             :x="node.computedPosition.x"
             :y="node.computedPosition.y"
             :width="node.dimensions.width"
             :height="node.dimensions.height"
-            :rx="slot.borderRadius"
-            :ry="slot.borderRadius"
             pointer-events="none"
           />
           <MiniMapNode
@@ -54,10 +51,8 @@ function clicked(event: MouseEvent, node: GraphNode) {
             :class="value(props.nodeClassName, node)"
             color="currentColor"
             :style="{ color: value(props.nodeColor, node) }"
-            :border-radius="slot.borderRadius"
             :stroke-color="value(props.nodeStrokeColor, node)"
             :stroke-width="slot.strokeWidth"
-            :shape-rendering="slot.shapeRendering"
             @click="clicked($event, node)"
           />
           <MinimapProgress
