@@ -78,11 +78,18 @@ const counts = computed(() => {
   )
 })
 
+/** Leave the drawer before an action hands focus to the canvas. */
+function canvasAction(action: () => void) {
+  return () => {
+    shell.sidebarOpen = false
+    action()
+  }
+}
 const createItems = computed<DropdownMenuItem[]>(() => [
   {
     label: t('app.addNote'),
     icon: 'i-lucide-sticky-note',
-    onSelect: () => void scene.windows.addNote(),
+    onSelect: canvasAction(scene.windows.addNote),
   },
   ...(assetsOn.value
     ? [
@@ -90,7 +97,7 @@ const createItems = computed<DropdownMenuItem[]>(() => [
           label: t('app.uploadFile'),
           icon: 'i-lucide-upload',
           disabled: props.fileDrop?.uploading,
-          onSelect: () => props.fileDrop?.chooseFiles(),
+          onSelect: canvasAction(() => props.fileDrop?.chooseFiles()),
         },
       ]
     : []),
@@ -188,13 +195,17 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   } else if (shell.mobile) actions.push(refresh, connectionsItem())
 
   if ((shell.fullscreen || shell.mobile) && scene.custom.value) {
-    actions.push({ label: t('app.addWindows'), icon: 'i-lucide-layers', onSelect: openAddWindows })
+    actions.push({
+      label: t('app.addWindows'),
+      icon: 'i-lucide-layers',
+      onSelect: canvasAction(openAddWindows),
+    })
     if (shell.fullscreen) actions.push(...createItems.value)
     if (shell.mobile && !scene.layout.editing.value)
       actions.push({
         label: t('app.layoutEdit'),
         icon: 'i-lucide-move',
-        onSelect: () => void scene.layout.start(),
+        onSelect: canvasAction(scene.layout.start),
       })
   }
   actions.push({ label: t('app.background'), icon: 'i-lucide-image', onSelect: editBackground })
