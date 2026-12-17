@@ -668,17 +668,35 @@ html {
 }
 
 .app-shell.canvas-fullscreen {
+  grid-template-areas: 'header workspace' 'sidebar workspace';
+}
+.canvas-fullscreen.sidebar-drawer {
   --app-header-height: var(--window-controls-height);
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 50;
-  background: var(--ui-bg-muted);
   grid-template: 'workspace' minmax(0, 1fr) / minmax(0, 1fr);
 }
+.sidebar.sidebar-open .workspace-header {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  height: auto;
+}
 .canvas-fullscreen > .workspace-header {
-  display: none;
+  padding-right: 10px;
+  background: var(--surface);
+  border-right: 1px solid var(--ui-border);
+  gap: 0;
+}
+.canvas-fullscreen .header-brand {
+  margin-right: 0;
+}
+.canvas-fullscreen > .workspace-header .canvas-menu-trigger {
+  width: 27px;
+  height: 27px;
+  justify-content: center;
+}
+.canvas-fullscreen > .workspace-header .canvas-menu-trigger svg {
+  width: 16px;
+  height: 16px;
 }
 .canvas-fullscreen .graph-wrap {
   width: 100%;

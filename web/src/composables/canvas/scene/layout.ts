@@ -220,6 +220,7 @@ export function useCanvasLayout(scene: CanvasScene) {
       !eligible()
     )
       return
+    shell.sidebarOpen = false
     scene.focus.clearContent()
     selected.value = ''
     error.value = ''

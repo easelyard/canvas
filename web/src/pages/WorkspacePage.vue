@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { useDark } from '@vueuse/core'
 import { isSystemCanvas } from '../../../shared/system-canvases'
 import type { CanvasNotification } from '../../../shared/notification'
@@ -60,6 +60,7 @@ function openNotice(notice: CanvasNotification) {
 useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
 const stage = useTemplateRef('stage')
+const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
 watch(
   () => shell.backgroundCanvas && workspace.state,
   () => {
@@ -102,7 +103,7 @@ watch(
       @go="scene.reveal.goToNotification"
     />
     <NotificationHost :portal="shell.overlayRoot" />
-    <CanvasHeader :file-drop="stage?.fileDrop ?? undefined" />
+    <CanvasHeader v-if="!drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
     <main
       class="workspace"
       :inert="(contentFontReady && shell.cardMaximized) || undefined"
@@ -120,7 +121,9 @@ watch(
         <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
       </template>
     </main>
-    <WorkspaceSidebar />
+    <WorkspaceSidebar>
+      <CanvasHeader v-if="drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
+    </WorkspaceSidebar>
     <ConnectionsPanel />
     <div
       v-if="contentFontReady && focus.maximized.value"

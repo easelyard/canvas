@@ -58,20 +58,15 @@ const agentList = (key: string) => ({
 watch([current, apiRevision, () => shell.sidebarDrawer], () => {
   openAgents.value = ''
 })
-watch(
-  () => shell.sidebarOpen,
-  (open) => {
-    if (!open) openAgents.value = ''
-    else {
-      scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
-      scene.menus.featureMenu.value = ''
-    }
-  },
-)
+watch([() => shell.sidebarOpen, () => shell.fullscreen && shell.sidebarDrawer], ([open]) => {
+  if (!open) openAgents.value = ''
+  scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
+  scene.menus.featureMenu.value = ''
+})
 watch(
   [scene.menus.display, scene.menus.canvas, scene.menus.create, scene.menus.featureMenu],
   (menus) => {
-    if (menus.some(Boolean)) shell.sidebarOpen = false
+    if (!shell.fullscreen && menus.some(Boolean)) shell.sidebarOpen = false
   },
 )
 
@@ -284,7 +279,6 @@ async function newCanvas() {
       />
     </div>
   </DefineNavigation>
-  <!-- A drawer on small screens and beside a fullscreen canvas; a fixed column otherwise. -->
   <USlideover
     v-if="shell.sidebarDrawer"
     v-model:open="shell.sidebarOpen"
@@ -300,15 +294,18 @@ async function newCanvas() {
     <template #content>
       <aside id="canvas-sidebar" class="sidebar sidebar-open">
         <BrandMark :size="24">
-          <UButton
-            class="sidebar-close ms-auto"
-            icon="i-lucide-x"
-            color="neutral"
-            variant="ghost"
-            size="xl"
-            :aria-label="t('app.closeCanvasList')"
-            @click="shell.sidebarOpen = false"
-          />
+          <div class="flex items-center justify-self-end gap-1">
+            <slot />
+            <UButton
+              class="sidebar-close"
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="xl"
+              :aria-label="t('app.closeCanvasList')"
+              @click="shell.sidebarOpen = false"
+            />
+          </div>
         </BrandMark>
         <ReuseNavigation />
       </aside>

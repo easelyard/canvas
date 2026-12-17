@@ -41,8 +41,7 @@ export const useShellStore = defineStore('shell', () => {
   const fullscreen = ref(false)
   /** A note or file card is maximized over the workspace. */
   const cardMaximized = ref(false)
-  /** The sidebar is a drawer on small screens and beside a fullscreen canvas. */
-  const sidebarDrawer = computed(() => mobile.value || narrow.value || fullscreen.value)
+  const sidebarDrawer = computed(() => mobile.value || narrow.value)
   const sidebarOpen = ref(false)
   const connectionsOpen = ref(false)
   const accountMenuOpen = ref(false)
@@ -120,7 +119,6 @@ export const useShellStore = defineStore('shell', () => {
 
   return {
     mobile,
-    narrow,
     viewport,
     viewportStyle,
     fullscreen,

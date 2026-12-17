@@ -8,7 +8,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 const { t } = useI18n()
 const scene = useCanvasScene()
-const { workspace, shell, camera, paging } = scene
+const { workspace, shell, camera, paging, view } = scene
 const fullscreen = camera.navigation.fullscreen
 const fitLabel = computed(() =>
   t(
@@ -58,7 +58,7 @@ const control = (pressed?: boolean) => ({
     @focusout.capture="camera.preserveFitTarget"
   >
     <UButton
-      v-if="fullscreen"
+      v-if="fullscreen && shell.sidebarDrawer"
       v-bind="control()"
       icon="i-lucide-menu"
       :title="t('app.openCanvasList')"
@@ -74,63 +74,65 @@ const control = (pressed?: boolean) => ({
       :aria-label="t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen')"
       @click="camera.navigation.toggleFullscreen"
     />
-    <UButton
-      v-if="scene.kind.value === 'overview'"
-      v-bind="control(paging.overviewPaged.value)"
-      icon="i-lucide-gallery-horizontal"
-      :title="t('app.pagedBrowsing')"
-      :aria-label="t('app.pagedBrowsing')"
-      @click="paging.toggle"
-    />
-    <UButton
-      v-if="scene.custom.value"
-      v-bind="control(!!scene.canvas.value?.snapToGrid)"
-      icon="i-lucide-magnet"
-      :title="t('app.snapToGrid')"
-      :aria-label="t('app.snapToGrid')"
-      @click="toggleSnap"
-    />
-    <template v-if="paging.active.value">
+    <template v-if="view.navigation">
       <UButton
-        v-for="item in paging.directions.value"
-        :key="item.direction"
+        v-if="scene.kind.value === 'overview'"
+        v-bind="control(paging.overviewPaged.value)"
+        icon="i-lucide-gallery-horizontal"
+        :title="t('app.pagedBrowsing')"
+        :aria-label="t('app.pagedBrowsing')"
+        @click="paging.toggle"
+      />
+      <UButton
+        v-if="scene.custom.value"
+        v-bind="control(!!scene.canvas.value?.snapToGrid)"
+        icon="i-lucide-magnet"
+        :title="t('app.snapToGrid')"
+        :aria-label="t('app.snapToGrid')"
+        @click="toggleSnap"
+      />
+      <template v-if="paging.active.value">
+        <UButton
+          v-for="item in paging.directions.value"
+          :key="item.direction"
+          v-bind="control()"
+          :icon="item.icon"
+          :title="item.label"
+          :aria-label="item.label"
+          :disabled="!paging.neighbor(item.direction)"
+          @pointerdown.prevent
+          @click="paging.move(item.direction)"
+        />
+      </template>
+      <UButton
+        v-if="!paging.active.value"
         v-bind="control()"
-        :icon="item.icon"
-        :title="item.label"
-        :aria-label="item.label"
-        :disabled="!paging.neighbor(item.direction)"
+        icon="i-lucide-zoom-out"
+        :title="t('app.zoomOut')"
+        :aria-label="t('app.zoomOut')"
+        @click="camera.zoomOut"
+      />
+      <UButton
+        v-if="scene.kind.value !== 'working-set'"
+        v-bind="control()"
+        class="canvas-fit"
+        :icon="fitIcon"
+        :disabled="!scene.graph.nodes.value.length"
+        data-preserve-content-focus
+        :title="fitLabel"
+        :aria-label="fitLabel"
         @pointerdown.prevent
-        @click="paging.move(item.direction)"
+        @click="camera.fit"
+      />
+      <UButton
+        v-if="!paging.active.value"
+        v-bind="control()"
+        icon="i-lucide-zoom-in"
+        :title="t('app.zoomIn')"
+        :aria-label="t('app.zoomIn')"
+        @click="camera.zoomIn"
       />
     </template>
-    <UButton
-      v-if="!paging.active.value"
-      v-bind="control()"
-      icon="i-lucide-zoom-out"
-      :title="t('app.zoomOut')"
-      :aria-label="t('app.zoomOut')"
-      @click="camera.zoomOut"
-    />
-    <UButton
-      v-if="scene.kind.value !== 'working-set'"
-      v-bind="control()"
-      class="canvas-fit"
-      :icon="fitIcon"
-      :disabled="!scene.graph.nodes.value.length"
-      data-preserve-content-focus
-      :title="fitLabel"
-      :aria-label="fitLabel"
-      @pointerdown.prevent
-      @click="camera.fit"
-    />
-    <UButton
-      v-if="!paging.active.value"
-      v-bind="control()"
-      icon="i-lucide-zoom-in"
-      :title="t('app.zoomIn')"
-      :aria-label="t('app.zoomIn')"
-      @click="camera.zoomIn"
-    />
   </div>
 </template>
 
@@ -142,7 +144,8 @@ const control = (pressed?: boolean) => ({
   gap: 2px;
 }
 .sidebar .canvas-toolbar {
-  width: 150px;
+  border-top: 1px solid var(--ui-border);
+  padding: 7px 8px;
   justify-content: space-between;
 }
 .mobile-layout .canvas-toolbar {

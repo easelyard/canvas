@@ -10,7 +10,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 4px;
   background: var(--surface);
   border-right: 1px solid var(--ui-border);
   z-index: 3;
@@ -46,6 +45,7 @@
 }
 .sidebar:not(.sidebar-open) > .sidebar-navigation {
   order: -1;
+  margin-inline: 4px;
 }
 .sidebar-navigation {
   flex: 1;
@@ -60,6 +60,16 @@
   align-items: center;
   column-gap: var(--sidebar-gap);
   padding-inline: 0;
+}
+.sidebar > .brand {
+  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr) auto;
+  container-type: inline-size;
+}
+/* Keep the mark and both actions when the wordmark no longer fits. */
+@container (width < 190px) {
+  .canvas-fullscreen .sidebar > .brand .brand-name {
+    visibility: hidden;
+  }
 }
 .sidebar .nav-item > :first-child {
   justify-self: center;
@@ -162,7 +172,7 @@
   align-items: center;
   border-top: 1px solid var(--ui-border);
   min-height: 55px;
-  padding: 10px 0;
+  padding: 10px 4px;
   gap: var(--sidebar-gap);
 }
 .sidebar-account {
@@ -232,7 +242,7 @@
   font-size: var(--text-xs);
 }
 .sidebar-open .sidebar-footer {
-  padding-block: 8px;
+  padding: 8px 0;
   min-height: 58px;
 }
 .sidebar-open .sidebar-account {

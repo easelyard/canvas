@@ -7,7 +7,9 @@ import CanvasToolbar from './CanvasToolbar.vue'
 
 const { workspace, view, shell, focus, graph, layout, menus, route } = useCanvasScene()
 const showMap = computed(() => view.minimap && contentFontReady.value && graph.nodes.value.length)
-const showBar = computed(() => view.navigation && !layout.editing.value)
+const showBar = computed(
+  () => (view.navigation || (shell.sidebarDrawer && shell.fullscreen)) && !layout.editing.value,
+)
 </script>
 
 <template>
@@ -26,19 +28,18 @@ const showBar = computed(() => view.navigation && !layout.editing.value)
 <style scoped>
 .canvas-controls {
   display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .sidebar .canvas-controls {
   flex: none;
   flex-direction: column-reverse;
-  padding-block: 8px;
 }
 .mobile-layout .canvas-controls {
   display: contents;
 }
 /* With no fixed sidebar, keep the keyboard controls just below the graph. */
 .sidebar-drawer:not(.mobile-layout) .canvas-controls {
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap-reverse;
   justify-content: center;
   flex-direction: row-reverse;

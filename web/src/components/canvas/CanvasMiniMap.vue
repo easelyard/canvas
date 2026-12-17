@@ -178,16 +178,19 @@ function release(event: PointerEvent) {
 <style scoped>
 .minimap-anchor {
   position: relative;
-  --map-width: 150px;
-  --map-height: 98px;
-  width: calc(var(--map-width) + 2px);
-  height: calc(var(--map-height) + 2px);
   flex: none;
+}
+.sidebar .minimap-anchor {
+  height: 105px;
+  border-top: 1px solid var(--ui-border);
+}
+.sidebar .minimap-anchor:not(.expanded) .minimap-panel {
+  border: none;
+  border-radius: 0;
 }
 .minimap-panel {
   position: absolute;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   background: var(--surface);
   border: 1px solid var(--ui-border-accented);
   border-radius: calc(var(--ui-radius) * 2);
@@ -195,8 +198,8 @@ function release(event: PointerEvent) {
   user-select: none;
 }
 .minimap-surface {
-  width: var(--map-width);
-  height: var(--map-height);
+  width: 100%;
+  height: 100%;
   touch-action: none;
 }
 .minimap-surface :deep(.vue-flow__minimap) {
@@ -217,8 +220,8 @@ function release(event: PointerEvent) {
   position: absolute;
   top: 8px;
   right: max(8px, env(safe-area-inset-right));
-  --map-width: 96px;
-  --map-height: 64px;
+  width: 98px;
+  height: 66px;
   z-index: 5;
   zoom: calc(1 / var(--ui-zoom));
 }
@@ -226,7 +229,6 @@ function release(event: PointerEvent) {
   top: max(8px, env(safe-area-inset-top));
 }
 .mobile-layout .minimap-panel {
-  inset: 0 0 auto auto;
   box-shadow: var(--float-shadow);
 }
 .compact {
@@ -240,7 +242,11 @@ function release(event: PointerEvent) {
 .compact:not(.expanded) .minimap-expand {
   inset: 0;
 }
+.mobile-layout .expanded .minimap-panel {
+  inset: 0 0 auto auto;
+}
 .expanded .minimap-panel {
+  inset: auto auto 0 0;
   z-index: 6;
   box-shadow: var(--float-shadow);
 }
@@ -252,8 +258,7 @@ function release(event: PointerEvent) {
 }
 .compact.expanded .minimap-panel {
   position: fixed;
-  bottom: 42px;
-  left: 50%;
+  inset: auto auto 42px 50%;
   transform: translateX(-50%);
 }
 .compact.expanded .minimap-surface {

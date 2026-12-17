@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UChip from '@nuxt/ui/components/Chip.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import { useOverviewMenu } from '../../composables/canvas/overview-menu'
 import BrandMark from '../BrandMark.vue'
 import SaveStatus from '../SaveStatus.vue'
 import { segment, write } from '../../api/api'
@@ -94,8 +95,13 @@ const createItems = computed<DropdownMenuItem[]>(() => [
       ]
     : []),
 ])
+const overviewItems = useOverviewMenu()
 const menuTrigger = useTemplateRef<{ $el: HTMLElement }>('menuTrigger')
-const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el)
+const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el, {
+  // Submenus are portalled. Only canvas gestures need dismissal during capture.
+  outside: (event) =>
+    event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),
+})
 /** A view switch that stays in the menu when toggled. */
 const toggle = (label: string, icon: string, model: 'minimap' | 'navigation') => ({
   type: 'checkbox' as const,
@@ -163,62 +169,55 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     if (shell.mobile) groups.push([connectionsItem()])
     return groups
   }
-  const custom = scene.custom.value
-  return [
-    [
-      ...(shell.mobile
-        ? [
-            {
-              label: t('app.refresh'),
-              icon: 'i-lucide-refresh-cw',
-              onSelect: () => void workspace.refresh(),
-            },
-            connectionsItem(),
-            ...(custom
-              ? [
-                  {
-                    label: t('app.addWindows'),
-                    icon: 'i-lucide-layers',
-                    onSelect: openAddWindows,
-                  },
-                  ...(scene.layout.editing.value
-                    ? []
-                    : [
-                        {
-                          label: t('app.layoutEdit'),
-                          icon: 'i-lucide-move',
-                          onSelect: () => void scene.layout.start(),
-                        },
-                      ]),
-                ]
-              : []),
-          ]
-        : []),
-      { label: t('app.background'), icon: 'i-lucide-image', onSelect: editBackground },
-    ],
-    [
-      dndItem.value,
-      toggle(t('app.minimap'), 'i-lucide-map', 'minimap'),
-      toggle(t('app.navigation'), 'i-lucide-panel-bottom', 'navigation'),
-    ],
-    ...(custom
-      ? [
-          [
-            {
-              label: t('app.renameCanvas'),
-              icon: 'i-lucide-pencil',
-              onSelect: () => void editCanvasName(scene.canvas.value),
-            },
-            {
-              label: t('app.deleteCanvas'),
-              icon: 'i-lucide-trash',
-              color: 'error' as const,
-              onSelect: () => void deleteCanvas(),
-            },
-          ],
-        ]
-      : []),
-  ]
+  const groups: DropdownMenuItem[][] = []
+  const actions: DropdownMenuItem[] = []
+  const refresh = {
+    label: t('app.refresh'),
+    icon: 'i-lucide-refresh-cw',
+    onSelect: () => void workspace.refresh(),
+  }
+  if (shell.fullscreen) {
+    groups.push([connectionsItem(), refresh])
+    actions.push({ type: 'label', label: scene.name.value, ui: { itemLabel: 'max-w-48 truncate' } })
+    if (scene.kind.value === 'overview')
+      actions.push({
+        label: t('app.filterSort'),
+        icon: 'i-lucide-list-filter',
+        children: overviewItems.value,
+      })
+  } else if (shell.mobile) actions.push(refresh, connectionsItem())
+
+  if ((shell.fullscreen || shell.mobile) && scene.custom.value) {
+    actions.push({ label: t('app.addWindows'), icon: 'i-lucide-layers', onSelect: openAddWindows })
+    if (shell.fullscreen) actions.push(...createItems.value)
+    if (shell.mobile && !scene.layout.editing.value)
+      actions.push({
+        label: t('app.layoutEdit'),
+        icon: 'i-lucide-move',
+        onSelect: () => void scene.layout.start(),
+      })
+  }
+  actions.push({ label: t('app.background'), icon: 'i-lucide-image', onSelect: editBackground })
+  groups.push(actions, [
+    dndItem.value,
+    toggle(t('app.minimap'), 'i-lucide-map', 'minimap'),
+    toggle(t('app.navigation'), 'i-lucide-panel-bottom', 'navigation'),
+  ])
+  if (scene.custom.value)
+    groups.push([
+      {
+        label: t('app.renameCanvas'),
+        icon: 'i-lucide-pencil',
+        onSelect: () => void editCanvasName(scene.canvas.value),
+      },
+      {
+        label: t('app.deleteCanvas'),
+        icon: 'i-lucide-trash',
+        color: 'error',
+        onSelect: () => void deleteCanvas(),
+      },
+    ])
+  return groups
 })
 watch(
   () => shell.backgroundCanvas,
@@ -251,9 +250,14 @@ const menuUi = ref({
 </script>
 
 <template>
-  <header class="workspace-header @container/header" :inert="hidden" :aria-hidden="hidden">
+  <header
+    class="workspace-header"
+    :class="{ '@container/header': !shell.fullscreen }"
+    :inert="hidden"
+    :aria-hidden="hidden"
+  >
     <BrandMark v-if="!shell.sidebarDrawer" class="header-brand" :size="21" />
-    <div class="flex min-w-0 flex-1 items-center gap-2">
+    <div v-if="!shell.fullscreen" class="flex min-w-0 flex-1 items-center gap-2">
       <UButton
         v-if="shell.sidebarDrawer"
         class="mobile-menu-trigger"
@@ -307,7 +311,10 @@ const menuUi = ref({
       class="header-actions flex shrink-0 items-center gap-1"
       :inert="workspace.pending || scene.layout.editing.value || undefined"
     >
-      <OverviewDisplayMenu v-if="scene.kind.value === 'overview' && !page" />
+      <OverviewDisplayMenu
+        v-if="!shell.fullscreen && scene.kind.value === 'overview' && !page"
+        :items="overviewItems"
+      />
       <template v-if="page && featureHeader">
         <UDropdownMenu
           v-for="menu in featureHeader.menus ?? []"
@@ -367,7 +374,7 @@ const menuUi = ref({
           />
         </template>
       </template>
-      <template v-if="scene.custom.value && !page">
+      <template v-if="!shell.fullscreen && scene.custom.value && !page">
         <UDropdownMenu
           v-model:open="menus.create.value"
           :items="createItems"
@@ -390,7 +397,11 @@ const menuUi = ref({
         v-model:open="menus.canvas.value"
         :modal="false"
         :items="menuItems"
-        :content="{ align: 'end', ...menuDismiss }"
+        :content="
+          shell.fullscreen && !shell.sidebarDrawer
+            ? { side: 'right', align: 'start', sideOffset: 13, ...menuDismiss }
+            : { align: 'end', ...menuDismiss }
+        "
         :ui="menuUi"
       >
         <UButton
@@ -406,7 +417,10 @@ const menuUi = ref({
         />
       </UDropdownMenu>
       <!-- Labelled actions form their own group, set apart from the icon actions. -->
-      <div v-if="!shell.mobile" class="header-labelled-actions ms-1 flex items-center gap-2">
+      <div
+        v-if="!shell.mobile && !shell.fullscreen"
+        class="header-labelled-actions ms-1 flex items-center gap-2"
+      >
         <UButton
           icon="i-lucide-server"
           color="neutral"
