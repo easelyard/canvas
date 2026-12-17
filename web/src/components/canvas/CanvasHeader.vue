@@ -97,11 +97,7 @@ const createItems = computed<DropdownMenuItem[]>(() => [
 const menuTrigger = useTemplateRef<{ $el: HTMLElement }>('menuTrigger')
 const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el)
 /** A view switch that stays in the menu when toggled. */
-const toggle = (
-  label: string,
-  icon: string,
-  model: 'minimap' | 'navigation' | 'autoYieldControls',
-) => ({
+const toggle = (label: string, icon: string, model: 'minimap' | 'navigation') => ({
   type: 'checkbox' as const,
   label,
   icon,
@@ -204,7 +200,6 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       dndItem.value,
       toggle(t('app.minimap'), 'i-lucide-map', 'minimap'),
       toggle(t('app.navigation'), 'i-lucide-panel-bottom', 'navigation'),
-      toggle(t('app.autoYieldControls'), 'i-lucide-mouse-pointer-2', 'autoYieldControls'),
     ],
     ...(custom
       ? [

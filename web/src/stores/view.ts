@@ -18,7 +18,6 @@ export type Feature = (typeof allFeatures)[number]
 export const useViewStore = defineStore('view', () => {
   const minimap = useLocalStorage('canvas:view:minimap', true, local)
   const navigation = useLocalStorage('canvas:view:navigation', true, local)
-  const autoYieldControls = useLocalStorage('canvas:view:auto-yield-controls', true, local)
   /**
    * The optional features the sidebar offers. What is kept is what this browser switched off, so a
    * Feature added later starts on, as each does.
@@ -66,7 +65,6 @@ export const useViewStore = defineStore('view', () => {
   return {
     minimap,
     navigation,
-    autoYieldControls,
     features,
     statuses,
     scope,

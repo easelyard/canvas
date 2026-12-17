@@ -6,7 +6,6 @@ import { segment, write } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
-// Floating camera controls. They yield to a terminal they overlap while it has focus.
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, camera, paging } = scene
@@ -41,7 +40,10 @@ async function toggleSnap() {
 const control = (pressed?: boolean) => ({
   color: pressed ? ('primary' as const) : ('neutral' as const),
   variant: pressed ? ('soft' as const) : ('ghost' as const),
-  size: 'sm' as const,
+  size:
+    !shell.sidebarDrawer && paging.active.value && scene.kind.value === 'overview'
+      ? ('xs' as const)
+      : ('sm' as const),
   square: true,
   'aria-pressed': pressed,
 })
@@ -53,7 +55,7 @@ const control = (pressed?: boolean) => ({
     class="canvas-toolbar"
     role="toolbar"
     :aria-label="t('app.navigation')"
-    :data-touch="shell.mobile || undefined"
+    @focusout.capture="camera.preserveFitTarget"
   >
     <UButton
       v-if="fullscreen"
@@ -134,26 +136,26 @@ const control = (pressed?: boolean) => ({
 
 <style scoped>
 .canvas-toolbar {
-  position: absolute;
-  left: 27px;
-  bottom: 25px;
-  z-index: 5;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
-  max-width: calc(100% - 54px);
+}
+.sidebar .canvas-toolbar {
+  width: 150px;
+  justify-content: space-between;
+}
+.mobile-layout .canvas-toolbar {
+  position: absolute;
+  left: max(10px, var(--ui-safe-left));
+  bottom: max(10px, var(--ui-safe-bottom));
+  z-index: 5;
+  max-width: calc(100% - 20px);
   padding: 4px;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);
   box-shadow: var(--float-shadow);
-  /* The graph surface cancels the interface scale; its controls take it back. */
-  zoom: var(--ui-zoom);
-}
-.canvas-toolbar[data-touch] {
-  left: max(10px, var(--ui-safe-left));
-  bottom: max(10px, var(--ui-safe-bottom));
-  max-width: calc(100% - 20px);
+  opacity: 0.8;
 }
 </style>

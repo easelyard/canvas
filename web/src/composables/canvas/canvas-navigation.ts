@@ -168,9 +168,7 @@ export function useCanvasNavigation(options: {
     if (
       !gesture &&
       !target?.closest('.terminal-preview-button, .overview-create') &&
-      target?.closest(
-        'button, a, input, select, .file-preview-host, .canvas-toolbar, .vue-flow__minimap',
-      )
+      target?.closest('button, a, input, select, .file-preview-host')
     )
       return
     if (!gesture) {
@@ -318,7 +316,7 @@ export function useCanvasNavigation(options: {
     const target = event.target instanceof Element ? event.target : undefined
     if (
       !target?.closest('.terminal-preview-button, .overview-create') &&
-      target?.closest('button, a, input, select, .canvas-toolbar')
+      target?.closest('button, a, input, select')
     )
       return
     if (
@@ -359,7 +357,6 @@ export function useCanvasNavigation(options: {
       return
     }
     const target = event.target instanceof Element ? event.target : undefined
-    if (target?.closest('.vue-flow__minimap, .canvas-toolbar')) return
     const body = target?.closest<HTMLElement>('.card-content')
     const active = !event.ctrlKey && body && contentOwnsWheel(body, event)
     const owner = wheelOwner.resolve(active ? body : null, performance.now(), event.ctrlKey)

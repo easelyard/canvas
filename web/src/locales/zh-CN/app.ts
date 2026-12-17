@@ -120,7 +120,7 @@ export default {
   background: '背景图片',
   minimap: '小地图',
   navigation: '导航条',
-  autoYieldControls: '控件自动避让',
+  expandMinimap: '展开小地图',
   doNotDisturb: '请勿打扰',
   renameCanvas: '重命名画布',
   windowNavigation: '窗口导航',

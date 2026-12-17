@@ -44,6 +44,9 @@
     scrollbar-width: thin;
   }
 }
+.sidebar:not(.sidebar-open) > .sidebar-navigation {
+  order: -1;
+}
 .sidebar-navigation {
   flex: 1;
   min-height: 0;

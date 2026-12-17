@@ -1,39 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, useTemplateRef, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueFlow } from '@vue-flow/core'
-import { useResizeObserver } from '@vueuse/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UEmpty from '@nuxt/ui/components/Empty.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import AssetNode from '../files/AssetNode.vue'
-import { noteColor, statusColor } from '../../utils/status'
 import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
 import TerminalNode from '../terminal/TerminalNode.vue'
 import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
-import { useDnd } from '../../composables/workspace/dnd'
-import { uiZoom } from '../../composables/ui-scale'
-import { needsAttention } from '../../utils/workspace/canvas-status'
 import { editConnection } from '../../composables/workspace/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
-import CanvasMiniMap from './CanvasMiniMap.vue'
-import CanvasToolbar from './CanvasToolbar.vue'
 import GroupNode from './GroupNode.vue'
 import OverviewCreateNode from './OverviewCreateNode.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import type { Node } from '@vue-flow/core'
-import type { GraphNodeType } from '../../composables/canvas/scene/graph'
 
-// The graph itself: cards on a pannable surface, with its minimap, toolbar and empty states.
+// The graph itself: cards on a pannable surface, with its editor and empty states.
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, view, camera, graph, layout, paging, focus, morph } = scene
 const { nodes, getViewport } = scene.flow
 const navigation = camera.navigation
 const fileDrop = useTemplateRef('fileDrop')
-/** A quieted terminal is not reported on the minimap either; its card keeps the real details. */
-const dnd = useDnd()
 
 /** Every canvas has its own background. */
 const background = computed(() =>
@@ -52,27 +41,6 @@ watchEffect(() => {
 })
 defineExpose({ fileDrop })
 
-// On a desktop the minimap stands on the bar at the bottom left, clear of the cards' header
-// actions and the notices at the bottom right: the toolbar, or while the layout is edited, its
-// bar. Both wrap and scale with the interface, so the minimap is placed where the bar is; with
-// neither, it takes the toolbar's place.
-const MINIMAP_GAP = 8
-const editBar = useTemplateRef('editBar')
-const minimapBase = computed(() => camera.toolbar.value || editBar.value || undefined)
-const minimapPlace = ref<Record<string, string>>({})
-function placeMinimap() {
-  const surface = navigation.surface.value,
-    base = minimapBase.value
-  if (!surface || !base) return void (minimapPlace.value = {})
-  const stage = surface.getBoundingClientRect(),
-    bar = base.getBoundingClientRect()
-  minimapPlace.value = {
-    '--minimap-left': `${bar.left - stage.left}px`,
-    '--minimap-bottom': `${stage.bottom - bar.top + MINIMAP_GAP}px`,
-  }
-}
-useResizeObserver(minimapBase, placeMinimap)
-watch([minimapBase, uiZoom], placeMinimap, { flush: 'post' })
 const status = computed(() =>
   workspace.pending ||
   (!contentFontReady.value && (nodes.value.length || focus.maximized.value)) ||
@@ -133,31 +101,6 @@ const empty = computed(() => {
         },
       }
 })
-const pageId = (node: Node) => `${node.data.runtimeId}/${node.data.windowId}`
-/** A node by its kind, so a check against a kind that no longer exists does not compile. */
-type GraphNode = Node & { type: GraphNodeType }
-function minimapClass(node: GraphNode) {
-  if (node.type === 'terminal')
-    return [
-      'minimap-card minimap-window',
-      node.data.statusFresh &&
-        !dnd.windowMuted(node.data.runtimeId, node.data.windowId) &&
-        needsAttention(node.data.status) &&
-        'minimap-pulse',
-      paging.active.value && paging.current.value?.id === pageId(node) && 'minimap-current',
-    ]
-      .filter(Boolean)
-      .join(' ')
-  return node.type === 'note' || node.type === 'asset' ? 'minimap-card' : 'minimap-decoration'
-}
-function minimapColor(node: GraphNode) {
-  if (node.type === 'terminal')
-    return statusColor(
-      dnd.windowMuted(node.data.runtimeId, node.data.windowId) ? 'unknown' : node.data.status,
-    )
-  if (node.type === 'note') return noteColor(node.data.color)
-  return node.type === 'asset' ? 'var(--asset-color)' : 'transparent'
-}
 </script>
 
 <template>
@@ -175,11 +118,9 @@ function minimapColor(node: GraphNode) {
     ]"
     :style="[
       scene.mica.style.value,
-      minimapPlace,
       morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` },
     ]"
     :data-page-window="paging.active.value ? paging.current.value?.id : undefined"
-    :data-controls="scene.controls.state.value"
     @focusout.capture="camera.preserveFitTarget"
     @mousedown.capture="camera.guardMiddleDrag"
     @wheel.capture="navigation.wheel"
@@ -210,7 +151,6 @@ function minimapColor(node: GraphNode) {
     <span id="canvas-card-move-help" hidden>{{ t('app.cardMoveHelp') }}</span>
     <div
       v-if="layout.editing.value"
-      ref="editBar"
       class="layout-edit-bar"
       role="toolbar"
       :aria-label="t('app.layoutEdit')"
@@ -268,20 +208,6 @@ function minimapColor(node: GraphNode) {
         <template #node-asset="nodeProps"><AssetNode v-bind="nodeProps" /></template>
         <template #node-group="nodeProps"><GroupNode v-bind="nodeProps" /></template>
         <template #node-create="nodeProps"><OverviewCreateNode v-bind="nodeProps" /></template>
-        <CanvasMiniMap
-          v-if="view.minimap"
-          :ref="(element) => (camera.minimap.value = element as { $el: HTMLElement })"
-          :aria-label="t('app.windowNavigation')"
-          :width="shell.mobile ? 96 : 150"
-          :height="shell.mobile ? 64 : 98"
-          :position="shell.mobile ? 'top-right' : 'bottom-left'"
-          :node-class-name="(node) => minimapClass(node as GraphNode)"
-          :node-color="(node) => minimapColor(node as GraphNode)"
-          :node-stroke-width="0"
-          :pannable="!paging.active.value"
-          :zoomable="!shell.mobile && !paging.active.value"
-          @node-click="camera.showFromMinimap"
-        />
       </VueFlow>
       <div
         v-if="status"
@@ -325,9 +251,6 @@ function minimapColor(node: GraphNode) {
       :title="t('app.exitFullscreen')"
       :aria-label="t('app.exitFullscreen')"
       @click="navigation.exitFullscreen"
-    />
-    <CanvasToolbar
-      v-if="!workspace.pending && view.navigation && !focus.terminal.value && !layout.editing.value"
     />
   </div>
 </template>

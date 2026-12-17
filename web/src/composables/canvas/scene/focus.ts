@@ -47,6 +47,7 @@ export function useCardFocus(scene: CanvasScene) {
       !workspace.pageVisible ||
       !windowFocused.value ||
       shell.modalOpen ||
+      scene.menus.minimap.value ||
       cardMenuOpen.value ||
       activeElement.value?.closest('[role="menu"]') ||
       shell.sidebarOpen ||
@@ -165,10 +166,7 @@ export function useCardFocus(scene: CanvasScene) {
       if (event instanceof PointerEvent && event.target.closest('.terminal-host'))
         prepareTerminalReadFocus(target)
       selected.value = target
-    } else if (
-      event.target.closest('.note-card, .file-card, .vue-flow__pane, .empty-state') &&
-      !event.target.closest('.canvas-toolbar, .vue-flow__minimap')
-    )
+    } else if (event.target.closest('.note-card, .file-card, .vue-flow__pane, .empty-state'))
       selected.value = undefined
   }
   useEventListener(window, ['pointerdown', 'keydown'], select, { capture: true, passive: true })

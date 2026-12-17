@@ -122,7 +122,7 @@ export default {
   background: 'Background image',
   minimap: 'Minimap',
   navigation: 'Navigation',
-  autoYieldControls: 'Auto-yield controls',
+  expandMinimap: 'Expand minimap',
   doNotDisturb: 'Do not disturb',
   renameCanvas: 'Rename canvas',
   windowNavigation: 'Window navigation',

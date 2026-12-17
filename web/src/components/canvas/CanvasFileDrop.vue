@@ -40,10 +40,7 @@ const error = ref('')
 const host = computed(() => marker.value?.parentElement)
 let current: AbortController | undefined
 const blank = (target: EventTarget | null) =>
-  target instanceof Element &&
-  !target.closest(
-    '.vue-flow__node,.vue-flow__minimap,.canvas-toolbar,.vue-flow__controls,button,input,textarea',
-  )
+  target instanceof Element && !target.closest('.vue-flow__node,button,input,textarea')
 // Observe before child editors stop bubbling, but never claim their drop.
 const accepting = () => props.enabled && !!props.canvasId
 function track(event: DragEvent) {

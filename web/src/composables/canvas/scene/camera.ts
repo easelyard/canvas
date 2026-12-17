@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import type { Node, NodeMouseEvent } from '@vue-flow/core'
+import type { Node } from '@vue-flow/core'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
@@ -42,7 +42,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   let resizeFrame = 0
 
   // --- Fit control: alternates between the focused card and the whole canvas. ---
-  const toolbar = scene.controls.toolbar
+  const toolbar = shallowRef<HTMLElement>()
   const toolbarTarget = ref<string>()
   const fittedCard = ref(false)
   /** Keeps a navigation fit aligned while the terminal's first native grid settles.
@@ -345,6 +345,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     blocked: () =>
       workspace.pending ||
       scene.menus.display.value ||
+      scene.menus.minimap.value ||
       shell.modalOpen ||
       scene.focus.maximized.value ||
       shell.sidebarOpen ||
@@ -393,7 +394,6 @@ export function useCanvasCamera(scene: CanvasScene) {
   return {
     navigation,
     toolbar,
-    minimap: scene.controls.minimap,
     fitsCard,
     preserveFitTarget,
     clearFit,
@@ -403,10 +403,6 @@ export function useCanvasCamera(scene: CanvasScene) {
     zoomIn: () => zoom(zoomIn),
     zoomOut: () => zoom(zoomOut),
     show,
-    showFromMinimap({ event, node }: NodeMouseEvent) {
-      event.stopPropagation()
-      void show(node)
-    },
     /** Any user input ends a navigation fit; the camera is theirs again. */
     release() {
       navigationFit.value = undefined

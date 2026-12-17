@@ -38,8 +38,6 @@ import type { CanvasScene } from './scene.ts'
 
 const NOTE_LIMIT = 200_000
 const cardTypes = ['terminal', 'note', 'asset'] as const
-/** The kinds of node a canvas draws: its cards, Overview's groups and its create tile. */
-export type GraphNodeType = (typeof cardTypes)[number] | 'group' | 'create'
 export const isCard = (node: Pick<Node, 'type'>) =>
   (cardTypes as readonly string[]).includes(node.type || '')
 /** A window's card in the node list, whichever canvas reference or system layout drew it. */
@@ -515,6 +513,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       !scene.route.request.value &&
       presented,
     blocked: () =>
+      scene.menus.minimap.value ||
       pointerDown.value ||
       settling.value ||
       !!scene.focus.activeElement.value?.closest('.card-content'),

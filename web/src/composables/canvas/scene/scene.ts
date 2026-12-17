@@ -27,7 +27,6 @@ import { useSessionStore } from '../../../stores/session.ts'
 import { useShellStore, type ScanTarget } from '../../../stores/shell.ts'
 import { useViewStore } from '../../../stores/view.ts'
 import { useWorkspaceStore } from '../../../stores/workspace.ts'
-import { useCanvasControls, type CanvasControls } from '../control-zone.ts'
 import { useMica, type Mica } from '../mica.ts'
 import {
   createFeatureHeader,
@@ -55,7 +54,13 @@ function stores() {
   }
 }
 function menus() {
-  return { display: ref(false), canvas: ref(false), create: ref(false), featureMenu: ref('') }
+  return {
+    display: ref(false),
+    minimap: ref(false),
+    canvas: ref(false),
+    create: ref(false),
+    featureMenu: ref(''),
+  }
 }
 
 /**
@@ -97,8 +102,6 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   reveal: WindowReveal
   cards: CardActions
   mica: Mica
-  /** The minimap and the toolbar, one zone for the pointer. */
-  controls: CanvasControls
   /** Open a canvas, saving what the current one has pending first. */
   visit(canvasId: string, target?: CanvasTarget): Promise<void>
 }
@@ -174,8 +177,6 @@ export function createCanvasScene(): CanvasScene {
     { immediate: true },
   )
 
-  // The controls' wake press is swallowed before any part below sees it.
-  scene.controls = useCanvasControls(scene)
   // State first; the parts below only read one another lazily.
   scene.focus = useCardFocus(scene)
   scene.layout = useCanvasLayout(scene)
@@ -318,6 +319,13 @@ export function createCanvasScene(): CanvasScene {
       event.composedPath().some((item) => item instanceof Element && item.role === 'menu')
     )
       return
+    if (scene.menus.minimap.value) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        scene.menus.minimap.value = false
+      }
+      return
+    }
     const panelOpen = shell.sidebarOpen || shell.connectionsOpen
     if (scene.layout.editing.value && event.key === 'Escape' && !panelOpen) {
       event.preventDefault()

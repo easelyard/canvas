@@ -219,21 +219,6 @@ html {
   background: transparent;
   box-shadow: none;
 }
-.vue-flow__minimap {
-  background: var(--surface);
-  border: 1px solid var(--ui-border-accented);
-  border-radius: calc(var(--ui-radius) * 2);
-  box-shadow: var(--float-shadow);
-  overflow: hidden;
-}
-.vue-flow__panel.vue-flow__minimap {
-  /* On the bar at the bottom left (CanvasStage.vue), or in the toolbar's place without one. */
-  margin: 0 0 var(--minimap-bottom, calc(25px * var(--ui-zoom)))
-    var(--minimap-left, calc(27px * var(--ui-zoom)));
-}
-.vue-flow__minimap svg {
-  display: block;
-}
 .runtime-group {
   border: 1px solid var(--scene-line);
   border-radius: calc(var(--ui-radius) * 4);
@@ -774,10 +759,6 @@ html {
 .mobile-layout .terminal-header {
   cursor: default;
 }
-.mobile-layout .vue-flow__panel.vue-flow__minimap {
-  margin: 8px max(8px, env(safe-area-inset-right)) 0 0;
-  touch-action: none;
-}
 .mobile-layout .focus-overlay {
   position: absolute;
   inset: var(--window-controls-height) 0 0;
@@ -850,11 +831,8 @@ html {
   overscroll-behavior: contain;
 }
 
-.vue-flow__minimap-mask,
-.vue-flow__minimap-node.minimap-decoration {
-  pointer-events: none;
-}
 .vue-flow__minimap-mask {
+  pointer-events: none;
   fill: color-mix(in oklab, var(--ui-bg-muted) 36%, transparent);
   stroke: var(--ui-text);
   stroke-width: 1.35;
@@ -909,14 +887,18 @@ html {
 .vue-flow__minimap-node.minimap-card {
   cursor: pointer;
   pointer-events: all;
+  stroke: var(--surface);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
 }
+.vue-flow__minimap-node.minimap-preview,
 .vue-flow__minimap-node.minimap-card:hover {
   filter: brightness(1.25);
 }
+.vue-flow__minimap-node.minimap-preview,
 .vue-flow__minimap-node.minimap-current {
   stroke: var(--ui-text);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
+  stroke-width: 1.25;
 }
 
 .mobile-card-preview .card-header-actions {
@@ -1107,39 +1089,6 @@ html {
   }
 }
 
-/* The minimap and the toolbar are one zone for the pointer (control-zone.ts), with one opacity:
-   at rest 80%; entered from outside a terminal, or holding keyboard focus, 100%; over a focused
-   terminal the pointer is on, 40%; entered from that terminal, gone: a terminal never has a
-   control showing over it that came from the terminal itself. Opaque surfaces share this one
-   channel. While dimmed they pass the pointer to the terminal; VueFlow's Panel owns an inline
-   pointer-events value, overridden only then. */
-.graph-wrap :is(.canvas-toolbar, .vue-flow__minimap) {
-  opacity: 0.8;
-  transition: opacity var(--duration) ease;
-}
-.graph-wrap[data-controls='engaged'] :is(.canvas-toolbar, .vue-flow__minimap),
-.graph-wrap:has(:is(.canvas-toolbar, .vue-flow__minimap):focus-within)
-  :is(.canvas-toolbar, .vue-flow__minimap) {
-  opacity: 1;
-}
-.graph-wrap:is([data-controls='covering'], [data-controls='yielding'])
-  :is(.canvas-toolbar, .vue-flow__minimap) {
-  opacity: 0.4;
-  pointer-events: none !important;
-}
-.graph-wrap[data-controls='yielding'] :is(.canvas-toolbar, .vue-flow__minimap) {
-  opacity: 0;
-}
-.graph-wrap:is([data-controls='covering'], [data-controls='yielding'])
-  :is(.canvas-toolbar, .vue-flow__minimap)
-  * {
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .graph-wrap :is(.canvas-toolbar, .vue-flow__minimap) {
-    transition: none;
-  }
-}
 /* Shell stacking: page layers (header, drawers, focus view) stay below --layer-overlays.
    Every Nuxt UI overlay portals into .overlay-root, the shell's last children, so dialogs,
    menus and nested dialogs stack among themselves by open order with no z-index of their own. */

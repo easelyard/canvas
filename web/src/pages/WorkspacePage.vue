@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UModal from '../components/CanvasModal.vue'
+import CanvasControls from '../components/canvas/CanvasControls.vue'
 import CanvasHeader from '../components/canvas/CanvasHeader.vue'
 import CanvasStage from '../components/canvas/CanvasStage.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
@@ -102,13 +103,13 @@ watch(
     />
     <NotificationHost :portal="shell.overlayRoot" />
     <CanvasHeader :file-drop="stage?.fileDrop ?? undefined" />
-    <WorkspaceSidebar />
     <main
       class="workspace"
       :inert="(contentFontReady && shell.cardMaximized) || undefined"
       :aria-hidden="(contentFontReady && shell.cardMaximized) || undefined"
     >
       <CanvasStage ref="stage" />
+      <CanvasControls v-if="shell.sidebarDrawer" />
       <template v-if="shell.featurePage && view.features.includes(shell.featurePage.feature)">
         <AssetTimeline
           v-if="shell.featurePage.feature === 'assets'"
@@ -119,6 +120,7 @@ watch(
         <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
       </template>
     </main>
+    <WorkspaceSidebar />
     <ConnectionsPanel />
     <div
       v-if="contentFontReady && focus.maximized.value"

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import { apiRevision } from '../../api/api'
+import CanvasControls from '../canvas/CanvasControls.vue'
 import BrandMark from '../BrandMark.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import InstancePicker from '../instances/InstancePicker.vue'
@@ -314,6 +315,8 @@ async function newCanvas() {
     </template>
   </USlideover>
   <aside v-else id="canvas-sidebar" class="sidebar" :inert="hidden" :aria-hidden="hidden">
+    <!-- Keep the toolbar next in the tab order after the last card. -->
+    <CanvasControls />
     <ReuseNavigation />
   </aside>
 </template>

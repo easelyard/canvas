@@ -12,7 +12,6 @@ const terminalPrefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:']
 const browserViews = new Set([
   'canvas:view:minimap',
   'canvas:view:navigation',
-  'canvas:view:auto-yield-controls',
   'canvas:view:features-off',
 ])
 

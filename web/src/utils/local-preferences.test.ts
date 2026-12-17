@@ -53,7 +53,6 @@ test('instance retirement clears every owned view without touching auth, browser
     'canvas:language',
     'canvas:session:a',
     'canvas:view:navigation',
-    'canvas:view:auto-yield-controls',
     'canvas:view:b:one',
     'canvas:file-mode:ab:file',
     'canvas:last-canvas:b',
@@ -107,7 +106,6 @@ test('unregistered preference namespaces are retired without touching sessions o
   const keep = [
     'canvas:view:minimap',
     'canvas:view:navigation',
-    'canvas:view:auto-yield-controls',
     'canvas:session:old-boot',
     'unrelated',
     'canvas:language',
