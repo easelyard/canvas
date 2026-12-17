@@ -202,13 +202,14 @@ export function createCanvasScene(): CanvasScene {
   })
 
   scene.visit = async (canvasId, target) => {
-    // Going to any canvas leaves a Feature's page.
-    shell.featurePage = null
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()
     scene.focus.clearContent()
     scene.windows.cancelReveal()
     shell.sidebarOpen = false
     if (canvasId === route.canvasId.value) {
+      // A different canvas dismisses the feature page when its route commits.
+      scene.morph.cancel()
+      shell.featurePage = null
       await scene.focus.close()
       if (!route.request.value && !target) return
     }
@@ -232,8 +233,7 @@ export function createCanvasScene(): CanvasScene {
     scene.windows.cancelReveal()
     if (!scene.reveal.target(next, false)) scene.reveal.cancel()
     if (scene.focus.cardId.value) void edits.flushNotes(String(from.params.canvas))
-    await scene.morph.leave(next, route.pendingTarget()?.anchor)
-    return true
+    return scene.morph.leave(next, route.pendingTarget()?.anchor)
   })
 
   // Arriving: every request starts from the canvas itself, then finds its camera.
@@ -289,6 +289,7 @@ export function createCanvasScene(): CanvasScene {
   watch(
     () => shell.featurePage?.feature,
     (feature) => {
+      if (feature) scene.morph.cancel()
       scene.menus.display.value = false
       scene.menus.featureMenu.value = ''
       scene.menus.create.value = false

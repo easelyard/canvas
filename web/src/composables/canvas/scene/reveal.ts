@@ -114,11 +114,8 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!online(target) || !holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
+    if (canvasId !== scene.route.canvasId.value) return scene.visit(canvasId)
     shell.featurePage = null
-    if (canvasId !== scene.route.canvasId.value) {
-      void scene.visit(canvasId)
-      return
-    }
     scene.graph.rebuild()
     await nextTick()
     if (isCurrentApi(context) && started === intent) void show()

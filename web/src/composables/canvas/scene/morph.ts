@@ -38,6 +38,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     if (animations === running) animations = []
   }
   const presentable = () =>
+    !scene.shell.featurePage &&
     scene.graph.presented() &&
     scene.workspace.resourcesLoaded &&
     scene.workspace.pageVisible &&
@@ -80,7 +81,9 @@ export function useCanvasMorph(scene: CanvasScene) {
     })
   }
   watch([scene.reducedMotion, () => scene.workspace.pageVisible], ([reduced, visible]) => {
-    if (reduced || !visible) cancel()
+    if (reduced || !visible) {
+      for (const animation of animations) animation.finish()
+    }
   })
 
   return {
