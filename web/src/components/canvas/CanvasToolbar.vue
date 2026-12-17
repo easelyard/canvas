@@ -74,7 +74,7 @@ const control = (pressed?: boolean) => ({
       :aria-label="t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen')"
       @click="camera.navigation.toggleFullscreen"
     />
-    <template v-if="view.navigation">
+    <template v-if="!fullscreen || !shell.sidebarDrawer || view.navigation">
       <UButton
         v-if="scene.kind.value === 'overview'"
         v-bind="control(paging.overviewPaged.value)"
