@@ -1,17 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type {
-  AutomationLogTarget,
-  AutomationSessionView,
-  AutomationTerminalView,
-} from '../../../../shared/automation'
+import type { AutomationSessionView, AutomationTerminalView } from '../../../../shared/automation'
 import { useTimeFormat } from '../../composables/time-format'
 import { setTerminalAccess, useAutomationPlace } from '../../composables/workspace/automation'
-import { rowsOf } from '../../utils/workspace/automation-entries'
 import PlaceLink from '../PlaceLink.vue'
 import SegmentedControl from '../SegmentedControl.vue'
-import AutomationTimeline from './AutomationTimeline.vue'
 
 // One terminal a session touched, as a card: where it is, what the session may do there now — a
 // level it can change in place — and, on the terminal's own page, everything it did. The card is
@@ -46,13 +40,6 @@ const level = computed({
       value === 'none' ? null : (value as 'read' | 'take'),
     ),
 })
-const target = computed<AutomationLogTarget>(() => props.terminal)
-/** What happened on this terminal alone, in its windows of time. */
-const dots = computed(() =>
-  props.session.timeline
-    .map((dot) => ({ ...dot, rows: rowsOf(dot.rows, target.value) }))
-    .filter((dot) => dot.rows.length),
-)
 const what = computed(() =>
   [
     props.terminal.reads && t('automation.reads', props.terminal.reads),
@@ -92,13 +79,9 @@ const what = computed(() =>
     <footer class="automation-terminal-actions">
       <SegmentedControl v-model="level" :items="levels" :label="t('automation.terminalAccess')" />
     </footer>
-    <!-- The terminal's own page: every window of its work, each action under its time. -->
-    <div v-if="detail" class="automation-terminal-log">
-      <AutomationTimeline :dots="dots" />
-    </div>
     <!-- The card leads to that page; the level above it stays where it is. -->
     <button
-      v-else
+      v-if="!detail"
       type="button"
       class="automation-terminal-open"
       :aria-label="`${t('automation.open')} ${terminal.window}`"
@@ -176,18 +159,5 @@ const what = computed(() =>
   outline: 2px solid var(--ui-primary);
   outline-offset: -1px;
   border-radius: inherit;
-}
-.automation-terminal-log {
-  display: grid;
-  gap: 6px;
-  margin-top: 2px;
-  padding: 6px 8px;
-  border-radius: calc(var(--ui-radius) * 1.5);
-  background: var(--ui-bg-muted);
-}
-.automation-terminal.detail .automation-terminal-log {
-  margin-top: 8px;
-  padding: 0;
-  background: transparent;
 }
 </style>

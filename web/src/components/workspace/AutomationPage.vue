@@ -22,10 +22,15 @@ import {
   useAutomationSessions,
   usePromptTitle,
 } from '../../composables/workspace/automation'
+import {
+  useTimelineMode,
+  type TimelineMode,
+} from '../../composables/workspace/automation-timeline-mode'
 import { confirmAction } from '../../composables/workspace/dialogs'
 import { useFeatureHeader } from '../../composables/workspace/feature-header'
 import { usePageSize } from '../../composables/paged-list'
 import { useWorkspaceStore } from '../../stores/workspace'
+import { rowsOf } from '../../utils/workspace/automation-entries'
 import FeatureEmpty from '../FeatureEmpty.vue'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureGroup from '../FeatureGroup.vue'
@@ -33,6 +38,7 @@ import FeaturePage from '../FeaturePage.vue'
 import FeaturePager from '../FeaturePager.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import PlaceLink from '../PlaceLink.vue'
+import SegmentedControl from '../SegmentedControl.vue'
 import AutomationGrantDialog from './AutomationGrantDialog.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
 import AutomationTerminalCard from './AutomationTerminalCard.vue'
@@ -120,14 +126,6 @@ const authorized = computed(() =>
 const visited = computed(() =>
   (session.value?.terminals ?? []).filter((terminal) => !terminal.access && !terminal.taken),
 )
-const sessionDots = computed(() =>
-  (session.value?.timeline ?? [])
-    .map((dot) => ({
-      ...dot,
-      rows: dot.rows.filter((row) => row.kind === 'event' && !row.target),
-    }))
-    .filter((dot) => dot.rows.length),
-)
 const granting = ref(false)
 /** The one prompt whose menu is open, by the prompt it belongs to. */
 const promptOpenId = ref<string>()
@@ -141,6 +139,19 @@ const activeTerminal = computed(() => {
       (item) => item.runtimeId === picked.runtimeId && item.windowId === picked.windowId,
     ) ?? picked
   )
+})
+const mode = useTimelineMode()
+const modes = computed<{ value: TimelineMode; label: string }[]>(() => [
+  { value: 'time', label: t('automation.timelineTime') },
+  { value: 'raw', label: t('automation.timelineRaw') },
+])
+
+// A terminal shows its own activity. The session shows events outside any terminal.
+const dots = computed(() => {
+  const target = activeTerminal.value
+  return (session.value?.timeline ?? [])
+    .map((dot) => ({ ...dot, rows: rowsOf(dot.rows, target) }))
+    .filter((dot) => dot.rows.length)
 })
 watch(
   () => props.focus,
@@ -201,10 +212,7 @@ useFeatureHeader(() => {
 </script>
 
 <template>
-  <FeaturePage v-if="focus && activeTerminal" ref="frame">
-    <AutomationTerminalCard v-if="session" :session="session" :terminal="activeTerminal" detail />
-  </FeaturePage>
-  <FeaturePage v-else-if="focus" ref="frame">
+  <FeaturePage v-if="focus" :key="activeTerminal?.windowId" ref="frame">
     <template #status>
       <FeatureFailure
         v-if="sessionFailure && session"
@@ -220,34 +228,49 @@ useFeatureHeader(() => {
       @retry="refreshSession"
     />
     <template v-else-if="session">
-      <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
-      <FeatureGroup v-if="authorized.length" :title="t('automation.terminalsAuthorized')">
-        <div class="automation-cards">
-          <AutomationTerminalCard
-            v-for="item in authorized"
-            :key="`${item.runtimeId}/${item.windowId}`"
-            :session="session"
-            :terminal="item"
-            @open="terminal = item"
+      <AutomationTerminalCard
+        v-if="activeTerminal"
+        :session="session"
+        :terminal="activeTerminal"
+        detail
+      />
+      <template v-else>
+        <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
+        <FeatureGroup v-if="authorized.length" :title="t('automation.terminalsAuthorized')">
+          <div class="automation-cards">
+            <AutomationTerminalCard
+              v-for="item in authorized"
+              :key="`${item.runtimeId}/${item.windowId}`"
+              :session="session"
+              :terminal="item"
+              @open="terminal = item"
+            />
+          </div>
+        </FeatureGroup>
+        <FeatureGroup v-if="visited.length" :title="t('automation.terminalsVisited')" rule>
+          <div class="automation-cards">
+            <AutomationTerminalCard
+              v-for="item in visited"
+              :key="`${item.runtimeId}/${item.windowId}`"
+              :session="session"
+              :terminal="item"
+              @open="terminal = item"
+            />
+          </div>
+        </FeatureGroup>
+        <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
+      </template>
+      <FeatureGroup v-if="dots.length" :title="t('automation.timeline')" rule>
+        <template #actions>
+          <SegmentedControl
+            v-model="mode"
+            class="ms-auto"
+            :items="modes"
+            :label="t('automation.timeline')"
           />
-        </div>
+        </template>
+        <AutomationTimeline :dots="dots" :mode="mode" />
       </FeatureGroup>
-      <FeatureGroup v-if="visited.length" :title="t('automation.terminalsVisited')" rule>
-        <div class="automation-cards">
-          <AutomationTerminalCard
-            v-for="item in visited"
-            :key="`${item.runtimeId}/${item.windowId}`"
-            :session="session"
-            :terminal="item"
-            @open="terminal = item"
-          />
-        </div>
-      </FeatureGroup>
-      <!-- What happened on a terminal is on its card; the session's own timeline keeps the rest. -->
-      <div v-if="sessionDots.length" class="automation-timeline-frame">
-        <AutomationTimeline :dots="sessionDots" />
-      </div>
-      <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
     </template>
   </FeaturePage>
   <FeaturePage v-else ref="frame">
@@ -361,10 +384,6 @@ useFeatureHeader(() => {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: stretch;
   gap: 12px;
-}
-.automation-timeline-frame {
-  padding: 8px var(--feature-page-gutter) 16px calc(var(--feature-page-gutter) + 3px);
-  border-top: 1px solid var(--ui-border);
 }
 .automation-request {
   margin: 0;

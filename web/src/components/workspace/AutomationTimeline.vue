@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { AutomationDot, AutomationLogTarget } from '../../../../shared/automation'
+import type { AutomationDot } from '../../../../shared/automation'
 import type { TimelineMode } from '../../composables/workspace/automation-timeline-mode'
-import { useTimelineMode } from '../../composables/workspace/automation-timeline-mode'
 import { useAutomationPlace } from '../../composables/workspace/automation'
 import { useTimeFormat } from '../../composables/time-format'
 import {
@@ -14,26 +13,21 @@ import {
   type AutomationEntry,
 } from '../../utils/workspace/automation-entries'
 import PlaceLink from '../PlaceLink.vue'
-import SegmentedControl from '../SegmentedControl.vue'
 
 // A session's timeline in time windows: each dot is one stretch of work, its time on a rail, then
 // what happened in it. A card packs a dot into one line — what was done, counted — and cuts it
 // with an ellipsis; a session's page lists each action under the dot, the ones that matter most
 // first, or every row as it was written, by time. The rows of one window are merged by action, so
 // a burst is one line, not one per row; the raw mode keeps every row.
-const props = defineProps<{ dots: AutomationDot[]; compact?: boolean }>()
+const props = defineProps<{ dots: AutomationDot[]; mode: TimelineMode | 'compact' }>()
 const { t } = useI18n()
 const time = useTimeFormat()
 const place = useAutomationPlace()
-const mode = useTimelineMode()
-const modes = computed<{ value: TimelineMode; label: string }[]>(() => [
-  { value: 'time', label: t('automation.timelineTime') },
-  { value: 'raw', label: t('automation.timelineRaw') },
-])
+const compact = computed(() => props.mode === 'compact')
 
 /** A dot's span: one time when it is one moment, else from its first to its last. */
 function span(dot: AutomationDot) {
-  const said = props.compact ? time.clock : time.when
+  const said = compact.value ? time.clock : time.when
   return dot.to - dot.from < 60_000 ? said(dot.from) : `${said(dot.from)} – ${said(dot.to)}`
 }
 const label = (entry: AutomationEntry) => entryLabel(entry, t)
@@ -41,74 +35,57 @@ const counted = (entry: AutomationEntry) =>
   entry.count > 1 && entry.kind !== 'read' && entry.kind !== 'write'
 /** A card's line: the window's actions folded into their kinds, counted, most telling first. */
 const summaries = computed(() =>
-  props.compact ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
+  compact.value ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
 )
 const entryKey = (entry: AutomationEntry, index: number) =>
   `${entry.kind}:${entry.target?.runtimeId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
-const target = (entry: AutomationEntry): AutomationLogTarget | undefined => entry.target
 /** Every row of every window, in the order the server kept them: newest first. */
 const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 </script>
 
 <template>
-  <div class="automation-timeline-wrap" :class="{ compact }">
-    <!-- A page keeps one choice for every session and terminal: folded by time, or as written. -->
-    <div v-if="!compact" class="automation-timeline-head">
-      <SegmentedControl v-model="mode" :items="modes" :label="t('automation.timeline')" />
-    </div>
-    <ol v-if="!compact && mode === 'raw'" class="automation-raw">
-      <li v-for="entry in raw" :key="entry.key" class="automation-raw-row">
-        <time class="automation-raw-time">{{ time.when(entry.at) }}</time>
-        <span class="automation-raw-what">{{ label(entry) }}</span>
-        <PlaceLink v-if="target(entry)" v-bind="place(target(entry)!)" />
-        <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>
-      </li>
-    </ol>
-    <ol v-else class="automation-timeline" :class="{ compact }">
-      <li
-        v-for="(dot, index) in dots"
-        :key="dot.id"
-        class="automation-entry"
-        :class="{ first: index === 0, last: index === dots.length - 1 }"
-      >
-        <span class="automation-entry-dot" aria-hidden="true" />
-        <div class="automation-entry-line">
-          <time class="automation-entry-time">{{ span(dot) }}</time>
-          <!-- A card keeps its dot on one line, cut with an ellipsis when it is long. -->
-          <span v-if="compact" class="automation-summary" :title="summaries[index]">
-            {{ summaries[index] }}
-          </span>
-          <ul v-else class="automation-entry-body">
-            <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">
-              <span>{{ label(entry) }}</span>
-              <PlaceLink v-if="target(entry)" v-bind="place(target(entry)!)" />
-              <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>
-            </li>
-          </ul>
-        </div>
-      </li>
-    </ol>
-  </div>
+  <ol v-if="mode === 'raw'" class="automation-raw">
+    <li v-for="entry in raw" :key="entry.key" class="automation-raw-row">
+      <time class="automation-raw-time">{{ time.when(entry.at) }}</time>
+      <span class="automation-raw-what">{{ label(entry) }}</span>
+      <PlaceLink v-if="entry.target" v-bind="place(entry.target)" />
+      <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>
+    </li>
+  </ol>
+  <ol v-else class="automation-timeline" :class="{ compact }">
+    <li
+      v-for="(dot, index) in dots"
+      :key="dot.id"
+      class="automation-entry"
+      :class="{ first: index === 0, last: index === dots.length - 1 }"
+    >
+      <span class="automation-entry-dot" aria-hidden="true" />
+      <div class="automation-entry-line">
+        <time class="automation-entry-time">{{ span(dot) }}</time>
+        <!-- A card keeps its dot on one line, cut with an ellipsis when it is long. -->
+        <span v-if="compact" class="automation-summary" :title="summaries[index]">
+          {{ summaries[index] }}
+        </span>
+        <ul v-else class="automation-entry-body">
+          <li v-for="(entry, at) in entriesOf(dot.rows)" :key="entryKey(entry, at)">
+            <span>{{ label(entry) }}</span>
+            <PlaceLink v-if="entry.target" v-bind="place(entry.target)" />
+            <span v-if="counted(entry)" class="automation-counts">×{{ entry.count }}</span>
+          </li>
+        </ul>
+      </div>
+    </li>
+  </ol>
 </template>
 
 <style scoped>
-.automation-timeline-wrap {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-/* A page's timeline is a section of its own: the mode switch closes its head, the rows below. */
-.automation-timeline-head {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
-}
 /* One rail down the left, a dot at each window's time: the newest at the top. A row is a dot
    column and a line; the dot is centred on the time's line, and the rail runs from this dot's
    centre to the next one's, across the row gap, so it starts and ends at a dot and passes
    neither. A list of one row has no rail. */
 .automation-timeline {
   --timeline-gap: 10px;
+  min-width: 0;
   display: grid;
   gap: var(--timeline-gap);
   margin: 0;

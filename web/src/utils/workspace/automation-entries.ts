@@ -56,14 +56,8 @@ function eventKey(row: AutomationEventRow) {
   return `${event}:${JSON.stringify(rest)}:${targetKey(target)}`
 }
 
-/**
- * The entries of these rows, merged by action and terminal and ordered by importance. With
- * `only`, one terminal's alone: that is how a terminal's own timeline reads.
- */
-export function entriesOf(
-  rows: readonly AutomationLogRow[],
-  only?: AutomationLogTarget,
-): AutomationEntry[] {
+/** Merge the selected rows by action and terminal, then order by importance. */
+export function entriesOf(rows: readonly AutomationLogRow[]): AutomationEntry[] {
   const entries = new Map<string, AutomationEntry>()
   const add = (key: string, entry: AutomationEntry) => {
     const found = entries.get(key)
@@ -73,7 +67,6 @@ export function entriesOf(
   for (const row of rows)
     if (row.kind === 'activity') {
       for (const item of row.terminals) {
-        if (only && !sameTarget(item, only)) continue
         if (item.reads)
           add(`read:${targetKey(item)}`, {
             kind: 'read',
@@ -90,7 +83,6 @@ export function entriesOf(
           })
       }
     } else {
-      if (only && !sameTarget(row.target, only)) continue
       add(eventKey(row), {
         kind: row.event,
         target: row.target,
@@ -142,13 +134,15 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
   }
 }
 
-/** The rows that concern one terminal, newest first. */
-export const rowsOf = (rows: readonly AutomationLogRow[], target: AutomationLogTarget) =>
-  rows.filter((row) =>
-    row.kind === 'activity'
-      ? row.terminals.some((item) => sameTarget(item, target))
-      : sameTarget(row.target, target),
-  )
+/** An activity row may include several terminals. Filter before either timeline mode reads it. */
+export function rowsOf(rows: readonly AutomationLogRow[], target?: AutomationLogTarget) {
+  return rows.flatMap<AutomationLogRow>((row) => {
+    if (row.kind === 'event') return sameTarget(row.target, target) ? [row] : []
+    if (!target) return []
+    const terminals = row.terminals.filter((item) => sameTarget(item, target))
+    return terminals.length ? [{ ...row, terminals }] : []
+  })
+}
 
 // A compact time window leads with its ending. Keep activity counts in display order.
 export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate): string {
@@ -181,13 +175,11 @@ export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate):
  */
 export function rawEntriesOf(
   rows: readonly AutomationLogRow[],
-  only?: AutomationLogTarget,
 ): Array<AutomationEntry & { key: string }> {
   const entries: Array<AutomationEntry & { key: string }> = []
   for (const row of rows)
     if (row.kind === 'activity') {
       for (const item of row.terminals) {
-        if (only && !sameTarget(item, only)) continue
         if (item.reads)
           entries.push({
             key: `read:${targetKey(item)}:${row.id}`,
@@ -206,7 +198,6 @@ export function rawEntriesOf(
           })
       }
     } else {
-      if (only && !sameTarget(row.target, only)) continue
       entries.push({
         key: `event:${row.id}`,
         kind: row.event,

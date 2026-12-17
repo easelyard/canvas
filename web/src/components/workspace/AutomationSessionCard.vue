@@ -94,7 +94,7 @@ const origin = computed(() => place(props.session))
     <AutomationTimeline
       v-if="!detail && session.timeline.length"
       :dots="session.timeline"
-      compact
+      mode="compact"
       class="automation-card-log"
     />
     <footer v-if="!ended" class="automation-card-actions">

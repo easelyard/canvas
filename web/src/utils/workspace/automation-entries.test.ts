@@ -55,11 +55,26 @@ test('entries come most telling first: a refusal, rights, the session, activity'
 })
 
 test('one terminal’s entries leave the others out', () => {
-  const entries = entriesOf(rows, target('w1'))
-  assert.deepEqual(
-    entries.map((entry) => entry.kind),
-    ['grant', 'read'],
+  const selected = rowsOf(
+    [
+      ...rows,
+      {
+        ...at(5),
+        kind: 'activity',
+        terminals: [
+          { ...target('w1'), reads: 0, writes: 1 },
+          { ...target('w2'), reads: 9, writes: 0 },
+        ],
+      },
+    ],
+    target('w1'),
   )
+  for (const entries of [entriesOf(selected), rawEntriesOf(selected)]) {
+    assert.deepEqual(
+      entries.map((entry) => entry.kind),
+      ['grant', 'read', 'write'],
+    )
+  }
   assert.equal(rowsOf(rows, target('w2')).length, 1)
 })
 
@@ -84,10 +99,6 @@ test('raw entries keep every row and both sides of an activity, as they were wri
       ['read', 3],
       ['refused', 2],
     ],
-  )
-  assert.deepEqual(
-    rawEntriesOf(rows, target('w1')).map((entry) => entry.kind),
-    ['grant', 'read'],
   )
   const busy: AutomationLogRow[] = [
     {
