@@ -233,7 +233,9 @@ export function createCanvasScene(): CanvasScene {
     scene.windows.cancelReveal()
     if (!scene.reveal.target(next, false)) scene.reveal.cancel()
     if (scene.focus.cardId.value) void edits.flushNotes(String(from.params.canvas))
-    return scene.morph.leave(next, route.pendingTarget()?.anchor)
+    return (
+      (await scene.morph.leave(next, route.pendingTarget()?.anchor)) || !route.pending(to.fullPath)
+    )
   })
 
   // Arriving: every request starts from the canvas itself, then finds its camera.

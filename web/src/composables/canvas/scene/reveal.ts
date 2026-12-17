@@ -115,6 +115,7 @@ export function useWindowReveal(scene: CanvasScene) {
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
     if (canvasId !== scene.route.canvasId.value) return scene.visit(canvasId)
+    scene.morph.cancel()
     shell.featurePage = null
     scene.graph.rebuild()
     await nextTick()

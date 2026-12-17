@@ -179,8 +179,10 @@ export function useCanvasCamera(scene: CanvasScene) {
   // --- The address: what is saved, and how a request becomes a camera. ---
   function location(): CanvasLocation {
     const instance = activeInstance.value.id,
-      canvas = scene.route.canvasId.value,
-      area = scene.paging.frame(),
+      canvas = scene.route.canvasId.value
+    // An empty canvas has no framing to restore when its first cards arrive.
+    if (scene.custom.value && !scene.canvas.value?.nodes.length) return { instance, canvas }
+    const area = scene.paging.frame(),
       page = scene.paging.current.value
     const viewport =
       area && scene.paging.active.value && page ? pageViewport(page, area) : getViewport()

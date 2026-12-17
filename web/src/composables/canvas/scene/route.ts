@@ -79,6 +79,8 @@ export function useCanvasRoute() {
     request,
     /** A navigation was refused or superseded before it arrived. */
     onAborted: aborted.on,
+    /** Let Vue Router cancel a superseded navigation without rolling back newer history. */
+    pending: (path: string) => arriving === path,
     /** The view the address names right now. */
     current: () => parseLocation(instanceId.value, canvasId.value, route.query),
     /** The target of a navigation that has not committed yet, for its leave guard. */
