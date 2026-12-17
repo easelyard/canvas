@@ -2,18 +2,11 @@
 import { computed, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vCardControl } from '../../composables/canvas/card-control'
-import { setWheelRule } from '../../composables/canvas/card-wheel'
 import { useDocumentFocus } from '../../composables/document-focus'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
-// The body of a card: where its content lives, scrolls and takes input. Every card follows one rule,
-// which the canvas reads from this element alone (`.card-content`, `data-content-active`, the
-// layer, a wheel rule): the canvas keeps the wheel and the keys until the user picks the content,
-// by a click inside or Enter on it, and the content keeps them until focus leaves. Content whose
-// every click does something (a list, a frame, a document) is picked through a layer over it, so
-// the picking click only picks; on a touch layout a tap acts at once, so there is no layer. A press
-// inside never drags the card or pans the canvas (v-card-control). A body whose wheel belongs
-// elsewhere, as a terminal's belongs to the program it runs, says so by its own wheel rule.
+// Keyboard focus picks a body. The wheel can scroll another body in the same card.
+// A layer keeps the first click on a document or list from also activating its contents.
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(
   defineProps<{
@@ -28,8 +21,6 @@ const props = withDefaults(
     /** The body's own tab stop: 0, -1 for focus by code only, or none when an editor inside holds focus. */
     tabindex?: 0 | -1 | null
     tag?: string
-    /** Decides the wheel over the body in place of the rule above: true keeps it here. */
-    wheel?: (event: WheelEvent) => boolean
   }>(),
   { tabindex: 0, tag: 'div' },
 )
@@ -51,9 +42,6 @@ const picked = computed(() => {
   )
 })
 watchEffect(() => (active.value = picked.value))
-watchEffect(() => {
-  if (body.value) setWheelRule(body.value, props.wheel)
-})
 function focus() {
   if (!props.readOnly) body.value?.focus({ preventScroll: true })
 }

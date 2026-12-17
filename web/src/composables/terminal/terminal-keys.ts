@@ -32,17 +32,6 @@ export function operable(session: Session) {
     !session.state.linkDoubt
   )
 }
-/** The wheel over this terminal scrolls it, rather than the canvas around it. */
-export function ownsWheel(session: Session, event: WheelEvent) {
-  return (
-    !event.ctrlKey &&
-    session.surface.contains(document.activeElement) &&
-    document.hasFocus() &&
-    operable(session) &&
-    !session.state.readOnly
-  )
-}
-
 /** A single key of a US keyboard; other text is an input method's and takes no modifiers. */
 const typedCharacter = (data: string) => /^[\x20-\x7e]$/.test(data)
 

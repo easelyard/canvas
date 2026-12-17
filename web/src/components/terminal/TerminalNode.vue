@@ -52,11 +52,7 @@ import { captureToolbarHeight } from '../../../../shared/capture'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
-import {
-  cachedTerminalView,
-  hasTerminalFrame,
-  terminalConsumesWheel,
-} from '../../composables/terminal/terminals'
+import { cachedTerminalView, hasTerminalFrame } from '../../composables/terminal/terminals'
 import '../../assets/css/terminal-grid.css'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
@@ -483,8 +479,7 @@ const assetsShownAt = ref(0)
 const assetsUnseen = computed(
   () => !assetsOpen.value && assets.unseen(props.data.runtimeId, props.data.windowId),
 )
-// Like the composer, open Assets hold focus on desktop (so Escape and the wheel reach them) and
-// hand it back to the terminal when they close.
+// On desktop, Assets take keyboard focus until closed.
 const assetsDropDown = ref<{ focus(): void }>()
 function closeAssets(focusTerminal = false) {
   if (!assetsOpen.value) return
@@ -1196,7 +1191,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
           {{ t('terminal.capture.app') }}
         </UButton>
       </CardContent>
-      <!-- The terminal's own input holds focus; its wheel goes to the program it runs. -->
       <CardContent
         v-if="keepTerminal"
         ref="hostContent"
@@ -1208,7 +1202,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :tabindex="null"
         :read-only="mobilePreview"
         :disabled="closed || showApp"
-        :wheel="terminalConsumesWheel"
         @pointerdown="contentPointerDown"
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />

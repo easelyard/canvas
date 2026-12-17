@@ -10,7 +10,6 @@ import {
   type PageDirection,
 } from '../../utils/canvas/overview-paging.ts'
 import { WheelOwner } from '../../utils/wheel-owner.ts'
-import { wheelRule } from './card-wheel.ts'
 import { cardKey, cardPressed } from './card-activation.ts'
 
 type Viewport = { x: number; y: number; zoom: number }
@@ -331,15 +330,8 @@ export function useCanvasNavigation(options: {
     }
   }
 
-  /**
-   * Card content scrolls natively once content of its card holds focus: the active
-   * body itself, or another content region of the same card such as a terminal's
-   * composer. A body with a wheel rule of its own decides by it instead. Header
-   * controls and unfocused cards never capture the canvas wheel.
-   */
-  function contentOwnsWheel(body: HTMLElement, event: WheelEvent) {
-    const rule = wheelRule(body)
-    if (rule) return rule(event)
+  // Scroll the body under the pointer while any content of its card holds focus.
+  function contentOwnsWheel(body: HTMLElement) {
     const focus = document.activeElement
     if (!document.hasFocus() || !focus || body.closest('[inert]')) return false
     if (body.dataset.contentActive === 'true' && body.contains(focus)) return true
@@ -358,7 +350,7 @@ export function useCanvasNavigation(options: {
     }
     const target = event.target instanceof Element ? event.target : undefined
     const body = target?.closest<HTMLElement>('.card-content')
-    const active = !event.ctrlKey && body && contentOwnsWheel(body, event)
+    const active = !event.ctrlKey && body && contentOwnsWheel(body)
     const owner = wheelOwner.resolve(active ? body : null, performance.now(), event.ctrlKey)
     if (owner) {
       cancelFeedback()

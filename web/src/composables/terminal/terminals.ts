@@ -8,7 +8,7 @@ import { clearDownloads } from '../files/downloads.ts'
 import { clearWindowStates, removeWindowStates } from './window-states.ts'
 import { clearDirectories } from './directories.ts'
 import { disposeSession } from './terminal-create.ts'
-import { focusTerminal, ownsWheel } from './terminal-keys.ts'
+import { focusTerminal } from './terminal-keys.ts'
 import {
   liveTerminalMetadata,
   metadataKey,
@@ -49,16 +49,6 @@ export function hasTerminalFrame(resource: Session['resource']): boolean {
 export function cachedTerminalView(runtimeId: string, windowId: string) {
   const [session] = windowSessions(runtimeId, windowId)
   return session ? { name: session.lastName } : undefined
-}
-/** The wheel over a focused terminal scrolls it, rather than the canvas around it. */
-export function terminalConsumesWheel(event: WheelEvent): boolean {
-  const target = event.target
-  return (
-    target instanceof Node &&
-    [...sessions.values()].some(
-      (session) => session.surface.contains(target) && ownsWheel(session, event),
-    )
-  )
 }
 export function focusWindow(
   runtimeId: string,
