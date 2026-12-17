@@ -185,13 +185,14 @@ function release(event: PointerEvent) {
   border-top: 1px solid var(--ui-border);
 }
 .sidebar .minimap-anchor:not(.expanded) .minimap-panel {
+  background: transparent;
   border: none;
   border-radius: 0;
 }
 .minimap-panel {
   position: absolute;
   inset: 0;
-  background: var(--surface);
+  background-color: var(--surface);
   border: 1px solid var(--ui-border-accented);
   border-radius: calc(var(--ui-radius) * 2);
   overflow: hidden;
@@ -236,6 +237,7 @@ function release(event: PointerEvent) {
   height: 28px;
 }
 .compact:not(.expanded) .minimap-panel {
+  background: transparent;
   position: static;
   border: none;
 }

@@ -86,7 +86,7 @@ watch(
       'has-display-cutout': hasSafeTop,
       'cutout-preview-active': shell.settingsOpen && shell.mobile && hasSafeTop,
     }"
-    :style="[shell.viewportStyle, contentFontStyle]"
+    :style="[shell.viewportStyle, contentFontStyle, scene.mica.style.value]"
     :data-content-font="appliedContentFont"
   >
     <NotificationCenter
@@ -133,10 +133,7 @@ watch(
         { 'card-focus-overlay': focus.card.value },
         morph.state.value && `canvas-morph-${morph.state.value.phase}`,
       ]"
-      :style="[
-        scene.mica.style.value,
-        morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` },
-      ]"
+      :style="morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` }"
     >
       <TerminalNode
         v-if="focus.terminal.value"

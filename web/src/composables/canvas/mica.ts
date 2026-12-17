@@ -54,9 +54,9 @@ export function coverBackground(material: Box, cover: Box, scale: number) {
 
 export interface Mica {
   /** The wallpaper the stage shows, with its opacity. The stage keeps it current. */
-  wallpaper: ShallowRef<{ material?: WallpaperMaterial; opacity: number } | undefined>
-  /** What the stage and a maximized card's overlay carry, for the covers inside them. */
-  style: ComputedRef<Record<string, string>>
+  wallpaper: ShallowRef<{ material: WallpaperMaterial; opacity: number } | undefined>
+  /** The shell shares one tinted image across its navigation and card covers. */
+  style: ComputedRef<Record<string, string> | undefined>
   add(cover: HTMLElement): void
   delete(cover: HTMLElement): void
 }
@@ -110,10 +110,11 @@ export function useMica(surface: Ref<HTMLElement | undefined>, moved: () => unkn
     wallpaper,
     style: computed(() => {
       const value = wallpaper.value
-      if (!value?.material) return { '--mica-image': 'none' }
-      // A faint wallpaper is a faint material: the plain material shows through as much.
-      const tint = `color-mix(in srgb, var(--material) ${(1 - value.opacity) * 100}%, transparent)`
-      return { '--mica-image': `linear-gradient(${tint}, ${tint}), url("${value.material.url}")` }
+      if (!value) return
+      return {
+        '--mica-image': `url("${value.material.url}")`,
+        '--mica-fade': `${(1 - value.opacity) * 100}%`,
+      }
     }),
     add(cover) {
       covers.add(cover)
@@ -136,7 +137,7 @@ export function useMicaCover(cover: Ref<HTMLElement | undefined>, shown: () => b
   const mica = inject(micaKey, undefined)
   if (!mica) return
   watch(
-    () => (shown() ? cover.value : undefined),
+    () => (mica.wallpaper.value && shown() ? cover.value : undefined),
     (element, _, onCleanup) => {
       if (!element) return
       mica.add(element)

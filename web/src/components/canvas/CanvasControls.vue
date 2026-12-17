@@ -45,8 +45,15 @@ const showBar = computed(
   flex-wrap: wrap-reverse;
   justify-content: center;
   flex-direction: row-reverse;
-  background: linear-gradient(var(--ui-border) 0 0) top / 100% 1px no-repeat var(--surface);
+  background-color: var(--surface);
+  position: relative;
   z-index: 9;
+}
+.sidebar-drawer:not(.mobile-layout) .canvas-controls::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 1px solid var(--ui-border);
 }
 .sidebar-drawer:not(.mobile-layout) .control {
   grid-template-columns: minmax(0, var(--track));

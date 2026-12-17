@@ -157,8 +157,8 @@ const control = (pressed?: boolean) => ({
   padding: 4px;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
-  background: var(--ui-bg-elevated);
+  --mica-base: var(--ui-bg-elevated);
+  background-color: var(--ui-bg-elevated);
   box-shadow: var(--float-shadow);
-  opacity: 0.8;
 }
 </style>

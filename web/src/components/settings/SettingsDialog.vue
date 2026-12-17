@@ -168,6 +168,11 @@ const localSelect = {
 } as const
 const viewportFits = ['cover', 'contain']
 const interactiveWidgets = ['resizes-content', 'resizes-visual', 'overlays-content']
+const micaOptions = computed(() => [
+  { value: 'off', label: t('settings.micaOff') },
+  { value: 'subtle', label: t('settings.micaSubtle') },
+  { value: 'standard', label: t('settings.micaStandard') },
+])
 const inputModes = computed(() => [
   { value: 'auto', label: t('settings.inputAuto') },
   { value: 'touch', label: t('settings.inputTouch') },
@@ -327,6 +332,14 @@ defineExpose({ close })
                   v-bind="localSelect"
                   :ui="{ ...localSelect.ui, leading: 'hidden', base: 'ps-2.5' }"
                   :aria-label="t('settings.theme')"
+                />
+              </UFormField>
+              <UFormField :label="t('settings.mica')" orientation="horizontal" :ui="field">
+                <USelect
+                  v-bind="localSelect"
+                  v-model="view.mica"
+                  :items="micaOptions"
+                  :aria-label="t('settings.mica')"
                 />
               </UFormField>
               <UFormField :label="t('settings.inputMode')" orientation="horizontal" :ui="field">

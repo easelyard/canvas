@@ -29,7 +29,7 @@ export const retainBackgrounds = (paths: Iterable<string>) => cache.retain(paths
 /** Switching canvases reuses the loaded image; changing sessions drops every object URL. */
 export function useBackgroundUrl(
   path: MaybeRefOrGetter<string | undefined>,
-  options: { material?: boolean } = {},
+  withMaterial: () => boolean = () => false,
 ) {
   const url = ref(''),
     material = ref<WallpaperMaterial>(),
@@ -52,7 +52,7 @@ export function useBackgroundUrl(
         if (current === serial && isCurrentApi(context) && reason?.name !== 'AbortError')
           error.value = reason
       })
-    if (options.material)
+    if (withMaterial())
       void cache
         .material(value, wallpaperMaterial)
         .then((result) => {
@@ -62,7 +62,7 @@ export function useBackgroundUrl(
           /* An undecodable wallpaper keeps the solid material fallback. */
         })
   }
-  watch([() => toValue(path), apiRevision], load, { immediate: true, flush: 'sync' })
+  watch([() => toValue(path), apiRevision, withMaterial], load, { immediate: true, flush: 'sync' })
   onBeforeUnmount(() => {
     serial++
   })

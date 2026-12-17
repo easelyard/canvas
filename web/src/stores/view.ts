@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import { defineStore } from 'pinia'
-import { useLocalStorage } from '@vueuse/core'
+import { useLocalStorage, useMediaQuery } from '@vueuse/core'
 import { activeInstance } from '../composables/instances/instances.ts'
 import {
   overviewFocusStatuses,
@@ -16,6 +16,11 @@ export type Feature = (typeof allFeatures)[number]
 
 /** How this browser shows canvases. Filters hide windows; arrangement never does. */
 export const useViewStore = defineStore('view', () => {
+  const mica = useLocalStorage<'off' | 'subtle' | 'standard'>('canvas:mica', 'subtle')
+  const solid = useMediaQuery('(prefers-reduced-transparency: reduce), (forced-colors: active)')
+  const micaStrength = computed(() =>
+    solid.value || mica.value === 'off' ? 0 : mica.value === 'standard' ? 1 : 0.62,
+  )
   const minimap = useLocalStorage('canvas:view:minimap', true, local)
   const navigation = useLocalStorage('canvas:view:navigation', true, local)
   /**
@@ -63,6 +68,8 @@ export const useViewStore = defineStore('view', () => {
   }
 
   return {
+    mica,
+    micaStrength,
     minimap,
     navigation,
     features,

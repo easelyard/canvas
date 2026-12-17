@@ -30,14 +30,16 @@ const background = computed(() =>
     ? scene.canvas.value?.background
     : workspace.systemBackgrounds[scene.kind.value],
 )
-const { url: backgroundUrl, material } = useBackgroundUrl(() => background.value?.url, {
-  material: true,
-})
-// What covers a card shows: the wallpaper as seen through the canvas, where the cover is.
+const opacity = computed(() => (background.value?.opacity ?? 0) * view.micaStrength)
+const { url: backgroundUrl, material } = useBackgroundUrl(
+  () => background.value?.url,
+  () => opacity.value > 0,
+)
 watchEffect(() => {
-  scene.mica.wallpaper.value = background.value
-    ? { material: material.value, opacity: background.value.opacity }
-    : undefined
+  scene.mica.wallpaper.value =
+    !shell.featurePage && material.value
+      ? { material: material.value, opacity: opacity.value }
+      : undefined
 })
 defineExpose({ fileDrop })
 
@@ -116,10 +118,7 @@ const empty = computed(() => {
       },
       morph.state.value && `canvas-morph-${morph.state.value.phase}`,
     ]"
-    :style="[
-      scene.mica.style.value,
-      morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` },
-    ]"
+    :style="morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` }"
     :data-page-window="paging.active.value ? paging.current.value?.id : undefined"
     @focusout.capture="camera.preserveFitTarget"
     @mousedown.capture="camera.guardMiddleDrag"

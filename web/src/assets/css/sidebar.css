@@ -10,7 +10,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background-color: var(--surface);
   border-right: 1px solid var(--ui-border);
   z-index: 3;
 }
