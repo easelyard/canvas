@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useMutationObserver, useResizeObserver } from '@vueuse/core'
+import { useToast } from '@nuxt/ui/composables/useToast'
+import type { TiptapEditorHTMLElement } from '@tiptap/core'
+import { uiZoom } from '../../composables/ui-scale'
+import { useDocumentFocus } from '../../composables/document-focus'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import {
+  notificationAtTop,
   notificationPortal,
   notificationSurface,
 } from '../../composables/notifications/notification-surface'
@@ -9,6 +15,83 @@ import {
 const props = defineProps<{ portal?: HTMLElement }>()
 const target = computed(() => notificationSurface.value || props.portal || document.body)
 let host: HTMLElement | undefined
+let placed = false
+let movement: Animation | undefined
+const { toasts } = useToast()
+const { activeElement } = useDocumentFocus()
+const { flow, reducedMotion } = useCanvasScene()
+const editing = computed(() => (toasts.value.length ? activeElement.value : null))
+const cursor = computed(() =>
+  editing.value?.closest('.terminal-surface')?.querySelector<HTMLElement>('.tg-cursor'),
+)
+
+function caretRect(element: Element) {
+  if (cursor.value) return cursor.value.getBoundingClientRect()
+  const editor = (element as TiptapEditorHTMLElement).editor
+  if (editor?.isEditable) return editor.view.coordsAtPos(editor.state.selection.head)
+  if (element.matches('input, textarea')) return element.getBoundingClientRect()
+}
+
+// Move the existing stack only on conflict. A newline should not send it back.
+function avoidCaret() {
+  if (!host || !toasts.value.length) return
+  const front = host.querySelector<HTMLElement>('[data-front="true"]')
+  const stack = front?.parentElement
+  if (!front || !stack) return
+  const move = placed && !reducedMotion.value
+  placed = true
+  if (!editing.value || host.matches(':hover, :focus-within')) return
+  const caret = caretRect(editing.value)
+  if (!caret || caret.bottom <= caret.top) return
+  const area = host.getBoundingClientRect()
+  const line = caret.bottom - caret.top
+  if (
+    caret.right + line < area.left ||
+    caret.left > area.right ||
+    caret.bottom < area.top ||
+    caret.top > area.bottom
+  )
+    return
+
+  // Reserve a line for typing and include the exposed edges of collapsed toasts.
+  const box = front.getBoundingClientRect()
+  const gap = Math.abs(parseFloat(stack.style.getPropertyValue('--gap'))) || 0
+  const height = box.height + gap * (toasts.value.length - 1) * uiZoom.value + line
+  const top = caret.top < area.top + height
+  const bottom = caret.bottom > area.bottom - height
+  if (top === bottom || bottom === notificationAtTop.value) return
+  notificationAtTop.value = bottom
+  movement?.cancel()
+  if (move) {
+    // Start at the current painted position, including a move already in progress.
+    const destination = bottom ? area.top : area.bottom - box.height
+    const offset = (box.top - destination) / uiZoom.value
+    movement = stack.animate([{ translate: `0 ${offset}px` }, { translate: '0 0' }], {
+      duration: 180,
+      easing: 'ease-out',
+    })
+  }
+}
+
+watch(
+  () => toasts.value.length,
+  (count) => {
+    if (!count) {
+      movement?.cancel()
+      placed = notificationAtTop.value = false
+    }
+  },
+)
+watch([editing, flow.viewport], avoidCaret, { flush: 'post' })
+useMutationObserver(cursor, avoidCaret, { attributeFilter: ['style', 'hidden'] })
+useMutationObserver(notificationPortal, avoidCaret, {
+  childList: true,
+  subtree: true,
+  attributeFilter: ['data-front'],
+})
+useResizeObserver(notificationPortal, avoidCaret)
+useEventListener(document, ['selectionchange', 'scroll'], avoidCaret, { capture: true })
+
 function show() {
   if (host?.isConnected && !host.matches(':popover-open')) host.showPopover()
 }
@@ -38,6 +121,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (notificationPortal.value === host) notificationPortal.value = undefined
+  notificationAtTop.value = false
   host?.remove()
 })
 useEventListener(document, 'fullscreenchange', () => {
@@ -53,24 +137,47 @@ useEventListener(document, 'fullscreenchange', () => {
    moving notifications outside the modal's DOM and keyboard focus scope. */
 .canvas-notification-host {
   position: fixed;
-  inset: calc(
-      var(--mobile-top, 0px) + var(--mobile-height, var(--ui-viewport-height)) -
-        max(12px, var(--mobile-safe-bottom, var(--ui-safe-bottom)))
-    )
-    max(12px, var(--ui-safe-right)) auto auto;
+  --top-gap: calc(
+    12px + max(var(--mobile-safe-top, var(--ui-safe-top)), var(--app-header-height, 0px))
+  );
+  --bottom-gap: max(12px, var(--mobile-safe-bottom, var(--ui-safe-bottom)));
+  inset: calc(var(--mobile-top, 0px) + var(--top-gap)) max(12px, var(--ui-safe-right)) auto auto;
+  height: calc(
+    var(--mobile-height, var(--ui-viewport-height)) - var(--top-gap) - var(--bottom-gap)
+  );
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
   width: min(384px, calc(var(--mobile-width, var(--ui-viewport-width)) - 24px));
-  height: 0;
   overflow: visible;
   color: inherit;
 }
+.canvas-notification-host:popover-open {
+  pointer-events: none;
+}
 .canvas-notification-host .canvas-notifications {
   position: absolute;
-  inset: auto 0 0;
+  inset-inline: 0;
+  pointer-events: auto;
   width: 100%;
   max-width: none;
+}
+/* Switching corners must not restart the entrance of an open toast. */
+.canvas-notifications > [data-state='open']:not([data-pulsing], [data-swipe]) {
+  animation-name: canvas-toast-in;
+}
+@keyframes canvas-toast-in {
+  from {
+    transform: translateY(calc(-100 * var(--translate-factor)));
+  }
+  to {
+    transform: var(--transform);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-notifications > [data-state='open'] {
+    animation: none;
+  }
 }
 </style>

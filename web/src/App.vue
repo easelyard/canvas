@@ -8,7 +8,10 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 import { apiRevision } from './api/api'
 import { useScreenWakeLock } from './composables/screen-wake-lock'
-import { notificationPortal } from './composables/notifications/notification-surface'
+import {
+  notificationAtTop,
+  notificationPortal,
+} from './composables/notifications/notification-surface'
 import TrustedPreviewDialog from './components/files/TrustedPreviewDialog.vue'
 import SignInView from './pages/SignInPage.vue'
 import { useSessionStore } from './stores/session'
@@ -50,11 +53,15 @@ const touchTheme = {
       :portal="shell.overlayRoot || false"
       :toaster="{
         portal: notificationPortal || false,
-        position: 'bottom-right',
+        position: notificationAtTop ? 'top-right' : 'bottom-right',
         max: 4 + shell.pinnedToasts,
         // One stack that opens on hover, which also pauses every toast's countdown.
         expand: false,
-        ui: { viewport: 'canvas-notifications' },
+        ui: {
+          viewport: notificationAtTop
+            ? 'canvas-notifications top-0'
+            : 'canvas-notifications bottom-0',
+        },
       }"
     >
       <NoticeHost />

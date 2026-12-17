@@ -2,6 +2,7 @@ import { computed, shallowRef } from 'vue'
 
 const surfaces = shallowRef<HTMLElement[]>([])
 export const notificationSurface = computed(() => surfaces.value.at(-1))
+export const notificationAtTop = shallowRef(false)
 export const notificationPortal = shallowRef<HTMLElement>()
 
 export function registerNotificationSurface(element: HTMLElement) {
