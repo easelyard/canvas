@@ -264,6 +264,7 @@ function release(event: PointerEvent) {
   max-height: calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 .minimap-heading {
+  contain: inline-size;
   height: 36px;
   display: flex;
   align-items: center;
