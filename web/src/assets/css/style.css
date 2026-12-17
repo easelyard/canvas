@@ -1100,6 +1100,7 @@ html {
    fullscreen punch hole is avoided by the card header itself (CardHeader). */
 @media (display-mode: window-controls-overlay) {
   :root {
+    --window-controls-color: var(--chrome);
     --window-controls-height: max(
       46px,
       calc((env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)) / var(--ui-zoom))
@@ -1117,10 +1118,25 @@ html {
     --app-header-height: var(--desktop-titlebar-height);
   }
   .app-shell:not(.canvas-fullscreen) > .workspace-header {
+    position: relative;
     padding-left: max(16px, calc(var(--desktop-titlebar-left) + 8px));
     padding-right: max(16px, calc(var(--desktop-titlebar-right) + 8px));
     -webkit-app-region: drag;
     app-region: drag;
+  }
+  /* Native controls can be shorter than the header. Match their color all the way down. */
+  .app-shell:not(.canvas-fullscreen) > .workspace-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    --fade: calc(2 * var(--app-header-height));
+    --left: var(--desktop-titlebar-left);
+    --right: var(--desktop-titlebar-right);
+    background:
+      linear-gradient(to right, var(--chrome) var(--left), transparent calc(var(--left) + min(var(--left), var(--fade)))),
+      linear-gradient(to left, var(--chrome) var(--right), transparent calc(var(--right) + min(var(--right), var(--fade))));
   }
   .login-screen {
     padding-top: max(24px, calc(var(--window-controls-height) + 16px));
