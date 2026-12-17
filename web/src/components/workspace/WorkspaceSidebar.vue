@@ -31,6 +31,17 @@ const [DefineNavigation, ReuseNavigation] = createReusableTemplate()
 const scene = useCanvasScene()
 const { workspace, session, shell, view } = scene
 const current = computed(() => (shell.featurePage ? undefined : scene.route.canvasId.value))
+// An action can focus its editor before the drawer finishes closing.
+function onCloseAutoFocus(event: Event) {
+  const focused = document.activeElement
+  if (
+    focused &&
+    focused !== document.body &&
+    event.target instanceof Element &&
+    !event.target.contains(focused)
+  )
+    event.preventDefault()
+}
 function openPage(feature: FeaturePage['feature']) {
   shell.sidebarOpen = false
   void scene.reveal.openFeaturePage(feature)
@@ -282,6 +293,7 @@ async function newCanvas() {
   <USlideover
     v-if="shell.sidebarDrawer"
     v-model:open="shell.sidebarOpen"
+    :content="{ onCloseAutoFocus }"
     side="left"
     :title="t('app.canvases')"
     :description="t('app.openCanvasList')"
