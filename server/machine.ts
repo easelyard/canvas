@@ -29,8 +29,8 @@ import {
 const BOOTSTRAP = String.raw`set -u
 hash=$1
 action=$2
-probe='const [major, minor] = process.versions.node.split(".").map(Number)
-if (major < 26 || (major === 26 && minor < 8)) process.exit(1)
+probe='const [major, minor, patch] = process.versions.node.split(/[.-]/).map(Number)
+if (major < 26 || (major === 26 && (minor < 15 || (minor === 15 && patch < 1)))) process.exit(1)
 console.log("canvas-node:" + process.execPath)'
 node=$(CANVAS_RESOLVING_ENVIRONMENT=1 CANVAS_NODE_PROBE="$probe" "${'$'}{SHELL:-/bin/sh}" -i -l -c '
   node -e "$CANVAS_NODE_PROBE" || "$(nvm which 26)" -e "$CANVAS_NODE_PROBE"
@@ -40,7 +40,7 @@ case $node in
   *) node=$(node -e "$probe" 2>/dev/null | sed -n 's/^canvas-node://p') ;;
 esac
 if [ -z "$node" ]; then
-  echo 'Canvas requires Node.js 26.8 or newer. Install it in your shell or with nvm install 26.' >&2
+  echo 'Canvas requires Node.js 26.15.1 or newer. Install it in your shell or with nvm install 26.' >&2
   exit 3
 fi
 root=$HOME/.local/share/canvas/cli

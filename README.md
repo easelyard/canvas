@@ -50,7 +50,7 @@ and [connection guide](https://canvas.easelyard.com/en/connections/).
 
 The `main` branch can be ahead of npm. It supports herdr-core and herdr TUI
 runtimes on local, SSH and Canvas Connect machines. The server and connected
-machines need Node.js 26.8 or newer. For development, use the version in
+machines need Node.js 26.15.1 or newer. For development, use the version in
 [.nvmrc](.nvmrc) and install the [terminal engine build tools](wasm/ghostty/README.md).
 
 ```sh

@@ -620,9 +620,9 @@ async function automationCommand(argv: string[]): Promise<number> {
 }
 
 async function main(argv: string[]): Promise<number> {
-  const [major, minor] = process.versions.node.split('.').map(Number)
-  if (major < 26 || (major === 26 && minor < 8)) {
-    process.stderr.write('Canvas requires Node.js 26.8 or newer.\n')
+  const [major, minor, patch] = process.versions.node.split(/[.-]/).map(Number)
+  if (major < 26 || (major === 26 && (minor < 15 || (minor === 15 && patch < 1)))) {
+    process.stderr.write('Canvas requires Node.js 26.15.1 or newer.\n')
     return 1
   }
   const [command = 'serve', ...args] = argv
