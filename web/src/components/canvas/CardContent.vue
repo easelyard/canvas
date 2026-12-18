@@ -5,7 +5,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import { useDocumentFocus } from '../../composables/document-focus'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
-// Keyboard focus picks a body. The wheel can scroll another body in the same card.
+// Keyboard focus picks a body independently of wheel scrolling.
 // A layer keeps the first click on a document or list from also activating its contents.
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(

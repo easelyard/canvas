@@ -868,7 +868,6 @@ export class HerdrInputRouter implements Disposable {
     if (down) this.focusPane(pane)
     if (!contains(pane.inner_rect, event)) return
     if (typeof kind === 'string' && kind.startsWith('Scroll')) {
-      this.focusPane(pane)
       this.clearSelection()
       this.lastClick = undefined
       if (

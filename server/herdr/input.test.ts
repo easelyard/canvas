@@ -652,6 +652,9 @@ test('native history wheel coalesces offsets; application and alternate-screen w
       }),
     ['ScrollDown', 'ScrollUp'],
   )
+  f.router.write('x')
+  await f.router.drain()
+  assert.equal(f.inputs().at(-1)?.pane_id, 'a', 'scrolling over b leaves typing in a')
   f.router[Symbol.dispose]()
 })
 

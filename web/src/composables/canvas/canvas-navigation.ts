@@ -330,18 +330,19 @@ export function useCanvasNavigation(options: {
     }
   }
 
-  // Scroll the body under the pointer while any content of its card holds focus.
-  function contentOwnsWheel(body: HTMLElement) {
-    const focus = document.activeElement
-    if (!document.hasFocus() || !focus || body.closest('[inert]')) return false
-    if (body.dataset.contentActive === 'true' && body.contains(focus)) return true
-    const card = body.closest('.vue-flow__node'),
-      focusedContent = focus.closest('.card-content')
-    return (
-      !!focusedContent &&
-      !!card?.contains(focusedContent) &&
-      !body.querySelector(':scope > .card-content-activate')
+  // Paged views reserve the wheel for navigation until a card is active.
+  function contentOwnsWheel(body: HTMLElement, event: WheelEvent) {
+    if (event.ctrlKey || !document.hasFocus() || body.closest('[inert]')) return false
+    if (
+      body.matches('.terminal-host') &&
+      (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))
     )
+      return false
+    if (
+      body.matches('.terminal-host, .terminal-drop-down, .note-content, [data-preview-kind="text"]')
+    )
+      return !options.paging?.enabled() || !!body.closest('.card-active')
+    return body.dataset.contentActive === 'true'
   }
   function wheel(event: WheelEvent) {
     if (options.blocked() || !surface.value) {
@@ -350,7 +351,7 @@ export function useCanvasNavigation(options: {
     }
     const target = event.target instanceof Element ? event.target : undefined
     const body = target?.closest<HTMLElement>('.card-content')
-    const active = !event.ctrlKey && body && contentOwnsWheel(body)
+    const active = body && contentOwnsWheel(body, event)
     const owner = wheelOwner.resolve(active ? body : null, performance.now(), event.ctrlKey)
     if (owner) {
       cancelFeedback()
@@ -365,6 +366,9 @@ export function useCanvasNavigation(options: {
     event.stopPropagation()
     const box = surface.value.getBoundingClientRect()
     const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? box.height : 1
+    const horizontal = event.shiftKey && !event.deltaX
+    const dx = (horizontal ? event.deltaY : event.deltaX) * unit
+    const dy = (horizontal ? 0 : event.deltaY) * unit
     if (options.paging?.enabled()) {
       // Pinch is deliberately inert in paging mode, including its wheel tail.
       if (event.ctrlKey) {
@@ -378,12 +382,7 @@ export function useCanvasNavigation(options: {
         pageWheel.reset()
         resetPagingFeedback()
       }
-      const horizontal = event.shiftKey && !event.deltaX
-      const direction = pageWheel.consume(
-        (horizontal ? event.deltaY : event.deltaX) * unit,
-        (horizontal ? 0 : event.deltaY) * unit,
-        now,
-      )
+      const direction = pageWheel.consume(dx, dy, now)
       if (direction || pageWheel.pending) {
         const offset = pageWheel.displacement
         previewPage(offset.x, offset.y)
@@ -412,12 +411,7 @@ export function useCanvasNavigation(options: {
         y: y - (y - current.y) * scale,
       })
     } else {
-      const horizontal = event.shiftKey && !event.deltaX
-      void options.setViewport({
-        ...current,
-        x: current.x - (horizontal ? event.deltaY : event.deltaX) * unit,
-        y: current.y - (horizontal ? 0 : event.deltaY) * unit,
-      })
+      void options.setViewport({ ...current, x: current.x - dx, y: current.y - dy })
     }
   }
 

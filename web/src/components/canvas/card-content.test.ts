@@ -5,8 +5,8 @@ import path from 'node:path'
 import { parse } from 'vue/compiler-sfc'
 
 // Everything on a card follows one of two rules, each kept in one place. A card body is a
-// CardContent: picked by a click inside or through its layer, the wheel and keys its own only then,
-// or by a wheel rule of its own. A control is v-card-control: a press, drag or double-click on it
+// CardContent, so canvas navigation can route the wheel and keyboard independently.
+// A control is v-card-control: a press, drag or double-click on it
 // acts there alone. Bodies and controls wired by hand drifted apart and lost scrolling or dragged
 // their card more than once, so these tests read every template for a hand-wired copy.
 const root = path.resolve(import.meta.dirname, '../..')

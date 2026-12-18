@@ -19,7 +19,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
-// Card content by the one rule (CardContent): while focused it owns wheel and keys, as a note does.
 const content = ref<InstanceType<typeof CardContent>>()
 const root = computed(() => content.value?.element)
 const fraction = ref(readStoredHeight(props.storage))

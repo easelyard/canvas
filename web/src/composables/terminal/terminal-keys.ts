@@ -89,7 +89,8 @@ export function pasteText(session: Session, text: string) {
 /** Give the terminal the focus; `keyboard` also opens its touch keyboard. */
 export function focusTerminal(session: Session, keyboard = false) {
   if (!contentFocusable(session) || session.state.status === 'closed') return
-  claimFocus(session)
+  // A new focus claims control in inputFocused. Clicking an already focused input can reclaim it.
+  if (inputElement(session) === document.activeElement) claimFocus(session)
   if (session.mobile) session.keyboard?.focus(keyboard)
   else session.desktopInput?.element.focus({ preventScroll: true })
   session.keyboardLock?.refresh(true)
