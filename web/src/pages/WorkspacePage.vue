@@ -79,14 +79,23 @@ watch(
 <template>
   <div
     class="app-shell"
-    :class="{
-      'canvas-fullscreen': shell.fullscreen,
-      'mobile-layout': shell.mobile,
-      'sidebar-drawer': shell.sidebarDrawer,
-      'has-display-cutout': hasSafeTop,
-      'cutout-preview-active': shell.settingsOpen && shell.mobile && hasSafeTop,
-    }"
-    :style="[shell.viewportStyle, contentFontStyle, scene.mica.style.value]"
+    :class="[
+      morph.state.value && `canvas-morph-${morph.state.value.phase}`,
+      {
+        'has-feature-page': shell.featurePage,
+        'canvas-fullscreen': shell.fullscreen,
+        'mobile-layout': shell.mobile,
+        'sidebar-drawer': shell.sidebarDrawer,
+        'has-display-cutout': hasSafeTop,
+        'cutout-preview-active': shell.settingsOpen && shell.mobile && hasSafeTop,
+      },
+    ]"
+    :style="[
+      shell.viewportStyle,
+      contentFontStyle,
+      scene.mica.style.value,
+      morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` },
+    ]"
     :data-content-font="appliedContentFont"
   >
     <NotificationCenter
@@ -129,11 +138,7 @@ watch(
       v-if="contentFontReady && focus.maximized.value"
       :ref="(element) => (focus.overlay.value = element as HTMLElement)"
       class="focus-overlay"
-      :class="[
-        { 'card-focus-overlay': focus.card.value },
-        morph.state.value && `canvas-morph-${morph.state.value.phase}`,
-      ]"
-      :style="morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` }"
+      :class="{ 'card-focus-overlay': focus.card.value }"
     >
       <TerminalNode
         v-if="focus.terminal.value"

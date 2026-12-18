@@ -19,7 +19,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 // The graph itself: cards on a pannable surface, with its editor and empty states.
 const { t } = useI18n()
 const scene = useCanvasScene()
-const { workspace, shell, view, camera, graph, layout, paging, focus, morph } = scene
+const { workspace, shell, view, camera, graph, layout, paging, focus } = scene
 const { nodes, getViewport } = scene.flow
 const navigation = camera.navigation
 const fileDrop = useTemplateRef('fileDrop')
@@ -36,10 +36,9 @@ const { url: backgroundUrl, material } = useBackgroundUrl(
   () => opacity.value > 0,
 )
 watchEffect(() => {
-  scene.mica.wallpaper.value =
-    !shell.featurePage && material.value
-      ? { material: material.value, opacity: opacity.value }
-      : undefined
+  scene.mica.wallpaper.value = material.value
+    ? { material: material.value, opacity: opacity.value }
+    : undefined
 })
 defineExpose({ fileDrop })
 
@@ -110,17 +109,13 @@ const empty = computed(() => {
     :ref="(element) => (navigation.surface.value = element as HTMLElement)"
     :inert="scene.menus.create.value || layout.busy.value || undefined"
     class="graph-wrap"
-    :class="[
-      {
-        'has-background': background,
-        paged: paging.active.value,
-        'pan-ready': navigation.panReady.value,
-        panning: !!navigation.panning.value,
-        'layout-editing': layout.editing.value,
-      },
-      morph.state.value && `canvas-morph-${morph.state.value.phase}`,
-    ]"
-    :style="morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` }"
+    :class="{
+      'has-background': background,
+      paged: paging.active.value,
+      'pan-ready': navigation.panReady.value,
+      panning: !!navigation.panning.value,
+      'layout-editing': layout.editing.value,
+    }"
     :data-page-window="paging.active.value ? paging.current.value?.id : undefined"
     @focusout.capture="camera.preserveFitTarget"
     @mousedown.capture="camera.guardMiddleDrag"
@@ -144,9 +139,10 @@ const empty = computed(() => {
     />
     <img
       v-if="background && backgroundUrl"
+      :key="backgroundUrl"
       class="canvas-background"
       :src="backgroundUrl"
-      :style="{ opacity: background.opacity }"
+      :style="{ '--wallpaper-opacity': background.opacity }"
       alt=""
       aria-hidden="true"
     />
