@@ -1,5 +1,5 @@
 // Test fixtures name the records people name the way the app does: typed ids, so a request that
-// validates one accepts it. Node ids, attachment ids and undo tokens stay opaque UUIDs.
+// validates one accepts it. Attachment ids and undo tokens stay opaque UUIDs.
 import { randomBytes } from 'node:crypto'
 import { newId } from '../shared/ids.ts'
 

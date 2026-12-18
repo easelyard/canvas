@@ -144,7 +144,7 @@ const control = (pressed?: boolean) => ({
   gap: 2px;
 }
 .sidebar .canvas-toolbar {
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid var(--scene-line);
   padding: 7px 8px;
   justify-content: space-between;
 }
@@ -155,7 +155,7 @@ const control = (pressed?: boolean) => ({
   z-index: 5;
   max-width: calc(100% - 20px);
   padding: 4px;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--scene-line);
   border-radius: calc(var(--ui-radius) * 2);
   --mica-base: var(--ui-bg-elevated);
   background-color: var(--ui-bg-elevated);

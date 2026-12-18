@@ -17,6 +17,7 @@ export default {
   closed: '已关闭',
   zoom: { title: '终端缩放' },
   composer: {
+    copyAll: '复制全部 Composer 内容',
     title: '编辑输入',
     attach: '添加附件',
     send: '发送',

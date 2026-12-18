@@ -224,52 +224,49 @@ test('concurrent layout, membership and name edits merge against the latest canv
     transport: 'local',
   })
   const runtime = createTestRuntime(f.store, connection)
-  const node = (id: string) => ({
-    id,
+  const node = (windowId: string) => ({
+    id: f.store.terminalId(runtime.id, windowId),
     type: 'terminal' as const,
     runtimeId: runtime.id,
     spaceId: 'space',
-    windowId: id,
+    windowId,
     x: 0,
     y: 0,
     width: 500,
     height: 300,
   })
+  const first = node('first'),
+    second = node('second')
   const canvas = f.store.put('canvas', {
     id: testCanvasId(),
     name: 'Shared',
-    nodes: [node('first'), node('second')],
+    nodes: [first, second],
   })
   const path = `/api/canvases/${canvas.id}`
   assert.equal(
     (
       await f.request(`${path}/layout`, 'PATCH', {
-        nodes: [{ id: 'first', x: 42 }],
+        nodes: [{ id: first.id, x: 42 }],
       })
     ).status,
     200,
   )
   await f.request(path, 'PATCH', { name: 'Renamed' }, 'second')
-  await f.request(
-    `${path}/nodes`,
-    'POST',
-    { nodes: [{ ...node('third'), id: f.store.terminalId(runtime.id, 'third') }] },
-    'second',
-  )
+  await f.request(`${path}/nodes`, 'POST', { nodes: [node('third')] }, 'second')
   await f.request(`${path}/layout`, 'PATCH', {
-    nodes: [{ id: 'second', width: 720 }],
+    nodes: [{ id: second.id, width: 720 }],
   })
   const shared = f.store.get<Canvas>('canvas', canvas.id)!
   assert.equal(shared.name, 'Renamed')
   assert.equal(shared.nodes.length, 3)
   assert.equal(shared.nodes[0]?.x, 42)
   assert.equal(shared.nodes[1]?.width, 720)
-  await f.request(`${path}/nodes/first`, 'DELETE', undefined, 'second')
+  await f.request(`${path}/nodes/${first.id}`, 'DELETE', undefined, 'second')
   await f.request(`${path}/layout`, 'PATCH', {
-    nodes: [{ id: 'first', x: 99 }],
+    nodes: [{ id: first.id, x: 99 }],
   })
   assert.equal(
-    f.store.get<Canvas>('canvas', canvas.id)!.nodes.some((item) => item.id === 'first'),
+    f.store.get<Canvas>('canvas', canvas.id)!.nodes.some((item) => item.id === first.id),
     false,
   )
   assert.equal(

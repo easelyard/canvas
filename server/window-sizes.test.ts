@@ -63,7 +63,6 @@ test('terminal presentation dimensions are shared across canvases while position
   const second = await create('Second', [
     node('second'),
     createTestNote(store, {
-      id: 'note',
       title: 'Notes',
       content: 'stay',
       x: 5,
@@ -82,7 +81,7 @@ test('terminal presentation dimensions are shared across canvases while position
   await request(`${secondPath}/layout`, 'PATCH', {
     nodes: [
       { id: terminalId, x: 77, y: 88 },
-      { id: 'note', width: 360 },
+      { id: second.nodes[1]!.id, width: 360 },
     ],
   })
   // A stale whole-canvas save and a new reference cannot rewrite shared size.
@@ -127,7 +126,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
         name: `Canvas ${index}`,
         nodes: [
           {
-            id: `node-${index}`,
+            id: store.terminalId(runtimeId, windowId),
             type: 'terminal',
             runtimeId,
             spaceId: 's',
@@ -234,12 +233,14 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     windowId = 'tab'
   store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
   store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+  const note = createTestNote(store, { title: 'Note', color: 'blue' })
+  const terminalId = store.terminalId(runtimeId, windowId)
   store.put<Canvas>('canvas', {
     id,
     name: 'Fixture',
     nodes: [
       {
-        id: 'terminal',
+        id: terminalId,
         type: 'terminal',
         runtimeId,
         spaceId: 'space',
@@ -249,7 +250,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
         width: 1082,
         height: 672,
       },
-      createTestNote(store, { id: 'note', title: 'Note', color: 'blue' }),
+      note,
     ],
   })
   const flags: boolean[] = [],
@@ -258,15 +259,15 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     flags.push(flag)
     grids.push(store.normalTerminalSize(runtimeId, windowId))
   })
-  store.put('note', { ...store.note('note')!, content: 'Typing does not fit native terminals' })
+  store.put('note', { ...store.note(note.id)!, content: 'Typing does not fit native terminals' })
   store.applyLayout(id, [
-    { id: 'note', width: 400 },
-    { id: 'terminal', x: 100, y: 200 },
+    { id: note.id, width: 400 },
+    { id: terminalId, x: 100, y: 200 },
   ])
   const otherId = testCanvasId()
   store.put<Canvas>('canvas', { id: otherId, name: 'Other', nodes: [] })
   store.updateNavigationOrder('canvases', [otherId, id])
-  store.applyLayout(id, [{ id: 'terminal', width: 1082, height: 672 }])
+  store.applyLayout(id, [{ id: terminalId, width: 1082, height: 672 }])
   store.updateSettings({
     ...defaultSettings(),
     contentFont: { stack: [{ family: 'Same Metrics Font' }], ligatures: false },
@@ -274,7 +275,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   assert(flags.length >= 5 && flags.every((flag) => flag === false))
   flags.length = 0
   grids.length = 0
-  store.applyLayout(id, [{ id: 'terminal', width: 1154 }])
+  store.applyLayout(id, [{ id: terminalId, width: 1154 }])
   assert.deepEqual(flags, [true])
   assert.deepEqual(grids, [{ cols: 160, rows: 40 }], 'listeners see committed shared dimensions')
   store.updateSettings({ ...store.settings(), terminalCell: { width: 8, height: 16 } })
@@ -286,7 +287,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   assert.deepEqual(grids[1], { cols: 144, rows: 40 })
   const before = store.snapshot()
   assert.throws(() =>
-    store.applyLayout(id, [{ id: 'terminal', width: 1300, expected: { width: 999 } }]),
+    store.applyLayout(id, [{ id: terminalId, width: 1300, expected: { width: 999 } }]),
   )
   assert.deepEqual(store.snapshot(), before)
   assert.deepEqual(flags, [true, true], 'rolled-back layout edits emit no geometry event')

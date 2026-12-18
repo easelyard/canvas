@@ -23,6 +23,7 @@ const props = defineProps<{
   target: ComposerTarget
   canSend: boolean
   mobile?: boolean
+  keyboardOpen?: boolean
   error?: string
   readOnly: boolean
   sending: boolean
@@ -96,12 +97,17 @@ function keydown(event: KeyboardEvent) {
 }
 onMounted(() => {
   void nextTick(() => {
-    if (props.readOnly) return
+    if (
+      props.readOnly ||
+      (props.mobile && !props.keyboardOpen && composerHasContent(composer.value.content))
+    )
+      return
     claimKeyboard()
     editor.value?.focus()
   })
 })
 onBeforeUnmount(() => saveComposer(props.target))
+defineExpose({ claimKeyboard, menu: computed(() => editor.value?.menu ?? []) })
 </script>
 
 <template>
@@ -139,7 +145,7 @@ onBeforeUnmount(() => saveComposer(props.target))
     </div>
     <p v-if="error" class="terminal-composer-error" role="alert">{{ error }}</p>
     <EditorActions
-      v-if="!readOnly"
+      :read-only="readOnly"
       class="terminal-composer-actions"
       :editor="editor"
       :mobile="mobile"

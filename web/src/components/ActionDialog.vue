@@ -55,7 +55,7 @@ function confirm() {
             v-model="value"
             name="resourceName"
             :placeholder="optional ? t('app.automaticName') : undefined"
-            maxlength="100"
+            :maxlength="maxlength ?? 100"
             autofocus
             class="w-full"
           />

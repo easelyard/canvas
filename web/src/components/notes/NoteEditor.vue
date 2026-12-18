@@ -13,6 +13,7 @@ import {
 } from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import NoteRenderer from './NoteRenderer.vue'
 import { Extension, type Editor, type EditorEvents } from '@tiptap/core'
 import { dropCursor } from '@tiptap/pm/dropcursor'
@@ -21,7 +22,13 @@ import { Plugin } from '@tiptap/pm/state'
 import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history'
 import { useReducedMotion } from '../../composables/reduced-motion'
 import { Slice } from '@tiptap/pm/model'
-import { divider, splitRules, withoutSection, type sectionAt } from '../../../../shared/sections'
+import {
+  divider,
+  sectionBreaks,
+  splitRules,
+  withoutSection,
+  type sectionAt,
+} from '../../../../shared/sections'
 import { captureRichPaste } from '../../utils/terminal/rich-paste'
 import { previewRichPaste } from '../../composables/terminal/rich-paste-dialog'
 import { apiContext } from '../../api/api'
@@ -37,7 +44,7 @@ import {
   notePosition,
   serializeNote,
 } from '../../utils/notes/note-document'
-import { type LineOptions, insertDivider, toggleTask } from '../../utils/notes/note-lines'
+import { type LineOptions, insertDivider, insertTask } from '../../utils/notes/note-lines'
 import {
   NoteSelectionEnter,
   mapNoteRange,
@@ -552,8 +559,7 @@ onBeforeUnmount(() => {
   dismissPreview?.()
   if (task.value?.insert === insert) task.value.insert = undefined
 })
-// Touch layouts have no Ctrl+V/Z/Y: these back the editing row's buttons. The editor is not
-// reactive; each transaction bumps `revision` so the buttons follow its history.
+// The editor is not reactive. Each transaction refreshes the toolbar history controls.
 const revision = ref(0)
 const canUndo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().undo())
 const canRedo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().redo())
@@ -573,31 +579,61 @@ function offset() {
 function onTransaction() {
   revision.value++
 }
+function actions(empty: boolean, offset?: () => number) {
+  return {
+    empty,
+    inline: !!offset,
+    copy: () => copyNote(props.content, allAttachments.value, offset?.()),
+    send: props.send ? () => props.send?.(offset?.() ?? 0) : undefined,
+    canSend: () => !!props.canSend && !props.readOnly,
+  }
+}
+const multiple = computed(() => sectionBreaks(props.content).length > 0)
+const single = computed(() => (multiple.value ? undefined : actions(!props.content.trim())))
 const section: LineOptions['section'] = (position, empty) =>
   Decoration.widget(
     position,
-    (view, getPos) => {
-      const offset = () => noteOffset(view.state.doc, getPos() ?? position)
-      return widget(
-        h(NoteSection, {
-          empty,
-          copy: () => copyNote(props.content, allAttachments.value, offset()),
-          send: props.send ? () => props.send?.(offset()) : undefined,
-          canSend: () => !!props.canSend && !props.readOnly,
-        }),
-      )
-    },
+    (view, getPos) =>
+      widget(
+        h(
+          NoteSection,
+          actions(empty, () => noteOffset(view.state.doc, getPos() ?? position)),
+        ),
+      ),
     { key: 'section:' + empty, side: -1, stopEvent: () => true, destroy },
   )
 function editLine(command: (current: Editor) => boolean) {
   const current = editor()
   if (current?.isEditable) command(current)
 }
+const menu = computed<DropdownMenuItem[]>(() => {
+  const items: DropdownMenuItem[] = []
+  if (multiple.value && props.content.replaceAll(divider, '').trim())
+    items.push({
+      label: t(props.send ? 'terminal.composer.copyAll' : 'panels.note.copyAll'),
+      icon: 'i-lucide-copy',
+      onSelect: () => copyNote(props.content, allAttachments.value),
+    })
+  if (!props.readOnly)
+    items.push(
+      {
+        label: t('panels.note.insertTask'),
+        icon: 'i-lucide-list-checks',
+        onSelect: () => editLine(insertTask),
+      },
+      {
+        label: t('panels.note.divider'),
+        icon: 'i-lucide-separator-horizontal',
+        onSelect: () => editLine(insertDivider),
+      },
+    )
+  return items
+})
 defineExpose({
+  single,
+  menu,
   offset,
   expectClear,
-  insertDivider: () => editLine(insertDivider),
-  toggleTask: () => editLine(toggleTask),
   chooseFiles,
   pending,
   focus: (at?: number) => {
@@ -610,8 +646,8 @@ defineExpose({
   element: () => editor()?.view.dom,
   canUndo,
   canRedo,
-  undo: () => editor()?.chain().focus().undo().run(),
-  redo: () => editor()?.chain().focus().redo().run(),
+  undo: () => editor()?.commands.undo(),
+  redo: () => editor()?.commands.redo(),
   paste: pasteClipboard,
 })
 </script>

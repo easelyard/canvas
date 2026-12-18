@@ -175,13 +175,8 @@ async function fixture(t: TestContext) {
       pane: { bootId: 'fixture', paneId: 'pane' },
       command: { action: 'close' },
     })
-  const node = (
-    id: string,
-    windowId: string,
-    runtimeId = runtime.id,
-    spaceId = 'space',
-  ): TerminalNode => ({
-    id,
+  const node = (windowId: string, runtimeId = runtime.id, spaceId = 'space'): TerminalNode => ({
+    id: store.terminalId(runtimeId, windowId),
     type: 'terminal',
     runtimeId,
     spaceId,
@@ -192,15 +187,18 @@ async function fixture(t: TestContext) {
     height: 302,
   })
   const note = createTestNote(store, { title: 'Note', content: 'Keep', x: 10, y: 20 })
+  const closed = node('closed', runtime.id, 'old-space'),
+    kept = node('kept'),
+    foreign = node('closed', otherRuntime.id)
   const a = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'A',
-    nodes: [node('a-closed', 'closed', runtime.id, 'old-space'), node('a-kept', 'kept'), note],
+    nodes: [closed, kept, note],
   })
   const b = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'B',
-    nodes: [node('b-closed', 'closed', runtime.id), node('b-foreign', 'closed', otherRuntime.id)],
+    nodes: [node('closed'), foreign],
   })
   store.setWindowSize(runtime.id, 'closed', { width: 900, height: 600 })
   store.setWindowSize(runtime.id, 'kept', { width: 700, height: 400 })
@@ -223,6 +221,10 @@ async function fixture(t: TestContext) {
     app,
     a,
     b,
+    closed,
+    kept,
+    foreign,
+    note,
     node,
     requests,
     tabs,
@@ -254,8 +256,8 @@ async function fixture(t: TestContext) {
               new TextEncoder().encode(
                 JSON.stringify({
                   nodes: [
-                    { id: 'a-closed', x: 900, width: 2000 },
-                    { id: 'a-kept', x: 25 },
+                    { id: closed.id, x: 900, width: 2000 },
+                    { id: kept.id, x: 25 },
                   ],
                 }),
               ),
@@ -289,11 +291,11 @@ test('explicit native close removes every matching reference and shared size in 
   const state = snapshots[0]!
   assert.deepEqual(
     state.canvases.find((canvas) => canvas.id === f.a.id)!.nodes.map((node) => node.id),
-    ['a-kept', f.a.nodes[2]!.id],
+    [f.kept.id, f.note.id],
   )
   assert.deepEqual(
     state.canvases.find((canvas) => canvas.id === f.b.id)!.nodes.map((node) => node.id),
-    ['b-foreign'],
+    [f.foreign.id],
   )
   assert.equal(state.windowSizes[`${f.runtime.id}/closed`], undefined)
   assert.deepEqual(state.windowSizes[`${f.runtime.id}/kept`], { width: 700, height: 400 })
@@ -302,10 +304,10 @@ test('explicit native close removes every matching reference and shared size in 
   layout.release()
   assert.equal((await layout.result).status, 200)
   assert.equal(
-    f.store.get<Canvas>('canvas', f.a.id)!.nodes.find((node) => node.id === 'a-kept')!.x,
+    f.store.get<Canvas>('canvas', f.a.id)!.nodes.find((node) => node.id === f.kept.id)!.x,
     25,
   )
-  assert(!f.store.get<Canvas>('canvas', f.a.id)!.nodes.some((node) => node.id === 'a-closed'))
+  assert(!f.store.get<Canvas>('canvas', f.a.id)!.nodes.some((node) => node.id === f.closed.id))
   assert.equal(
     f.store.get('window-size', `${f.runtime.id}/closed`),
     undefined,
@@ -342,7 +344,7 @@ test('closing the last pane through Canvas removes every window reference and sh
   assert.equal(f.store.revision, revision + 1)
   assert.deepEqual(
     f.store.list<Canvas>('canvas').flatMap((canvas) => canvas.nodes.map((node) => node.id)),
-    ['a-kept', f.a.nodes[2]!.id, 'b-foreign'],
+    [f.kept.id, f.note.id, f.foreign.id],
   )
   assert.equal(f.store.snapshot().windowSizes[`${f.runtime.id}/closed`], undefined)
   assert.deepEqual(f.requests, ['pane.close', 'session.snapshot'])
@@ -448,7 +450,7 @@ test('closing a space cleans its confirmed native windows rather than stale refe
   const f = await fixture(t)
   f.store.put('canvas', {
     ...f.a,
-    nodes: [...f.a.nodes, f.node('a-sibling', 'sibling', f.runtime.id, 'stale-space')],
+    nodes: [...f.a.nodes, f.node('sibling', f.runtime.id, 'stale-space')],
   })
   const revision = f.store.revision
   assert.equal(
@@ -461,7 +463,7 @@ test('closing a space cleans its confirmed native windows rather than stale refe
     .flatMap((canvas) => canvas.nodes.filter((node) => node.type === 'terminal'))
   assert.deepEqual(
     terminals.map((node) => node.id),
-    ['a-kept', 'b-foreign'],
+    [f.kept.id, f.foreign.id],
   )
   assert.deepEqual(f.requests, ['session.snapshot', 'workspace.close', 'session.snapshot'])
 })
@@ -469,7 +471,8 @@ test('closing a space cleans its confirmed native windows rather than stale refe
 test('a tab moved out during space closure retains its references and shared size', async (t) => {
   const f = await fixture(t),
     gate = f.hold()
-  f.store.put('canvas', { ...f.a, nodes: [...f.a.nodes, f.node('a-sibling', 'sibling')] })
+  const sibling = f.node('sibling')
+  f.store.put('canvas', { ...f.a, nodes: [...f.a.nodes, sibling] })
   const pending = f.request(`/api/runtimes/${f.runtime.id}/spaces/space`, 'DELETE')
   await gate.started
   f.tabs.find((tab) => tab.tab_id === 'closed')!.workspace_id = 'other'
@@ -478,8 +481,8 @@ test('a tab moved out during space closure retains its references and shared siz
   const ids = f.store
     .list<Canvas>('canvas')
     .flatMap((canvas) => canvas.nodes.map((node) => node.id))
-  assert(ids.includes('a-closed') && ids.includes('b-closed'))
-  assert(!ids.includes('a-sibling'))
+  assert.equal(ids.filter((id) => id === f.closed.id).length, 2)
+  assert(!ids.includes(sibling.id))
   assert.deepEqual(f.store.windowSize(f.runtime.id, 'closed'), { width: 900, height: 600 })
 })
 

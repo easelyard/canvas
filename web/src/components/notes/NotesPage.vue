@@ -13,7 +13,6 @@ import { useAutomationEdit } from '../../composables/workspace/automation'
 import { confirmAction } from '../../composables/workspace/dialogs'
 import { notify } from '../../composables/notify'
 import { insertNoteContent, noteText } from '../../utils/notes/note-document'
-import { copyNote } from '../../composables/notes/copy-note'
 import { noteColor } from '../../utils/status'
 import FeaturePage from '../FeaturePage.vue'
 import FeatureEmpty from '../FeatureEmpty.vue'
@@ -69,73 +68,72 @@ function erase(note: NoteCanvasNode) {
     },
   })
 }
-useFeatureHeader(() => ({
-  title: t('panels.note.library'),
-  hideCounts: true,
-  ...(current.value
-    ? {
-        back: {
-          label: t('common.back'),
-          onClick: () => {
-            selected.value = ''
-          },
+function rename(note: NoteCanvasNode) {
+  void confirmAction({
+    title: t('panels.note.rename'),
+    label: t('panels.note.title'),
+    value: note.title,
+    optional: true,
+    maxlength: 200,
+    button: t('common.save'),
+    submit: async (title) => {
+      if (agent.value?.active) return
+      edits.editNote(note.id, { title })
+      await edits.flushNotes()
+    },
+  })
+}
+useFeatureHeader(() => {
+  const note = current.value
+  if (!note)
+    return {
+      title: t('panels.note.library'),
+      hideCounts: true,
+      primary: { kind: 'button', label: t('app.addNote'), icon: 'i-lucide-plus', onClick: create },
+    }
+  return {
+    title: note.title || t('panels.note.name'),
+    hideCounts: true,
+    back: {
+      label: t('panels.note.library'),
+      onClick: () => {
+        selected.value = ''
+      },
+    },
+    primary: {
+      kind: 'button',
+      label: t('app.canvases'),
+      icon: 'i-lucide-layout-grid',
+      onClick: () => {
+        shell.membershipTarget = { kind: 'note', nodeId: note.id }
+      },
+    },
+    more: [
+      [
+        ...(editor.value?.menu ?? []),
+        {
+          label: t('panels.note.rename'),
+          icon: 'i-lucide-pencil',
+          disabled: agent.value?.active,
+          onSelect: () => rename(note),
         },
-      }
-    : {
-        primary: {
-          kind: 'button' as const,
-          label: t('app.addNote'),
-          icon: 'i-lucide-plus',
-          onClick: create,
+        {
+          label: t('common.delete'),
+          icon: 'i-lucide-trash-2',
+          color: 'error',
+          disabled: agent.value?.active,
+          onSelect: () => erase(note),
         },
-      }),
-}))
+      ],
+    ],
+  }
+})
 </script>
 
 <template>
   <FeaturePage>
     <section v-if="current" :key="current.id" class="flex h-full flex-col gap-2 px-4">
-      <div class="flex items-center gap-1">
-        <UInput
-          :model-value="current.title"
-          :placeholder="t('panels.note.title')"
-          :aria-label="t('panels.note.title')"
-          variant="none"
-          class="min-w-0 flex-1"
-          maxlength="200"
-          :readonly="agent?.active"
-          @update:model-value="edits.editNote(current.id, { title: $event })"
-          @blur="edits.flushNotes()"
-        />
-        <SaveStatus :owner="current.id" />
-        <UButton
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-copy"
-          :title="t('panels.note.copy')"
-          :aria-label="t('panels.note.copy')"
-          :disabled="!current.content || !editor"
-          @click="copyNote(current.content, current.attachments)"
-        />
-        <UButton
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-layout-grid"
-          :title="t('app.canvases')"
-          :aria-label="t('app.canvases')"
-          @click="shell.membershipTarget = { kind: 'note', nodeId: current.id }"
-        />
-        <UButton
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-trash-2"
-          :title="t('common.delete')"
-          :aria-label="t('common.delete')"
-          :disabled="agent?.active"
-          @click="erase(current)"
-        />
-      </div>
-      <div class="relative min-h-0 flex-1 border-y border-default">
+      <div class="relative min-h-0 flex-1">
         <AutomationBanner v-if="agent" :edit="agent" />
         <NoteEditor
           ref="editor"
@@ -150,7 +148,9 @@ useFeatureHeader(() => ({
           @flush="edits.flushNotes()"
         />
       </div>
-      <EditorActions v-if="!agent?.active" :editor="editor" :mobile="shell.mobile" />
+      <EditorActions :read-only="!!agent?.active" :editor="editor" :mobile="shell.mobile">
+        <SaveStatus :owner="current.id" :size="shell.mobile ? 'lg' : 'sm'" />
+      </EditorActions>
     </section>
     <div v-else class="px-4">
       <div class="mb-3 flex items-center gap-4">

@@ -6,29 +6,16 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { Refusal } from './refusal.ts'
 
+const windows = process.platform === 'win32'
 /** The first lines of a launcher Canvas wrote; any other `canvas` is left alone. */
-export const LAUNCHER_MARKER = '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
-const CMD_MARKER = '@echo off\r\nrem @easelyard/canvas managed launcher\r\n'
-/** The Python helper Canvas used to install as `canvas`; it is Canvas's own, so it is replaced. */
-const HELPER_MARKER = '#!/usr/bin/env python3\n# @easelyard/canvas managed helper\n'
-/** The same launcher and helper written under the package's previous name: Canvas's own, replaced
- * once by the first launch of the renamed package. */
-const LEGACY_LAUNCHER_MARKER = '#!/bin/sh\n# @thezzisu/canvas managed launcher\n'
-const LEGACY_HELPER_MARKER = '#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\n'
-
-/** Whether a `canvas` file is one Canvas wrote, under this name or the previous one. */
-const ours = (text: string) =>
-  text.startsWith(LAUNCHER_MARKER) ||
-  text.startsWith(CMD_MARKER) ||
-  text.startsWith(HELPER_MARKER) ||
-  text.startsWith(LEGACY_LAUNCHER_MARKER) ||
-  text.startsWith(LEGACY_HELPER_MARKER)
+const LAUNCHER_MARKER = windows
+  ? '@echo off\r\nrem @easelyard/canvas managed launcher\r\n'
+  : '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
 /** Payloads no bridge names and untouched this long are removed when a connection is made. */
 const STALE_MS = 24 * 60 * 60_000
 
 export const payloadRoot = () => join(homedir(), '.local/share/canvas/cli')
 
-const windows = process.platform === 'win32'
 export const launcherPath = () => join(homedir(), '.local/bin', windows ? 'canvas.cmd' : 'canvas')
 // Windows protects the user profile with ACLs, not POSIX ownership and mode bits.
 const owned = (info: Stats) => windows || info.uid === process.getuid?.()
@@ -52,15 +39,17 @@ async function writeLauncher(node: string, payload: string) {
   await safeDirectory(join(home, '.local'), 0o755)
   await safeDirectory(bin, 0o755)
   // Keep the Windows launcher ASCII even when the user profile has a non-ASCII name.
-  const body = windows
-    ? `${CMD_MARKER}setlocal DisableDelayedExpansion\r\nnode.exe "%~dp0${relative(bin, payload).replaceAll('%', '%%')}" %*\r\n`
-    : `${LAUNCHER_MARKER}exec ${quote(node)} ${quote(payload)} "$@"\n`
+  const body =
+    LAUNCHER_MARKER +
+    (windows
+      ? `setlocal DisableDelayedExpansion\r\nnode.exe "%~dp0${relative(bin, payload).replaceAll('%', '%%')}" %*\r\n`
+      : `exec ${quote(node)} ${quote(payload)} "$@"\n`)
   const existing = await lstat(target).catch(() => undefined)
   if (existing) {
     if (!existing.isFile() || !owned(existing) || existing.size > 64 * 1024) return false
     const current = await readFile(target, 'utf8')
     if (current === body) return true
-    if (!ours(current)) return false
+    if (!current.startsWith(LAUNCHER_MARKER)) return false
   }
   const temporary = join(bin, `.canvas.${randomBytes(16).toString('hex')}.tmp`)
   const file = await open(

@@ -41,10 +41,11 @@ function fixture(t: TestContext) {
     name: 'herdr',
     runtime: 'herdr',
   })
+  const note = createTestNote(store, { title: 'A', content: 'A' })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Canvas',
-    nodes: [createTestNote(store, { id: 'note', title: 'A', content: 'A' })],
+    nodes: [note],
   })
   let changes = 0
   store.on('change', () => changes++)
@@ -63,6 +64,8 @@ function fixture(t: TestContext) {
   return {
     store,
     patch,
+    noteId: note.id,
+    notePath: `/api/notes/${note.id}`,
     canvas: `/api/canvases/${canvas.id}`,
     composer: `/api/runtimes/${runtime.id}/windows/window/composer`,
     note: () =>
@@ -75,7 +78,7 @@ function fixture(t: TestContext) {
 
 test('a note write that a newer one from its page overtook is acknowledged and ignored', async (t) => {
   const f = fixture(t),
-    path = '/api/notes/note'
+    path = f.notePath
   assert.equal((await f.patch(path, { base: 'A', content: 'newer' }, 'page.2')).status, 200)
   const published = f.changes()
   const late = await f.patch(path, { base: 'A', content: 'older' }, 'page.1')
@@ -93,7 +96,7 @@ test('a note write that a newer one from its page overtook is acknowledged and i
 
 test('note fields are ordered separately, so an overtaken write keeps what nothing newer replaced', async (t) => {
   const f = fixture(t),
-    path = '/api/notes/note'
+    path = f.notePath
   await f.patch(path, { base: 'A', content: 'newer' }, 'page.2')
   await f.patch(path, { title: 'Title', base: 'A', content: 'older' }, 'page.1')
   assert.deepEqual([f.note().title, f.note().content], ['Title', 'newer'])
@@ -101,7 +104,7 @@ test('note fields are ordered separately, so an overtaken write keeps what nothi
 
 test('concurrent appends survive autosave, overlapping rewrites stay in separate sections', async (t) => {
   const f = fixture(t)
-  const path = '/api/notes/note'
+  const path = f.notePath
   await f.patch(path, { base: 'A', content: 'A\nextra' }, 'one.1')
   await f.patch(path, { base: 'A', content: 'draft' }, 'two.1')
   assert.equal(f.note().content, 'draft\nextra')
@@ -117,7 +120,7 @@ test('concurrent appends survive autosave, overlapping rewrites stay in separate
 
 test('writes from different pages can continue from the last stored text', async (t) => {
   const f = fixture(t),
-    path = '/api/notes/note'
+    path = f.notePath
   await f.patch(path, { base: 'A', content: 'first page' }, 'first.9')
   await f.patch(path, { base: 'first page', content: 'second page' }, 'second.1')
   assert.equal(f.note().content, 'second page')
@@ -126,16 +129,16 @@ test('writes from different pages can continue from the last stored text', async
 test('a layout write that a newer one from its page overtook is acknowledged and ignored', async (t) => {
   const f = fixture(t),
     path = `${f.canvas}/layout`
-  await f.patch(path, { nodes: [{ id: 'note', x: 200, y: 200 }] }, 'page.2')
+  await f.patch(path, { nodes: [{ id: f.noteId, x: 200, y: 200 }] }, 'page.2')
   const published = f.changes()
-  const late = await f.patch(path, { nodes: [{ id: 'note', x: 100, width: 400 }] }, 'page.1')
+  const late = await f.patch(path, { nodes: [{ id: f.noteId, x: 100, width: 400 }] }, 'page.1')
   assert.equal(late.status, 200)
   assert.deepEqual(
     [f.note().x, f.note().y, f.note().width],
     [200, 200, 400],
     'only the field nothing newer wrote is applied',
   )
-  const again = await f.patch(path, { nodes: [{ id: 'note', x: 100 }] }, 'page.1')
+  const again = await f.patch(path, { nodes: [{ id: f.noteId, x: 100 }] }, 'page.1')
   assert.equal(again.status, 200)
   assert.equal(f.note().x, 200)
   assert.equal(f.changes(), published + 1, 'a wholly superseded write publishes nothing')
@@ -145,7 +148,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
   const f = fixture(t)
   const runtimeId = f.store.list<Runtime>('runtime')[0]!.id
   const card = {
-    id: 'terminal',
+    id: f.store.terminalId(runtimeId, 'window'),
     type: 'terminal' as const,
     runtimeId,
     spaceId: 'space',
@@ -158,14 +161,10 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
   const [a, b] = ['A', 'B'].map((name) =>
     f.store.put<Canvas>('canvas', { id: testCanvasId(), name, nodes: [{ ...card }] }),
   )
-  await f.patch(
-    `/api/canvases/${b!.id}/layout`,
-    { nodes: [{ id: 'terminal', width: 700 }] },
-    'page.2',
-  )
+  await f.patch(`/api/canvases/${b!.id}/layout`, { nodes: [{ id: card.id, width: 700 }] }, 'page.2')
   const late = await f.patch(
     `/api/canvases/${a!.id}/layout`,
-    { nodes: [{ id: 'terminal', x: 40, width: 600 }] },
+    { nodes: [{ id: card.id, x: 40, width: 600 }] },
     'page.1',
   )
   assert.equal(late.status, 200)
@@ -178,11 +177,11 @@ test('a rejected write does not supersede the older one it overtook', async (t) 
     path = `${f.canvas}/layout`
   const conflict = await f.patch(
     path,
-    { nodes: [{ id: 'note', x: 300, expected: { x: 999 } }] },
+    { nodes: [{ id: f.noteId, x: 300, expected: { x: 999 } }] },
     'page.2',
   )
   assert.equal(conflict.status, 409)
-  await f.patch(path, { nodes: [{ id: 'note', x: 100 }] }, 'page.1')
+  await f.patch(path, { nodes: [{ id: f.noteId, x: 100 }] }, 'page.1')
   assert.equal(f.note().x, 100)
 })
 
@@ -200,8 +199,8 @@ test('a composer write that a newer one from its page overtook is acknowledged a
 test('a write without a valid order is refused', async (t) => {
   const f = fixture(t)
   const writes = [
-    ['/api/notes/note', { content: 'unordered' }],
-    [`${f.canvas}/layout`, { nodes: [{ id: 'note', x: 5 }] }],
+    [f.notePath, { content: 'unordered' }],
+    [`${f.canvas}/layout`, { nodes: [{ id: f.noteId, x: 5 }] }],
     [f.composer, { content: 'unordered' }],
   ] as const
   for (const mark of [undefined, 'page', 'page.x', '.1', 'page.1.2'])

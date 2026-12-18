@@ -1,6 +1,5 @@
 export default {
   copy: 'Copy file',
-  drop: 'Upload file',
   preparing: 'Reading file…',
   sourceMissing: 'The source instance is no longer saved',
   loginRequired: 'Sign in to the source instance first',

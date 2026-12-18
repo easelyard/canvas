@@ -1,13 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  CANVAS_FILE_TYPE,
-  parseFileReference,
-  readFileReference,
-  readReferencedFile,
-  writeFileReference,
-  type FileSourceAccess,
-} from './file-reference.ts'
+import { parseFileReference, readReferencedFile, type FileSourceAccess } from './file-reference.ts'
 
 const connection = { base: 'https://connection.example/prefix/', token: 'DUMMY_SOURCE_TOKEN' }
 const reference = {
@@ -26,30 +19,11 @@ function response(body: BlobPart = new Uint8Array([0, 255, 10, 13])) {
   })
 }
 
-test('file drag payload binds the saved connection identity without a token or fake plain text', () => {
-  const values = new Map<string, string>()
-  const data = {
-    types: [CANVAS_FILE_TYPE],
-    effectAllowed: 'none',
-    setData: (key: string, value: string) => values.set(key, value),
-    getData: (key: string) => values.get(key) || '',
-  } as unknown as DataTransfer
-  assert(writeFileReference(data, reference))
-  assert.deepEqual([...values.keys()], [CANVAS_FILE_TYPE])
-  assert.deepEqual(readFileReference(data), reference)
-  assert.equal(data.effectAllowed, 'copy')
-  assert.equal(
-    parseFileReference('{"instance":"https://unknown.example","assetId":"../file"}'),
-    undefined,
-  )
+test('a reference only preserves valid browser and file metadata', () => {
   assert.deepEqual(
     parseFileReference(JSON.stringify({ ...reference, url: 'https://ignored.example' })),
     reference,
   )
-})
-
-test('a reference names a browser instance and a stored asset by their own id shapes', () => {
-  assert.deepEqual(parseFileReference(JSON.stringify(reference)), reference)
   for (const broken of [
     { ...reference, instance: '11111111-1111-4111-8111-111111111111' },
     { ...reference, instance: 'https://unknown.example' },

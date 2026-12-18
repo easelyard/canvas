@@ -203,7 +203,7 @@ function release(event: PointerEvent) {
 }
 .sidebar .minimap-anchor {
   height: 105px;
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid var(--scene-line);
 }
 .sidebar .minimap-anchor:not(.expanded) .minimap-panel {
   background: transparent;

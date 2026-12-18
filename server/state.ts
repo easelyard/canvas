@@ -139,13 +139,17 @@ export const nodeLayoutSchema = z
 export const terminalNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('terminal'),
+    id: z.string().regex(idPattern('terminal')),
     runtimeId: z.string().regex(idPattern('runtime')),
     spaceId: z.string().max(300),
     windowId: z.string().max(300),
   })
   .strict()
 export const noteColorSchema = z.enum(['yellow', 'blue', 'green', 'pink', 'neutral'])
-const noteCardSchema = nodeLayoutSchema.extend({ type: z.literal('note') })
+const noteCardSchema = nodeLayoutSchema.extend({
+  type: z.literal('note'),
+  id: z.string().regex(idPattern('note')),
+})
 export const noteNodeSchema = noteCardSchema.extend({
   title: z.string().max(200).default(''),
   content: z.string().max(200_000).default(''),

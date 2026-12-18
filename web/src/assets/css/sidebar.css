@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   background-color: var(--surface);
-  border-right: 1px solid var(--ui-border);
+  border-right: 1px solid var(--scene-line);
   z-index: 3;
 }
 .app-shell:not(.sidebar-drawer) > .sidebar {
@@ -162,7 +162,7 @@
 }
 .sidebar-divider {
   height: 1px;
-  background: var(--ui-border);
+  background: var(--scene-line);
 }
 .sidebar-footer {
   flex: none;
@@ -170,7 +170,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--sidebar-rail);
   align-items: center;
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid var(--scene-line);
   min-height: 55px;
   padding: 10px 4px;
   gap: var(--sidebar-gap);

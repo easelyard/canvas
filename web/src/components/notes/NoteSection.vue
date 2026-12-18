@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import USeparator from '@nuxt/ui/components/Separator.vue'
+import { computed } from 'vue'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
-defineProps<{
+const props = defineProps<{
+  inline?: boolean
   empty: boolean
   copy: () => void
   send?: () => void
@@ -12,19 +13,26 @@ defineProps<{
 }>()
 const { t } = useI18n()
 const mobile = useMobileLayout()
+const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'common.copy'))
 </script>
 
 <template>
-  <div class="note-section flex items-center gap-0.5" @pointerdown.prevent @click.stop>
-    <USeparator class="me-1 min-w-0 flex-1" :ui="{ border: 'border-accented' }" />
+  <div
+    class="note-section flex shrink-0 items-center justify-end gap-0.5"
+    :class="{ invisible: empty }"
+    @pointerdown.prevent
+    @click.stop
+  >
     <UButton
       color="neutral"
       variant="ghost"
-      :size="mobile ? 'lg' : 'xs'"
+      :size="mobile ? 'lg' : 'sm'"
+      :class="mobile && 'min-h-[44px] min-w-[44px] justify-center'"
       square
+      class="note-copy"
       icon="i-lucide-copy"
-      :title="t('panels.note.copySection')"
-      :aria-label="t('panels.note.copySection')"
+      :title="label"
+      :aria-label="label"
       :disabled="empty"
       @click="copy"
     />
@@ -32,7 +40,8 @@ const mobile = useMobileLayout()
       v-if="send"
       color="neutral"
       variant="ghost"
-      :size="mobile ? 'lg' : 'xs'"
+      :size="mobile ? 'lg' : 'sm'"
+      :class="mobile && 'min-h-[44px] min-w-[44px] justify-center'"
       square
       class="terminal-composer-send"
       icon="i-lucide-send"
@@ -43,3 +52,17 @@ const mobile = useMobileLayout()
     />
   </div>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .note-section:not(.invisible) {
+    animation: reveal var(--duration) ease-out;
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+}
+</style>

@@ -24,6 +24,7 @@ export interface ActionRequest {
   label?: string
   remember?: { label: string; save(): void }
   optional?: boolean
+  maxlength?: number
   value?: string
   danger?: boolean
   button: string

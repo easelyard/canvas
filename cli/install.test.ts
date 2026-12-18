@@ -24,41 +24,22 @@ async function home(t: { after(fn: () => Promise<void>): void }) {
   return root
 }
 
-test('the launcher replaces Canvas’s own earlier helper and nothing else', async (t) => {
+test('ready updates its managed launcher and leaves other files alone', async (t) => {
   const root = await home(t),
     bin = join(root, '.local/bin'),
     target = join(bin, 'canvas')
   await mkdir(bin, { recursive: true })
-  await writeFile(target, '#!/usr/bin/env python3\n# @thezzisu/canvas managed helper\nprint(1)\n')
+  await writeFile(target, LAUNCHER + 'exec /old/node /old/payload "$@"\n')
   assert.deepEqual(await ready(root), {
     node: process.execPath,
     payload: cliEntry,
     launcher: true,
   })
   const launcher = await readFile(target, 'utf8')
-  assert(launcher.startsWith(LAUNCHER), 'the old helper became the launcher')
+  assert(launcher.startsWith(LAUNCHER))
   assert(launcher.includes(cliEntry))
   const other = '#!/bin/sh\necho some other canvas\n'
   await writeFile(target, other)
-  await ready(root)
-  assert.equal(await readFile(target, 'utf8'), other, 'a `canvas` Canvas did not write stays')
-})
-
-test('a launcher written under the package’s previous name is replaced', async (t) => {
-  const root = await home(t),
-    bin = join(root, '.local/bin'),
-    target = join(bin, 'canvas')
-  await mkdir(bin, { recursive: true })
-  await writeFile(
-    target,
-    '#!/bin/sh\n# @thezzisu/canvas managed launcher\nexec /old/node /old/payload "$@"\n',
-  )
-  assert.deepEqual(await ready(root), {
-    node: process.execPath,
-    payload: cliEntry,
-    launcher: true,
-  })
-  const launcher = await readFile(target, 'utf8')
-  assert(launcher.startsWith(LAUNCHER), 'the old launcher became the current one')
-  assert(launcher.includes(cliEntry))
+  assert.equal((await ready(root)).launcher, false)
+  assert.equal(await readFile(target, 'utf8'), other)
 })

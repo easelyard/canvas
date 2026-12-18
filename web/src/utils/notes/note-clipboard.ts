@@ -74,7 +74,7 @@ export function parseNoteClipboard(value: string): NoteClipboard | undefined {
     /* Other clipboard formats remain ordinary text. */
   }
 }
-/** A copied note in a paste or drop; `false` when one is there but cannot be read. */
+/** A copied note on the clipboard; `false` when one is there but cannot be read. */
 export function readNoteClipboard(
   data: Pick<DataTransfer, 'types' | 'getData'> | null,
 ): NoteClipboard | false | undefined {

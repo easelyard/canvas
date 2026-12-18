@@ -69,12 +69,13 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     name: 'herdr',
     runtime: 'herdr',
   })
+  const note = createTestNote(store, { x: 600, y: 60 })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Files',
     nodes: [
       {
-        id: 'terminal-card',
+        id: store.terminalId(runtimeId, windowId),
         type: 'terminal',
         runtimeId,
         spaceId: 'space',
@@ -84,7 +85,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
         width: 480,
         height: 302,
       },
-      createTestNote(store, { id: 'note', x: 600, y: 60 }),
+      note,
     ],
   })
   const begin = (filename: string, size: number) => assets.begin({ filename, size })
@@ -92,8 +93,8 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   const context = (canvasId: string = canvas.id) =>
     canvasId === 'overview'
       ? ({ staged: { kind: 'cli', runtimeId, windowId, connection: 'Fixture' } } as const)
-      : { noteId: 'note' }
-  return { dir, store, assets, request, canvas, connectionId, windowId, begin, context }
+      : { noteId: note.id }
+  return { dir, store, assets, request, canvas, note, connectionId, windowId, begin, context }
 }
 
 test('attachments stream to private storage and publish metadata with their note', async (t) => {
@@ -128,7 +129,7 @@ test('attachments stream to private storage and publish metadata with their note
   const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
   const reopened = new Store(join(f.dir, 'canvas.db'))
-  assert.deepEqual(reopened.noteAttachments('note'), [asset])
+  assert.deepEqual(reopened.noteAttachments(note.id), [asset])
   reopened.close()
 })
 
@@ -257,7 +258,7 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   const deleted = await f.begin('removed.txt', 3)
   await deleted.write(Buffer.from('abc'))
   f.store.remove('canvas', f.canvas.id)
-  f.store.remove('note', 'note')
+  f.store.remove('note', f.note.id)
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
   assert.deepEqual(f.store.attachmentIds(), [])
   assert.equal(f.store.get('canvas', f.canvas.id), undefined)
@@ -350,7 +351,7 @@ test('identical content is stored once, and its blob outlives every owner but th
   f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
   await f.assets.collect()
   assert(f.store.attachment(first.id), 'unplaced notes keep their files')
-  f.store.remove('note', 'note')
+  f.store.remove('note', f.note.id)
   await f.assets.collect()
   assert.equal(f.store.attachment(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')

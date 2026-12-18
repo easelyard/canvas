@@ -17,6 +17,7 @@ export default {
   closed: 'Closed',
   zoom: { title: 'Terminal zoom' },
   composer: {
+    copyAll: 'Copy entire Composer draft',
     title: 'Compose',
     attach: 'Attach file',
     send: 'Send',

@@ -350,8 +350,10 @@ export class WorkspaceAutomation {
     if (operation.startsWith('canvases.') && target)
       resource =
         operation === 'canvases.show' && isSystemCanvas(target) ? target : this.canvas(target).name
-    if (operation.startsWith('notes.') && target && operation !== 'notes.create')
+    if (operations[operation].startsWith('NOTE')) {
+      target = noteNodeSchema.shape.id.parse(target)
       resource = this.store.note(target)?.title || operation
+    }
     if (operation === 'notes.create')
       resource = (target && this.canvas(target).name) || String(args.title || operation)
     if (operation === 'composer.attach') resource += ' / ' + identifier.parse(args.path)

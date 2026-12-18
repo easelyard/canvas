@@ -176,7 +176,7 @@ html {
   min-width: 0;
   height: var(--app-header-height);
   min-height: 0;
-  border-bottom: 1px solid var(--ui-border);
+  border-bottom: 1px solid var(--scene-line);
   background: var(--window-controls-color);
   display: flex;
   align-items: center;
@@ -751,7 +751,7 @@ html {
 .canvas-fullscreen > .workspace-header {
   padding-right: 10px;
   background-color: var(--surface);
-  border-right: 1px solid var(--ui-border);
+  border-right: 1px solid var(--scene-line);
   gap: 0;
 }
 .canvas-fullscreen .header-brand {

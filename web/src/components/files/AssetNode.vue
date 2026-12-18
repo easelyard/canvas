@@ -40,8 +40,7 @@ import { useContentZoom } from '../../composables/canvas/content-zoom'
 import { useTimeFormat } from '../../composables/time-format'
 import { isMarkdownFile } from '../../utils/notes/markdown'
 import { activeInstance } from '../../composables/instances/instances'
-import { copyCanvasFile, fileReference } from '../../utils/files/file-transfer'
-import { writeFileReference } from '../../utils/files/file-reference'
+import { copyCanvasFile } from '../../utils/files/file-transfer'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { formatBytes } from '../../utils/files/bytes'
 import { cardRows, levelFiles } from '../../utils/files/asset-tree'
@@ -348,17 +347,6 @@ function copy() {
     copyCanvasFile({ hash: version.value!.hash, filename: filename.value }, sourceInstance)
   else copyAssetPull(asset.value)
 }
-function drag(event: DragEvent) {
-  const ok =
-    copiesFile.value && version.value
-      ? writeFileReference(
-          event.dataTransfer,
-          fileReference({ hash: version.value.hash, filename: filename.value }, sourceInstance),
-        )
-      : copyAssetPull(asset.value, event.dataTransfer)
-  if (!ok) event.preventDefault()
-  event.stopPropagation()
-}
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.
 const title = computed(() =>
@@ -480,11 +468,9 @@ const summary = computed(() =>
             <UButton
               class="file-copy"
               icon="i-lucide-copy"
-              draggable="true"
               :title="t('fileTransfer.copy')"
               :aria-label="t('fileTransfer.copy')"
               @click="copy"
-              @dragstart="drag"
             />
           </template>
         </CardHeaderActions>
@@ -620,12 +606,6 @@ const summary = computed(() =>
   display: flex;
   align-items: center;
   flex: none;
-}
-.file-copy {
-  cursor: grab;
-}
-.file-copy:active {
-  cursor: grabbing;
 }
 .asset-files-frame {
   display: flex;

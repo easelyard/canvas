@@ -13,7 +13,7 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { NoteData, NotePatch } from '../../api/types'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
-import { noteProgress, noteText } from '../../utils/notes/note-document'
+import { noteProgress } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
@@ -23,8 +23,6 @@ import CardPreview from '../canvas/CardPreview.vue'
 import SaveStatus from '../SaveStatus.vue'
 import EditorActions from './EditorActions.vue'
 import { noteColor } from '../../utils/status'
-import { copyNote } from '../../composables/notes/copy-note'
-import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
@@ -55,42 +53,12 @@ const { editing } = useLayoutCard(layoutRoot)
 const zoom = useContentZoom(() => props.data.zoomKey)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
-// A touch layout edits a note only when it is open; its editing row then carries the save state.
-const editingRow = computed(() => !!props.data.mobile && !!props.data.focus)
 const owner = computed(() => noteOwner(props.id))
-const copyContent = computed(() => noteText(content.value, props.data.attachments))
 // Whether the note's content holds focus, as its CardContent body reports it.
 const cardActive = useCardActive(layoutRoot)
-const shortcuts = computed(() => [...(props.data.focus ? ['zoom'] : []), 'copy'])
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(props.data.focus ? contentZoomMenu(zoom) : []),
-  {
-    slot: 'copy',
-    label: t('panels.note.copy'),
-    icon: 'i-lucide-copy',
-    disabled: !content.value,
-    onSelect: () => copyNote(content.value, props.data.attachments),
-  },
-  ...(!held.value
-    ? [
-        {
-          label: t('panels.note.task'),
-          icon: 'i-lucide-list-checks',
-          onSelect: () => noteEditor.value?.toggleTask(),
-        },
-        {
-          label: t('panels.note.divider'),
-          icon: 'i-lucide-separator-horizontal',
-          onSelect: () => noteEditor.value?.insertDivider(),
-        },
-      ]
-    : []),
-  {
-    label: t('app.uploadFile'),
-    icon: 'i-lucide-upload',
-    disabled: held.value || noteEditor.value?.pending,
-    onSelect: () => noteEditor.value?.chooseFiles(),
-  },
+  ...(noteEditor.value?.menu ?? []),
   {
     label: t('panels.note.rename'),
     disabled: held.value,
@@ -169,10 +137,6 @@ function setColor(value: (typeof colors)[number]) {
   colorOpen.value = false
   flush()
 }
-function dragNote(event: DragEvent) {
-  if (!writeNoteTransfer(event.dataTransfer, copyContent.value)) event.preventDefault()
-  event.stopPropagation()
-}
 </script>
 
 <template>
@@ -199,9 +163,6 @@ function dragNote(event: DragEvent) {
     }"
     :data-note-id="id"
     :style="{ '--note-color': noteColor(color), '--content-zoom': data.focus ? zoom / 100 : 1 }"
-    @dragenter.capture="rejectNoteCardDrop"
-    @dragover.capture="rejectNoteCardDrop"
-    @drop.capture="rejectNoteCardDrop"
   >
     <CardHeader
       class="note-header drag-handle"
@@ -287,7 +248,7 @@ function dragNote(event: DragEvent) {
       <span v-else class="note-title" :title="title || t('panels.note.name')" @dblclick="rename">
         {{ title || t('panels.note.name') }}
       </span>
-      <SaveStatus v-if="!editingRow" :owner="owner.key" size="xs" />
+      <SaveStatus v-if="!data.mobile" :owner="owner.key" size="xs" />
       <template #actions>
         <CardHeaderActions
           class="note-actions"
@@ -295,8 +256,7 @@ function dragNote(event: DragEvent) {
           :expanded="!!data.focus"
           removable
           :mobile="!!data.mobile && !!data.focus"
-          :shortcuts="shortcuts"
-          :priority="['copy', 'zoom']"
+          :shortcuts="data.focus ? ['zoom'] : []"
           canvases
           :remove-label="t('panels.note.remove')"
           @canvases="data.onAction('canvases', id)"
@@ -305,18 +265,6 @@ function dragNote(event: DragEvent) {
         >
           <template #zoom>
             <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
-          </template>
-          <template #copy>
-            <UButton
-              class="note-copy"
-              icon="i-lucide-copy"
-              :disabled="!content"
-              :draggable="!!content"
-              :title="t('panels.note.copy')"
-              :aria-label="t('panels.note.copy')"
-              @click="copyNote(content, data.attachments)"
-              @dragstart="dragNote"
-            />
           </template>
         </CardHeaderActions>
       </template>
@@ -343,12 +291,13 @@ function dragNote(event: DragEvent) {
       />
     </CardContent>
     <EditorActions
-      v-if="editingRow && !held"
+      v-if="!mobilePreview"
       class="note-editor-actions"
       :editor="noteEditor"
-      mobile
+      :mobile="data.mobile"
+      :read-only="held"
     >
-      <SaveStatus :owner="owner.key" size="lg" />
+      <SaveStatus v-if="data.mobile" :owner="owner.key" size="lg" />
     </EditorActions>
     <CardPreview
       v-if="mobilePreview && !editing"
@@ -366,21 +315,19 @@ function dragNote(event: DragEvent) {
 </template>
 
 <style scoped>
-.note-editor-actions {
-  flex: none;
-  border-top: 1px solid color-mix(in srgb, var(--note-color) 20%, var(--ui-border-accented));
+@media (hover: hover) {
+  .note-editor-actions {
+    transition: opacity var(--duration) ease-out;
+  }
+  .note-card:not(:hover, .card-active, .card-focused) .note-editor-actions {
+    opacity: 0;
+  }
 }
 .note-content {
   position: relative;
   padding: 0;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
-}
-.note-copy[draggable='true'] {
-  cursor: grab;
-}
-.note-copy[draggable='true']:active {
-  cursor: grabbing;
 }
 .note-content:has(.note-file-dropcursor) {
   box-shadow: inset 0 0 0 2px var(--ui-primary);

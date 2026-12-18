@@ -53,7 +53,7 @@ const showBar = computed(
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid var(--scene-line);
 }
 .sidebar-drawer:not(.mobile-layout) .control {
   grid-template-columns: minmax(0, var(--track));

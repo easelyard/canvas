@@ -67,7 +67,7 @@ defineExpose({ editor: computed(() => input.value?.editor) })
   min-height: 1lh;
 }
 .note-editor :deep(.note-section) {
-  margin-block: 0.2lh;
+  margin-top: 0.2lh;
 }
 .note-editor :deep(.note-current-section) {
   margin-inline-start: -10px;
@@ -80,7 +80,7 @@ defineExpose({ editor: computed(() => input.value?.editor) })
 .note-editor :deep(.note-task) {
   width: 1em;
   height: 1em;
-  margin: 0 0.5em 0 0;
+  margin: 0;
   vertical-align: -0.12em;
   accent-color: var(--ui-primary);
 }

@@ -34,10 +34,6 @@ import {
   type TerminalStart,
 } from '../../utils/terminal/terminal-starts'
 import { statusColor } from '../../utils/status'
-import { claimNoteDrop, readNoteTransfer } from '../../utils/notes/note-transfer'
-import { isFileReference, readFileReference } from '../../utils/files/file-reference'
-import { CANVAS_ASSET_TYPE, readAssetPull } from '../../utils/files/asset-transfer'
-import { notify } from '../../composables/notify'
 import {
   useComposer,
   composerHasContent,
@@ -193,8 +189,6 @@ const adopted = hasTerminalFrame(props.data)
 const status = ref<TerminalStatus>(
   adopted ? { status: 'connected', screenReady: true } : { status: 'connecting' },
 )
-const noteDrag = ref(false)
-const fileDrag = ref(false)
 const closed = computed(() => props.data.closed || status.value.status === 'closed')
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
@@ -247,25 +241,6 @@ const captureButtonUi = {
   label: 'capture-action-label',
   leadingIcon: 'capture-action-icon',
 }
-const noteDropAvailable = computed(
-  () =>
-    !showApp.value &&
-    keepTerminal.value &&
-    !mobilePreview.value &&
-    !maximizedElsewhere.value &&
-    status.value.status === 'connected',
-)
-const noteDropLabel = computed(() =>
-  showApp.value
-    ? t('terminal.capture.terminal')
-    : mobilePreview.value
-      ? t('panels.note.openToPaste')
-      : maximizedElsewhere.value
-        ? t('terminal.maximized')
-        : status.value.status !== 'connected' || !keepTerminal.value
-          ? t('terminal.upload.disconnected')
-          : t('panels.note.paste'),
-)
 const { activeElement, windowFocused } = useDocumentFocus()
 const inputFocused = computed(
   () =>
@@ -462,6 +437,7 @@ function contentPointerDown(event: PointerEvent) {
 const composerTarget = () => ({ runtimeId: props.data.runtimeId, windowId: props.data.windowId })
 const composer = useComposer(composerTarget)
 const composerOpen = ref(false)
+const composerPanel = ref<InstanceType<typeof TerminalComposer>>()
 // The window's Assets drop down over the terminal like the composer; only one of them is open.
 const assets = useAssets()
 const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
@@ -607,6 +583,7 @@ watch(
 )
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal?.blur()
+  else if (composerOpen.value) composerPanel.value?.claimKeyboard()
   else terminal?.focus({ keyboard: true })
 }
 function switchKeyboard() {
@@ -644,68 +621,6 @@ function mobilePointer(action: TouchpadControl) {
 }
 function prepareFiles() {
   return terminal?.prepareFiles()
-}
-const droppedAsset = (data: DataTransfer | null) => !!data?.types.includes(CANVAS_ASSET_TYPE)
-function noteDragOver(event: DragEvent) {
-  if (droppedAsset(event.dataTransfer)) {
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer!.dropEffect = noteDropAvailable.value ? 'copy' : 'none'
-    noteDrag.value = true
-    fileDrag.value = false
-  } else if (isFileReference(event.dataTransfer)) {
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer.dropEffect =
-      noteDropAvailable.value && !status.value.fileReading ? 'copy' : 'none'
-    fileDrag.value = true
-    noteDrag.value = false
-  } else if (claimNoteDrop(event, noteDropAvailable.value)) {
-    noteDrag.value = true
-    fileDrag.value = false
-  }
-}
-function clearNoteDrag() {
-  noteDrag.value = false
-  fileDrag.value = false
-}
-function noteDragLeave(event: DragEvent) {
-  if (
-    event.relatedTarget instanceof Node &&
-    (event.currentTarget as HTMLElement).contains(event.relatedTarget)
-  )
-    return
-  clearNoteDrag()
-}
-function dropNote(event: DragEvent) {
-  // A whole Asset types the command that pulls it.
-  if (droppedAsset(event.dataTransfer)) {
-    event.preventDefault()
-    event.stopPropagation()
-    clearNoteDrag()
-    const pull = readAssetPull(event.dataTransfer!.getData(CANVAS_ASSET_TYPE))
-    if (typeof pull === 'object') notify.warning(t(pull.error))
-    else if (pull && noteDropAvailable.value && terminal?.canPasteText()) {
-      terminal.focus()
-      terminal.pasteText(pull)
-    }
-    return
-  }
-  if (isFileReference(event.dataTransfer)) {
-    event.preventDefault()
-    event.stopPropagation()
-    clearNoteDrag()
-    const reference = readFileReference(event.dataTransfer)
-    if (reference && noteDropAvailable.value && !status.value.fileReading)
-      void terminal?.uploadReference(reference)
-    return
-  }
-  if (!claimNoteDrop(event, noteDropAvailable.value)) return
-  clearNoteDrag()
-  const text = readNoteTransfer(event.dataTransfer)
-  if (!text || !noteDropAvailable.value || !terminal?.canPasteText()) return
-  terminal.focus()
-  terminal.pasteText(text)
 }
 let start: TerminalStart | undefined
 function inView() {
@@ -759,11 +674,7 @@ function mount() {
     }
   })
 }
-onMounted(() => {
-  mount()
-  document.addEventListener('dragend', clearNoteDrag)
-  window.addEventListener('blur', clearNoteDrag)
-})
+onMounted(mount)
 watch(
   () => props.data.closed,
   (value) => {
@@ -785,8 +696,6 @@ onBeforeUnmount(() => {
   clearPreviewTap()
   start?.cancel()
   terminal?.dispose()
-  document.removeEventListener('dragend', clearNoteDrag)
-  window.removeEventListener('blur', clearNoteDrag)
 })
 function action(name: string) {
   if (name === 'reconnect') terminal?.reconnect()
@@ -871,6 +780,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
         },
       ]
     : []),
+  ...(composerOpen.value ? (composerPanel.value?.menu ?? []) : []),
   ...(showAssets.value
     ? [
         {
@@ -950,7 +860,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
     :data-resize-state="resizeState"
     :data-content-mode="showApp ? 'app' : 'terminal'"
     :data-input-focused="inputFocused"
-    :data-note-drop="noteDrag ? (noteDropAvailable ? 'ready' : 'unavailable') : undefined"
     :style="{
       '--program-color': statusColor(frameStatus),
       '--capture-toolbar-height': `${captureToolbarHeight}px`,
@@ -958,10 +867,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
       height: dimensions || data.focus ? '100%' : `${data.height}px`,
     }"
     :aria-label="`${label} · ${data.subtitle}`"
-    @dragenter.capture="noteDragOver"
-    @dragover.capture="noteDragOver"
-    @dragleave="noteDragLeave"
-    @drop.capture="dropNote"
   >
     <CardHeader
       class="terminal-header drag-handle"
@@ -1212,6 +1117,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
       <Transition name="terminal-composer">
         <TerminalComposer
           v-if="composerOpen && canCompose"
+          ref="composerPanel"
+          :keyboard-open="status.keyboardRequested"
           :target="composerTarget()"
           :can-send="canSendComposer"
           :mobile="data.mobile"
@@ -1259,24 +1166,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
       <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">
         {{ t('terminal.upload.drop') }}
       </div>
-      <div
-        v-if="noteDrag || fileDrag"
-        class="terminal-file-drop terminal-note-drop"
-        :class="{ 'note-drop-unavailable': !noteDropAvailable }"
-        aria-hidden="true"
-      >
-        {{
-          !noteDropAvailable
-            ? noteDropLabel
-            : fileDrag
-              ? t(status.fileReading ? 'fileTransfer.preparing' : 'fileTransfer.drop')
-              : noteDropLabel
-        }}
-      </div>
       <span v-if="status.upload?.rejected" class="terminal-notice copy-failed" role="alert">
         {{ status.upload.rejected }}
       </span>
-      <span v-if="status.fileReading && !fileDrag" class="terminal-notice" role="status">
+      <span v-if="status.fileReading" class="terminal-notice" role="status">
         {{ t('fileTransfer.preparing') }}
       </span>
       <span v-if="status.clipboardError" class="terminal-notice" role="status">
@@ -1564,13 +1457,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
   outline: 1px solid var(--ui-primary);
   outline-offset: -3px;
   background: color-mix(in srgb, var(--ui-primary) 3%, transparent);
-}
-.terminal-note-drop {
-  z-index: 5;
-}
-.terminal-note-drop.note-drop-unavailable {
-  color: var(--ui-text-muted);
-  background: var(--scrim);
 }
 .terminal-file-drop {
   position: absolute;

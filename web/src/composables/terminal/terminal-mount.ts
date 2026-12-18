@@ -2,7 +2,6 @@ import { log } from '../../utils/diagnostics/log.ts'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context.ts'
 import { api, apiContext, isCurrentApi } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
-import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
 import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
@@ -11,14 +10,13 @@ import { readWindowText } from '../../utils/terminal/content-scan.ts'
 import { bindFileInput } from '../../utils/terminal/uploads.ts'
 import type { TouchpadControl } from '../../utils/touchpad-gesture.ts'
 import { createSession } from './terminal-create.ts'
-import { acceptsFile, receivePaste, uploadReference, windowPath } from './terminal-files.ts'
+import { acceptsFile, receivePaste, windowPath } from './terminal-files.ts'
 import { bindKeyboard } from './terminal-keyboard.ts'
 import { bindTerminalKeyboardLock } from './terminal-keyboard-lock.ts'
 import {
   blurTerminal,
   focusTerminal,
   operable,
-  pasteText,
   sendInput,
   sendTerminalKey,
 } from './terminal-keys.ts'
@@ -308,9 +306,6 @@ export function mountTerminal(
         },
       }
     },
-    uploadReference(reference: CanvasFileReference) {
-      return uploadReference(session, reference)
-    },
     cancelMaximized() {
       const presentation = session.state.presentation
       if (
@@ -330,12 +325,6 @@ export function mountTerminal(
     },
     copySelection(text = session.selection.text) {
       return session.clipboard.copyText(text)
-    },
-    canPasteText: usable,
-    pasteText(text: string) {
-      if (!text || !usable()) return false
-      pasteText(session, text)
-      return true
     },
     setTouchMode(mode: TerminalTouchMode) {
       session.touchpad.cancel()

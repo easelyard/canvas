@@ -2,7 +2,6 @@ import { sectionText } from '../../../../shared/sections.ts'
 import { apiContext, isCurrentApi, segment, uuid } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { t } from '../../plugins/i18n.ts'
-import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
 import { loadCanvasFile } from '../../utils/files/file-transfer.ts'
 import {
   loadNoteClipboard,
@@ -31,11 +30,12 @@ export function acceptsFile(session: Session) {
   return operable(session) && !paused(session)
 }
 
-/** Reads something from Canvas for the window, one read at a time; failures show as upload errors. */
-async function readFor(
-  session: Session,
-  read: (signal: AbortSignal) => Promise<(() => void) | undefined>,
-) {
+/** Pastes a copied note: its text, and its files as uploads. */
+async function pasteNote(session: Session, note: NoteClipboard) {
+  if (session.fileRead) {
+    session.uploads.reject(t('panels.file.uploadBusy'))
+    return
+  }
   if (!acceptsFile(session)) {
     session.uploads.reject(t('terminal.upload.disconnected'))
     return
@@ -45,11 +45,19 @@ async function readFor(
     controller = (session.fileRead = new AbortController())
   setState(session, { ...session.state, fileReading: true })
   try {
-    const deliver = await read(AbortSignal.any([context.signal, controller.signal]))
+    const signal = AbortSignal.any([context.signal, controller.signal])
+    const { files, parts } = await loadNoteClipboard(note, (reference) =>
+      loadCanvasFile(reference, signal),
+    )
     if (!isCurrentApi(context) || controller.signal.aborted || session.connection !== connection)
       return
     if (!acceptsFile(session)) throw new Error('terminal.upload.disconnected')
-    deliver?.()
+    for (const [i, part] of parts.entries())
+      if (typeof part === 'string') parts[i] = sectionText(part)
+    if (!files.length) return pasteText(session, parts.join(''))
+    // File-only clipboard selections retain separate path pastes for agents.
+    const paste = terminalNoteClipboard({ files, parts })
+    session.uploads.enqueue(paste.files, paste.parts)
   } catch (reason) {
     if (!isCurrentApi(context) || controller.signal.aborted) return
     const message =
@@ -65,34 +73,6 @@ async function readFor(
       setState(session, { ...session.state, fileReading: false })
     }
   }
-}
-/** Uploads a file that Canvas holds. */
-export async function uploadReference(session: Session, reference: CanvasFileReference) {
-  if (session.fileRead) return
-  await readFor(session, async (signal) => {
-    const file = await loadCanvasFile(reference, signal)
-    return () => session.uploads.enqueue([file])
-  })
-}
-/** Pastes a copied note: its text, and its files as uploads. */
-async function pasteNote(session: Session, note: NoteClipboard) {
-  if (session.fileRead) {
-    session.uploads.reject(t('panels.file.uploadBusy'))
-    return
-  }
-  await readFor(session, async (signal) => {
-    const { files, parts } = await loadNoteClipboard(note, (reference) =>
-      loadCanvasFile(reference, signal),
-    )
-    return () => {
-      for (const [i, part] of parts.entries())
-        if (typeof part === 'string') parts[i] = sectionText(part)
-      if (!files.length) return pasteText(session, parts.join(''))
-      // File-only clipboard selections retain separate path pastes for agents.
-      const paste = terminalNoteClipboard({ files, parts })
-      session.uploads.enqueue(paste.files, paste.parts)
-    }
-  })
 }
 
 /**

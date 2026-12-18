@@ -206,11 +206,11 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     store.close()
     await rm(directory, { recursive: true, force: true })
   })
-  createTestNote(store, { id: 'note' })
+  const note = createTestNote(store)
   const bytes = Buffer.alloc(2 * 1024 * 1024 + 17, 0x5a),
     upload = await assets.begin({ filename: 'large.bin', size: bytes.length })
   await upload.write(bytes)
-  const asset = await upload.complete({ noteId: 'note' })
+  const asset = await upload.complete({ noteId: note.id })
   const reads: Array<{ range?: { start: number; end: number }; stream: ReadStream }> = []
   const read = assets.readBlob.bind(assets)
   assets.readBlob = async (hash, size, range) => {

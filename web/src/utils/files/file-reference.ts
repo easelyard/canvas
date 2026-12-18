@@ -16,7 +16,6 @@ export interface FileSourceAccess {
   base: string
   token: string
 }
-export const CANVAS_FILE_TYPE = 'application/x-canvas-file'
 
 export function parseFileReference(value: string): CanvasFileReference | undefined {
   if (value.length > 4096) return
@@ -45,21 +44,6 @@ export function parseFileReference(value: string): CanvasFileReference | undefin
   } catch {
     /* Not a Canvas file reference. */
   }
-}
-export function isFileReference(data: DataTransfer | null): data is DataTransfer {
-  return !!data && data.types.includes(CANVAS_FILE_TYPE) && !data.types.includes('Files')
-}
-export function writeFileReference(
-  data: DataTransfer | null,
-  reference: CanvasFileReference,
-): boolean {
-  if (!data) return false
-  data.effectAllowed = 'copy'
-  data.setData(CANVAS_FILE_TYPE, JSON.stringify(reference))
-  return true
-}
-export function readFileReference(data: DataTransfer | null) {
-  return isFileReference(data) ? parseFileReference(data.getData(CANVAS_FILE_TYPE)) : undefined
 }
 
 /** An explicit transfer reads only the saved source account, never the active target's URL. */

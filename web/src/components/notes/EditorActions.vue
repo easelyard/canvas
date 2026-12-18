@@ -1,19 +1,28 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
+import NoteSection from './NoteSection.vue'
+import { vCardControl } from '../../composables/canvas/card-control'
 import type NoteEditor from './NoteEditor.vue'
 
 defineProps<{
   editor?: InstanceType<typeof NoteEditor>
   mobile?: boolean
   disabled?: boolean
+  readOnly?: boolean
 }>()
 const { t } = useI18n()
 </script>
 
 <template>
-  <div class="editor-actions" :class="{ mobile }" @pointerdown.prevent>
-    <div class="editor-tools">
+  <div
+    v-card-control
+    data-preserve-content-focus
+    class="editor-actions"
+    :class="{ mobile }"
+    @pointerdown.prevent
+  >
+    <div v-if="!readOnly" class="editor-tools">
       <UButton
         color="neutral"
         variant="ghost"
@@ -59,7 +68,10 @@ const { t } = useI18n()
         @click="editor?.redo()"
       />
     </div>
-    <slot />
+    <div class="ms-auto flex shrink-0 items-center gap-0.5">
+      <slot />
+      <NoteSection v-if="editor?.single" v-bind="editor.single" />
+    </div>
   </div>
 </template>
 
@@ -68,7 +80,8 @@ const { t } = useI18n()
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  flex: none;
+  gap: 2px;
   padding: 0 6px 2px;
 }
 .editor-tools {
@@ -81,7 +94,7 @@ const { t } = useI18n()
 .editor-tools :deep(button) {
   flex-shrink: 0;
 }
-.mobile :deep(button) {
+.mobile .editor-tools :deep(button) {
   min-width: 44px;
   min-height: 44px;
   justify-content: center;
