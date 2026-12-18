@@ -13,9 +13,7 @@ import { useWorkspaceStore } from '../../../stores/workspace.ts'
 
 /** A navigation that arrived from outside the camera: a link, history or `visit`. The
  * view applies it once the canvas has its nodes, then reports the camera it settled on. */
-export type CanvasRequest = { location: CanvasLocation; revision: number } & Partial<
-  Exclude<CanvasTarget, { location: unknown }>
->
+export type CanvasRequest = { location: CanvasLocation; revision: number } & CanvasTarget
 
 export function useCanvasRoute() {
   const route = useRoute(),
@@ -25,7 +23,7 @@ export function useCanvasRoute() {
   const canvasId = computed(() => String(route.params.canvas))
   const request = shallowRef<CanvasRequest>()
   /** Explicit target of the navigation in flight; `visit` sets it before the route moves. */
-  let target: Exclude<CanvasTarget, { location: unknown }> | undefined
+  let target: CanvasTarget | undefined
   /** Routes this view wrote itself while following the camera; they are not requests. */
   const written = new Set<string>()
   let revision = 0
@@ -90,14 +88,13 @@ export function useCanvasRoute() {
     /** Open a canvas at its remembered view, or at an explicit target. */
     async visit(canvas: string, next?: CanvasTarget) {
       const instance = instanceId.value
-      const location =
-        next && 'location' in next
-          ? { instance, canvas, ...next.location }
-          : (!next && recallCanvasLocation(localStorage, instance, canvas)) || {
-              instance,
-              canvas,
-            }
-      target = next && 'location' in next ? undefined : next
+      const location = (!next && recallCanvasLocation(localStorage, instance, canvas)) || {
+        instance,
+        canvas,
+        view: next?.view,
+        page: next?.page,
+      }
+      target = next
       const failure = await router.push(toRoute(location))
       // The same address again still applies its target, such as fitting one node.
       if (isNavigationFailure(failure, NavigationFailureType.duplicated)) stage()

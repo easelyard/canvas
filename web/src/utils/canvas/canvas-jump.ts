@@ -1,4 +1,4 @@
-import type { CanvasLocation } from './canvas-location.ts'
+import type { Rect } from '@vue-flow/core'
 /** The screen position of a window's top-left corner that a canvas jump keeps fixed. */
 export interface CanvasAnchor {
   runtimeId: string
@@ -7,17 +7,15 @@ export interface CanvasAnchor {
   y: number
   zoom: number
 }
-/** Explicit targets bypass the saved camera: fit all/one, or retain a window's screen position. */
-export type CanvasTarget =
-  | {
-      location: Omit<CanvasLocation, 'canvas' | 'instance'>
-      fitNodeId?: never
-      anchor?: never
-      fitAll?: never
-    }
-  | { fitNodeId: string; anchor?: never; fitAll?: never }
-  | { anchor: CanvasAnchor; fitNodeId?: never; fitAll?: never }
-  | { fitAll: true; anchor?: never; fitNodeId?: never }
+// A destination is consumed once. Only the resulting camera and page belong in the URL.
+export interface CanvasTarget {
+  anchor?: CanvasAnchor
+  fitNodeId?: string
+  frameId?: string
+  region?: Rect
+  view?: 'paged'
+  page?: string
+}
 export type CanvasDirection = 'previous' | 'next'
 export interface CanvasEntry {
   id: string

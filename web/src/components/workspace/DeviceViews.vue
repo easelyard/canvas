@@ -14,7 +14,7 @@ const time = useTimeFormat()
 const { peers, preview } = scene.presence
 const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
 const choices = computed(() =>
-  peers.value.map(({ id, name, avatar, color, views, recent }) => {
+  peers.value.map(({ id, name, avatar, views, recent }) => {
     const view = views[0] ?? recent[0]!
     const label = [
       name,
@@ -28,8 +28,6 @@ const choices = computed(() =>
       id,
       label,
       avatar: { src: avatar, alt: name },
-      color,
-      view,
       away: !views.length,
       onSelect: () => {
         preview.value = undefined

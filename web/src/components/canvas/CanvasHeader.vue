@@ -225,26 +225,24 @@ const menuItems = computed<DeviceMenuItem[][]>(() => {
       })
   }
   const here = scene.route.canvasId.value
-  const devices = scene.presence.peers.value.flatMap(
-    ({ name, avatar, color, views, positions }) => {
-      const live = views.find((v) => v.canvas === here)
-      const view = live ?? positions.find((v) => v.canvas === here)
-      return view
-        ? [
-            {
-              label: name,
-              avatar: { src: avatar, alt: name },
-              description: [view.resourceName, !live && time.when(view.activeAt)]
-                .filter(Boolean)
-                .join(' · '),
-              slot: 'device' as const,
-              preview: { view, color },
-              onSelect: () => visitDeviceView(scene, view),
-            },
-          ]
-        : []
-    },
-  )
+  const devices = scene.presence.peers.value.flatMap(({ id, name, avatar, views, positions }) => {
+    const live = views.find((v) => v.canvas === here)
+    const view = live ?? positions.find((v) => v.canvas === here)
+    return view
+      ? [
+          {
+            label: name,
+            avatar: { src: avatar, alt: name },
+            description: [view.resourceName, !live && time.when(view.activeAt)]
+              .filter(Boolean)
+              .join(' · '),
+            slot: 'device' as const,
+            preview: { id, here: true },
+            onSelect: () => visitDeviceView(scene, view),
+          },
+        ]
+      : []
+  })
   if (devices.length)
     actions.push({
       label: t('settings.devices'),
@@ -448,7 +446,7 @@ const menuUi = ref({
       >
         <template #device-label="{ item }">
           <span
-            class="block"
+            class="block after:absolute after:inset-0"
             @pointerenter="scene.presence.preview.value = item.preview"
             @pointerleave="scene.presence.preview.value = undefined"
           >

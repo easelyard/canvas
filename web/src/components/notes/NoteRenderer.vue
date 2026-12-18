@@ -67,9 +67,11 @@ defineExpose({ editor: computed(() => input.value?.editor) })
   min-height: 1lh;
 }
 .note-editor :deep(.note-section) {
-  margin-top: 0.2lh;
+  margin-top: 0;
+  padding-top: 0.2lh;
 }
-.note-editor :deep(.note-current-section) {
+.note-editor :deep(.note-current-section),
+.note-editor :deep(.note-current-section + .note-section) {
   margin-inline-start: -10px;
   padding-inline-start: 8px;
   border-inline-start: 2px solid var(--ui-primary);

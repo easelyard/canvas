@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import type { Node } from '@vue-flow/core'
+import { getNodesInside, type Node } from '@vue-flow/core'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
@@ -257,8 +257,17 @@ export function useCanvasCamera(scene: CanvasScene) {
   function settled(request: typeof scene.route.request.value, actual = location()) {
     pending = ''
     frame = canvasFrame(scene.surface.value)
-    scene.route.restored(request, actual)
+    if (!scene.route.restored(request, actual)) return
     scene.morph.complete()
+    if (!frame || !request || request.frameId === undefined) return
+    const node = flow.findNode(request.frameId)
+    const visible = node && getNodesInside([node], { x: 0, y: 0, ...frame }, getViewport(), true)[0]
+    scene.presence.navigate(visible?.id)
+    // Enter activates the content. Landing here must never send input or mark it read.
+    if (visible && !shell.mobile)
+      scene.surface.value
+        ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
+        ?.focus({ preventScroll: true })
   }
   /** Apply the open request, or this canvas's remembered view, once its nodes are measured. */
   async function restore() {
@@ -301,32 +310,33 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (attempt !== restoration || scene.route.request.value !== request) return
       settled(request, { instance, canvas: id, camera: cameraFromViewport(viewport, area) })
       navigationFit.value = { canvasId: id, id: target.id, pending: false }
-      if (target.type === 'terminal' || target.type === 'note' || target.type === 'asset')
+      if (revealed) {
         scene.presence.activity(target.id)
-      if (revealed) void scene.reveal.show()
+        void scene.reveal.show()
+      }
       return
     }
     if (request?.fitNodeId) notify.info(t('app.runtimeNotVisible'))
     const own = scene.route.current()
-    const saved = request?.fitAll
-      ? undefined
-      : request
-        ? resolveCanvasLocation(
-            request.location,
-            workspace.canvases.map((canvas) => canvas.id),
-          )
-        : own && !!own.view === scene.paging.overviewPaged.value
-          ? own
-          : scene.paging.active.value
-            ? recallCanvasLocation(localStorage, instance, id)
-            : recallFreeCanvasLocation(localStorage, instance, id)
+    const saved = request
+      ? resolveCanvasLocation(
+          request.location,
+          workspace.canvases.map((canvas) => canvas.id),
+        )
+      : own && !!own.view === scene.paging.overviewPaged.value
+        ? own
+        : scene.paging.active.value
+          ? recallCanvasLocation(localStorage, instance, id)
+          : recallFreeCanvasLocation(localStorage, instance, id)
     if (request && saved) scene.paging.overviewPaged.value = saved.view === 'paged'
     if (scene.paging.active.value) {
       if (request && saved)
         scene.paging.select(restoreCanvasPage(saved, scene.paging.pages.value, area))
       await scene.paging.fit()
     } else {
-      const viewport = saved?.camera ? viewportFromCamera(saved.camera, area) : undefined
+      const viewport = request?.region
+        ? pageViewport(request.region, area, 0)
+        : saved?.camera && viewportFromCamera(saved.camera, area)
       if (viewport) await setViewport(viewport)
       else if (nodes.value.length) await fitAll(0)
       else await setViewport({ x: area.width / 2, y: area.height / 2, zoom: 1 })

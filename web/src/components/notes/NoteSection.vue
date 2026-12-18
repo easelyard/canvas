@@ -19,7 +19,7 @@ const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'commo
 <template>
   <div
     class="note-section flex shrink-0 items-center justify-end gap-0.5"
-    :class="{ invisible: empty }"
+    :class="empty ? 'pointer-events-none *:invisible' : 'reveal'"
     @pointerdown.prevent
     @click.stop
   >
@@ -55,7 +55,7 @@ const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'commo
 
 <style scoped>
 @media (prefers-reduced-motion: no-preference) {
-  .note-section:not(.invisible) {
+  .reveal > * {
     animation: reveal var(--duration) ease-out;
   }
   @keyframes reveal {

@@ -14,8 +14,7 @@ type Bounds = Pick<OverviewPage, 'x' | 'y' | 'width' | 'height'>
 const center = (page: Bounds) => ({ x: page.x + page.width / 2, y: page.y + page.height / 2 })
 
 /** The native window keeps its dimensions; only the canvas camera moves. */
-export function pageViewport(page: Bounds, frame: Frame): CanvasViewport {
-  const padding = 16
+export function pageViewport(page: Bounds, frame: Frame, padding = 16): CanvasViewport {
   const zoom = Math.max(
     0.08,
     Math.min(

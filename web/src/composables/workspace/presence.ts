@@ -2,35 +2,41 @@ import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useEventListener, useResizeObserver, useDebounceFn } from '@vueuse/core'
 import { api, apiRevision } from '../../api/api.ts'
 import type { DeviceReport, DeviceView } from '../../../../shared/presence.ts'
-import { isSystemCanvas } from '../../../../shared/system-canvases.ts'
 import { isId } from '../../../../shared/ids.ts'
 import { device } from './device.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 
-/** Prefer a live resource over its old coordinates. Never focus terminal input on arrival. */
+// Free views describe a rectangle in canvas coordinates. Pages and maximized
+// cards identify the object, whose position can differ on this device.
+export function deviceRegion({ canvas, view, camera, width, height }: DeviceView) {
+  if (!camera || view === 'paged' || canvas === 'working-set') return
+  width /= camera.zoom
+  height /= camera.zoom
+  return { x: camera.x - width / 2, y: camera.y - height / 2, width, height }
+}
+
 export function visitDeviceView(scene: CanvasScene, view: DeviceView) {
-  const { canvas, resourceId, camera } = view
+  const { canvas, resourceId: frameId = '' } = view
+  const region = deviceRegion(view)
+  if (region) return scene.visit(canvas, { region, frameId })
+  if (canvas !== 'working-set' && !view.view)
+    return scene.visit(canvas, { fitNodeId: frameId, frameId })
+
   const { workspace } = scene
-  const target =
-    resourceId && workspace.allWindows.find((item) => item.window.terminalId === resourceId)
-  const paged = canvas === 'working-set' || view.view === 'paged'
+  const target = frameId && workspace.allWindows.find((item) => item.window.terminalId === frameId)
   if (
     canvas === 'working-set' &&
     target &&
-    !workspace.workingSetEntries.some((item) => item.window.terminalId === resourceId)
+    !workspace.workingSetEntries.some((item) => item.window.terminalId === frameId)
   )
-    return scene.visit('overview', { fitNodeId: resourceId! })
-  const placed = isSystemCanvas(canvas)
-    ? target
-    : workspace.canvases.find((c) => c.id === canvas)?.nodes.some((node) => node.id === resourceId)
-  if (placed && resourceId && !paged) return scene.visit(canvas, { fitNodeId: resourceId })
-  const page = target && paged ? target.runtimeId + '/' + target.window.id : undefined
-  return scene.visit(canvas, { location: { camera, view: view.view, page } })
+    return scene.visit('overview', { fitNodeId: frameId, frameId })
+  const page = target ? target.runtimeId + '/' + target.window.id : undefined
+  return scene.visit(canvas, { view: view.view, page, frameId })
 }
 
 export function usePresence(scene: CanvasScene) {
   const { workspace, route, focus, shell, paging, graph } = scene
-  const preview = shallowRef<{ view: DeviceView; color: string }>()
+  const preview = shallowRef<{ id: string; here?: boolean }>()
   const peers = computed(() =>
     workspace.devices
       .filter((d) => d.id !== device.value.id && (d.views.length || d.recent.length))
@@ -41,6 +47,19 @@ export function usePresence(scene: CanvasScene) {
           a.id.localeCompare(b.id),
       ),
   )
+  // Keep hover and click on the same live report, including while a peer moves.
+  const previewed = computed(() => {
+    const hover = preview.value
+    if (!hover) return
+    const peer = peers.value.find((d) => d.id === hover.id)
+    if (!peer) return
+    const canvas = route.canvasId.value
+    const view = hover.here
+      ? (peer.views.find((v) => v.canvas === canvas) ??
+        peer.positions.find((v) => v.canvas === canvas))
+      : (peer.views[0] ?? peer.recent[0])
+    return view?.canvas === canvas ? { view, color: peer.color } : undefined
+  })
   const selected = ref('')
   const visible = computed(
     () => workspace.pageVisible && !shell.featurePage && scene.session.authenticated,
@@ -63,7 +82,7 @@ export function usePresence(scene: CanvasScene) {
     return {
       canvas,
       canvasName: scene.name.value,
-      camera,
+      camera: focus.maximized.value ? undefined : camera,
       view,
       ...area,
       resourceId,
@@ -132,16 +151,13 @@ export function usePresence(scene: CanvasScene) {
     navigating = false
   }
   const moved = useDebounceFn(flushView, 250)
-  function navigate() {
+  function navigate(id = '') {
     if (!visible.value || scene.layout.editing.value) return
-    selected.value = ''
+    selected.value = id
     navigating = true
     void moved()
   }
-  watch(
-    () => route.current(),
-    () => void moved(),
-  )
+  watch([() => route.current(), focus.maximized], () => void moved())
   useResizeObserver(scene.surface, () => void moved())
   watch(
     [() => workspace.pageKey, device],
@@ -199,5 +215,5 @@ export function usePresence(scene: CanvasScene) {
     clearTimeout(retry)
     moved.cancel()
   })
-  return { peers, preview, activity, navigate }
+  return { peers, preview, previewed, activity, navigate }
 }

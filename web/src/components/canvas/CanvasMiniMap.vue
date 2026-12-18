@@ -6,6 +6,7 @@ import { MiniMap } from '@vue-flow/minimap'
 import type { GraphNode } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { deviceRegion } from '../../composables/workspace/presence'
 import { isCard } from '../../composables/canvas/scene/graph'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -43,17 +44,14 @@ function color(node: GraphNode) {
   return 'var(--asset-color)'
 }
 
+const peer = scene.presence.previewed
 const deviceFrame = computed(() => {
-  const peer = scene.presence.preview.value
-  if (!peer || peer.view.canvas !== scene.route.canvasId.value) return
-  const { camera, resourceId } = peer.view
-  const node = ordered.value.find((n) => n.id === resourceId)
-  if (!scene.custom.value && node)
-    return { ...node.computedPosition, ...node.dimensions, stroke: peer.color }
-  if (!camera) return
-  const width = peer.view.width / camera.zoom,
-    height = peer.view.height / camera.zoom
-  return { x: camera.x - width / 2, y: camera.y - height / 2, width, height, stroke: peer.color }
+  const view = peer.value?.view
+  if (!view) return
+  const region = deviceRegion(view)
+  if (region) return region
+  const node = ordered.value.find((n) => n.id === view.resourceId)
+  return node && { ...node.computedPosition, ...node.dimensions }
 })
 const previewId = ref('')
 const preview = computed(() => flow.findNode(previewId.value))
@@ -149,7 +147,7 @@ function release(event: PointerEvent) {
                       paging.active.value &&
                       node.type === 'terminal' &&
                       paging.current.value?.id === windowKey(node.data),
-                    'minimap-preview': previewId === node.id,
+                    'minimap-preview': previewId === node.id || peer?.view.resourceId === node.id,
                   }"
                   :x="node.computedPosition.x"
                   :y="node.computedPosition.y"
@@ -169,6 +167,7 @@ function release(event: PointerEvent) {
               <rect
                 v-if="deviceFrame"
                 v-bind="deviceFrame"
+                :stroke="peer?.color"
                 class="device-frame"
                 fill="none"
                 vector-effect="non-scaling-stroke"
