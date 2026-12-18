@@ -515,6 +515,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     blocked: () =>
       scene.menus.minimap.value ||
       pointerDown.value ||
+      !!scene.camera.navigation.panning.value ||
       settling.value ||
       !!scene.focus.activeElement.value?.closest('.card-content'),
     scope: () => `${apiRevision.value}/${scene.route.canvasId.value}`,

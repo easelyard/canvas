@@ -342,6 +342,9 @@ export function useCanvasCamera(scene: CanvasScene) {
     getCanvasId: () => `${activeInstance.value.id}/${scene.route.canvasId.value}`,
     getViewport,
     setViewport,
+    panBy: flow.panBy,
+    select: scene.focus.select,
+    panModifier: () => scene.view.panModifier,
     saveViewport: () => save(),
     onError: notify.error,
     blocked: () =>

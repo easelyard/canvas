@@ -114,6 +114,8 @@ const empty = computed(() => {
       {
         'has-background': background,
         paged: paging.active.value,
+        'pan-ready': navigation.panReady.value,
+        panning: !!navigation.panning.value,
         'layout-editing': layout.editing.value,
       },
       morph.state.value && `canvas-morph-${morph.state.value.phase}`,
@@ -123,6 +125,8 @@ const empty = computed(() => {
     @focusout.capture="camera.preserveFitTarget"
     @mousedown.capture="camera.guardMiddleDrag"
     @wheel.capture="navigation.wheel"
+    @pointermove="navigation.panMove"
+    @lostpointercapture.self="navigation.endPan"
     @touchstart.capture="navigation.touchStart"
     @touchmove.capture="navigation.touchMove"
     @touchend.capture="navigation.touchEnd"
@@ -260,6 +264,13 @@ const empty = computed(() => {
 </template>
 
 <style scoped>
+.pan-ready :deep(.vue-flow *) {
+  cursor: grab !important;
+}
+.panning,
+.panning :deep(.vue-flow *) {
+  cursor: grabbing !important;
+}
 .layout-edit-bar {
   position: absolute;
   inset: auto 12px 12px;

@@ -115,7 +115,9 @@ export function inputFocused(session: Session, focused: boolean) {
  * when the browser must keep it (a paste, a copy, an input method), otherwise the caller's.
  */
 export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'native' | undefined {
-  if (!interactive(session)) return 'native'
+  // Holding a modifier for a pointer gesture must not reclaim a read-only terminal.
+  if (!interactive(session) || ['Alt', 'Control', 'Shift', 'Meta'].includes(event.key))
+    return 'native'
   if (
     event.isComposing ||
     event.keyCode === 229 ||

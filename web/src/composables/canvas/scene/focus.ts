@@ -169,7 +169,7 @@ export function useCardFocus(scene: CanvasScene) {
     } else if (event.target.closest('.note-card, .file-card, .vue-flow__pane, .empty-state'))
       selected.value = undefined
   }
-  useEventListener(window, ['pointerdown', 'keydown'], select, { capture: true, passive: true })
+  useEventListener(window, 'keydown', select, { capture: true, passive: true })
 
   return {
     terminal,
@@ -177,6 +177,7 @@ export function useCardFocus(scene: CanvasScene) {
     card,
     maximized,
     selected,
+    select,
     pending,
     overlay,
     activeElement,

@@ -1,5 +1,7 @@
 import { t } from '../../plugins/i18n.ts'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import type { PanModifier } from '../../stores/view.ts'
 import { touchViewport, type TouchPosition } from '../mobile-layout.ts'
 import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../viewport.ts'
 import {
@@ -17,6 +19,9 @@ export function useCanvasNavigation(options: {
   getCanvasId(): string
   getViewport(): Viewport
   setViewport(viewport: Viewport): Promise<unknown>
+  panBy(delta: { x: number; y: number }): void
+  select(event: PointerEvent): void
+  panModifier(): PanModifier
   saveViewport(): void
   blocked(): boolean
   beforeFullscreen(): void
@@ -34,6 +39,8 @@ export function useCanvasNavigation(options: {
 }) {
   const surface = ref<HTMLElement>()
   const fullscreen = ref(false)
+  const panReady = ref(false)
+  const panning = shallowRef<{ pointerId: number; x: number; y: number }>()
   let layoutTouch: { id: number; x: number; y: number; moved: boolean; ended?: boolean } | undefined
   let previous:
     | { canvasId: string; viewport: Viewport; width: number; height: number; frame?: CanvasFrame }
@@ -108,8 +115,16 @@ export function useCanvasNavigation(options: {
     else if (options.paging?.enabled()) void options.paging.recenter(true)
   }
   watch(
-    [options.getCanvasId, () => options.paging?.enabled(), options.blocked],
+    [
+      options.getCanvasId,
+      () => options.paging?.enabled(),
+      options.blocked,
+      options.mobile,
+      options.panModifier,
+    ],
     () => {
+      endPan()
+      panReady.value = false
       wheelOwner.reset()
       if (layoutTouch) {
         options.gestureCancelled?.()
@@ -330,6 +345,39 @@ export function useCanvasNavigation(options: {
     }
   }
 
+  function panKey(event: KeyboardEvent | MouseEvent) {
+    return (
+      event.altKey &&
+      !event.metaKey &&
+      options.panModifier() === (event.ctrlKey ? 'ctrl-alt' : 'alt') &&
+      !options.mobile() &&
+      !options.paging?.enabled() &&
+      !options.blocked()
+    )
+  }
+  useEventListener(
+    window,
+    ['keydown', 'keyup'],
+    (event) => {
+      panReady.value = panKey(event)
+    },
+    { capture: true },
+  )
+
+  function panMove(event: PointerEvent) {
+    const drag = panning.value
+    if (!drag || event.pointerId !== drag.pointerId) return
+    options.panBy({ x: event.clientX - drag.x, y: event.clientY - drag.y })
+    drag.x = event.clientX
+    drag.y = event.clientY
+  }
+  function endPan() {
+    const id = panning.value?.pointerId
+    if (id !== undefined && surface.value?.hasPointerCapture(id))
+      surface.value.releasePointerCapture(id)
+    panning.value = undefined
+  }
+
   // Paged views reserve the wheel for navigation until a card is active.
   function contentOwnsWheel(body: HTMLElement, event: WheelEvent) {
     if (event.ctrlKey || !document.hasFocus() || body.closest('[inert]')) return false
@@ -351,8 +399,10 @@ export function useCanvasNavigation(options: {
     }
     const target = event.target instanceof Element ? event.target : undefined
     const body = target?.closest<HTMLElement>('.card-content')
-    const active = body && contentOwnsWheel(body, event)
-    const owner = wheelOwner.resolve(active ? body : null, performance.now(), event.ctrlKey)
+    const pan = panKey(event)
+    const zooming = event.ctrlKey && !pan
+    const active = !pan && body && contentOwnsWheel(body, event)
+    const owner = wheelOwner.resolve(active ? body : null, performance.now(), zooming)
     if (owner) {
       cancelFeedback()
       // Keep native scrolling within this body; never transfer its tail elsewhere.
@@ -399,8 +449,8 @@ export function useCanvasNavigation(options: {
     }
     pageWheel.reset()
     options.onNavigate?.()
-    const current = options.getViewport()
-    if (event.ctrlKey) {
+    if (zooming) {
+      const current = options.getViewport()
       const zoom = Math.max(0.08, Math.min(2, current.zoom * 2 ** (-event.deltaY * unit * 0.002)))
       const scale = zoom / current.zoom
       const x = event.clientX - box.left,
@@ -411,7 +461,7 @@ export function useCanvasNavigation(options: {
         y: y - (y - current.y) * scale,
       })
     } else {
-      void options.setViewport({ ...current, x: current.x - dx, y: current.y - dy })
+      options.panBy({ x: -dx, y: -dy })
     }
   }
 
@@ -511,11 +561,28 @@ export function useCanvasNavigation(options: {
     cancelFeedback()
     pageWheel.reset()
   }
-  /** A press outside the active card makes it inactive; one on the same card keeps it active. */
   function pointerDown(event: PointerEvent) {
+    interacted()
+    const host = surface.value
+    const target = event.target instanceof Element ? event.target : undefined
+    if (
+      event.button === 0 &&
+      event.pointerType === 'mouse' &&
+      panKey(event) &&
+      target?.closest('.vue-flow') &&
+      host?.contains(target)
+    ) {
+      // Capture on the stage before the card can claim focus, mark a pane read or start a drag.
+      event.preventDefault()
+      event.stopPropagation()
+      host.setPointerCapture(event.pointerId)
+      panning.value = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+      options.onNavigate?.()
+      return
+    }
+    options.select(event)
     const active = document.activeElement
     const body = active instanceof HTMLElement ? active.closest('.card-content') : null
-    const target = event.target instanceof Element ? event.target : undefined
     // The card's whole canvas frame counts as the card, its resize edges included.
     const root = body?.closest('[data-card-root]'),
       card = root?.closest('.vue-flow__node') ?? root
@@ -529,39 +596,31 @@ export function useCanvasNavigation(options: {
       !(card && card.contains(target))
     )
       active.blur()
-    interacted()
+    cardPressed(event, options.mobile())
   }
-  const pressed = (event: PointerEvent) => cardPressed(event, options.mobile())
-  function blurPaging() {
+  function blur() {
+    endPan()
+    panReady.value = false
     wheelOwner.reset()
     cancelFeedback(false)
   }
-  onMounted(() => {
-    document.addEventListener('fullscreenchange', fullscreenChanged)
-    document.addEventListener('pointerdown', pointerDown, true)
-    document.addEventListener('pointerdown', pressed, true)
-    document.addEventListener('keydown', cardKey, true)
-    document.addEventListener('focusin', interacted, true)
-    document.addEventListener('keydown', interacted, true)
-    window.addEventListener('keydown', escape, true)
-    window.addEventListener('blur', blurPaging)
-  })
+  useEventListener(document, 'fullscreenchange', fullscreenChanged)
+  useEventListener(document, 'pointerdown', pointerDown, true)
+  useEventListener(document, 'keydown', cardKey, true)
+  useEventListener(document, ['focusin', 'keydown'], interacted, true)
+  useEventListener(window, 'keydown', escape, true)
+  useEventListener(window, 'blur', blur)
   onBeforeUnmount(() => {
     resetPagingFeedback()
-    // Fullscreen presents a canvas; it ends with the view.
     void exitFullscreen()
-    document.removeEventListener('fullscreenchange', fullscreenChanged)
-    document.removeEventListener('pointerdown', pointerDown, true)
-    document.removeEventListener('pointerdown', pressed, true)
-    document.removeEventListener('keydown', cardKey, true)
-    document.removeEventListener('focusin', interacted, true)
-    document.removeEventListener('keydown', interacted, true)
-    window.removeEventListener('keydown', escape, true)
-    window.removeEventListener('blur', blurPaging)
   })
   return {
     surface,
     fullscreen,
+    panReady,
+    panning,
+    panMove,
+    endPan,
     resetPagingFeedback,
     wheel,
     touchStart,

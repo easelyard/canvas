@@ -169,7 +169,7 @@ const localSelect = {
 const viewportFits = ['cover', 'contain']
 const interactiveWidgets = ['resizes-content', 'resizes-visual', 'overlays-content']
 const micaOptions = computed(() => [
-  { value: 'off', label: t('settings.micaOff') },
+  { value: 'off', label: t('settings.off') },
   { value: 'subtle', label: t('settings.micaSubtle') },
   { value: 'standard', label: t('settings.micaStandard') },
 ])
@@ -177,6 +177,12 @@ const inputModes = computed(() => [
   { value: 'auto', label: t('settings.inputAuto') },
   { value: 'touch', label: t('settings.inputTouch') },
   { value: 'keyboard', label: t('settings.inputKeyboard') },
+])
+const mac = /Mac/.test(navigator.platform)
+const panModifiers = computed(() => [
+  { value: 'alt', label: mac ? 'Option' : 'Alt' },
+  { value: 'ctrl-alt', label: mac ? 'Control + Option' : 'Ctrl + Alt' },
+  { value: 'off', label: t('settings.off') },
 ])
 const cutoutPositions = computed<Array<{ value: CutoutPosition; label: string }>>(() => [
   { value: 'left', label: t('settings.left') },
@@ -349,6 +355,14 @@ defineExpose({ close })
                   v-model="inputMode"
                   :items="inputModes"
                   :aria-label="t('settings.inputMode')"
+                />
+              </UFormField>
+              <UFormField :label="t('settings.panModifier')" orientation="horizontal" :ui="field">
+                <USelect
+                  v-bind="localSelect"
+                  v-model="view.panModifier"
+                  :items="panModifiers"
+                  :aria-label="t('settings.panModifier')"
                 />
               </UFormField>
               <UFormField :label="t('settings.uiScale')" orientation="horizontal" :ui="field">

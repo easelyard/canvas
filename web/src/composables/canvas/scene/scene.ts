@@ -185,8 +185,8 @@ export function createCanvasScene(): CanvasScene {
   scene.windows = useCanvasWindows(scene)
   scene.reveal = useWindowReveal(scene)
   scene.cards = useCardActions(scene)
-  scene.graph = useCanvasGraph(scene)
   scene.camera = useCanvasCamera(scene)
+  scene.graph = useCanvasGraph(scene)
   scene.mica = useMica(scene.surface, () => {
     const { x, y, zoom } = scene.flow.viewport.value
     return [x, y, zoom]

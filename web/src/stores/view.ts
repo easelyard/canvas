@@ -12,10 +12,12 @@ import type { ProgramStatus } from '../../../shared/status.ts'
 
 const local = { listenToStorageChanges: false, writeDefaults: false }
 export const allFeatures = ['working-set', 'assets', 'automation'] as const
+export type PanModifier = 'alt' | 'ctrl-alt' | 'off'
 export type Feature = (typeof allFeatures)[number]
 
 /** How this browser shows canvases. Filters hide windows; arrangement never does. */
 export const useViewStore = defineStore('view', () => {
+  const panModifier = useLocalStorage<PanModifier>('canvas:pan-modifier', 'alt')
   const mica = useLocalStorage<'off' | 'subtle' | 'standard'>('canvas:mica', 'subtle')
   const solid = useMediaQuery('(prefers-reduced-transparency: reduce), (forced-colors: active)')
   const micaStrength = computed(() =>
@@ -68,6 +70,7 @@ export const useViewStore = defineStore('view', () => {
   }
 
   return {
+    panModifier,
     mica,
     micaStrength,
     minimap,
