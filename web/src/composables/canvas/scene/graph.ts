@@ -8,7 +8,7 @@ import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { notify } from '../../notify.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
 import { windowIsClosed } from '../../../utils/workspace/live-resources.ts'
-import { insertNoteContent } from '../../../utils/notes/note-document.ts'
+import { insertNoteContent, NOTE_LIMIT } from '../../../utils/notes/note-document.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
@@ -36,7 +36,6 @@ import {
 } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 
-const NOTE_LIMIT = 200_000
 const cardTypes = ['terminal', 'note', 'asset'] as const
 export const isCard = (node: Pick<Node, 'type'>) =>
   (cardTypes as readonly string[]).includes(node.type || '')
@@ -177,18 +176,13 @@ export function useCanvasGraph(scene: CanvasScene) {
       onResizeStart: scene.layout.resizeStart,
       canPersistView: persists(node.id, 'note'),
       onAttachment: (value) => {
-        const canvas = workspace.canvases.find((canvas) =>
-          canvas.nodes.some((item) => item.type === 'note' && item.id === node.id),
-        )
-        const latest = canvas?.nodes.find(
-          (item): item is NoteCanvasNode => item.type === 'note' && item.id === node.id,
-        )
-        if (!canvas || !latest) return
+        const latest = workspace.noteById(node.id)
+        if (!latest) return
         const content = insertNoteContent(latest.content, value)
         if (content.length > NOTE_LIMIT) notify.error(t('panels.note.tooLong'))
-        else edits.editNote(canvas.id, node.id, { content })
+        else edits.editNote(node.id, { content })
       },
-      onChange: (id, patch) => edits.editNote(canvasId, id, patch),
+      onChange: edits.editNote,
       onFlush: () => void edits.flushNotes(canvasId),
       onAction: scene.cards.cardAction,
     }

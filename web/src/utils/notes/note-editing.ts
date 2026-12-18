@@ -98,7 +98,7 @@ export function replaceNoteRange(state: EditorState, value: NoteRange & { conten
   const selection = current ? state.selection : TextSelection.create(state.doc, from, to)
   const content = state.schema.nodeFromJSON(noteDocument(value.content)).content
   const tr = state.tr
-  selection.replace(tr, new Slice(content, 1, 1))
+  selection.replace(tr, Slice.maxOpen(content))
   if (!current) tr.setSelection(state.selection.map(tr.doc, tr.mapping))
   return tr
 }

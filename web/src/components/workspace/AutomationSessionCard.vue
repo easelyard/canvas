@@ -3,14 +3,14 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  automationTrusts,
+  automationPresets,
   type AutomationSessionView,
-  type AutomationTrust,
+  type AutomationPreset,
 } from '../../../../shared/automation'
 import type { ProgramStatus } from '../../../../shared/status'
 import {
   endSession,
-  setSessionTrust,
+  setSessionPreset,
   showSession,
   takeBackAll,
   useAutomation,
@@ -24,7 +24,7 @@ import SegmentedControl from '../SegmentedControl.vue'
 import AutomationTimeline from './AutomationTimeline.vue'
 
 // One session as a card: its dot (at work, idle, or ended), name and id, where and when it began,
-// what it holds and did lately, its newest rows, and what a person does to it: its trust, 收回 of
+// what it holds and did lately, its newest rows, and what a person does to it: its preset, 收回 of
 // everything it holds, its end. On the page's list the whole card leads to the session; on the
 // session's own page it heads it, with each terminal it holds or may use and its timeline below.
 const props = defineProps<{ session: AutomationSessionView; detail?: boolean }>()
@@ -34,6 +34,9 @@ const format = useTimeFormat()
 const automation = useAutomation()
 const place = useAutomationPlace()
 
+const edits = computed(
+  () => automation.summary.value?.edits?.filter((e) => e.sessionId === props.session.id) ?? [],
+)
 const ended = computed(() => props.session.ended)
 const status = computed<ProgramStatus>(() => {
   if (ended.value) return 'unknown'
@@ -42,10 +45,10 @@ const status = computed<ProgramStatus>(() => {
 })
 /** When it last worked, or ended: the clock alone, the line's first time already naming the day. */
 const last = computed(() => format.clock(props.session.ended?.at ?? props.session.activeAt))
-const trusts = computed(() =>
-  automationTrusts.map((value) => ({ value, label: t(`automation.trust.${value}`) })),
+const presets = computed(() =>
+  automationPresets.map((value) => ({ value, label: t(`automation.preset.${value}`) })),
 )
-const setTrust = (trust: AutomationTrust) => void setSessionTrust(props.session.id, trust)
+const setPreset = (preset: AutomationPreset) => void setSessionPreset(props.session.id, preset)
 const origin = computed(() => place(props.session))
 </script>
 
@@ -97,28 +100,30 @@ const origin = computed(() => place(props.session))
     />
     <footer v-if="!ended" class="automation-card-actions">
       <SegmentedControl
-        :model-value="session.trust"
-        :items="trusts"
-        :label="t('automation.trustOf', { name: session.name })"
-        @update:model-value="setTrust"
+        :model-value="session.preset"
+        :items="presets"
+        :label="t('automation.presetOf', { name: session.name })"
+        @update:model-value="setPreset"
       />
-      <UButton
-        v-if="session.takeovers.length"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-hand"
-        :label="t('automation.takeBackAll')"
-        @click="takeBackAll(session)"
-      />
-      <UButton
-        color="error"
-        variant="ghost"
-        size="xs"
-        icon="i-lucide-circle-stop"
-        :label="t('automation.end')"
-        @click="endSession(session.id)"
-      />
+      <div class="ms-auto flex items-center gap-1.5">
+        <UButton
+          v-if="session.takeovers.length || edits.some((e) => e.active)"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-hand"
+          :label="t('automation.takeBackAll')"
+          @click="takeBackAll(session, edits)"
+        />
+        <UButton
+          color="error"
+          variant="solid"
+          size="xs"
+          icon="i-lucide-circle-stop"
+          :label="t('automation.end')"
+          @click="endSession(session.id)"
+        />
+      </div>
     </footer>
   </article>
 </template>
@@ -169,8 +174,5 @@ const origin = computed(() => place(props.session))
   padding: 6px 8px;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
-}
-.automation-card-actions > :last-child {
-  margin-inline-start: auto;
 }
 </style>

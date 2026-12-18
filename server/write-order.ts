@@ -1,3 +1,28 @@
+import { divider } from '../shared/sections.ts'
+
+/** Preserve concurrent appends. Overlapping rewrites get separate sections for review. */
+export function reconcileText(
+  kind: 'note' | 'composer',
+  base: string,
+  local: string,
+  current: string,
+) {
+  if (current === base || current === local || !current) return local
+  if (local === base || !local) return current
+  const boundary = '\n' + divider + '\n'
+  const separator = kind === 'composer' ? boundary : '\n'
+  // A retry after an interrupted response must not append the same content twice.
+  if (current.startsWith(local + separator)) return current
+  if (!base) return local + separator + current
+  if (current.startsWith(base)) {
+    const tail = current.slice(base.length)
+    if (tail.startsWith(separator)) return local + tail
+    if (kind === 'note' && base.endsWith('\n'))
+      return local + (local.endsWith('\n') ? '' : '\n') + tail
+  }
+  return local + boundary + current
+}
+
 /** The browser page that sent a write, and the write's position among that page's writes. */
 export interface WriteMark {
   page: string

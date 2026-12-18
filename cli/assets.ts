@@ -28,6 +28,7 @@ const messages = {
   tooLarge: 'Canvas response is too large',
 }
 const reasons: Record<string, string> = {
+  'automation-denied': 'this automation session cannot perform the requested Asset operation',
   'asset-not-found': 'no such Asset',
   'asset-path-not-found': 'that path is not in this Asset',
   'asset-version-not-found': 'that version is not kept',
@@ -60,8 +61,12 @@ interface Exchange {
   lines: Lines
 }
 
+interface Route {
+  runtime?: Runtime
+  session?: string
+}
 async function exchange<T>(
-  runtime: Runtime | undefined,
+  { runtime, session }: Route,
   request: Record<string, unknown>,
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
@@ -75,6 +80,7 @@ async function exchange<T>(
       {
         version: 1,
         kind: 'asset',
+        session,
         paneId: identity?.pane ?? '',
         ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
         ...request,
@@ -88,7 +94,8 @@ async function exchange<T>(
 }
 
 async function answer(exchange: Exchange, timeoutMs = 60_000) {
-  const reply = await exchange.lines.next(timeoutMs, messages)
+  let reply = await exchange.lines.next(timeoutMs, messages)
+  while (reply.state === 'asking') reply = await exchange.lines.next(3660_000, messages)
   if (reply.ok !== true) throw rejection(exchange.identity, reply)
   return reply
 }
@@ -144,12 +151,11 @@ export async function collect(arguments_: string[]): Promise<LocalFile[]> {
 
 export async function push(
   paths: string[],
-  options: {
+  options: Route & {
     to?: string
     name?: string
     description?: string
     replace?: boolean
-    runtime?: Runtime
   },
 ) {
   if (!paths.length && options.to === undefined)
@@ -158,7 +164,7 @@ export async function push(
     throw new UsageError('give files to add, or -n/--name or -d/--description to change the Asset')
   if (!paths.length)
     return exchange(
-      options.runtime,
+      options,
       {
         action: 'describe',
         id: options.to,
@@ -169,7 +175,7 @@ export async function push(
     )
   const files = await collect(paths)
   return exchange(
-    options.runtime,
+    options,
     {
       action: 'push',
       files: files.map((file) => ({
@@ -212,9 +218,9 @@ export async function push(
 
 const time = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16)
 
-export function list(options: { all?: boolean; runtime?: Runtime }) {
+export function list(options: Route & { all?: boolean }) {
   return exchange(
-    options.runtime,
+    options,
     { action: 'list', ...(options.all ? { all: true } : {}) },
     async (current) => {
       const reply = await answer(current)
@@ -229,8 +235,8 @@ export function list(options: { all?: boolean; runtime?: Runtime }) {
   )
 }
 
-export function show(id: string, options: { runtime?: Runtime }) {
-  return exchange(options.runtime, { action: 'show', id }, async (current) => {
+export function show(id: string, options: Route) {
+  return exchange(options, { action: 'show', id }, async (current) => {
     const reply = await answer(current)
     const asset = reply.asset as {
       name: string
@@ -270,12 +276,12 @@ async function inboxFolder(id: string) {
 export async function pull(
   id: string,
   paths: string[],
-  options: { output?: string; version?: number; runtime?: Runtime },
+  options: Route & { output?: string; version?: number },
 ) {
   if (options.version !== undefined && paths.length !== 1)
     throw new UsageError('--version needs exactly one path')
   return exchange(
-    options.runtime,
+    options,
     {
       action: 'pull',
       id,
@@ -328,9 +334,9 @@ export async function pull(
   )
 }
 
-export function remove(id: string, paths: string[], options: { runtime?: Runtime }) {
+export function remove(id: string, paths: string[], options: Route) {
   return exchange(
-    options.runtime,
+    options,
     { action: 'rm', id, ...(paths.length ? { paths } : {}) },
     async (current) => {
       const reply = await answer(current)

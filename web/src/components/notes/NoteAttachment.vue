@@ -5,7 +5,7 @@ import NoteFileChip from './NoteFileChip.vue'
 import type { Attachment } from '../../api/types'
 
 const props = defineProps<NodeViewProps>()
-const attachment = computed<Attachment | undefined>(() =>
+const attachment = computed<Pick<Attachment, 'id' | 'filename'> | undefined>(() =>
   props.extension.options.attachments().find((item: Attachment) => item.id === props.node.attrs.id),
 )
 </script>
@@ -21,9 +21,10 @@ const attachment = computed<Attachment | undefined>(() =>
       :name="attachment?.filename || '[file]'"
       :muted="!attachment"
       :title="attachment?.filename"
-      role="button"
+      :role="extension.options.preview ? undefined : 'button'"
       :aria-disabled="!attachment || undefined"
       class="note-attachment-button select-all"
+      :class="{ 'pointer-events-none': extension.options.preview }"
     />
   </NodeViewWrapper>
 </template>

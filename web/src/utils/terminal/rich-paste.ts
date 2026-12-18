@@ -1,5 +1,6 @@
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
+import { attachmentToken } from '../../../../shared/attachment.ts'
 import { renderPasteParts, type PastePart } from '../../../../shared/paste.ts'
 import { readFileTransfer } from '../browser-file-input.ts'
 
@@ -23,7 +24,7 @@ export interface RichPasteOptions {
 }
 
 /** Snapshot the original event synchronously; later clipboard reads may belong to another paste. */
-export function captureRichPaste(data: DataTransfer): RichPaste | undefined {
+export function captureRichPaste(data: DataTransfer, editor = false): RichPaste | undefined {
   const html = cleanText(data.getData('text/html'))
   const plain = cleanText(data.getData('text/plain'))
   const selection = readFileTransfer(data)
@@ -166,7 +167,7 @@ export function captureRichPaste(data: DataTransfer): RichPaste | undefined {
   if (unreadable && !attachments.length) {
     appended.push(add({ name: 'file', image: false, label: 'file' }, '\n\n'))
   }
-  if (!attachments.length) return
+  if (!attachments.length && !(editor && fragment.querySelector('hr'))) return
 
   const split = (text: string): ContentPart[] =>
     text
@@ -176,15 +177,19 @@ export function captureRichPaste(data: DataTransfer): RichPaste | undefined {
         value.startsWith(marker) ? { attachment: Number(value.slice(marker.length, -3)) } : value,
       )
   return {
-    markdown: [...split(converter(false).turndown(fragment)), ...appended],
-    plain: [...split(converter(true).turndown(fragment)), ...appended],
+    markdown: [...split(converter(false, editor).turndown(fragment)), ...appended],
+    plain: [...split(converter(true, editor).turndown(fragment)), ...appended],
     attachments,
     unresolved,
   }
 }
 
 /** Select references before uploading, retaining their positions and sharing repeated file bytes. */
-export function buildRichPaste(model: RichPaste, options: RichPasteOptions) {
+export function buildRichPaste(
+  model: RichPaste,
+  options: RichPasteOptions,
+  chips?: { id: string }[],
+) {
   const parts: PastePart[] = [],
     previewParts: PastePart[] = []
   const files: File[] = [],
@@ -192,8 +197,9 @@ export function buildRichPaste(model: RichPaste, options: RichPasteOptions) {
   let missing = options.attachments !== 'skip' && !!model.unresolved
   for (const part of model[options.text]) {
     if (typeof part === 'string') {
-      append(parts, part)
-      append(previewParts, part)
+      const text = chips ? part.replace(/\r\n?/g, '\n') : part
+      append(parts, text)
+      append(previewParts, text)
       continue
     }
     if (options.attachments === 'skip') continue
@@ -209,7 +215,12 @@ export function buildRichPaste(model: RichPaste, options: RichPasteOptions) {
       image: attachment.image,
       label: cleanText(attachment.label),
     } as const
-    previewParts.push({ ...reference, file: previewPaths.push(`/uploaded/${attachment.name}`) - 1 })
+    if (chips) previewParts.push(attachmentToken(chips[part.attachment]!.id))
+    else
+      previewParts.push({
+        ...reference,
+        file: previewPaths.push(`/uploaded/${attachment.name}`) - 1,
+      })
     if (!attachment.file) {
       missing = true
       continue
@@ -273,8 +284,9 @@ function dataImage(source: string): File | undefined {
   }
 }
 
-function converter(plain: boolean) {
+function converter(plain: boolean, editor: boolean) {
   const service = new TurndownService({
+    ...(editor && { hr: '---' }),
     headingStyle: 'atx',
     bulletListMarker: '-',
     codeBlockStyle: 'fenced',
@@ -297,7 +309,7 @@ function converter(plain: boolean) {
     filter: 'pre',
     replacement: (_content, node) => `\n\n${node.textContent}\n\n`,
   })
-  service.addRule('plainDivider', { filter: 'hr', replacement: () => '\n\n' })
+  if (!editor) service.addRule('plainDivider', { filter: 'hr', replacement: () => '\n\n' })
   service.addRule('plainCell', {
     filter: ['td', 'th'],
     replacement: (content, node) => `${content}${node.nextElementSibling ? '\t' : ''}`,

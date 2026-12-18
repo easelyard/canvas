@@ -80,8 +80,8 @@ test('one terminal’s entries leave the others out', () => {
 
 test('the same action on one terminal is one entry, counted', () => {
   const twice: AutomationLogRow[] = [
-    { ...at(1), kind: 'event', count: 1, event: 'trust', trust: 'read' },
-    { ...at(2), kind: 'event', count: 1, event: 'trust', trust: 'read' },
+    { ...at(1), kind: 'event', count: 1, event: 'preset', preset: 'view' },
+    { ...at(2), kind: 'event', count: 1, event: 'preset', preset: 'view' },
   ]
   // The server merges repeats in a window; the page merges any that reach it separately.
   assert.deepEqual(

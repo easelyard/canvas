@@ -42,7 +42,9 @@ async function fixture(t: TestContext) {
   return { directory, store, assets, app, request, a, b }
 }
 function noteIn(store: Store, canvasId: string, nodeId: string): NoteNode {
-  const note = store.get<Canvas>('canvas', canvasId)!.nodes.find((node) => node.id === nodeId)
+  const note = store
+    .canvasView(store.get<Canvas>('canvas', canvasId)!)
+    .nodes.find((node) => node.id === nodeId)
   assert(note?.type === 'note')
   return note
 }
@@ -76,8 +78,9 @@ test('note references share content in one published transaction while layout an
   f.store.on('change', inspect)
   assert.equal(
     (
-      await f.request(`/api/canvases/${f.a.id}/notes/${note.id}`, 'PATCH', {
+      await f.request(`/api/notes/${note.id}`, 'PATCH', {
         title: 'Latest',
+        base: 'Initial',
         content: 'Both browsers',
         color: 'green',
       })
@@ -110,7 +113,10 @@ test('note references share content in one published transaction while layout an
       'a canvas body cannot be written back whole',
     )
   assert.equal(noteIn(f.store, f.a.id, note.id).content, 'Both browsers')
-  await f.request(`/api/canvases/${f.b.id}/notes/${note.id}`, 'PATCH', { content: 'Edited from B' })
+  await f.request(`/api/notes/${note.id}`, 'PATCH', {
+    base: 'Both browsers',
+    content: 'Edited from B',
+  })
   assert.equal(noteIn(f.store, f.a.id, note.id).content, 'Edited from B')
   await f.request(`/api/canvases/${f.a.id}`, 'DELETE')
   assert.equal(
@@ -159,4 +165,34 @@ test('reference creation validates its connection, destination and type before m
   )
   assert.equal(f.store.revision, revision)
   assert.equal(f.store.get<Canvas>('canvas', f.b.id)!.nodes.length, 0)
+})
+
+test('a standalone note survives removing its last card until explicitly deleted', async (t) => {
+  const f = await fixture(t)
+  const note = (await (
+    await f.request('/api/notes', 'POST', { content: 'keep' })
+  ).json()) as NoteNode
+  const path = '/api/notes/' + note.id
+  assert.equal(f.store.snapshot().unplacedNotes[0]?.content, 'keep')
+  const { id, type, x, y, width, height } = note
+  const card = { id, type, x, y, width, height }
+  const add = () => f.request('/api/canvases/' + f.a.id + '/nodes', 'POST', { nodes: [card] })
+  assert.throws(() => f.store.put('canvas', { ...f.a, nodes: [note] }))
+  assert.equal(
+    (await f.request('/api/canvases', 'POST', { name: 'Double', nodes: [card, card] })).status,
+    400,
+  )
+  assert.equal((await add()).status, 200)
+  assert.equal(f.store.snapshot().unplacedNotes.length, 0)
+  await f.request(path, 'PATCH', { base: 'keep', content: 'changed' })
+  assert.equal(noteIn(f.store, f.a.id, note.id).content, 'changed')
+  assert.deepEqual(f.store.get<Canvas>('canvas', f.a.id)!.nodes, [card])
+  const removed = f.store.removeCard(f.a.id, note.id, 'fixture')!
+  assert.equal(f.store.snapshot().unplacedNotes[0]?.content, 'changed')
+  assert.equal((await add()).status, 200)
+  assert.equal((await f.request(path, 'DELETE')).status, 200)
+  assert.deepEqual(f.store.get<Canvas>('canvas', f.a.id)!.nodes, [])
+  assert.equal((await add()).status, 400)
+  assert.equal(f.store.snapshot().unplacedNotes.length, 0)
+  assert.equal(f.store.restoreCard(f.a.id, removed.undo!.token, 'fixture'), undefined)
 })

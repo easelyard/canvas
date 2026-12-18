@@ -1,9 +1,9 @@
-import type { Canvas, NotePatch } from '../../api/types.ts'
+import type { Canvas, NotePatch, NoteCanvasNode } from '../../api/types.ts'
 import type { LayoutPatch } from './layout-saves.ts'
 
 export interface NoteEdit {
-  canvasId: string
   id: string
+  base?: string
   patch: NotePatch
 }
 export interface PendingEdits {
@@ -12,21 +12,17 @@ export interface PendingEdits {
 }
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-/** Shared content survives removal of an individual canvas reference. */
-export function retargetNoteEdit(edit: NoteEdit, canvases: Canvas[]): NoteEdit | undefined {
-  const contains = (canvas: Canvas) =>
-    canvas.nodes.some((node) => node.id === edit.id && node.type === 'note')
-  if (canvases.some((canvas) => canvas.id === edit.canvasId && contains(canvas))) return edit
-  const target = canvases.find(contains)
-  return target && Object.keys(edit.patch).length ? { ...edit, canvasId: target.id } : undefined
-}
-
 /** One edit per note; later patches override earlier ones field by field. */
 export function mergeNoteEdits(notes: Iterable<NoteEdit>): NoteEdit[] {
   const merged = new Map<string, NoteEdit>()
   for (const note of notes) {
-    const id = JSON.stringify([note.canvasId, note.id])
-    merged.set(id, { ...note, patch: { ...merged.get(id)?.patch, ...note.patch } })
+    const id = note.id
+    const prior = merged.get(id)
+    merged.set(id, {
+      ...note,
+      ...(prior?.base !== undefined && { base: prior.base }),
+      patch: { ...prior?.patch, ...note.patch },
+    })
   }
   return [...merged.values()]
 }
@@ -57,7 +53,11 @@ export function createPendingEdits(storage?: Storage) {
       /* Keep the current-page copy if session storage is unavailable. */
     }
   }
-  function read(base: string, canvases: Canvas[]): PendingEdits {
+  function read(
+    base: string,
+    canvases: Canvas[],
+    unplaced: Pick<NoteCanvasNode, 'id'>[] = [],
+  ): PendingEdits {
     const empty: PendingEdits = { layouts: [], notes: [] }
     try {
       const raw = memory.get(base) ?? storage?.getItem(key(base))
@@ -86,13 +86,19 @@ export function createPendingEdits(storage?: Storage) {
         if (typeof edit.patch.content === 'string') patch.content = edit.patch.content
         if (['yellow', 'blue', 'green', 'pink', 'neutral'].includes(edit.patch.color || ''))
           patch.color = edit.patch.color
-        const target =
-          Object.keys(patch).length &&
-          retargetNoteEdit({ canvasId: edit.canvasId, id: edit.id, patch }, canvases)
-        if (target) {
-          const id = JSON.stringify([target.canvasId, target.id])
-          notes.set(id, { ...target, patch: { ...notes.get(id)?.patch, ...target.patch } })
-        }
+        if (!Object.keys(patch).length) continue
+        const { id } = edit
+        if (
+          unplaced.some((note) => note.id === id) ||
+          canvases.some((canvas) =>
+            canvas.nodes.some((node) => node.type === 'note' && node.id === id),
+          )
+        )
+          notes.set(id, {
+            id,
+            ...(typeof edit.base === 'string' && { base: edit.base }),
+            patch: { ...notes.get(id)?.patch, ...patch },
+          })
       }
       empty.notes = [...notes.values()]
       return empty

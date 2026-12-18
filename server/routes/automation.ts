@@ -1,8 +1,9 @@
-// Automation as people control it: the page's sessions and each one's timeline, trust, grants,
+// Automation as people control it: the page's sessions and each one's timeline, preset, grants,
 // the answers to prompts, and the windows a person keeps to themselves.
 import { z } from 'zod'
 import { Hono } from 'hono'
-import { automationTrusts } from '../../shared/automation.ts'
+import { automationPresets } from '../../shared/automation.ts'
+import { permissions } from '../../shared/operations.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import type { AppEnv } from './context.ts'
@@ -33,7 +34,7 @@ export const automationApi = new Hono<AppEnv>()
     const automation = c.var.app.options.automation
     if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { answer } = z
-      .object({ answer: z.enum(['deny', 'once', 'session', 'trust-read', 'trust-readwrite']) })
+      .object({ answer: z.enum(['deny', 'once', 'session', 'preset-view', 'preset-unsafe']) })
       .strict()
       .parse(await c.req.json())
     return automation.answer(c.req.param('id'), answer)
@@ -43,13 +44,50 @@ export const automationApi = new Hono<AppEnv>()
   .patch('/api/automation/sessions/:id', async (c) => {
     const automation = c.var.app.options.automation
     if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
-    const { trust } = z
-      .object({ trust: z.enum(automationTrusts) })
+    const { preset } = z
+      .object({ preset: z.enum(automationPresets) })
       .strict()
       .parse(await c.req.json())
-    return automation.setTrust(c.req.param('id'), trust)
+    return automation.setPreset(c.req.param('id'), preset)
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404)
+  })
+  .put('/api/automation/sessions/:id/rule', async (c) => {
+    const service = c.var.app.options.automation
+    const { target, rules } = z
+      .object({
+        target: z.string().min(1).max(500).optional(),
+        rules: z
+          .array(
+            z
+              .object({
+                operation: z.enum(permissions),
+                decision: z.enum(['allow', 'ask', 'deny']).nullable(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(permissions.length),
+      })
+      .strict()
+      .parse(await c.req.json())
+    return (await service?.setRules(c.req.param('id'), target ?? '', rules))
+      ? c.json({ ok: true })
+      : c.json({ error: 'Session not found' }, 404)
+  })
+  .post('/api/automation/edits', async (c) => {
+    const service = c.var.app.options.automation
+    const edit = z
+      .object({
+        kind: z.enum(['canvas', 'note']),
+        id: z.string().min(1).max(150),
+        sessionId: z.string().regex(idPattern('session')),
+        undo: z.boolean(),
+      })
+      .strict()
+      .parse(await c.req.json())
+    const result = service?.stopEdit(edit)
+    return result ? c.json(result) : c.json({ error: 'Edit expired or changed' }, 409)
   })
   .post('/api/automation/sessions/:id/end', (c) => {
     const automation = c.var.app.options.automation
@@ -76,7 +114,7 @@ export const automationApi = new Hono<AppEnv>()
     const automation = c.var.app.options.automation
     if (!automation) return c.json({ error: 'Automation unavailable' }, 404)
     const { access, ...window } = windowSchema
-      .extend({ access: z.enum(['read', 'take']).nullable() })
+      .extend({ access: z.enum(['read', 'take', 'deny']).nullable() })
       .strict()
       .parse(await c.req.json())
     return (await automation.setGrant(c.req.param('id'), window, access))

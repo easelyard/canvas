@@ -1,3 +1,7 @@
+import { useRoute } from 'vue-router'
+import { useLocalStorage } from '@vueuse/core'
+import type { Edit } from '../../../../shared/operations.ts'
+import { confirmAction } from './dialogs.ts'
 // Automation as the browser shows it: who holds or keeps a window, the sessions and whether they
 // are at work, the page's records, what people can change, and the requests that wait for a
 // person's answer.
@@ -7,7 +11,7 @@ import {
   type AutomationAnswer,
   type AutomationPrompt,
   type AutomationSessionView,
-  type AutomationTrust,
+  type AutomationPreset,
   type AutomationWindow,
 } from '../../../../shared/automation.ts'
 import { api, apiContext, isCurrentApi, segment } from '../../api/api.ts'
@@ -115,11 +119,36 @@ export const keepWindow = (window: AutomationWindow, exclusive: boolean) =>
     windowId: window.windowId,
     exclusive,
   }).catch(notify.error)
-export const setSessionTrust = (id: string, trust: AutomationTrust) =>
-  api(`/api/automation/sessions/${segment(id)}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ trust }),
-  }).catch(notify.error)
+const skipUnsafe = useLocalStorage('canvas:automation:skip-unsafe', false, { writeDefaults: false })
+function confirmUnsafe(submit: () => Promise<unknown>) {
+  return confirmAction({
+    title: t('automation.unsafe'),
+    description: t('automation.risk'),
+    button: t('automation.preset.unsafe'),
+    danger: true,
+    remember: {
+      label: t('automation.noWarning'),
+      save: () => {
+        skipUnsafe.value = true
+      },
+    },
+    submit,
+  })
+}
+export function setSessionPreset(id: string, preset: AutomationPreset) {
+  const context = apiContext()
+  const submit = () =>
+    api(
+      `/api/automation/sessions/${segment(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ preset }),
+      },
+      context,
+    )
+  if (preset === 'unsafe' && !skipUnsafe.value) return confirmUnsafe(submit)
+  return submit().catch(notify.error)
+}
 export const endSession = (id: string) =>
   post(`/api/automation/sessions/${segment(id)}/end`).catch(notify.error)
 /** Forgets one session the page keeps as history, with its timeline. */
@@ -127,23 +156,28 @@ export const forgetSession = (id: string) =>
   api(`/api/automation/sessions/${segment(id)}`, { method: 'DELETE' })
 /** Forgets every session the page keeps as history. */
 export const forgetHistory = () => api('/api/automation/history', { method: 'DELETE' })
-/** 收回 every terminal a session holds: each is then kept for people, as one 收回 keeps it. */
-export const takeBackAll = (session: AutomationSessionView) =>
-  Promise.all(session.takeovers.map((item) => keepWindow(item, true)))
-/**
- * What a session may do on one terminal, set from its page: nothing, read it, or take it over.
- * One level at a time, so changing it replaces the other.
- */
-export const setTerminalAccess = (
-  id: string,
-  window: AutomationWindow,
-  access: 'read' | 'take' | null,
-) =>
-  api(`/api/automation/sessions/${segment(id)}/grant`, {
-    method: 'PUT',
-    body: JSON.stringify({ runtimeId: window.runtimeId, windowId: window.windowId, access }),
-  }).catch(notify.error)
-
+export function useAutomationEdit(kind: Edit['kind'], id: () => string) {
+  const workspace = useWorkspaceStore()
+  return computed(() =>
+    workspace.state?.automation.edits?.find((e) => e.kind === kind && e.id === id()),
+  )
+}
+export async function stopEdit({ kind, id, sessionId }: Edit, undo: boolean) {
+  try {
+    const result = await api<{ restored: number; skipped: number }>('/api/automation/edits', {
+      method: 'POST',
+      body: JSON.stringify({ kind, id, sessionId, undo }),
+    })
+    if (undo) notify.info(t('automation.undoResult', { ...result }))
+  } catch (error) {
+    notify.error(error)
+  }
+}
+export const takeBackAll = (session: AutomationSessionView, edits: Edit[]) =>
+  Promise.all([
+    ...session.takeovers.map((item) => keepWindow(item, true)),
+    ...edits.filter((e) => e.active).map((e) => stopEdit(e, false)),
+  ])
 /**
  * One session with its whole timeline, read again whenever automation changes; null once the page
  * no longer keeps it.
@@ -222,24 +256,36 @@ export function useAutomationSessions(query: () => { size: number; page: number 
 /** Answers a request; a request no longer waiting says so. */
 export function answerPrompt(prompt: AutomationPrompt, value: AutomationAnswer) {
   const context = apiContext()
-  void post(`/api/automation/prompts/${segment(prompt.id)}`, { answer: value }).catch((reason) => {
+  const submit = () =>
+    api(
+      `/api/automation/prompts/${segment(prompt.id)}`,
+      { method: 'POST', body: JSON.stringify({ answer: value }) },
+      context,
+    )
+  if (value === 'preset-unsafe' && !skipUnsafe.value) return confirmUnsafe(submit)
+  void submit().catch((reason) => {
     if (isCurrentApi(context)) notify.error(reason)
   })
 }
 
-/** The answers a request offers: three, or with more, the trust its whole session may get. */
+/** The answers a request offers: three, or with more, the preset its whole session may get. */
 export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
   return more
     ? [
         ...(prompt.access === 'read'
-          ? [{ label: t('automation.trust.read'), value: 'trust-read' as const }]
+          ? [{ label: t('automation.preset.view'), value: 'preset-view' as const }]
           : []),
-        { label: t('automation.trust.readwrite'), value: 'trust-readwrite' as const },
+        { label: t('automation.preset.unsafe'), value: 'preset-unsafe' as const },
       ]
     : [
         { label: t('automation.prompt.deny'), value: 'deny' as const },
         { label: t('automation.prompt.once'), value: 'once' as const },
-        { label: t('automation.prompt.session'), value: 'session' as const },
+        {
+          label: t(
+            prompt.operation ? 'automation.prompt.actionSession' : 'automation.prompt.session',
+          ),
+          value: 'session' as const,
+        },
       ]
 }
 
@@ -249,28 +295,34 @@ export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
  */
 export function usePromptTitle() {
   const place = useWindowPlace()
-  return (prompt: AutomationPrompt) =>
-    t(prompt.access === 'take' ? 'automation.prompt.take' : 'automation.prompt.read', {
+  const route = useRoute()
+  const shell = useShellStore()
+  return (prompt: AutomationPrompt) => {
+    const { origin, operation, resource } = prompt
+    const current = !shell.featurePage && route.params.canvas === prompt.windowId
+    const message =
+      operation === 'canvases.take'
+        ? current
+          ? 'arrangeCurrent'
+          : 'arrange'
+        : operation
+          ? !resource || resource === operation
+            ? 'simple'
+            : 'action'
+          : prompt.access
+    return t('automation.prompt.' + message, {
       name: sentenceName(prompt.name),
-      origin: placeText(
-        place(
-          prompt.origin.runtimeId
-            ? {
-                runtimeId: prompt.origin.runtimeId,
-                windowId: prompt.origin.windowId,
-                connectionId: prompt.origin.connectionId,
-              }
-            : { connectionId: prompt.origin.connectionId },
-        ),
-      ),
-      target: placeText(place({ runtimeId: prompt.runtimeId, windowId: prompt.windowId })),
+      origin: placeText(place(origin)),
+      action: operation ? t('automation.ops.' + operation.replace('.', '_')) : '',
+      target: operation ? sentenceName(resource ?? '') : placeText(place(prompt)),
     })
+  }
 }
 
 /**
  * Each request waiting for a person is a notice in every browser with Automation on, until it is
  * answered here or elsewhere, or runs out; one dismissed here waits on the Automation page. Its
- * three answers stay in view; 更多 swaps them for the trust the whole session may be given.
+ * three answers stay in view; 更多 swaps them for the preset the whole session may be given.
  */
 export function useAutomationPrompts() {
   const workspace = useWorkspaceStore()
@@ -293,7 +345,7 @@ export function useAutomationPrompts() {
     const { prompt, more } = entry
     return {
       title: entry.title,
-      description: more ? t('automation.prompt.trustDescription') : undefined,
+      description: more ? t('automation.prompt.presetDescription') : undefined,
       // The server denies it when its time is up, which also removes the notice.
       duration: Math.max(1000, prompt.expiresAt - prompt.askedAt - (performance.now() - entry.at)),
       actions: [
@@ -302,16 +354,20 @@ export function useAutomationPrompts() {
           label,
           onClick: () => answerPrompt(prompt, value),
         })),
-        {
-          ...toastAction,
-          label: t(more ? 'automation.prompt.less' : 'automation.prompt.more'),
-          trailingIcon: more ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down',
-          closeOnClick: false,
-          onClick: () => {
-            entry.more = !more
-            toast.update(id(prompt), notice(entry))
-          },
-        },
+        ...(prompt.operation
+          ? []
+          : [
+              {
+                ...toastAction,
+                label: t(more ? 'automation.prompt.less' : 'automation.prompt.more'),
+                trailingIcon: more ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down',
+                closeOnClick: false,
+                onClick: () => {
+                  entry.more = !more
+                  toast.update(id(prompt), notice(entry))
+                },
+              },
+            ]),
       ],
     }
   }

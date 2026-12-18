@@ -363,6 +363,7 @@ export function mountTerminal(
     sendComposer(
       composer: string,
       version: number,
+      offset: number,
       files: string[],
       done: (error?: string) => void,
     ) {
@@ -381,7 +382,7 @@ export function mountTerminal(
         release = undefined
       }
       session.uploads.enqueueStored(
-        { type: 'composer-send', composer, version },
+        { type: 'composer-send', composer, version, offset },
         {
           name,
           fileCount: files.length,

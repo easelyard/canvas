@@ -306,23 +306,25 @@ html {
   /* The progress fill paints between the header's colour and its content. */
   isolation: isolate;
 }
-/* A program's progress (OSC 9;4): tint over the header up to its share. While it runs a sweep
+/* Checklist or terminal (OSC 9;4) progress tints the header. While a program runs, a sweep
    moves through the filled part only, rightwards, or leftwards without a percentage; paused
    breathes; stopped holds still with a mark at its edge. Without motion, only the fill shows. */
-.terminal-progress {
+.card-progress {
   position: absolute;
   inset: 0;
   z-index: -1;
+  border-radius: inherit;
+  overflow: hidden;
   pointer-events: none;
 }
-.terminal-progress-fill {
+.card-progress-fill {
   position: absolute;
   inset: 0 auto 0 0;
   width: calc(var(--progress-share) * 100%);
   overflow: hidden;
   background: var(--progress-fill);
 }
-.terminal-progress[data-state='error'] .terminal-progress-fill {
+.card-progress[data-state='error'] .card-progress-fill {
   /* A mark at the fill's edge: a 1px strip, not an offset inset shadow, whose cut-out edges leave
      a faint line along the fill's top and bottom when they fall between device pixels. */
   background:
@@ -330,11 +332,11 @@ html {
     var(--progress-fill);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .terminal-progress-fill {
+  .card-progress-fill {
     transition: width var(--duration) ease-out;
   }
-  .terminal-progress:is([data-state='normal'], [data-state='indeterminate'])
-    .terminal-progress-fill::after {
+  .card-progress:is([data-state='normal'], [data-state='indeterminate'])
+    .card-progress-fill::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -343,10 +345,10 @@ html {
     background-size: 30% 100%;
     animation: progress-sweep 1.8s linear infinite;
   }
-  .terminal-progress[data-state='indeterminate'] .terminal-progress-fill::after {
+  .card-progress[data-state='indeterminate'] .card-progress-fill::after {
     animation-direction: reverse;
   }
-  .terminal-progress[data-state='paused'] .terminal-progress-fill {
+  .card-progress[data-state='paused'] .card-progress-fill {
     animation: progress-breath 3.6s ease-in-out infinite;
   }
 }
@@ -442,6 +444,14 @@ html {
   padding: 3px 3px 3px 9px;
   transform: translateX(-50%);
   white-space: nowrap;
+}
+.terminal-notice.terminal-banner-compact {
+  position: relative;
+  z-index: 2;
+  inset: auto;
+  transform: none;
+  flex: none;
+  margin-inline-start: auto;
 }
 .terminal-banner-label {
   min-width: 0;
@@ -678,6 +688,8 @@ html {
   box-shadow: var(--card-shadow);
 }
 .note-header {
+  position: relative;
+  isolation: isolate;
   height: 30px;
   min-height: 30px;
   display: flex;

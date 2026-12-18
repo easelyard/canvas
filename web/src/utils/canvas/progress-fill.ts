@@ -1,10 +1,16 @@
 import type { WindowProgress } from '../../../../shared/window-metadata.ts'
 
+// Checklists have a percentage but no running process or animation.
+export interface CardProgress {
+  value: number | null
+  state?: WindowProgress['state']
+}
+
 /**
  * How far a progress report fills its card, from 0 to 1. A report without a percentage
  * (indeterminate) fills the whole card.
  */
-export function progressShare(progress: WindowProgress): number {
+export function progressShare(progress: CardProgress): number {
   if (progress.state === 'indeterminate' || progress.value === null) return 1
   return Math.min(1, Math.max(0, progress.value / 100))
 }

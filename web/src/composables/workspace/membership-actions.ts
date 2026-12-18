@@ -15,6 +15,7 @@ import {
 
 export type MembershipTarget =
   | ({ kind: 'terminal' } & WindowRef)
+  | { kind: 'note'; nodeId: string; assetId?: never }
   | { kind: 'card'; canvasId: string; nodeId: string; assetId?: string }
 
 export function useMembership(scene: CanvasScene) {
@@ -36,6 +37,15 @@ export function useMembership(scene: CanvasScene) {
         uuid,
       )
       await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
+    } else if (target.kind === 'note') {
+      if (!(await scene.edits.flushNotes())) return
+      const note = workspace.noteById(target.nodeId)
+      if (!note) return
+      const [at] = placeBelow(canvas, [note])
+      const { id, type, width, height } = note
+      await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', {
+        nodes: [{ id, type, width, height, ...at }],
+      })
     } else {
       // A shared card shows what it holds now: an edit still on its way is stored first, so the
       // reference never starts from older content.

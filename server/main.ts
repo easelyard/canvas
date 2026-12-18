@@ -127,16 +127,19 @@ void recordings.resume()
 // Live streams to asciinema servers, held as a recording is: by the window, without a browser.
 const live = new LiveService({ store, terminals })
 // A session holding a window locks every browser's input to it, and its recording marks that.
+const uploads = new UploadService(terminals)
 const automation = new AutomationService({
+  presence: () =>
+    store.presence.list().map(({ avatar: _avatar, tab: _tab, id: _id, ...device }) => device),
   store,
   resources: listResources,
   control: terminalControl,
   terminals,
   recordings,
+  live,
   follow: followResources,
 })
 watchers.changes.subscribe((resource) => automation.observe(resource))
-const uploads = new UploadService(terminals)
 const originPreviews = new OriginPreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
 const socketSessions = new WeakMap<WebSocket, string>()
@@ -153,7 +156,11 @@ const downloads = new OpenDownloadService({
     }),
   openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   assets: (connection, runtimeId, window, header, socket) =>
-    serveAssetRequest({ store, files: assets, connection, runtimeId, window }, header, socket),
+    serveAssetRequest(
+      { store, files: assets, connection, runtimeId, window, automation },
+      header,
+      socket,
+    ),
   automation: (runtime, window, header, socket) =>
     automation.serve(runtime, window, header, socket),
   refusal: (connection, kind) => cliRefusal(cliSettingsOf(store, connection), kind),
@@ -483,6 +490,7 @@ function openWindowChannel(
           id: message.id,
           composer: message.composer,
           version: message.version,
+          offset: message.offset,
         })
     } else if (typeof id !== 'string') return
     else if (message.type === 'upload-cancel') uploads.cancel(channel, id)

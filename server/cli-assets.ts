@@ -1,3 +1,4 @@
+import type { AutomationService } from './automation.ts'
 // `canvas assets` over a terminal's command socket: push, list, show, pull and rm, no browser.
 import type { Duplex } from 'node:stream'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
@@ -60,6 +61,7 @@ class ByteReader {
 }
 
 export interface CliAssetsContext {
+  automation?: Pick<AutomationService, 'authorizeAsset'>
   store: Store
   files: AssetStore
   connection: Connection
@@ -122,6 +124,27 @@ export async function serveAssetRequest(
     else if (!assetInScope(scope, connection, found, store)) fail('cli-assets-scope')
     else return found
   }
+  let authorized: ((assetId?: string) => boolean) | undefined
+  if (header.session !== undefined) {
+    if (typeof header.session !== 'string' || !context.automation) return fail('automation-denied')
+    const op =
+      header.action === 'rm'
+        ? 'assets.remove'
+        : header.action === 'push' || header.action === 'describe'
+          ? 'assets.push'
+          : 'assets.read'
+    const target =
+      header.action === 'list' ? '' : header.action === 'push' ? (header.to ?? '') : header.id
+    if (typeof target !== 'string' || target.length > 100) return fail('asset-invalid')
+    authorized = await context.automation.authorizeAsset(
+      connection,
+      header.session,
+      op,
+      target,
+      socket,
+    )
+    if (!authorized) return fail('automation-denied')
+  }
   // Transfers can be long, but one that stops moving gives up its slot.
   const idle = setTimeout(() => socket.destroy(), IDLE_MS)
   idle.unref()
@@ -137,6 +160,7 @@ export async function serveAssetRequest(
           .filter(
             (item) =>
               assetInScope(scope, connection, item, store) &&
+              (!authorized || authorized(item.id)) &&
               (all ||
                 (item.runtimeId === context.runtimeId &&
                   (windowId ? item.windowId === windowId : !item.windowId))),
@@ -242,6 +266,11 @@ export async function serveAssetRequest(
           const body = await context.files.readBlob(file!.hash, file!.size)
           if (!body) return void socket.destroy()
           for await (const chunk of body as AsyncIterable<Buffer>) {
+            if (authorized && !authorized()) {
+              body.destroy()
+              socket.destroy()
+              return
+            }
             if (!socket.write(chunk)) await writable(socket)
             if (socket.destroyed) return void body.destroy()
           }
@@ -296,6 +325,7 @@ export async function serveAssetRequest(
               : {}),
           })
         }
+        if (authorized && !authorized()) return fail('automation-denied')
         const current = store.get<Connection>('connection', connection.id)
         if (!current || connectionKey(current) !== connectionKey(connection))
           return fail('connection-changed')

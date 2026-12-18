@@ -1,3 +1,4 @@
+import { createTestNote } from './test-note.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -83,17 +84,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
         width: 480,
         height: 302,
       },
-      {
-        id: 'note',
-        type: 'note',
-        title: '',
-        content: '',
-        color: 'yellow',
-        x: 600,
-        y: 60,
-        width: 320,
-        height: 240,
-      },
+      createTestNote(store, { id: 'note', x: 600, y: 60 }),
     ],
   })
   const begin = (filename: string, size: number) => assets.begin({ filename, size })
@@ -101,7 +92,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   const context = (canvasId: string = canvas.id) =>
     canvasId === 'overview'
       ? ({ staged: { kind: 'cli', runtimeId, windowId, connection: 'Fixture' } } as const)
-      : { canvasId, noteId: 'note' }
+      : { noteId: 'note' }
   return { dir, store, assets, request, canvas, connectionId, windowId, begin, context }
 }
 
@@ -214,10 +205,7 @@ test('an upload whose note is gone keeps nothing', async (t) => {
   const asset = await upload.complete(f.context())
   const orphan = await f.begin('discard.txt', 1)
   await orphan.write(Buffer.from('x'))
-  await assert.rejects(
-    orphan.complete({ canvasId: f.canvas.id, noteId: 'missing-note' }),
-    /destination no longer exists/u,
-  )
+  await assert.rejects(orphan.complete({ noteId: 'missing-note' }), /destination no longer exists/u)
   assert.deepEqual(await storedBlobs(f.dir), [asset.hash])
 })
 
@@ -249,7 +237,7 @@ test('aborting while completion is awaiting disk sync leaves neither a file nor 
   assert.deepEqual(await storedBlobs(f.dir), [])
 })
 
-test('overview uploads stage complete bytes while a removed custom canvas fails without retaining them', async (t) => {
+test('overview stages complete bytes while an upload to a deleted note keeps nothing', async (t) => {
   const f = await fixture(t)
   const overview = await f.begin('overview.txt', 3)
   await overview.write(Buffer.from('abc'))
@@ -269,6 +257,7 @@ test('overview uploads stage complete bytes while a removed custom canvas fails 
   const deleted = await f.begin('removed.txt', 3)
   await deleted.write(Buffer.from('abc'))
   f.store.remove('canvas', f.canvas.id)
+  f.store.remove('note', 'note')
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
   assert.deepEqual(f.store.attachmentIds(), [])
   assert.equal(f.store.get('canvas', f.canvas.id), undefined)
@@ -359,6 +348,9 @@ test('identical content is stored once, and its blob outlives every owner but th
   assert.deepEqual(await partials(f.dir), [])
   const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
   f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
+  await f.assets.collect()
+  assert(f.store.attachment(first.id), 'unplaced notes keep their files')
+  f.store.remove('note', 'note')
   await f.assets.collect()
   assert.equal(f.store.attachment(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')

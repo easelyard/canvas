@@ -1,7 +1,8 @@
+import { createTestNote } from './test-note.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { hash as cryptoHash, randomUUID } from 'node:crypto'
+import { hash as cryptoHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -434,17 +435,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   const full = f.store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Full',
-    nodes: Array.from({ length: 500 }, () => ({
-      id: randomUUID(),
-      type: 'note' as const,
-      title: '',
-      content: '',
-      color: 'yellow' as const,
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-    })),
+    nodes: Array.from({ length: 500 }, () => createTestNote(f.store)),
   })
   assert.throws(
     () =>
@@ -476,17 +467,7 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
   })
   const { token } = f.records.delete(asset.id)
   const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
-  canvas.nodes = Array.from({ length: MAX_CANVAS_ITEMS }, () => ({
-    id: randomUUID(),
-    type: 'note' as const,
-    title: '',
-    content: '',
-    color: 'yellow' as const,
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 100,
-  }))
+  canvas.nodes = Array.from({ length: MAX_CANVAS_ITEMS }, () => createTestNote(f.store))
   f.store.put<Canvas>('canvas', canvas)
   assert(f.records.undoDelete(token), 'the Asset comes back')
   assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)

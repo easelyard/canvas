@@ -14,6 +14,7 @@ import {
   type AutomationAction,
   type AutomationRequest,
 } from './automation.ts'
+import { workspaceCommand, workspaceHelp, layoutSvg } from './workspace.ts'
 import { internal } from './internal.ts'
 import { connectCommand } from './connect.ts'
 import { openPath, openUrl } from './open.ts'
@@ -28,7 +29,7 @@ const help = `Usage: canvas [serve | open [--preview] <path-or-url> | connect [p
   open        Preview a file, open a directory or URL from a connected herdr pane
   connect     Connect this machine to Canvas, or pair it with a URL
   assets      Keep files in Canvas and take them back (canvas assets --help)
-  automation  Read and drive other terminals through Canvas (canvas automation --help)
+  automation  Inspect and manage the workspace through Canvas (canvas automation --help)
   preview     Serve a directory and preview its static website in this terminal
   capture     Run a command and show its loopback Web UI in this terminal
   version     Print the installed version
@@ -50,6 +51,7 @@ Use canvas capture --help for ports, environment and readiness options.
 const assetsHelp = `Usage: canvas assets <command> [options]
 
 Keep files from this terminal in Canvas, and take them back.
+Pass --session ID to use an automation session and its permission rules.
 
   push <path…> [-n NAME] [-d TEXT] [--replace]
       Keep files and folders as a new Asset of this terminal. -n names it (default: the
@@ -77,7 +79,7 @@ const automationHelp = `Usage: canvas automation <command> [options]
 
   start [--name NAME]                      start a session; prints its id
   end                                      end the session
-  status                                   the session's trust, grants and takeovers
+  status                                   the session's preset, grants and takeovers
   ls                                       the terminals and their ids, with what the session may do
   read TARGET [--lines N]                  the screen and N lines of history above it
   wait TARGET [--timeout S] [--output TEXT] [--quiet N]
@@ -90,11 +92,24 @@ const automationHelp = `Usage: canvas automation <command> [options]
   keys TARGET KEY...                       press keys: enter, esc, tab, up, ctrl+c, ...
   interrupt TARGET [--timeout S]           press the stop key and report what happened
 
+Workspace commands (JSON output)
+${workspaceHelp}
+
+Use canvases show ID --svg for a geometry preview. Use canvases take before layout,
+then release. --manage asks for control of the new resource in this session.
+Use notes read to get the version for an edit. A rewrite requires notes take.
+Composer needs its own permission. Use composer show with terminal read access for a draft id
+and version. Take the terminal before editing its draft. composer append adds a separate section.
+Section and task line numbers start at 1. Keep section markers and file tokens intact.
+Use canvas automation assets push for files or folders, then canvases add ID --asset ASSET.
+Use canvas automation assets --help for all transfer commands.
+Terminal commands also accept the terminals prefix.
+
 TARGET is the terminal's id, as canvas automation ls prints it. Every command after start names its
 session: --session ID, else $CANVAS_AUTOMATION_SESSION, else CANVAS_AUTOMATION_SESSION=ID in the
 nearest .env from here up; an agent whose commands each run in a new shell keeps it there. A
 connection runs a few sessions at once (a Canvas setting); start refuses one more. Reads need the
-session's trust or a person's answer in Canvas; typing needs a takeover, which a person may refuse
+session's preset or a person's answer in Canvas; typing needs a takeover, which a person may refuse
 or take back. ls, status, wait, send, keys and interrupt print JSON when piped or with --json.
 
 send answers that the input was submitted; --wait then follows the program's status. A wait with
@@ -341,7 +356,7 @@ const failure: Record<keyof typeof commands, (preview: boolean) => string> = {
   open: (preview) => (preview ? 'preview failed' : 'file transfer failed'),
 }
 
-async function assetsCommand(argv: string[]): Promise<number> {
+async function assetsCommand(argv: string[], automated = false): Promise<number> {
   const [action, ...args] = argv
   if (!action || ['--help', '-h', 'help'].includes(action)) {
     ;(action ? process.stdout : process.stderr).write(assetsHelp)
@@ -357,6 +372,7 @@ async function assetsCommand(argv: string[]): Promise<number> {
           options: {
             help: { type: 'boolean', short: 'h' },
             runtime: { type: 'string' },
+            session: { type: 'string' },
             name: { type: 'string', short: 'n' },
             description: { type: 'string', short: 'd' },
             to: { type: 'string' },
@@ -375,7 +391,13 @@ async function assetsCommand(argv: string[]): Promise<number> {
       process.stdout.write(assetsHelp)
       return 0
     }
-    const runtime = runtimeOf(values.runtime)
+    const route = {
+      runtime: runtimeOf(values.runtime),
+      session:
+        automated || values.session !== undefined
+          ? requiredSession('assets', values.session)
+          : undefined,
+    }
     // Assets work outside any pane too (a daemon, a tmux-like session): for the connection alone.
     const allowed: Record<string, string[]> = {
       push: ['name', 'description', 'to', 'replace', 'runtime'],
@@ -385,7 +407,9 @@ async function assetsCommand(argv: string[]): Promise<number> {
       rm: ['from', 'runtime'],
     }
     if (!allowed[action]) throw new UsageError(`unknown assets command: ${action}`)
-    const extra = Object.keys(values).filter((key) => !allowed[action]!.includes(key))
+    const extra = Object.keys(values).filter(
+      (key) => key !== 'session' && !allowed[action]!.includes(key),
+    )
     if (extra.length) throw new UsageError(`--${extra[0]} does not apply to assets ${action}`)
     const id = (value: unknown) => {
       const parsed = typeof value === 'string' ? parseId('asset', value) : undefined
@@ -398,14 +422,14 @@ async function assetsCommand(argv: string[]): Promise<number> {
         ...(values.name !== undefined ? { name: values.name as string } : {}),
         ...(values.description !== undefined ? { description: values.description as string } : {}),
         replace: !!values.replace,
-        runtime,
+        ...route,
       })
     else if (action === 'list') {
       if (positionals.length) throw new UsageError('assets list takes no paths')
-      await assets.list({ all: !!values.all, runtime })
+      await assets.list({ all: !!values.all, ...route })
     } else if (action === 'show') {
       if (positionals.length !== 1) throw new UsageError('assets show takes one Asset ID')
-      await assets.show(id(positionals[0]), { runtime })
+      await assets.show(id(positionals[0]), route)
     } else if (action === 'pull') {
       const [asset, ...paths] = positionals
       const version = values.version === undefined ? undefined : Number(values.version)
@@ -414,9 +438,9 @@ async function assetsCommand(argv: string[]): Promise<number> {
       await assets.pull(id(asset), paths, {
         ...(values.output !== undefined ? { output: values.output as string } : {}),
         ...(version !== undefined ? { version } : {}),
-        runtime,
+        ...route,
       })
-    } else await assets.remove(id(values.from), positionals, { runtime })
+    } else await assets.remove(id(values.from), positionals, route)
     return 0
   } catch (error) {
     if (error instanceof UsageError) {
@@ -461,13 +485,47 @@ const automationArguments: Record<
   interrupt: { options: ['timeout', 'json'], target: true },
 }
 
+function requiredSession(action: string, value?: string) {
+  const named = automationSession(value)
+  if (!named)
+    throw new UsageError(
+      `automation ${action} needs a session: --session ID, $${sessionVariable}, or ${sessionVariable}=ID in a .env here or above (canvas automation start prints the ID)`,
+    )
+  const session = parseId('session', named.value)
+  if (!session)
+    throw new UsageError(`${named.from} is not a session id canvas automation start printed`)
+  return session
+}
+
 async function automationCommand(argv: string[]): Promise<number> {
+  if (argv[0] === 'assets') return assetsCommand(argv.slice(1), true)
+  if (
+    argv[0] === 'terminals' &&
+    !['start', 'end', 'status'].includes(argv[1]!) &&
+    (automationActions as readonly string[]).includes(argv[1]!)
+  )
+    argv = argv.slice(1)
   const [action, ...args] = argv
   if (!action || ['--help', '-h', 'help'].includes(action)) {
     ;(action ? process.stdout : process.stderr).write(automationHelp)
     return action ? 0 : 2
   }
   try {
+    if (args.includes('--help') || args.includes('-h')) {
+      process.stdout.write(automationHelp)
+      return 0
+    }
+    const workspace = workspaceCommand(argv)
+    if (workspace) {
+      const { session, runtime, svg, ...input } = workspace
+      const reply = await automationRequest(
+        { action: 'workspace', session: requiredSession(action, session), ...input },
+        runtimeOf(runtime),
+      )
+      if (svg) process.stdout.write(layoutSvg(reply))
+      else printResult('workspace', reply, true)
+      return 0
+    }
     if (!(automationActions as readonly string[]).includes(action))
       throw new UsageError(`unknown automation command: ${action}`)
     const command = automationArguments[action as AutomationAction]
@@ -525,17 +583,7 @@ async function automationCommand(argv: string[]): Promise<number> {
             : `unrecognized arguments: ${rest.join(' ')}`,
       )
     // Every command after start names its session: none is guessed from where it runs.
-    let session: string | undefined
-    if (action !== 'start') {
-      const named = automationSession(values.session)
-      if (!named)
-        throw new UsageError(
-          `automation ${action} needs a session: --session ID, $${sessionVariable}, or ${sessionVariable}=ID in a .env here or above (canvas automation start prints the ID)`,
-        )
-      session = parseId('session', named.value)
-      if (!session)
-        throw new UsageError(`${named.from} is not a session id canvas automation start printed`)
-    }
+    const session = action === 'start' ? undefined : requiredSession(action, values.session)
     const request: AutomationRequest = {
       action: action as AutomationAction,
       ...(session !== undefined ? { session } : {}),

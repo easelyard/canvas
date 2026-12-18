@@ -3,11 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type {
-  AutomationPrompt,
-  AutomationSessionView,
-  AutomationTerminalView,
-} from '../../../../shared/automation'
+import type { AutomationPrompt, AutomationSessionView } from '../../../../shared/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useTimeFormat } from '../../composables/time-format'
 import {
@@ -39,9 +35,12 @@ import FeaturePager from '../FeaturePager.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import PlaceLink from '../PlaceLink.vue'
 import SegmentedControl from '../SegmentedControl.vue'
+import AutomationPermissions from './AutomationPermissions.vue'
 import AutomationGrantDialog from './AutomationGrantDialog.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
-import AutomationTerminalCard from './AutomationTerminalCard.vue'
+import AutomationResourceCard from './AutomationResourceCard.vue'
+import { sessionResources } from '../../utils/workspace/automation-resources'
+import { resourceTitle } from '../../composables/workspace/resource-access'
 import AutomationTimeline from './AutomationTimeline.vue'
 
 // Automation in two levels. The page: requests waiting for a person, then every session as a card,
@@ -117,53 +116,49 @@ async function forgetAll() {
     submit: () => forgetHistory(),
   })
 }
-// The session's page is its terminals: those it may touch now, then those it once visited. Each
-// carries what it may do there and its own timeline; the session's own timeline keeps what
-// happened outside any terminal — its start and end, and its trust.
-const authorized = computed(() =>
-  (session.value?.terminals ?? []).filter((terminal) => terminal.access || terminal.taken),
+const resources = computed(() =>
+  session.value
+    ? sessionResources(session.value, automation.summary.value?.edits ?? []).map((item) => {
+        if (item.kind === 'canvas')
+          item.name = workspace.canvases.find((c) => c.id === item.id)?.name || item.name
+        if (item.kind === 'note') item.name = workspace.noteById(item.id)?.title || item.name
+        if (!item.name) item.name = resourceTitle(item.kind)
+        return item
+      })
+    : [],
 )
-const visited = computed(() =>
-  (session.value?.terminals ?? []).filter((terminal) => !terminal.access && !terminal.taken),
-)
+const selected = ref('')
+const resource = computed(() => resources.value.find((item) => item.id === selected.value))
+const defaults = ref(false)
 const granting = ref(false)
 /** The one prompt whose menu is open, by the prompt it belongs to. */
 const promptOpenId = ref<string>()
-/** The terminal whose own page is open, under its session's. */
-const terminal = ref<AutomationTerminalView>()
-const activeTerminal = computed(() => {
-  const picked = terminal.value
-  if (!picked) return
-  return (
-    session.value?.terminals.find(
-      (item) => item.runtimeId === picked.runtimeId && item.windowId === picked.windowId,
-    ) ?? picked
-  )
-})
 const mode = useTimelineMode()
 const modes = computed<{ value: TimelineMode; label: string }[]>(() => [
   { value: 'time', label: t('automation.timelineTime') },
   { value: 'raw', label: t('automation.timelineRaw') },
 ])
 
-// A terminal shows its own activity. The session shows events outside any terminal.
 const dots = computed(() => {
-  const target = activeTerminal.value
-  return (session.value?.timeline ?? [])
-    .map((dot) => ({ ...dot, rows: rowsOf(dot.rows, target) }))
+  const item = resource.value
+  const timeline = session.value?.timeline ?? []
+  if (!item) return timeline
+  return timeline
+    .map((dot) => ({ ...dot, rows: rowsOf(dot.rows, item.terminal, item.id) }))
     .filter((dot) => dot.rows.length)
 })
 watch(
   () => props.focus,
   () => {
-    terminal.value = undefined
+    selected.value = ''
+    defaults.value = false
     granting.value = false
   },
 )
 watch(
   () => session.value?.ended,
   (ended) => {
-    if (ended) granting.value = false
+    if (ended) defaults.value = granting.value = false
   },
 )
 
@@ -171,20 +166,20 @@ watch(
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
 const promptTitle = usePromptTitle()
 const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
-  { type: 'label', label: t('automation.prompt.trustDescription') },
+  { type: 'label', label: t('automation.prompt.presetDescription') },
   ...promptAnswers(prompt, true).map(({ label, value }) => ({
     label,
     onSelect: () => answerPrompt(prompt, value),
   })),
 ]
 useFeatureHeader(() => {
-  if (props.focus && activeTerminal.value)
+  if (props.focus && resource.value)
     return {
-      title: activeTerminal.value.window,
+      title: resource.value.name,
       hideCounts: true,
       back: {
         label: session.value?.name || t('automation.viewSessions'),
-        onClick: () => (terminal.value = undefined),
+        onClick: () => (selected.value = ''),
       },
     }
   if (props.focus)
@@ -200,8 +195,7 @@ useFeatureHeader(() => {
             primary: {
               kind: 'button' as const,
               icon: 'i-lucide-plus',
-              label: t('automation.terminalAdd'),
-              disabled: !workspace.resourcesLoaded,
+              label: t('automation.grantDialog.title'),
               onClick: () => (granting.value = true),
             },
           }
@@ -212,7 +206,7 @@ useFeatureHeader(() => {
 </script>
 
 <template>
-  <FeaturePage v-if="focus" :key="activeTerminal?.windowId" ref="frame">
+  <FeaturePage v-if="focus" :key="resource?.id" ref="frame">
     <template #status>
       <FeatureFailure
         v-if="sessionFailure && session"
@@ -228,40 +222,44 @@ useFeatureHeader(() => {
       @retry="refreshSession"
     />
     <template v-else-if="session">
-      <AutomationTerminalCard
-        v-if="activeTerminal"
-        :session="session"
-        :terminal="activeTerminal"
-        detail
-      />
+      <AutomationResourceCard v-if="resource" :session="session" :item="resource" detail />
       <template v-else>
         <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
-        <FeatureGroup v-if="authorized.length" :title="t('automation.terminalsAuthorized')">
+        <FeatureGroup
+          rule
+          :title="t('automation.rules') + ' · ' + resources.length"
+          :empty="resources.length ? undefined : t('automation.emptyRules')"
+        >
+          <template v-if="!session.ended" #actions>
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              class="ms-auto"
+              icon="i-lucide-sliders-horizontal"
+              :label="t('automation.defaults')"
+              @click="defaults = true"
+            />
+          </template>
           <div class="automation-cards">
-            <AutomationTerminalCard
-              v-for="item in authorized"
-              :key="`${item.runtimeId}/${item.windowId}`"
+            <AutomationResourceCard
+              v-for="item in resources"
+              :key="item.id"
               :session="session"
-              :terminal="item"
-              @open="terminal = item"
+              :item="item"
+              @open="selected = item.id"
             />
           </div>
         </FeatureGroup>
-        <FeatureGroup v-if="visited.length" :title="t('automation.terminalsVisited')" rule>
-          <div class="automation-cards">
-            <AutomationTerminalCard
-              v-for="item in visited"
-              :key="`${item.runtimeId}/${item.windowId}`"
-              :session="session"
-              :terminal="item"
-              @open="terminal = item"
-            />
-          </div>
-        </FeatureGroup>
+        <AutomationPermissions v-if="defaults" :session="session" @close="defaults = false" />
         <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
       </template>
-      <FeatureGroup v-if="dots.length" :title="t('automation.timeline')" rule>
-        <template #actions>
+      <FeatureGroup
+        :title="t('automation.timeline') + ' · ' + dots.length"
+        rule
+        :empty="dots.length ? undefined : t('automation.noEvents')"
+      >
+        <template v-if="dots.length" #actions>
           <SegmentedControl
             v-model="mode"
             class="ms-auto"
@@ -308,6 +306,7 @@ useFeatureHeader(() => {
               @click="answerPrompt(prompt, choice.value)"
             />
             <UDropdownMenu
+              v-if="!prompt.operation"
               :open="promptOpenId === prompt.id"
               :items="promptItems(prompt)"
               :content="{ align: 'start' }"

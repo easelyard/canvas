@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import { windowAutomation } from '../../composables/terminal/window-automation'
 import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import type { NodeProps } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
-import { progressShare } from '../../utils/canvas/progress-fill'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { logWindow } from '../../../../shared/log-line'
@@ -65,7 +65,7 @@ import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { terminalHeaderOrder, terminalHeaderTrailing } from './terminal-header'
 import PaneContextMenu from './PaneContextMenu.vue'
-import TerminalAutomation from './TerminalAutomation.vue'
+import AutomationBanner from '../workspace/AutomationBanner.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useWindowActions } from '../../composables/workspace/window-actions'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
@@ -447,7 +447,12 @@ function previewClick(event: MouseEvent) {
 }
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
-  closeComposer()
+  if (composerOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    closeComposer(true)
+    return
+  }
   closeAssets()
   if (event.button === 2) return
   if (!props.data.mobile) terminal?.focus()
@@ -571,25 +576,15 @@ function toggleComposer() {
   if (composerOpen.value) closeComposer(true)
   else openComposer()
 }
-// Sending collapses at once and counts the draft as clean; a failure reopens it with the error.
 const composerSending = ref(false),
   composerError = ref('')
-function sendComposer(id: string, version: number, files: string[]) {
+function sendComposer(id: string, version: number, offset: number, files: string[]) {
+  if (!terminal || composerSending.value) return
   composerSending.value = true
   composerError.value = ''
-  // Collapse first: a refusal reported synchronously must be able to reopen it.
-  closeComposer(true)
-  if (!terminal) {
+  terminal.sendComposer(id, version, offset, files, (error) => {
     composerSending.value = false
-    composerError.value = t('terminal.upload.disconnected')
-    openComposer()
-    return
-  }
-  terminal.sendComposer(id, version, files, (error) => {
-    composerSending.value = false
-    if (!error) return
-    composerError.value = error
-    openComposer()
+    composerError.value = error ?? ''
   })
 }
 watch(canCompose, (value) => {
@@ -970,26 +965,13 @@ async function resized(event: { params: { width: number; height: number; x: numb
   >
     <CardHeader
       class="terminal-header drag-handle"
+      :progress="data.progress"
       :class="terminalMode"
       :split="mobileFocus"
       :edge="mobileFocus"
       :inert="mobilePreview || undefined"
       :aria-hidden="mobilePreview || undefined"
     >
-      <!-- A program's progress report (OSC 9;4), as light behind the header's content. -->
-      <div
-        v-if="data.progress"
-        class="terminal-progress"
-        role="progressbar"
-        :aria-label="t('terminal.progress')"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="data.progress.value ?? undefined"
-        :data-state="data.progress.state"
-        :style="{ '--progress-share': progressShare(data.progress) }"
-      >
-        <span class="terminal-progress-fill" />
-      </div>
       <PaneIndicators
         :panes="data.panes"
         :status="data.status"
@@ -1202,7 +1184,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :tabindex="null"
         :read-only="mobilePreview"
         :disabled="closed || showApp"
-        @pointerdown="contentPointerDown"
+        @pointerdown.capture="contentPointerDown"
       >
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </CardContent>
@@ -1236,6 +1218,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :hold-keyboard="data.mobile ? holdKeyboardForPicker : undefined"
           :hold-input="holdInput"
           :error="composerError"
+          :sending="composerSending"
+          :read-only="!!windowAutomation(data.runtimeId, data.windowId)?.takeover"
           @close="closeComposer(true)"
           @send="sendComposer"
           @edited="composerError = ''"
@@ -1271,12 +1255,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       />
       <StopRecordingDialog v-if="recording.stopOpen.value" :control="recording" />
       <LiveDialog v-if="live.dialog.value" :control="live" @stop="stopLive" />
-      <TerminalAutomation
-        v-if="!closed"
-        :runtime-id="data.runtimeId"
-        :window-id="data.windowId"
-        :read-only="mobilePreview"
-      />
+      <AutomationBanner v-if="!closed" :terminal="data" :read-only="mobilePreview" />
       <div v-if="status.draggingFile" class="terminal-file-drop" aria-hidden="true">
         {{ t('terminal.upload.drop') }}
       </div>

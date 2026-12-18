@@ -41,10 +41,19 @@ export const requireJsonBody: MiddlewareHandler<AppEnv> = async (c, next) => {
   return next()
 }
 
-export const jsonBodyLimit = bodyLimit({
-  maxSize: 1024 * 1024,
-  onError: (c) => c.json({ error: 'Request too large' }, 413),
-})
+const limitJson = (maxSize: number) =>
+  bodyLimit({
+    maxSize,
+    onError: (c) => c.json({ error: 'Request too large' }, 413),
+  })
+
+const ordinary = limitJson(1024 * 1024)
+const editor = limitJson(3 * 1024 * 1024) // Two 200k-character texts, including JSON escapes.
+export const jsonBodyLimit: MiddlewareHandler = (c, next) =>
+  (c.req.method === 'PATCH' &&
+    /^\/api\/(?:notes\/[^/]+|runtimes\/[^/]+\/windows\/[^/]+\/composer)$/u.test(c.req.path)
+    ? editor
+    : ordinary)(c, next)
 
 export const runtimeWindowParams = z.object({
   runtimeId: z.string().regex(idPattern('runtime')),

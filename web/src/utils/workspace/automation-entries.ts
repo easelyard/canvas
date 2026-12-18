@@ -8,8 +8,9 @@ import type {
 // same action on the same terminal is one entry with its count, so a burst reads as one line.
 
 export type AutomationEntryKind =
+  | 'operation'
   | 'refused'
-  | 'trust'
+  | 'preset'
   | 'grant'
   | 'grant-revoked'
   | 'answer'
@@ -33,8 +34,9 @@ export interface AutomationEntry {
 
 /** What a person looks for first, top to bottom: a refusal, rights, the session's life, activity. */
 const importance: Record<AutomationEntryKind, number> = {
+  operation: 2,
   refused: 0,
-  trust: 1,
+  preset: 1,
   grant: 1,
   'grant-revoked': 1,
   answer: 1,
@@ -99,6 +101,14 @@ export function entriesOf(rows: readonly AutomationLogRow[]): AutomationEntry[] 
 
 type Translate = (key: string, params?: Record<string, unknown>) => string
 
+function outcome(result: string, tr: Translate) {
+  if (result === 'ok') return ''
+  if (['allow', 'ask', 'deny'].includes(result)) return tr('automation.' + result)
+  if (['session', 'once', 'expired'].includes(result)) return tr('automation.answer.' + result)
+  const known = ['conflict', 'revoked', 'reset', 'undo', 'denied', 'taken', 'not-taken', 'timeout']
+  return tr('automation.outcome.' + (known.includes(result) ? result : 'failed'))
+}
+
 /**
  * An entry's words, in the page's language: a count of reads or writes says its own, an event says
  * what happened. The same text serves a card's line and a session's page.
@@ -109,6 +119,26 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
   const row = entry.row
   if (!row) return ''
   switch (row.event) {
+    case 'operation': {
+      const result = row.result.replace(/^automation-/u, '')
+      let target = row.resource === '*' ? tr('automation.all') : row.resource
+      if (row.target) {
+        const prefix = row.target.connection + ' / ' + row.target.window
+        target =
+          target === row.target.window
+            ? ''
+            : target.startsWith(prefix)
+              ? target.slice(prefix.length).replace(/^ \/ /u, '')
+              : target
+      }
+      return [
+        tr('automation.ops.' + row.operation.replace('.', '_')),
+        target === row.operation ? '' : target,
+        outcome(result, tr),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
     case 'start':
       return tr('automation.event.start')
     case 'end':
@@ -117,8 +147,8 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
       return tr(`automation.event.answer.${row.access}`, {
         answer: tr(`automation.answer.${row.answer}`),
       })
-    case 'trust':
-      return tr('automation.event.trust', { trust: tr(`automation.trust.${row.trust}`) })
+    case 'preset':
+      return tr('automation.event.preset', { preset: tr(`automation.preset.${row.preset}`) })
     case 'grant':
       return tr('automation.event.grant', { access: tr(`automation.grant.${row.access}`) })
     case 'grant-revoked':
@@ -135,9 +165,17 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
 }
 
 /** An activity row may include several terminals. Filter before either timeline mode reads it. */
-export function rowsOf(rows: readonly AutomationLogRow[], target?: AutomationLogTarget) {
+export function rowsOf(
+  rows: readonly AutomationLogRow[],
+  target?: AutomationLogTarget,
+  resourceId?: string,
+) {
   return rows.flatMap<AutomationLogRow>((row) => {
-    if (row.kind === 'event') return sameTarget(row.target, target) ? [row] : []
+    if (row.kind === 'event') {
+      if (!row.target && row.event === 'operation' && resourceId)
+        return row.resourceId === resourceId ? [row] : []
+      return target && sameTarget(row.target, target) ? [row] : []
+    }
     if (!target) return []
     const terminals = row.terminals.filter((item) => sameTarget(item, target))
     return terminals.length ? [{ ...row, terminals }] : []
@@ -146,7 +184,7 @@ export function rowsOf(rows: readonly AutomationLogRow[], target?: AutomationLog
 
 // A compact time window leads with its ending. Keep activity counts in display order.
 export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate): string {
-  const counts = { refused: 0, rights: 0, takeover: 0, answer: 0, read: 0, write: 0 }
+  const counts = { operation: 0, refused: 0, rights: 0, takeover: 0, answer: 0, read: 0, write: 0 }
   let started = false
   let end = ''
   for (const row of rows) {
@@ -158,7 +196,8 @@ export function summaryOfRows(rows: readonly AutomationLogRow[], tr: Translate):
     } else if (row.event === 'end') end = tr(`automation.endReason.${row.reason}`)
     else if (row.event === 'start') started = true
     else if (row.event === 'take' || row.event === 'release') counts.takeover += row.count
-    else if (row.event === 'answer' || row.event === 'refused') counts[row.event] += row.count
+    else if (row.event === 'operation' || row.event === 'answer' || row.event === 'refused')
+      counts[row.event] += row.count
     else counts.rights += row.count
   }
   const parts = end ? [end] : []

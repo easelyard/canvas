@@ -106,6 +106,41 @@ export function useCanvasCamera(scene: CanvasScene) {
     const area = scene.paging.frame()
     if (area) return setViewport(pageViewport(bounds(node), area), pageMotion(ms))
   }
+  // Keep the focused card under the user's eyes during an agent layout commit.
+  watch(
+    () => {
+      const target = fitTarget.value
+      if (!target || !scene.custom.value || scene.paging.active.value) return
+      const id = scene.route.canvasId.value
+      if (!workspace.state?.automation.edits?.some((e) => e.kind === 'canvas' && e.id === id))
+        return
+      return { id: target.id, ...bounds(target) }
+    },
+    (current, prior) => {
+      const target = fitTarget.value
+      if (
+        !current ||
+        !target ||
+        !prior ||
+        prior.id !== current.id ||
+        scene.layout.gesturing() ||
+        target.dragging ||
+        target.resizing
+      )
+        return
+      if (current.width !== prior.width || current.height !== prior.height) {
+        void centre(target)
+      } else if (current.x !== prior.x || current.y !== prior.y) {
+        const { x, y, zoom } = getViewport()
+        void setViewport({
+          x: x + (prior.x - current.x) * zoom,
+          y: y + (prior.y - current.y) * zoom,
+          zoom,
+        })
+      }
+    },
+    { flush: 'post' },
+  )
   function fit() {
     if (!nodes.value.length) return
     navigationFit.value = undefined

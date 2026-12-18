@@ -1,4 +1,5 @@
 export default {
+  progress: '进度',
   maximize: '最大化',
   contentZoom: '内容缩放',
   zoomIn: '放大字号',

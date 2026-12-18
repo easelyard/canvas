@@ -1,15 +1,16 @@
 export default {
   capture: { open: '打开', terminal: '返回终端', app: '打开应用', stop: '停止应用' },
   richPaste: {
+    split: '拆为 {count} 节',
+    keep: '保留附件',
     title: '粘贴预览',
-    body: '正文',
     attachments: '附件',
-    markdown: 'Markdown',
-    plain: '纯文本',
+    markdown: '转为 Markdown',
     links: 'Markdown 链接',
     paths: '路径',
     skip: '跳过',
     paste: '粘贴',
+    missingEditor: '部分附件无法读取，请取消勾选「保留附件」后粘贴文字。',
     missing: '部分附件无法读取，请选择跳过后粘贴文字。',
     tooLarge: '剪贴板内容过大，请分段粘贴。',
   },
@@ -75,7 +76,6 @@ export default {
     unavailable: '此窗口暂时无法录屏',
     diskFull: '磁盘空间不足，无法录屏',
   },
-  progress: '进度',
   settings: {
     title: '终端设置',
     defaults: '默认终端设置',

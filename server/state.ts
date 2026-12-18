@@ -1,3 +1,4 @@
+import { Presence } from './presence.ts'
 import { connectionIdentity, runtimeIdentity } from '../shared/connection-endpoint.ts'
 import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
@@ -143,14 +144,17 @@ export const terminalNodeSchema = nodeLayoutSchema
   })
   .strict()
 export const noteColorSchema = z.enum(['yellow', 'blue', 'green', 'pink', 'neutral'])
-export const noteNodeSchema = nodeLayoutSchema
-  .extend({
-    type: z.literal('note'),
-    title: z.string().max(200).default(''),
-    content: z.string().max(200_000).default(''),
-    color: noteColorSchema.default('yellow'),
-  })
-  .strict()
+const noteCardSchema = nodeLayoutSchema.extend({ type: z.literal('note') })
+export const noteNodeSchema = noteCardSchema.extend({
+  title: z.string().max(200).default(''),
+  content: z.string().max(200_000).default(''),
+  color: noteColorSchema.default('yellow'),
+})
+const noteDocument = noteNodeSchema
+  .pick({ id: true, title: true, content: true, color: true })
+  .strip()
+type Note = z.infer<typeof noteDocument>
+export const defaultNoteLayout = { type: 'note' as const, x: 80, y: 80, width: 320, height: 240 }
 /** A card showing one Asset; every canvas may show any Asset. */
 export const assetNodeSchema = nodeLayoutSchema
   .extend({
@@ -160,7 +164,7 @@ export const assetNodeSchema = nodeLayoutSchema
   .strict()
 export const itemSchema = z.discriminatedUnion('type', [
   terminalNodeSchema,
-  noteNodeSchema,
+  noteCardSchema,
   assetNodeSchema,
 ])
 export type TerminalNode = z.infer<typeof terminalNodeSchema>
@@ -197,7 +201,7 @@ export interface StagedFrom extends ComposerTarget {
 }
 /** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
 export type AttachmentContext = { origin?: FileOrigin } & (
-  { canvasId: string; noteId: string } | { composer: ComposerTarget } | { staged: StagedFrom }
+  { noteId: string } | { composer: ComposerTarget } | { staged: StagedFrom }
 )
 /** Stored content under a filename, as a pasted file names it. */
 export interface StoredFile {
@@ -221,14 +225,21 @@ export const canvasSchema = z
   .object({
     id: z.string().regex(idPattern('canvas')).optional(),
     name: z.string().trim().min(1).max(100),
-    nodes: z.array(itemSchema).max(MAX_CANVAS_ITEMS).default([]),
+    nodes: z
+      .array(itemSchema)
+      .max(MAX_CANVAS_ITEMS)
+      .refine(
+        (nodes) => new Set(nodes.map((node) => node.id)).size === nodes.length,
+        'Duplicate card id',
+      )
+      .default([]),
     snapToGrid: z.boolean().optional(),
   })
   .strict()
 export type Canvas = z.infer<typeof canvasSchema> & { id: string }
 export type CanvasBackground = { url: string; opacity: number }
 export type CanvasView = Omit<Canvas, 'nodes'> & {
-  nodes: Array<Exclude<CanvasNode, AssetNode | NoteNode> | AssetNodeView | NoteNodeView>
+  nodes: Array<TerminalNode | AssetNodeView | NoteNodeView>
   background: CanvasBackground | null
 }
 export type WindowSize = { width: number; height: number }
@@ -250,6 +261,7 @@ export type SharedState = {
   connections: Connection[]
   runtimes: Runtime[]
   canvases: CanvasView[]
+  unplacedNotes: NoteNodeView[]
   overviewBackground: CanvasBackground | null
   workingSetBackground: CanvasBackground | null
   windowSizes: Record<string, WindowSize>
@@ -266,6 +278,7 @@ const credentialHash = (value: string) => hash('sha256', value)
 
 export class Store extends EventEmitter {
   db: DatabaseSync
+  readonly presence = new Presence()
   readonly instanceId = randomUUID()
   revision = 0
   private removals = new Map<string, RemovedCard>()
@@ -373,10 +386,30 @@ export class Store extends EventEmitter {
     let result = { ...obj, id: obj.id ?? minted }
     if (kind === 'runtime' && !this.get('connection', (result as unknown as Runtime).connectionId))
       throw new Error('Connection not found')
+    if (kind === 'note') {
+      this.upsert('note', result.id, noteDocument.parse(result))
+      this.changed()
+      return result
+    }
     if (kind === 'canvas') {
+      using transaction = this.begin()
       const canvas = result as unknown as Canvas
-      this.validateAssetNodes(canvas)
-      result = { ...result, nodes: this.normalizeNodes(canvas.nodes) }
+      const nodes = canvas.nodes.map((node) => {
+        if (node.type === 'note') {
+          if (!this.hasNote(node.id)) throw new Error('Note not found')
+          return noteCardSchema.parse(node)
+        }
+        if (node.type === 'asset' && !this.assets.get(node.assetId))
+          throw new Error('Asset not found')
+        return isTerminalNode(node)
+          ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
+          : node
+      })
+      result = { ...result, nodes }
+      this.upsert(kind, result.id, result)
+      transaction.commit()
+      this.changed()
+      return result
     }
     const previous =
       kind === 'connection' ? this.get<Connection>('connection', result.id) : undefined
@@ -428,6 +461,7 @@ export class Store extends EventEmitter {
     return runtime
   }
   remove(kind: string, id: string) {
+    if (kind === 'note') return this.removeNote(id)
     if (kind === 'connection') {
       this.revokeConnectionCredentials(id)
       const runtimes = this.list<Runtime>('runtime').filter(
@@ -548,15 +582,12 @@ export class Store extends EventEmitter {
     this.removeWindowReferences(runtime, [...missing])
     return true
   }
-  private cancelRemovals(matches: (item: RemovedCard) => boolean): boolean {
-    let releasedFile = false
+  private cancelRemovals(matches: (item: RemovedCard) => boolean) {
     for (const [token, item] of this.removals)
       if (matches(item)) {
         clearTimeout(item.timer)
         this.removals.delete(token)
-        releasedFile ||= !item.restored && item.node.type === 'note'
       }
-    return releasedFile
   }
   removeCard(
     canvasId: string,
@@ -573,12 +604,7 @@ export class Store extends EventEmitter {
       expiresAt = Date.now() + CARD_REMOVAL_UNDO_MS
     const ownerConnection =
       node.type === 'terminal' ? this.resolveRuntime(node.runtimeId)?.connection : undefined
-    const timer = setTimeout(() => {
-      const item = this.removals.get(token)
-      if (!item) return
-      this.removals.delete(token)
-      if (!item.restored && item.node.type === 'note') this.changed()
-    }, CARD_REMOVAL_UNDO_MS)
+    const timer = setTimeout(() => this.removals.delete(token), CARD_REMOVAL_UNDO_MS)
     timer.unref()
     this.removals.set(token, {
       canvasId,
@@ -600,7 +626,7 @@ export class Store extends EventEmitter {
     }
     // Undo keeps a recoverable copy, but only live canvas references count here.
     // A terminal remains owned by its runtime even after its last canvas removal.
-    // An Asset outlives its cards; only a note ends with its last one.
+    // A note with no remaining cards stays in Notes.
     const lastReference =
       node.type === 'note' &&
       !this.list<Canvas>('canvas').some((canvas) =>
@@ -656,7 +682,9 @@ export class Store extends EventEmitter {
       canvas.nodes.splice(
         Math.min(item.index, canvas.nodes.length),
         0,
-        this.normalizeNodes([node])[0]!,
+        isTerminalNode(node)
+          ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
+          : node,
       )
       this.db
         .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
@@ -671,8 +699,8 @@ export class Store extends EventEmitter {
     this.emit('change', normalGeometryChanged)
   }
   /** Tells every viewer that shared state changed. */
-  publish() {
-    this.changed()
+  publish(normalGeometryChanged = false) {
+    this.changed(normalGeometryChanged)
   }
   /** The Assets these canvases show as cards, by id. */
   private cardAssets(canvases: Canvas[]) {
@@ -686,6 +714,12 @@ export class Store extends EventEmitter {
   snapshot(): SharedState {
     const canvases = this.list<Canvas>('canvas')
     const assets = this.cardAssets(canvases)
+    const notes = this.notes()
+    const placed = new Set(
+      canvases.flatMap((canvas) =>
+        canvas.nodes.filter((node) => node.type === 'note').map((node) => node.id),
+      ),
+    )
     return {
       navigationOrder: this.navigationOrder(),
       settings: this.settings(),
@@ -693,7 +727,14 @@ export class Store extends EventEmitter {
       revision: this.revision,
       connections: this.list<Connection>('connection'),
       runtimes: this.list<Runtime>('runtime'),
-      canvases: canvases.map((canvas) => this.canvasView(canvas, assets)),
+      canvases: canvases.map((canvas) => this.canvasView(canvas, assets, notes)),
+      unplacedNotes: [...notes.values()]
+        .filter((note) => !placed.has(note.id))
+        .map((note) => ({
+          ...defaultNoteLayout,
+          ...note,
+          attachments: this.noteAttachments(note.id),
+        })),
       overviewBackground: this.canvasView(this.get<Canvas>('canvas', 'overview')!).background,
       workingSetBackground: this.canvasView(this.get<Canvas>('canvas', 'working-set')!).background,
       windowSizes: Object.fromEntries(
@@ -764,21 +805,27 @@ export class Store extends EventEmitter {
     this.changed(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
     return settings
   }
-  canvasView(canvas: Canvas, assets = this.cardAssets([canvas])): CanvasView {
+  canvasView(
+    canvas: Canvas,
+    assets = this.cardAssets([canvas]),
+    notes?: Map<string, Note>,
+  ): CanvasView {
     const background = this.db
       .prepare('SELECT image_id, opacity FROM canvas_backgrounds WHERE canvas_id=?')
       .get(canvas.id)
     return {
       ...canvas,
-      nodes: canvas.nodes.flatMap((node): CanvasView['nodes'] =>
-        node.type === 'asset'
-          ? assets.has(node.assetId)
-            ? [{ ...node, asset: assets.get(node.assetId)! }]
-            : []
-          : node.type === 'note'
-            ? [{ ...node, attachments: this.noteAttachments(node.id) }]
-            : [{ ...node, ...this.windowSize(node.runtimeId, node.windowId) }],
-      ),
+      nodes: canvas.nodes.flatMap((node): CanvasView['nodes'] => {
+        if (node.type === 'asset') {
+          const asset = assets.get(node.assetId)
+          return asset ? [{ ...node, asset }] : []
+        }
+        if (node.type === 'note') {
+          const note = notes ? notes.get(node.id) : this.note(node.id)
+          return note ? [{ ...node, ...note, attachments: this.noteAttachments(node.id) }] : []
+        }
+        return [{ ...node, ...this.windowSize(node.runtimeId, node.windowId) }]
+      }),
       background: background
         ? {
             url: `/api/backgrounds/${String(background.image_id)}`,
@@ -873,58 +920,42 @@ export class Store extends EventEmitter {
     this.upsert('window-size', id, value)
     // The owning canvas write publishes the combined geometry/layout snapshot.
   }
-  private normalizeNodes(nodes: Canvas['nodes']): Canvas['nodes'] {
-    const notes = nodes.some((node) => node.type === 'note')
-      ? new Map(
-          this.list<Canvas>('canvas').flatMap((canvas) =>
-            canvas.nodes
-              .filter((node): node is NoteNode => node.type === 'note')
-              .map((node) => [node.id, node] as const),
-          ),
-        )
-      : new Map<string, NoteNode>()
-    return nodes.map((node) => {
-      if (node.type === 'note') {
-        const current = notes.get(node.id)
-        return current
-          ? { ...node, title: current.title, content: current.content, color: current.color }
-          : node
-      }
-      if (node.type === 'asset') return node
-      return { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
-    })
+  note(id: string) {
+    return this.get<Note>('note', id)
   }
 
-  private validateAssetNodes(canvas: Canvas) {
-    for (const node of canvas.nodes)
-      if (node.type === 'asset' && !this.assets.get(node.assetId))
-        throw new Error('Asset not found')
+  notes() {
+    return new Map(this.list<Note>('note').map((note) => [note.id, note]))
   }
 
-  updateNote(
-    canvasId: string,
-    nodeId: string,
-    patch: Partial<Pick<NoteNode, 'title' | 'content' | 'color'>>,
-  ): Canvas {
+  /** Create the document and its first placement together. All other cards reference that id. */
+  createNoteCard(canvas: Canvas, note: NoteNode) {
     using transaction = this.begin()
-    const canvases = this.list<Canvas>('canvas')
-    const selected: Canvas | undefined = canvases.find((canvas) => canvas.id === canvasId)
-    if (!selected?.nodes.some((node) => node.id === nodeId && node.type === 'note'))
-      throw new Error('Note not found')
-    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-    for (const canvas of canvases) {
-      const node = canvas.nodes.find(
-        (item): item is NoteNode => item.id === nodeId && item.type === 'note',
-      )
-      if (!node) continue
-      Object.assign(node, patch)
-      update.run(JSON.stringify(canvas), canvas.id)
+    const { id, type, x, y, width, height } = note
+    const card = { id, type, x, y, width, height }
+    const result = {
+      ...canvasSchema.parse({ ...canvas, nodes: [...canvas.nodes, card] }),
+      id: canvas.id,
+    }
+    this.upsert('note', id, noteDocument.parse(note))
+    this.upsert('canvas', canvas.id, result)
+    transaction.commit()
+    this.changed()
+    return result
+  }
+
+  private removeNote(id: string) {
+    using transaction = this.begin()
+    this.db.prepare("DELETE FROM documents WHERE kind='note' AND id=?").run(id)
+    this.db.prepare('DELETE FROM note_attachments WHERE note_id=?').run(id)
+    for (const canvas of this.list<Canvas>('canvas')) {
+      const nodes = canvas.nodes.filter((node) => node.type !== 'note' || node.id !== id)
+      if (nodes.length !== canvas.nodes.length)
+        this.upsert('canvas', canvas.id, { ...canvas, nodes })
     }
     transaction.commit()
-    for (const item of this.removals.values())
-      if (item.node.type === 'note' && item.node.id === nodeId) Object.assign(item.node, patch)
+    this.cancelRemovals((item) => item.node.type === 'note' && item.node.id === id)
     this.changed()
-    return selected
   }
 
   addNodeReference(
@@ -972,8 +1003,7 @@ export class Store extends EventEmitter {
       if (!this.acceptsWindow(context.composer)) return false
       owner = this.ensureComposer(context.composer).id
     } else {
-      if (isSystemCanvas(context.canvasId) || !this.hasNote(context.canvasId, context.noteId))
-        return false
+      if (this.noteHeld(context.noteId) || !this.hasNote(context.noteId)) return false
       owner = context.noteId
     }
     this.db
@@ -1016,10 +1046,13 @@ export class Store extends EventEmitter {
       .run(JSON.stringify(canvas), canvas.id)
   }
 
-  hasNote(canvasId: string, noteId: string): boolean {
-    return !!this.get<Canvas>('canvas', canvasId)?.nodes.some(
-      (node) => node.type === 'note' && node.id === noteId,
+  noteHeld(id: string) {
+    return this.automation.edits.some(
+      (item) => item.kind === 'note' && item.id === id && item.active,
     )
+  }
+  hasNote(noteId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM documents WHERE kind='note' AND id=?").get(noteId)
   }
 
   /** New attachments of stored content, without copying bytes; undefined if some content is gone. */
@@ -1037,13 +1070,9 @@ export class Store extends EventEmitter {
     })
   }
 
-  referenceNoteFiles(
-    canvasId: string,
-    noteId: string,
-    files: readonly StoredFile[],
-  ): Attachment[] | undefined {
+  referenceNoteFiles(noteId: string, files: readonly StoredFile[]): Attachment[] | undefined {
     using transaction = this.begin()
-    if (!this.hasNote(canvasId, noteId)) return
+    if (!this.hasNote(noteId)) return
     const assets = this.referenceFiles(noteId, files)
     if (!assets) return
     transaction.commit()
@@ -1156,29 +1185,6 @@ export class Store extends EventEmitter {
     this.changed()
     return assets
   }
-  /** Sending clears exactly the delivered version and releases the files it delivered. */
-  completeComposerSend(
-    target: ComposerTarget,
-    version: number,
-    assetIds: readonly string[],
-  ): boolean {
-    using transaction = this.begin()
-    const current = this.composer(target)
-    if (!current || current.version !== version) {
-      return false
-    }
-    const composer = { ...current, content: '', version: version + 1 }
-    this.writeComposer(composer)
-    const unlink = this.db.prepare(
-      'DELETE FROM note_attachments WHERE note_id=? AND attachment_id=?',
-    )
-    for (const id of assetIds) unlink.run(composer.id, id)
-    this.releaseEmptyComposer(composer)
-    transaction.commit()
-    this.changed()
-    return true
-  }
-
   noteAttachments(noteId: string): Attachment[] {
     return this.db
       .prepare(
@@ -1236,33 +1242,7 @@ export class Store extends EventEmitter {
   }
 
   attachmentReferenced(id: string): boolean {
-    const owners = this.assetNoteIds(id)
-    if (
-      this.db
-        .prepare(
-          "SELECT 1 FROM note_attachments n JOIN documents d ON d.kind='composer' AND json_extract(d.body,'$.id')=n.note_id WHERE n.attachment_id=?",
-        )
-        .get(id)
-    )
-      return true
-    if (
-      this.removals
-        .values()
-        .some(
-          (item) =>
-            !item.restored &&
-            item.expiresAt > Date.now() &&
-            this.nodeReferencesAsset(item.node, owners),
-        )
-    )
-      return true
-    const canvases = this.db
-      .prepare("SELECT body FROM documents WHERE kind='canvas'")
-      .all()
-      .map((row) => JSON.parse(String(row.body)) as Canvas)
-    return canvases.some((canvas) =>
-      canvas.nodes.some((node) => this.nodeReferencesAsset(node, owners)),
-    )
+    return !!this.db.prepare('SELECT 1 FROM note_attachments WHERE attachment_id=?').get(id)
   }
 
   removeAttachmentIfUnreferenced(id: string): boolean {
@@ -1382,12 +1362,13 @@ export class Store extends EventEmitter {
   }
   removeSession(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
-    if (this.cancelRemovals((item) => item.sessionId === id)) this.changed()
+    this.presence.remove(id)
+    this.cancelRemovals((item) => item.sessionId === id)
     this.emit('sessions')
   }
   removeOtherSessions(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE id != ?').run(id)
-    if (this.cancelRemovals((item) => item.sessionId !== id)) this.changed()
+    this.cancelRemovals((item) => item.sessionId !== id)
     this.emit('sessions')
   }
   close() {

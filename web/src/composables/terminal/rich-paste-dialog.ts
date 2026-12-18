@@ -1,9 +1,10 @@
 import { shallowRef } from 'vue'
 import type { RichPaste, buildRichPaste } from '../../utils/terminal/rich-paste.ts'
 
-export type RichPasteResult = ReturnType<typeof buildRichPaste>
+export type RichPasteResult = ReturnType<typeof buildRichPaste> & { split?: boolean }
 interface PasteRequest {
   model: RichPaste
+  editorLimit?: number
   submit(result: RichPasteResult): void
   dismiss(): void
 }
@@ -14,10 +15,12 @@ export function previewRichPaste(
   signal: AbortSignal,
   submit: PasteRequest['submit'],
   onDismiss: () => void,
+  editorLimit?: number,
 ) {
   richPasteRequest.value?.dismiss()
   const request: PasteRequest = {
     model,
+    editorLimit,
     submit,
     dismiss() {
       signal.removeEventListener('abort', request.dismiss)

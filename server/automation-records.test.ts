@@ -433,21 +433,21 @@ test('events that alternate still share one window, and terminals carry what the
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, undefined, '')
   const w1 = target('w1')
-  records.log(session, w1, { event: 'trust', trust: 'read' })
+  records.log(session, w1, { event: 'preset', preset: 'view' })
   clock.now += minute
-  records.log(session, w1, { event: 'trust', trust: 'none' })
+  records.log(session, w1, { event: 'preset', preset: 'assist' })
   clock.now += minute
-  records.log(session, w1, { event: 'trust', trust: 'read' })
+  records.log(session, w1, { event: 'preset', preset: 'view' })
   clock.now += minute
   records.count(session, w1, 'reads')
   const view = records.sessionView(session.id)!
-  // The three trust changes and the read are within the quiet window: one dot, four rows.
+  // The three preset changes and the read are within the quiet window: one dot, four rows.
   assert.equal(view.timeline.length, 1)
   assert.equal(view.timeline[0]!.rows.length, 4)
   const terminal = view.terminals.find((item) => item.windowId === 'w1')!
   assert.equal(terminal.reads, 1)
   assert.equal(terminal.writes, 0)
-  assert.equal(terminal.access, null, 'a trust change is no grant')
+  assert.equal(terminal.access, null, 'a preset change is no grant')
 })
 
 test('a session is at work while it holds a terminal, is busy, or within a minute of a request', async (t) => {

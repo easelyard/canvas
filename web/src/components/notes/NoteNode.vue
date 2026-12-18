@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AutomationBanner from '../workspace/AutomationBanner.vue'
+import { useAutomationEdit } from '../../composables/workspace/automation'
 import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
@@ -11,7 +13,7 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { NoteData, NotePatch } from '../../api/types'
 import CardLayoutControls from '../canvas/CardLayoutControls.vue'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
-import { noteText } from '../../utils/notes/note-document'
+import { noteProgress, noteText } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
 import CardHeader from '../canvas/CardHeader.vue'
 import CardHeaderActions from '../canvas/CardHeaderActions.vue'
@@ -21,15 +23,12 @@ import CardPreview from '../canvas/CardPreview.vue'
 import SaveStatus from '../SaveStatus.vue'
 import EditorActions from './EditorActions.vue'
 import { noteColor } from '../../utils/status'
-import { copyText } from '../../utils/clipboard'
-import { clipboardText, noteClipboard, NOTE_CLIPBOARD_TYPE } from '../../utils/notes/note-clipboard'
-import { apiContext } from '../../api/api'
-import { reportDownloadError } from '../../composables/files/downloads'
+import { copyNote } from '../../composables/notes/copy-note'
 import { rejectNoteCardDrop, writeNoteTransfer } from '../../utils/notes/note-transfer'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
 import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
-import { canvasNoteOwner } from '../../composables/notes/note-uploads'
+import { noteOwner } from '../../composables/notes/note-uploads'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { lazySurface } from '../../utils/lazy-surface'
 
@@ -49,6 +48,8 @@ const props = withDefaults(
   defineProps<Pick<NodeProps<NoteData>, 'id' | 'data'> & { selected?: boolean }>(),
   { selected: false },
 )
+const agentEdit = useAutomationEdit('note', () => props.id)
+const held = computed(() => !!agentEdit.value?.active)
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const zoom = useContentZoom(() => props.data.zoomKey)
@@ -56,7 +57,7 @@ const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
 // A touch layout edits a note only when it is open; its editing row then carries the save state.
 const editingRow = computed(() => !!props.data.mobile && !!props.data.focus)
-const owner = computed(() => canvasNoteOwner(props.data.canvasId, props.id))
+const owner = computed(() => noteOwner(props.id))
 const copyContent = computed(() => noteText(content.value, props.data.attachments))
 // Whether the note's content holds focus, as its CardContent body reports it.
 const cardActive = useCardActive(layoutRoot)
@@ -68,16 +69,31 @@ const menu = computed<DropdownMenuItem[]>(() => [
     label: t('panels.note.copy'),
     icon: 'i-lucide-copy',
     disabled: !content.value,
-    onSelect: copyNote,
+    onSelect: () => copyNote(content.value, props.data.attachments),
   },
+  ...(!held.value
+    ? [
+        {
+          label: t('panels.note.task'),
+          icon: 'i-lucide-list-checks',
+          onSelect: () => noteEditor.value?.toggleTask(),
+        },
+        {
+          label: t('panels.note.divider'),
+          icon: 'i-lucide-separator-horizontal',
+          onSelect: () => noteEditor.value?.insertDivider(),
+        },
+      ]
+    : []),
   {
     label: t('app.uploadFile'),
     icon: 'i-lucide-upload',
-    disabled: noteEditor.value?.pending,
+    disabled: held.value || noteEditor.value?.pending,
     onSelect: () => noteEditor.value?.chooseFiles(),
   },
   {
     label: t('panels.note.rename'),
+    disabled: held.value,
     icon: 'i-lucide-pencil',
     onSelect: () => {
       void rename()
@@ -92,6 +108,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
 const colors = ['yellow', 'blue', 'green', 'pink', 'neutral'] as const
 const title = ref(props.data.title)
 const content = ref(props.data.content)
+const progress = computed(() => noteProgress(content.value))
 const editingTitle = ref(false)
 // A press anywhere on the note makes it active: its editor takes focus where it last was.
 useCardActivation(layoutRoot, () => {
@@ -125,7 +142,7 @@ watch(
   },
 )
 function emitChange(patch: NotePatch) {
-  props.data.onChange(props.id, patch)
+  if (!held.value) props.data.onChange(props.id, patch)
 }
 function flush() {
   props.data.onFlush()
@@ -135,6 +152,7 @@ function finishTitle() {
   flush()
 }
 async function rename() {
+  if (held.value) return
   editingTitle.value = true
   await nextTick()
   titleInput.value?.focus()
@@ -150,17 +168,6 @@ function setColor(value: (typeof colors)[number]) {
   emitChange({ color: value })
   colorOpen.value = false
   flush()
-}
-function copyNote() {
-  try {
-    const note = noteClipboard(content.value, props.data.attachments || [], apiContext())
-    const formats = note.parts.some((part) => typeof part !== 'string')
-      ? { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) }
-      : undefined
-    void copyText(clipboardText(note), formats)
-  } catch (error) {
-    reportDownloadError(error)
-  }
 }
 function dragNote(event: DragEvent) {
   if (!writeNoteTransfer(event.dataTransfer, copyContent.value)) event.preventDefault()
@@ -198,6 +205,7 @@ function dragNote(event: DragEvent) {
   >
     <CardHeader
       class="note-header drag-handle"
+      :progress="progress"
       :split="!!data.focus && !!data.mobile"
       :edge="!!data.focus && !!data.mobile"
       :inert="mobilePreview || undefined"
@@ -207,6 +215,7 @@ function dragNote(event: DragEvent) {
         <UButton
           ref="colorTrigger"
           v-card-control
+          :disabled="held"
           color="neutral"
           variant="ghost"
           :size="data.mobile && data.focus ? 'xl' : 'md'"
@@ -255,7 +264,7 @@ function dragNote(event: DragEvent) {
         </template>
       </UPopover>
       <UInput
-        v-if="editingTitle"
+        v-if="editingTitle && !held"
         ref="titleField"
         v-model="title"
         v-card-control
@@ -305,7 +314,7 @@ function dragNote(event: DragEvent) {
               :draggable="!!content"
               :title="t('panels.note.copy')"
               :aria-label="t('panels.note.copy')"
-              @click="copyNote"
+              @click="copyNote(content, data.attachments)"
               @dragstart="dragNote"
             />
           </template>
@@ -314,6 +323,7 @@ function dragNote(event: DragEvent) {
     </CardHeader>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
     <CardContent class="note-content" :tabindex="null" :read-only="mobilePreview">
+      <AutomationBanner v-if="agentEdit" :edit="agentEdit" :read-only="mobilePreview" />
       <NoteEditor
         ref="noteEditor"
         :content="content"
@@ -321,7 +331,7 @@ function dragNote(event: DragEvent) {
         :owner="owner"
         :scroll-key="data.scrollKey"
         :can-persist="data.canPersistView"
-        :read-only="mobilePreview"
+        :read-only="mobilePreview || held"
         :insert-attachment="data.onAttachment"
         @change="
           (value: string) => {
@@ -332,8 +342,13 @@ function dragNote(event: DragEvent) {
         @flush="flush"
       />
     </CardContent>
-    <EditorActions v-if="editingRow" class="note-editor-actions" :editor="noteEditor" mobile>
-      <template #end><SaveStatus :owner="owner.key" size="lg" /></template>
+    <EditorActions
+      v-if="editingRow && !held"
+      class="note-editor-actions"
+      :editor="noteEditor"
+      mobile
+    >
+      <SaveStatus :owner="owner.key" size="lg" />
     </EditorActions>
     <CardPreview
       v-if="mobilePreview && !editing"

@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import UAvatar from '@nuxt/ui/components/Avatar.vue'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -27,6 +28,8 @@ import {
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../ActionDialog.vue'
+import DeviceSettings from '../settings/DeviceSettings.vue'
+import { device, selectedAvatar, avatarProps } from '../../composables/workspace/presence'
 
 const props = defineProps<{
   beforeChange?: () => Promise<boolean>
@@ -205,6 +208,13 @@ const items = computed<DropdownMenuItem[][]>(() =>
     : [
         [
           {
+            label: t('settings.deviceSettings'),
+            icon: 'i-lucide-monitor-smartphone',
+            onSelect: () => {
+              void overlay.create(DeviceSettings, { destroyOnClose: true }).open()
+            },
+          },
+          {
             label: t('account.settings'),
             icon: 'i-lucide-user-round',
             onSelect: () => emit('account'),
@@ -260,13 +270,18 @@ const items = computed<DropdownMenuItem[][]>(() =>
       :active="menuOpen"
       :disabled="disabled || working"
       :aria-busy="working"
-      :title="`${username} · ${activeInstance.name}`"
-      :aria-label="`${t('account.title')}: ${username}`"
+      :title="`${device.name} · ${username} · ${activeInstance.name}`"
+      :aria-label="`${device.name} · ${t('account.title')}: ${username} · ${activeInstance.name}`"
     >
-      <span class="avatar" aria-hidden="true">{{ username.slice(0, 1).toUpperCase() || 'C' }}</span>
+      <UAvatar
+        v-bind="avatarProps(device.name, selectedAvatar(device))"
+        color="primary"
+        size="sm"
+        class="justify-self-center ring ring-primary/25"
+      />
       <span>
-        {{ username }}
-        <small>{{ activeInstance.name }}</small>
+        {{ device.name }}
+        <small>{{ username }} · {{ activeInstance.name }}</small>
       </span>
     </UButton>
     <UButton

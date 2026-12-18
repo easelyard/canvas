@@ -6,7 +6,7 @@ import { receiveFile } from '../canvas-files.ts'
 import { composerKey, connectionKey, type Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshRuntime } from '../runtime-follow.ts'
-import { parseWriteMark } from '../write-order.ts'
+import { parseWriteMark, reconcileText } from '../write-order.ts'
 import type { AppEnv } from './context.ts'
 import {
   nameSchema,
@@ -31,6 +31,9 @@ const windowTarget = (c: { req: { param(name: string): string } }) => ({
 const runtimePath = '/api/runtimes/:runtimeId'
 const windowPath = `${runtimePath}/spaces/:space/windows/:window`
 
+const taken = { error: 'Terminal under automation control' }
+const composerWriteSchema = composerSchema.extend({ base: composerSchema.shape.content })
+
 export const windowsApi = new Hono<AppEnv>()
   .patch(`${runtimePath}/windows/:window/composer`, async (c) => {
     const { store, order } = c.var.app
@@ -38,10 +41,12 @@ export const windowsApi = new Hono<AppEnv>()
     const mark = parseWriteMark(c.req.header('canvas-write'))
     const resource = `composer/${composerKey(target)}`
     if (!store.acceptsWindow(target)) return c.json({ error: 'Window not found' }, 404)
-    const { content } = composerSchema.parse(await c.req.json())
+    const { base, content } = composerWriteSchema.parse(await c.req.json())
+    if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!order.fresh(mark, resource, ['content']).length)
       return c.json(store.currentComposer(target))
-    const view = store.updateComposer(target, content)
+    const merged = reconcileText('composer', base, content, store.composer(target)?.content ?? '')
+    const view = store.updateComposer(target, composerSchema.shape.content.parse(merged))
     order.record(mark, resource, ['content'])
     return c.json(view)
   })
@@ -51,7 +56,9 @@ export const windowsApi = new Hono<AppEnv>()
       .object({ files: storedFilesSchema })
       .strict()
       .parse(await c.req.json())
-    const assets = store.referenceComposerFiles(windowTarget(c), files)
+    const target = windowTarget(c)
+    if (store.automation.takeover(target)) return c.json(taken, 409)
+    const assets = store.referenceComposerFiles(target, files)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
   .get(`${windowPath}/pane-map`, async (c) => {
@@ -247,6 +254,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
   async (c) => {
     const { store, options } = c.var.app
     const target = windowTarget(c)
+    if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!store.acceptsWindow(target) || !options.assets)
       return c.json({ error: 'Window not found' }, 404)
     const input = z
@@ -262,7 +270,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
         options.assets,
         input,
         { composer: target },
-        () => store.acceptsWindow(target),
+        () => store.acceptsWindow(target) && !store.automation.takeover(target),
         c.req.raw,
         c.var.session,
       ),

@@ -1,10 +1,11 @@
+import { createTestNote } from './test-note.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store, type Canvas, type CanvasNode, type NoteNode } from './state.ts'
+import { Store, type Canvas, type CanvasNode } from './state.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -12,17 +13,17 @@ import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-r
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
-const note = (id = 'note'): NoteNode => ({
-  id,
-  type: 'note',
-  title: 'Draft',
-  content: 'Original',
-  color: 'blue',
-  x: -40.25,
-  y: 80,
-  width: 350.5,
-  height: 240.25,
-})
+const note = (store: Store, id = 'note') =>
+  createTestNote(store, {
+    id,
+    title: 'Draft',
+    content: 'Original',
+    color: 'blue',
+    x: -40.25,
+    y: 80,
+    width: 350.5,
+    height: 240.25,
+  })
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-remove-')),
     store = new Store(join(root, 'canvas.db')),
@@ -45,7 +46,7 @@ async function fixture(t: TestContext) {
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Canvas',
-    nodes: [note(), terminal],
+    nodes: [note(store), terminal],
   })
   const app = createApp(
     store,
@@ -100,7 +101,7 @@ test('remove is immediate and undo restores only its reference, geometry and cur
   f.store.put('canvas', {
     ...f.current(),
     name: 'Renamed elsewhere',
-    nodes: [...f.current().nodes.map((node) => ({ ...node, x: 900 })), note('another')],
+    nodes: [...f.current().nodes.map((node) => ({ ...node, x: 900 })), note(f.store, 'another')],
   })
   assert.equal((await f.undo(first.undo.token)).status, 200)
   assert.deepEqual(
@@ -137,20 +138,29 @@ test('remove is immediate and undo restores only its reference, geometry and cur
 
 test('multiple note removals keep the newest shared content even after the final reference is gone', async (t) => {
   const f = await fixture(t),
-    peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'Peer', nodes: [note()] })
+    peer = f.store.put<Canvas>('canvas', {
+      id: testCanvasId(),
+      name: 'Peer',
+      nodes: [f.canvas.nodes[0]!],
+    })
   const first = await f.remove('note')
   assert.equal(first.lastReference, false)
-  f.store.updateNote(peer.id, 'note', { title: 'Latest', content: 'Peer edit', color: 'green' })
+  f.store.put('note', { id: 'note', title: 'Latest', content: 'Peer edit', color: 'green' })
   const last = await f.remove('note', peer.id)
   assert.equal(last.lastReference, true, 'a pending Undo is not an active reference')
   assert.equal((await f.undo(first.undo!.token)).status, 200)
-  const restored = f.current().nodes.find((node): node is NoteNode => node.type === 'note')!
+  const restored = f.store.canvasView(f.current()).nodes.find((node) => node.type === 'note')!
   assert.equal(restored.content, 'Peer edit')
   assert.equal(restored.title, 'Latest')
   assert.equal(restored.color, 'green')
-  assert.equal(restored.width, note().width)
+  assert.equal(restored.width, f.canvas.nodes[0]!.width)
   assert.equal((await f.undo(last.undo!.token, peer.id)).status, 200)
-  assert.equal((f.store.get<Canvas>('canvas', peer.id)!.nodes[0] as NoteNode).content, 'Peer edit')
+  assert.equal(
+    f.store
+      .canvasView(f.store.get<Canvas>('canvas', peer.id)!)
+      .nodes.find((node) => node.type === 'note')!.content,
+    'Peer edit',
+  )
 })
 
 test('deleted canvas, connection, replaced endpoint, native close and revoked session cannot resurrect references', async (t) => {

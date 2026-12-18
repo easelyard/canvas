@@ -61,7 +61,12 @@ function keydown(event: KeyboardEvent) {
   event.stopPropagation()
   emit('close')
 }
-defineExpose({ focus: () => root.value?.focus({ preventScroll: true }) })
+defineExpose({
+  revealTerminal() {
+    if (fraction.value === 1) fraction.value = 0.4
+  },
+  focus: () => root.value?.focus({ preventScroll: true }),
+})
 </script>
 
 <template>

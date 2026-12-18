@@ -5,6 +5,7 @@ import { createKeepaliveCopies, pendingWrites } from '../pending-writes.ts'
 import type { NoteInsertion, NoteOwner } from '../notes/note-uploads.ts'
 import type { ComposerView } from '../../api/types.ts'
 import { createAutosave } from '../../utils/autosave.ts'
+import { t } from '../../plugins/i18n.ts'
 import { notify } from '../notify.ts'
 export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content.ts'
 
@@ -20,7 +21,9 @@ export const composerOwner = (target: ComposerTarget): NoteOwner => ({
 
 const remote = shallowRef<Record<string, ComposerView>>({})
 // Unsaved local text wins over peer snapshots until its own write settles.
-const drafts = shallowReactive(new Map<string, { target: ComposerTarget; content: string }>())
+const drafts = shallowReactive(
+  new Map<string, { target: ComposerTarget; base: string; content: string }>(),
+)
 const timers = createAutosave()
 const saving = new Map<string, Promise<ComposerView | undefined>>()
 const copies = createKeepaliveCopies()
@@ -66,7 +69,8 @@ export function useComposer(target: () => ComposerTarget) {
 
 export function editComposer(target: ComposerTarget, content: string) {
   const current = key(target)
-  drafts.set(current, { target, content })
+  const base = drafts.get(current)?.base ?? remote.value[current]?.content ?? ''
+  drafts.set(current, { target, base, content })
   pendingWrites.start(composerOwner(target).key)
   timers.schedule(current, () => saveComposer(target))
 }
@@ -93,11 +97,14 @@ export async function flushComposer(
   // unless a keepalive request already carries exactly that text.
   // That save, then the edit timer or a flush waiting on it, still stores and confirms the text.
   if (keepalive && previous) {
-    const content = drafts.get(current)?.content
-    if (content !== undefined && copies.claim(current, content))
-      void orderedWrite(owner.path, { content }, true, context).catch(() =>
-        copies.release(current, content),
-      )
+    const latest = drafts.get(current)
+    if (latest && copies.claim(current, latest.content))
+      void orderedWrite(
+        owner.path,
+        { base: latest.base, content: latest.content },
+        true,
+        context,
+      ).catch(() => copies.release(current, latest.content))
     return
   }
   timers.cancel(current)
@@ -109,7 +116,7 @@ export async function flushComposer(
   if (keepalive) copies.claim(current, draft.content)
   const request = orderedWrite<ComposerView>(
     owner.path,
-    { content: draft.content },
+    { base: draft.base, content: draft.content },
     keepalive,
     context,
   )
@@ -119,10 +126,12 @@ export async function flushComposer(
     if (!isCurrentApi(context)) return
     // An edit made meanwhile stays a draft even when it restores this text: a copy of the text
     // between them may have been stored after this save.
-    if (drafts.get(current) === draft) {
+    if (view.content !== draft.content) notify.info(t('app.concurrentText'))
+    const latest = drafts.get(current)
+    if (latest === draft) {
       drafts.delete(current)
       pendingWrites.saved(owner.key)
-    }
+    } else if (latest) latest.base = draft.content
     const known = remote.value[current]
     if (!view.id) {
       const { [current]: _released, ...rest } = remote.value

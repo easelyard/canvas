@@ -13,6 +13,7 @@ const view = useViewStore()
 const labels: Record<Feature, string> = {
   'working-set': 'app.workingSet',
   assets: 'assets.title',
+  notes: 'panels.note.library',
   automation: 'automation.title',
 }
 function toggle(feature: Feature, enabled: boolean) {

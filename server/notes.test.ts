@@ -1,10 +1,11 @@
+import { createTestNote } from './test-note.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import { Store, type Canvas } from './state.ts'
+import { Store, type Canvas, type CanvasView } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { testCanvasId, testRuntimeId } from './test-ids.ts'
 
@@ -65,18 +66,7 @@ const terminal = () => ({
   width: 500,
   height: 300,
 })
-const note = () => ({
-  id: 'note',
-  type: 'note' as const,
-  title: 'A',
-  content: 'A',
-  color: 'yellow' as const,
-  x: 0,
-  y: 0,
-  width: 320,
-  height: 240,
-})
-const findNote = (canvas: Canvas, id = 'note') =>
+const findNote = (canvas: CanvasView, id = 'note') =>
   canvas.nodes.filter((node) => node.type === 'note').find((node) => node.id === id)!
 
 test('notes persist alongside terminal nodes with validated editable fields', async (t) => {
@@ -91,23 +81,27 @@ test('notes persist alongside terminal nodes with validated editable fields', as
     color: 'blue',
   })
   assert.equal(response.status, 201)
-  const noteCanvas = (await response.json()) as Canvas
+  const noteCanvas = (await response.json()) as CanvasView
   const added = noteCanvas.nodes.find((node) => node.type === 'note')!
   assert.equal(added.width, 320)
   assert.equal(noteCanvas.nodes[0]?.type, 'terminal')
   assert.equal(
-    (await f.request(`${path}/notes/${added.id}`, 'PATCH', { content: 'second' })).status,
+    (await f.request(`/api/notes/${added.id}`, 'PATCH', { base: 'first', content: 'second' }))
+      .status,
     200,
   )
-  const stored = f.store.get<Canvas>('canvas', canvas.id)!
+  const stored = f.store.canvasView(f.store.get<Canvas>('canvas', canvas.id)!)
   assert.equal(findNote(stored, added.id).title, 'Ship')
   assert.equal(findNote(stored, added.id).content, 'second')
   assert.equal(
-    (await f.request(`${path}/notes/${added.id}`, 'PATCH', { color: 'invalid' })).status,
+    (await f.request(`/api/notes/${added.id}`, 'PATCH', { color: 'invalid' })).status,
     400,
   )
-  assert.equal((await f.request(`${path}/notes/${added.id}`, 'PATCH', { x: 50 })).status, 400)
-  assert.equal((await f.request(`${path}/notes/terminal`, 'PATCH', { content: 'bad' })).status, 404)
+  assert.equal((await f.request(`/api/notes/${added.id}`, 'PATCH', { x: 50 })).status, 400)
+  assert.equal(
+    (await f.request('/api/notes/terminal', 'PATCH', { base: '', content: 'bad' })).status,
+    404,
+  )
   assert.equal((await f.request(`${path}`, 'PATCH', { snapToGrid: true })).status, 200)
   assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.snapToGrid, true)
 })
@@ -136,7 +130,6 @@ test('note creation and edits require authentication and overview remains immuta
   )
   for (const [path, method, body] of [
     ['notes', 'POST', {}],
-    ['notes/note', 'PATCH', { content: 'bad' }],
     ['nodes/note', 'DELETE', undefined],
     ['layout', 'PATCH', { nodes: [] }],
   ] as const)
@@ -149,10 +142,10 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   const canvas = f.store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Shared',
-    nodes: [note(), terminal()],
+    nodes: [createTestNote(f.store, { id: 'note', content: 'A' }), terminal()],
   })
   const path = `/api/canvases/${canvas.id}`
-  const edit = f.delayed(`${path}/notes/note`, 'PATCH', { content: 'B' })
+  const edit = f.delayed('/api/notes/note', 'PATCH', { base: 'A', content: 'B' })
   await f.request(`${path}/layout`, 'PATCH', {
     nodes: [
       { id: 'terminal', x: 90 },
@@ -162,13 +155,13 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   await f.request(path, 'PATCH', { name: 'Renamed' })
   edit.release()
   assert.equal((await edit.result).status, 200)
-  const saved = f.store.get<Canvas>('canvas', canvas.id)!
+  const saved = f.store.canvasView(f.store.get<Canvas>('canvas', canvas.id)!)
   assert.equal(saved.name, 'Renamed')
   assert.equal(saved.nodes.find((n) => n.id === 'terminal')?.x, 90)
   assert.equal(findNote(saved).width, 480)
   assert.equal(findNote(saved).content, 'B')
-  const late = f.delayed(`${path}/notes/note`, 'PATCH', { content: 'Resurrect' })
-  await f.request(`${path}/nodes/note`, 'DELETE')
+  const late = f.delayed('/api/notes/note', 'PATCH', { base: 'B', content: 'Resurrect' })
+  await f.request('/api/notes/note', 'DELETE')
   late.release()
   assert.equal((await late.result).status, 404)
   assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.nodes.length, 1)
@@ -183,19 +176,20 @@ test('multiple notes do not deduplicate as windows and content changes publish l
   const canvas = f.store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Shared',
-    nodes: [note()],
+    nodes: [createTestNote(f.store, { id: 'note' })],
   })
   const path = `/api/canvases/${canvas.id}`
+  const other = createTestNote(f.store, { id: 'other' })
   const events = await f.request('/api/events'),
     reader = events.body!.getReader()
   t.after(() => reader.cancel())
   await reader.read()
-  await f.request(`${path}/nodes`, 'POST', { nodes: [{ ...note(), id: 'other' }, terminal()] })
+  await f.request(`${path}/nodes`, 'POST', { nodes: [other, terminal()] })
   assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.nodes.length, 3)
   await reader.read()
-  await f.request(`${path}/notes/note`, 'PATCH', { content: 'Synced' })
+  await f.request('/api/notes/note', 'PATCH', { base: '', content: 'Synced' })
   const payload = new TextDecoder().decode((await reader.read()).value)
   assert.match(payload, /Synced/)
-  await f.request(`${path}/notes/other`, 'PATCH', { color: 'green' })
-  assert.equal(findNote(f.store.get<Canvas>('canvas', canvas.id)!).content, 'Synced')
+  await f.request('/api/notes/other', 'PATCH', { color: 'green' })
+  assert.equal(f.store.note('note')?.content, 'Synced')
 })

@@ -41,6 +41,7 @@ import { defaultWindowSize } from '../../../shared/window-size.ts'
 import {
   isTerminalNode,
   type Canvas,
+  type NoteCanvasNode,
   type SharedState,
   type Connection,
   type RuntimeResource,
@@ -62,6 +63,26 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const runtimes = computed(() => state.value?.runtimes ?? [])
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
   const canvases = ref<Canvas[]>([])
+  const unplacedNotes = ref<NoteCanvasNode[]>([])
+  const notes = computed(() => {
+    const result = new Map<
+      string,
+      { note: NoteCanvasNode; names: string[]; references: NoteCanvasNode[] }
+    >()
+    for (const note of unplacedNotes.value)
+      result.set(note.id, { note, names: [], references: [note] })
+    for (const canvas of orderedCanvases.value)
+      for (const note of canvas.nodes) {
+        if (note.type !== 'note') continue
+        const row = result.get(note.id)
+        if (row) {
+          row.names.push(canvas.name)
+          row.references.push(note)
+        } else result.set(note.id, { note, names: [canvas.name], references: [note] })
+      }
+    return result
+  })
+  const noteById = (id: string) => notes.value.get(id)?.note
   const windowSizes = ref<Record<string, WindowSize>>({})
   const settings = computed(() => state.value?.settings)
   /** Each system canvas has its own background. */
@@ -120,7 +141,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const resourcesLoaded = ref(false)
   const loadFailure = shallowRef<unknown>()
   const refreshing = ref(false)
-  const refreshedAt = ref(0)
   const visibility = useDocumentVisibility()
   const pageVisible = computed(() => visibility.value === 'visible')
   /** Attention animates only from a current listing on a visible page. */
@@ -254,7 +274,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (state.value?.instanceId === snapshot.instanceId && snapshot.revision < state.value.revision)
       return
     const edits = useEditsStore()
-    edits.adopt(snapshot.canvases)
+    edits.adopt(snapshot.canvases, snapshot.unplacedNotes)
     // Compare against the held snapshot before adopting this one: only an endpoint change clears
     // a Runtime's live terminals, and a rewritten Runtime name changes none.
     const changedRuntimes = runtimes.value
@@ -308,7 +328,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       snapshot.runtimes.map((runtime) => runtime.id),
       changedRuntimes,
     )
-    const noteDrafts = edits.noteDrafts(snapshot.canvases)
+    const noteDrafts = edits.noteDrafts()
+    unplacedNotes.value = snapshot.unplacedNotes.map((note) => ({
+      ...note,
+      ...noteDrafts.get(note.id),
+    }))
     canvases.value = snapshot.canvases.map((canvas) => ({
       ...canvas,
       nodes: canvas.nodes.map((node) => ({
@@ -356,7 +380,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       incoming.filter((listing) => runtimes.value.some((runtime) => runtime.id === listing.id)),
     ).map(withLiveWindows)
     resourcesFresh.value = true
-    refreshedAt.value = Date.now()
     if (news.length) {
       const merged = new Map(listedResources.value.map((listing) => [listing.id, listing]))
       for (const listing of news) merged.set(listing.id, listing)
@@ -476,13 +499,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     state.value = undefined
     connections.value = []
     canvases.value = []
+    unplacedNotes.value = []
     windowSizes.value = {}
     listedResources.value = []
     resourcesFresh.value = false
     resourcesLoaded.value = false
     loadFailure.value = undefined
     refreshing.value = false
-    refreshedAt.value = 0
     resourceRequest = undefined
     readAgain = false
     settleListing()
@@ -493,6 +516,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     connections,
     runtimes,
     canvases,
+    notes,
+    noteById,
     windowSizes,
     settings,
     systemBackgrounds,
@@ -506,7 +531,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     resourcesLoaded,
     loadFailure,
     refreshing,
-    refreshedAt,
     pageVisible,
     freshStatuses,
     undiscoveredRuntimes,

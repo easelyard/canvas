@@ -140,13 +140,15 @@ export const mediaPublicApi = new Hono<AppEnv>().on(
 )
 
 export const filesApi = new Hono<AppEnv>()
-  .post('/api/canvases/:id/notes/:note/file-references', async (c) => {
+  .post('/api/notes/:note/file-references', async (c) => {
     const { store } = c.var.app
     const input = z
       .object({ files: storedFilesSchema })
       .strict()
       .parse(await c.req.json())
-    const assets = store.referenceNoteFiles(c.req.param('id'), c.req.param('note'), input.files)
+    const noteId = c.req.param('note')
+    if (store.noteHeld(noteId)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    const assets = store.referenceNoteFiles(noteId, input.files)
     return assets ? c.json(assets) : c.json({ error: 'Note or file not found' }, 404)
   })
   .get('/api/downloads/:ticket', async (c) => {
@@ -222,12 +224,11 @@ export const filesUploadApi = new Hono<AppEnv>()
       ? c.body(null, 204)
       : c.json({ error: status === 404 ? 'Upload expired' : 'Upload failed' }, status)
   })
-  .post('/api/canvases/:id/notes/:note/files', requireSession, requireFileBytes, async (c) => {
+  .post('/api/notes/:note/files', requireSession, requireFileBytes, async (c) => {
     const { store, options } = c.var.app
-    const id = c.req.param('id'),
-      noteId = c.req.param('note')
-    if (!store.hasNote(id, noteId) || !options.assets)
-      return c.json({ error: 'Note not found' }, 404)
+    const noteId = c.req.param('note')
+    if (store.noteHeld(noteId)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    if (!store.hasNote(noteId) || !options.assets) return c.json({ error: 'Note not found' }, 404)
     const input = z
       .object({
         filename: z.string().min(1).max(255),
@@ -240,8 +241,8 @@ export const filesUploadApi = new Hono<AppEnv>()
         store,
         options.assets,
         input,
-        { canvasId: id, noteId },
-        () => store.hasNote(id, noteId),
+        { noteId },
+        () => store.hasNote(noteId) && !store.noteHeld(noteId),
         c.req.raw,
         c.var.session,
       ),

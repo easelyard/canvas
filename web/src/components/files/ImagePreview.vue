@@ -20,27 +20,50 @@ const viewport = ref<HTMLElement>()
 const controlsShown = ref(true)
 const natural = ref({ width: 0, height: 0 })
 const bounds = ref({ width: 0, height: 0 })
-const scale = ref(1)
 const pan = ref({ x: 0, y: 0 })
-const fitted = ref(true)
 const dragging = ref(false)
 const ready = computed(
   () => natural.value.width > 0 && bounds.value.width > 0 && bounds.value.height > 0,
 )
-const fitScale = computed(() =>
-  ready.value
-    ? Math.min(
-        1,
-        bounds.value.width / natural.value.width,
-        bounds.value.height / natural.value.height,
-      )
-    : 1,
-)
-const minimumScale = computed(() => Math.min(0.05, fitScale.value))
 const maximumScale = 8
-const percentage = computed(() =>
-  n(scale.value, { style: 'percent', maximumFractionDigits: scale.value < 0.1 ? 1 : 0 }),
+const scales = computed(() => {
+  const width = ready.value ? bounds.value.width / natural.value.width : 1
+  const height = ready.value ? bounds.value.height / natural.value.height : 1
+  const fit = Math.min(maximumScale, width, height)
+  // Open small images at native size. Explicit Fit and Fill may enlarge them.
+  return {
+    auto: Math.min(1, fit),
+    fit,
+    cover: Math.min(maximumScale, Math.max(width, height)),
+    actual: 1,
+  }
+})
+type Preset = keyof typeof scales.value
+const preset = ref<Preset | number>('auto')
+const scale = computed(() =>
+  typeof preset.value === 'number' ? preset.value : scales.value[preset.value],
 )
+const fitted = computed(() => preset.value === 'auto' || preset.value === 'fit')
+const minimumScale = computed(() => Math.min(0.05, scales.value.fit))
+const percent = (value: number) =>
+  n(value, { style: 'percent', maximumFractionDigits: value < 0.1 ? 1 : 0 })
+const percentage = computed(() => percent(scale.value))
+const nextPreset = computed(() => {
+  // A dialog sized to the image can differ by a fraction of a pixel after layout.
+  const at = (value: number) => percentage.value === percent(value)
+  if (at(scales.value.fit)) {
+    if (!at(scales.value.cover)) return 'cover'
+    if (!at(1)) return 'actual'
+    return
+  }
+  return at(scales.value.cover) && !at(1) ? 'actual' : 'fit'
+})
+const presetIcons = {
+  fit: 'i-lucide-fullscreen',
+  cover: 'i-lucide-expand',
+  actual: 'i-lucide-square-equal',
+}
+const nextLabel = computed(() => t(`panels.image.${nextPreset.value ?? 'fit'}`))
 const canPan = computed(
   () =>
     ready.value &&
@@ -115,11 +138,9 @@ function clearPointers() {
   for (const id of ids)
     if (viewport.value?.hasPointerCapture(id)) viewport.value.releasePointerCapture(id)
 }
-function fit() {
+function fit(mode: Preset = 'auto') {
   clearPointers()
-  lastTouchTap = undefined
-  fitted.value = true
-  scale.value = fitScale.value
+  preset.value = mode
   pan.value = { x: 0, y: 0 }
 }
 function resize() {
@@ -127,13 +148,9 @@ function resize() {
   if (disposed || !element?.clientWidth || !element.clientHeight) return
   if (element.clientWidth !== bounds.value.width || element.clientHeight !== bounds.value.height) {
     clearPointers()
-    lastTouchTap = undefined
   }
   bounds.value = { width: element.clientWidth, height: element.clientHeight }
-  if (fitted.value) {
-    scale.value = fitScale.value
-    pan.value = { x: 0, y: 0 }
-  } else pan.value = clampPan(pan.value)
+  pan.value = clampPan(pan.value)
   rebase()
 }
 function loaded(event: Event) {
@@ -165,8 +182,7 @@ function zoom(value: number, anchor: Point = { x: 0, y: 0 }) {
     },
     next,
   )
-  scale.value = next
-  fitted.value = false
+  preset.value = next
   rebase()
 }
 function wheel(event: WheelEvent) {
@@ -218,7 +234,7 @@ function pointerMove(event: PointerEvent) {
       Math.min(maximumScale, (gesture.scale * current.distance) / gesture.distance),
     )
     const ratio = next / gesture.scale
-    scale.value = next
+    preset.value = next
     pan.value = clampPan(
       {
         x: current.center.x - (gesture.center.x - gesture.pan.x) * ratio,
@@ -226,18 +242,16 @@ function pointerMove(event: PointerEvent) {
       },
       next,
     )
-    fitted.value = false
   } else if (canPan.value) {
     pan.value = clampPan({
       x: gesture.pan.x + current.center.x - gesture.center.x,
       y: gesture.pan.y + current.center.y - gesture.center.y,
     })
-    fitted.value = false
   }
 }
 function toggleZoom(point: Point) {
   if (!fitted.value) fit()
-  else zoom(Math.min(maximumScale, Math.max(1, fitScale.value * 2)), point)
+  else zoom(Math.max(1, scale.value * 2), point)
 }
 function pointerEnd(event: PointerEvent, cancelled = false) {
   if (!pointers.has(event.pointerId)) return
@@ -356,17 +370,17 @@ onBeforeUnmount(() => {
           @click="zoom(scale / 1.25)"
         />
         <UButton
-          icon="i-lucide-fullscreen"
-          :aria-label="t('panels.image.fit')"
-          :title="t('panels.image.fit')"
-          @click="fit"
-        />
-        <output
-          class="image-preview-scale min-w-10 px-1 text-center text-xs text-muted tabular-nums"
-          :aria-label="t('panels.image.scale')"
+          :icon="presetIcons[nextPreset ?? 'fit']"
+          :aria-label="nextLabel"
+          :aria-description="`${t('panels.image.scale')} ${percentage}`"
+          :title="nextLabel"
+          :disabled="!nextPreset"
+          @click="fit(nextPreset)"
         >
-          {{ percentage }}
-        </output>
+          <span class="image-preview-scale min-w-10 text-center text-xs text-muted tabular-nums">
+            {{ percentage }}
+          </span>
+        </UButton>
         <UButton
           icon="i-lucide-plus"
           :aria-label="t('panels.image.zoomIn')"

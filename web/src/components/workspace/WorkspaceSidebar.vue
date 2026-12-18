@@ -158,6 +158,15 @@ async function newCanvas() {
             @select="openPage('assets')"
           />
           <CanvasNavItem
+            v-if="view.features.includes('notes')"
+            class="feature-nav-item"
+            icon="i-lucide-sticky-note"
+            :name="t('panels.note.library')"
+            :active="shell.featurePage?.feature === 'notes'"
+            :agents="() => []"
+            @select="openPage('notes')"
+          />
+          <CanvasNavItem
             v-if="view.features.includes('automation')"
             class="feature-nav-item"
             icon="i-lucide-bot"

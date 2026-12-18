@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
-import { computed, ref } from 'vue'
+import UCheckboxGroup from '@nuxt/ui/components/CheckboxGroup.vue'
+import UPagination from '@nuxt/ui/components/Pagination.vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationSessionView } from '../../../../shared/automation'
-import { setTerminalAccess } from '../../composables/workspace/automation'
+import { useAssetPage } from '../../composables/files/assets'
+import { levels, resourceTitle, saveLevel } from '../../composables/workspace/resource-access'
+import { resourceKinds, type ResourceKind } from '../../utils/workspace/automation-resources'
+import { notify } from '../../composables/notify'
 import { useWorkspaceStore } from '../../stores/workspace'
 import UModal from '../CanvasModal.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import WindowPickerTree from './WindowPickerTree.vue'
 
-// Add a terminal to a session: the window picker as everywhere, and reading granted to what is
-// chosen. Taking one over is a level its card changes in place, so this grants the least.
 const props = defineProps<{ session: AutomationSessionView }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -19,31 +22,68 @@ const workspace = useWorkspaceStore()
 const search = ref('')
 const selected = ref<string[]>([])
 const adding = ref(false)
-/** What the chosen terminals are granted; taking one over stays a level a card changes. */
-const level = ref<'read' | 'take'>('read')
-const levels = computed(() => [
-  { value: 'read', label: t('automation.terminalAccessRead') },
-  { value: 'take', label: t('automation.terminalAccessTake') },
-])
-/** What the session already has, whichever level: picking it again changes nothing. */
+const kind = ref<ResourceKind>('terminal')
+const kinds = computed(() => resourceKinds.map((value) => ({ value, label: resourceTitle(value) })))
+const searchLabel = computed(() =>
+  t(
+    kind.value === 'note'
+      ? 'panels.note.search'
+      : kind.value === 'canvas'
+        ? 'automation.grantDialog.searchCanvases'
+        : 'automation.grantDialog.searchTerminals',
+  ),
+)
+const level = ref('read')
+const options = computed(() =>
+  levels(props.session, kind.value).filter((v) => v.value !== 'default'),
+)
+const page = ref(1)
+const size = 15
+const { result, pending, failure } = useAssetPage(() =>
+  kind.value === 'asset' ? { page: page.value, size, order: 'updated' } : undefined,
+)
+watch([kind, () => props.session.preset], () => {
+  selected.value = []
+  page.value = 1
+  search.value = ''
+  level.value = kind.value === 'canvas' ? 'view' : 'read'
+})
+const choices = computed(() => {
+  const items =
+    kind.value === 'canvas'
+      ? workspace.orderedCanvases
+      : kind.value === 'asset'
+        ? (result.value?.items ?? [])
+        : [...workspace.notes.values()].map(({ note }) => ({
+            id: note.id,
+            name: note.title || t('app.note'),
+          }))
+  return items
+    .filter((item) => item.name.toLowerCase().includes(search.value.trim().toLowerCase()))
+    .map((item) => ({ label: item.name, value: item.id }))
+})
 const existing = computed(
   () =>
     new Set(
       props.session.terminals
         .filter((item) => item.access)
-        .map((item) => `${item.runtimeId}/${item.windowId}`),
+        .map((item) => item.runtimeId + '/' + item.windowId),
     ),
 )
 async function add() {
   if (adding.value || !selected.value.length) return
   adding.value = true
   try {
+    const type = kind.value
+    const access = level.value
     for (const key of selected.value) {
       const [runtimeId, , windowId] = key.split('/')
-      if (runtimeId && windowId)
-        await setTerminalAccess(props.session.id, { runtimeId, windowId }, level.value)
+      const target = type === 'terminal' ? { runtimeId: runtimeId!, windowId: windowId! } : key
+      await saveLevel(props.session.id, type, target, access)
     }
     emit('close')
+  } catch (error) {
+    notify.error(error)
   } finally {
     adding.value = false
   }
@@ -54,25 +94,28 @@ async function add() {
   <UModal
     :open="true"
     :title="t('automation.grantDialog.title')"
+    :dismissible="!adding"
     :ui="{ content: '[--dialog-width:32rem]' }"
     @update:open="
-      (value: boolean) => {
-        if (!value) emit('close')
+      (v) => {
+        if (!v) emit('close')
       }
     "
   >
     <template #body>
-      <div class="automation-grant">
+      <div class="grid min-h-0 gap-3" :inert="adding || undefined">
+        <SegmentedControl v-model="kind" :items="kinds" :label="t('automation.targets')" />
         <UInput
+          v-if="kind !== 'asset'"
           v-model="search"
           icon="i-lucide-search"
           size="sm"
           class="w-full"
-          :aria-label="t('automation.grantDialog.search')"
-          :placeholder="t('automation.grantDialog.search')"
+          :aria-label="searchLabel"
+          :placeholder="searchLabel"
         />
         <WindowPickerTree
-          v-if="workspace.resourcesLoaded"
+          v-if="kind === 'terminal'"
           v-model:selected="selected"
           :fresh="workspace.freshStatuses"
           :connections="workspace.connections"
@@ -81,16 +124,36 @@ async function add() {
           :query="search"
           :existing="existing"
         />
+        <template v-else>
+          <UCheckboxGroup
+            v-if="choices.length"
+            v-model="selected"
+            :items="choices"
+            class="max-h-[45vh] overflow-auto p-1 [overflow-wrap:anywhere]"
+          />
+          <p v-else class="text-sm text-muted">
+            {{ failure || t(pending ? 'common.loading' : 'automation.grantDialog.none') }}
+          </p>
+          <UPagination
+            v-if="result && result.total > size"
+            v-model:page="page"
+            :total="result.total"
+            :items-per-page="size"
+            size="sm"
+          />
+        </template>
       </div>
     </template>
     <template #footer>
-      <SegmentedControl
-        v-model="level"
-        :items="levels"
-        :label="t('automation.terminalAccess')"
-        class="me-auto"
-      />
-      <UButton color="neutral" variant="outline" @click="emit('close')">
+      <div class="min-w-0 flex-1" :inert="adding || undefined">
+        <SegmentedControl
+          v-model="level"
+          :items="options"
+          :label="t('automation.terminalAccess')"
+          class="w-fit max-w-full"
+        />
+      </div>
+      <UButton color="neutral" variant="outline" :disabled="adding" @click="emit('close')">
         {{ t('common.cancel') }}
       </UButton>
       <UButton
@@ -102,11 +165,3 @@ async function add() {
     </template>
   </UModal>
 </template>
-
-<style scoped>
-.automation-grant {
-  display: grid;
-  gap: 10px;
-  min-height: 0;
-}
-</style>

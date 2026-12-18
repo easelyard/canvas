@@ -252,7 +252,7 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   /** Opens a global Feature page cleanly: leaves layout editing, drops hidden focus and closes any overlay. */
   async function openFeaturePage(
-    feature: 'assets' | 'automation',
+    feature: 'assets' | 'notes' | 'automation',
     focusId?: string,
     options?: { fromNotice?: boolean },
   ) {

@@ -1,3 +1,4 @@
+import { createTestNote } from './test-note.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -5,12 +6,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import { Store, type Canvas, type NoteNode, type Connection, type Runtime } from './state.ts'
+import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
 import { createApp } from './app.ts'
 import { UploadService } from './uploads.ts'
 import { sendComposer } from './composer-send.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { RuntimeResource } from './runtimes.ts'
+import { divider } from '../shared/sections.ts'
 import type { PasteSegment } from '../shared/paste.ts'
 import { blobFile } from './test-blobs.ts'
 import { testCanvasId, testConnectionId, testRuntimeId } from './test-ids.ts'
@@ -113,8 +115,13 @@ async function fixture(t: TestContext) {
     return (await response.json()) as { id: string }
   }
   const edit = async (content: string) =>
-    (await request('', { method: 'PATCH', body: JSON.stringify({ content }) })).json()
-  const send = async (id = 'send') => {
+    (
+      await request('', {
+        method: 'PATCH',
+        body: JSON.stringify({ base: store.composer(target)?.content ?? '', content }),
+      })
+    ).json()
+  const send = async (id = 'send', offset = 0) => {
     const socket = new FakeSocket(),
       composer = store.composer(target)!
     await sendComposer(
@@ -127,6 +134,7 @@ async function fixture(t: TestContext) {
       'fixture',
       {
         id,
+        offset,
         composer: composer.id,
         version: composer.version,
       },
@@ -187,20 +195,10 @@ test('composer attachments survive garbage collection, link into notes without c
   )
   await f.edit('cut away')
   assert(f.store.attachmentReferenced(asset.id), 'a cut attachment stays available for pasting')
-  const note: NoteNode = {
-    id: randomUUID(),
-    type: 'note',
-    title: '',
-    content: '',
-    color: 'yellow',
-    x: 0,
-    y: 0,
-    width: 320,
-    height: 240,
-  }
+  const note = createTestNote(f.store)
   const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
   const stored = f.store.attachment(asset.id)!
-  const [inNote] = f.store.referenceNoteFiles(canvas.id, note.id, [stored])!
+  const [inNote] = f.store.referenceNoteFiles(note.id, [stored])!
   assert.equal(inNote!.hash, stored.hash, 'pasting into a note links the same bytes')
   const linked = await (
     await f.request('/file-references', {
@@ -213,10 +211,12 @@ test('composer attachments survive garbage collection, link into notes without c
   assert.equal(f.store.composer(f.target), undefined)
   assert(f.store.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.remove('canvas', canvas.id)
+  assert(f.store.attachmentReferenced(inNote!.id))
+  f.store.remove('note', note.id)
   assert(!f.store.attachmentReferenced(inNote!.id))
 })
 
-test('sending delivers the seen version once from stored bytes, then clears it and releases sent files', async (t) => {
+test('sending keeps file references for editor undo until the window closes', async (t) => {
   const f = await fixture(t),
     log = await f.upload('error.log', 'boom'),
     kept = await f.upload('kept.txt', 'k')
@@ -229,15 +229,29 @@ test('sending delivers the seen version once from stored bytes, then clears it a
   assert.deepEqual([...f.written.values()].map(String), ['boom'])
   const after = f.store.composer(f.target)!
   assert.equal(after.content, '')
-  assert.equal(
-    f.store
-      .composerView(after)
-      .attachments.map((item) => item.id)
-      .join(),
-    kept.id,
-    'only delivered files are released; an unsent cut file stays linked',
+  await f.assets.collect()
+  assert.deepEqual(
+    f.store.noteAttachments(after.id).map((file) => file.id),
+    [log.id, kept.id],
   )
+  await f.edit(`check ${token(log.id)}`)
+  assert.equal(f.pasted.length, 1)
+  f.store.removeWindowReferences(f.connection, ['window-a'])
   assert(!f.store.attachmentReferenced(log.id))
+})
+
+test('only the current section is pasted and its shared attachment survives a restore', async (t) => {
+  const f = await fixture(t),
+    file = await f.upload()
+  const text = token(file.id),
+    source = ['private', divider, text, divider, text].join('\n')
+  await f.edit(source)
+  await f.send('middle', source.indexOf(text))
+  assert.deepEqual(f.pasted, [["'/inbox/0_log.txt'"]])
+  assert.equal(f.store.composer(f.target)?.content, ['private', divider, text].join('\n'))
+  assert.equal(f.store.currentComposer(f.target).attachments.length, 1)
+  await f.edit(source)
+  assert.equal(f.pasted.length, 1)
 })
 
 test('a draft changed on another device or emptied is never sent', async (t) => {
@@ -254,7 +268,7 @@ test('a draft changed on another device or emptied is never sent', async (t) => 
     'window-a',
     socket as never,
     'fixture',
-    { id: 'stale', composer: composer.id, version: composer.version },
+    { id: 'stale', composer: composer.id, version: composer.version, offset: 0 },
   )
   assert.equal(socket.messages.at(-1)?.state, 'failed')
   assert.deepEqual(f.pasted, [])
@@ -270,7 +284,7 @@ test('attachment-only drafts paste as separate paths like a native drop', async 
   await f.edit(`${token(a.id)}\n${token(b.id)}`)
   assert.equal((await f.send()).at(-1)?.state, 'completed')
   assert.deepEqual(f.pasted, [["'/inbox/0_a.txt'", ' ', "'/inbox/1_b.txt'"]])
-  assert.deepEqual(f.store.snapshot().composers, {})
+  assert.equal(f.store.currentComposer(f.target).content, '')
 })
 
 test('a closed window rejects late draft writes and uploads, and connection removal releases composer files', async (t) => {
@@ -279,7 +293,8 @@ test('a closed window rejects late draft writes and uploads, and connection remo
   await f.edit(`x ${token(asset.id)}`)
   f.store.removeWindowReferences(f.connection, ['window-a'])
   assert.equal(
-    (await f.request('', { method: 'PATCH', body: JSON.stringify({ content: 'late' }) })).status,
+    (await f.request('', { method: 'PATCH', body: JSON.stringify({ base: '', content: 'late' }) }))
+      .status,
     404,
   )
   assert.equal(
@@ -342,6 +357,7 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
     'fixture',
     {
       id: 'race',
+      offset: 0,
       composer: composer.id,
       version: composer.version,
     },

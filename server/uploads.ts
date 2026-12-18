@@ -44,6 +44,11 @@ export interface StoredFile extends InboxFile {
   open(): Promise<Readable | undefined>
 }
 
+interface StoredDelivery {
+  current(): boolean
+  delivered(): void
+}
+
 interface Batch {
   key: string
   id: string
@@ -241,7 +246,7 @@ export class UploadService {
     windowId: string,
     socket: TerminalChannel,
     session: string,
-    request: { id: string; files: StoredFile[]; parts: PastePart[]; delivered(): void },
+    request: StoredDelivery & { id: string; files: StoredFile[]; parts: PastePart[] },
   ) {
     const { id } = request
     let batch: Batch | undefined
@@ -282,7 +287,7 @@ export class UploadService {
         if (this.batches.get(current.key) !== current) return this.cleanup(connection, [path])
         this.wrote(current, path)
       }
-      if (await this.deliver(current)) request.delivered()
+      return await this.deliver(current, request)
     } catch (error) {
       if (!batch) return this.refuse(socket, id, error)
       this.fail(
@@ -303,7 +308,7 @@ export class UploadService {
     }
   }
   /** Paste all segments once every file is in the inbox; returns whether this batch was delivered. */
-  private async deliver(batch: Batch): Promise<boolean> {
+  private async deliver(batch: Batch, delivery?: StoredDelivery): Promise<boolean> {
     const native = await this.options.resources(batch.runtime)
     if (
       !native ||
@@ -311,6 +316,7 @@ export class UploadService {
     )
       throw new Error('windowClosed')
     if (this.batches.get(batch.key) !== batch) return false
+    if (delivery && !delivery.current()) throw new Error('draftChanged')
     const segments = renderPasteSegments(batch.parts, batch.paths)
     if (
       segments.reduce((size, segment) => size + Buffer.byteLength(segment.text), 0) >
@@ -329,6 +335,7 @@ export class UploadService {
       return false
     }
     this.removeBatch(batch)
+    delivery?.delivered()
     this.progress(batch, 'completed')
     return true
   }

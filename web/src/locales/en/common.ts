@@ -1,4 +1,5 @@
 export default {
+  progress: 'Progress',
   maximize: 'Maximize',
   contentZoom: 'Content zoom',
   zoomIn: 'Zoom in',

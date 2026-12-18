@@ -7,7 +7,7 @@ import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/Dropdo
 import { useOverviewMenu } from '../../composables/canvas/overview-menu'
 import BrandMark from '../BrandMark.vue'
 import SaveStatus from '../SaveStatus.vue'
-import { segment, write } from '../../api/api'
+import { apiRevision, segment, write } from '../../api/api'
 import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { contentFontReady } from '../../composables/settings/content-font'
@@ -16,7 +16,10 @@ import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import type CanvasFileDrop from './CanvasFileDrop.vue'
+import DeviceViews from '../workspace/DeviceViews.vue'
+import { useAutomationEdit } from '../../composables/workspace/automation'
 import OverviewDisplayMenu from './OverviewDisplayMenu.vue'
+import { retryTerminal } from '../../composables/terminal/terminals'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 // The bar above a canvas: what it is, what it holds, and what can be done with it.
@@ -25,6 +28,7 @@ const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, edits, shell, view, menus } = scene
 /** A Feature's page covers the canvas; the bar names it and keeps only what still applies. */
+const arranging = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 const assetsOn = computed(() => view.features.includes('assets'))
 const page = computed(() =>
   shell.featurePage && view.features.includes(shell.featurePage.feature)
@@ -34,16 +38,6 @@ const page = computed(() =>
 const featureHeader = computed(() => (page.value ? scene.featureHeader.current.value : undefined))
 const title = computed(
   () => featureHeader.value?.title ?? (page.value ? t(`${page.value}.title`) : scene.name.value),
-)
-const refreshed = computed(() =>
-  workspace.refreshedAt
-    ? t('app.refreshUpdated', {
-        time: new Date(workspace.refreshedAt).toLocaleTimeString(undefined, {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      })
-    : t('app.refresh'),
 )
 const counts = computed(() => {
   if (page.value) {
@@ -170,6 +164,14 @@ function openAddWindows() {
   const canvas = scene.canvas.value
   if (canvas) void scene.dialogs.addWindows({ canvas })
 }
+async function refreshCanvas() {
+  const canvas = scene.route.canvasId.value,
+    revision = apiRevision.value
+  await workspace.refresh()
+  if (canvas !== scene.route.canvasId.value || revision !== apiRevision.value) return
+  for (const node of scene.graph.nodes.value)
+    if (node.type === 'terminal' && node.data.available) retryTerminal(node.data)
+}
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (page.value) {
     const groups = [...(featureHeader.value?.more ?? [])]
@@ -181,7 +183,8 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   const refresh = {
     label: t('app.refresh'),
     icon: 'i-lucide-refresh-cw',
-    onSelect: () => void workspace.refresh(),
+    disabled: workspace.refreshing,
+    onSelect: () => void refreshCanvas(),
   }
   if (shell.fullscreen) {
     groups.push([connectionsItem(), refresh])
@@ -192,7 +195,10 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
         icon: 'i-lucide-list-filter',
         children: overviewItems.value,
       })
-  } else if (shell.mobile) actions.push(refresh, connectionsItem())
+  } else {
+    actions.push(refresh)
+    if (shell.mobile) actions.push(connectionsItem())
+  }
 
   if ((shell.fullscreen || shell.mobile) && scene.custom.value) {
     actions.push({
@@ -204,6 +210,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
     if (shell.mobile && !scene.layout.editing.value)
       actions.push({
         label: t('app.layoutEdit'),
+        disabled: arranging.value?.active,
         icon: 'i-lucide-move',
         onSelect: canvasAction(scene.layout.start),
       })
@@ -298,25 +305,13 @@ const menuUi = ref({
       <span v-if="counts && !shell.mobile" class="header-counts truncate text-xs text-dimmed">
         {{ counts }}
       </span>
-      <UButton
-        v-if="!shell.mobile && !page"
-        class="refresh-button @max-[260px]/header:hidden"
-        icon="i-lucide-refresh-cw"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :loading="workspace.refreshing"
-        :disabled="workspace.pending"
-        :title="refreshed"
-        :aria-label="t('app.refresh')"
-        @click="workspace.refresh()"
-      />
       <!-- The canvas's own save state follows its name; its fixed slot never reflows the row. -->
       <SaveStatus
         v-if="scene.custom.value && !shell.mobile && !page"
         :owner="layoutOwner(scene.route.canvasId.value)"
         size="xs"
       />
+      <DeviceViews />
     </div>
     <div
       class="header-actions flex shrink-0 items-center gap-1"

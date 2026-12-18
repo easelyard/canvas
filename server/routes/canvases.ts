@@ -2,11 +2,17 @@
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { Hono } from 'hono'
 import { requireBackgroundImage, requireSession } from './access.ts'
-import { LayoutConflict } from '../state.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { canvasSchema, nodeLayoutSchema, isTerminalNode, type Canvas } from '../state.ts'
-import { parseWriteMark } from '../write-order.ts'
+import {
+  canvasSchema,
+  defaultNoteLayout,
+  isTerminalNode,
+  LayoutConflict,
+  nodeLayoutSchema,
+  type Canvas,
+} from '../state.ts'
+import { parseWriteMark, reconcileText } from '../write-order.ts'
 import { type LayoutField, type LayoutUpdate } from '../../shared/layout.ts'
 import {
   DEFAULT_BACKGROUND_OPACITY,
@@ -28,7 +34,28 @@ import {
   canvasPatchSchema,
 } from './schemas.ts'
 
+const standaloneNoteSchema = noteCreateSchema.pick({ title: true, content: true, color: true })
+
+const noteWriteSchema = notePatchSchema
+  .extend({ base: z.string().max(200_000).optional() })
+  .refine((value) => (value.content === undefined) === (value.base === undefined))
+
 export const canvasesApi = new Hono<AppEnv>()
+  .post('/api/notes', async (c) => {
+    const value = standaloneNoteSchema.parse(await c.req.json())
+    return c.json(
+      c.var.app.store.put('note', { id: randomUUID(), ...defaultNoteLayout, ...value }),
+      201,
+    )
+  })
+  .delete('/api/notes/:node', (c) => {
+    const { store } = c.var.app,
+      id = c.req.param('node')
+    if (!store.note(id)) return c.json({ error: 'Note not found' }, 404)
+    if (store.noteHeld(id)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    store.remove('note', id)
+    return c.json({ ok: true })
+  })
   .post('/api/canvases', async (c) => {
     const { store } = c.var.app
     const value = canvasSchema.parse(await c.req.json())
@@ -84,8 +111,7 @@ export const canvasesApi = new Hono<AppEnv>()
       type: 'note' as const,
       ...value,
     }
-    canvas.nodes.push(note)
-    return c.json(store.canvasView(store.put('canvas', canvasSchema.parse(canvas))), 201)
+    return c.json(store.canvasView(store.createNoteCard(canvas, note)), 201)
   })
   .post('/api/canvases/:id/references', async (c) => {
     const { store } = c.var.app
@@ -112,24 +138,24 @@ export const canvasesApi = new Hono<AppEnv>()
     })
     return c.json(store.canvasView(result.canvas), result.added ? 201 : 200)
   })
-  .patch('/api/canvases/:id/notes/:node', async (c) => {
+  .patch('/api/notes/:node', async (c) => {
     const { store, order } = c.var.app
-    const id = c.req.param('id'),
-      nodeId = c.req.param('node'),
+    const nodeId = c.req.param('node'),
       mark = parseWriteMark(c.req.header('canvas-write')),
       resource = `note/${nodeId}`
-    if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
-    const patch = notePatchSchema.parse(await c.req.json())
-    const canvas = store.get<Canvas>('canvas', id)
-    if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-    const node = canvas.nodes.find((item) => item.id === nodeId)
-    if (!node || node.type !== 'note') return c.json({ error: 'Note not found' }, 404)
-    const fields = Object.keys(patch) as (keyof typeof patch)[],
-      fresh = order.fresh(mark, resource, fields)
-    if (fields.length && !fresh.length) return c.json(store.canvasView(canvas))
-    const updated = store.updateNote(id, nodeId, pick(patch, fresh))
-    order.record(mark, resource, fresh)
-    return c.json(store.canvasView(updated))
+    const { base, ...patch } = noteWriteSchema.parse(await c.req.json())
+    if (store.noteHeld(nodeId)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    const note = store.note(nodeId)
+    if (!note) return c.json({ error: 'Note not found' }, 404)
+    const fresh = order.fresh(mark, resource, Object.keys(patch) as (keyof typeof patch)[])
+    if (fresh.length) {
+      if (fresh.includes('content') && patch.content !== undefined && base !== undefined)
+        patch.content = reconcileText('note', base, patch.content, note.content)
+      Object.assign(note, notePatchSchema.parse(pick(patch, fresh)))
+      store.put('note', note)
+      order.record(mark, resource, fresh)
+    }
+    return c.json(note)
   })
   .patch('/api/canvases/:id/layout', async (c) => {
     const { store, order } = c.var.app

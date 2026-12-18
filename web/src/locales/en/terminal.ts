@@ -1,15 +1,16 @@
 export default {
   capture: { open: 'Open', terminal: 'Return to terminal', app: 'Open app', stop: 'Stop app' },
   richPaste: {
+    split: 'Split into {count} sections',
+    keep: 'Keep attachments',
     title: 'Paste preview',
-    body: 'Text',
     attachments: 'Attachments',
-    markdown: 'Markdown',
-    plain: 'Plain text',
+    markdown: 'Convert to Markdown',
     links: 'Markdown links',
     paths: 'Paths',
     skip: 'Skip',
     paste: 'Paste',
+    missingEditor: 'Some attachments cannot be read. Clear “Keep attachments” to paste the text.',
     missing: 'Some attachments cannot be read. Choose Skip to paste the text.',
     tooLarge: 'Clipboard content is too large. Paste a smaller selection.',
   },
@@ -75,7 +76,6 @@ export default {
     unavailable: 'This window cannot be recorded now',
     diskFull: 'Not enough disk space to record',
   },
-  progress: 'Progress',
   settings: {
     title: 'Terminal settings',
     defaults: 'Default terminal settings',

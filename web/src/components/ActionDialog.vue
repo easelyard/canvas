@@ -2,6 +2,7 @@
 import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from './CanvasModal.vue'
+import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
@@ -15,11 +16,15 @@ import type { ActionRequest } from '../composables/workspace/dialogs'
 const props = defineProps<ActionRequest>()
 const emit = defineEmits<{ close: [done: boolean] }>()
 const { t } = useI18n()
+const checked = ref(false)
 const formId = useId()
 const value = ref(props.value || '')
 const { busy, error, run } = useSubmit()
 async function submit() {
-  if (await run(() => props.submit(value.value.trim()))) emit('close', true)
+  if (await run(() => props.submit(value.value.trim()))) {
+    if (checked.value) props.remember?.save()
+    emit('close', true)
+  }
 }
 async function alternate() {
   if (props.alternative && (await run(() => props.alternative!.submit()))) emit('close', true)
@@ -66,6 +71,13 @@ function confirm() {
       </UForm>
     </template>
     <template #footer>
+      <UCheckbox
+        v-if="remember"
+        v-model="checked"
+        :label="remember.label"
+        :disabled="busy"
+        class="me-auto self-center"
+      />
       <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close', false)">
         {{ t('common.cancel') }}
       </UButton>

@@ -33,6 +33,12 @@ import { api, apiContext } from '../../api/api.ts'
 
 // Every terminal of the signed-in workspace: what the rest of the app asks of them together.
 
+/** A manual refresh also gives exhausted sessions another retry budget. */
+export function retryTerminal(resource: Session['resource']) {
+  const session = sessions.get(sessionKey(resource))
+  if (session?.state.status === 'disconnected') session.reconnect.restart()
+}
+
 export function hasLiveTerminal(runtimeId: string, windowId: string): boolean {
   return [...windowSessions(runtimeId, windowId)].some(
     (session) =>

@@ -1,3 +1,4 @@
+import { createTestNote } from './test-note.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -60,17 +61,15 @@ test('terminal presentation dimensions are shared across canvases while position
   const first = await create('First', [node('first')])
   const second = await create('Second', [
     node('second'),
-    {
+    createTestNote(store, {
       id: 'note',
-      type: 'note',
       title: 'Notes',
       content: 'stay',
-      color: 'yellow',
       x: 5,
       y: 6,
       width: 300,
       height: 200,
-    },
+    }),
   ])
   assert.equal(first.nodes[0]!.width, 1082)
   assert.equal(second.nodes[0]!.height, 672)
@@ -249,17 +248,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
         width: 1082,
         height: 672,
       },
-      {
-        id: 'note',
-        type: 'note',
-        title: 'Note',
-        content: '',
-        color: 'blue',
-        x: 0,
-        y: 0,
-        width: 320,
-        height: 240,
-      },
+      createTestNote(store, { id: 'note', title: 'Note', color: 'blue' }),
     ],
   })
   const flags: boolean[] = [],
@@ -268,7 +257,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     flags.push(flag)
     grids.push(store.normalTerminalSize(runtimeId, windowId))
   })
-  store.updateNote(id, 'note', { content: 'Typing does not fit native terminals' })
+  store.put('note', { ...store.note('note')!, content: 'Typing does not fit native terminals' })
   store.applyLayout(id, [
     { id: 'note', width: 400 },
     { id: 'terminal', x: 100, y: 200 },

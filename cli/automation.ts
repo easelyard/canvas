@@ -38,6 +38,8 @@ const messages = {
   tooLarge: 'Canvas response is too large',
 }
 const reasons: Record<string, string> = {
+  'automation-conflict': 'resource changed; read its current version before retrying',
+  'automation-origin': 'the originating terminal is protected',
   'automation-no-session':
     'no such automation session on this connection; canvas automation start begins one',
   'automation-denied': 'a person denied this in Canvas',
@@ -95,7 +97,9 @@ const json = (value: unknown) =>
   JSON.stringify(value).replace(/[\u007f-\u009f\p{Cf}\u2028\u2029]/gu, escape)
 
 export interface AutomationRequest {
-  action: AutomationAction
+  action: AutomationAction | 'workspace'
+  operation?: string
+  args?: Record<string, unknown>
   session?: string
   name?: string
   target?: string
@@ -193,6 +197,22 @@ export async function automationRequest(
       if (reply.reason === 'pane-unavailable')
         throw routingError(identity, 'herdr pane is unavailable')
       if (reply.reason === 'automation-limit') throw new CanvasError(limitMessage(reply))
+      if (request.action === 'workspace') {
+        const group = request.operation?.split('.')[0]
+        if (reply.reason === 'automation-target-not-found')
+          throw new CanvasError('workspace target not found; check its id and scope')
+        if (reply.reason === 'automation-taken')
+          throw new CanvasError('another automation session is editing this resource')
+        if (
+          reply.reason === 'automation-not-taken' &&
+          (group === 'canvases' || group === 'notes')
+        ) {
+          const kind = request.operation === 'notes.create' ? 'canvases' : group
+          throw new CanvasError('take control first with canvas automation ' + kind + ' take ID')
+        }
+        if (reply.reason === 'automation-invalid')
+          throw new CanvasError('invalid parameters for ' + request.operation?.replace('.', ' '))
+      }
       const said =
         reply.reason === 'automation-session-ended'
           ? `this automation session has ended${
@@ -243,7 +263,7 @@ function limitMessage(reply: Record<string, unknown>) {
  * from other terminals and their programs, so none reaches this terminal unescaped.
  */
 export function printResult(
-  action: AutomationAction,
+  action: AutomationRequest['action'],
   reply: Record<string, unknown>,
   asJson: boolean,
 ) {
@@ -253,7 +273,7 @@ export function printResult(
   // A screen is what `hc read` prints: text the runtime has already stripped of controls.
   if (action === 'read') return out(String(reply.text ?? ''))
   if (action === 'end' || action === 'take') return
-  if (asJson) return out(json(result))
+  if (asJson || action === 'workspace') return out(json(result))
   const name = (value: unknown) => quoted(String(value))
   if (action === 'release') return reply.released ? undefined : out('not taken over')
   if (action === 'ls') {
@@ -288,7 +308,7 @@ export function printResult(
     return out(
       [
         `session ${name(session.name)} ${word(session.id)}`,
-        `trust ${word(session.trust)}`,
+        `preset ${word(session.preset)}`,
         ...(session.origin ? [`started in ${name(session.origin)}`] : []),
         ...((session.grants as Array<{ target: string; access: string }>) ?? []).map(
           (grant) => `may ${word(grant.access)} ${name(grant.target)}`,

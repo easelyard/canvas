@@ -1,5 +1,5 @@
 // `canvas automation`: a session a terminal starts, through which it reads and drives other
-// terminals. Every request is decided here, on the server: reads need the session's trust, a
+// terminals. Every request is decided here, on the server: reads need the session's preset, a
 // grant or a person's answer; input needs a takeover of the window, which locks every browser's
 // input to it and refuses every other session's; a window a person keeps refuses takeovers.
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -8,18 +8,18 @@ import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import {
-  trustCovers,
+  readableName,
   type AutomationAccess,
   type AutomationAnswer,
   type AutomationLogTarget,
   type AutomationPrompt,
   type AutomationReleaseReason,
   type AutomationTakeover,
-  type AutomationTrust,
+  type AutomationPreset,
   type AutomationWindow,
   type AutomationWindowState,
 } from '../shared/automation.ts'
-import { idPattern, parseId } from '../shared/ids.ts'
+import { idPattern, parseId, isId } from '../shared/ids.ts'
 import { resolveCli } from '../shared/settings.ts'
 import {
   automationWindowKey,
@@ -40,6 +40,7 @@ import {
   type WindowResource,
 } from './runtimes.ts'
 import {
+  LayoutConflict,
   connectionKey,
   connectionRuntime,
   type RuntimeConnection,
@@ -49,6 +50,15 @@ import {
 } from './state.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import type { TerminalManager } from './terminals.ts'
+import {
+  defaultDecision,
+  operations,
+  type Permission,
+  type Decision,
+  type Edit,
+} from '../shared/operations.ts'
+import { WorkspaceAutomation, Refused } from './automation-workspace.ts'
+import type { LiveService } from './live.ts'
 import type { RecordingService } from './recording.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
@@ -119,7 +129,10 @@ const requestSchema = z.object({
     'send',
     'keys',
     'interrupt',
+    'workspace',
   ]),
+  operation: z.enum(Object.keys(operations) as (keyof typeof operations)[]).optional(),
+  args: z.record(z.string(), z.unknown()).optional(),
   session: z.string().regex(idPattern('session')).optional(),
   name: z.string().max(200).optional(),
   target: z.string().min(1).max(1000).optional(),
@@ -144,20 +157,9 @@ const targetActions = new Set<Request['action']>([
   'interrupt',
 ])
 
-/** A refusal the CLI says in its own fixed words; nothing from a runtime reaches the terminal. */
-class Refused extends Error {
-  readonly reason
-  readonly extra
-
-  constructor(reason: string, extra: Record<string, unknown> = {}) {
-    super(reason)
-    this.reason = reason
-    this.extra = extra
-  }
-}
-
 /** One terminal a request names: its connection, window and pane, and the pane's address. */
-interface Resolved {
+export interface Resolved {
+  spaceId: string
   connection: RuntimeConnection
   window: WindowResource
   pane: PaneResource
@@ -169,7 +171,7 @@ interface Resolved {
 interface Pending {
   key: string
   prompt: AutomationPrompt
-  target: AutomationLogTarget
+  target?: AutomationLogTarget
   /** The person's answer; no answer in time, or nobody waiting any more, denies. */
   answered: Promise<AutomationAnswer>
   settle(answer: AutomationAnswer): void
@@ -186,7 +188,10 @@ export interface AutomationOptions {
   /** Where a window's automation reaches its viewers, as its other window state does. */
   terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce'>
   /** A window's recording marks who took it over and how it was let go. */
-  recordings?: Pick<RecordingService, 'mark'>
+  recordings?: Pick<RecordingService, 'mark'> &
+    Partial<Pick<RecordingService, 'current' | 'start' | 'stop' | 'clip'>>
+  live?: LiveService
+  presence?(): readonly object[]
   /** Follows a connection's listing, as the browsers' watches do (followResources). */
   follow?(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
@@ -229,15 +234,18 @@ export class AutomationService implements Disposable {
   private readonly followed = new Map<string, { key: string; following: Following }>()
 
   private readonly options
+  private readonly workspace: WorkspaceAutomation
 
   constructor(options: AutomationOptions) {
     this.options = options
     this.store = options.store
     this.records = options.store.automation
+    this.workspace = new WorkspaceAutomation(options)
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
       [...this.inFlight].some((request) => request.sessionId === id) ||
-      this.pending.values().some((pending) => pending.prompt.sessionId === id)
+      this.pending.values().some((pending) => pending.prompt.sessionId === id) ||
+      this.records.edits.some((item) => item.sessionId === id && item.active)
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -269,8 +277,25 @@ export class AutomationService implements Disposable {
   sessionView(id: string) {
     return this.records.sessionView(id)
   }
-  setTrust(sessionId: string, trust: AutomationTrust): boolean {
-    return this.records.setTrust(sessionId, trust)
+  setPreset(sessionId: string, preset: AutomationPreset): boolean {
+    return this.records.setPreset(sessionId, preset)
+  }
+  setRule(id: string, operation: Permission, target: string, decision: Decision | null) {
+    return this.records.setRule(id, operation, target, decision)
+  }
+  async setRules(
+    id: string,
+    target: string,
+    rules: Array<{ operation: Permission; decision: Decision | null }>,
+  ) {
+    if (!isId('terminal', target)) return this.records.setRules(id, target, rules)
+    const window = this.records.terminal(target)
+    if (!window) return false
+    const terminal = await this.targetNames(window)
+    return !!this.records.terminal(target) && this.records.setRules(id, target, rules, terminal)
+  }
+  stopEdit(edit: Pick<Edit, 'kind' | 'id' | 'sessionId' | 'undo'>) {
+    return this.workspace.stop(edit, true)
   }
   /** Ends a session at once; its takeovers end with it. */
   revoke(sessionId: string): boolean {
@@ -291,10 +316,28 @@ export class AutomationService implements Disposable {
    * What a session may do on a window, set by a person from the session's page: nothing, reading
    * it, or taking it over. The session did not have to ask first; a take grant reads too.
    */
-  async setGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess | null) {
-    const session = this.records.session(sessionId)
-    if (!session) return false
-    return this.records.setGrant(session.id, await this.targetNames(window), access)
+  async setGrant(
+    sessionId: string,
+    window: AutomationWindow,
+    access: AutomationAccess | 'deny' | null,
+  ) {
+    if (!this.records.session(sessionId) || !this.store.acceptsWindow(window)) return false
+    const id = this.records.terminalId(window.runtimeId, window.windowId, undefined)
+    const target = await this.targetNames(window)
+    if (!this.records.terminal(id)) return false
+    const grant = access === 'deny' ? null : access
+    if (!this.records.setGrant(sessionId, target, grant)) return false
+    const decisions = [
+      { operation: 'terminals.read', decision: access === 'deny' ? 'deny' : null },
+      {
+        operation: 'terminals.take',
+        decision: access === 'deny' || access === 'read' ? 'deny' : null,
+      },
+    ] as const
+    const rules = decisions.filter(
+      ({ operation, decision }) => decision || this.records.rule(sessionId, operation, id),
+    )
+    return !rules.length || this.records.setRules(sessionId, id, rules, target)
   }
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
   setExclusive(window: AutomationWindow, on: boolean) {
@@ -305,16 +348,35 @@ export class AutomationService implements Disposable {
     const pending = this.pending.values().find((item) => item.prompt.id === id)
     if (!pending) return false
     const { prompt } = pending
-    if (answer === 'trust-read' && prompt.access !== 'read') return false
+    if (answer === 'preset-view' && prompt.access !== 'read') return false
     const session = this.records.session(prompt.sessionId)
     if (!session) {
       this.settle(pending, 'deny')
       return false
     }
-    if (answer === 'session') this.records.grant(session.id, pending.target, prompt.access)
-    // The answer is the one event: it names the trust it set.
-    else if (answer === 'trust-read' || answer === 'trust-readwrite')
-      this.records.setTrust(session.id, answer === 'trust-read' ? 'read' : 'readwrite', false)
+    if (prompt.operation) {
+      if (answer === 'preset-view' || answer === 'preset-unsafe') return false
+      if (answer === 'session')
+        this.records.setRules(
+          session.id,
+          prompt.windowId,
+          [{ operation: prompt.operation, decision: 'allow' }],
+          pending.target,
+        )
+      this.records.log(session, pending.target, {
+        event: 'operation',
+        operation: prompt.operation,
+        resource: prompt.resource!,
+        resourceId: prompt.windowId || undefined,
+        result: answer,
+      })
+      this.settle(pending, answer)
+      return true
+    }
+    if (answer === 'session') this.records.grant(session.id, pending.target!, prompt.access)
+    // The answer is the one event: it names the preset it set.
+    else if (answer === 'preset-view' || answer === 'preset-unsafe')
+      this.records.setPreset(session.id, answer === 'preset-view' ? 'view' : 'unsafe', false)
     this.records.log(session, pending.target, { event: 'answer', access: prompt.access, answer })
     this.settle(pending, answer)
     return true
@@ -355,6 +417,7 @@ export class AutomationService implements Disposable {
     this.records.end((session) => session.activeAt <= idleBefore, 'idle')
     for (const window of this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000))
       this.records.release(window, 'idle')
+    this.workspace.sweep()
     this.records.prune()
   }
 
@@ -385,19 +448,34 @@ export class AutomationService implements Disposable {
     }
     // What grants power fails closed: a takeover the session's rights no longer cover goes,
     // unless a person allowed that one take.
+    this.workspace.reconcile(sessions)
     const takeovers = this.records.takeovers()
     const uncovered = takeovers.filter((item) => {
       const session = sessions.get(item.sessionId)
-      return (
-        !item.once &&
-        !!session &&
-        !trustCovers(session.trust, 'take') &&
-        !this.records.granted(session.id, item, 'take')
+      if (!session) return false
+      if (
+        sessions
+          .values()
+          .some(
+            (origin) => origin.runtimeId === item.runtimeId && origin.windowId === item.windowId,
+          )
       )
+        return true
+      if (item.once) return this.terminalDecision(session, item, 'take') === 'deny'
+      return this.terminalDecision(session, item, 'take') !== 'allow'
     })
     if (this.records.releaseAll(uncovered, 'rights')) return
-    for (const pending of this.pending.values())
-      if (!sessions.has(pending.prompt.sessionId)) this.settle(pending, 'deny')
+    for (const pending of this.pending.values()) {
+      const { sessionId, operation, windowId, access } = pending.prompt
+      const session = sessions.get(sessionId)
+      if (
+        !session ||
+        (operation
+          ? this.workspace.decision(session, operation, windowId) === 'deny'
+          : this.terminalDecision(session, pending.prompt, access) === 'deny')
+      )
+        this.settle(pending, 'deny')
+    }
     // Why takeovers ended since the last change: a window closed, a session let it go or went
     // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
     const released = this.records.releasedSince()
@@ -513,6 +591,61 @@ export class AutomationService implements Disposable {
       }
       void this.options.terminals.publish(runtimeId, windowId, after)
     }
+  }
+
+  /** An opted-in Asset transfer keeps the connection's own scope and its session's policy. */
+  async authorizeAsset(
+    connection: Connection,
+    id: string,
+    operation: Permission,
+    target: string,
+    socket: Duplex,
+  ) {
+    const session = this.records.session(id)
+    if (
+      !session ||
+      session.connectionId !== connection.id ||
+      !resolveCli(connection.cli, this.store.settings().cli).automation
+    )
+      return
+    const policy = this.workspace.decision(session, operation, target)
+    const abort = new AbortController()
+    socket.once('close', () => abort.abort())
+    const answer =
+      policy === 'ask'
+        ? await this.ask(
+            session,
+            {
+              operation,
+              windowId: target,
+              resource: target ? this.records.resourceName(target) : operation,
+            },
+            'take',
+            socket,
+            abort.signal,
+          )
+        : policy
+    const allowed = (assetId = target) => {
+      const current = this.records.session(id)
+      if (!current || socket.destroyed) return false
+      const decision = this.workspace.decision(current, operation, assetId)
+      if (assetId !== target && this.records.rule(id, operation, assetId) === 'ask') return false
+      return decision === 'allow' || (decision === 'ask' && answer === 'once')
+    }
+    const accepted = answer !== 'deny' && answer !== 'expired' && allowed()
+    if (this.records.session(id)) {
+      this.records.active(session)
+      this.records.log(session, undefined, {
+        event: 'operation',
+        operation,
+        resource: target ? this.records.resourceName(target) : operation,
+        resourceId: target || undefined,
+        result: accepted ? 'allow' : 'deny',
+      })
+      this.records.touched()
+      this.store.publish()
+    }
+    return accepted ? allowed : undefined
   }
 
   // A terminal's request, over its connection's command socket.
@@ -648,6 +781,39 @@ export class AutomationService implements Disposable {
   ): Promise<object> {
     if (request.action === 'status') return { session: await this.status(session) }
     if (request.action === 'ls') return { windows: await this.list(session) }
+    if (request.action === 'workspace' && request.operation) {
+      return this.workspace.run(
+        session,
+        request.operation,
+        request.target ?? '',
+        request.args ?? {},
+        {
+          current: () => {
+            signal.throwIfAborted()
+            return this.current(session)
+          },
+          resolve: (id) => this.resolve(id),
+          read: async (resolved) => {
+            inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
+            inFlight.reads = resolved.target
+          },
+          listings: async () => {
+            const listings = await this.listings()
+            for (const { resource } of listings) this.observe(resource)
+            return listings
+          },
+          ask: (operation, target, label, window) =>
+            this.ask(
+              session,
+              { operation, windowId: target, resource: readableName(label) },
+              'take',
+              socket,
+              signal,
+              window,
+            ),
+        },
+      )
+    }
     if (!targetActions.has(request.action) || !request.target)
       throw new Refused('automation-invalid')
     const resolved = await this.resolve(request.target)
@@ -698,6 +864,7 @@ export class AutomationService implements Disposable {
       case 'take': {
         this.takeable(session, resolved)
         const once = await this.authorize(session, resolved, 'take', socket, signal)
+        this.takeable(session, resolved)
         const taken = this.records.take(gate(), resolved.target, once)
         if (taken !== 'taken') this.takeable(session, resolved)
         return {}
@@ -785,16 +952,23 @@ export class AutomationService implements Disposable {
   private takeable(session: AutomationSession, resolved: Resolved) {
     const window = { runtimeId: resolved.connection.id, windowId: resolved.window.id }
     const held = this.records.takeover(window)
-    const because = this.records.exclusive(window)
-      ? 'exclusive'
-      : held && held.sessionId !== session.id
-        ? 'taken'
-        : undefined
+    const origin = this.records
+      .sessions()
+      .some((item) => item.runtimeId === window.runtimeId && item.windowId === window.windowId)
+    const because =
+      this.records.exclusive(window) || origin
+        ? 'exclusive'
+        : held && held.sessionId !== session.id
+          ? 'taken'
+          : undefined
     if (!because) return
     this.records.log(session, resolved.target, { event: 'refused', access: 'take', because })
     this.records.touched()
     this.store.publish()
-    throw new Refused(`automation-${because}`, this.holderFor(session, window, held))
+    throw new Refused(
+      origin ? 'automation-origin' : `automation-${because}`,
+      this.holderFor(session, window, held),
+    )
   }
   /** Who holds a window, said only to a session that may read it. */
   private holderFor(session: AutomationSession, window: AutomationWindow, held?: { name: string }) {
@@ -805,16 +979,25 @@ export class AutomationService implements Disposable {
   private holds(session: AutomationSession, window: AutomationWindow) {
     return this.records.takeover(window)?.sessionId === session.id
   }
-  /** Whether the session may read the window by its rights: its trust, a grant or its takeover. */
+  private terminalDecision(
+    session: AutomationSession,
+    window: AutomationWindow,
+    access: AutomationAccess,
+  ): Decision {
+    const operation = access === 'read' ? 'terminals.read' : 'terminals.take'
+    if (session.preset === 'view' && access === 'take') return 'deny'
+    if (this.records.granted(session.id, window, access)) return 'allow'
+    const id = this.records.terminalId(window.runtimeId, window.windowId, undefined)
+    const policy = this.records.rule(session.id, operation, id)
+    if (policy) return policy
+    if (access === 'read' && this.holds(session, window)) return 'allow'
+    return defaultDecision(session.preset, operation)
+  }
   private mayRead(session: AutomationSession, window: AutomationWindow) {
-    return (
-      trustCovers(session.trust, 'read') ||
-      this.records.granted(session.id, window, 'read') ||
-      this.holds(session, window)
-    )
+    return this.terminalDecision(session, window, 'read') === 'allow'
   }
   /**
-   * Allowed by the session's rights (its trust, a grant, or for reading its takeover); else a
+   * Allowed by the session's rights (its preset, a grant, or for reading its takeover); else a
    * person decides. True when a person allowed this one request and left no right behind.
    */
   private async authorize(
@@ -826,10 +1009,11 @@ export class AutomationService implements Disposable {
   ): Promise<boolean> {
     const window = { runtimeId: resolved.connection.id, windowId: resolved.window.id }
     const current = this.current(session)
-    const allowed = (by: AutomationSession) =>
-      access === 'read'
-        ? this.mayRead(by, window)
-        : trustCovers(by.trust, access) || this.records.granted(by.id, window, access)
+    const allowed = (by: AutomationSession) => {
+      const decision = this.terminalDecision(by, window, access)
+      if (decision === 'deny') throw new Refused('automation-denied')
+      return decision === 'allow'
+    }
     if (allowed(current)) return false
     const answer = await this.ask(current, resolved, access, socket, signal)
     if (answer === 'expired') throw new Refused('automation-timeout')
@@ -844,12 +1028,17 @@ export class AutomationService implements Disposable {
    */
   private async ask(
     session: AutomationSession,
-    resolved: Resolved,
+    resolved: Resolved | { operation: Permission; windowId: string; resource: string },
     access: AutomationAccess,
     socket: Duplex,
     signal: AbortSignal,
+    target = 'target' in resolved ? resolved.target : undefined,
   ): Promise<AutomationAnswer> {
-    const key = `${session.id}\n${resolved.connection.connectionId}\n${resolved.connection.id}\n${resolved.window.id}\n${access}`
+    const subject =
+      'operation' in resolved
+        ? { ...resolved, runtimeId: session.runtimeId ?? '' }
+        : { runtimeId: resolved.connection.id, windowId: resolved.window.id }
+    const key = JSON.stringify([session.id, subject, access])
     let pending: Pending | undefined = this.pending.get(key)
     if (!pending) {
       const seconds = this.store.settings().automation.promptSeconds
@@ -865,24 +1054,35 @@ export class AutomationService implements Disposable {
             ...(session.runtimeId ? { runtimeId: session.runtimeId } : {}),
             ...(session.windowId ? { windowId: session.windowId } : {}),
           },
-          runtimeId: resolved.connection.id,
-          windowId: resolved.window.id,
+          ...subject,
           access,
           askedAt: Date.now(),
           expiresAt: Date.now() + seconds * 1000,
         },
-        target: resolved.target,
+        target,
         answered,
         settle,
         waiters: 0,
         timer: setTimeout(() => {
           const current = this.records.session(session.id)
           if (current)
-            this.records.log(current, created.target, {
-              event: 'answer',
-              access,
-              answer: 'expired',
-            })
+            this.records.log(
+              current,
+              created.target,
+              created.prompt.operation
+                ? {
+                    event: 'operation',
+                    operation: created.prompt.operation,
+                    resource: created.prompt.resource!,
+                    resourceId: created.prompt.windowId || undefined,
+                    result: 'expired',
+                  }
+                : {
+                    event: 'answer',
+                    access,
+                    answer: 'expired',
+                  },
+            )
           this.settle(created, 'expired')
         }, seconds * 1000),
       })
@@ -912,7 +1112,7 @@ export class AutomationService implements Disposable {
       asked.onceTaken = true
       return 'once'
     }
-    return this.ask(this.current(session), resolved, access, socket, signal)
+    return this.ask(this.current(session), resolved, access, socket, signal, target)
   }
   private settle(pending: Pending, answer: AutomationAnswer) {
     if (this.pending.get(pending.key) !== pending) return
@@ -965,6 +1165,7 @@ export class AutomationService implements Disposable {
     if (resource.status !== 'online') throw new Refused('automation-offline')
     // What a connection lists when it is used is what automation knows of it.
     this.observe(resource)
+    if (!this.records.terminal(named!)) throw new Refused('automation-target-not-found')
     const found = resource.spaces
       .flatMap((space) => space.windows)
       .find((item) => item.id === window.windowId)
@@ -973,6 +1174,7 @@ export class AutomationService implements Disposable {
     if (!found || !pane || !address) throw new Refused('automation-target-not-found')
     return {
       connection,
+      spaceId: resource.spaces.find((space) => space.windows.includes(found))!.id,
       window: found,
       pane,
       address,
@@ -1000,24 +1202,27 @@ export class AutomationService implements Disposable {
           // What the session may do here without asking, as the page shows it. Listing names and
           // titles is discovery, not access: a session with no rights still has to find the
           // terminal it means before it can ask for it.
+          const terminalId = this.records.terminalId(connection.id, window.id, resource.bootId)
+          const origin = this.records
+            .sessions()
+            .some((item) => item.runtimeId === key.runtimeId && item.windowId === key.windowId)
           const access =
-            held?.sessionId === session.id
+            !origin &&
+            (held?.sessionId === session.id ||
+              this.terminalDecision(current, key, 'take') === 'allow')
               ? 'take'
-              : this.records.granted(session.id, key, 'take')
-                ? 'take'
-                : this.records.granted(session.id, key, 'read')
-                  ? 'read'
-                  : current.trust === 'readwrite'
-                    ? 'take'
-                    : current.trust === 'read'
-                      ? 'read'
-                      : 'none'
+              : this.mayRead(current, key)
+                ? 'read'
+                : 'none'
           // A window's own name and where it lives, the title its active pane reports, and the id
           // every command names it by: what a person reads in Canvas and an agent picks from.
           const pane = window.panes.find((item) => item.active) ?? window.panes[0]
           result.push({
             target: `${connection.connectionName}/${connection.name}/${window.name}`,
-            id: this.records.terminalId(connection.id, window.id, resource.bootId),
+            id: terminalId,
+            ...(origin ? { origin: true } : {}),
+            runtimeId: connection.id,
+            spaceId: space.id,
             space: space.name,
             title: pane?.terminalTitle || window.name,
             ...(pane?.agent ? { agent: pane.agent } : {}),
@@ -1071,7 +1276,9 @@ export class AutomationService implements Disposable {
     return {
       id: current.id,
       name: current.name,
-      trust: current.trust,
+      preset: current.preset,
+      rules: this.records.rules(current.id),
+      edits: this.records.edits.filter((item) => item.sessionId === current.id),
       ...(current.windowId ? { origin: named(current as AutomationWindow) } : {}),
       grants: this.records
         .grants(current.id)
@@ -1109,6 +1316,8 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /** A runtime's refusal as a reason the CLI knows; its own words stay on the server. */
 function refusal(error: unknown): Record<string, unknown> {
+  if (error instanceof LayoutConflict) return { reason: 'automation-conflict' }
+  if (error instanceof z.ZodError) return { reason: 'automation-invalid' }
   if (error instanceof Refused) return { reason: error.reason, ...error.extra }
   if (error instanceof CoreRpcError && error.kind)
     return ['not_found', 'finished', 'blocked', 'status_mismatch', 'unavailable'].includes(

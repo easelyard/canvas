@@ -1,27 +1,43 @@
 <script setup lang="ts">
 import { blobUrl } from '../../../../shared/blob-url'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+  getCurrentInstance,
+  h,
+  render,
+  type VNode,
+} from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import UEditor from '@nuxt/ui/components/Editor.vue'
-import { Extension, Node, type Editor, type EditorEvents } from '@tiptap/core'
+import NoteRenderer from './NoteRenderer.vue'
+import { Extension, type Editor, type EditorEvents } from '@tiptap/core'
 import { dropCursor } from '@tiptap/pm/dropcursor'
-import type { EditorView } from '@tiptap/pm/view'
+import { Decoration, type EditorView } from '@tiptap/pm/view'
 import { Plugin } from '@tiptap/pm/state'
-import { closeHistory } from '@tiptap/pm/history'
+import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history'
+import { useReducedMotion } from '../../composables/reduced-motion'
 import { Slice } from '@tiptap/pm/model'
-import { VueNodeViewRenderer, VueRenderer } from '@tiptap/vue-3'
+import { divider, splitRules, withoutSection, type sectionAt } from '../../../../shared/sections'
+import { captureRichPaste } from '../../utils/terminal/rich-paste'
+import { previewRichPaste } from '../../composables/terminal/rich-paste-dialog'
 import { apiContext } from '../../api/api'
 import { hasFileTransfer, readFileTransfer } from '../../utils/browser-file-input'
 import { readClipboard } from '../../utils/clipboard-read'
 import { clipboardHtml } from '../../utils/clipboard-formats'
 import { presentDownload, reportDownloadError } from '../../composables/files/downloads'
 import {
-  attachmentToken,
+  NOTE_LIMIT,
+  noteLeaf,
   noteDocument,
   noteOffset,
+  notePosition,
   serializeNote,
 } from '../../utils/notes/note-document'
+import { type LineOptions, insertDivider, toggleTask } from '../../utils/notes/note-lines'
 import {
   NoteSelectionEnter,
   mapNoteRange,
@@ -36,6 +52,7 @@ import {
   noteUpload,
   uploadNoteAttachment,
   pasteNoteAttachments,
+  pasteRichNote,
   type NoteInsertion,
   type NoteOwner,
 } from '../../composables/notes/note-uploads'
@@ -48,7 +65,8 @@ import {
 import { beginCopyFeedback } from '../../utils/copy-feedback'
 import { notify } from '../../composables/notify'
 import type { Attachment } from '../../api/types'
-import NoteAttachment from './NoteAttachment.vue'
+import NoteSection from './NoteSection.vue'
+import { copyNote } from '../../composables/notes/copy-note'
 import NoteUploadPlaceholder from './NoteUploadPlaceholder.vue'
 import UploadProgress from '../UploadProgress.vue'
 import { useNoteScroll } from '../../composables/notes/note-scroll'
@@ -62,6 +80,8 @@ const props = defineProps<{
   holdKeyboard?: () => ((returned: boolean) => void) | undefined
   canPersist?: () => boolean
   readOnly: boolean
+  send?: (offset: number) => void
+  canSend?: boolean
   insertAttachment: (value: NoteInsertion) => void
 }>()
 const emit = defineEmits<{ change: [content: string]; flush: [] }>()
@@ -69,7 +89,7 @@ const { t } = useI18n()
 const input = ref<{ editor?: Editor }>()
 // The editor owns its document. Its initial value is fixed: echoing editor output
 // back through v-model can replace the DOM under an active IME composition.
-const initial = noteDocument(props.content)
+const initial = props.content
 const scrollTarget = computed(() => input.value?.editor?.view.dom)
 useNoteScroll(
   scrollTarget,
@@ -95,23 +115,6 @@ const uploadLabel = computed(() =>
     ? `${Math.floor((task.value.transferred / task.value.total) * 100)}%`
     : t('panels.file.adding'),
 )
-// Not selectable: arrow keys step over a capsule and typing never replaces it.
-// ProseMirror handles its events like any leaf; the editor opens previews.
-const extension = Node.create({
-  name: 'noteAttachment',
-  inline: true,
-  group: 'inline',
-  atom: true,
-  selectable: false,
-  addOptions: () => ({ attachments: () => allAttachments.value }),
-  addAttributes: () => ({ id: { default: null } }),
-  parseHTML: () => [],
-  renderText: ({ node }) =>
-    allAttachments.value.find((attachment) => attachment.id === node.attrs.id)?.filename ??
-    '[file]',
-  renderHTML: ({ node }) => ['span', { 'data-note-attachment': node.attrs.id }, '[file]'],
-  addNodeView: () => VueNodeViewRenderer(NoteAttachment, { stopEvent: () => false }),
-})
 const attachmentTarget = (event: Event) =>
   (event.target as Element)
     .closest?.('[data-note-attachment]')
@@ -129,33 +132,68 @@ function previewSelected(view: EditorView, event: KeyboardEvent) {
   const id = selectedAttachment(view.state)
   return !!id && preview(id)
 }
+const reducedMotion = useReducedMotion()
+// The editor commits synchronously. Fade out a noninteractive snapshot so undo and
+// further typing always see the committed document, even during the transition.
+function animateSection({ editor, transaction: tr }: EditorEvents['beforeTransaction']) {
+  if (!props.send || reducedMotion.value) return
+  const sent = tr.getMeta('composerSent')
+  if (!sent && !isHistoryTransaction(tr)) return
+  if (
+    !sent &&
+    tr.before.childCount === tr.doc.childCount &&
+    tr.before.textContent &&
+    tr.doc.textContent
+  )
+    return
+  const source = editor.view.dom
+  const growing = tr.doc.content.size > tr.before.content.size
+  const ghost = source.cloneNode(true) as HTMLElement
+  ghost.inert = true
+  ghost.removeAttribute('role')
+  ghost.removeAttribute('contenteditable')
+  ghost.classList.add('note-fading')
+  source.after(ghost)
+  ghost.scrollTop = source.scrollTop
+  ghost.animate(
+    [{ opacity: 1 }, { opacity: 0, transform: growing ? 'translateY(4px)' : 'translateY(-4px)' }],
+    { duration: 140, easing: 'ease-out' },
+  ).onfinish = () => ghost.remove()
+  source.animate(
+    [{ opacity: 0, transform: growing ? 'translateY(-4px)' : 'translateY(4px)' }, { opacity: 1 }],
+    { duration: 160, easing: 'ease-out' },
+  )
+}
 // Pending ranges map before the view renders a transaction, so placeholders stay
 // current. A filtered transaction leaves the state, and the ranges, unchanged.
-function track({ transaction, nextState }: EditorEvents['beforeTransaction']) {
+function track(event: EditorEvents['beforeTransaction']) {
+  const { transaction, nextState } = event
   if (!transaction.docChanged || nextState.doc === transaction.before) return
+  animateSection(event)
   for (const range of [task.value, selection?.range]) if (range) mapNoteRange(range, transaction)
 }
 // A plain plugin, not Tiptap's addDecorations: that builds in state.apply, before the ranges map.
-const placeholders = new WeakMap<globalThis.Node, VueRenderer>()
+const appContext = getCurrentInstance()!.appContext
+function widget(node: VNode) {
+  const host = document.createElement('div')
+  node.appContext = appContext
+  render(node, host)
+  const dom = host.firstElementChild as HTMLElement
+  disposals.set(dom, () => render(null, host))
+  return dom
+}
+const disposals = new WeakMap<globalThis.Node, () => void>()
+function destroy(dom: globalThis.Node) {
+  disposals.get(dom)?.()
+  disposals.delete(dom)
+}
 const uploadPlaceholders = Extension.create({
   name: 'noteUploadPlaceholders',
   onBeforeCreate() {
     this.editor.on('beforeTransaction', track)
   },
   addProseMirrorPlugins() {
-    const render = (files: readonly string[]) => {
-      const renderer = new VueRenderer(NoteUploadPlaceholder, {
-        editor: this.editor,
-        props: { files },
-      })
-      const dom = renderer.element as HTMLElement
-      placeholders.set(dom, renderer)
-      return dom
-    }
-    const destroy = (dom: globalThis.Node) => {
-      placeholders.get(dom)?.destroy()
-      placeholders.delete(dom)
-    }
+    const placeholder = (files: readonly string[]) => widget(h(NoteUploadPlaceholder, { files }))
     return [
       new Plugin({
         props: {
@@ -163,7 +201,7 @@ const uploadPlaceholders = Extension.create({
             uploadPlaceholder(
               state.doc,
               task.value?.uploading ? task.value : undefined,
-              render,
+              placeholder,
               destroy,
             ),
         },
@@ -176,7 +214,7 @@ const sizeLimit = Extension.create({
   addProseMirrorPlugins: () => [
     new Plugin({
       filterTransaction(transaction) {
-        if (!transaction.docChanged || serializeNote(transaction.doc.toJSON()).length <= 200_000)
+        if (!transaction.docChanged || serializeNote(transaction.doc.toJSON()).length <= NOTE_LIMIT)
           return true
         queueMicrotask(() => fail('panels.note.tooLong'))
         return false
@@ -207,9 +245,17 @@ function emitContent(content: string) {
 function changed() {
   const current = editor()
   // A composition is one edit: neither save nor publish its intermediate preedit.
-  if (!current || current.isDestroyed || current.view.composing) return
+  if (props.readOnly || !current || current.isDestroyed || current.view.composing) return
   const content = serializeNote(current.getJSON())
   if (content !== props.content) emitContent(content)
+}
+// A local send is acknowledged through the same stream as peer edits. Only its
+// exact clear belongs to this editor's history.
+let clearing: { before: string; after: string } | undefined
+function expectClear(section?: ReturnType<typeof sectionAt>) {
+  clearing = section
+    ? { before: props.content, after: withoutSection(props.content, section) }
+    : undefined
 }
 function synchronize() {
   const current = editor(),
@@ -217,13 +263,19 @@ function synchronize() {
   // Applying a peer edit replaces the DOM; never do so under an active composition.
   if (!current || current.isDestroyed || current.view.composing) return
   const local = serializeNote(current.getJSON())
+  const sent = clearing?.before === local && clearing.after === content
+  clearing = undefined
   if (content === local) {
     produced.length = 0
     synced = content
     return
   }
-  if (produced.includes(content)) return
-  current.view.dispatch(replaceNoteDocument(current.state, content).setMeta('preventUpdate', true))
+  if (!sent && produced.includes(content)) return
+  const tr = replaceNoteDocument(current.state, content).setMeta('preventUpdate', true)
+  if (sent) {
+    current.view.dispatch(closeHistory(tr).setMeta('composerSent', true))
+    current.view.dispatch(closeHistory(current.state.tr))
+  } else current.view.dispatch(tr.setMeta('addToHistory', false))
   synced = content
 }
 watch(() => props.content, synchronize)
@@ -247,7 +299,13 @@ function editor() {
 // Tiptap reads `editable` only when it is created.
 watch(
   () => props.readOnly,
-  (readOnly) => editor()?.setEditable(!readOnly),
+  (readOnly) => {
+    if (readOnly) {
+      dismissPreview?.()
+      task.value?.controller.abort()
+    }
+    editor()?.setEditable(!readOnly, false)
+  },
 )
 function insert(value: NoteInsertion) {
   const current = editor()
@@ -299,15 +357,13 @@ function upload(files: File[], range?: NoteRange) {
 function copy(event: ClipboardEvent, cut = false) {
   const current = editor(),
     data = event.clipboardData
-  if (!current || !data || current.state.selection.empty || props.readOnly) return false
+  if (!current || !data || current.state.selection.empty || (cut && props.readOnly)) return false
   const { from, to } = current.state.selection
-  const content = current.state.doc.textBetween(from, to, '\n', (node) =>
-    node.type.name === 'noteAttachment' ? attachmentToken(node.attrs.id) : '\n',
-  )
+  const content = current.state.doc.textBetween(from, to, '\n', noteLeaf)
   try {
     const note = noteClipboard(content, allAttachments.value, apiContext())
     data.setData('text/plain', clipboardText(note))
-    if (note.parts.some((part) => typeof part !== 'string'))
+    if (content.includes(divider) || note.parts.some((part) => typeof part !== 'string'))
       data.setData(
         'text/html',
         clipboardHtml(clipboardText(note), { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) }),
@@ -321,6 +377,7 @@ function copy(event: ClipboardEvent, cut = false) {
   }
   return true
 }
+let dismissPreview: (() => void) | undefined
 function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) {
   const data = event.clipboardData
   const note = readNoteClipboard(data)
@@ -341,7 +398,7 @@ function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) 
       (size, part) => size + (typeof part === 'string' ? part.length : 38),
       0,
     )
-    if (serializeNote(current.state.doc.toJSON()).length - (end - offset) + length > 200_000) {
+    if (serializeNote(current.state.doc.toJSON()).length - (end - offset) + length > NOTE_LIMIT) {
       fail('panels.note.tooLong')
       return true
     }
@@ -358,16 +415,53 @@ function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) 
     )
     return true
   }
-  if (!hasFileTransfer(data)) {
-    const text = data?.getData('text/plain'),
-      current = editor()
-    if (!text || !current || props.readOnly) return false
+  const current = editor()
+  if (!data || !current || props.readOnly) return false
+  const text = data.getData('text/plain').replace(/\r\n?/g, '\n')
+  const model =
+    captureRichPaste(data, true) ??
+    (!hasFileTransfer(data) && text.includes('---') && splitRules(text) !== text
+      ? { plain: [text], markdown: [text], attachments: [] }
+      : undefined)
+  if (model) {
     event.preventDefault()
-    // Notes store plain paragraphs. Use clipboard text rather than importing
-    // HTML block spacing or the rich editor's double-newline serialization.
-    const content = current.schema.nodeFromJSON(noteDocument(text.replace(/\r\n?/g, '\n'))).content
+    if (pending.value) {
+      fail('panels.file.uploadBusy')
+      return true
+    }
+    const context = apiContext(),
+      owner = props.owner,
+      range = noteRange(current.state)
+    const finish = props.holdKeyboard?.()
+    dismissPreview = previewRichPaste(
+      model,
+      context.signal,
+      (value) => {
+        if (
+          current.isDestroyed ||
+          props.readOnly ||
+          owner.key !== props.owner.key ||
+          context.signal.aborted
+        )
+          return
+        if (value.files.length) void pasteRichNote(owner, range, value, props.insertAttachment)
+        else insert({ ...range, content: value.preview, attachments: [] })
+      },
+      () => {
+        dismissPreview = undefined
+        finish?.(true)
+        if (!current.isDestroyed) current.commands.focus()
+      },
+      NOTE_LIMIT - props.content.length + range.replaced.length,
+    )
+    return true
+  }
+  if (!hasFileTransfer(data)) {
+    if (!text) return false
+    event.preventDefault()
+    const content = current.schema.nodeFromJSON(noteDocument(text)).content
     const tr = current.state.tr
-      .replaceSelection(new Slice(content, 1, 1))
+      .replaceSelection(Slice.maxOpen(content))
       .scrollIntoView()
       .setMeta('paste', true)
       .setMeta('uiEvent', 'paste')
@@ -455,6 +549,7 @@ watch(
   },
 )
 onBeforeUnmount(() => {
+  dismissPreview?.()
   if (task.value?.insert === insert) task.value.insert = undefined
 })
 // Touch layouts have no Ctrl+V/Z/Y: these back the editing row's buttons. The editor is not
@@ -471,10 +566,45 @@ async function pasteClipboard() {
     fail('panels.note.pasteFailed')
   }
 }
+function offset() {
+  const state = editor()?.state
+  return state ? noteOffset(state.doc, state.selection.head) : 0
+}
+function onTransaction() {
+  revision.value++
+}
+const section: LineOptions['section'] = (position, empty) =>
+  Decoration.widget(
+    position,
+    (view, getPos) => {
+      const offset = () => noteOffset(view.state.doc, getPos() ?? position)
+      return widget(
+        h(NoteSection, {
+          empty,
+          copy: () => copyNote(props.content, allAttachments.value, offset()),
+          send: props.send ? () => props.send?.(offset()) : undefined,
+          canSend: () => !!props.canSend && !props.readOnly,
+        }),
+      )
+    },
+    { key: 'section:' + empty, side: -1, stopEvent: () => true, destroy },
+  )
+function editLine(command: (current: Editor) => boolean) {
+  const current = editor()
+  if (current?.isEditable) command(current)
+}
 defineExpose({
+  offset,
+  expectClear,
+  insertDivider: () => editLine(insertDivider),
+  toggleTask: () => editLine(toggleTask),
   chooseFiles,
   pending,
-  focus: () => editor()?.commands.focus('end'),
+  focus: (at?: number) => {
+    const current = editor()
+    if (current)
+      current.commands.focus(at === undefined ? 'end' : notePosition(current.state.doc, at))
+  },
   /** Takes focus where the caret last was, as returning to a window does. */
   resume: () => editor()?.commands.focus(null, { scrollIntoView: false }),
   element: () => editor()?.view.dom,
@@ -488,19 +618,14 @@ defineExpose({
 
 <template>
   <div class="note-editor-shell" @dragenter="dragOver" @dragover="dragOver">
-    <UEditor
+    <NoteRenderer
       ref="input"
-      :model-value="initial"
-      content-type="json"
-      :starter-kit="false"
-      :image="false"
-      :mention="false"
-      :extensions="[extension, uploadPlaceholders, sizeLimit, NoteSelectionEnter, fileDropCursor]"
+      :content="initial"
+      :attachments="allAttachments"
+      :section="section"
+      :extensions="[uploadPlaceholders, sizeLimit, NoteSelectionEnter, fileDropCursor]"
       :editable="!readOnly"
-      :enable-input-rules="false"
-      :enable-paste-rules="false"
       :placeholder="placeholder ?? t('panels.note.placeholder')"
-      class="note-editor"
       :ui="{
         root: 'h-full min-h-0',
         content: 'h-full min-h-0',
@@ -534,7 +659,7 @@ defineExpose({
         handlePaste: (_view, event) => paste(event),
       }"
       :on-blur="() => emit('flush')"
-      :on-transaction="() => revision++"
+      :on-transaction="onTransaction"
       @update:model-value="changed"
     />
   </div>
@@ -567,9 +692,11 @@ defineExpose({
   font-size: inherit;
   line-height: inherit;
 }
-.note-editor :deep(p) {
-  margin: 0;
-  min-height: 1lh;
+.note-editor :deep(.note-fading) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 .note-editor :deep(.is-editor-empty:first-child::before) {
   content: attr(data-placeholder);

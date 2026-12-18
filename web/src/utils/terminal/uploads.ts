@@ -120,7 +120,12 @@ export class TerminalUploads {
   /** Queue a server-held delivery behind browser uploads; `done` reports its outcome to the sender. */
   enqueueStored(
     message: Record<string, unknown>,
-    stored: { name: string; fileCount: number; started?(): void; done(error?: string): void },
+    stored: {
+      name: string
+      fileCount: number
+      started?(): void
+      done(error?: string): void
+    },
     context = apiContext(),
   ) {
     const refuse = (error: string) => stored.done(error)
@@ -199,7 +204,7 @@ export class TerminalUploads {
       queued: this.pending.length,
     }
     this.options.changed(this.state)
-    this.options.focus()
+    if (!batch.stored) this.options.focus()
     if (!this.options.send(this.beginMessage(batch))) {
       this.finish('failed', t('terminal.connection.interrupted'))
       return

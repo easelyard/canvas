@@ -1,3 +1,4 @@
+import { sectionText } from '../../../../shared/sections.ts'
 import { apiContext, isCurrentApi, segment, uuid } from '../../api/api.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -84,6 +85,8 @@ async function pasteNote(session: Session, note: NoteClipboard) {
       loadCanvasFile(reference, signal),
     )
     return () => {
+      for (const [i, part] of parts.entries())
+        if (typeof part === 'string') parts[i] = sectionText(part)
       if (!files.length) return pasteText(session, parts.join(''))
       // File-only clipboard selections retain separate path pastes for agents.
       const paste = terminalNoteClipboard({ files, parts })

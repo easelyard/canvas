@@ -1,3 +1,4 @@
+import { createTestNote } from './test-note.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import { Store, type Canvas, type NoteNode, type NoteNodeView } from './state.ts'
+import { Store, type Canvas, type NoteNodeView } from './state.ts'
 import { createApp } from './app.ts'
 import { receiveFile } from './canvas-files.ts'
 import { CARD_REMOVAL_UNDO_MS } from '../shared/card-removal.ts'
@@ -18,17 +19,7 @@ async function fixture(t: TestContext) {
     store = new Store(join(root, 'canvas.db'))
   const assets = new AssetStore(root, store)
   store.addSession('fixture')
-  const note: NoteNode = {
-    id: randomUUID(),
-    type: 'note',
-    title: '',
-    content: 'Draft',
-    color: 'blue',
-    x: 0,
-    y: 0,
-    width: 320,
-    height: 240,
-  }
+  const note = createTestNote(store, { content: 'Draft', color: 'blue' })
   const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
   const app = createApp(
     store,
@@ -41,15 +32,12 @@ async function fixture(t: TestContext) {
     store.close()
     await rm(root, { recursive: true, force: true })
   })
-  const upload = async (noteId = note.id, canvasId = canvas.id) =>
-    app.request(
-      `http://canvas.test/api/canvases/${canvasId}/notes/${noteId}/files?filename=photo.png&size=3`,
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/octet-stream' },
-        body: 'abc',
-      },
-    )
+  const upload = async (noteId = note.id) =>
+    app.request(`http://canvas.test/api/notes/${noteId}/files?filename=photo.png&size=3`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/octet-stream' },
+      body: 'abc',
+    })
   return { root, store, assets, canvas, note, app, upload }
 }
 
@@ -57,15 +45,15 @@ test('upload associates an asset with a shared note without replacing its curren
   const f = await fixture(t)
   const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 50, y: 70 })
-  f.store.updateNote(f.canvas.id, f.note.id, { content: 'Typing while uploading' })
+  f.store.put('note', { ...f.store.note(f.note.id)!, content: 'Typing while uploading' })
   const response = await f.upload()
   assert.equal(response.status, 201)
   const asset = await response.json()
   for (const id of [f.canvas.id, peer.id]) {
     const canvas = f.store.get<Canvas>('canvas', id)!
     assert.equal(canvas.nodes.length, 1)
-    assert.equal((canvas.nodes[0] as NoteNode).content, 'Typing while uploading')
     const view = f.store.canvasView(canvas).nodes[0] as NoteNodeView
+    assert.equal(view.content, 'Typing while uploading')
     assert.equal(view.attachments?.[0]?.id, asset.id)
     assert.equal(f.store.attachmentForCanvas(asset.id, id)?.id, asset.id)
   }
@@ -85,7 +73,7 @@ test('removing capsules keeps bytes for editor undo; shared and removed-card ref
   const f = await fixture(t),
     response = await f.upload(),
     asset = await response.json()
-  f.store.updateNote(f.canvas.id, f.note.id, { content: '' })
+  f.store.put('note', { ...f.store.note(f.note.id)!, content: '' })
   assert(f.store.attachmentReferenced(asset.id), 'capsule content is not asset ownership')
   const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
   f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 0, y: 0 })
@@ -99,6 +87,8 @@ test('removing capsules keeps bytes for editor undo; shared and removed-card ref
   assert(f.store.attachmentReferenced(asset.id), 'restored card owns the asset')
   f.store.removeCard(peer.id, f.note.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
+  assert(f.store.attachmentReferenced(asset.id))
+  f.store.remove('note', f.note.id)
   assert.equal(f.store.attachmentReferenced(asset.id), false)
   assert(f.store.removeAttachmentIfUnreferenced(asset.id))
   assert.deepEqual(f.store.noteAttachments(f.note.id), [], 'association is removed with its asset')
@@ -123,13 +113,13 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
         f.store,
         f.assets,
         { filename: 'partial.png', size: 9 },
-        { canvasId: f.canvas.id, noteId: f.note.id },
-        () => f.store.hasNote(f.canvas.id, f.note.id),
+        { noteId: f.note.id },
+        () => f.store.hasNote(f.note.id),
         request,
         'fixture',
       )
       await reading
-      if (reason === 'note') f.store.removeCard(f.canvas.id, f.note.id, 'fixture')
+      if (reason === 'note') f.store.remove('note', f.note.id)
       else f.store.removeSession('fixture')
       await assert.rejects(pending)
       assert.deepEqual(f.store.attachmentIds(), [])
@@ -140,10 +130,10 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
 test('references share existing bytes across notes and preserve them until the last owner leaves', async (t) => {
   const f = await fixture(t),
     asset = await (await f.upload()).json()
-  const peer: NoteNode = { ...f.note, id: randomUUID(), content: 'Second note' }
+  const peer = createTestNote(f.store, { content: 'Second note' })
   const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [peer] })
   const refs = (count: number) =>
-    f.app.request(`http://canvas.test/api/canvases/${canvas.id}/notes/${peer.id}/file-references`, {
+    f.app.request(`http://canvas.test/api/notes/${peer.id}/file-references`, {
       method: 'POST',
       headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -168,11 +158,9 @@ test('references share existing bytes across notes and preserve them until the l
   assert.equal(changes, 1, 'one paste is one change')
   assert.equal(f.store.attachmentIds().length, 3)
   assert.deepEqual(await storedBlobs(f.root), [asset.hash], 'all of them share one stored copy')
-  assert.equal(
-    (f.store.get<Canvas>('canvas', canvas.id)!.nodes[0] as NoteNode).content,
-    'Second note',
-  )
+  assert.equal(f.store.note(peer.id)?.content, 'Second note')
   f.store.remove('canvas', f.canvas.id)
+  f.store.remove('note', f.note.id)
   assert(!f.store.attachmentReferenced(asset.id))
   assert(f.store.attachmentReferenced(first!.id), 'the receiving note owns the same bytes')
   assert.equal(
@@ -183,7 +171,7 @@ test('references share existing bytes across notes and preserve them until the l
     ).status,
     200,
   )
-  f.store.updateNote(canvas.id, peer.id, { content: '' })
+  f.store.put('note', { ...f.store.note(peer.id)!, content: '' })
   assert(f.store.attachmentReferenced(first!.id), 'deleting a capsule keeps editor undo available')
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const removed = f.store.removeCard(canvas.id, peer.id, 'fixture')!
@@ -191,16 +179,17 @@ test('references share existing bytes across notes and preserve them until the l
   assert(f.store.restoreCard(canvas.id, removed.undo!.token, 'fixture'))
   f.store.removeCard(canvas.id, peer.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
+  assert(f.store.attachmentReferenced(first!.id))
+  f.store.remove('note', peer.id)
   assert.equal(f.store.attachmentReferenced(first!.id), false)
 })
 
 test('note references require authentication and validate the whole destination batch before linking', async (t) => {
   const f = await fixture(t),
     asset = await (await f.upload()).json()
-  const peer: NoteNode = { ...f.note, id: randomUUID() }
-  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [peer] })
+  const peer = createTestNote(f.store)
   const request = (body: unknown, token = 'fixture', node = peer.id) =>
-    f.app.request(`http://canvas.test/api/canvases/${canvas.id}/notes/${node}/file-references`, {
+    f.app.request(`http://canvas.test/api/notes/${node}/file-references`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

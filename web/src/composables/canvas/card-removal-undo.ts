@@ -187,7 +187,7 @@ export function useCardRemovalUndo(options: {
       }, remaining)
       toast.add({
         id: entry.id,
-        title: t(lastReference ? 'app.cardDeleted' : 'app.cardRemoved', { name }),
+        title: t(lastReference ? 'app.noteUnplaced' : 'app.cardRemoved', { name }),
         duration: remaining,
         color: 'neutral',
         type: 'background',

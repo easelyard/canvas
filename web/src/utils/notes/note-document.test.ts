@@ -1,6 +1,13 @@
 import { test } from 'node:test'
+import { divider } from '../../../../shared/sections.ts'
 import assert from 'node:assert/strict'
-import { attachmentToken, noteDocument, noteText, serializeNote } from './note-document.ts'
+import {
+  attachmentToken,
+  noteDocument,
+  noteProgress,
+  noteText,
+  serializeNote,
+} from './note-document.ts'
 
 const id = 'b80dd9e4-5825-4e89-8b5b-4dc8619a2783'
 test('notes preserve paragraphs, spaces, trailing lines and inline attachment order', () => {
@@ -35,7 +42,8 @@ test('upload insertion positions survive paragraphs, hard breaks and atomic toke
   const { Schema } = await import('@tiptap/pm/model')
   const schema = new Schema({
     nodes: {
-      doc: { content: 'paragraph+' },
+      doc: { content: 'block+' },
+      noteDivider: { group: 'block' },
       paragraph: { content: 'inline*', group: 'block' },
       text: { group: 'inline' },
       hardBreak: { inline: true, group: 'inline' },
@@ -43,8 +51,15 @@ test('upload insertion positions survive paragraphs, hard breaks and atomic toke
     },
   })
   const { noteOffset, notePosition } = await import('./note-document.ts')
-  for (const text of ['', '\n', 'a\n\nb\n', `a${attachmentToken(id)}b\n\nc`]) {
+  for (const text of [
+    '',
+    '\n',
+    'a\n\nb\n',
+    `a${attachmentToken(id)}b\n\nc`,
+    `one\n${divider}\n${attachmentToken(id)}\n${divider}\n`,
+  ]) {
     const doc = schema.nodeFromJSON(noteDocument(text))
+    assert.equal(serializeNote(doc.toJSON()), text)
     const boundaries = new Set<number>()
     doc.descendants((node, position) => {
       if (node.isText) for (let i = 0; i <= node.nodeSize; i++) boundaries.add(position + i)
@@ -88,4 +103,10 @@ test('upload fallback preserves existing capsules after another browser changes 
   assert.equal(inserted, `Short ${attachmentToken(id)}${attachmentToken(next)} suffix`)
   assert.equal(serializeNote(noteDocument(inserted)), inserted)
   assert.equal(insertNoteAttachment('short', 10000, next), `short${attachmentToken(next)}`)
+})
+
+test('note progress counts tasks across sections and ignores fenced examples', () => {
+  const code = '~~~md\n- [x] example\n~~~'
+  assert.equal(noteProgress(code), undefined)
+  assert.deepEqual(noteProgress(`- [ ] open\n${divider}\n${code}\n- [X] done`), { value: 50 })
 })

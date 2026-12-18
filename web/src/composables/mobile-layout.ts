@@ -18,37 +18,55 @@ export interface MobileCapabilities {
   userAgentData?: { mobile?: boolean; platform?: string }
 }
 
+/** Browser hints also provide a default device avatar, independent of layout preferences. */
+export function mobileDevice({
+  userAgent = '',
+  userAgentData,
+  platform,
+  touchPoints,
+}: Pick<MobileCapabilities, 'userAgent' | 'userAgentData' | 'platform' | 'touchPoints'>) {
+  if (
+    /iPad/i.test(userAgent) ||
+    (platform === 'MacIntel' && touchPoints > 1 && !userAgentData?.platform)
+  )
+    return 'iPad'
+  if (/iPhone|iPod/i.test(userAgent) || userAgentData?.platform === 'iOS') return 'iPhone'
+  if (/Android/i.test(userAgent) || userAgentData?.platform === 'Android')
+    return userAgentData?.mobile || /Mobile/i.test(userAgent) ? 'Android' : 'Android Tablet'
+  if (userAgentData?.mobile) return 'Mobile'
+}
+
 export function isMobileLayout(
   capabilities: MobileCapabilities,
   mode: InputMode = 'auto',
 ): boolean {
   if (mode === 'touch') return true
   if (mode === 'keyboard') return false
-  const { touchPoints, userAgent = '', platform, userAgentData } = capabilities
-  if (!(touchPoints > 0)) return false
-  // These browser hints identify common phone/tablet environments, not whether
-  // a physical keyboard is present. Explicit input mode always takes priority.
-  const mobileDevice =
-    userAgentData?.mobile === true ||
-    /^(Android|iOS)$/i.test(userAgentData?.platform || '') ||
-    /Android|iPhone|iPad|iPod/i.test(userAgent) ||
-    (platform === 'MacIntel' && touchPoints > 1 && !userAgentData?.platform)
-  return mobileDevice || (capabilities.coarsePointer && capabilities.noHover)
+  return (
+    capabilities.touchPoints > 0 &&
+    (!!mobileDevice(capabilities) || (capabilities.coarsePointer && capabilities.noHover))
+  )
+}
+
+export function browserHints() {
+  const device = navigator as Navigator & Pick<MobileCapabilities, 'userAgentData'>
+  return {
+    touchPoints: device.maxTouchPoints,
+    userAgent: device.userAgent,
+    platform: device.platform,
+    userAgentData: device.userAgentData,
+  }
 }
 
 export const useMobileLayout = createSharedComposable(() => {
   const coarse = useMediaQuery('(pointer: coarse)')
   const noHover = useMediaQuery('(hover: none)')
-  const device = navigator as Navigator & Pick<MobileCapabilities, 'userAgentData'>
   return computed(() =>
     isMobileLayout(
       {
         coarsePointer: coarse.value,
         noHover: noHover.value,
-        touchPoints: device.maxTouchPoints,
-        userAgent: device.userAgent,
-        platform: device.platform,
-        userAgentData: device.userAgentData,
+        ...browserHints(),
       },
       inputMode.value,
     ),

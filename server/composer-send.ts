@@ -1,5 +1,6 @@
 import type { TerminalChannel } from './terminal-channels.ts'
 import { z } from 'zod'
+import { sectionAt, withoutSection } from '../shared/sections.ts'
 import { noteContentPaste } from '../shared/paste.ts'
 import type { AssetStore } from './assets.ts'
 import type { Store } from './state.ts'
@@ -10,6 +11,7 @@ const sendSchema = z
     id: z.string().min(1).max(100),
     composer: z.string().uuid(),
     version: z.number().int().nonnegative(),
+    offset: z.number().int().nonnegative(),
   })
   .strict()
 
@@ -50,12 +52,14 @@ export async function sendComposer(
   if (
     !composer ||
     composer.id !== parsed.data.composer ||
-    composer.version !== parsed.data.version
+    composer.version !== parsed.data.version ||
+    parsed.data.offset > composer.content.length
   ) {
     fail('draftChanged')
     return
   }
-  const { files, parts } = noteContentPaste(composer.content)
+  const section = sectionAt(composer.content, parsed.data.offset)
+  const { files, parts } = noteContentPaste(section.text)
   if (!parts.some((part) => typeof part !== 'string' || part.trim())) {
     fail('draftEmpty')
     return
@@ -75,14 +79,20 @@ export async function sendComposer(
     })
   }
   const { connection, runtime } = store.requireRuntime(runtimeId)
-  await uploads.sendStored(connection, runtime, windowId, socket, session, {
+  const current = () => {
+    const draft = store.composer(target)
+    return draft?.id === composer.id && draft.version === composer.version
+  }
+  return uploads.sendStored(connection, runtime, windowId, socket, session, {
     id,
     files: stored,
     parts,
+    current,
     delivered: () => {
       // Delivery already happened; a newer draft or storage failure only leaves the draft in place.
       try {
-        store.completeComposerSend(target, composer.version, files)
+        // Keep file ownership through undo/redo, exactly like cutting a capsule.
+        if (current()) store.updateComposer(target, withoutSection(composer.content, section))
       } catch (error) {
         console.error('Composer delivered but could not be cleared', error)
       }

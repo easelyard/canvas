@@ -1,3 +1,4 @@
+import type { CanvasLocation } from './canvas-location.ts'
 /** The screen position of a window's top-left corner that a canvas jump keeps fixed. */
 export interface CanvasAnchor {
   runtimeId: string
@@ -8,6 +9,12 @@ export interface CanvasAnchor {
 }
 /** Explicit targets bypass the saved camera: fit all/one, or retain a window's screen position. */
 export type CanvasTarget =
+  | {
+      location: Omit<CanvasLocation, 'canvas' | 'instance'>
+      fitNodeId?: never
+      anchor?: never
+      fitAll?: never
+    }
   | { fitNodeId: string; anchor?: never; fitAll?: never }
   | { anchor: CanvasAnchor; fitNodeId?: never; fitAll?: never }
   | { fitAll: true; anchor?: never; fitNodeId?: never }

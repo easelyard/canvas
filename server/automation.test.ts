@@ -60,7 +60,7 @@ test('automation: reads ask a person, each answer applies as named, and silence 
       ['Alpha/herdr/build', 'none'],
       ['Alpha/herdr/docs', 'none'],
     ],
-    'with no trust, ls names every terminal and the access it lacks',
+    'with no preset, ls names every terminal and the access it lacks',
   )
 
   // Denied.
@@ -109,7 +109,7 @@ test('automation: reads ask a person, each answer applies as named, and silence 
   assert.ok(expired, 'its timeline says it expired')
 })
 
-test('automation: trust from a prompt covers every terminal; only a takeover lets a session type', async (t) => {
+test('automation: preset from a prompt covers every terminal; only a takeover lets a session type', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
   const typed = await f.canvas(['automation', 'send', f.terminalId('build'), 'make'])
@@ -120,13 +120,13 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
   const [prompt] = await prompted(f)
   assert.equal(prompt!.access, 'take')
   assert.equal(
-    f.automation.answer(prompt!.id, 'trust-read'),
+    f.automation.answer(prompt!.id, 'preset-view'),
     false,
-    'read trust cannot answer a take',
+    'read preset cannot answer a take',
   )
-  f.automation.answer(prompt!.id, 'trust-readwrite')
+  f.automation.answer(prompt!.id, 'preset-unsafe')
   assert.equal((await taking).code, 0)
-  assert.equal(f.store.automation.session(session)?.trust, 'readwrite')
+  assert.equal(f.store.automation.session(session)?.preset, 'unsafe')
   assert.ok(f.automation.locked(f.runtime.id, 'build'), 'browsers may only read it now')
   assert.deepEqual(
     f.published.at(-1),
@@ -162,7 +162,7 @@ test('automation: trust from a prompt covers every terminal; only a takeover let
     (await f.canvas(['automation', 'interrupt', f.terminalId('build')])).stdout,
     '{"key":"ctrl+c","outcome":"stopped"}\n',
   )
-  // Trust read-write reads anything without asking.
+  // Preset read-write reads anything without asking.
   assert.equal((await f.canvas(['automation', 'read', f.terminalId('docs')])).code, 0)
   const waited = await f.canvas(['automation', 'wait', f.terminalId('build')])
   assert.deepEqual(JSON.parse(waited.stdout), { ended: true, reason: 'status', status: 'idle' })
@@ -217,7 +217,7 @@ test('automation: a takeover is exclusive across sessions, and a kept window ref
   const second = (
     await f.canvas(['automation', 'start', '--name', 'second'], 'docs-pane')
   ).stdout.trim()
-  for (const id of [first, second]) f.automation.setTrust(id, 'readwrite')
+  for (const id of [first, second]) f.automation.setPreset(id, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   const refused = await f.canvas(['automation', 'take', f.terminalId('build')], 'docs-pane')
   assert.equal(refused.code, 1)
@@ -269,7 +269,7 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
   assert.match(unnamed.stderr, /automation status needs a session: --session ID/u)
 
   session = (await run(['start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await run(['take', f.terminalId('docs')])).code, 0)
   assert.ok(f.automation.revoke(session))
   assert.equal(f.automation.locked(f.runtime.id, 'docs'), false, 'its takeover ends with it')
@@ -283,7 +283,7 @@ test('automation: a session ends with end, revoke, or its terminal; idle takeove
 
   // A takeover idle past the setting is released by the sweep.
   session = (await run(['start'], 'docs-pane')).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await run(['take', f.terminalId('build')], 'docs-pane')).code, 0)
   f.store.updateSettings({ automation: { takeoverIdleMinutes: 1 } })
   f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 61_000)
@@ -299,13 +299,13 @@ test('automation: a request outside any pane names its session; another connecti
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'], null)).stdout.trim()
   assert.equal(f.store.automation.session(session)?.windowId, undefined)
-  f.automation.setTrust(session, 'read')
+  f.automation.setPreset(session, 'view')
   const read = await f.canvas(['automation', 'read', f.terminalId('docs')], null, {
     CANVAS_AUTOMATION_SESSION: session,
   })
   assert.equal(read.code, 0, read.stderr)
   assert.deepEqual(f.calls.at(-1), { op: 'read', terminal: 'docs-pane', lines: undefined })
-  // A session of another connection is not this connection's to use, whatever its trust.
+  // A session of another connection is not this connection's to use, whatever its preset.
   const other = f.store.put<Connection>('connection', {
     id: testConnectionId(),
     name: 'Beta',
@@ -317,7 +317,7 @@ test('automation: a request outside any pane names its session; another connecti
     runtime: 'hc',
   })
   const elsewhere = f.store.automation.start('elsewhere', other.id, otherRuntime.id, undefined, '')
-  f.automation.setTrust(elsewhere.id, 'readwrite')
+  f.automation.setPreset(elsewhere.id, 'unsafe')
   for (const id of [elsewhere.id, 'cvs_000000000000']) {
     const forged = await f.canvas(['automation', 'read', '--session', id, f.terminalId('docs')])
     assert.equal(forged.code, 1)
@@ -359,7 +359,7 @@ test('automation: a prompt says where its session started, which its own name ca
 test('automation: turning it off for a connection ends its sessions and their takeovers', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   f.setCli({ automation: false })
   assert.equal(f.store.automation.session(session), undefined)
@@ -369,7 +369,7 @@ test('automation: turning it off for a connection ends its sessions and their ta
 test('automation: a person taking the window back stops a send the runtime has not typed yet', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   let resume!: () => void
   f.slow.send = new Promise((resolve) => (resume = resolve))
@@ -421,7 +421,7 @@ test('automation: waiting requests never take the slots of the connection’s ot
 test('automation: a request in flight stops when its session ends, and says why', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'read')
+  f.automation.setPreset(session, 'view')
   f.slow.read = new Promise(() => {})
   const reached = new Promise<void>((resolve) => (f.slow.reached = resolve))
   const reading = f.canvas(['automation', 'read', f.terminalId('build')])
@@ -499,7 +499,7 @@ test('automation: a session named in a .env here or above is the one later comma
 test('automation: every way a takeover ends tells the browsers, an ended session’s included', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   const before = f.published.length
   assert.equal((await f.canvas(['automation', 'end'])).code, 0)
@@ -511,7 +511,7 @@ test('automation: every way a takeover ends tells the browsers, an ended session
     'the browsers on it may type again',
   )
   // A person taking it back is marked apart from a session letting it go.
-  f.automation.setTrust(next, 'readwrite')
+  f.automation.setPreset(next, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   f.automation.setExclusive(target(f, 'build'), true)
   assert.deepEqual(f.published.at(-1), {
@@ -687,28 +687,36 @@ test('automation: a start is of the boot listed, and one whose CLI has gone repl
   )
 })
 
-test('automation: a takeover goes with the rights that allowed it, unless a person allowed that take', async (t) => {
+test('automation: View suspends one-time and persistent takeovers, including explicit grants', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start', '--name', 'agent'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
-  f.automation.setTrust(session, 'read')
+  f.automation.setPreset(session, 'view')
   assert.equal(f.automation.locked(f.runtime.id, 'build'), false)
   assert.equal(f.marks.at(-1)?.label, 'released by agent, its rights changed')
-  // Allowed once by a person, a take is theirs to end, whatever the trust does.
-  f.automation.setTrust(session, 'none')
+  // View also ends a takeover a person allowed just once.
+  f.automation.setPreset(session, 'assist')
   const taking = f.canvas(['automation', 'take', f.terminalId('docs')])
   const [prompt] = await prompted(f)
   f.automation.answer(prompt!.id, 'once')
   assert.equal((await taking).code, 0)
-  f.automation.setTrust(session, 'read')
-  f.automation.setTrust(session, 'none')
-  assert.equal(f.automation.locked(f.runtime.id, 'docs'), true)
+  const temporary = f.automation.sessionView(session)!.terminals.find((t) => t.windowId === 'docs')
+  assert.ok(temporary?.taken && temporary.once)
+  assert.equal(temporary.access, null)
+  f.automation.setPreset(session, 'view')
+  assert.equal(f.automation.locked(f.runtime.id, 'docs'), false)
+  f.store.automation.grant(session, target(f, 'docs'), 'take')
+  f.automation.setRule(session, 'notes.create', '', 'allow')
+  assert.equal((await f.canvas(['automation', 'take', f.terminalId('docs')])).code, 1)
+  assert.equal((await f.canvas(['automation', 'notes', 'create'])).code, 1)
+  f.automation.setPreset(session, 'assist')
+  assert.equal((await f.canvas(['automation', 'take', f.terminalId('docs')])).code, 0)
   // Who holds a window is said only to a session that may read it.
   const other = (await f.canvas(['automation', 'start'], 'build-pane')).stdout.trim()
   const blind = await f.canvas(['automation', 'send', f.terminalId('docs'), 'x'], 'build-pane')
   assert.equal(blind.stderr, 'canvas: another automation session has taken this terminal over\n')
-  f.automation.setTrust(other, 'read')
+  f.automation.setPreset(other, 'view')
   const seeing = await f.canvas(['automation', 'send', f.terminalId('docs'), 'x'], 'build-pane')
   assert.equal(seeing.stderr, 'canvas: taken over by "agent"\n')
 })
@@ -749,7 +757,7 @@ test('automation: the page revokes a grant as the page lists it', async (t) => {
 test('automation: a broken watch on herdr ends its sessions with their rights; a person’s mark stays', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   f.store.automation.grant(session, target(f, 'docs'), 'read')
   f.automation.setExclusive(target(f, 'origin'), true)
@@ -838,7 +846,7 @@ test('automation: a session ends when its pane closes, and a pane nobody lists i
 test('automation: a takeover idles from its last input; a send waiting on its outcome reads on', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   f.store.updateSettings({ automation: { takeoverIdleMinutes: 1, sessionIdleHours: 1 } })
   const longAgo = () => {
@@ -864,7 +872,7 @@ test('automation: a takeover idles from its last input; a send waiting on its ou
   f.automation.sweep()
   assert.equal(f.automation.locked(f.runtime.id, 'build'), false)
   assert.ok(f.store.automation.session(session), 'a session at work is not idle')
-  // Its trust lets it read, so its wait goes on.
+  // Its preset lets it read, so its wait goes on.
   finish()
   const sent = await sending
   assert.equal(sent.code, 0, sent.stderr)
@@ -874,7 +882,7 @@ test('automation: a takeover idles from its last input; a send waiting on its ou
 test('automation: input is counted where it happens, and whatever stops it after says it went', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   // The runtime breaks once it has typed: the CLI must not think nothing went, and the log knows.
   f.slow.fails = true
@@ -894,7 +902,7 @@ test('automation: input is counted where it happens, and whatever stops it after
   // A take whose CLI went away while its target was looked up takes nothing. A take lists the
   // connection three times: the CLI finds the pane, the session its terminal, and the target.
   const other = (await f.canvas(['automation', 'start'], 'docs-pane')).stdout.trim()
-  f.automation.setTrust(other, 'readwrite')
+  f.automation.setPreset(other, 'unsafe')
   let lists = 0
   const { promise: looking, resolve: listed } = Promise.withResolvers<void>()
   const { promise: atTarget, resolve: reached } = Promise.withResolvers<void>()
@@ -922,7 +930,7 @@ test('automation: input is counted where it happens, and whatever stops it after
 test('automation: a wait holds no takeover, and stops when the session may no longer read', async (t) => {
   const f = await connectFixture(t)
   const session = (await f.canvas(['automation', 'start'])).stdout.trim()
-  f.automation.setTrust(session, 'readwrite')
+  f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.canvas(['automation', 'take', f.terminalId('build')])).code, 0)
   f.store.updateSettings({ automation: { takeoverIdleMinutes: 1 } })
   let finish!: () => void
@@ -933,8 +941,8 @@ test('automation: a wait holds no takeover, and stops when the session may no lo
   f.store.db.prepare('UPDATE automation_takeovers SET active_at=?').run(Date.now() - 7_200_000)
   f.automation.sweep()
   assert.equal(f.automation.locked(f.runtime.id, 'build'), false, 'waiting is not input')
-  // The session's trust goes down while it waits: it may no longer read, and the wait ends.
-  f.automation.setTrust(session, 'none')
+  // The session's preset goes down while it waits: it may no longer read, and the wait ends.
+  f.automation.setPreset(session, 'assist')
   const stopped = await waiting
   assert.equal(stopped.code, 1)
   assert.equal(
@@ -948,8 +956,126 @@ test('automation: a wait holds no takeover, and stops when the session may no lo
   for (let i = 0; i < 100 && !f.store.snapshot().automation.prompts.length; i++) await sleep(10)
   f.automation.answer(f.store.snapshot().automation.prompts[0]!.id, 'once')
   await reached
-  f.automation.setTrust(session, 'read')
-  f.automation.setTrust(session, 'none')
+  f.automation.setPreset(session, 'view')
+  f.automation.setPreset(session, 'assist')
   finish()
   assert.equal((await once).code, 0)
+})
+
+test('workspace: explicit management covers only the new canvas, and undo preserves later human moves', async (t) => {
+  const f = await connectFixture(t)
+  const start = (await f.canvas(['automation', 'start'])).stdout.trim()
+  const invoke = async (...args: string[]) => {
+    const result = await f.canvas(['automation', ...args])
+    assert.equal(result.code, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const creating = invoke('canvases', 'create', '--name', 'Review', '--manage')
+  const [prompt] = await prompted(f)
+  assert.equal(prompt!.operation, 'canvases.manage')
+  f.automation.answer(prompt!.id, 'once')
+  const { id } = await creating
+  await invoke('canvases', 'take', id)
+  const [a, b] = await Promise.all(
+    ['build', 'docs'].map(
+      async (name) =>
+        (await invoke('canvases', 'add', id, '--terminal', f.terminalId(name))).affected[0],
+    ),
+  )
+  await invoke('canvases', 'release', id)
+  await invoke('canvases', 'take', id)
+  const nodes = JSON.stringify([
+    { id: a, x: 120 },
+    { id: b, x: 150 },
+  ])
+  await invoke('canvases', 'layout', id, '--nodes', nodes)
+  f.store.applyLayout(id, [{ id: b, x: 300 }])
+  assert.equal((await f.canvas(['automation', 'canvases', 'layout', id, '--nodes', nodes])).code, 1)
+  await invoke('canvases', 'release', id)
+  assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId: start, undo: true }), {
+    restored: 1,
+    skipped: 1,
+  })
+  const { canvas } = await invoke('canvases', 'show', id)
+  assert.deepEqual(
+    Object.fromEntries(canvas.nodes.map((n: { id: string; x: number }) => [n.id, n.x])),
+    { [a]: 80, [b]: 300 },
+  )
+})
+
+test('workspace: drafts append a private section and note rewrites need takeover even in Unsafe', async (t) => {
+  const f = await connectFixture(t)
+  const session = (await f.canvas(['automation', 'start'])).stdout.trim()
+  f.automation.setPreset(session, 'unsafe')
+  const terminal = f.terminalId('build')
+  f.store.updateComposer(target(f, 'build'), 'private')
+  const show = ['automation', 'composer', 'show', terminal]
+  const edit = ['automation', 'composer', 'append', terminal, '--text', 'draft']
+  assert.equal((await f.canvas(edit)).code, 1)
+  f.automation.setPreset(session, 'view')
+  assert.equal((await f.canvas(show)).code, 1)
+  f.automation.setPreset(session, 'auto')
+  assert.equal(JSON.parse((await f.canvas(show)).stdout).content, 'private')
+  f.automation.setPreset(session, 'unsafe')
+  assert.equal((await f.canvas(['automation', 'take', terminal])).code, 0)
+  f.automation.setRule(session, 'composer', terminal, 'deny')
+  assert.equal((await f.canvas(show)).code, 1)
+  assert.equal((await f.canvas(edit)).code, 1)
+  f.automation.setRule(session, 'composer', terminal, null)
+  const append = await f.canvas(edit)
+  assert.equal(append.code, 0, append.stderr)
+  assert.doesNotMatch(append.stdout, /private/u)
+  assert.equal(f.store.composer(target(f, 'build'))?.content, 'private\n\uFFFC---\uFFFC\ndraft')
+  const seen = JSON.parse((await f.canvas(['automation', 'composer', 'show', terminal])).stdout)
+  assert.equal(seen.content, f.store.composer(target(f, 'build'))?.content)
+  f.store.updateComposer(target(f, 'build'), '')
+  f.store.updateComposer(target(f, 'build'), 'new')
+  const current = f.store.updateComposer(target(f, 'build'), 'newer')
+  assert.equal(seen.version, current.version)
+  const stale = await f.canvas([
+    'automation',
+    'composer',
+    'set',
+    terminal,
+    '--version',
+    String(seen.version),
+    '--draft',
+    seen.draft,
+    '--text',
+    'old',
+  ])
+  assert.equal(stale.code, 1)
+  assert.equal(f.store.composer(target(f, 'build'))?.content, 'newer')
+  assert.equal((await f.canvas(['automation', 'take', f.terminalId('origin')])).code, 1)
+  assert(await f.automation.setGrant(session, target(f, 'build'), 'deny'))
+  assert.equal((await f.canvas(['automation', 'recording', 'status', terminal])).code, 1)
+  assert(await f.automation.setGrant(session, target(f, 'build'), null))
+  assert.equal((await f.canvas(['automation', 'recording', 'status', terminal])).code, 0)
+  const creating = await f.canvas(['automation', 'notes', 'create', '--text=- [ ] test'])
+  assert.equal(creating.code, 0, creating.stderr)
+  const { id, version } = JSON.parse(creating.stdout)
+  const rewrite = ['automation', 'notes', 'edit', id, '--text', 'done', '--version', version]
+  assert.equal((await f.canvas(rewrite)).code, 1)
+  const check = await f.canvas([
+    'automation',
+    'notes',
+    'check',
+    id,
+    '--line',
+    '1',
+    '--checked',
+    'true',
+    '--version',
+    version,
+  ])
+  assert.equal(check.code, 0, check.stderr)
+  assert.equal((await f.canvas(['automation', 'notes', 'take', id])).code, 0)
+  assert.equal((await f.canvas(rewrite)).code, 1)
+  rewrite[rewrite.length - 1] = JSON.parse(check.stdout).version
+  assert.equal((await f.canvas(rewrite)).code, 0)
+  assert.equal((await f.canvas(['automation', 'notes', 'undo', id])).code, 0)
+  assert.equal(
+    JSON.parse((await f.canvas(['automation', 'notes', 'read', id])).stdout).content,
+    '- [x] test',
+  )
 })

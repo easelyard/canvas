@@ -1,3 +1,4 @@
+import { sectionText } from '../../../../shared/sections.ts'
 import { parseFileReference, type CanvasFileReference } from '../files/file-reference.ts'
 import type { Attachment } from '../../api/types.ts'
 import type { PastePart } from '../../../../shared/paste.ts'
@@ -41,7 +42,9 @@ export function noteClipboard(
   return copied
 }
 export function clipboardText(note: NoteClipboard): string {
-  return note.parts.map((part) => (typeof part === 'string' ? part : part.filename)).join('')
+  return sectionText(
+    note.parts.map((part) => (typeof part === 'string' ? part : part.filename)).join(''),
+  )
 }
 export function parseNoteClipboard(value: string): NoteClipboard | undefined {
   if (value.length > 1024 * 1024) return

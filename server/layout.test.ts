@@ -1,3 +1,4 @@
+import { createTestNote } from './test-note.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store, LayoutConflict, type Canvas } from './state.ts'
@@ -22,17 +23,15 @@ test('conditional layout is atomic and preserves concurrent note content and unt
             width: 500,
             height: 300,
           },
-          {
+          createTestNote(store, {
             id: 'note',
-            type: 'note',
-            title: '',
-            content: 'peer edit',
-            color: 'blue',
             x: 10,
             y: 20,
             width: 300,
             height: 200,
-          },
+            content: 'peer edit',
+            color: 'blue',
+          }),
         ],
       })
     const initial = store.windowSize(runtimeId, 'window')
@@ -59,6 +58,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
     assert.equal(events, 1)
     assert.equal(store.windowSize(runtimeId, 'window').width, 700)
     assert.deepEqual(result.nodes[1], { ...canvas.nodes[1], x: 80 })
+    assert.equal(store.note('note')?.content, 'peer edit')
     assert.doesNotThrow(
       () => store.applyLayout(canvas.id, changes),
       'retry after lost acknowledgement is idempotent',

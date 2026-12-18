@@ -20,6 +20,7 @@ import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
 import { notify } from '../composables/notify'
+import NotesPage from '../components/notes/NotesPage.vue'
 import NoteNode from '../components/notes/NoteNode.vue'
 import NotificationCenter from '../components/notifications/NotificationCenter.vue'
 import NotificationHost from '../components/notifications/NotificationHost.vue'
@@ -127,6 +128,7 @@ watch(
           :focus="shell.featurePage.focus"
           :focus-seq="shell.featurePage.seq"
         />
+        <NotesPage v-else-if="shell.featurePage.feature === 'notes'" class="workspace-page" />
         <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
       </template>
     </main>

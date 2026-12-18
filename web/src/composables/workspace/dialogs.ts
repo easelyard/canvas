@@ -22,6 +22,7 @@ export interface ActionRequest {
   description?: string
   /** With a label the dialog asks for one name; without, it only confirms. */
   label?: string
+  remember?: { label: string; save(): void }
   optional?: boolean
   value?: string
   danger?: boolean

@@ -1,31 +1,45 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import type NoteEditor from '../notes/NoteEditor.vue'
+import type NoteEditor from './NoteEditor.vue'
 
-// The row under an editor (the composer, a note opened on a touch layout): its own actions first,
-// then undo, redo and paste on touch layouts, which have no Ctrl+Z/Y/V; the end slot (save state,
-// send) sits in the bottom-right corner.
-const props = defineProps<{
+defineProps<{
   editor?: InstanceType<typeof NoteEditor>
   mobile?: boolean
   disabled?: boolean
 }>()
 const { t } = useI18n()
-// Keep the editor focused, and so the IME open, when tapping a button.
-function keepFocus(event: PointerEvent) {
-  if (props.mobile) event.preventDefault()
-}
 </script>
 
 <template>
-  <div class="editor-actions" :class="{ mobile }" @pointerdown="keepFocus">
-    <slot />
-    <template v-if="mobile">
+  <div class="editor-actions" :class="{ mobile }" @pointerdown.prevent>
+    <div class="editor-tools">
       <UButton
         color="neutral"
         variant="ghost"
-        size="lg"
+        :size="mobile ? 'lg' : 'sm'"
+        square
+        :title="t('terminal.composer.attach')"
+        :aria-label="t('terminal.composer.attach')"
+        :disabled="disabled || editor?.pending"
+        icon="i-lucide-paperclip"
+        @click="editor?.chooseFiles()"
+      />
+      <UButton
+        color="neutral"
+        variant="ghost"
+        :size="mobile ? 'lg' : 'sm'"
+        square
+        icon="i-lucide-clipboard-paste"
+        :title="t('common.paste')"
+        :aria-label="t('common.paste')"
+        :disabled="disabled || editor?.pending"
+        @click="editor?.paste()"
+      />
+      <UButton
+        color="neutral"
+        variant="ghost"
+        :size="mobile ? 'lg' : 'sm'"
         square
         icon="i-lucide-undo-2"
         :title="t('common.undo')"
@@ -36,7 +50,7 @@ function keepFocus(event: PointerEvent) {
       <UButton
         color="neutral"
         variant="ghost"
-        size="lg"
+        :size="mobile ? 'lg' : 'sm'"
         square
         icon="i-lucide-redo-2"
         :title="t('common.redo')"
@@ -44,19 +58,8 @@ function keepFocus(event: PointerEvent) {
         :disabled="disabled || !editor?.canRedo"
         @click="editor?.redo()"
       />
-      <UButton
-        color="neutral"
-        variant="ghost"
-        size="lg"
-        square
-        icon="i-lucide-clipboard-paste"
-        :title="t('common.paste')"
-        :aria-label="t('common.paste')"
-        :disabled="disabled || editor?.pending"
-        @click="editor?.paste()"
-      />
-    </template>
-    <span class="editor-actions-end"><slot name="end" /></span>
+    </div>
+    <slot />
   </div>
 </template>
 
@@ -64,14 +67,19 @@ function keepFocus(event: PointerEvent) {
 .editor-actions {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
   padding: 0 6px 2px;
 }
-.editor-actions-end {
+.editor-tools {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.editor-tools :deep(button) {
+  flex-shrink: 0;
 }
 .mobile :deep(button) {
   min-width: 44px;

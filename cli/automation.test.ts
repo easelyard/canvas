@@ -33,7 +33,7 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
 const session = {
   id: 'cvs_aaaaaaaaaaaa',
   name: 'builder',
-  trust: 'none',
+  preset: 'assist',
   grants: [],
   takeovers: [],
 }
@@ -223,7 +223,7 @@ test('canvas automation escapes what other terminals named, in every line it pri
             session: {
               id: 'x',
               name: evil,
-              trust: 'none',
+              preset: 'assist',
               origin: evil,
               grants: [],
               takeovers: [evil],

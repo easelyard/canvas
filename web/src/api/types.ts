@@ -127,6 +127,7 @@ export interface SharedState {
   connections: Connection[]
   runtimes: Runtime[]
   canvases: Canvas[]
+  unplacedNotes: NoteCanvasNode[]
   overviewBackground: Canvas['background']
   workingSetBackground: Canvas['background']
   windowSizes: Record<string, WindowSize>

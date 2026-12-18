@@ -17,6 +17,7 @@ import {
   type NoteClipboard,
 } from '../../utils/notes/note-clipboard.ts'
 import { pendingWrites } from '../pending-writes.ts'
+import { splitRules } from '../../../../shared/sections.ts'
 import type { PastePart } from '../../../../shared/paste.ts'
 import type { Attachment } from '../../api/types.ts'
 
@@ -29,9 +30,9 @@ export interface NoteOwner {
   key: string
   path: string
 }
-export const canvasNoteOwner = (canvasId: string, noteId: string): NoteOwner => ({
+export const noteOwner = (noteId: string): NoteOwner => ({
   key: noteId,
-  path: `/api/canvases/${segment(canvasId)}/notes/${segment(noteId)}`,
+  path: `/api/notes/${segment(noteId)}`,
 })
 export interface NoteUpload extends NoteRange {
   controller: AbortController
@@ -60,7 +61,9 @@ async function upload(
   end: number,
   replaced: string,
   filenames: string[],
-  prepare: (signal: AbortSignal) => Promise<{ files: (File | Attachment)[]; parts: PastePart[] }>,
+  prepare: (
+    signal: AbortSignal,
+  ) => Promise<{ files: (File | Attachment)[]; parts: PastePart[]; split?: boolean }>,
   insert: (value: NoteInsertion) => void,
   uploading = true,
 ) {
@@ -81,7 +84,7 @@ async function upload(
   pendingWrites.start(owner.key, 'upload')
   try {
     const signal = AbortSignal.any([context.signal, task.controller.signal])
-    const { files, parts } = await prepare(signal),
+    const { files, parts, split } = await prepare(signal),
       attachments: Attachment[] = []
     const incoming = files.filter((file) => file instanceof File)
     task.name = incoming.length === 1 ? incoming[0]!.name : ''
@@ -113,12 +116,13 @@ async function upload(
     requireCurrentApi(context)
     signal.throwIfAborted()
     if (pending.get(owner.key) !== task) return
+    const content = parts
+      .map((part) =>
+        typeof part === 'string' ? part : attachmentToken(attachments[part.file]!.id),
+      )
+      .join('')
     const value: NoteInsertion = {
-      content: parts
-        .map((part) =>
-          typeof part === 'string' ? part : attachmentToken(attachments[part.file]!.id),
-        )
-        .join(''),
+      content: split ? splitRules(content) : content,
       attachments,
       offset: task.offset,
       end: task.end,
@@ -137,6 +141,22 @@ async function upload(
       pendingWrites.stop(owner.key, 'upload')
     }
   }
+}
+export function pasteRichNote(
+  owner: NoteOwner,
+  range: NoteRange,
+  value: { files: File[]; parts: PastePart[]; split?: boolean },
+  insert: (value: NoteInsertion) => void,
+) {
+  return upload(
+    owner,
+    range.offset,
+    range.end,
+    range.replaced,
+    value.files.map((file) => file.name),
+    async () => value,
+    insert,
+  )
 }
 export function uploadNoteAttachment(
   owner: NoteOwner,

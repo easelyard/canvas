@@ -1,18 +1,15 @@
+import type { Edit, Permission, Rule } from './operations.ts'
+
 // Automation: a session a terminal starts with `canvas automation`, through which it reads and
 // drives other terminals. Every viewer of a window holds its automation on the window's channel,
 // as its recording; the shared state holds the prompts waiting, the sessions that run and whether
 // each is at work, and a revision; the Automation page fetches the sessions, ended ones too, a page
 // at a time, and one session's timeline.
 
-/** What a session may do without asking: nothing, read every terminal, or also take any over. */
-export type AutomationTrust = 'none' | 'read' | 'readwrite'
-export const automationTrusts = ['none', 'read', 'readwrite'] as const satisfies AutomationTrust[]
+export const automationPresets = ['view', 'assist', 'auto', 'unsafe'] as const
+export type AutomationPreset = (typeof automationPresets)[number]
 /** What a session asks for on one terminal: to read it, or to take it over and type into it. */
 export type AutomationAccess = 'read' | 'take'
-
-/** Whether a trust covers an access without a grant. */
-export const trustCovers = (trust: AutomationTrust, access: AutomationAccess) =>
-  trust === 'readwrite' || (trust === 'read' && access === 'read')
 
 /** One terminal window, as the shared state names it. */
 export interface AutomationWindow {
@@ -21,14 +18,16 @@ export interface AutomationWindow {
 }
 
 /**
- * What settles a prompt: a person's answer — the trust answers change the whole session — or
+ * What settles a prompt: a person's answer — the preset answers change the whole session — or
  * `expired`, which no answer before its deadline denies, as a person's deny does.
  */
 export type AutomationAnswer =
-  'deny' | 'once' | 'session' | 'trust-read' | 'trust-readwrite' | 'expired'
+  'deny' | 'once' | 'session' | 'preset-view' | 'preset-unsafe' | 'expired'
 
 /** A request waiting for a person, shown in every browser that has Automation on. */
 export interface AutomationPrompt extends AutomationWindow {
+  operation?: Permission
+  resource?: string
   id: string
   sessionId: string
   /** The name the session gave itself; where it started is what identifies it. */
@@ -72,6 +71,7 @@ export interface AutomationSummary {
   /** The sessions that run, the newest first. */
   sessions: Array<{ id: string; name: string; state: AutomationSessionState }>
   prompts: AutomationPrompt[]
+  edits?: Edit[]
 }
 /** A window's automation, as every viewer of it holds it: a window state, like its recording. */
 export interface AutomationWindowState {
@@ -89,7 +89,8 @@ export interface AutomationGrant extends AutomationWindow {
 
 /** A session as the Automation page shows it, running or ended. */
 export interface AutomationSessionView extends AutomationSessionSummary {
-  trust: AutomationTrust
+  rules?: Rule[]
+  preset: AutomationPreset
   createdAt: number
   activeAt: number
   /** When it ended, and why; a session that runs has not. */
@@ -110,10 +111,12 @@ export interface AutomationSessionView extends AutomationSessionSummary {
  * the session did there. One that was only granted and never used is still one it may touch.
  */
 export interface AutomationTerminalView extends AutomationLogTarget {
-  /** What it may do there now: `take` covers reading too; nothing when it has no grant or takeover. */
+  terminalId?: string
+  /** The session grant only. A one-time takeover ends without leaving this right behind. */
   access: AutomationAccess | null
   /** It holds the terminal right now. */
   taken: boolean
+  once?: boolean
   /** A person keeps the terminal to themselves. */
   exclusive: boolean
   reads: number
@@ -161,9 +164,16 @@ export type AutomationReleaseReason =
  */
 export type AutomationEvent =
   | { event: 'start' }
+  | {
+      event: 'operation'
+      operation: Permission
+      resource: string
+      resourceId?: string
+      result: string
+    }
   | { event: 'end'; reason: AutomationEndReason }
   | { event: 'answer'; access: AutomationAccess; answer: AutomationAnswer | 'expired' }
-  | { event: 'trust'; trust: AutomationTrust }
+  | { event: 'preset'; preset: AutomationPreset }
   | { event: 'grant'; access: AutomationAccess }
   | { event: 'grant-revoked'; access: AutomationAccess }
   | { event: 'take' }

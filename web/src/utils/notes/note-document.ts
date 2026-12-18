@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { JSONContent } from '@tiptap/core'
+import { divider, markdownLines, sectionText } from '../../../../shared/sections.ts'
 import type { Attachment } from '../../api/types.ts'
 
 import {
@@ -8,11 +9,29 @@ import {
 } from '../../../../shared/attachment.ts'
 export { attachmentToken }
 
+export const NOTE_LIMIT = 200_000
+export const noteTask = /^- \[([ xX])\] /u
+
+export function noteProgress(content: string) {
+  if (!content.includes('- [')) return
+  const plain = markdownLines()
+  let done = 0,
+    total = 0
+  for (const line of content.split('\n')) {
+    const match = plain(line) && noteTask.exec(line)
+    if (!match) continue
+    total++
+    if (match[1] !== ' ') done++
+  }
+  if (total) return { value: (done / total) * 100 }
+}
+
 /** Plain paragraphs and atomic references keep note storage independent of editor internals. */
 export function noteDocument(content: string): JSONContent {
   return {
     type: 'doc',
     content: content.split('\n').map((line) => {
+      if (line === divider) return { type: 'noteDivider' }
       const nodes: JSONContent[] = []
       let position = 0
       for (const match of line.matchAll(attachmentPattern)) {
@@ -34,12 +53,19 @@ export function serializeNote(document: JSONContent): string {
       : node.type === 'hardBreak'
         ? '\n'
         : (node.text ?? node.content?.map(inline).join('') ?? '')
-  return document.content?.map(inline).join('\n') ?? ''
+  return (
+    document.content
+      ?.map((node) => (node.type === 'noteDivider' ? divider : inline(node)))
+      .join('\n') ?? ''
+  )
 }
 
 export function noteText(content: string, attachments: Attachment[] = []): string {
   const byId = new Map(attachments.map((attachment) => [attachment.id, attachment]))
-  return content.replace(attachmentPattern, (_, id) => byId.get(id)?.filename ?? '[file]')
+  return sectionText(content).replace(
+    attachmentPattern,
+    (_, id) => byId.get(id)?.filename ?? '[file]',
+  )
 }
 
 /** Map the plain storage offset to an editor position, including atomic references. */
@@ -50,6 +76,11 @@ export function notePosition(document: ProseMirrorNode, target: number): number 
   document.forEach((paragraph, position, index) => {
     if (result !== undefined) return
     if (index) offset++
+    if (paragraph.type.name === 'noteDivider') {
+      if (target <= offset + divider.length) result = position
+      offset += divider.length
+      return
+    }
     paragraph.forEach((node, inlinePosition) => {
       if (result !== undefined) return
       const length =
@@ -69,9 +100,11 @@ export function notePosition(document: ProseMirrorNode, target: number): number 
   return result ?? Math.max(1, document.content.size - 1)
 }
 export function noteOffset(document: ProseMirrorNode, position: number): number {
-  return document.textBetween(0, position, '\n', (node) =>
-    node.type.name === 'noteAttachment' ? attachmentToken(node.attrs.id) : '\n',
-  ).length
+  return document.textBetween(0, position, '\n', noteLeaf).length
+}
+export function noteLeaf(node: ProseMirrorNode): string {
+  if (node.type.name === 'noteDivider') return divider
+  return node.type.name === 'noteAttachment' ? attachmentToken(node.attrs.id) : '\n'
 }
 
 /** Replace only a still-matching selection if an upload outlives its editor. */

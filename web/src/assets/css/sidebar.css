@@ -203,23 +203,6 @@
   color: var(--ui-text-dimmed);
   margin-top: 3px;
 }
-.avatar {
-  height: 27px;
-  width: 27px;
-  min-width: 27px;
-  border-radius: calc(var(--ui-radius) * 2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in oklab, var(--ui-primary) 10%, transparent);
-  color: var(--ui-primary);
-  border: 1px solid color-mix(in oklab, var(--ui-primary) 25%, transparent);
-  font-size: var(--text-xs);
-}
-.sidebar-account > .avatar {
-  justify-self: center;
-}
-
 /* As a drawer the sidebar fills its slideover, with touch-sized rows. */
 .sidebar.sidebar-open {
   --sidebar-rail: 40px;

@@ -17,7 +17,7 @@ import type { MembershipTarget } from '../composables/workspace/membership-actio
 
 /** The Features that have a page of their own over the workspace. */
 export interface FeaturePage {
-  feature: 'assets' | 'automation'
+  feature: 'assets' | 'notes' | 'automation'
   focus?: string
   /** Moves on each explicit arrival so repeating the same focus still reveals it. */
   seq?: number

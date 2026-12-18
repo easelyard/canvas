@@ -1,4 +1,18 @@
 export default {
+  devices: '前往其他设备的视野',
+  deviceSettings: '设备设置',
+  deviceHint: '仅适用于此浏览器。',
+  uploadAvatar: '上传头像',
+  deviceName: '设备名称',
+  deviceError: '请选择不超过 8 MB 的有效图片',
+  avatar: {
+    letter: '首字母',
+    monitor: '台式机',
+    smartphone: '手机',
+    laptop: '笔记本电脑',
+    tablet: '平板电脑',
+    photo: '自定义图片',
+  },
   test: '测试',
   testSound: '测试提示音',
   testSystemNotification: '测试系统通知',

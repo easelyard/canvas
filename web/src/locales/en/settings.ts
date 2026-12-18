@@ -1,4 +1,18 @@
 export default {
+  devices: 'Open another device’s view',
+  deviceSettings: 'Device settings',
+  deviceHint: 'Only applies to this browser.',
+  uploadAvatar: 'Upload avatar',
+  deviceName: 'Device name',
+  deviceError: 'Choose a valid image up to 8 MB.',
+  avatar: {
+    letter: 'Initial',
+    monitor: 'Desktop',
+    smartphone: 'Phone',
+    laptop: 'Laptop',
+    tablet: 'Tablet',
+    photo: 'Custom image',
+  },
   test: 'Test',
   testSound: 'Test sound',
   testSystemNotification: 'Test system notification',

@@ -5,6 +5,8 @@ import { VueFlow } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UEmpty from '@nuxt/ui/components/Empty.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
+import AutomationBanner from '../workspace/AutomationBanner.vue'
+import { useAutomationEdit } from '../../composables/workspace/automation'
 import AssetNode from '../files/AssetNode.vue'
 import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
@@ -22,6 +24,7 @@ const scene = useCanvasScene()
 const { workspace, shell, view, camera, graph, layout, paging, focus } = scene
 const { nodes, getViewport } = scene.flow
 const navigation = camera.navigation
+const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 const fileDrop = useTemplateRef('fileDrop')
 
 /** Every canvas has its own background. */
@@ -128,6 +131,7 @@ const empty = computed(() => {
     @touchcancel.capture="navigation.touchCancel"
     @click.capture="navigation.click"
   >
+    <AutomationBanner v-if="arrangement" :edit="arrangement" />
     <CanvasFileDrop
       v-if="!layout.editing.value"
       ref="fileDrop"

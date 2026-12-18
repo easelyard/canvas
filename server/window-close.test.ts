@@ -1,7 +1,7 @@
+import { createTestNote } from './test-note.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { spawn } from 'node:child_process'
@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
 import {
   Store,
-  noteNodeSchema,
   type Canvas,
   type Connection,
   type RuntimeConnection,
@@ -192,17 +191,7 @@ async function fixture(t: TestContext) {
     width: 480,
     height: 302,
   })
-  const note = noteNodeSchema.parse({
-    id: randomUUID(),
-    type: 'note',
-    title: 'Note',
-    content: 'Keep',
-    color: 'yellow',
-    x: 10,
-    y: 20,
-    width: 320,
-    height: 240,
-  })
+  const note = createTestNote(store, { title: 'Note', content: 'Keep', x: 10, y: 20 })
   const a = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'A',

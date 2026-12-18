@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { sectionAt } from '../../../../shared/sections'
 import { useI18n } from 'vue-i18n'
-import UButton from '@nuxt/ui/components/Button.vue'
 import NoteEditor from '../notes/NoteEditor.vue'
 import EditorActions from '../notes/EditorActions.vue'
 import SaveStatus from '../SaveStatus.vue'
@@ -24,12 +24,14 @@ const props = defineProps<{
   canSend: boolean
   mobile?: boolean
   error?: string
+  readOnly: boolean
+  sending: boolean
   holdKeyboard?: () => ((returned: boolean) => void) | undefined
   holdInput?: () => (() => void) | undefined
 }>()
 const emit = defineEmits<{
   close: []
-  send: [composer: string, version: number, files: string[]]
+  send: [composer: string, version: number, offset: number, files: string[]]
   edited: []
   keyboard: [editor?: HTMLElement]
 }>()
@@ -37,55 +39,74 @@ const { t } = useI18n()
 const composer = useComposer(() => props.target)
 const owner = computed(() => composerOwner(props.target))
 const editor = ref<InstanceType<typeof NoteEditor>>()
-const hasText = computed(() => composerHasContent(composer.value.content))
-const sending = ref(false)
+const dropDown = ref<InstanceType<typeof TerminalDropDown>>()
+const busy = ref(false)
+const ready = computed(
+  () => props.canSend && !props.readOnly && !props.sending && !busy.value && !editor.value?.pending,
+)
 // On mobile the terminal keyboard controller moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
 function claimKeyboard() {
   const element = editor.value?.element()
-  if (props.mobile && element) emit('keyboard', element)
+  if (!props.readOnly && props.mobile && element) emit('keyboard', element)
 }
-async function send() {
-  if (!props.canSend || !hasText.value || sending.value || editor.value?.pending) return
-  // Terminal keystrokes wait from here until dispatch, where the delivery holds them until its paste.
+async function send(offset: number) {
+  if (!ready.value) return
+  const content = composer.value.content,
+    selected = sectionAt(content, offset)
+  if (!composerHasContent(selected.text)) return
   const release = props.holdInput?.()
-  // Return the IME before the draft turns read-only so it never closes under the editor.
-  if (props.mobile) emit('keyboard')
-  // The draft is read-only from flush to dispatch, so no keystroke can follow the sent version.
-  sending.value = true
+  busy.value = true
   try {
     const view = await flushComposer(props.target)
-    if (view?.id) emit('send', view.id, view.version, sentFiles(view.content, view.attachments))
+    if (!editor.value || props.readOnly || !props.canSend) return
+    if (!view?.id || view.content !== content || composer.value.content !== content) {
+      notify.error(t('terminal.upload.errors.draftChanged'))
+      return
+    }
+    editor.value.expectClear(selected)
+    emit('send', view.id, view.version, selected.start, sentFiles(selected.text, view.attachments))
+    dropDown.value?.revealTerminal()
   } catch (error) {
     notify.error(error)
   } finally {
-    sending.value = false
+    busy.value = false
     release?.()
   }
-  // A send that did not collapse the composer, or was refused at once, takes the IME back.
-  await nextTick()
-  claimKeyboard()
 }
+watch(
+  () => props.error,
+  (error) => {
+    if (error) editor.value?.expectClear()
+  },
+)
+watch(
+  () => props.readOnly,
+  (held) => {
+    if (held && props.mobile) emit('keyboard')
+  },
+)
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault()
     event.stopPropagation()
-    void send()
+    if (editor.value) void send(editor.value.offset())
   }
 }
 onMounted(() => {
   void nextTick(() => {
+    if (props.readOnly) return
     claimKeyboard()
     editor.value?.focus()
   })
 })
 onBeforeUnmount(() => saveComposer(props.target))
-defineExpose({ send })
 </script>
 
 <template>
   <TerminalDropDown
+    ref="dropDown"
     class="terminal-composer"
     storage="canvas:composer-height"
     :label="t('terminal.composer.title')"
@@ -93,7 +114,7 @@ defineExpose({ send })
     @close="emit('close')"
     @keydown.capture="keydown"
   >
-    <div class="terminal-composer-editor" @click="!sending && claimKeyboard()">
+    <div class="terminal-composer-editor" @click="claimKeyboard()">
       <NoteEditor
         ref="editor"
         :content="composer.content"
@@ -101,7 +122,9 @@ defineExpose({ send })
         :owner="owner"
         :scroll-key="owner.key"
         :can-persist="() => false"
-        :read-only="sending"
+        :read-only="readOnly"
+        :send="send"
+        :can-send="ready"
         placeholder=""
         :hold-keyboard="holdKeyboard"
         :insert-attachment="(value) => insertComposerAttachment(target, value)"
@@ -116,38 +139,13 @@ defineExpose({ send })
     </div>
     <p v-if="error" class="terminal-composer-error" role="alert">{{ error }}</p>
     <EditorActions
+      v-if="!readOnly"
       class="terminal-composer-actions"
       :editor="editor"
       :mobile="mobile"
-      :disabled="sending"
+      :disabled="sending || busy"
     >
-      <UButton
-        color="neutral"
-        variant="ghost"
-        :size="mobile ? 'lg' : 'sm'"
-        square
-        :title="t('terminal.composer.attach')"
-        :aria-label="t('terminal.composer.attach')"
-        :disabled="editor?.pending"
-        icon="i-lucide-paperclip"
-        @click="editor?.chooseFiles()"
-      />
-      <template #end>
-        <SaveStatus :owner="owner.key" :size="mobile ? 'lg' : 'sm'" />
-        <UButton
-          color="primary"
-          variant="ghost"
-          :size="mobile ? 'lg' : 'sm'"
-          square
-          class="terminal-composer-send"
-          :title="t('terminal.composer.send')"
-          :aria-label="t('terminal.composer.send')"
-          :disabled="!canSend || !hasText || editor?.pending"
-          :loading="sending"
-          icon="i-lucide-send"
-          @click="send"
-        />
-      </template>
+      <SaveStatus :owner="owner.key" :size="mobile ? 'lg' : 'sm'" />
     </EditorActions>
   </TerminalDropDown>
 </template>
