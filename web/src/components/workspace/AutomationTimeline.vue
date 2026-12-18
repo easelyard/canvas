@@ -146,7 +146,6 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 /* The dot rides above the rail, so the rail's ends hide under the dots they meet. */
 .automation-entry-dot {
   position: relative;
-  z-index: 1;
   grid-column: 1;
   grid-row: 1;
   width: 7px;

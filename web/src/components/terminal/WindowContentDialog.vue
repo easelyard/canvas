@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
       wrapper: 'min-w-0 flex-1',
       description: 'truncate',
       close: 'static',
-      body: 'p-0 sm:p-0',
+      body: 'py-0 sm:py-0',
     }"
     @update:open="close"
   >
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
           },
         ]"
         role="alert"
-        class="m-3 [overflow-wrap:anywhere]"
+        class="my-3 [overflow-wrap:anywhere]"
       />
       <div
         v-if="loading"
@@ -310,10 +310,10 @@ onBeforeUnmount(() => {
       <section
         v-for="pane in panes"
         :key="pane.id"
-        class="content-scan-pane border-default p-2 not-first:border-t"
+        class="content-scan-pane border-default py-2 not-first:border-t"
         :data-scan-pane="pane.id"
       >
-        <header class="flex min-w-0 items-center gap-3 px-1.5 pt-1 pb-1.5 text-xs text-muted">
+        <header class="flex min-w-0 items-center gap-3 pt-1 pb-1.5 text-xs text-muted">
           <strong class="max-w-[45%] flex-none truncate font-medium text-toned">
             {{ pane.name || t('terminal.pane', { name: pane.id.split(':').at(-1) || pane.id }) }}
           </strong>
@@ -324,34 +324,32 @@ onBeforeUnmount(() => {
         <div
           v-for="item in pane.items"
           :key="item.id"
-          class="content-scan-item grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-0.5"
+          class="content-scan-item grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2"
           :data-scan-item="item.id"
           :data-item-kind="item.kind"
           :aria-busy="opening === item.id"
         >
-          <div
-            v-if="item.kind === 'file'"
-            class="flex min-w-0 items-center gap-2 px-2 py-1.5"
-            :title="item.path || item.label"
-          >
-            <UCheckbox
-              v-if="item.path && assets.enabled.value"
-              :model-value="chosen.includes(item.path)"
-              :aria-label="item.displayLabel"
-              @update:model-value="
-                (value) =>
-                  (chosen = value
-                    ? [...chosen, item.path!]
-                    : chosen.filter((path) => path !== item.path))
-              "
-            />
-            <UIcon
-              v-if="opening === item.id"
-              name="i-lucide-loader-circle"
-              class="size-4 shrink-0 motion-safe:animate-spin"
-            />
-            <FileIcon v-else class="shrink-0" :name="item.displayLabel" :size="16" />
-            <span class="min-w-0 flex-1">
+          <template v-if="item.kind === 'file'">
+            <div class="flex items-center gap-2">
+              <UCheckbox
+                v-if="item.path && assets.enabled.value"
+                :model-value="chosen.includes(item.path)"
+                :aria-label="item.displayLabel"
+                @update:model-value="
+                  (value) =>
+                    (chosen = value
+                      ? [...chosen, item.path!]
+                      : chosen.filter((path) => path !== item.path))
+                "
+              />
+              <UIcon
+                v-if="opening === item.id"
+                name="i-lucide-loader-circle"
+                class="size-4 shrink-0 motion-safe:animate-spin"
+              />
+              <FileIcon v-else :name="item.displayLabel" />
+            </div>
+            <span class="min-w-0 py-1.5" :title="item.path || item.label">
               <span class="content-scan-mono block truncate text-sm text-highlighted">
                 {{ item.displayLabel }}
               </span>
@@ -362,13 +360,13 @@ onBeforeUnmount(() => {
                 {{ item.path || t('panels.scan.unresolved') }}
               </span>
             </span>
-          </div>
+          </template>
           <UButton
             v-else
             color="neutral"
             variant="ghost"
             icon="i-lucide-globe"
-            class="content-scan-open min-w-0 justify-start gap-2 px-2 text-left font-normal"
+            class="content-scan-open col-span-2 min-w-0 justify-start gap-2 px-0 text-left font-normal"
             :href="item.href"
             :target="item.href ? '_blank' : undefined"
             :rel="item.href ? 'noopener noreferrer' : undefined"
@@ -401,7 +399,7 @@ onBeforeUnmount(() => {
           />
           <div
             v-if="item.kind === 'file' && item.path"
-            class="col-span-full flex flex-wrap gap-1 pb-1.5 ps-7"
+            class="col-span-2 col-start-2 flex flex-wrap gap-1 pb-1.5"
           >
             <UButton
               v-if="item.previewable"
@@ -425,16 +423,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
-      <p
-        v-if="result?.scan.truncated"
-        class="m-0 border-t border-default px-3.5 py-2 text-xs text-muted"
-      >
+      <p v-if="result?.scan.truncated" class="m-0 border-t border-default py-2 text-xs text-muted">
         {{ t('panels.scan.truncated') }}
       </p>
-      <p
-        v-if="result?.scan.incomplete"
-        class="m-0 border-t border-default px-3.5 py-2 text-xs text-muted"
-      >
+      <p v-if="result?.scan.incomplete" class="m-0 border-t border-default py-2 text-xs text-muted">
         {{ t('panels.scan.incomplete') }}
       </p>
       <span class="sr-only" role="status">{{ opening ? t('panels.scan.staging') : '' }}</span>

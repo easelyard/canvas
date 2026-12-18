@@ -297,7 +297,7 @@ defineExpose({ close })
     :ui="{
       content: 'settings-modal [--dialog-width:28rem]',
       header: 'border-b-0 pb-2 sm:pb-2',
-      body: 'pt-0 sm:pt-0',
+      body: 'p-0 sm:p-0',
       footer: 'justify-between',
     }"
     @update:open="close"
@@ -318,7 +318,8 @@ defineExpose({ close })
           variant="link"
           :ui="{
             root: 'items-stretch',
-            list: '-mx-4 mb-4 w-auto gap-5 px-4 py-0 sm:-mx-6 sm:mb-6 sm:px-6',
+            list: 'gap-5 px-4 py-0 sm:px-6',
+            content: 'p-4 sm:p-6',
             trigger: 'px-0 py-2.5',
           }"
         >
@@ -768,21 +769,9 @@ defineExpose({ close })
 </template>
 
 <style scoped>
-/* The strip takes the shown panel's height and eases between two: the dialog follows, rather than
-   jumping a hundred pixels when Local and Global trade places. It clips so the content never
-   spills into the footer while the height moves; its bleed restores the tab list's edge-to-edge
-   margins, which the clip would otherwise cut at the dialog's padding. */
 .settings-tabs {
-  margin-inline: -1rem;
-  padding-inline: 1rem;
   overflow: clip;
   transition: height var(--duration) ease-out;
-}
-@media (width >= 40rem) {
-  .settings-tabs {
-    margin-inline: -1.5rem;
-    padding-inline: 1.5rem;
-  }
 }
 .settings-section {
   container-type: inline-size;

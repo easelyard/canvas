@@ -52,11 +52,18 @@ const what = computed(() =>
 
 <template>
   <article
-    class="automation-terminal"
+    class="automation-card automation-terminal"
     :class="{ inactive: !terminal.access, detail }"
     :data-window="terminal.windowId"
   >
-    <header class="automation-terminal-head">
+    <button
+      v-if="!detail"
+      type="button"
+      class="automation-card-open"
+      :aria-label="`${t('automation.open')} ${terminal.window}`"
+      @click="emit('open')"
+    />
+    <header>
       <PlaceLink
         v-bind="{
           ...place(terminal),
@@ -76,51 +83,13 @@ const what = computed(() =>
         {{ t('automation.terminalLast', { time: format.when(terminal.lastAt) }) }}
       </span>
     </p>
-    <footer class="automation-terminal-actions">
+    <footer class="automation-card-actions">
       <SegmentedControl v-model="level" :items="levels" :label="t('automation.terminalAccess')" />
     </footer>
-    <!-- The card leads to that page; the level above it stays where it is. -->
-    <button
-      v-if="!detail"
-      type="button"
-      class="automation-terminal-open"
-      :aria-label="`${t('automation.open')} ${terminal.window}`"
-      @click="emit('open')"
-    />
   </article>
 </template>
 
 <style scoped>
-/* One card per terminal, on the page's ground: the place leads, its level closes it, and the whole
-   card is the way to its page. A terminal no longer touchable is quiet, as an ended session is. */
-.automation-terminal {
-  position: relative;
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 2);
-  background: var(--ui-bg-elevated);
-}
-.automation-terminal:not(.detail):hover {
-  border-color: var(--ui-border-accented);
-}
-.automation-terminal.inactive {
-  background: transparent;
-}
-.automation-terminal.detail {
-  border: 0;
-  border-radius: 0;
-  padding: 0 var(--feature-page-gutter) 12px;
-  background: transparent;
-}
-.automation-terminal-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 .automation-terminal-state {
   flex: none;
   margin-inline-start: auto;
@@ -139,25 +108,5 @@ const what = computed(() =>
 }
 .automation-terminal-what {
   color: var(--ui-text-muted);
-}
-.automation-terminal-actions {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-/* The page's way in: a button over the whole card, its controls above it. */
-.automation-terminal-open {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  cursor: pointer;
-}
-.automation-terminal-open:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: -1px;
-  border-radius: inherit;
 }
 </style>

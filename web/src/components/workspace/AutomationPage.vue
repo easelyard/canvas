@@ -364,20 +364,75 @@ useFeatureHeader(() => {
             @remove="forget(item)"
           />
         </div>
-        <FeaturePager
-          v-model:page="page"
-          v-model:size="size"
-          :total="total"
-          :compact="touch"
-          :busy="sessionsPending"
-          :size-label="t('automation.pageSize')"
-        />
       </FeatureGroup>
+    </template>
+    <template #footer>
+      <FeaturePager
+        v-model:page="page"
+        v-model:size="size"
+        :total="total"
+        :compact="touch"
+        :busy="sessionsPending"
+        :size-label="t('automation.pageSize')"
+      />
     </template>
   </FeaturePage>
 </template>
 
-<style scoped>
+<style>
+.automation-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) * 2);
+  background: var(--ui-bg-elevated);
+}
+.automation-card:not(.detail):hover {
+  border-color: var(--ui-border-accented);
+}
+.automation-card.inactive {
+  background: transparent;
+}
+.automation-card.detail {
+  border: 0;
+  border-radius: 0;
+  padding: 0 var(--feature-page-gutter) 12px;
+  background: transparent;
+}
+.automation-card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* The card opens its details. Links and controls keep their own actions. */
+.automation-card-open {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.automation-card-open:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -1px;
+}
+.automation-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.automation-card
+  :is(.automation-card-actions, .automation-card-remove, .place-link-action, .copy-id) {
+  position: relative;
+  z-index: 2;
+}
+
 /* Session cards fill the page's column, as many across as fit, each at least a phone's width. */
 .automation-cards {
   display: grid;

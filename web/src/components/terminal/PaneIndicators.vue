@@ -161,7 +161,7 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
     :content="content"
     :ui="{
       content:
-        'w-[264px] max-w-[calc(var(--ui-viewport-width)-16px)] max-h-(--reka-popover-content-available-height) overflow-y-auto p-3 text-xs',
+        'w-[264px] max-w-[calc(var(--ui-viewport-width)-16px)] max-h-(--reka-popover-content-available-height) overflow-y-auto text-xs',
     }"
     @update:open="
       (value) => {
@@ -178,22 +178,24 @@ onBeforeUnmount(() => clearTimeout(leaveTimer))
         @pointerdown.stop
         @keydown.esc.stop.prevent="close"
       >
-        <div class="flex items-center gap-2">
-          <StatusDot :status="status" :pulse="live && needsAttention(status)" decorative />
-          <span class="flex-1">{{ summary }}</span>
-          <UBadge
-            v-if="readOnly && connection === 'connected'"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-          >
-            {{ t('terminal.readOnly') }}
-          </UBadge>
+        <div class="p-3 not-last:pb-2">
+          <div class="flex items-center gap-2">
+            <StatusDot :status="status" :pulse="live && needsAttention(status)" decorative />
+            <span class="flex-1">{{ summary }}</span>
+            <UBadge
+              v-if="readOnly && connection === 'connected'"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            >
+              {{ t('terminal.readOnly') }}
+            </UBadge>
+          </div>
+          <p v-if="error" class="mt-2 text-error [overflow-wrap:anywhere]">{{ error }}</p>
         </div>
-        <p v-if="error" class="mt-2 text-error [overflow-wrap:anywhere]">{{ error }}</p>
         <div
           v-if="available && panes.length"
-          class="pane-status-list -mx-3 mt-2 -mb-1.5 border-t border-default pt-1"
+          class="pane-status-list border-t border-default pt-1 pb-1.5"
         >
           <div
             v-for="pane in panes"

@@ -52,23 +52,21 @@ const origin = computed(() => place(props.session))
 <template>
   <article
     class="automation-card"
-    :class="{ ended, detail }"
+    :class="{ inactive: ended, detail }"
     :data-session="session.id"
     :aria-label="session.name"
   >
-    <!-- Who it is, and where it came from: the name leads, the place closes the row. -->
-    <header class="automation-card-head">
+    <button
+      v-if="!detail"
+      type="button"
+      class="automation-card-open"
+      :aria-label="session.name"
+      @click="showSession(session.id)"
+    />
+    <header>
       <StatusDot :status="status" :title="ended ? t('automation.ended') : undefined" decorative />
-      <button
-        v-if="!detail"
-        type="button"
-        class="automation-card-name automation-card-open"
-        @click="showSession(session.id)"
-      >
-        {{ session.name }}
-      </button>
-      <span v-else class="automation-card-name">{{ session.name }}</span>
-      <span class="automation-card-place"><PlaceLink v-bind="origin" /></span>
+      <span class="automation-card-name">{{ session.name }}</span>
+      <PlaceLink class="ms-auto max-w-1/2" v-bind="origin" />
       <!-- What the page keeps of it is a record, and a record a person may choose to forget. -->
       <UButton
         v-if="ended"
@@ -83,7 +81,7 @@ const origin = computed(() => place(props.session))
       />
     </header>
     <!-- When it ran: from its start to its last work, or to its end and why; the id closes it. -->
-    <p class="automation-card-line automation-card-when">
+    <p class="automation-card-when">
       <span class="automation-card-span">
         <time>{{ format.when(session.createdAt) }}</time>
         <span aria-hidden="true">–</span>
@@ -126,46 +124,8 @@ const origin = computed(() => place(props.session))
 </template>
 
 <style scoped>
-/* A card of the page's surfaces: an edge, the elevated ground, the app's radius. The whole card is
-   the way to its session (the name's button reaches over it); its controls sit above that. */
 .automation-card {
-  position: relative;
-  display: grid;
   gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 2);
-  background: var(--ui-bg-elevated);
-}
-.automation-card:not(.detail):hover {
-  border-color: var(--ui-border-accented);
-}
-.automation-card.ended {
-  background: transparent;
-}
-.automation-card.detail {
-  border: 0;
-  border-radius: 0;
-  padding: 0 var(--feature-page-gutter) 12px;
-  background: transparent;
-}
-.automation-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-/* Where it came from closes the head, quiet, so the name and the dot lead. */
-.automation-card-place {
-  flex: none;
-  margin-inline-start: auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .automation-card-name {
   min-width: 0;
@@ -177,42 +137,21 @@ const origin = computed(() => place(props.session))
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ended .automation-card-name {
+.inactive .automation-card-name {
   color: var(--ui-text-muted);
-}
-.automation-card-open::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-.automation-card-open:focus-visible {
-  outline: none;
-}
-.automation-card-open:focus-visible::after {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: -1px;
-  border-radius: calc(var(--ui-radius) * 2);
 }
 .automation-card-when > :last-child {
   flex: none;
   margin-inline-start: auto;
 }
-.automation-card-line {
+.automation-card-when {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: 6px;
   min-width: 0;
   margin: 0;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
-}
-/* The card's own structure, top to bottom: who it is and where from, when it ran (from its start
-   to its last work, or its end), what it did lately, its controls. The span wraps, the id stays
-   at the line's end; numbers line up in a column. */
-.automation-card-when {
-  flex-wrap: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .automation-card-span {
@@ -223,22 +162,6 @@ const origin = computed(() => place(props.session))
   gap: 2px 6px;
   min-width: 0;
 }
-.automation-holds {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.automation-holds > li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 24px;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-}
 /* A card's log is a well of its own, a step from the card's ground either way: darker on a card
    that runs, lighter on an ended card that stands on the page itself. Tight: one line a row. */
 .automation-card-log {
@@ -246,18 +169,6 @@ const origin = computed(() => place(props.session))
   padding: 6px 8px;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
-}
-.automation-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-/* What a card leads to lies under its controls and links, which act on their own. */
-.automation-card
-  :is(.automation-card-actions, .automation-card-remove, .place-link-action, .copy-id) {
-  position: relative;
-  z-index: 1;
 }
 .automation-card-actions > :last-child {
   margin-inline-start: auto;

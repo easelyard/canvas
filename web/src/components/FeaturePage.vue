@@ -46,14 +46,8 @@ defineExpose({ scroller })
   display: flex;
   align-items: center;
   gap: 2px;
-  /* A bar without tools is as tall as one with them: a small button, its padding and border. */
-  min-height: calc(1.75rem + 21px);
-  padding: 10px var(--feature-page-gutter);
+  padding: 6px var(--feature-page-gutter);
   border-bottom: 1px solid var(--ui-border);
-}
-.compact .feature-page-bar {
-  min-height: 0;
-  padding-block: 6px;
 }
 /* A narrow bar keeps the heading whole: its buttons drop their words, keeping their names. */
 @container feature-page (width < 36rem) {
