@@ -5,6 +5,8 @@
 
 export const idKinds = {
   session: 's',
+  device: 'd',
+  note: 'n',
   terminal: 't',
   asset: 'a',
   canvas: 'c',

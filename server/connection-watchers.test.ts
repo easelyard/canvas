@@ -132,11 +132,12 @@ test('online snapshots prune missing references only for the endpoint and state 
   const f = fixture(t),
     runtime = f.runtimes[0]!
   const canvas = () => f.store.get<Canvas>('canvas', 'windows')!
+  const terminal = (windowId: string) => f.store.terminalId(runtime.id, windowId)
   f.store.put<Canvas>('canvas', {
     id: 'windows',
     name: 'Windows',
     nodes: ['closed', 'offline', 'added', 'replaced'].map((windowId) => ({
-      id: windowId,
+      id: terminal(windowId),
       type: 'terminal' as const,
       runtimeId: runtime.id,
       spaceId: 'space',
@@ -161,14 +162,14 @@ test('online snapshots prune missing references only for the endpoint and state 
   original.listener.reading?.({ at: 1, sequence: 1 })
   original.listener.snapshot(present(['offline', 'added', 'replaced']), { at: 2, sequence: 2 })
   assert.deepEqual(
-    canvas().nodes.map((node) => node.id),
+    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
     ['offline', 'added', 'replaced'],
   )
 
   original.listener.reading?.({ at: 3, sequence: 3 })
   original.listener.failed(new Error('unreachable'))
   assert.deepEqual(
-    canvas().nodes.map((node) => node.id),
+    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
     ['offline', 'added', 'replaced'],
   )
 
@@ -177,12 +178,12 @@ test('online snapshots prune missing references only for the endpoint and state 
     ...canvas(),
     nodes: [
       ...canvas().nodes,
-      { ...canvas().nodes[0]!, id: 'added-during-read', windowId: 'added-during-read' },
+      { ...canvas().nodes[0]!, id: terminal('added-during-read'), windowId: 'added-during-read' },
     ],
   })
   original.listener.snapshot(present([]), { at: 5, sequence: 5 })
   assert.deepEqual(
-    canvas().nodes.map((node) => node.id),
+    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
     ['offline', 'added', 'replaced', 'added-during-read'],
   )
   assert.equal(original.refreshed, 1, 'a changed store schedules a fresh native snapshot')
@@ -194,7 +195,7 @@ test('online snapshots prune missing references only for the endpoint and state 
     ...canvas(),
     nodes: [
       {
-        id: 'replacement-window',
+        id: terminal('replacement-window'),
         type: 'terminal',
         runtimeId: runtime.id,
         spaceId: 'space',
@@ -206,6 +207,7 @@ test('online snapshots prune missing references only for the endpoint and state 
       },
     ],
   })
+  const replacementId = terminal('replacement-window')
   const oldEndpoint = f.store.requireRuntime(runtime.id).runtime
   const replacement = { ...runtime, herdrSession: 'replacement' }
   f.store.updateRuntime(replacement)
@@ -213,18 +215,22 @@ test('online snapshots prune missing references only for the endpoint and state 
   original.listener.snapshot(present([]), { at: 8, sequence: 8 })
   assert.equal(
     canvas().nodes[0]?.id,
-    'replacement-window',
+    replacementId,
     'the old endpoint cannot prune its replacement',
   )
   assert.equal(
-    f.store.removeMissingWindowReferences(oldEndpoint, [], f.store.revision),
+    f.store.reconcileWindowReferences(oldEndpoint, new Map(), f.store.revision),
     false,
     'the store rejects cleanup from a replaced endpoint even at the current revision',
   )
-  assert.equal(canvas().nodes[0]?.id, 'replacement-window')
+  assert.equal(canvas().nodes[0]?.id, replacementId)
   const current = f.follows.at(-1)!
   current.listener.reading?.({ at: 9, sequence: 9 })
-  current.listener.snapshot(present([]), { at: 10, sequence: 10 })
+  current.listener.snapshot(present(['replacement-window']), { at: 10, sequence: 10 })
+  assert.equal(f.store.terminal(replacementId), undefined)
+  assert.equal(canvas().nodes[0]?.id, terminal('replacement-window'))
+  current.listener.reading?.({ at: 11, sequence: 11 })
+  current.listener.snapshot(present([]), { at: 12, sequence: 12 })
   assert.deepEqual(canvas().nodes, [])
 })
 

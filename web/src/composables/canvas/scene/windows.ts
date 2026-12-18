@@ -1,7 +1,7 @@
 import { nextTick, reactive, shallowRef } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { segment, uuid, write } from '../../../api/api.ts'
+import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { focusWindow } from '../../terminal/terminals.ts'
 import { confirmAction } from '../../workspace/dialogs.ts'
@@ -80,7 +80,7 @@ export function useCanvasWindows(scene: CanvasScene) {
     try {
       const created =
         destination?.created ||
-        (await write<{ spaceId: string; windowId: string }>(
+        (await write<{ spaceId: string; windowId: string; terminalId: string }>(
           `${runtimePath(runtimeId)}/spaces${spaceId ? `/${segment(spaceId)}/windows` : ''}`,
           'POST',
           {
@@ -92,7 +92,7 @@ export function useCanvasWindows(scene: CanvasScene) {
       if (destination) {
         destination.created ||= {
           type: 'terminal',
-          id: uuid(),
+          id: 'terminalId' in created ? created.terminalId : created.id,
           runtimeId,
           spaceId: created.spaceId,
           windowId: created.windowId,

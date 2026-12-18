@@ -40,11 +40,10 @@ const note = (id: string): CanvasNode => ({
   width: 300,
   height: 200,
 })
-const asset = (id: string, assetId: string): CanvasNode => ({
+const asset = (id: string): CanvasNode => ({
   id,
   type: 'asset',
-  assetId,
-  asset: { id: assetId } as AssetCanvasNode['asset'],
+  asset: { id } as AssetCanvasNode['asset'],
   x: 0,
   y: 0,
   width: 320,
@@ -61,20 +60,19 @@ test('a window is found by its runtime and window, not by an equal id in another
   assert.equal(nodeForWindow(second, 'b', 'w1')?.id, 'card')
 })
 
-test('a card is found by its node, and an Asset also by the Asset it shows', () => {
-  const target = canvas('target', [note('n'), asset('a1', 'asset-1'), terminal('t', 's', 'w')])
+test('all cards use their resource id', () => {
+  const target = canvas('target', [note('n'), asset('asset-1'), terminal('t', 's', 'w')])
   assert.equal(nodeForCard(target, 'n')?.id, 'n')
-  assert.equal(nodeForCard(target, 'missing', 'asset-1')?.id, 'a1')
-  assert.equal(nodeForCard(target, 'a1', 'asset-1')?.id, 'a1')
+  assert.equal(nodeForCard(target, 'asset-1')?.id, 'asset-1')
   assert.equal(nodeForCard(target, 'missing'), undefined)
-  assert.equal(nodeForCard(target, 'missing', 'asset-2'), undefined)
+  assert.equal(nodeForCard(target, 'asset-2'), undefined)
 })
 
 test('canvases are listed in the given order and only when they hold the window or card', () => {
   const canvases = [
     canvas('one', [terminal('t1', 'a', 'w1')]),
     canvas('two', [note('n')]),
-    canvas('three', [terminal('t2', 'a', 'w1'), asset('a1', 'asset-1')]),
+    canvas('three', [terminal('t2', 'a', 'w1'), asset('asset-1')]),
   ]
   assert.deepEqual(
     canvasesWithWindow(canvases, 'a', 'w1').map((item) => item.id),
@@ -85,7 +83,7 @@ test('canvases are listed in the given order and only when they hold the window 
     ['two'],
   )
   assert.deepEqual(
-    canvasesWithCard(canvases, 'nope', 'asset-1').map((item) => item.id),
+    canvasesWithCard(canvases, 'asset-1').map((item) => item.id),
     ['three'],
   )
   assert.deepEqual(canvasesWithWindow(canvases, 'a', 'absent'), [])

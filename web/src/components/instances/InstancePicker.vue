@@ -29,7 +29,7 @@ import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../ActionDialog.vue'
 import DeviceSettings from '../settings/DeviceSettings.vue'
-import { device, selectedAvatar, avatarProps } from '../../composables/workspace/presence'
+import { device } from '../../composables/workspace/device'
 
 const props = defineProps<{
   beforeChange?: () => Promise<boolean>
@@ -273,12 +273,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
       :title="`${device.name} · ${username} · ${activeInstance.name}`"
       :aria-label="`${device.name} · ${t('account.title')}: ${username} · ${activeInstance.name}`"
     >
-      <UAvatar
-        v-bind="avatarProps(device.name, selectedAvatar(device))"
-        color="primary"
-        size="sm"
-        class="justify-self-center ring ring-primary/25"
-      />
+      <UAvatar :src="device.avatar" :alt="device.name" size="sm" class="justify-self-center" />
       <span>
         {{ device.name }}
         <small>{{ username }} · {{ activeInstance.name }}</small>

@@ -2,7 +2,12 @@
 // server keeps no copy, only a digest so that a read which found nothing new is not sent.
 import { hash } from 'node:crypto'
 import { Events } from './channels.ts'
-import { runtimeFailureStatus, type RuntimeListing, type RuntimeResource } from './runtimes.ts'
+import {
+  publicResources,
+  runtimeFailureStatus,
+  type RuntimeListing,
+  type RuntimeResource,
+} from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
 import {
@@ -123,6 +128,10 @@ export class ConnectionWatchers implements Disposable {
           read,
         ),
       failed: (error) => {
+        if (this.watched.get(runtime.id) !== entry) return
+        // A failure replayed synchronously on joining predates this watch.
+        if (entry.following && runtime.runtime === 'herdr')
+          this.options.store.automation.loseRuntime(runtime.id)
         const read = readMark()
         this.publish(entry, {
           status: runtimeFailureStatus(error),
@@ -158,7 +167,7 @@ export class ConnectionWatchers implements Disposable {
   ) {
     if (this.watched.get(entry.runtime.id) !== entry) return
     const { runtime } = entry
-    let resource = this.options.project(runtime, {
+    const resource = publicResources(this.options.store, {
       id: runtime.id,
       runtime: runtime.runtime,
       name: runtime.name,
@@ -170,25 +179,24 @@ export class ConnectionWatchers implements Disposable {
       read &&
       entry.readRevision !== undefined
     ) {
-      const removed = this.options.store.removeMissingWindowReferences(
+      const present = new Map(
+        resource.spaces.flatMap((space) =>
+          space.windows.map((window) => [window.id, window.terminalId] as const),
+        ),
+      )
+      const applied = this.options.store.reconcileWindowReferences(
         runtime,
-        resource.spaces.flatMap((space) => space.windows.map((window) => window.id)),
+        present,
         entry.readRevision,
       )
       entry.readRevision = undefined
-      if (removed)
-        resource = this.options.project(runtime, {
-          id: runtime.id,
-          runtime: runtime.runtime,
-          name: runtime.name,
-          ...listed,
-        })
-      else entry.following.refresh()
+      if (!applied) entry.following.refresh()
     }
-    const digest = digestOf(resource)
+    const projected = this.options.project(runtime, resource)
+    const digest = digestOf(projected)
     if (digest === entry.sent) return
     entry.sent = digest
-    this.changes.emit(resource)
+    this.changes.emit(projected)
   }
   private stop() {
     this.running = false

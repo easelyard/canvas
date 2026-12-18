@@ -12,6 +12,7 @@ import FeaturesDialog from './FeaturesDialog.vue'
 import SettingsGroupDialog from './SettingsGroupDialog.vue'
 import AssetVersionLimit from './AssetVersionLimit.vue'
 import RecordingLimits from './RecordingLimits.vue'
+import DeviceHistorySettings from './DeviceHistorySettings.vue'
 import AutomationSettings from './AutomationSettings.vue'
 import InstallCommand from '../InstallCommand.vue'
 import CliSettingsFields from './CliSettingsFields.vue'
@@ -214,7 +215,15 @@ function reloadPage() {
   if (canReload.value) window.location.reload()
 }
 const subdialog = ref<
-  'terminal' | 'terminalTheme' | 'font' | 'features' | 'recording' | 'cli' | 'automation' | 'assets'
+  | 'terminal'
+  | 'terminalTheme'
+  | 'font'
+  | 'features'
+  | 'recording'
+  | 'cli'
+  | 'automation'
+  | 'assets'
+  | 'devices'
 >()
 // One row layout for every setting; status text sits under the label.
 const field = settingsField
@@ -685,6 +694,11 @@ defineExpose({ close })
                   {{ t('common.open') }}
                 </UButton>
               </UFormField>
+              <UFormField :label="t('devices.title')" orientation="horizontal" :ui="field">
+                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'devices'">
+                  {{ t('common.open') }}
+                </UButton>
+              </UFormField>
             </section>
           </template>
         </UTabs>
@@ -772,6 +786,13 @@ defineExpose({ close })
     @close="subdialog = undefined"
   >
     <AutomationSettings :field="field" :settings="settings.automation" />
+  </SettingsGroupDialog>
+  <SettingsGroupDialog
+    :open="open && subdialog === 'devices'"
+    :title="t('devices.title')"
+    @close="subdialog = undefined"
+  >
+    <DeviceHistorySettings :field="field" :settings="settings.devices" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'assets'"

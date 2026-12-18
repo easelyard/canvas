@@ -757,7 +757,12 @@ export class AutomationRecords {
    */
   observe(
     target: Pick<AutomationWindow, 'runtimeId'>,
-    listed: { windows: ReadonlySet<string>; panes: ReadonlySet<string>; boot?: string },
+    listed: {
+      windows: ReadonlySet<string>
+      panes: ReadonlySet<string>
+      boot?: string
+      readAt?: number
+    },
     read: number,
   ): boolean {
     // A new boot's windows are others, whatever ids it gives again: nothing made under the old
@@ -772,9 +777,9 @@ export class AutomationRecords {
       const stale = new Set(
         this.db
           .prepare(
-            'SELECT window_id FROM automation_terminals WHERE connection_id=? AND runtime_id=? AND retired_at IS NULL',
+            'SELECT window_id FROM automation_terminals WHERE connection_id=? AND runtime_id=? AND retired_at IS NULL AND issued_at<=?',
           )
-          .all(connectionId, runtimeId)
+          .all(connectionId, runtimeId, listed.readAt ?? Number.MAX_SAFE_INTEGER)
           .map((row) => String(row.window_id))
           .filter((windowId) => !listed.windows.has(windowId)),
       )
@@ -817,43 +822,6 @@ export class AutomationRecords {
           .run(connectionId, runtimeId, read).changes > 0 || changed
     if (changed) this.changed()
     return changed
-  }
-  /**
-   * The id of a window of this connection, issued the first time it is seen and kept until the
-   * window closes or the connection reboots: what every command names it by. A retired id never
-   * names another window.
-   */
-  terminalId(runtimeId: string, windowId: string, boot: string | undefined): string {
-    const connectionId = this.connectionId(runtimeId)
-    const live = this.db
-      .prepare(
-        'SELECT id FROM automation_terminals WHERE connection_id=? AND runtime_id=? AND window_id=? AND retired_at IS NULL',
-      )
-      .get(connectionId, runtimeId, windowId)
-    if (live) return String(live.id)
-    let id: string
-    do id = newId('terminal', randomBytes(12))
-    while (this.db.prepare('SELECT 1 FROM automation_terminals WHERE id=?').get(id))
-    this.db
-      .prepare(
-        'INSERT INTO automation_terminals(id,connection_id,runtime_id,window_id,boot,issued_at) VALUES(?,?,?,?,?,?)',
-      )
-      .run(id, connectionId, runtimeId, windowId, boot ?? '', this.now())
-    return id
-  }
-  /** The window an id names now; a retired id names none. */
-  terminal(id: string): AutomationWindow | undefined {
-    const row = this.db
-      .prepare(
-        'SELECT connection_id, runtime_id, window_id FROM automation_terminals WHERE id=? AND retired_at IS NULL',
-      )
-      .get(id)
-    return row
-      ? {
-          runtimeId: String(row.runtime_id),
-          windowId: String(row.window_id),
-        }
-      : undefined
   }
   /** Retires the ids of these windows, and of every window of a connection that rebooted. */
   private retireTerminals(

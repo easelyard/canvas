@@ -132,6 +132,8 @@ export function useCanvasPaging(scene: CanvasScene) {
       current.value = page
       pin()
     }
+    const target = nodes.value.find((n) => n.type === 'terminal' && windowKey(n.data) === page.id)
+    if (target) scene.presence.activity(target.id)
     void fit(true)
   }
   /** Switch Overview between the free camera and window-by-window browsing. */

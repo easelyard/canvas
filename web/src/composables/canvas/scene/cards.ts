@@ -74,6 +74,7 @@ export function useCardActions(scene: CanvasScene) {
       if (scene.paging.active.value) scene.paging.showWindow(node)
       scene.camera.queueResize()
       scene.focus.maximizeTerminal(node)
+      scene.presence.activity(id)
     }
   }
   function cardAction(action: string, id: string) {
@@ -83,6 +84,7 @@ export function useCardActions(scene: CanvasScene) {
     else if (action === 'focus') {
       scene.menus.canvas.value = false
       scene.focus.maximizeCard(id)
+      scene.presence.activity(id)
     } else if (action === 'canvases') {
       const canvas = scene.canvas.value,
         node = canvas?.nodes.find((item) => item.id === id)
@@ -92,7 +94,6 @@ export function useCardActions(scene: CanvasScene) {
             kind: 'card',
             canvasId: canvas.id,
             nodeId: node.id,
-            ...(node.type === 'asset' ? { assetId: node.assetId } : {}),
           },
         })
     }

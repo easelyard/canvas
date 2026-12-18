@@ -129,8 +129,6 @@ const live = new LiveService({ store, terminals })
 // A session holding a window locks every browser's input to it, and its recording marks that.
 const uploads = new UploadService(terminals)
 const automation = new AutomationService({
-  presence: () =>
-    store.presence.list().map(({ avatar: _avatar, tab: _tab, id: _id, ...device }) => device),
   store,
   resources: listResources,
   control: terminalControl,
@@ -139,7 +137,6 @@ const automation = new AutomationService({
   live,
   follow: followResources,
 })
-watchers.changes.subscribe((resource) => automation.observe(resource))
 const originPreviews = new OriginPreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
 const socketSessions = new WeakMap<WebSocket, string>()

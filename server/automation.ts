@@ -32,6 +32,7 @@ import { HerdrApiError } from './herdr/api.ts'
 import {
   DEFAULT_WAIT_SECONDS,
   paneAddress,
+  observeResources,
   type PaneResource,
   type RuntimeListing,
   type RuntimeResource,
@@ -191,7 +192,6 @@ export interface AutomationOptions {
   recordings?: Pick<RecordingService, 'mark'> &
     Partial<Pick<RecordingService, 'current' | 'start' | 'stop' | 'clip'>>
   live?: LiveService
-  presence?(): readonly object[]
   /** Follows a connection's listing, as the browsers' watches do (followResources). */
   follow?(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
@@ -256,6 +256,7 @@ export class AutomationService implements Disposable {
     // of another start of herdr, whose window ids are the old ones again.
     for (const runtime of this.store.list<Runtime>('runtime'))
       if (runtime.runtime === 'herdr') this.records.loseRuntime(runtime.id)
+    this.store.on('unplace', this.unplaced)
     this.store.on('change', this.reconcile)
     this.reconcile()
     this.sweep()
@@ -289,10 +290,10 @@ export class AutomationService implements Disposable {
     rules: Array<{ operation: Permission; decision: Decision | null }>,
   ) {
     if (!isId('terminal', target)) return this.records.setRules(id, target, rules)
-    const window = this.records.terminal(target)
+    const window = this.store.terminal(target)
     if (!window) return false
     const terminal = await this.targetNames(window)
-    return !!this.records.terminal(target) && this.records.setRules(id, target, rules, terminal)
+    return !!this.store.terminal(target) && this.records.setRules(id, target, rules, terminal)
   }
   stopEdit(edit: Pick<Edit, 'kind' | 'id' | 'sessionId' | 'undo'>) {
     return this.workspace.stop(edit, true)
@@ -322,9 +323,9 @@ export class AutomationService implements Disposable {
     access: AutomationAccess | 'deny' | null,
   ) {
     if (!this.records.session(sessionId) || !this.store.acceptsWindow(window)) return false
-    const id = this.records.terminalId(window.runtimeId, window.windowId, undefined)
+    const id = this.store.terminalId(window.runtimeId, window.windowId)
     const target = await this.targetNames(window)
-    if (!this.records.terminal(id)) return false
+    if (!this.store.terminal(id)) return false
     const grant = access === 'deny' ? null : access
     if (!this.records.setGrant(sessionId, target, grant)) return false
     const decisions = [
@@ -382,28 +383,6 @@ export class AutomationService implements Disposable {
     return true
   }
 
-  /**
-   * What a connection lists now: a session whose pane or terminal is gone ends, and a takeover of
-   * a window that is gone is released. A person's own mark on a window stays until they end it.
-   */
-  observe(resource: RuntimeResource) {
-    const resolved = this.store.resolveRuntime(resource.id)
-    if (resource.status !== 'online' || !resolved) return
-    const runtime = resolved.runtime
-    const windows = resource.spaces.flatMap((space) => space.windows)
-    this.records.observe(
-      { runtimeId: runtime.id },
-      {
-        windows: new Set(windows.map((window) => window.id)),
-        panes: new Set(
-          windows.flatMap((window) => window.panes.flatMap((p) => paneAddress(runtime, p) ?? [])),
-        ),
-        ...(resource.bootId ? { boot: resource.bootId } : {}),
-      },
-      resource.readSequence,
-    )
-  }
-
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
   sweep() {
     const settings = this.store.settings().automation
@@ -427,6 +406,7 @@ export class AutomationService implements Disposable {
    * whose session no longer holds its window; and when the held windows changed, every browser
    * is told whether it may type.
    */
+  private readonly unplaced = (canvas: string, id: string) => this.workspace.unplaced(canvas, id)
   private readonly reconcile = () => {
     const defaults = this.store.settings().cli
     const connections = new Map(
@@ -526,7 +506,7 @@ export class AutomationService implements Disposable {
       let joining = true
       const following = follow(connection, {
         snapshot: (listing, read) =>
-          this.observe({
+          observeResources(this.store, {
             id: connection.id,
             runtime: connection.runtime,
             name: connection.name,
@@ -694,7 +674,7 @@ export class AutomationService implements Disposable {
       // What the connection lists now: closed panes end their sessions, and the terminal server's
       // boot is known before a session of it starts, so that a new boot ends it.
       const resource = await this.options.resources(connection).catch(() => undefined)
-      if (resource) this.observe(resource)
+      if (resource) observeResources(this.store, resource)
       // A CLI gone meanwhile starts nothing.
       signal.throwIfAborted()
       // A connection runs a few sessions at once; one more is refused, and its CLI is told which
@@ -799,7 +779,7 @@ export class AutomationService implements Disposable {
           },
           listings: async () => {
             const listings = await this.listings()
-            for (const { resource } of listings) this.observe(resource)
+            for (const { resource } of listings) observeResources(this.store, resource)
             return listings
           },
           ask: (operation, target, label, window) =>
@@ -943,7 +923,7 @@ export class AutomationService implements Disposable {
     }
     if (found.windowId) {
       const resource = await this.options.resources(connection).catch(() => undefined)
-      if (resource) this.observe(resource)
+      if (resource) observeResources(this.store, resource)
     }
     return this.current(found)
   }
@@ -987,7 +967,7 @@ export class AutomationService implements Disposable {
     const operation = access === 'read' ? 'terminals.read' : 'terminals.take'
     if (session.preset === 'view' && access === 'take') return 'deny'
     if (this.records.granted(session.id, window, access)) return 'allow'
-    const id = this.records.terminalId(window.runtimeId, window.windowId, undefined)
+    const id = this.store.terminalId(window.runtimeId, window.windowId)
     const policy = this.records.rule(session.id, operation, id)
     if (policy) return policy
     if (access === 'read' && this.holds(session, window)) return 'allow'
@@ -1156,7 +1136,7 @@ export class AutomationService implements Disposable {
    */
   private async resolve(target: string): Promise<Resolved> {
     const named = parseId('terminal', target)
-    const window = named ? this.records.terminal(named) : undefined
+    const window = named ? this.store.terminal(named) : undefined
     if (!window) throw new Refused('automation-target-not-found')
     const resolved = this.store.resolveRuntime(window.runtimeId)
     if (!resolved) throw new Refused('automation-target-not-found')
@@ -1164,8 +1144,8 @@ export class AutomationService implements Disposable {
     const resource = await this.options.resources(connection)
     if (resource.status !== 'online') throw new Refused('automation-offline')
     // What a connection lists when it is used is what automation knows of it.
-    this.observe(resource)
-    if (!this.records.terminal(named!)) throw new Refused('automation-target-not-found')
+    observeResources(this.store, resource)
+    if (!this.store.terminal(named!)) throw new Refused('automation-target-not-found')
     const found = resource.spaces
       .flatMap((space) => space.windows)
       .find((item) => item.id === window.windowId)
@@ -1192,7 +1172,7 @@ export class AutomationService implements Disposable {
     const takeovers = this.records.takeovers()
     const result = []
     for (const { connection, resource } of await this.listings()) {
-      this.observe(resource)
+      observeResources(this.store, resource)
       for (const space of resource.spaces)
         for (const window of space.windows) {
           const key = { runtimeId: connection.id, windowId: window.id }
@@ -1202,7 +1182,7 @@ export class AutomationService implements Disposable {
           // What the session may do here without asking, as the page shows it. Listing names and
           // titles is discovery, not access: a session with no rights still has to find the
           // terminal it means before it can ask for it.
-          const terminalId = this.records.terminalId(connection.id, window.id, resource.bootId)
+          const terminalId = this.store.terminalId(connection.id, window.id, resource.bootId)
           const origin = this.records
             .sessions()
             .some((item) => item.runtimeId === key.runtimeId && item.windowId === key.windowId)
@@ -1292,6 +1272,7 @@ export class AutomationService implements Disposable {
 
   [Symbol.dispose]() {
     clearInterval(this.sweeper)
+    this.store.off('unplace', this.unplaced)
     this.store.off('change', this.reconcile)
     for (const { following } of this.followed.values()) following[Symbol.dispose]()
     this.followed.clear()

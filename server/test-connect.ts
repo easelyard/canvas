@@ -27,7 +27,7 @@ import type {
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
 import { buildInfo } from './build-info.ts'
-import { currentSequence } from './sequence.ts'
+import { readMark } from './sequence.ts'
 import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
 import { cliArgs } from '../cli/test-cli.ts'
 import { saveConfig } from '../cli/config.ts'
@@ -109,8 +109,7 @@ export async function connectFixture(t: TestContext) {
   } = {}
   const resources = async (): Promise<RuntimeResource> => {
     // As a runtime's: when the read began, before the windows were looked at.
-    const readAt = Date.now(),
-      readSequence = currentSequence()
+    const { at: readAt, sequence: readSequence } = readMark()
     await slow.listing?.()
     return {
       id: runtime.id,
@@ -366,7 +365,7 @@ export async function connectFixture(t: TestContext) {
     follows,
     watch,
     /** A fake window's stable id, as `ls` prints it. */
-    terminalId: (windowId: string) => store.automation.terminalId(runtime.id, windowId, undefined),
+    terminalId: (windowId: string) => store.terminalId(runtime.id, windowId),
     /** A new service over the same records, as after Canvas restarts. */
     restart: () => new AutomationService(automationOptions),
     canvas,

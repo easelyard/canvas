@@ -20,16 +20,8 @@ export function nodeForWindow(
   )
 }
 
-/** The node a canvas shows of a card: the same node, or another reference to the same Asset. */
-export function nodeForCard(
-  canvas: Pick<Canvas, 'nodes'>,
-  nodeId: string,
-  assetId?: string,
-): CanvasNode | undefined {
-  return canvas.nodes.find(
-    (node) =>
-      node.id === nodeId || (!!assetId && node.type === 'asset' && node.assetId === assetId),
-  )
+export function nodeForCard(canvas: Pick<Canvas, 'nodes'>, nodeId: string): CanvasNode | undefined {
+  return canvas.nodes.find((node) => node.id === nodeId)
 }
 
 /** Every canvas that shows a window, in the order given (the sidebar's). */
@@ -42,12 +34,8 @@ export function canvasesWithWindow(
 }
 
 /** Every canvas that shows a card, in the order given. */
-export function canvasesWithCard(
-  canvases: readonly Canvas[],
-  nodeId: string,
-  assetId?: string,
-): Canvas[] {
-  return canvases.filter((canvas) => !!nodeForCard(canvas, nodeId, assetId))
+export function canvasesWithCard(canvases: readonly Canvas[], nodeId: string): Canvas[] {
+  return canvases.filter((canvas) => !!nodeForCard(canvas, nodeId))
 }
 
 /** The gap between cards that join a canvas, and between their rows. */
@@ -85,12 +73,12 @@ export function placeTerminalNodes(
   canvas: Pick<Canvas, 'nodes'>,
   items: readonly WindowRef[],
   sizeOf: (item: WindowRef) => WindowSize,
-  nextId: () => string,
+  idOf: (item: WindowRef) => string,
 ): TerminalCanvasNode[] {
   const sizes = items.map(sizeOf)
   return placeBelow(canvas, sizes).map((at, index) => ({
     type: 'terminal',
-    id: nextId(),
+    id: idOf(items[index]!),
     runtimeId: items[index]!.runtimeId,
     spaceId: items[index]!.spaceId,
     windowId: items[index]!.windowId,

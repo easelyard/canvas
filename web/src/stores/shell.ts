@@ -17,7 +17,7 @@ import type { MembershipTarget } from '../composables/workspace/membership-actio
 
 /** The Features that have a page of their own over the workspace. */
 export interface FeaturePage {
-  feature: 'assets' | 'notes' | 'automation'
+  feature: 'assets' | 'notes' | 'automation' | 'devices'
   focus?: string
   /** Moves on each explicit arrival so repeating the same focus still reveals it. */
   seq?: number
@@ -51,7 +51,7 @@ export const useShellStore = defineStore('shell', () => {
   const scanTarget = shallowRef<ScanTarget | null>(null)
   /** The card whose canvases are being chosen; it opens in the scene's own tree, which it needs. */
   const membershipTarget = shallowRef<MembershipTarget | null>(null)
-  /** A Feature's page shown over the workspace; with an id, that Asset or session is shown first. */
+  /** A Feature's page shown over the workspace; with an id, show the corresponding detail. */
   const featurePage = shallowRef<FeaturePage | null>(null)
   /** The canvas whose background is being edited. */
   const backgroundCanvas = shallowRef<Canvas | null>(null)

@@ -1,19 +1,31 @@
-import { deviceView } from '../../shared/presence.ts'
 // The shared state, settings and navigation order.
 import { z } from 'zod'
 import { Hono } from 'hono'
+import { idPattern } from '../../shared/ids.ts'
+import { deviceReport } from '../../shared/presence.ts'
 import { settingsPatchSchema } from '../settings.ts'
 import type { AppEnv } from './context.ts'
 
+const deviceId = z.string().regex(idPattern('device'))
+const historyQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().positive().max(200).optional(),
+})
+
 export const workspaceApi = new Hono<AppEnv>()
   .post('/api/presence', async (c) => {
-    const view = deviceView.parse(await c.req.json())
-    const { presence } = c.var.app.store
-    presence.update(c.var.session, view)
-    return c.json(presence.list().filter((other) => other.id !== view.id))
+    const report = deviceReport.parse(await c.req.json())
+    if (!c.var.app.store.presence.update(c.var.session, report))
+      return c.json({ error: 'Device stream unavailable' }, 409)
+    return c.json({ ok: true })
   })
-  .delete('/api/presence/:tab', (c) => {
-    c.var.app.store.presence.remove(c.var.session, c.req.param('tab'))
+  .get('/api/devices/:id/history', (c) => {
+    const id = deviceId.parse(c.req.param('id'))
+    const { before, limit } = historyQuery.parse(c.req.query())
+    return c.json(c.var.app.store.presence.history(id, before, limit))
+  })
+  .delete('/api/devices/:id/history', (c) => {
+    c.var.app.store.presence.clear(deviceId.parse(c.req.param('id')))
     return c.json({ ok: true })
   })
   .get('/api/state', (c) => {

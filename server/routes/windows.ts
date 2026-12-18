@@ -190,15 +190,9 @@ export const windowsApi = new Hono<AppEnv>()
   .post(`${runtimePath}/spaces`, async (c) => {
     const { store } = c.var.app
     const { name, sourceSpaceId, referenceWindowId } = createSpaceSchema.parse(await c.req.json())
-    return c.json(
-      await runtimes.createSpace(
-        runtime(store, c.req.param('runtimeId')),
-        name,
-        sourceSpaceId,
-        referenceWindowId,
-      ),
-      201,
-    )
+    const target = runtime(store, c.req.param('runtimeId'))
+    const created = await runtimes.createSpace(target, name, sourceSpaceId, referenceWindowId)
+    return c.json({ ...created, terminalId: store.terminalId(target.id, created.windowId) }, 201)
   })
   .patch(`${runtimePath}/spaces/:space`, async (c) => {
     const { store } = c.var.app
@@ -216,15 +210,14 @@ export const windowsApi = new Hono<AppEnv>()
   .post(`${runtimePath}/spaces/:space/windows`, async (c) => {
     const { store } = c.var.app
     const { name, referenceWindowId } = createWindowSchema.parse(await c.req.json())
-    return c.json(
-      await runtimes.createWindow(
-        runtime(store, c.req.param('runtimeId')),
-        c.req.param('space'),
-        name,
-        referenceWindowId,
-      ),
-      201,
+    const target = runtime(store, c.req.param('runtimeId'))
+    const created = await runtimes.createWindow(
+      target,
+      c.req.param('space'),
+      name,
+      referenceWindowId,
     )
+    return c.json({ ...created, terminalId: store.terminalId(target.id, created.windowId) }, 201)
   })
   .patch(`${windowPath}`, async (c) => {
     const { store } = c.var.app

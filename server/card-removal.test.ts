@@ -33,7 +33,7 @@ async function fixture(t: TestContext) {
   const connection = createTestConnection(store, { name: 'Native' })
   const runtime = createTestRuntime(store, connection)
   const terminal: CanvasNode = {
-    id: 'terminal',
+    id: store.terminalId(runtime.id, 'window'),
     type: 'terminal',
     runtimeId: runtime.id,
     spaceId: 'space',
@@ -109,7 +109,7 @@ test('remove is immediate and undo restores only its reference, geometry and cur
     original,
   )
   assert.equal(f.current().name, 'Renamed elsewhere')
-  assert.equal(f.current().nodes.find((node) => node.id === 'terminal')!.x, 900)
+  assert.equal(f.current().nodes.find((node) => node.id === f.terminal.id)!.x, 900)
   const revision = f.store.revision
   assert.equal((await f.undo(first.undo.token)).status, 200)
   assert.equal(f.store.revision, revision)
@@ -125,7 +125,7 @@ test('remove is immediate and undo restores only its reference, geometry and cur
   assert.equal(missing.undo, null)
   assert.equal(missing.lastReference, false)
   assert.equal(
-    (await f.remove('terminal')).lastReference,
+    (await f.remove(f.terminal.id)).lastReference,
     false,
     'removing a terminal reference does not delete its native window',
   )
@@ -169,12 +169,13 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
     'connection',
     'endpoint',
     'native-close',
+    'lost',
     'session',
     'other-sessions',
   ] as const)
     await t.test(mutation, async (t) => {
       const f = await fixture(t),
-        result = await f.remove('terminal')
+        result = await f.remove(f.terminal.id)
       if (mutation === 'canvas') {
         f.store.remove('canvas', f.canvas.id)
         f.store.put('canvas', { ...f.canvas, nodes: [] })
@@ -185,6 +186,7 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
       }
       if (mutation === 'endpoint')
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'other-host' })
+      if (mutation === 'lost') f.store.automation.loseRuntime(f.runtime.id)
       if (mutation === 'native-close')
         f.store.removeWindowReferences(f.store.requireRuntime(f.runtime.id).runtime, [
           f.terminal.type === 'terminal' ? f.terminal.windowId : '',
@@ -198,7 +200,7 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
         f.store.addSession('first')
       }
       assert.equal((await f.undo(result.undo!.token)).status, 404)
-      assert(!f.current().nodes.some((node) => node.id === 'terminal'))
+      assert(!f.current().nodes.some((node) => node.id === f.terminal.id))
     })
 })
 

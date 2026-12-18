@@ -1,5 +1,5 @@
 // A connection's runtime, whichever it is: its resources, spaces, windows and terminals.
-import type { RuntimeConnection } from './state.ts'
+import type { RuntimeConnection, Store } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'
@@ -210,6 +210,41 @@ export async function listResources(runtime: RuntimeConnection): Promise<Runtime
     result.error = error instanceof Error ? error.message : 'Connection failed'
   }
   return result
+}
+
+/** Reconcile the native listing before using any public id, including after a restart. */
+export function observeResources(store: Store, resource: RuntimeResource) {
+  const resolved = store.resolveRuntime(resource.id)
+  if (resource.status !== 'online' || !resolved) return
+  const runtime = resolved.runtime
+  const windows = resource.spaces.flatMap((space) => space.windows)
+  store.automation.observe(
+    { runtimeId: runtime.id },
+    {
+      readAt: resource.readAt,
+      windows: new Set(windows.map((window) => window.id)),
+      panes: new Set(
+        windows.flatMap((window) => window.panes.flatMap((p) => paneAddress(runtime, p) ?? [])),
+      ),
+      ...(resource.bootId ? { boot: resource.bootId } : {}),
+    },
+    resource.readSequence,
+  )
+}
+
+/** HTTP and SSE expose the same ids that Automation uses. */
+export function publicResources(store: Store, resource: RuntimeResource) {
+  observeResources(store, resource)
+  return {
+    ...resource,
+    spaces: resource.spaces.map((space) => ({
+      ...space,
+      windows: space.windows.map((window) => ({
+        ...window,
+        terminalId: store.terminalId(resource.id, window.id, resource.bootId),
+      })),
+    })),
+  }
 }
 
 /**

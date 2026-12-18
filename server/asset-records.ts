@@ -660,7 +660,7 @@ export class AssetRecords {
       const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       for (const canvas of this.store.list<Canvas>('canvas')) {
         const nodes = canvas.nodes.filter((node, index) => {
-          if (node.type !== 'asset' || node.assetId !== id) return true
+          if (node.type !== 'asset' || node.id !== id) return true
           cards.push({ canvasId: canvas.id, index, node })
           return false
         })

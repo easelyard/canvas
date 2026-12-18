@@ -415,7 +415,11 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     for (const body of [{}, { name: '  ', sourceSpaceId: 'w1' }]) {
       const response = await call('spaces', 'POST', body)
       assert.equal(response.status, 201)
-      assert.deepEqual(await response.json(), { spaceId: 'w2', windowId: 'w2:t1' })
+      assert.deepEqual(await response.json(), {
+        spaceId: 'w2',
+        windowId: 'w2:t1',
+        terminalId: store.terminalId(storedRuntime.id, 'w2:t1'),
+      })
       assert.equal(
         Object.hasOwn(requests.at(-1)!.params, 'label'),
         false,
@@ -424,7 +428,11 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     }
     const createdTab = await call('spaces/w1/windows', 'POST', {})
     assert.equal(createdTab.status, 201)
-    assert.deepEqual(await createdTab.json(), { spaceId: 'w1', windowId: 'w1:t3' })
+    assert.deepEqual(await createdTab.json(), {
+      spaceId: 'w1',
+      windowId: 'w1:t3',
+      terminalId: store.terminalId(storedRuntime.id, 'w1:t3'),
+    })
     for (const path of ['spaces/w1', 'spaces/w1/windows/w1:t1'])
       for (const body of [{}, { name: '  ' }])
         assert.equal(

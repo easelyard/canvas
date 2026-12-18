@@ -9,7 +9,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import WindowPickerTree from './WindowPickerTree.vue'
-import { segment, uuid, write } from '../../api/api'
+import { segment, write } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
 import { useWorkspaceStore, windowKey } from '../../stores/workspace'
@@ -49,7 +49,12 @@ async function submit() {
       spaceId: item.space.id,
       windowId: item.window.id,
     }))
-    const nodes = placeTerminalNodes(props.canvas, refs, (item) => workspace.windowSize(item), uuid)
+    const nodes = placeTerminalNodes(
+      props.canvas,
+      refs,
+      (item) => workspace.windowSize(item),
+      (item) => workspace.resourceFor(item).window!.terminalId!,
+    )
     await write(`/api/canvases/${segment(props.canvas.id)}/nodes`, 'POST', { nodes })
     await workspace.sync()
   })

@@ -2,7 +2,8 @@
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
 import { Hono } from 'hono'
 import { requireBackgroundImage, requireSession } from './access.ts'
-import { randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
+import { newId } from '../../shared/ids.ts'
 import { z } from 'zod'
 import {
   canvasSchema,
@@ -11,6 +12,7 @@ import {
   LayoutConflict,
   nodeLayoutSchema,
   type Canvas,
+  type Store,
 } from '../state.ts'
 import { parseWriteMark, reconcileText } from '../write-order.ts'
 import { type LayoutField, type LayoutUpdate } from '../../shared/layout.ts'
@@ -34,6 +36,15 @@ import {
   canvasPatchSchema,
 } from './schemas.ts'
 
+/** A card may only use the id issued for this live window. */
+function validReferences(store: Store, nodes: Canvas['nodes']) {
+  return nodes.every((node) => {
+    if (!isTerminalNode(node)) return true
+    const window = store.terminal(node.id)
+    return window?.runtimeId === node.runtimeId && window.windowId === node.windowId
+  })
+}
+
 const standaloneNoteSchema = noteCreateSchema.pick({ title: true, content: true, color: true })
 
 const noteWriteSchema = notePatchSchema
@@ -44,7 +55,11 @@ export const canvasesApi = new Hono<AppEnv>()
   .post('/api/notes', async (c) => {
     const value = standaloneNoteSchema.parse(await c.req.json())
     return c.json(
-      c.var.app.store.put('note', { id: randomUUID(), ...defaultNoteLayout, ...value }),
+      c.var.app.store.put('note', {
+        id: newId('note', randomBytes(12)),
+        ...defaultNoteLayout,
+        ...value,
+      }),
       201,
     )
   })
@@ -60,6 +75,7 @@ export const canvasesApi = new Hono<AppEnv>()
     const { store } = c.var.app
     const value = canvasSchema.parse(await c.req.json())
     if (value.id) return c.json({ error: 'ID is assigned by the server' }, 400)
+    if (!validReferences(store, value.nodes)) return c.json({ error: 'Terminal changed' }, 409)
     return c.json(store.canvasView(store.put('canvas', value)), 201)
   })
   .patch('/api/canvases/:id', async (c) => {
@@ -85,18 +101,9 @@ export const canvasesApi = new Hono<AppEnv>()
     const { nodes } = nodeListSchema.parse(await c.req.json())
     const canvas = store.get<Canvas>('canvas', id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
+    if (!validReferences(store, nodes)) return c.json({ error: 'Terminal changed' }, 409)
     for (const node of nodes)
-      if (
-        !canvas.nodes.some(
-          (existing) =>
-            existing.id === node.id ||
-            (isTerminalNode(existing) &&
-              isTerminalNode(node) &&
-              existing.runtimeId === node.runtimeId &&
-              existing.windowId === node.windowId),
-        )
-      )
-        canvas.nodes.push(node)
+      if (!canvas.nodes.some((existing) => existing.id === node.id)) canvas.nodes.push(node)
     return c.json(store.canvasView(store.put('canvas', canvasSchema.parse(canvas))))
   })
   .post('/api/canvases/:id/notes', async (c) => {
@@ -107,7 +114,7 @@ export const canvasesApi = new Hono<AppEnv>()
     const canvas = store.get<Canvas>('canvas', id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     const note = {
-      id: randomUUID(),
+      id: newId('note', randomBytes(12)),
       type: 'note' as const,
       ...value,
     }

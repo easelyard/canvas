@@ -5,6 +5,8 @@ export default {
   uploadAvatar: 'Upload avatar',
   deviceName: 'Device name',
   deviceError: 'Choose a valid image up to 8 MB.',
+  avatarColor: 'Avatar color',
+  customColor: 'Custom color',
   avatar: {
     letter: 'Initial',
     monitor: 'Desktop',

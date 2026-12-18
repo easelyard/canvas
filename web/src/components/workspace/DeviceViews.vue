@@ -2,27 +2,41 @@
 import UAvatar from '@nuxt/ui/components/Avatar.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { avatarProps } from '../../composables/workspace/presence'
+import { useTimeFormat } from '../../composables/time-format'
+import { visitDeviceView } from '../../composables/workspace/presence'
 const scene = useCanvasScene()
 const { t } = useI18n()
+const time = useTimeFormat()
+const { peers, preview } = scene.presence
 const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
 const choices = computed(() =>
-  scene.peers.value.map(({ id, name, avatar, canvas, camera, view, page, nodeId }) => ({
-    label: name + ' · ' + scene.workspace.canvasName(canvas),
-    id,
-    avatar: avatarProps(name, avatar),
-    onSelect: () =>
-      scene.visit(
-        canvas,
-        nodeId &&
-          scene.workspace.canvases.find((c) => c.id === canvas)?.nodes.some((n) => n.id === nodeId)
-          ? { fitNodeId: nodeId }
-          : { location: { camera, view, page } },
-      ),
-  })),
+  peers.value.map(({ id, name, avatar, color, views, recent }) => {
+    const view = views[0] ?? recent[0]!
+    const label = [
+      name,
+      view.canvasName,
+      view.resourceName,
+      !views.length && time.when(view.activeAt),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    return {
+      id,
+      label,
+      avatar: { src: avatar, alt: name },
+      color,
+      view,
+      away: !views.length,
+      onSelect: () => {
+        preview.value = undefined
+        return visitDeviceView(scene, view)
+      },
+    }
+  }),
 )
 </script>
 <template>
@@ -36,14 +50,29 @@ const choices = computed(() =>
       :key="peer.id"
       variant="ghost"
       color="neutral"
-      class="rounded-full p-0 hover:ring hover:ring-primary"
+      class="relative rounded-full p-0 hover:ring hover:ring-primary"
       :title="peer.label"
       :aria-label="peer.label"
+      @pointerenter="preview = peer"
+      @pointerleave="preview = undefined"
+      @focus="preview = peer"
+      @blur="preview = undefined"
       @click="peer.onSelect()"
     >
       <UAvatar v-bind="peer.avatar" size="xs" />
+      <UIcon
+        v-if="peer.away"
+        name="i-lucide-clock-3"
+        class="absolute -end-0.5 -bottom-0.5 size-3 rounded-full bg-default text-muted ring ring-default"
+      />
     </UButton>
-    <UDropdownMenu v-if="choices.length > limit" :items="choices.slice(limit)" :modal="false">
+    <UDropdownMenu
+      v-if="choices.length > limit"
+      :items="
+        choices.slice(limit).map(({ label, avatar, onSelect }) => ({ label, avatar, onSelect }))
+      "
+      :modal="false"
+    >
       <UButton
         variant="ghost"
         color="neutral"

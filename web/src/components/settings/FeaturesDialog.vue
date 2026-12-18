@@ -15,6 +15,7 @@ const labels: Record<Feature, string> = {
   assets: 'assets.title',
   notes: 'panels.note.library',
   automation: 'automation.title',
+  devices: 'devices.title',
 }
 function toggle(feature: Feature, enabled: boolean) {
   view.features = allFeatures.filter((item) =>

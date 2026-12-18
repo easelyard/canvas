@@ -330,7 +330,7 @@ export function useCanvasGraph(scene: CanvasScene) {
               terminalNode(
                 {
                   type: 'terminal',
-                  id: `window:${runtime.id}:${space.id}:${window.id}`,
+                  id: window.terminalId!,
                   runtimeId: runtime.id,
                   windowId: window.id,
                   spaceId: space.id,
@@ -373,7 +373,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   function workingSetNodes(): Node[] {
     const windows = new Map<string, Omit<TerminalCanvasNode, 'x' | 'y'>>()
     for (const agent of workspace.workingSetEntries) {
-      const id = `working:${windowKey(agent)}`
+      const id = agent.window.terminalId!
       if (windows.has(id)) continue
       const { spaceId } = workspace.resourceFor({ ...agent, spaceId: '' })
       windows.set(id, {

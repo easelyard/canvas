@@ -37,6 +37,7 @@ export interface PaneResource {
   terminalTitle?: string
 }
 export interface WindowResource {
+  terminalId?: string
   id: string
   name: string
   status: ProgramStatus
@@ -93,7 +94,6 @@ export interface Attachment {
 }
 export interface AssetCanvasNode extends NodeLayout {
   type: 'asset'
-  assetId: string
   asset: AssetView
 }
 export type CanvasNode = TerminalCanvasNode | NoteCanvasNode | AssetCanvasNode

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { icons as lucide } from '@iconify-json/lucide'
 import { VitePWA } from 'vite-plugin-pwa'
 import { notificationWorker, pwaOptions } from './scripts/pwa.ts'
 import vue from '@vitejs/plugin-vue'
@@ -23,7 +24,17 @@ export default defineConfig({
       },
     },
   },
-  define: { __CANVAS_FRONTEND_BUILD__: JSON.stringify(buildInfo) },
+  define: {
+    __CANVAS_FRONTEND_BUILD__: JSON.stringify(buildInfo),
+    __CANVAS_DEVICE_ICONS__: JSON.stringify(
+      Object.fromEntries(
+        ['monitor', 'laptop', 'tablet', 'smartphone'].map((name) => [
+          name,
+          lucide.icons[name].body,
+        ]),
+      ),
+    ),
+  },
   plugins: [
     {
       name: 'canvas-katex-woff2',

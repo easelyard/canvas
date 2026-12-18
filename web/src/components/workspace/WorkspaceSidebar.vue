@@ -178,6 +178,15 @@ async function newCanvas() {
             :agents="() => []"
             @select="openPage('automation')"
           />
+          <CanvasNavItem
+            v-if="view.features.includes('devices')"
+            class="feature-nav-item"
+            icon="i-lucide-monitor-smartphone"
+            :name="t('devices.title')"
+            :active="shell.featurePage?.feature === 'devices'"
+            :agents="() => []"
+            @select="openPage('devices')"
+          />
         </nav>
         <div class="sidebar-divider" role="separator" />
       </template>

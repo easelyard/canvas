@@ -60,6 +60,7 @@ export function mergeLiveResources(
           if (!live) return window
           return {
             ...live,
+            terminalId: window.terminalId,
             panes: live.panes.map((pane) => ({
               ...pane,
               // A pane the server has no title for yet keeps the listed one.

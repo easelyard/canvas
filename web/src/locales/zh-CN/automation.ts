@@ -66,6 +66,7 @@ export default {
     assets_remove: '删除资源',
 
     topology: '查看机器与运行时',
+    devices_history: '查看设备与活动历史',
     presence: '查看活跃设备与视野',
     terminals_read: '读取终端',
     terminals_take: '接管终端',

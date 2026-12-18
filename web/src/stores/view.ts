@@ -12,7 +12,7 @@ import type { ProgramStatus } from '../../../shared/status.ts'
 
 const local = { listenToStorageChanges: false, writeDefaults: false }
 export type PanModifier = 'alt' | 'ctrl-alt' | 'off'
-export const allFeatures = ['working-set', 'assets', 'notes', 'automation'] as const
+export const allFeatures = ['working-set', 'assets', 'notes', 'automation', 'devices'] as const
 export type Feature = (typeof allFeatures)[number]
 
 /** How this browser shows canvases. Filters hide windows; arrangement never does. */

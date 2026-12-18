@@ -5,6 +5,8 @@ export default {
   uploadAvatar: '上传头像',
   deviceName: '设备名称',
   deviceError: '请选择不超过 8 MB 的有效图片',
+  avatarColor: '头像颜色',
+  customColor: '自定义颜色',
   avatar: {
     letter: '首字母',
     monitor: '台式机',

@@ -43,6 +43,18 @@ function color(node: GraphNode) {
   return 'var(--asset-color)'
 }
 
+const deviceFrame = computed(() => {
+  const peer = scene.presence.preview.value
+  if (!peer || peer.view.canvas !== scene.route.canvasId.value) return
+  const { camera, resourceId } = peer.view
+  const node = ordered.value.find((n) => n.id === resourceId)
+  if (!scene.custom.value && node)
+    return { ...node.computedPosition, ...node.dimensions, stroke: peer.color }
+  if (!camera) return
+  const width = peer.view.width / camera.zoom,
+    height = peer.view.height / camera.zoom
+  return { x: camera.x - width / 2, y: camera.y - height / 2, width, height, stroke: peer.color }
+})
 const previewId = ref('')
 const preview = computed(() => flow.findNode(previewId.value))
 watch(expanded, () => (previewId.value = ''))
@@ -154,6 +166,15 @@ function release(event: PointerEvent) {
                   v-bind="node.dimensions"
                 />
               </g>
+              <rect
+                v-if="deviceFrame"
+                v-bind="deviceFrame"
+                class="device-frame"
+                fill="none"
+                vector-effect="non-scaling-stroke"
+                stroke-width="2"
+                pointer-events="none"
+              />
             </g>
           </template>
         </MiniMap>

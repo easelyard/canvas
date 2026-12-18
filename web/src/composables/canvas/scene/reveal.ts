@@ -20,6 +20,7 @@ import {
 } from '../../../utils/canvas/canvas-jump.ts'
 import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types.ts'
 import { windowNode } from './graph.ts'
+import type { FeaturePage } from '../../../stores/shell.ts'
 import type { CanvasScene } from './scene.ts'
 
 type JumpFocus = 'terminal' | 'button' | undefined
@@ -190,7 +191,7 @@ export function useWindowReveal(scene: CanvasScene) {
     )
     const node: TerminalCanvasNode = placed || {
       type: 'terminal',
-      id: `notification:${window.runtimeId}/${window.windowId}`,
+      id: found.window.terminalId!,
       ...window,
       spaceId: found.space.id,
       x: 0,
@@ -252,7 +253,7 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   /** Opens a global Feature page cleanly: leaves layout editing, drops hidden focus and closes any overlay. */
   async function openFeaturePage(
-    feature: 'assets' | 'notes' | 'automation',
+    feature: FeaturePage['feature'],
     focusId?: string,
     options?: { fromNotice?: boolean },
   ) {
@@ -391,6 +392,7 @@ export function useWindowReveal(scene: CanvasScene) {
     const done = jumping.value
     jumping.value = undefined
     if (!done || done.canvasId !== scene.route.canvasId.value) return
+    scene.presence.activity(card.id)
     const { runtimeId, windowId } = done.anchor
     scene.focus.selected.value = { runtimeId, windowId }
     if (!done.focus) return

@@ -159,6 +159,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   }
   function zoom(step: typeof zoomIn) {
     clearFit()
+    scene.presence.navigate()
     void step({ duration: duration(150) })
   }
   /** Bring one card into view without focusing, maximizing or editing it. */
@@ -182,6 +183,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       return
     const target = nodes.value.find((item) => item.id === node.id && item.type === node.type)
     if (!target || !scene.paging.frame()) return
+    scene.presence.activity(target.id)
     if (scene.paging.active.value) {
       if (target.type !== 'terminal') return
       scene.paging.showWindow(target.data)
@@ -299,6 +301,8 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (attempt !== restoration || scene.route.request.value !== request) return
       settled(request, { instance, canvas: id, camera: cameraFromViewport(viewport, area) })
       navigationFit.value = { canvasId: id, id: target.id, pending: false }
+      if (target.type === 'terminal' || target.type === 'note' || target.type === 'asset')
+        scene.presence.activity(target.id)
       if (revealed) void scene.reveal.show()
       return
     }
@@ -393,7 +397,10 @@ export function useCanvasCamera(scene: CanvasScene) {
     mobile: () => shell.mobile,
     editing: () => scene.layout.editing.value,
     gestureCancelled: () => scene.layout.cancelGesture(),
-    onNavigate: clearFit,
+    onNavigate: () => {
+      clearFit()
+      scene.presence.navigate()
+    },
     paging: {
       enabled: () => scene.paging.active.value,
       canMove: (direction) => !!scene.paging.neighbor(direction),

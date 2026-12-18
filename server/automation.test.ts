@@ -978,8 +978,7 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   await invoke('canvases', 'take', id)
   const [a, b] = await Promise.all(
     ['build', 'docs'].map(
-      async (name) =>
-        (await invoke('canvases', 'add', id, '--terminal', f.terminalId(name))).affected[0],
+      async (name) => (await invoke('canvases', 'add', id, f.terminalId(name))).affected[0],
     ),
   )
   await invoke('canvases', 'release', id)
@@ -1001,6 +1000,16 @@ test('workspace: explicit management covers only the new canvas, and undo preser
     Object.fromEntries(canvas.nodes.map((n: { id: string; x: number }) => [n.id, n.x])),
     { [a]: 80, [b]: 300 },
   )
+  await invoke('canvases', 'take', id)
+  await invoke('canvases', 'layout', id, '--nodes', JSON.stringify([{ id: a, x: 200 }]))
+  await invoke('canvases', 'release', id)
+  f.store.addSession('browser')
+  const removal = f.store.removeCard(id, a, 'browser')!
+  f.store.restoreCard(id, removal.undo!.token, 'browser')
+  assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId: start, undo: true }), {
+    restored: 0,
+    skipped: 1,
+  })
 })
 
 test('workspace: drafts append a private section and note rewrites need takeover even in Unsafe', async (t) => {
@@ -1078,4 +1087,34 @@ test('workspace: drafts append a private section and note rewrites need takeover
     JSON.parse((await f.canvas(['automation', 'notes', 'read', id])).stdout).content,
     '- [x] test',
   )
+})
+
+test('workspace: a device history approval does not grant live views or survive revocation', async (t) => {
+  const f = await connectFixture(t)
+  const run = (...args: string[]) => f.canvas(['automation', ...args])
+  const session = (await run('start')).stdout.trim()
+  const id = 'cvd_111111111111'
+  f.store.addSession('browser')
+  using page = f.store.presence.open('browser', () => {})
+  f.store.presence.update('browser', {
+    pageKey: page.pageKey,
+    profile: { id, name: 'Desk', color: '#111111', avatar: 'data:image/png;base64,AAAA' },
+    view: { canvas: 'overview', canvasName: 'Overview', width: 600, height: 400 },
+    interaction: true,
+  })
+  f.automation.setRule(session, 'presence', '', 'deny')
+  const show = run('devices', 'show', id)
+  const [prompt] = await prompted(f)
+  assert.equal(prompt!.operation, 'devices.history')
+  assert.equal(prompt!.windowId, '')
+  f.automation.answer(prompt!.id, 'session')
+  const detail = JSON.parse((await show).stdout).device
+  assert.equal(detail.recent.length, 1)
+  assert.equal(detail.views, undefined)
+  f.automation.setRule(session, 'devices.history', '', 'deny')
+  assert.equal((await run('devices', 'history', id)).code, 1)
+  f.automation.setRule(session, 'presence', '', 'allow')
+  const live = JSON.parse((await run('presence')).stdout).devices[0]
+  assert.equal(live.views[0].canvas, 'overview')
+  assert.equal(live.recent, undefined)
 })

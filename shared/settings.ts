@@ -59,6 +59,11 @@ export const resolveCli = (
   override: Partial<CliSettings> | undefined,
   defaults: CliSettings,
 ): CliSettings => ({ ...defaults, ...override })
+export interface DeviceSettings {
+  /** Zero disables history. The row limit applies across all devices. */
+  historyHours: number
+  historyRows: number
+}
 export interface GlobalSettings {
   contentFont: ContentFontSettings
   terminalTheme: TerminalMode
@@ -69,6 +74,7 @@ export interface GlobalSettings {
   recording: RecordingLimits
   cli: CliSettings
   automation: AutomationSettings
+  devices: DeviceSettings
 }
 /** Recording caps: a normal recording stops and is saved at either; a dashcam keeps no more. */
 export interface RecordingLimits {
@@ -97,4 +103,5 @@ export const defaultSettings = (): GlobalSettings => ({
   recording: defaultRecordingLimits(),
   cli: defaultCliSettings(),
   automation: defaultAutomationSettings(),
+  devices: { historyHours: 24, historyRows: 2000 },
 })

@@ -2,6 +2,7 @@
 import { Hono } from 'hono'
 import { type Connection } from '../state.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
+import type { DeviceEvent } from '../../shared/presence.ts'
 import type { RuntimeResource } from '../runtimes.ts'
 import type { AppEnv } from './context.ts'
 
@@ -20,6 +21,25 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   let listed: Disposable | undefined
   let viewing: Disposable | undefined
   let closed = false
+  let devicesPending = false
+  let avatars = new Map<string, string>()
+  const page = store.presence.open(session, () => {
+    if (closed || !checkSession()) return
+    devicesPending = true
+    flush()
+  })
+  // Compute avatar changes only when sending. A slow stream may skip intermediate reports.
+  const deviceEvent = () => {
+    const devices = store.presence.list()
+    const data: DeviceEvent = {
+      pageKey: page.pageKey,
+      devices: devices.map((device) =>
+        avatars.get(device.id) === device.avatar ? { ...device, avatar: '' } : device,
+      ),
+    }
+    avatars = new Map(devices.map(({ id, avatar }) => [id, avatar]))
+    return `event: devices\ndata: ${JSON.stringify(data)}\n\n`
+  }
   const flush = () => {
     if (!closed && (controller.desiredSize ?? 0) > 0) {
       let event = pending
@@ -38,6 +58,10 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
           event = next[1]
         }
       }
+      if (!event && devicesPending) {
+        devicesPending = false
+        event = deviceEvent()
+      }
       if (event) controller.enqueue(encoder.encode(event))
     }
   }
@@ -45,6 +69,7 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     if (closed) return
     closed = true
     clearInterval(heartbeat)
+    page[Symbol.dispose]()
     notifications?.[Symbol.dispose]()
     listed?.[Symbol.dispose]()
     viewing?.[Symbol.dispose]()
@@ -69,11 +94,11 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     }
     return true
   }
+  const stateEvent = () => `event: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`
   const publish = () => {
     if (closed || !checkSession()) return
-    const snapshot = store.snapshot()
     // Keep only the latest snapshot when a browser is temporarily slow.
-    pending = `event: state\ndata: ${JSON.stringify(snapshot)}\n\n`
+    pending = stateEvent()
     flush()
   }
   const stopped = () => close()
@@ -128,7 +153,8 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
       // the stream here, which ends both.
       listed = options.watchers?.changes.subscribe(publishListing)
       viewing = options.watchers?.view()
-      publish()
+      // State and the page key arrive together before any updates.
+      if (checkSession()) controller.enqueue(encoder.encode(stateEvent() + deviceEvent()))
     },
     pull: flush,
     cancel: () => close(),

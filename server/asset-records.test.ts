@@ -453,7 +453,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
     card: { canvasId: f.canvas.id, x: 5, y: 6 },
   })
   const [card] = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
-  assert.deepEqual(card?.type === 'asset' && [card.assetId, card.x, card.y], [made.id, 5, 6])
+  assert.deepEqual(card?.type === 'asset' && [card.id, card.x, card.y], [made.id, 5, 6])
 })
 
 test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => {

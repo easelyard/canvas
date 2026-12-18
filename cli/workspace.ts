@@ -13,7 +13,7 @@ export function workspaceCommand(argv: string[]) {
   const operation = (single ? group : group + '.' + verb) as Operation
   if (!Object.hasOwn(operations, operation)) return
   const usage = operations[operation]
-  const targetRequired = /^(CANVAS|TERMINAL|NOTE|RUNTIME)\b/u.test(usage)
+  const targetRequired = /^(CANVAS|TERMINAL|NOTE|RUNTIME|DEVICE)\b/u.test(usage)
   const options = Object.fromEntries(
     [...usage.matchAll(/--([a-z-]+)/gu)].map(([, name]) => [
       name,
@@ -34,10 +34,8 @@ export function workspaceCommand(argv: string[]) {
     })
     const required = usage.replace(/\[[^\]]*\]|\([^)]*\)/gu, '').matchAll(/--([a-z-]+)/gu)
     if (
-      positionals.length !== Number(targetRequired) ||
-      [...required].some(([, name]) => !Object.hasOwn(values, name!)) ||
-      (operation === 'canvases.add' &&
-        ['terminal', 'note', 'asset'].filter((name) => Object.hasOwn(values, name)).length !== 1)
+      positionals.length !== Number(targetRequired) + Number(usage.startsWith('CANVAS RESOURCE')) ||
+      [...required].some(([, name]) => !Object.hasOwn(values, name!))
     )
       throw new UsageError('Expected ' + operation.replace('.', ' ') + ' ' + usage)
     const { session, runtime, json: _json, ...args } = values as Record<string, string | boolean>
@@ -45,6 +43,8 @@ export function workspaceCommand(argv: string[]) {
     delete args.svg
     const input: Record<string, unknown> = { ...args }
     for (const name of [
+      'limit',
+      'before',
       'line',
       'section',
       'x',
@@ -56,6 +56,7 @@ export function workspaceCommand(argv: string[]) {
       if (!Number.isFinite(n)) throw new UsageError('--' + name + ' needs a number')
       input[name] = n
     }
+    if (positionals[1]) input.resource = positionals[1]
     if (args.nodes !== undefined) input.nodes = JSON.parse(String(args.nodes))
     if (args.checked !== undefined) {
       if (!['true', 'false'].includes(String(args.checked)))

@@ -9,6 +9,7 @@ import {
 } from '@vueuse/core'
 import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api.ts'
 import { subscribeState } from '../api/state-events.ts'
+import type { DeviceSummary } from '../../../shared/presence.ts'
 import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
@@ -59,6 +60,12 @@ export const windowKey = (window: { runtimeId: string; windowId: string }) =>
 export const useWorkspaceStore = defineStore('workspace', () => {
   /** The latest complete server snapshot; undefined until the first one arrives. */
   const state = shallowRef<SharedState>()
+  const devices = shallowRef<DeviceSummary[]>([])
+  const pageKey = ref('')
+  function resetDevices() {
+    devices.value = []
+    pageKey.value = ''
+  }
   const connections = ref<Connection[]>([])
   const runtimes = computed(() => state.value?.runtimes ?? [])
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
@@ -451,6 +458,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
   function listen() {
     stateEvents?.close()
+    resetDevices()
     const session = useSessionStore()
     stateEvents = subscribeState({
       // All of it is sent again, perhaps by a restarted server with a clock of its own.
@@ -458,7 +466,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         listedResources.value = listedResources.value.map((listing) => ({ ...listing, readAt: 0 }))
       },
       disconnected() {
+        pageKey.value = ''
         resourcesFresh.value = false
+      },
+      devices(event) {
+        // A stream repeats a bitmap only when it changes.
+        const avatars = new Map(devices.value.map(({ id, avatar }) => [id, avatar]))
+        devices.value = event.devices.map((item) =>
+          item.avatar ? item : { ...item, avatar: avatars.get(item.id) ?? '' },
+        )
+        pageKey.value = event.pageKey
       },
       state: (snapshot) => apply(snapshot as SharedState),
       resources: (listing) => list([listing as RuntimeResource]),
@@ -491,6 +508,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     useEditsStore().suspend()
     stateEvents?.close()
     stateEvents = undefined
+    resetDevices()
     closeTrustedPreview()
     clearCaptureTrust()
     clearTerminals()
@@ -513,6 +531,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     state,
+    devices,
+    pageKey,
     connections,
     runtimes,
     canvases,

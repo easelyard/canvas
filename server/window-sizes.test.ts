@@ -42,8 +42,9 @@ test('terminal presentation dimensions are shared across canvases while position
     key = `${runtimeId}/${windowId}`
   store.put('connection', { id: connectionId, name: 'Connection', transport: 'local' })
   store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+  const terminalId = store.terminalId(runtimeId, windowId)
   const node = (id: string, width = 900) => ({
-    id,
+    id: terminalId,
     type: 'terminal' as const,
     runtimeId,
     spaceId: id,
@@ -76,11 +77,11 @@ test('terminal presentation dimensions are shared across canvases while position
   const firstPath = `/api/canvases/${first.id}`,
     secondPath = `/api/canvases/${second.id}`
   await request(`${firstPath}/layout`, 'PATCH', {
-    nodes: [{ id: 'first', width: 720, height: 410 }],
+    nodes: [{ id: terminalId, width: 720, height: 410 }],
   })
   await request(`${secondPath}/layout`, 'PATCH', {
     nodes: [
-      { id: 'second', x: 77, y: 88 },
+      { id: terminalId, x: 77, y: 88 },
       { id: 'note', width: 360 },
     ],
   })
@@ -101,7 +102,7 @@ test('terminal presentation dimensions are shared across canvases while position
   assert.equal(secondView.nodes[1]!.width, 360)
   assert.equal(secondView.nodes[1]!.height, 200)
   assert.equal(state.canvases.find((canvas) => canvas.id === first.id)!.nodes[0]!.x, 10)
-  await request(`${secondPath}/layout`, 'PATCH', { nodes: [{ id: 'second', height: 450 }] })
+  await request(`${secondPath}/layout`, 'PATCH', { nodes: [{ id: terminalId, height: 450 }] })
   assert.deepEqual(store.snapshot().windowSizes[key], { width: 720, height: 450 })
   await request(`/api/connections/${connectionId}`, 'DELETE')
   assert.equal(store.snapshot().windowSizes[key], undefined)

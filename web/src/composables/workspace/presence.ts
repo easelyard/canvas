@@ -1,139 +1,203 @@
-import { computed, ref, watch, onScopeDispose } from 'vue'
-import {
-  useIdle,
-  useLocalStorage,
-  useIntervalFn,
-  watchDebounced,
-  useEventListener,
-} from '@vueuse/core'
-import { api, apiRevision, uuid } from '../../api/api.ts'
-import type { DeviceView } from '../../../../shared/presence.ts'
-import { browserHints, mobileDevice } from '../mobile-layout.ts'
+import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { useEventListener, useResizeObserver, useDebounceFn } from '@vueuse/core'
+import { api, apiRevision } from '../../api/api.ts'
+import type { DeviceReport, DeviceView } from '../../../../shared/presence.ts'
+import { isSystemCanvas } from '../../../../shared/system-canvases.ts'
+import { isId } from '../../../../shared/ids.ts'
+import { device } from './device.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 
-const deviceIcons: Record<string, string> = {
-  monitor: 'i-lucide-monitor',
-  smartphone: 'i-lucide-smartphone',
-  tablet: 'i-lucide-tablet',
-  laptop: 'i-lucide-laptop',
-}
-const hints = browserHints()
-const ua = hints.userAgent
-const mobile = mobileDevice(hints)
-const system =
-  mobile ||
-  hints.userAgentData?.platform ||
-  ua.match(/Windows|Macintosh|Linux/)?.[0]?.replace('Macintosh', 'macOS')
-const browser = /Edg/.test(ua)
-  ? 'Edge'
-  : /Firefox|FxiOS/.test(ua)
-    ? 'Firefox'
-    : /Chrome|CriOS/.test(ua)
-      ? 'Chrome'
-      : /Safari/.test(ua)
-        ? 'Safari'
-        : ''
-export const devicePresets = !mobile
-  ? ['monitor', 'laptop', 'tablet', 'smartphone', 'letter']
-  : [
-      ...(['iPad', 'Android Tablet'].includes(mobile)
-        ? ['tablet', 'smartphone']
-        : ['smartphone', 'tablet']),
-      'laptop',
-      'monitor',
-      'letter',
-    ]
-
-// Keep the last custom picture local when another avatar is selected.
-export const device = useLocalStorage('canvas:device', {
-  name: [browser, system].filter(Boolean).join(' · ') || 'Canvas',
-  avatar: devicePresets[0]!,
-  photo: '',
-})
-export const selectedAvatar = (profile: typeof device.value) =>
-  profile.avatar === 'photo' ? profile.photo : profile.avatar
-export function avatarProps(name: string, avatar: string) {
-  return {
-    alt: name,
-    text: Array.from(name.trim())[0]?.toUpperCase() || 'C',
-    icon: deviceIcons[avatar],
-    src: avatar.startsWith('data:') ? avatar : undefined,
-  }
+/** Prefer a live resource over its old coordinates. Never focus terminal input on arrival. */
+export function visitDeviceView(scene: CanvasScene, view: DeviceView) {
+  const { canvas, resourceId, camera } = view
+  const { workspace } = scene
+  const target =
+    resourceId && workspace.allWindows.find((item) => item.window.terminalId === resourceId)
+  const paged = canvas === 'working-set' || view.view === 'paged'
+  if (
+    canvas === 'working-set' &&
+    target &&
+    !workspace.workingSetEntries.some((item) => item.window.terminalId === resourceId)
+  )
+    return scene.visit('overview', { fitNodeId: resourceId! })
+  const placed = isSystemCanvas(canvas)
+    ? target
+    : workspace.canvases.find((c) => c.id === canvas)?.nodes.some((node) => node.id === resourceId)
+  if (placed && resourceId && !paged) return scene.visit(canvas, { fitNodeId: resourceId })
+  const page = target && paged ? target.runtimeId + '/' + target.window.id : undefined
+  return scene.visit(canvas, { location: { camera, view: view.view, page } })
 }
 
 export function usePresence(scene: CanvasScene) {
-  const id = useLocalStorage('canvas:device:id', uuid())
-  const tab = uuid()
-  const peers = ref<DeviceView[]>([])
-  const { idle } = useIdle(120_000)
-  const active = computed(
-    () =>
-      scene.session.authenticated &&
-      scene.workspace.pageVisible &&
-      !idle.value &&
-      !scene.shell.featurePage,
+  const { workspace, route, focus, shell, paging, graph } = scene
+  const preview = shallowRef<{ view: DeviceView; color: string }>()
+  const peers = computed(() =>
+    workspace.devices
+      .filter((d) => d.id !== device.value.id && (d.views.length || d.recent.length))
+      .sort(
+        (a, b) =>
+          Number(!!b.views.length) - Number(!!a.views.length) ||
+          a.name.localeCompare(b.name) ||
+          a.id.localeCompare(b.id),
+      ),
   )
-  const view = computed(() => {
-    const location = scene.route.current()
-    if (!active.value || !location) return
-    const { focus } = scene
-    const nodeId =
+  const selected = ref('')
+  const visible = computed(
+    () => workspace.pageVisible && !shell.featurePage && scene.session.authenticated,
+  )
+  function current(): DeviceReport['view'] {
+    const area = paging.frame()
+    if (!area || !route.current()) return null
+    const { canvas, camera, view, page } = scene.camera.location()
+    const paged =
+      page &&
+      graph.nodes.value.find(
+        (n) => n.type === 'terminal' && n.data.runtimeId + '/' + n.data.windowId === page,
+      )
+    const id =
+      focus.terminal.value?.id || focus.cardId.value || (paged && paged.id) || selected.value
+    const node = graph.nodes.value.find((n) => n.id === id)
+    const resourceId = node?.id ?? focus.terminal.value?.id
+    const name =
+      node?.data.title || node?.data.name || node?.data.asset?.name || node?.data.asset?.filename
+    return {
+      canvas,
+      canvasName: scene.name.value,
+      camera,
+      view,
+      ...area,
+      resourceId,
+      resourceName: name?.slice(0, 500),
+    }
+  }
+
+  let sequence = 0,
+    registered = ''
+  let lastAction = '',
+    lastAt = 0
+  let queue = Promise.resolve()
+  let navigating = false
+  let retry: ReturnType<typeof setTimeout> | undefined
+  // Serialize deliberate changes. On hide, send the final view immediately, even on slow links.
+  function send(interaction = false) {
+    const pageKey = workspace.pageKey
+    if (!pageKey) return
+    const hidden = !visible.value
+    const view = hidden && !interaction ? null : current()
+    const profile = device.value
+    const report: DeviceReport = {
+      pageKey,
+      view,
+      interaction: !!view && interaction,
+      sequence: ++sequence,
+      hidden,
+    }
+    const post = async () => {
+      if (
+        workspace.pageKey !== pageKey ||
+        (!interaction && !hidden && sequence !== report.sequence)
+      )
+        return
+      if (registered !== pageKey) report.profile = profile
+      try {
+        await api('/api/presence', {
+          method: 'POST',
+          body: JSON.stringify(report),
+          keepalive: hidden,
+          signal: AbortSignal.timeout(6000),
+        })
+        if (report.profile && device.value === profile) registered = pageKey
+      } catch {
+        if (report.sequence === sequence && workspace.pageKey === pageKey && visible.value)
+          retry = setTimeout(() => void post(), 1500)
+      }
+    }
+    clearTimeout(retry)
+    if (hidden) void post()
+    else queue = queue.then(post)
+  }
+  // The event stream tells us about everyone else. Only local intent advances our history.
+  function activity(id = '') {
+    if (!visible.value || scene.layout.editing.value) return
+    navigating = false
+    selected.value = id
+    const action = route.canvasId.value + '/' + id
+    if (lastAction === action && Date.now() - lastAt < 2000) return
+    lastAction = action
+    lastAt = Date.now()
+    send(true)
+  }
+  function flushView() {
+    send(navigating)
+    navigating = false
+  }
+  const moved = useDebounceFn(flushView, 250)
+  function navigate() {
+    if (!visible.value || scene.layout.editing.value) return
+    selected.value = ''
+    navigating = true
+    void moved()
+  }
+  watch(
+    () => route.current(),
+    () => void moved(),
+  )
+  useResizeObserver(scene.surface, () => void moved())
+  watch(
+    [() => workspace.pageKey, device],
+    () => {
+      registered = ''
+      send()
+    },
+    { immediate: true },
+  )
+  watch(
+    visible,
+    () => {
+      moved.cancel()
+      lastAction = ''
+      flushView()
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    [route.canvasId, apiRevision],
+    ([canvas, rev], [previous, old]) => {
+      selected.value = ''
+      preview.value = undefined
+      lastAction = ''
+      navigating =
+        rev === old &&
+        !!previous &&
+        canvas !== previous &&
+        workspace.resourcesLoaded &&
+        visible.value
+      if (navigating) void moved()
+    },
+    { flush: 'post' },
+  )
+  function interact(event: Event) {
+    if (
+      !(event.target instanceof Element) ||
+      !event.isTrusted ||
+      shell.modalOpen ||
+      event.target.closest('[role="menu"],.card-header-actions,.drag-handle')
+    )
+      return
+    const id =
       focus.terminal.value?.id ||
       focus.cardId.value ||
-      focus.activeElement.value?.closest<HTMLElement>('.vue-flow__node')?.dataset.id
-    const { canvas, camera, page, view } = location
-    return {
-      id: id.value,
-      tab,
-      name: device.value.name,
-      avatar: selectedAvatar(device.value),
-      canvas,
-      camera,
-      page,
-      view,
-      nodeId,
-    }
-  })
-  let sequence = 0
-  function leave() {
-    sequence++
-    peers.value = []
-    if (scene.session.authenticated)
-      void api('/api/presence/' + tab, { method: 'DELETE', keepalive: true }).catch(() => {})
+      event.target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
+    if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) activity(id)
   }
-  async function update() {
-    const data = view.value
-    const frame = scene.paging.frame()
-    if (!data || !frame) return
-    const current = ++sequence
-    try {
-      const devices = await api<DeviceView[]>('/api/presence', {
-        method: 'POST',
-        body: JSON.stringify({ ...data, ...frame }),
-      })
-      // Heartbeat order changes continuously. Keep targets under the pointer.
-      if (current === sequence)
-        peers.value = devices.sort(
-          (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
-        )
-    } catch {
-      if (current === sequence) peers.value = []
-    }
-  }
-  watchDebounced(view, () => void update(), { immediate: true, debounce: 450, maxWait: 2000 })
-  watch(active, (now, was) => {
-    if (was && !now) leave()
-  })
-  watch(apiRevision, () => {
-    sequence++
-    peers.value = []
-  })
-  useIntervalFn(update, 10_000)
-  useEventListener(window, 'pagehide', () => {
-    if (active.value) leave()
+  useEventListener(document, ['pointerup', 'keydown', 'wheel'], interact, {
+    capture: true,
+    passive: true,
   })
   onScopeDispose(() => {
-    if (active.value) leave()
+    sequence++
+    clearTimeout(retry)
+    moved.cancel()
   })
-  return peers
+  return { peers, preview, activity, navigate }
 }

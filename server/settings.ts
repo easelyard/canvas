@@ -3,6 +3,7 @@ import type {
   AutomationSettings,
   CliSettings,
   ContentFontSettings,
+  DeviceSettings,
   GlobalSettings,
   RecordingLimits,
 } from '../shared/settings.ts'
@@ -80,6 +81,12 @@ export const automationSchema = z
     logDays: z.number().int().min(1).max(3650),
   })
   .strict() satisfies z.ZodType<AutomationSettings>
+const devicesSchema = z
+  .object({
+    historyHours: z.number().int().min(0).max(8760),
+    historyRows: z.number().int().min(1).max(10_000),
+  })
+  .strict() satisfies z.ZodType<DeviceSettings>
 export const settingsSchema = z
   .object({
     contentFont: contentFontSchema,
@@ -94,6 +101,7 @@ export const settingsSchema = z
     recording: recordingSchema,
     cli: cliSchema,
     automation: automationSchema,
+    devices: devicesSchema,
   })
   .strict() satisfies z.ZodType<GlobalSettings>
 /**
@@ -105,6 +113,7 @@ export const settingsPatchSchema = settingsSchema
     recording: recordingSchema.partial(),
     cli: cliSchema.partial(),
     automation: automationSchema.partial(),
+    devices: devicesSchema.partial(),
   })
   .partial()
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>

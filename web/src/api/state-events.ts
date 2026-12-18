@@ -1,3 +1,4 @@
+import type { DeviceEvent } from '../../../shared/presence.ts'
 import { apiContext, apiFetch, isCurrentApi } from './api.ts'
 import { readStateEvents } from './state-stream.ts'
 
@@ -12,6 +13,7 @@ export function subscribeState(receive: {
   disconnected(): void
   state(value: unknown): void
   resources(value: unknown): void
+  devices(value: DeviceEvent): void
   account(username: string): void
   notification(value: unknown): void
 }) {
@@ -50,6 +52,7 @@ export function subscribeState(receive: {
           }
           if (event === 'state') receive.state(value)
           else if (event === 'resources') receive.resources(value)
+          else if (event === 'devices') receive.devices(value)
           else if (event === 'notification') receive.notification(value)
           else if (event === 'account' && typeof value.username === 'string')
             receive.account(value.username)

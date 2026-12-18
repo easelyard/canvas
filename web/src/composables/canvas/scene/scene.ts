@@ -81,7 +81,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   canvas: Readonly<Ref<ReturnType<typeof useWorkspaceStore>['canvases'][number] | undefined>>
   name: Readonly<Ref<string>>
   menus: ReturnType<typeof menus>
-  peers: ReturnType<typeof usePresence>
+  presence: ReturnType<typeof usePresence>
   /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
   featureHeader: FeatureHeaderController
   dialogs: {
@@ -189,7 +189,7 @@ export function createCanvasScene(): CanvasScene {
   scene.cards = useCardActions(scene)
   scene.camera = useCanvasCamera(scene)
   scene.graph = useCanvasGraph(scene)
-  scene.peers = usePresence(scene)
+  scene.presence = usePresence(scene)
   scene.mica = useMica(scene.surface, () => {
     const { x, y, zoom } = scene.flow.viewport.value
     return [x, y, zoom]

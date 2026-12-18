@@ -34,13 +34,18 @@ export const connectionsApi = new Hono<AppEnv>()
       store.list<Runtime>('runtime').map(async (item) => {
         const { runtime } = store.requireRuntime(item.id)
         const read = await runtimes.listResources(runtime)
+        const current = store.resolveRuntime(runtime.id)?.runtime
+        if (!current || connectionKey(current) !== connectionKey(runtime)) return
         const listed = options.completionReads?.projectResources(runtime, read) || read
-        const withOpenProgress = runtimes.withProgress(listed, terminals.progress(runtime.id))
-        options.watchers?.answered(withOpenProgress)
-        return withOpenProgress
+        const resource = runtimes.publicResources(
+          store,
+          runtimes.withProgress(listed, terminals.progress(runtime.id)),
+        )
+        options.watchers?.answered(resource)
+        return resource
       }),
     )
-    return c.json({ runtimes: resources })
+    return c.json({ runtimes: resources.filter(Boolean) })
   })
   .post('/api/connections', async (c) => {
     const { store } = c.var.app

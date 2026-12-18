@@ -473,33 +473,35 @@ test('a session is at work while it holds a terminal, is busy, or within a minut
 })
 
 test('a terminal id is issued once, retires with its window, and never names another', async (t) => {
-  const { records } = await fixture(t)
+  const { store, records } = await fixture(t)
   const booted = (boot: string, ...windows: string[]) => ({ ...listed(...windows), boot })
   records.observe(window('origin'), booted('first', 'origin', 'build'), currentSequence())
-  const build = records.terminalId(runtime.id, 'build', 'first')
+  const build = store.terminalId(runtime.id, 'build', 'first')
   assert.match(build, idPattern('terminal'))
-  assert.equal(records.terminalId(runtime.id, 'build', 'first'), build, 'a window keeps its id')
-  assert.deepEqual(records.terminal(build), { runtimeId: runtime.id, windowId: 'build' })
-  assert.notEqual(records.terminalId(runtime.id, 'origin', 'first'), build)
+  assert.equal(store.terminalId(runtime.id, 'build', 'first'), build, 'a window keeps its id')
+  assert.deepEqual(store.terminal(build), { runtimeId: runtime.id, windowId: 'build' })
+  assert.notEqual(store.terminalId(runtime.id, 'origin', 'first'), build)
+  records.observe(window('origin'), { ...booted('first', 'origin'), readAt: 0 }, currentSequence())
+  assert.ok(store.terminal(build), 'older reads cannot retire a newly issued id')
   // Closed: the id retires and names nothing.
   records.observe(window('origin'), booted('first', 'origin'), currentSequence())
-  assert.equal(records.terminal(build), undefined)
+  assert.equal(store.terminal(build), undefined)
   // A window opened with the same name is another: it gets another id.
   records.observe(window('origin'), booted('first', 'origin', 'build'), currentSequence())
-  const again = records.terminalId(runtime.id, 'build', 'first')
+  const again = store.terminalId(runtime.id, 'build', 'first')
   assert.notEqual(again, build)
   // A reboot retires every id, and the next window named the same gets a new one.
   records.observe(window('origin'), booted('second', 'origin', 'build'), currentSequence())
-  assert.equal(records.terminal(again), undefined)
-  assert.notEqual(records.terminalId(runtime.id, 'build', 'second'), again)
+  assert.equal(store.terminal(again), undefined)
+  assert.notEqual(store.terminalId(runtime.id, 'build', 'second'), again)
 })
 
 test('a retired id is forgotten with the record of what it did', async (t) => {
   const { records, store, clock } = await fixture(t)
   records.observe(window('gone'), listed('gone'), currentSequence())
-  const id = records.terminalId(runtime.id, 'gone', undefined)
+  const id = store.terminalId(runtime.id, 'gone')
   records.observe(window('gone'), listed(), currentSequence())
-  assert.equal(records.terminal(id), undefined, 'retired at once')
+  assert.equal(store.terminal(id), undefined, 'retired at once')
   const rows = () =>
     Number(store.db.prepare('SELECT count(*) AS n FROM automation_terminals').get()!.n)
   assert.equal(rows(), 1, 'kept for the log’s lifetime')

@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type CanvasView } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
-import { testCanvasId, testRuntimeId } from './test-ids.ts'
+import { createTestRuntime, createTestConnection } from './test-runtime.ts'
+import { testCanvasId } from './test-ids.ts'
 
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
@@ -53,28 +54,31 @@ function fixture(t: TestContext) {
     } as RequestInit)
     return { result, release }
   }
-  return { store, request, delayed, app }
+  const runtimeId = createTestRuntime(store, createTestConnection(store)).id
+  const terminal = {
+    id: store.terminalId(runtimeId, 'window'),
+    type: 'terminal' as const,
+    runtimeId,
+    spaceId: 'space',
+    windowId: 'window',
+    x: 0,
+    y: 0,
+    width: 500,
+    height: 300,
+  }
+  return { store, request, delayed, app, terminal }
 }
-const terminal = () => ({
-  id: 'terminal',
-  type: 'terminal' as const,
-  runtimeId: testRuntimeId(),
-  spaceId: 'space',
-  windowId: 'window',
-  x: 0,
-  y: 0,
-  width: 500,
-  height: 300,
-})
 const findNote = (canvas: CanvasView, id = 'note') =>
   canvas.nodes.filter((node) => node.type === 'note').find((node) => node.id === id)!
 
 test('notes persist alongside terminal nodes with validated editable fields', async (t) => {
   const f = fixture(t)
-  const created = await f.request('/api/canvases', 'POST', { name: 'Ideas', nodes: [terminal()] })
+  const created = await f.request('/api/canvases', 'POST', { name: 'Ideas', nodes: [f.terminal] })
   assert.equal(created.status, 201)
   const canvas = (await created.json()) as Canvas
   const path = `/api/canvases/${canvas.id}`
+  const stale = { ...f.terminal, id: 'cvt_000000000000' }
+  assert.equal((await f.request(path + '/nodes', 'POST', { nodes: [stale] })).status, 409)
   const response = await f.request(`${path}/notes`, 'POST', {
     title: 'Ship',
     content: 'first',
@@ -108,7 +112,7 @@ test('notes persist alongside terminal nodes with validated editable fields', as
 
 test('canvas nodes require an explicit supported type before persistence', async (t) => {
   const f = fixture(t),
-    { type: _type, ...untyped } = terminal()
+    { type: _type, ...untyped } = f.terminal
   for (const node of [untyped, { ...untyped, type: 'unknown' }]) {
     const response = await f.request('/api/canvases', 'POST', { name: 'Invalid', nodes: [node] })
     assert.equal(response.status, 400)
@@ -142,13 +146,13 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   const canvas = f.store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Shared',
-    nodes: [createTestNote(f.store, { id: 'note', content: 'A' }), terminal()],
+    nodes: [createTestNote(f.store, { id: 'note', content: 'A' }), f.terminal],
   })
   const path = `/api/canvases/${canvas.id}`
   const edit = f.delayed('/api/notes/note', 'PATCH', { base: 'A', content: 'B' })
   await f.request(`${path}/layout`, 'PATCH', {
     nodes: [
-      { id: 'terminal', x: 90 },
+      { id: f.terminal.id, x: 90 },
       { id: 'note', width: 480 },
     ],
   })
@@ -157,7 +161,7 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   assert.equal((await edit.result).status, 200)
   const saved = f.store.canvasView(f.store.get<Canvas>('canvas', canvas.id)!)
   assert.equal(saved.name, 'Renamed')
-  assert.equal(saved.nodes.find((n) => n.id === 'terminal')?.x, 90)
+  assert.equal(saved.nodes.find((n) => n.id === f.terminal.id)?.x, 90)
   assert.equal(findNote(saved).width, 480)
   assert.equal(findNote(saved).content, 'B')
   const late = f.delayed('/api/notes/note', 'PATCH', { base: 'B', content: 'Resurrect' })
@@ -184,7 +188,7 @@ test('multiple notes do not deduplicate as windows and content changes publish l
     reader = events.body!.getReader()
   t.after(() => reader.cancel())
   await reader.read()
-  await f.request(`${path}/nodes`, 'POST', { nodes: [other, terminal()] })
+  await f.request(`${path}/nodes`, 'POST', { nodes: [other, f.terminal] })
   assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.nodes.length, 3)
   await reader.read()
   await f.request('/api/notes/note', 'PATCH', { base: '', content: 'Synced' })

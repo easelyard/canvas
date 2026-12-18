@@ -28,6 +28,8 @@ import zhNotifications from '../locales/zh-CN/notifications.ts'
 import enNotifications from '../locales/en/notifications.ts'
 import zhAssets from '../locales/zh-CN/assets.ts'
 import enAssets from '../locales/en/assets.ts'
+import zhDevices from '../locales/zh-CN/devices.ts'
+import enDevices from '../locales/en/devices.ts'
 import zhAutomation from '../locales/zh-CN/automation.ts'
 import enAutomation from '../locales/en/automation.ts'
 
@@ -58,6 +60,7 @@ const zh = {
   notifications: zhNotifications,
   assets: zhAssets,
   automation: zhAutomation,
+  devices: zhDevices,
 }
 const en: typeof zh = {
   common: enCommon,
@@ -74,6 +77,7 @@ const en: typeof zh = {
   notifications: enNotifications,
   assets: enAssets,
   automation: enAutomation,
+  devices: enDevices,
 }
 export const i18n = createI18n({
   legacy: false,

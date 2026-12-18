@@ -1,4 +1,4 @@
-import { hash, randomUUID } from 'node:crypto'
+import { hash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { readableName, type AutomationAnswer } from '../shared/automation.ts'
 import {
@@ -10,13 +10,13 @@ import {
   type Permission,
 } from '../shared/operations.ts'
 import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
-import { isSystemCanvas } from '../shared/system-canvases.ts'
+import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
 import { attachmentToken, attachmentTokens } from '../shared/attachment.ts'
 import { divider, markdownLines, sectionAt, sectionBreaks } from '../shared/sections.ts'
 import { assetInScope, cliSettingsOf } from './cli-permissions.ts'
 import type { AutomationSession } from './automation-records.ts'
 import type { AutomationOptions, Resolved } from './automation.ts'
-import { isId, parseId } from '../shared/ids.ts'
+import { newId, isId, parseId, idPattern } from '../shared/ids.ts'
 import {
   canvasSchema,
   noteNodeSchema,
@@ -56,6 +56,7 @@ interface RequestContext {
 interface Change {
   edit: Edit
   at: number
+  replaced: Set<string>
   before: Map<string, CanvasNode>
   after: Map<string, CanvasNode>
   // Shared sizes can outlive both the card and its membership on this canvas.
@@ -68,12 +69,7 @@ const invalid = () => new Refused('automation-invalid')
 const missing = () => new Refused('automation-target-not-found')
 const identifier = z.string().min(1).max(300)
 const version = (text: string) => hash('sha256', text).slice(0, 16)
-const sameReference = (a: CanvasNode, b: CanvasNode) =>
-  a.type === 'terminal' && b.type === 'terminal'
-    ? a.runtimeId === b.runtimeId && a.windowId === b.windowId
-    : a.type === 'asset' && b.type === 'asset'
-      ? a.assetId === b.assetId
-      : a.type === b.type && a.id === b.id
+const sameReference = (a: CanvasNode, b: CanvasNode) => a.id === b.id
 const geometryMatches = (a: CanvasNode, b: CanvasNode) =>
   sameReference(a, b) && layoutFields.every((k) => a[k] === b[k])
 const nodeMap = (nodes: CanvasNode[]) => new Map(nodes.map((node) => [node.id, node]))
@@ -89,6 +85,12 @@ export class WorkspaceAutomation {
     this.options = options
     this.store = options.store
     this.records = this.store.automation
+  }
+
+  /** Removing and re-adding the same resource is a new placement, even at identical coordinates. */
+  unplaced(canvas: string, id: string) {
+    const change = this.changes.get(key('canvas', canvas))
+    if (change?.after.has(id)) change.replaced.add(id)
   }
 
   private publish() {
@@ -131,6 +133,7 @@ export class WorkspaceAutomation {
         once:
           this.decision(session, kind === 'canvas' ? 'canvases.take' : 'notes.take', id) === 'ask',
       },
+      replaced: new Set(),
       before: nodeMap(nodes),
       after: nodeMap(nodes),
       resized: new Map(),
@@ -200,7 +203,10 @@ export class WorkspaceAutomation {
               after = change.after.get(nodeId),
               now = current.get(nodeId)
             if (before && after && geometryMatches(before, after)) continue
-            if (after ? !now || !geometryMatches(now, after) : !!now) {
+            if (
+              change.replaced.has(nodeId) ||
+              (after ? !now || !geometryMatches(now, after) : !!now)
+            ) {
               skipped++
               continue
             }
@@ -217,8 +223,8 @@ export class WorkspaceAutomation {
               if (before) {
                 if (
                   current.values().some((node) => sameReference(before, node)) ||
-                  (before.type === 'terminal' && !this.store.acceptsWindow(before)) ||
-                  (before.type === 'asset' && !this.store.assets.get(before.assetId)) ||
+                  (before.type === 'terminal' && !this.store.terminal(before.id)) ||
+                  (before.type === 'asset' && !this.store.assets.get(before.id)) ||
                   (before.type === 'note' && !this.store.note(before.id))
                 ) {
                   skipped++
@@ -238,7 +244,7 @@ export class WorkspaceAutomation {
           if (patches.length) this.store.applyLayout(id, patches)
           let resized = false
           for (const { before, after } of change.resized.values()) {
-            if (!this.store.acceptsWindow(before)) continue
+            if (change.replaced.has(before.id) || !this.store.terminal(before.id)) continue
             const { runtimeId, windowId } = before
             const size = this.store.windowSize(runtimeId, windowId)
             for (const field of ['width', 'height'] as const) {
@@ -306,29 +312,44 @@ export class WorkspaceAutomation {
         'notes.ls',
         'topology',
         'presence',
+        'devices.ls',
         'live.servers',
       ].includes(operation) &&
       target
     )
       throw invalid()
+    if (operation === 'devices.show' || operation === 'devices.history')
+      target = z.string().regex(idPattern('device')).parse(target)
+    if (operation === 'canvases.add' || operation === 'canvases.remove') {
+      const id = identifier.parse(args.resource)
+      const terminal = parseId('terminal', id),
+        asset = parseId('asset', id),
+        note = parseId('note', id)
+      if (!terminal && !asset && !note) throw invalid()
+      args = { ...args, terminal, asset, note, node: terminal ?? asset ?? note }
+    }
     if (operation === 'notes.create')
       target = args.canvas === undefined ? '' : identifier.parse(args.canvas)
     const terminal = operations[operation].startsWith('TERMINAL')
       ? await ctx.resolve(target)
       : undefined
     if (terminal) target = parseId('terminal', target)!
-    const permission: Permission = operation.startsWith('composer.')
-      ? 'composer'
-      : managed && operation === 'canvases.create'
-        ? 'canvases.manage'
-        : managed && operation === 'terminals.create'
-          ? 'terminals.manage'
-          : operation
+    const permission: Permission = operation.startsWith('devices.')
+      ? 'devices.history'
+      : operation.startsWith('composer.')
+        ? 'composer'
+        : managed && operation === 'canvases.create'
+          ? 'canvases.manage'
+          : managed && operation === 'terminals.create'
+            ? 'terminals.manage'
+            : operation
     let resource = terminal
       ? [terminal.target.connection, terminal.target.window].join(' / ')
       : target || operation
     if (operation === 'canvases.create') resource = nameSchema.parse({ name: args.name }).name
-    if (operation.startsWith('canvases.') && target) resource = this.canvas(target).name
+    if (operation.startsWith('canvases.') && target)
+      resource =
+        operation === 'canvases.show' && isSystemCanvas(target) ? target : this.canvas(target).name
     if (operation.startsWith('notes.') && target && operation !== 'notes.create')
       resource = this.store.note(target)?.title || operation
     if (operation === 'notes.create')
@@ -398,7 +419,11 @@ export class WorkspaceAutomation {
             usage,
             decision: this.decision(
               session,
-              name.startsWith('composer.') ? 'composer' : (name as Operation),
+              name.startsWith('devices.')
+                ? 'devices.history'
+                : name.startsWith('composer.')
+                  ? 'composer'
+                  : (name as Operation),
               '',
             ),
           })),
@@ -442,15 +467,21 @@ export class WorkspaceAutomation {
         const id = identifier.parse(args.asset)
         await allow('assets.read', id, this.asset(session, id).name)
       }
-      await allow(permission, target, resource, covered)
+      const scope = permission === 'devices.history' ? '' : target
+      await allow(
+        permission,
+        scope,
+        permission === 'devices.history' ? permission : resource,
+        covered,
+      )
       const current = ctx.current
       ctx = {
         ...ctx,
         current: () => {
           const now = current()
           if (
-            this.decision(now, permission, target) === 'deny' ||
-            (terminal && !this.records.terminal(target)) ||
+            this.decision(now, permission, scope) === 'deny' ||
+            (terminal && !this.store.terminal(target)) ||
             (managed && this.decision(now, operation, target) === 'deny')
           )
             throw new Refused('automation-denied')
@@ -477,7 +508,7 @@ export class WorkspaceAutomation {
                     id: space.id,
                     name: space.name,
                     windows: space.windows.map((w) => ({
-                      id: this.records.terminalId(r.id, w.id, r.bootId),
+                      id: this.store.terminalId(r.id, w.id, r.bootId),
                       name: w.name,
                       status: w.status,
                     })),
@@ -486,16 +517,61 @@ export class WorkspaceAutomation {
             })),
           }
         }
-        if (operation === 'presence') {
-          if (!this.options.presence) throw new Refused('automation-unavailable')
-          return { devices: this.options.presence() }
+        if (operation === 'presence' || operation.startsWith('devices.')) {
+          const devices = this.store.presence
+          const allowed = (view: import('../shared/presence.ts').DeviceView) => {
+            if (this.decision(session, 'canvases.show', view.canvas) === 'deny') return false
+            const id = view.resourceId
+            if (!id) return true
+            const op = isId('terminal', id)
+              ? 'terminals.read'
+              : isId('asset', id)
+                ? 'assets.read'
+                : 'notes.read'
+            if (this.decision(session, op, id) === 'deny') return false
+            if (op === 'assets.read') {
+              try {
+                this.asset(session, id)
+              } catch {
+                return false
+              }
+            }
+            return true
+          }
+          if (operation === 'devices.history') {
+            const result = devices.history(
+              target,
+              z.number().int().positive().optional().parse(args.before),
+              z.number().int().min(1).max(200).optional().parse(args.limit),
+            )
+            return { ...result, items: result.items.filter(allowed) }
+          }
+          const list = devices
+            .list()
+            .map(({ id, name, views, recent }) =>
+              operation === 'presence'
+                ? { id, name, views: views.filter(allowed) }
+                : { id, name, recent: recent.filter(allowed) },
+            )
+          if (operation === 'devices.show') {
+            const device = list.find((item) => item.id === target)
+            if (!device) throw missing()
+            return { device }
+          }
+          return { devices: operation === 'presence' ? list.filter((d) => d.views?.length) : list }
         }
         if (operation === 'canvases.ls')
           return {
-            canvases: this.store
-              .list<Canvas>('canvas')
-              .filter((item) => !isSystemCanvas(item.id))
-              .map(({ id, name, nodes }) => ({ id, name, count: nodes.length })),
+            canvases: [
+              ...systemCanvases.map((id) => ({ id, name: id, kind: id, editable: false })),
+              ...this.store.list<Canvas>('canvas').map(({ id, name, nodes }) => ({
+                id,
+                name,
+                kind: 'custom',
+                editable: true,
+                count: nodes.length,
+              })),
+            ],
           }
         if (operation === 'terminals.create') {
           const runtime = this.store.requireRuntime(target).runtime
@@ -507,10 +583,11 @@ export class WorkspaceAutomation {
             name,
           )
           const listing = await this.options.resources(runtime)
+          runtimes.observeResources(this.store, listing)
           const current = ctx.current()
           const created = listing.spaces.flatMap((s) => s.windows).find((w) => w.id === windowId)
           if (!created) throw missing()
-          const id = this.records.terminalId(runtime.id, windowId, listing.bootId)
+          const id = this.store.terminalId(runtime.id, windowId, listing.bootId)
           window = {
             runtimeId: runtime.id,
             windowId,
@@ -574,6 +651,8 @@ export class WorkspaceAutomation {
     ctx: RequestContext,
     allow: (op: Permission, id: string) => Promise<boolean>,
   ) {
+    if (op === 'canvases.show' && isSystemCanvas(id))
+      return { canvas: { id, name: id, kind: id, editable: false } }
     const original = this.canvas(id)
     if (op === 'canvases.show') {
       const change = this.changes.get(key('canvas', id))
@@ -585,9 +664,8 @@ export class WorkspaceAutomation {
           node.type === 'note'
             ? { title: this.store.note(id)?.title }
             : node.type === 'asset'
-              ? { assetId: node.assetId }
+              ? {}
               : {
-                  terminalId: this.records.terminalId(node.runtimeId, node.windowId, undefined),
                   runtimeId: node.runtimeId,
                   spaceId: node.spaceId,
                 }
@@ -609,7 +687,8 @@ export class WorkspaceAutomation {
     const taken = check()
     const verify = (node: CanvasNode | undefined) => {
       const prior = node && taken.after.get(node.id)
-      if (!node || !prior || !geometryMatches(node, prior)) throw conflict()
+      if (!node || !prior || taken.replaced.has(node.id) || !geometryMatches(node, prior))
+        throw conflict()
       return node
     }
     if (op === 'canvases.rename') {
@@ -629,7 +708,7 @@ export class WorkspaceAutomation {
       for (const patch of nodes) {
         const node = verify(before.get(patch.id))
         if (node.type === 'terminal' && (patch.width !== undefined || patch.height !== undefined)) {
-          const term = this.records.terminalId(node.runtimeId, node.windowId, undefined)
+          const term = node.id
           resizing.set(term, await allow('terminals.resize', term))
         }
       }
@@ -638,7 +717,7 @@ export class WorkspaceAutomation {
       const rights = ctx.current()
       for (const [term, once] of resizing) {
         const policy = this.decision(rights, 'terminals.resize', term)
-        if (!this.records.terminal(term) || policy === 'deny' || (policy === 'ask' && !once))
+        if (!this.store.terminal(term) || policy === 'deny' || (policy === 'ask' && !once))
           throw new Refused('automation-denied')
       }
       const current = nodeMap(this.canvas(id).nodes)
@@ -662,8 +741,6 @@ export class WorkspaceAutomation {
         taken.resized.set(window, { before: first?.before ?? previous, after: node })
       }
     } else if (op === 'canvases.add') {
-      if ([args.terminal, args.asset, args.note].filter((item) => item !== undefined).length !== 1)
-        throw invalid()
       const found = args.terminal ? await ctx.resolve(identifier.parse(args.terminal)) : undefined
       check()
       const canvas = this.canvas(id)
@@ -685,7 +762,7 @@ export class WorkspaceAutomation {
         )
           throw conflict()
         node = {
-          id: randomUUID(),
+          id: String(args.terminal),
           type: 'terminal',
           runtimeId,
           windowId,
@@ -696,12 +773,11 @@ export class WorkspaceAutomation {
         }
       } else if (args.asset) {
         const asset = this.asset(session, args.asset)
-        if (canvas.nodes.some((item) => item.type === 'asset' && item.assetId === asset.id))
+        if (canvas.nodes.some((item) => item.type === 'asset' && item.id === asset.id))
           throw conflict()
         node = {
-          id: randomUUID(),
+          id: asset.id,
           type: 'asset',
-          assetId: asset.id,
           width: 360,
           height: 240,
           x: 0,
@@ -890,7 +966,7 @@ export class WorkspaceAutomation {
     if (op === 'notes.create') {
       const canvas = id ? this.canvas(id) : undefined
       const note = noteNodeSchema.parse({
-        id: randomUUID(),
+        id: newId('note', randomBytes(12)),
         ...defaultNoteLayout,
         title: args.title,
         content: args.text,

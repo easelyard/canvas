@@ -1,7 +1,7 @@
 // What a card's "Canvases" control asks: which canvases hold it, and joining or leaving one.
 // Every card type goes through here, so add, remove and the current canvas's undo agree.
 import { ref } from 'vue'
-import { segment, uuid, write } from '../../api/api.ts'
+import { segment, write } from '../../api/api.ts'
 import { notify } from '../notify.ts'
 import type { Canvas } from '../../api/types.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
@@ -15,8 +15,8 @@ import {
 
 export type MembershipTarget =
   | ({ kind: 'terminal' } & WindowRef)
-  | { kind: 'note'; nodeId: string; assetId?: never }
-  | { kind: 'card'; canvasId: string; nodeId: string; assetId?: string }
+  | { kind: 'note'; nodeId: string }
+  | { kind: 'card'; canvasId: string; nodeId: string }
 
 export function useMembership(scene: CanvasScene) {
   const { workspace } = scene
@@ -25,7 +25,7 @@ export function useMembership(scene: CanvasScene) {
   function member(target: MembershipTarget, canvas: Canvas): boolean {
     return target.kind === 'terminal'
       ? !!nodeForWindow(canvas, target.runtimeId, target.windowId)
-      : !!nodeForCard(canvas, target.nodeId, target.assetId)
+      : !!nodeForCard(canvas, target.nodeId)
   }
 
   async function join(target: MembershipTarget, canvas: Canvas) {
@@ -34,7 +34,7 @@ export function useMembership(scene: CanvasScene) {
         canvas,
         [target],
         (item) => workspace.windowSize(item),
-        uuid,
+        (item) => workspace.resourceFor(item).window!.terminalId!,
       )
       await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
     } else if (target.kind === 'note') {
@@ -68,7 +68,7 @@ export function useMembership(scene: CanvasScene) {
     const node =
       target.kind === 'terminal'
         ? nodeForWindow(canvas, target.runtimeId, target.windowId)
-        : nodeForCard(canvas, target.nodeId, target.assetId)
+        : nodeForCard(canvas, target.nodeId)
     if (!node) return
     // Leaving the canvas being shown is that canvas's own remove: it keeps the undo offer.
     if (scene.route.canvasId.value === canvas.id) {

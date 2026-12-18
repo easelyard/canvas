@@ -14,6 +14,7 @@ import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
 import AssetNode from '../components/files/AssetNode.vue'
 import AssetTimeline from '../components/files/AssetTimeline.vue'
+import DevicesPage from '../components/workspace/DevicesPage.vue'
 import AutomationPage from '../components/workspace/AutomationPage.vue'
 import { useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
@@ -129,6 +130,11 @@ watch(
           :focus-seq="shell.featurePage.seq"
         />
         <NotesPage v-else-if="shell.featurePage.feature === 'notes'" class="workspace-page" />
+        <DevicesPage
+          v-else-if="shell.featurePage.feature === 'devices'"
+          class="workspace-page"
+          :focus="shell.featurePage.focus"
+        />
         <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
       </template>
     </main>

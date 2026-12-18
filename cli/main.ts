@@ -95,13 +95,14 @@ const automationHelp = `Usage: canvas automation <command> [options]
 Workspace commands (JSON output)
 ${workspaceHelp}
 
+Use presence for visible views and devices history DEVICE for recent work.
 Use canvases show ID --svg for a geometry preview. Use canvases take before layout,
 then release. --manage asks for control of the new resource in this session.
 Use notes read to get the version for an edit. A rewrite requires notes take.
 Composer needs its own permission. Use composer show with terminal read access for a draft id
 and version. Take the terminal before editing its draft. composer append adds a separate section.
 Section and task line numbers start at 1. Keep section markers and file tokens intact.
-Use canvas automation assets push for files or folders, then canvases add ID --asset ASSET.
+Use canvas automation assets push for files or folders, then canvases add ID ASSET.
 Use canvas automation assets --help for all transfer commands.
 Terminal commands also accept the terminals prefix.
 

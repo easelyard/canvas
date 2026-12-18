@@ -2,7 +2,7 @@ import type { CanvasViewport } from '../../composables/mobile-layout.ts'
 import { idSource, isId } from '../../../../shared/ids.ts'
 import { isBrowserInstance } from '../instances/instance-id.ts'
 import { retainPage, type OverviewPage } from './overview-paging.ts'
-import { systemCanvases, type SystemCanvas } from '../../../../shared/system-canvases.ts'
+import { isSystemCanvas, systemCanvases } from '../../../../shared/system-canvases.ts'
 
 export interface CanvasCamera {
   x: number
@@ -10,7 +10,7 @@ export interface CanvasCamera {
   zoom: number
 }
 /** Overview lists every native window; the working set is a ring of the recently used ones. */
-export { systemCanvases, type SystemCanvas }
+export { isSystemCanvas, systemCanvases }
 export interface CanvasLocation {
   instance: string
   canvas: string
@@ -27,8 +27,6 @@ export interface CameraFrame {
 const canvasIdPattern = idSource('canvas')
 /** A system or custom canvas, as the route's second parameter. */
 export const canvasPattern = `${systemCanvases.join('|')}|${canvasIdPattern}`
-export const isSystemCanvas = (canvas: string): canvas is SystemCanvas =>
-  (systemCanvases as readonly string[]).includes(canvas)
 const coordinate = (value: number) => Number.isFinite(value) && Math.abs(value) <= 1e8
 const validFrame = (frame: CameraFrame) =>
   Number.isFinite(frame.width) &&

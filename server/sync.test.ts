@@ -250,7 +250,12 @@ test('concurrent layout, membership and name edits merge against the latest canv
     200,
   )
   await f.request(path, 'PATCH', { name: 'Renamed' }, 'second')
-  await f.request(`${path}/nodes`, 'POST', { nodes: [node('third')] }, 'second')
+  await f.request(
+    `${path}/nodes`,
+    'POST',
+    { nodes: [{ ...node('third'), id: f.store.terminalId(runtime.id, 'third') }] },
+    'second',
+  )
   await f.request(`${path}/layout`, 'PATCH', {
     nodes: [{ id: 'second', width: 720 }],
   })

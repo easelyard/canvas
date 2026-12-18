@@ -1,0 +1,20 @@
+export default {
+  title: 'Devices',
+  count: '{count} device | {count} devices',
+  thisDevice: 'This device',
+  noDevices: 'No devices to show',
+  visible: 'Current views',
+  noViews: 'No open views',
+  activity: 'Activity',
+  historyOff: 'Activity history is off.',
+  noActivity: 'No recent activity',
+  canvas: 'Canvas view',
+  older: 'Load older activity',
+  clear: 'Clear history',
+  clearTitle: 'Clear device history?',
+  clearBody:
+    'This permanently deletes the activity history for “{name}”. Its current views stay open.',
+  historyHours: 'Hours to keep activity',
+  hoursHint: 'Set to 0 to clear history and stop recording.',
+  historyRows: 'Maximum entries across all devices',
+}

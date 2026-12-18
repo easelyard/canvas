@@ -1,4 +1,5 @@
-import { Presence } from './presence.ts'
+import { serverTime } from './server-time.ts'
+import { DEVICE_SCHEMA, Presence } from './presence.ts'
 import { connectionIdentity, runtimeIdentity } from '../shared/connection-endpoint.ts'
 import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
@@ -159,7 +160,7 @@ export const defaultNoteLayout = { type: 'note' as const, x: 80, y: 80, width: 3
 export const assetNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('asset'),
-    assetId: z.string().regex(idPattern('asset')),
+    id: z.string().regex(idPattern('asset')),
   })
   .strict()
 export const itemSchema = z.discriminatedUnion('type', [
@@ -278,7 +279,7 @@ const credentialHash = (value: string) => hash('sha256', value)
 
 export class Store extends EventEmitter {
   db: DatabaseSync
-  readonly presence = new Presence()
+  readonly presence: Presence
   readonly instanceId = randomUUID()
   revision = 0
   private removals = new Map<string, RemovedCard>()
@@ -308,6 +309,7 @@ export class Store extends EventEmitter {
         'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
         ...ASSET_SCHEMA,
         ...AUTOMATION_SCHEMA,
+        ...DEVICE_SCHEMA,
       ].join('; '),
     )
     // A system canvas only owns its background. Its name and generated window
@@ -318,6 +320,7 @@ export class Store extends EventEmitter {
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
     this.assets = new AssetRecords(this)
     this.automation = new AutomationRecords(this)
+    this.presence = new Presence(this)
     this.lastRead =
       Number(
         this.db
@@ -328,7 +331,7 @@ export class Store extends EventEmitter {
       ) || 0
   }
   /** A write transaction: rolled back when its scope ends, unless committed first. */
-  private begin() {
+  begin() {
     this.db.exec('BEGIN IMMEDIATE')
     let open = true
     return {
@@ -373,17 +376,41 @@ export class Store extends EventEmitter {
     if (!resolved) throw new Error('Runtime not found')
     return resolved
   }
+  /** Native window numbers may be reused. A public id lasts for one window's lifetime. */
+  terminalId(runtimeId: string, windowId: string, boot?: string): string {
+    const live = this.db
+      .prepare(
+        'SELECT id FROM automation_terminals WHERE runtime_id=? AND window_id=? AND retired_at IS NULL',
+      )
+      .get(runtimeId, windowId)
+    if (live) return String(live.id)
+    const { connection } = this.requireRuntime(runtimeId)
+    let id: string
+    do id = newId('terminal', randomBytes(12))
+    while (this.db.prepare('SELECT 1 FROM automation_terminals WHERE id=?').get(id))
+    this.db
+      .prepare(
+        'INSERT INTO automation_terminals(id,connection_id,runtime_id,window_id,boot,issued_at) VALUES(?,?,?,?,?,?)',
+      )
+      .run(id, connection.id, runtimeId, windowId, boot ?? '', serverTime())
+    return id
+  }
+  /** Historical ids stay inert even after the native number is reused. */
+  terminal(id: string) {
+    const row = this.db
+      .prepare(
+        'SELECT runtime_id, window_id FROM automation_terminals WHERE id=? AND retired_at IS NULL',
+      )
+      .get(id)
+    return row ? { runtimeId: String(row.runtime_id), windowId: String(row.window_id) } : undefined
+  }
   put<T extends { id?: string }>(kind: string, obj: T): T & { id: string } {
-    // Canvas, Connection and Runtime IDs are retained by callers.
-    const minted =
-      kind === 'canvas'
-        ? newId('canvas', randomBytes(12))
-        : kind === 'connection'
-          ? newId('connection', randomBytes(12))
-          : kind === 'runtime'
-            ? newId('runtime', randomBytes(12))
-            : randomUUID()
-    let result = { ...obj, id: obj.id ?? minted }
+    const resultId =
+      obj.id ??
+      (kind === 'canvas' || kind === 'connection' || kind === 'runtime' || kind === 'note'
+        ? newId(kind, randomBytes(12))
+        : randomUUID())
+    let result = { ...obj, id: resultId }
     if (kind === 'runtime' && !this.get('connection', (result as unknown as Runtime).connectionId))
       throw new Error('Connection not found')
     if (kind === 'note') {
@@ -399,8 +426,7 @@ export class Store extends EventEmitter {
           if (!this.hasNote(node.id)) throw new Error('Note not found')
           return noteCardSchema.parse(node)
         }
-        if (node.type === 'asset' && !this.assets.get(node.assetId))
-          throw new Error('Asset not found')
+        if (node.type === 'asset' && !this.assets.get(node.id)) throw new Error('Asset not found')
         return isTerminalNode(node)
           ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
           : node
@@ -502,6 +528,7 @@ export class Store extends EventEmitter {
           item.node.type === 'terminal' &&
           this.resolveRuntime(item.node.runtimeId)?.connection.id === id),
     )
+    if (kind === 'canvas') this.presence.forgetCanvas(id)
     this.changed()
   }
   /** Publish all references of successfully closed native windows as one change. */
@@ -553,10 +580,10 @@ export class Store extends EventEmitter {
     )
     if (changed) this.changed()
   }
-  /** Prune windows missing from an online snapshot only if Canvas did not change during its read. */
-  removeMissingWindowReferences(
+  /** Update placements only from a snapshot of the same endpoint and workspace revision. */
+  reconcileWindowReferences(
     runtime: RuntimeConnection,
-    present: readonly string[],
+    present: ReadonlyMap<string, string>,
     revision: number,
   ): boolean {
     const connection = this.get<Connection>('connection', runtime.connectionId),
@@ -569,17 +596,27 @@ export class Store extends EventEmitter {
       connectionKey(current) !== connectionKey(runtime)
     )
       return false
-    const windows = new Set(present),
-      missing = new Set(
-        this.list<Canvas>('canvas').flatMap((canvas) =>
-          canvas.nodes.flatMap((node) =>
-            isTerminalNode(node) && node.runtimeId === runtime.id && !windows.has(node.windowId)
-              ? [node.windowId]
-              : [],
-          ),
-        ),
-      )
+    const missing = new Set<string>()
+    let changed = false
+    for (const canvas of this.list<Canvas>('canvas')) {
+      let updated = false
+      for (const node of canvas.nodes) {
+        if (!isTerminalNode(node) || node.runtimeId !== runtime.id) continue
+        const id = present.get(node.windowId)
+        if (!id) missing.add(node.windowId)
+        else if (node.id !== id) {
+          // A restarted runtime can reuse the native number. Keep the layout, never the old id.
+          node.id = id
+          updated = true
+        }
+      }
+      if (updated) {
+        this.upsert('canvas', canvas.id, canvas)
+        changed = true
+      }
+    }
     this.removeWindowReferences(runtime, [...missing])
+    if (changed && this.revision === revision) this.changed()
     return true
   }
   private cancelRemovals(matches: (item: RemovedCard) => boolean) {
@@ -619,6 +656,7 @@ export class Store extends EventEmitter {
     canvas.nodes.splice(index, 1)
     try {
       this.put('canvas', canvas)
+      this.emit('unplace', canvasId, nodeId)
     } catch (error) {
       clearTimeout(timer)
       this.removals.delete(token)
@@ -654,29 +692,14 @@ export class Store extends EventEmitter {
     const node = item.node
     if (node.type === 'terminal') {
       const ownerConnection = this.resolveRuntime(node.runtimeId)?.connection
-      if (!ownerConnection || connectionKey(ownerConnection) !== item.connectionKey) return
-    } else if (node.type === 'asset' && !this.assets.get(node.assetId)) return
-    const collision = canvas.nodes.find((current) => current.id === node.id)
-    if (
-      collision &&
-      (collision.type !== node.type ||
-        (node.type === 'asset' &&
-          collision.type === 'asset' &&
-          collision.assetId !== node.assetId) ||
-        (node.type === 'terminal' &&
-          collision.type === 'terminal' &&
-          (collision.runtimeId !== node.runtimeId || collision.windowId !== node.windowId)))
-    )
-      return
-    const existing = canvas.nodes.some(
-      (current) =>
-        current.id === node.id ||
-        (node.type === 'asset' && current.type === 'asset' && current.assetId === node.assetId) ||
-        (node.type === 'terminal' &&
-          current.type === 'terminal' &&
-          current.runtimeId === node.runtimeId &&
-          current.windowId === node.windowId),
-    )
+      if (
+        !ownerConnection ||
+        connectionKey(ownerConnection) !== item.connectionKey ||
+        !this.terminal(node.id)
+      )
+        return
+    } else if (node.type === 'asset' && !this.assets.get(node.id)) return
+    const existing = canvas.nodes.some((current) => current.id === node.id)
     if (!existing) {
       if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
       canvas.nodes.splice(
@@ -706,7 +729,7 @@ export class Store extends EventEmitter {
   private cardAssets(canvases: Canvas[]) {
     const ids = new Set(
       canvases.flatMap((canvas) =>
-        canvas.nodes.flatMap((node) => (node.type === 'asset' ? [node.assetId] : [])),
+        canvas.nodes.flatMap((node) => (node.type === 'asset' ? [node.id] : [])),
       ),
     )
     return new Map(this.assets.many([...ids]).map((asset) => [asset.id, asset]))
@@ -785,7 +808,7 @@ export class Store extends EventEmitter {
   /** Applies only the given settings; lowering the version cap removes the excess at once. */
   updateSettings(patch: SettingsPatch): GlobalSettings {
     const previous = this.settings()
-    const { recording, cli, automation, ...rest } = settingsPatchSchema.parse(patch)
+    const { recording, cli, automation, devices, ...rest } = settingsPatchSchema.parse(patch)
     const settings = settingsSchema.parse({
       ...previous,
       ...rest,
@@ -793,12 +816,15 @@ export class Store extends EventEmitter {
       recording: { ...previous.recording, ...recording },
       cli: { ...previous.cli, ...cli },
       automation: { ...previous.automation, ...automation },
+      devices: { ...previous.devices, ...devices },
     })
     if (isDeepStrictEqual(settings, previous)) return settings
     using transaction = this.begin()
     this.upsert('settings', 'global', settings)
     if (settings.assetVersionLimit !== previous.assetVersionLimit)
       this.assets.prune(settings.assetVersionLimit)
+    if (!isDeepStrictEqual(settings.devices, previous.devices))
+      this.presence.prune(settings.devices)
     transaction.commit()
     if (settings.terminalTheme !== previous.terminalTheme)
       this.emit('terminal-theme', settings.terminalTheme)
@@ -817,7 +843,7 @@ export class Store extends EventEmitter {
       ...canvas,
       nodes: canvas.nodes.flatMap((node): CanvasView['nodes'] => {
         if (node.type === 'asset') {
-          const asset = assets.get(node.assetId)
+          const asset = assets.get(node.id)
           return asset ? [{ ...node, asset }] : []
         }
         if (node.type === 'note') {
@@ -974,13 +1000,9 @@ export class Store extends EventEmitter {
     if (!connection || !target) throw new Error('Canvas not found')
     const node = connection.nodes.find((item) => item.id === nodeId)
     if (!node || node.type === 'terminal') throw new Error('Shareable card not found')
-    if (node.type === 'asset' && !this.assets.get(node.assetId)) throw new Error('Asset not found')
+    if (node.type === 'asset' && !this.assets.get(node.id)) throw new Error('Asset not found')
     const canvas = target
-    const existing = target.nodes.some(
-      (item) =>
-        item.id === node.id ||
-        (node.type === 'asset' && item.type === 'asset' && item.assetId === node.assetId),
-    )
+    const existing = target.nodes.some((item) => item.id === node.id)
     if (!existing) {
       if (target.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
       target.nodes.push({ ...node, ...coordinates })
@@ -1038,9 +1060,9 @@ export class Store extends EventEmitter {
       .pick({ x: true, y: true })
       .parse({ x: position.x, y: position.y })
     if (isSystemCanvas(canvas.id)) throw new Error('Canvas not found')
-    if (canvas.nodes.some((node) => node.type === 'asset' && node.assetId === assetId)) return
+    if (canvas.nodes.some((node) => node.type === 'asset' && node.id === assetId)) return
     if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
-    canvas.nodes.push({ id: randomUUID(), type: 'asset', assetId, x, y, ...assetCardSize })
+    canvas.nodes.push({ id: assetId, type: 'asset', x, y, ...assetCardSize })
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       .run(JSON.stringify(canvas), canvas.id)
@@ -1362,7 +1384,6 @@ export class Store extends EventEmitter {
   }
   removeSession(id: string) {
     this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
-    this.presence.remove(id)
     this.cancelRemovals((item) => item.sessionId === id)
     this.emit('sessions')
   }
@@ -1374,6 +1395,7 @@ export class Store extends EventEmitter {
   close() {
     this.cancelRemovals(() => true)
     this.emit('close')
+    this.presence.close()
     this.removeAllListeners()
     this.db.close()
   }

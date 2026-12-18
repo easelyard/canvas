@@ -5,6 +5,9 @@ export const operations = {
   capabilities: 'Show supported actions and effective policy',
   topology: 'List connections, runtimes, spaces and windows',
   presence: 'Show active devices and shared views',
+  'devices.ls': 'List known devices',
+  'devices.show': 'DEVICE',
+  'devices.history': 'DEVICE [--before ID] [--limit N]',
   'terminals.create': 'RUNTIME --space ID [--name NAME] [--manage]',
   'terminals.rename': 'TERMINAL --name NAME',
   'terminals.close': 'TERMINAL',
@@ -14,8 +17,8 @@ export const operations = {
   'canvases.rename': 'CANVAS --name NAME',
   'canvases.take': 'CANVAS',
   'canvases.layout': 'CANVAS --nodes JSON',
-  'canvases.add': 'CANVAS (--terminal ID | --asset ID | --note ID) [--x N --y N]',
-  'canvases.remove': 'CANVAS --node ID',
+  'canvases.add': 'CANVAS RESOURCE [--x N --y N]',
+  'canvases.remove': 'CANVAS RESOURCE',
   'canvases.release': 'CANVAS',
   'canvases.undo': 'CANVAS',
   'notes.ls': 'List notes',
@@ -81,11 +84,14 @@ export const permissions: Permission[] = [
 ].filter(
   (op) =>
     !op.startsWith('composer.') &&
+    !['devices.ls', 'devices.show'].includes(op) &&
     !['capabilities', 'canvases.release', 'notes.release'].includes(op),
 ) as Permission[]
 
 export function defaultDecision(preset: AutomationPreset, operation: Permission): Decision {
   if (operation === 'capabilities' || operation.endsWith('.release')) return 'allow'
+  if (operation.startsWith('devices.'))
+    return preset === 'view' || preset === 'assist' ? 'ask' : 'allow'
   if (preset === 'unsafe') return 'allow'
   if (['topology', 'canvases.ls', 'notes.ls'].includes(operation)) return 'allow'
   const read = [

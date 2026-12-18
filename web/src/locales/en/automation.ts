@@ -68,6 +68,7 @@ export default {
     assets_remove: 'Remove assets',
 
     topology: 'View connections and runtimes',
+    devices_history: 'View devices and activity history',
     presence: 'View active devices and viewports',
     terminals_read: 'Read terminal',
     terminals_take: 'Take over terminal',
