@@ -40,7 +40,7 @@ defineProps<{
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
 }
-.feature-group.rule {
+.rule > .feature-group-head {
   margin-top: 12px;
   border-top: 1px solid var(--ui-border);
   padding-top: 11px;
