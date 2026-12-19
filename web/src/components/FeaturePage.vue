@@ -70,6 +70,9 @@ defineExpose({ scroller })
   overflow: auto;
   padding: 20px 0 24px;
 }
+.feature-page:not(.compact) .feature-page-scroll {
+  scrollbar-gutter: stable both-edges;
+}
 .compact .feature-page-scroll {
   padding: 4px 0;
 }

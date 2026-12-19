@@ -36,7 +36,7 @@ function target(view: DeviceView) {
 
 <template>
   <FeatureGroup rule :title="t('devices.activity')">
-    <template v-if="rows.length" #actions>
+    <template v-if="device.recent.length" #actions>
       <SegmentedControl
         v-model="mode"
         class="ms-auto"
