@@ -7,8 +7,8 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationSessionView } from '../../../../shared/automation'
 import { useAssetPage } from '../../composables/files/assets'
-import { levels, resourceTitle, saveLevel } from '../../composables/workspace/resource-access'
-import { resourceKinds, type ResourceKind } from '../../utils/workspace/automation-resources'
+import { levels, objectTitle, saveLevel } from '../../composables/workspace/object-access'
+import { objectKinds, type ObjectKind } from '../../utils/workspace/automation-objects'
 import { notify } from '../../composables/notify'
 import { useWorkspaceStore } from '../../stores/workspace'
 import UModal from '../CanvasModal.vue'
@@ -22,8 +22,8 @@ const workspace = useWorkspaceStore()
 const search = ref('')
 const selected = ref<string[]>([])
 const adding = ref(false)
-const kind = ref<ResourceKind>('terminal')
-const kinds = computed(() => resourceKinds.map((value) => ({ value, label: resourceTitle(value) })))
+const kind = ref<ObjectKind>('terminal')
+const kinds = computed(() => objectKinds.map((value) => ({ value, label: objectTitle(value) })))
 const searchLabel = computed(() =>
   t(
     kind.value === 'note'
@@ -104,7 +104,7 @@ async function add() {
   >
     <template #body>
       <div class="grid min-h-0 gap-3" :inert="adding || undefined">
-        <SegmentedControl v-model="kind" :items="kinds" :label="t('automation.targets')" />
+        <SegmentedControl v-model="kind" :items="kinds" :label="t('automation.objects')" />
         <UInput
           v-if="kind !== 'asset'"
           v-model="search"

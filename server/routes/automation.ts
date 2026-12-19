@@ -54,9 +54,9 @@ export const automationApi = new Hono<AppEnv>()
   })
   .put('/api/automation/sessions/:id/rule', async (c) => {
     const service = c.var.app.options.automation
-    const { target, rules } = z
+    const { scope, rules } = z
       .object({
-        target: z.string().min(1).max(500).optional(),
+        scope: z.string().min(1).max(500).optional(),
         rules: z
           .array(
             z
@@ -71,7 +71,7 @@ export const automationApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    return (await service?.setRules(c.req.param('id'), target ?? '', rules))
+    return (await service?.setRules(c.req.param('id'), scope ?? '', rules))
       ? c.json({ ok: true })
       : c.json({ error: 'Session not found' }, 404)
   })

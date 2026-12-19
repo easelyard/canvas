@@ -298,15 +298,15 @@ export function usePromptTitle() {
   const route = useRoute()
   const shell = useShellStore()
   return (prompt: AutomationPrompt) => {
-    const { origin, operation, resource } = prompt
-    const current = !shell.featurePage && route.params.canvas === prompt.windowId
+    const { origin, operation, label } = prompt
+    const current = !shell.featurePage && route.params.canvas === prompt.scope
     const message =
       operation === 'canvases.take'
         ? current
           ? 'arrangeCurrent'
           : 'arrange'
         : operation
-          ? !resource || resource === operation
+          ? !label || label === operation
             ? 'simple'
             : 'action'
           : prompt.access
@@ -314,7 +314,7 @@ export function usePromptTitle() {
       name: sentenceName(prompt.name),
       origin: placeText(place(origin)),
       action: operation ? t('automation.ops.' + operation.replace('.', '_')) : '',
-      target: operation ? sentenceName(resource ?? '') : placeText(place(prompt)),
+      target: operation ? sentenceName(label ?? '') : placeText(place(prompt)),
     })
   }
 }

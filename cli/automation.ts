@@ -15,21 +15,20 @@ import {
   type Runtime,
 } from './terminal.ts'
 import { commandConnection } from './connect.ts'
+import type { Edit, Operation, Rule } from '../shared/operations.ts'
 
-export const automationActions = [
-  'start',
-  'end',
-  'status',
-  'ls',
-  'read',
-  'wait',
-  'take',
-  'release',
-  'send',
-  'keys',
-  'interrupt',
-] as const
-export type AutomationAction = (typeof automationActions)[number]
+type AutomationAction =
+  | 'start'
+  | 'end'
+  | 'status'
+  | 'ls'
+  | 'read'
+  | 'wait'
+  | 'take'
+  | 'release'
+  | 'send'
+  | 'keys'
+  | 'interrupt'
 
 const messages = {
   timeout: 'Canvas did not answer in time',
@@ -38,17 +37,18 @@ const messages = {
   tooLarge: 'Canvas response is too large',
 }
 const reasons: Record<string, string> = {
-  'automation-conflict': 'resource changed; read its current version before retrying',
+  'automation-conflict': 'object changed; read its current version before retrying',
   'automation-origin': 'the originating terminal is protected',
   'automation-no-session':
     'no such automation session on this connection; canvas automation start begins one',
+  'automation-forbidden': 'the current preset or permission rules prohibit this action',
   'automation-denied': 'a person denied this in Canvas',
   'automation-timeout': 'nobody answered in Canvas in time',
   'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
-  'automation-not-taken': 'take this terminal over first (canvas automation take)',
+  'automation-not-taken': 'take this terminal over first (canvas automation terminals take)',
   'automation-offline': 'that connection is offline',
   'automation-target-not-found':
-    'no such terminal; canvas automation ls prints the id of each the session may read',
+    'no such terminal; canvas automation terminals ls prints the id of each the session may read',
   'automation-terminal-not-found': 'that terminal is gone',
   'automation-terminal-finished': 'that terminal has finished',
   'automation-terminal-blocked': 'the program is blocked; use --force to type anyway',
@@ -98,7 +98,7 @@ const json = (value: unknown) =>
 
 export interface AutomationRequest {
   action: AutomationAction | 'workspace'
-  operation?: string
+  operation?: Operation
   args?: Record<string, unknown>
   session?: string
   name?: string
@@ -200,9 +200,9 @@ export async function automationRequest(
       if (request.action === 'workspace') {
         const group = request.operation?.split('.')[0]
         if (reply.reason === 'automation-target-not-found')
-          throw new CanvasError('workspace target not found; check its id and scope')
+          throw new CanvasError('workspace object not found; check its ID and scope')
         if (reply.reason === 'automation-taken')
-          throw new CanvasError('another automation session is editing this resource')
+          throw new CanvasError('another automation session is editing this object')
         if (
           reply.reason === 'automation-not-taken' &&
           (group === 'canvases' || group === 'notes')
@@ -241,6 +241,16 @@ export async function automationRequest(
   }
 }
 
+interface TerminalRef {
+  id: string
+  name: string
+  path: string
+  offline?: boolean
+}
+function terminalName(terminal: TerminalRef) {
+  return `${quoted(terminal.path)} ${word(terminal.id)}${terminal.offline ? ' (offline)' : ''}`
+}
+
 /** A start refused at the connection's limit: which sessions run, and how one ends. */
 function limitMessage(reply: Record<string, unknown>) {
   const sessions = Array.isArray(reply.sessions)
@@ -252,7 +262,7 @@ function limitMessage(reply: Record<string, unknown>) {
       [
         `  ${item.id ? word(item.id) : '(another terminal’s)'}`,
         quoted(String(item.name)),
-        ...(item.origin ? [`started in ${quoted(String(item.origin))}`] : []),
+        ...(item.origin ? [`started in ${terminalName(item.origin as TerminalRef)}`] : []),
       ].join(' '),
     ),
   ].join('\n')
@@ -284,12 +294,13 @@ export function printResult(
           [
             // What a person reads in Canvas, the id an agent can name it by, and where it lives:
             // its space, the title its program reports, and the agent that runs there.
-            name(item.target),
+            name(item.path),
             item.id ? word(item.id) : '',
             item.space ? `space ${quoted(String(item.space))}` : '',
             item.title ? `title ${quoted(String(item.title))}` : '',
             item.agent ? `agent ${quoted(String(item.agent))}` : '',
             word(item.status),
+            `access ${word(item.access)}`,
             item.taken === true
               ? 'taken by this session'
               : item.taken
@@ -309,13 +320,19 @@ export function printResult(
       [
         `session ${name(session.name)} ${word(session.id)}`,
         `preset ${word(session.preset)}`,
-        ...(session.origin ? [`started in ${name(session.origin)}`] : []),
-        ...((session.grants as Array<{ target: string; access: string }>) ?? []).map(
-          (grant) => `may ${word(grant.access)} ${name(grant.target)}`,
+        ...(session.origin ? [`started in ${terminalName(session.origin as TerminalRef)}`] : []),
+        ...((session.grants as Array<TerminalRef & { access: string }>) ?? []).map(
+          (grant) => `may ${word(grant.access)} ${terminalName(grant)}`,
         ),
+        ...((session.rules as Rule[]) ?? []).map(
+          (rule) => `${rule.decision} ${rule.operation} ${word(rule.scope ?? '*')}`,
+        ),
+        ...((session.edits as Edit[]) ?? [])
+          .filter((edit) => edit.active)
+          .map((edit) => `editing ${edit.kind} ${word(edit.id)}`),
         // A takeover is a permission too, and a temporary one: it lasts while it is held.
-        ...((session.takeovers as string[]) ?? []).map(
-          (target) => `holds ${name(target)} — read/write until released or taken back`,
+        ...((session.takeovers as TerminalRef[]) ?? []).map(
+          (terminal) => `holds ${terminalName(terminal)} — read/write until released or taken back`,
         ),
       ].join('\n'),
     )

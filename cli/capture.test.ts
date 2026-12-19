@@ -251,6 +251,9 @@ test(
       '$PORT',
       '${NOT_DEFINED_IN_COMMAND}',
       '$(printf no-eval)',
+      '--help',
+      '--port',
+      '82',
     ])
     await until(
       () => run.stderr().includes('Web view ready'),
@@ -265,7 +268,7 @@ test(
     assert.equal(child.dollar, '$UNCHANGED')
     assert.deepEqual(
       child.args,
-      ['$PORT', '${NOT_DEFINED_IN_COMMAND}', '$(printf no-eval)'],
+      ['$PORT', '${NOT_DEFINED_IN_COMMAND}', '$(printf no-eval)', '--help', '--port', '82'],
       'ordinary command argv is never expanded or evaluated',
     )
     f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')

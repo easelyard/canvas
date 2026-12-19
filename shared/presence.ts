@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { idPattern } from './ids.ts'
+import { idPattern, isId } from './ids.ts'
 import { systemCanvases } from './system-canvases.ts'
 
 export { DEVICE_QUIET_MS } from './device-activity.ts'
@@ -14,18 +14,20 @@ const profile = z.object({
   color: z.string().regex(/^#[\da-f]{6}$/iu),
 })
 const view = z.object({
-  canvas: z.union([z.enum(systemCanvases), z.string().regex(idPattern('canvas'))]),
-  canvasName: z.string().max(200),
+  canvas: z.object({
+    id: z.union([z.enum(systemCanvases), z.string().regex(idPattern('canvas'))]),
+    name: z.string().max(200),
+  }),
   camera: z.object({ x: z.number(), y: z.number(), zoom: z.number().min(0.08).max(2) }).optional(),
   view: z.literal('paged').optional(),
-  resourceId: z
-    .union([
-      z.string().regex(idPattern('terminal')),
-      z.string().regex(idPattern('note')),
-      z.string().regex(idPattern('asset')),
-    ])
+  card: z
+    .object({
+      id: z.string(),
+      kind: z.enum(['terminal', 'note', 'asset']),
+      name: z.string().max(500).optional(),
+    })
+    .refine(({ id, kind }) => isId(kind, id))
     .optional(),
-  resourceName: z.string().max(500).optional(),
   width: z.number().positive(),
   height: z.number().positive(),
 })

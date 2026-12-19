@@ -1,5 +1,9 @@
 import { DEVICE_QUIET_MS } from '../../../../shared/device-activity.ts'
-import type { DeviceActivity } from '../../../../shared/presence.ts'
+import type { DeviceActivity, DeviceView } from '../../../../shared/presence.ts'
+
+export function viewLabel({ canvas, card }: DeviceView) {
+  return [canvas.name, card?.name || card?.id].filter(Boolean).join(' · ')
+}
 
 interface ActivityWindow {
   id: number
@@ -24,15 +28,15 @@ export function activityWindows(rows: DeviceActivity[]) {
       windows.push(dot)
     }
     dot.from = view.startedAt
-    let canvas = dot.canvases.get(view.canvas)
+    let canvas = dot.canvases.get(view.canvas.id)
     if (!canvas) {
-      canvas = { name: view.canvasName, targets: new Map() }
-      dot.canvases.set(view.canvas, canvas)
+      canvas = { name: view.canvas.name, targets: new Map() }
+      dot.canvases.set(view.canvas.id, canvas)
     }
     // A repeated target opens its latest view. Panning on the canvas has its own entry.
-    const previous = canvas.targets.get(view.resourceId)
+    const previous = canvas.targets.get(view.card?.id)
     if (previous) previous.count++
-    else canvas.targets.set(view.resourceId, { view, count: 1 })
+    else canvas.targets.set(view.card?.id, { view, count: 1 })
   }
   return windows
 }

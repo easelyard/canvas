@@ -11,7 +11,7 @@ const profile = {
   color: '#123456',
   avatar: 'data:image/png;base64,AAAA',
 }
-const view = { canvas: 'overview', canvasName: 'Overview', width: 840, height: 600 }
+const view = { canvas: { id: 'overview', name: 'Overview' }, width: 840, height: 600 }
 
 test('a stream owns one visible view and sends only changed avatars, even to a slow reader', async (t) => {
   const store = new Store(':memory:')
@@ -64,7 +64,10 @@ test('passive updates cannot take focus and delayed writes cannot reopen a hidde
   presence.update('session', { pageKey: first.pageKey, profile, view, interaction: true })
   presence.update('session', { pageKey, profile, view: { ...view, width: 400 } })
   assert.equal(presence.list()[0].views[0].width, 840)
-  presence.update('session', { pageKey, view: { ...view, canvas: 'working-set' } })
+  presence.update('session', {
+    pageKey,
+    view: { ...view, canvas: { id: 'working-set', name: 'Working set' } },
+  })
   assert.equal(presence.list()[0].views.length, 2)
   presence.update('session', { pageKey, view: null, sequence: 3 })
   presence.update('session', { pageKey, view, sequence: 2, interaction: true })
@@ -81,11 +84,11 @@ test('history merges only the latest matching target, groups by quiet time and o
   store.addSession('session')
   const presence = store.presence
   using stream = presence.open('session', () => {})
-  const visit = (resourceId: string, device = profile) =>
+  const visit = (id: string, device = profile) =>
     presence.update('session', {
       pageKey: stream.pageKey,
       profile: device,
-      view: { ...view, resourceId },
+      view: { ...view, card: { kind: 'terminal', id } },
       interaction: true,
     })
   const start = Date.now()
@@ -99,7 +102,7 @@ test('history merges only the latest matching target, groups by quiet time and o
   const first = presence.history(profile.id, undefined, 2)
   const rest = presence.history(profile.id, first.next)
   assert.deepEqual(
-    [...first.items, ...rest.items].map((row) => row.resourceId),
+    [...first.items, ...rest.items].map((row) => row.card?.id),
     ['A', 'A', 'B', 'A'],
   )
   assert.deepEqual(
@@ -115,5 +118,5 @@ test('history merges only the latest matching target, groups by quiet time and o
   store.updateSettings({ devices: { historyHours: 0 } })
   visit('C')
   assert.deepEqual(presence.history(profile.id).items, [])
-  assert.equal(presence.list()[0].views[0].resourceId, 'C')
+  assert.equal(presence.list()[0].views[0].card?.id, 'C')
 })

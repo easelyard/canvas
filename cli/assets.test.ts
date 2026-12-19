@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { connectFixture } from '../server/test-connect.ts'
 
-test('assets push, list, show, pull and rm work from a terminal with no browser open', async (t) => {
+test('assets push, ls, show, pull and rm work from a terminal with no browser open', async (t) => {
   const f = await connectFixture(t)
   await mkdir(join(f.work, 'site/img'), { recursive: true })
   await writeFile(join(f.work, 'site/index.html'), '<h1>v1</h1>')
@@ -70,16 +70,16 @@ test('assets push, list, show, pull and rm work from a terminal with no browser 
     ['Renamed', 'Nightly'],
   )
 
-  const listed = await f.canvas(['assets', 'list'])
+  const listed = await f.canvas(['assets', 'ls'])
   assert.equal(listed.code, 0, listed.stderr)
   assert.match(listed.stdout, new RegExp(`^${id}  .*   3 files .* Renamed\\n$`, 'u'))
   assert.equal(
-    (await f.canvas(['assets', 'list'], 'build-pane')).stdout,
+    (await f.canvas(['assets', 'ls'], 'build-pane')).stdout,
     '',
     "another window's terminal lists its own",
   )
   assert.match(
-    (await f.canvas(['assets', 'list', '--all'], 'build-pane')).stdout,
+    (await f.canvas(['assets', 'ls', '--all'], 'build-pane')).stdout,
     new RegExp(id, 'u'),
   )
   const shown = await f.canvas(['assets', 'show', id])
@@ -168,11 +168,11 @@ test('outside any pane, as in a daemon, every assets command works for the conne
     [f.runtime.id, undefined],
     'no terminal, only the connection',
   )
-  // `list` outside a pane shows the connection's own Assets, those without a terminal.
-  const listed = await f.canvas(['assets', 'list'], null)
+  // `ls` outside a pane shows the connection's own Assets, those without a terminal.
+  const listed = await f.canvas(['assets', 'ls'], null)
   assert.equal(listed.code, 0, listed.stderr)
   assert.match(listed.stdout, new RegExp(id))
-  assert.equal((await f.canvas(['assets', 'list', '--all'], null)).code, 0)
+  assert.equal((await f.canvas(['assets', 'ls', '--all'], null)).code, 0)
   assert.equal((await f.canvas(['assets', 'show', id], null)).code, 0)
   const pulled = await f.canvas(['assets', 'pull', id, '-o', 'copy'], null)
   assert.equal(pulled.code, 0, pulled.stderr)
@@ -188,13 +188,13 @@ test('assets commands refuse bad usage before contacting Canvas', async (t) => {
     ['pull'],
     ['pull', 'not-an-id'],
     ['rm', 'x'],
-    ['list', 'extra'],
+    ['ls', 'extra'],
     ['pull', randomUUID(), 'a', 'b', '--version', '1'],
-    ['list', '--to', randomUUID()],
+    ['ls', '--to', randomUUID()],
     ['unknown'],
   ]) {
     const result = await f.canvas(['assets', ...args])
     assert.equal(result.code, 2, `${args.join(' ')}: ${result.stderr}`)
-    assert.match(result.stderr, /Usage: canvas assets/u)
+    assert.match(result.stderr, /error: /u)
   }
 })

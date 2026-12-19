@@ -25,9 +25,10 @@ export type AutomationAnswer =
   'deny' | 'once' | 'session' | 'preset-view' | 'preset-unsafe' | 'expired'
 
 /** A request waiting for a person, shown in every browser that has Automation on. */
-export interface AutomationPrompt extends AutomationWindow {
-  operation?: Permission
-  resource?: string
+export type AutomationPrompt = (
+  | (AutomationWindow & { operation?: never; scope?: never; label?: never })
+  | { operation: Permission; scope: string; label: string; runtimeId?: never; windowId?: never }
+) & {
   id: string
   sessionId: string
   /** The name the session gave itself; where it started is what identifies it. */
@@ -167,8 +168,8 @@ export type AutomationEvent =
   | {
       event: 'operation'
       operation: Permission
-      resource: string
-      resourceId?: string
+      label: string
+      objectId?: string
       result: string
     }
   | { event: 'end'; reason: AutomationEndReason }

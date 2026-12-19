@@ -3,12 +3,13 @@ import UAvatar from '@nuxt/ui/components/Avatar.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { DeviceSummary, DeviceView } from '../../../../shared/presence'
+import type { DeviceSummary } from '../../../../shared/presence'
 import { api, apiContext, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { device as localDevice } from '../../composables/workspace/device'
 import { confirmAction } from '../../composables/workspace/dialogs'
 import { visitDeviceView } from '../../composables/workspace/presence'
+import { viewLabel } from '../../utils/workspace/device-activity'
 import CopyId from '../CopyId.vue'
 import FeatureTimeline from '../FeatureTimeline.vue'
 import PlaceLink from '../PlaceLink.vue'
@@ -17,14 +18,12 @@ const props = defineProps<{ device: DeviceSummary; detail?: boolean }>()
 const emit = defineEmits<{ open: [] }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
-const label = (view: DeviceView) =>
-  [view.canvasName, view.resourceName || view.resourceId].filter(Boolean).join(' · ')
 const recent = computed(() =>
   props.device.recent.map((row) => ({
     id: row.id,
     from: row.startedAt,
     to: row.activeAt,
-    label: label(row),
+    label: viewLabel(row),
   })),
 )
 
@@ -77,11 +76,15 @@ function clearHistory() {
     </header>
     <CopyId v-if="detail" :id="device.id" class="justify-self-start" />
     <ul v-if="device.views.length" class="grid min-w-0 gap-1" :aria-label="t('devices.visible')">
-      <li v-for="view in device.views" :key="view.canvas" class="flex min-w-0 items-center gap-2">
+      <li
+        v-for="view in device.views"
+        :key="view.canvas.id"
+        class="flex min-w-0 items-center gap-2"
+      >
         <PlaceLink
           class="relative z-2"
           icon="i-lucide-scan"
-          :label="label(view)"
+          :label="viewLabel(view)"
           :go="() => visitDeviceView(scene, view)"
         />
         <span class="ms-auto shrink-0 text-xs text-dimmed tabular-nums">

@@ -188,7 +188,7 @@ const content = computed(() => ({
       ref="triggerButton"
       color="neutral"
       variant="ghost"
-      class="canvas-nav-status canvas-agent-trigger absolute inset-y-0 right-0 w-(--sidebar-rail) justify-center p-0"
+      class="canvas-nav-status canvas-agent-trigger absolute inset-y-0 right-0 w-(--sidebar-rail) justify-center p-0 aria-expanded:bg-accented/75"
       :active="open"
       aria-haspopup="dialog"
       data-no-reorder

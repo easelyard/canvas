@@ -486,29 +486,3 @@ function pipeToSocket(stream: Duplex, target: string | { host: string; port: num
   stream.once('close', close)
   return new Promise<void>((resolve) => socket.once('close', () => resolve()))
 }
-
-const connectHelp = `Usage: canvas connect [pair <url> [--replace]]
-
-  pair <url>  Pair this machine with a Canvas instance, using the URL its Connections page gives.
-  (no args)   Keep this machine connected to Canvas; Ctrl+C ends the foreground session.
-`
-
-/** `canvas connect [pair <url> [--replace]]`, the entry `canvas` calls. */
-export async function connectCommand(args: string[]): Promise<number> {
-  if (args[0] === '--help' || args[0] === '-h') {
-    process.stdout.write(connectHelp)
-    return 0
-  }
-  if (args[0] === 'pair') {
-    const url = args[1]
-    if (!url) throw new UsageError('Give the connection URL: canvas connect pair <url>')
-    const unknown = args.slice(2).filter((arg) => arg !== '--replace')
-    if (unknown.length) throw new UsageError(`Unknown option ${unknown[0]}`)
-    const config = await pairCanvas(url, { replace: args.includes('--replace') })
-    process.stdout.write(`canvas: connected to ${config.name}\n`)
-    process.stdout.write('Run `canvas connect` to keep this machine available to Canvas.\n')
-    return 0
-  }
-  if (args.length) throw new UsageError(`Unknown connect command ${args[0]}`)
-  return await runForeground()
-}

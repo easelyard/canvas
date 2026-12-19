@@ -3,13 +3,13 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from '../SegmentedControl.vue'
 import type { AutomationSessionView } from '../../../../shared/automation'
-import type { AutomationResource } from '../../utils/workspace/automation-resources'
+import type { AutomationObject } from '../../utils/workspace/automation-objects'
 import {
   levels,
-  resourceIcons,
+  objectIcons,
   saveLevel,
   selectedLevel,
-} from '../../composables/workspace/resource-access'
+} from '../../composables/workspace/object-access'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useAutomationPlace } from '../../composables/workspace/automation'
 import { useTimeFormat } from '../../composables/time-format'
@@ -20,7 +20,7 @@ import AutomationPermissions from './AutomationPermissions.vue'
 
 const props = defineProps<{
   session: AutomationSessionView
-  item: AutomationResource
+  item: AutomationObject
   detail?: boolean
 }>()
 const emit = defineEmits<{ open: [] }>()
@@ -41,7 +41,7 @@ const label = computed(() => {
     }
   if (kind === 'asset' && scene.view.features.includes('assets'))
     go = () => scene.reveal.openAssetPage(id)
-  return { label: name, icon: resourceIcons[kind], go }
+  return { label: name, icon: objectIcons[kind], go }
 })
 const level = computed(() => selectedLevel(props.session, props.item))
 const choices = computed(() => [
@@ -83,7 +83,7 @@ async function change(value: string) {
   <article
     class="automation-card content-start text-xs"
     :class="{ detail, inactive: !held && !item.assigned }"
-    :data-resource="item.kind"
+    :data-object="item.kind"
     :data-window="item.terminal?.windowId"
   >
     <button

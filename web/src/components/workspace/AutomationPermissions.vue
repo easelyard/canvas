@@ -13,12 +13,12 @@ import {
   type Decision,
 } from '../../../../shared/operations'
 import type { AutomationSessionView } from '../../../../shared/automation'
-import type { AutomationResource } from '../../utils/workspace/automation-resources'
-import { decisionFor, saveRules } from '../../composables/workspace/resource-access'
+import type { AutomationObject } from '../../utils/workspace/automation-objects'
+import { decisionFor, saveRules } from '../../composables/workspace/object-access'
 import { notify } from '../../composables/notify'
 import UModal from '../CanvasModal.vue'
 
-const props = defineProps<{ session: AutomationSessionView; item?: AutomationResource }>()
+const props = defineProps<{ session: AutomationSessionView; item?: AutomationObject }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 provideSegmentedFit()
@@ -33,17 +33,18 @@ const choices = computed(() => [
 const title = computed(() => t(props.item ? 'automation.morePermissions' : 'automation.defaults'))
 const fields = computed(() => {
   const { session, item } = props
-  const target = item?.id
+  const scope = item?.id
   const available = permissions.filter((op) => {
     if (!item) return true
     switch (item.kind) {
       case 'note':
-        return op.startsWith('notes.') && !['notes.ls', 'notes.create'].includes(op)
+        return op.startsWith('notes.') && !['notes.ls', 'notes.create', 'notes.manage'].includes(op)
       case 'asset':
         return op.startsWith('assets.')
       case 'canvas':
         return (
           op === 'notes.create' ||
+          op === 'notes.manage' ||
           (op.startsWith('canvases.') &&
             !['canvases.ls', 'canvases.create', 'canvases.manage'].includes(op))
         )
@@ -57,12 +58,12 @@ const fields = computed(() => {
   return available.map((operation) => {
     const base = defaultDecision(session.preset, operation)
     const disabled = base === 'deny'
-    const rule = session.rules?.find((r) => r.operation === operation && r.target === target)
+    const rule = session.rules?.find((r) => r.operation === operation && r.scope === scope)
     return {
       operation,
       label: t('automation.ops.' + operation.replace('.', '_')),
       value: disabled ? ('deny' as const) : (rule?.decision ?? ('default' as const)),
-      inherited: disabled || rule ? undefined : target ? decisionFor(session, operation) : base,
+      inherited: disabled || rule ? undefined : scope ? decisionFor(session, operation) : base,
       disabled,
     }
   })

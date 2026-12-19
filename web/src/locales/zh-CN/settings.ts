@@ -3,6 +3,8 @@ export default {
   deviceSettings: '设备设置',
   deviceHint: '仅适用于此浏览器。',
   uploadAvatar: '上传头像',
+  cropAvatar: '裁切头像',
+  cropKeys: '按方向键移动选区，按加号或减号键调整大小。',
   deviceName: '设备名称',
   deviceError: '请选择不超过 8 MB 的有效图片',
   avatarColor: '头像颜色',

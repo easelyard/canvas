@@ -75,6 +75,60 @@ const geometryMatches = (a: CanvasNode, b: CanvasNode) =>
 const nodeMap = (nodes: CanvasNode[]) => new Map(nodes.map((node) => [node.id, node]))
 const key = (kind: Edit['kind'], id: string) => kind + '/' + id
 
+function needsTerminal(op: Operation) {
+  return (
+    op === 'terminals.rename' ||
+    op === 'terminals.close' ||
+    op.startsWith('composer.') ||
+    op.startsWith('recording.') ||
+    op.startsWith('dashcam.') ||
+    op === 'live.start' ||
+    op === 'live.stop'
+  )
+}
+
+const managementRights: Record<'canvases.create' | 'notes.create', Permission[]> = {
+  'canvases.create': [
+    'canvases.take',
+    'canvases.show',
+    'canvases.layout',
+    'canvases.add',
+    'canvases.remove',
+    'canvases.rename',
+    'canvases.undo',
+    'notes.create',
+  ],
+  'notes.create': [
+    'notes.read',
+    'notes.edit',
+    'notes.append',
+    'notes.check',
+    'notes.take',
+    'notes.undo',
+  ],
+}
+const prerequisites: Partial<Record<Operation, Permission[]>> = {
+  'composer.show': ['terminals.read'],
+  'composer.set': ['terminals.take'],
+  'composer.append': ['terminals.take'],
+  'composer.attach': ['terminals.take', 'assets.read'],
+  'terminals.close': ['terminals.take'],
+  'canvases.layout': ['canvases.take'],
+  'canvases.rename': ['canvases.take'],
+  'canvases.add': ['canvases.take'],
+  'canvases.remove': ['canvases.take'],
+}
+function permissionFor(op: Operation, manage = false): Permission {
+  if (op.startsWith('devices.')) return 'devices.history'
+  if (op.startsWith('composer.')) return 'composer'
+  if (manage) {
+    if (op === 'terminals.create') return 'terminals.manage'
+    if (op === 'canvases.create') return 'canvases.manage'
+    if (op === 'notes.create') return 'notes.manage'
+  }
+  return op
+}
+
 /** Only geometry and references are reversible here. Native windows and content have their own rights. */
 export class WorkspaceAutomation {
   private readonly options
@@ -277,8 +331,8 @@ export class WorkspaceAutomation {
         this.records.log(session, undefined, {
           event: 'operation',
           operation: kind === 'canvas' ? 'canvases.release' : 'notes.release',
-          resource: this.records.resourceName(id),
-          resourceId: id,
+          label: this.records.objectName(id),
+          objectId: id,
           result: undo ? 'undo' : 'revoked',
         })
       }
@@ -305,6 +359,7 @@ export class WorkspaceAutomation {
     ctx: RequestContext,
   ) {
     const managed = args.manage === true
+    if (managed && !operation.endsWith('.create')) throw invalid()
     if (
       [
         'canvases.create',
@@ -321,7 +376,7 @@ export class WorkspaceAutomation {
     if (operation === 'devices.show' || operation === 'devices.history')
       target = z.string().regex(idPattern('device')).parse(target)
     if (operation === 'canvases.add' || operation === 'canvases.remove') {
-      const id = identifier.parse(args.resource)
+      const id = identifier.parse(args.card)
       const terminal = parseId('terminal', id),
         asset = parseId('asset', id),
         note = parseId('note', id)
@@ -330,33 +385,27 @@ export class WorkspaceAutomation {
     }
     if (operation === 'notes.create')
       target = args.canvas === undefined ? '' : identifier.parse(args.canvas)
-    const terminal = operations[operation].startsWith('TERMINAL')
-      ? await ctx.resolve(target)
-      : undefined
+    const terminal = needsTerminal(operation) ? await ctx.resolve(target) : undefined
     if (terminal) target = parseId('terminal', target)!
-    const permission: Permission = operation.startsWith('devices.')
-      ? 'devices.history'
-      : operation.startsWith('composer.')
-        ? 'composer'
-        : managed && operation === 'canvases.create'
-          ? 'canvases.manage'
-          : managed && operation === 'terminals.create'
-            ? 'terminals.manage'
-            : operation
-    let resource = terminal
+    const permission = permissionFor(operation, managed)
+    let label = terminal
       ? [terminal.target.connection, terminal.target.window].join(' / ')
       : target || operation
-    if (operation === 'canvases.create') resource = nameSchema.parse({ name: args.name }).name
+    if (operation === 'canvases.create') label = nameSchema.parse({ name: args.name }).name
     if (operation.startsWith('canvases.') && target)
-      resource =
+      label =
         operation === 'canvases.show' && isSystemCanvas(target) ? target : this.canvas(target).name
-    if (operations[operation].startsWith('NOTE')) {
+    if (
+      operation.startsWith('notes.') &&
+      operation !== 'notes.create' &&
+      operation !== 'notes.ls'
+    ) {
       target = noteNodeSchema.shape.id.parse(target)
-      resource = this.store.note(target)?.title || operation
+      label = this.store.note(target)?.title || operation
     }
     if (operation === 'notes.create')
-      resource = (target && this.canvas(target).name) || String(args.title || operation)
-    if (operation === 'composer.attach') resource += ' / ' + identifier.parse(args.path)
+      label = (target && this.canvas(target).name) || String(args.title || operation)
+    if (operation === 'composer.attach') label += ' / ' + identifier.parse(args.path)
     if (operation === 'live.start') {
       const server = identifier.parse(args.server)
       const stream = z
@@ -366,31 +415,31 @@ export class WorkspaceAutomation {
         .parse(args.stream)
       const destination = this.options.live?.servers().find((item) => item.id === server)
       if (!destination?.authorized) throw new Refused('automation-unavailable')
-      resource += ' → ' + destination.url + ' / ' + (stream ?? 'new')
+      label += ' → ' + destination.url + ' / ' + (stream ?? 'new')
     }
     if (operation === 'terminals.create') {
       const runtime = this.store.resolveRuntime(target)?.runtime
       if (!runtime) throw missing()
       const name = args.name === undefined ? '' : nameSchema.parse({ name: args.name }).name
-      resource = [runtime.connectionName, runtime.name, identifier.parse(args.space), name]
+      label = [runtime.connectionName, runtime.name, identifier.parse(args.space), name]
         .filter(Boolean)
         .join(' / ')
     }
     let window = terminal?.target
-    const audit = (result: string, resourceId = target) => {
+    const audit = (result: string, objectId = target) => {
       this.records.log(session, window, {
         event: 'operation',
         operation: permission === 'composer' ? operation : permission,
-        resourceId: resourceId || undefined,
-        resource: readableName(resource),
+        objectId: objectId || undefined,
+        label: readableName(label),
         result,
       })
       this.publish()
     }
-    const allow = async (op: Permission, id = target, label = resource, covered = false) => {
+    const allow = async (op: Permission, id = target, subjectLabel = label, covered = false) => {
       const current = ctx.current()
       const policy = this.decision(current, op, id)
-      if (policy === 'deny') throw new Refused('automation-denied')
+      if (policy === 'deny') throw new Refused('automation-forbidden')
       if (policy === 'allow' || (covered && !this.records.rule(current.id, op, id))) return false
       const subject =
         op === 'terminals.resize'
@@ -399,11 +448,11 @@ export class WorkspaceAutomation {
             ? window
             : undefined
       if (subject && op === 'terminals.resize')
-        label = [subject.connection, subject.window].join(' / ')
-      const answer = await ctx.ask(op, id, label, subject)
+        subjectLabel = [subject.connection, subject.window].join(' / ')
+      const answer = await ctx.ask(op, id, subjectLabel, subject)
       if (answer === 'expired') throw new Refused('automation-timeout')
-      if (answer === 'deny' || this.decision(ctx.current(), op, id) === 'deny')
-        throw new Refused('automation-denied')
+      if (answer === 'deny') throw new Refused('automation-denied')
+      if (this.decision(ctx.current(), op, id) === 'deny') throw new Refused('automation-forbidden')
       return answer === 'once'
     }
     try {
@@ -411,23 +460,12 @@ export class WorkspaceAutomation {
         return {
           preset: session.preset,
           permissions: permissions
-            .filter((name) => !Object.hasOwn(operations, name))
-            .map((name) => ({
-              name,
-              decision: this.decision(session, name, ''),
-            })),
-          operations: Object.entries(operations).map(([name, usage]) => ({
+            .filter((name) => !operations.includes(name as Operation))
+            .map((name) => ({ name, decision: this.decision(session, name, '') })),
+          operations: operations.map((name) => ({
             name,
-            usage,
-            decision: this.decision(
-              session,
-              name.startsWith('devices.')
-                ? 'devices.history'
-                : name.startsWith('composer.')
-                  ? 'composer'
-                  : (name as Operation),
-              '',
-            ),
+            decision: this.decision(session, permissionFor(name), ''),
+            requires: prerequisites[name],
           })),
           rules: this.records.rules(session.id),
         }
@@ -455,13 +493,13 @@ export class WorkspaceAutomation {
         (change?.edit.sessionId === session.id && operation.endsWith('.undo'))
       if (permission === 'composer' && terminal) {
         if (this.decision(session, permission, target) === 'deny')
-          throw new Refused('automation-denied')
+          throw new Refused('automation-forbidden')
         if (operation === 'composer.show') await ctx.read(terminal)
         else if (this.records.takeover(terminal.target)?.sessionId !== session.id)
           throw new Refused('automation-not-taken')
       }
       if (managed && this.decision(session, operation, target) === 'deny')
-        throw new Refused('automation-denied')
+        throw new Refused('automation-forbidden')
       if (
         operation === 'composer.attach' ||
         (operation === 'canvases.add' && args.asset !== undefined)
@@ -469,13 +507,16 @@ export class WorkspaceAutomation {
         const id = identifier.parse(args.asset)
         await allow('assets.read', id, this.asset(session, id).name)
       }
+      if (
+        (operation === 'notes.check' || operation === 'notes.edit') &&
+        this.decision(session, permission, target) !== 'deny'
+      ) {
+        const note = this.store.note(target)
+        if (!note) throw missing()
+        if (args.version !== version(note.content)) throw conflict()
+      }
       const scope = permission === 'devices.history' ? '' : target
-      await allow(
-        permission,
-        scope,
-        permission === 'devices.history' ? permission : resource,
-        covered,
-      )
+      await allow(permission, scope, permission === 'devices.history' ? permission : label, covered)
       const current = ctx.current
       ctx = {
         ...ctx,
@@ -486,7 +527,7 @@ export class WorkspaceAutomation {
             (terminal && !this.store.terminal(target)) ||
             (managed && this.decision(now, operation, target) === 'deny')
           )
-            throw new Refused('automation-denied')
+            throw new Refused('automation-forbidden')
           return now
         },
       }
@@ -521,46 +562,51 @@ export class WorkspaceAutomation {
         }
         if (operation === 'presence' || operation.startsWith('devices.')) {
           const devices = this.store.presence
-          const allowed = (view: import('../shared/presence.ts').DeviceView) => {
-            if (this.decision(session, 'canvases.show', view.canvas) === 'deny') return false
-            const id = view.resourceId
-            if (!id) return true
-            const op = isId('terminal', id)
-              ? 'terminals.read'
-              : isId('asset', id)
-                ? 'assets.read'
-                : 'notes.read'
-            if (this.decision(session, op, id) === 'deny') return false
-            if (op === 'assets.read') {
+          // Preserve the order of visits without suggesting that an older card was the last one.
+          const restricted = { restricted: true }
+          const visible = (view: import('../shared/presence.ts').DeviceView) => {
+            if (this.decision(session, 'canvases.show', view.canvas.id) === 'deny')
+              return restricted
+            const { card } = view
+            if (!card) return view
+            if (card.kind === 'asset') {
               try {
-                this.asset(session, id)
-              } catch {
-                return false
+                this.asset(session, card.id)
+              } catch (error) {
+                if (error instanceof Refused) return restricted
+                throw error
               }
-            }
-            return true
+            } else if (this.decision(session, `${card.kind}s.read`, card.id) === 'deny')
+              return restricted
+            return view
           }
+          if (operation === 'presence')
+            return {
+              devices: devices
+                .list()
+                .filter((d) => d.views.length)
+                .map(({ id, name, views }) => ({ id, name, views: views.map(visible) })),
+            }
+          const historyEnabled = this.store.settings().devices.historyHours > 0
           if (operation === 'devices.history') {
             const result = devices.history(
               target,
               z.number().int().positive().optional().parse(args.before),
               z.number().int().min(1).max(200).optional().parse(args.limit),
             )
-            return { ...result, items: result.items.filter(allowed) }
+            return { historyEnabled, ...result, items: result.items.map(visible) }
           }
-          const list = devices
-            .list()
-            .map(({ id, name, views, recent }) =>
-              operation === 'presence'
-                ? { id, name, views: views.filter(allowed) }
-                : { id, name, recent: recent.filter(allowed) },
-            )
+          const list = devices.list().map(({ id, name, recent }) => ({
+            id,
+            name,
+            recent: recent.map(visible),
+          }))
           if (operation === 'devices.show') {
             const device = list.find((item) => item.id === target)
             if (!device) throw missing()
-            return { device }
+            return { historyEnabled, device }
           }
-          return { devices: operation === 'presence' ? list.filter((d) => d.views?.length) : list }
+          return { historyEnabled, devices: list }
         }
         if (operation === 'canvases.ls')
           return {
@@ -596,28 +642,17 @@ export class WorkspaceAutomation {
             connection: runtime.connectionName,
             window: created.name,
           }
-          resource = created.name
-          if (managed && this.decision(current, 'terminals.take', id) !== 'deny')
+          label = created.name
+          if (
+            managed &&
+            this.decision(current, 'terminals.read', id) !== 'deny' &&
+            this.decision(current, 'terminals.take', id) !== 'deny'
+          )
             this.records.grant(session.id, window, 'take')
-          return { id, spaceId }
+          return { id, name: created.name, spaceId }
         }
         if (operation === 'canvases.create') {
           const { id, name } = this.store.put('canvas', canvasSchema.parse({ name: args.name }))
-          if (managed) {
-            const grants = (
-              [
-                'canvases.take',
-                'canvases.show',
-                'canvases.add',
-                'canvases.remove',
-                'canvases.rename',
-                'notes.create',
-              ] as const
-            )
-              .filter((op) => !this.records.rule(session.id, op, id))
-              .map((operation) => ({ operation, decision: 'allow' as const }))
-            if (grants.length) this.records.setRules(session.id, id, grants)
-          }
           return { id, name }
         }
         if (operation.endsWith('.release') || operation.endsWith('.undo')) {
@@ -636,7 +671,17 @@ export class WorkspaceAutomation {
         return this.terminal(session, operation, target, args, ctx, terminal)
       }
       const result = await run()
-      audit('ok', operation.endsWith('.create') && 'id' in result ? result.id : target)
+      if (operation.endsWith('.create') && 'id' in result && result.id) {
+        if (managed && (operation === 'canvases.create' || operation === 'notes.create')) {
+          const id = result.id
+          const grants = managementRights[operation]
+            .filter((op) => !this.records.rule(session.id, op, id))
+            .map((operation) => ({ operation, decision: 'allow' as const }))
+          if (grants.length) this.records.setRules(session.id, id, grants)
+        }
+        if ('name' in result) label = result.name || operation
+        audit('ok', result.id)
+      } else audit('ok')
       return result
     } catch (error) {
       if (this.records.session(session.id))
@@ -720,7 +765,7 @@ export class WorkspaceAutomation {
       for (const [term, once] of resizing) {
         const policy = this.decision(rights, 'terminals.resize', term)
         if (!this.store.terminal(term) || policy === 'deny' || (policy === 'ask' && !once))
-          throw new Refused('automation-denied')
+          throw new Refused('automation-forbidden')
       }
       const current = nodeMap(this.canvas(id).nodes)
       for (const patch of nodes) {
@@ -815,7 +860,7 @@ export class WorkspaceAutomation {
   private asset(session: AutomationSession, id: unknown) {
     const assetId = identifier.parse(id)
     if (this.decision(session, 'assets.read', assetId) === 'deny')
-      throw new Refused('automation-denied')
+      throw new Refused('automation-forbidden')
     const asset = this.store.assets.get(assetId)
     const connection = this.store.get<Connection>('connection', session.connectionId)
     if (
@@ -961,7 +1006,7 @@ export class WorkspaceAutomation {
       return {
         notes: [...this.store.notes().values()].map(({ id, title, color }) => ({
           id,
-          title,
+          name: title,
           color,
         })),
       }
@@ -982,7 +1027,7 @@ export class WorkspaceAutomation {
         current.after.set(note.id, result.nodes.at(-1)!)
         current.edit.undo = true
       } else this.store.put('note', note)
-      return { id: note.id, title: note.title, version: version(note.content) }
+      return { id: note.id, name: note.title, version: version(note.content) }
     }
     const note = this.store.note(id)
     if (!note) throw missing()
@@ -990,7 +1035,7 @@ export class WorkspaceAutomation {
     if (op === 'notes.read')
       return {
         id,
-        title: note.title,
+        name: note.title,
         content: before,
         version: version(before),
         attachments: this.store

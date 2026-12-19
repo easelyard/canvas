@@ -2,7 +2,7 @@
 // engine. A server copies this file alone to each machine it connects, so nothing it needs may
 // live beside it.
 import { readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
 import type { BuildOptions, Plugin } from 'esbuild'
 
@@ -56,6 +56,14 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
     external: ['bufferutil', 'utf-8-validate', 'esbuild'],
     define: {
       __CANVAS_BUNDLE__: 'true',
+      __CANVAS_SKILLS__: JSON.stringify(
+        Object.fromEntries(
+          ['core', 'automation'].map((name) => [
+            name,
+            readFileSync(join(root, 'skills', 'canvas-' + name, 'SKILL.md'), 'utf8'),
+          ]),
+        ),
+      ),
       __CANVAS_GHOSTTY_WASM__: JSON.stringify(embeddedEngine()),
     },
     legalComments: 'none',

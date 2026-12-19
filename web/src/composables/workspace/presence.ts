@@ -9,14 +9,15 @@ import type { CanvasScene } from '../canvas/scene/scene.ts'
 // Free views describe a rectangle in canvas coordinates. Pages and maximized
 // cards identify the object, whose position can differ on this device.
 export function deviceRegion({ canvas, view, camera, width, height }: DeviceView) {
-  if (!camera || view === 'paged' || canvas === 'working-set') return
+  if (!camera || view === 'paged' || canvas.id === 'working-set') return
   width /= camera.zoom
   height /= camera.zoom
   return { x: camera.x - width / 2, y: camera.y - height / 2, width, height }
 }
 
 export function visitDeviceView(scene: CanvasScene, view: DeviceView) {
-  const { canvas, resourceId: frameId = '' } = view
+  const canvas = view.canvas.id,
+    frameId = view.card?.id ?? ''
   const region = deviceRegion(view)
   if (region) return scene.visit(canvas, { region, frameId })
   if (canvas !== 'working-set' && !view.view)
@@ -55,10 +56,10 @@ export function usePresence(scene: CanvasScene) {
     if (!peer) return
     const canvas = route.canvasId.value
     const view = hover.here
-      ? (peer.views.find((v) => v.canvas === canvas) ??
-        peer.positions.find((v) => v.canvas === canvas))
+      ? (peer.views.find((v) => v.canvas.id === canvas) ??
+        peer.positions.find((v) => v.canvas.id === canvas))
       : (peer.views[0] ?? peer.recent[0])
-    return view?.canvas === canvas ? { view, color: peer.color } : undefined
+    return view?.canvas.id === canvas ? { view, color: peer.color } : undefined
   })
   const selected = ref('')
   const visible = computed(
@@ -76,17 +77,18 @@ export function usePresence(scene: CanvasScene) {
     const id =
       focus.terminal.value?.id || focus.cardId.value || (paged && paged.id) || selected.value
     const node = graph.nodes.value.find((n) => n.id === id)
-    const resourceId = node?.id ?? focus.terminal.value?.id
+    const kind = node?.type ?? focus.terminal.value?.type
     const name =
       node?.data.title || node?.data.name || node?.data.asset?.name || node?.data.asset?.filename
     return {
-      canvas,
-      canvasName: scene.name.value,
+      canvas: { id: canvas, name: scene.name.value },
       camera: focus.maximized.value ? undefined : camera,
       view,
       ...area,
-      resourceId,
-      resourceName: name?.slice(0, 500),
+      card:
+        id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
+          ? { id, kind, name: name?.slice(0, 500) }
+          : undefined,
     }
   }
 

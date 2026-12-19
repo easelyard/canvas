@@ -1,23 +1,20 @@
 import type { AutomationSessionView, AutomationWindow } from '../../../../shared/automation.ts'
 import { effectiveDecision, type Decision, type Permission } from '../../../../shared/operations.ts'
-import type {
-  AutomationResource,
-  ResourceKind,
-} from '../../utils/workspace/automation-resources.ts'
+import type { AutomationObject, ObjectKind } from '../../utils/workspace/automation-objects.ts'
 import { api, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 
-export const resourceIcons = {
+export const objectIcons = {
   terminal: 'i-lucide-square-terminal',
   canvas: 'i-lucide-layout-dashboard',
   note: 'i-lucide-sticky-note',
   asset: 'i-lucide-box',
 }
-export const resourceTitle = (kind: ResourceKind) => t('automation.kind.' + kind)
+export const objectTitle = (kind: ObjectKind) => t('automation.kind.' + kind)
 
 // One selection replaces the whole group. A lower level explicitly caps higher rights,
 // including when the preset is subsequently changed to Unsafe.
-const bundles: Record<ResourceKind, Record<string, Permission[]>> = {
+const bundles: Record<ObjectKind, Record<string, Permission[]>> = {
   terminal: { read: ['terminals.read'], take: ['terminals.take'] },
   canvas: {
     view: ['canvases.show'],
@@ -39,7 +36,7 @@ const bundles: Record<ResourceKind, Record<string, Permission[]>> = {
   asset: { read: ['assets.read'], manage: ['assets.push', 'assets.remove'] },
 }
 
-export function levels(session: AutomationSessionView, kind: ResourceKind) {
+export function levels(session: AutomationSessionView, kind: ObjectKind) {
   return ['default', 'block', ...Object.keys(bundles[kind])].map((value) => ({
     value,
     label:
@@ -48,23 +45,19 @@ export function levels(session: AutomationSessionView, kind: ResourceKind) {
   }))
 }
 
-export function decisionFor(
-  session: AutomationSessionView,
-  operation: Permission,
-  target?: string,
-) {
+export function decisionFor(session: AutomationSessionView, operation: Permission, scope?: string) {
   const rules = session.rules ?? []
   return effectiveDecision(
     session.preset,
     operation,
-    rules.find((r) => r.operation === operation && r.target === target)?.decision ??
-      rules.find((r) => r.operation === operation && !r.target)?.decision,
+    rules.find((r) => r.operation === operation && r.scope === scope)?.decision ??
+      rules.find((r) => r.operation === operation && !r.scope)?.decision,
   )
 }
-export function selectedLevel(session: AutomationSessionView, item: AutomationResource) {
+export function selectedLevel(session: AutomationSessionView, item: AutomationObject) {
   const { kind, id, terminal } = item
   const groups = Object.entries(bundles[kind])
-  const rules = session.rules?.filter((r) => r.target === id) ?? []
+  const rules = session.rules?.filter((r) => r.scope === id) ?? []
   if (terminal) {
     if (rules.some((r) => r.operation === 'terminals.read' && r.decision === 'deny')) return 'block'
     return terminal.access === 'take' && session.preset === 'view'
@@ -82,25 +75,25 @@ export function selectedLevel(session: AutomationSessionView, item: AutomationRe
 
 export function saveRules(
   session: string,
-  target: string | undefined,
+  scope: string | undefined,
   rules: { operation: Permission; decision: Decision | null }[],
 ) {
   return api('/api/automation/sessions/' + segment(session) + '/rule', {
     method: 'PUT',
-    body: JSON.stringify({ target, rules }),
+    body: JSON.stringify({ scope, rules }),
   })
 }
 export function saveLevel(
   session: string,
-  kind: ResourceKind,
-  target: string | AutomationWindow,
+  kind: ObjectKind,
+  scope: string | AutomationWindow,
   level: string,
 ) {
-  if (typeof target !== 'string') {
+  if (typeof scope !== 'string') {
     const access = level === 'default' ? null : level === 'block' ? 'deny' : level
     return api('/api/automation/sessions/' + segment(session) + '/grant', {
       method: 'PUT',
-      body: JSON.stringify({ runtimeId: target.runtimeId, windowId: target.windowId, access }),
+      body: JSON.stringify({ runtimeId: scope.runtimeId, windowId: scope.windowId, access }),
     })
   }
   const groups = Object.entries(bundles[kind])
@@ -109,5 +102,5 @@ export function saveLevel(
     const decision: Decision | null = level === 'default' ? null : i <= index ? 'allow' : 'deny'
     return ops.map((operation) => ({ operation, decision }))
   })
-  return saveRules(session, target, rules)
+  return saveRules(session, scope, rules)
 }

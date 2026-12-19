@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
+import { viewLabel } from '../../utils/workspace/device-activity'
 import { visitDeviceView } from '../../composables/workspace/presence'
 const scene = useCanvasScene()
 const { t } = useI18n()
@@ -16,12 +17,7 @@ const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
 const choices = computed(() =>
   peers.value.map(({ id, name, avatar, views, recent }) => {
     const view = views[0] ?? recent[0]!
-    const label = [
-      name,
-      view.canvasName,
-      view.resourceName,
-      !views.length && time.when(view.activeAt),
-    ]
+    const label = [name, viewLabel(view), !views.length && time.when(view.activeAt)]
       .filter(Boolean)
       .join(' · ')
     return {

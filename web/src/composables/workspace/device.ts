@@ -91,24 +91,10 @@ export function presetAvatar(preset: string, name: string, color: string) {
   return ctx.canvas.toDataURL()
 }
 
-export async function photoAvatar(file: File) {
-  if (file.size > 8 * 1024 * 1024) throw new Error()
-  const image = await createImageBitmap(file)
+export function photoAvatar(image: HTMLImageElement, x: number, y: number, size: number) {
   const ctx = surface()
-  const size = Math.min(image.width, image.height)
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(
-    image,
-    (image.width - size) / 2,
-    (image.height - size) / 2,
-    size,
-    size,
-    0,
-    0,
-    128,
-    128,
-  )
-  image.close()
+  ctx.drawImage(image, x, y, size, size, 0, 0, 128, 128)
   const src = ctx.canvas.toDataURL('image/webp', 0.9)
   if (src.length > 65536) throw new Error()
   return src

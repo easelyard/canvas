@@ -22,7 +22,7 @@ import {
 import { rejectedResponse } from './open.ts'
 import { quoteSegment } from './static-server.ts'
 
-export interface CaptureOptions {
+interface CaptureOptions {
   command: string[]
   shell?: string
   port?: number
@@ -257,12 +257,11 @@ async function terminate(child: ChildProcess & { terminated?: boolean }) {
 }
 
 /** What capture runs: an explicit command, or `--shell`'s script under /bin/sh. */
-export function captureCommand(options: Pick<CaptureOptions, 'command' | 'shell'>) {
-  let command = options.command[0] === '--' ? options.command.slice(1) : options.command
-  if (options.shell !== undefined) {
-    if (command.length || !options.shell.trim())
+function captureCommand({ command, shell }: CaptureOptions) {
+  if (shell !== undefined) {
+    if (command.length || !shell.trim())
       throw new UsageError('--shell requires a script and cannot be combined with a command')
-    command = ['/bin/sh', '-c', options.shell]
+    return ['/bin/sh', '-c', shell]
   }
   if (!command.length) throw new UsageError('a command is required')
   return command

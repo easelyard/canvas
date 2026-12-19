@@ -342,7 +342,7 @@ export class AutomationRecords {
       .map((row) => ({
         operation: row.operation as Permission,
         decision: row.decision as Decision,
-        ...(row.target ? { target: String(row.target) } : {}),
+        ...(row.target ? { scope: String(row.target) } : {}),
       }))
   }
   rule(id: string, operation: Permission, target: string): Decision | undefined {
@@ -361,7 +361,7 @@ export class AutomationRecords {
       )
       .get(session, terminal)
   }
-  resourceName(id: string) {
+  objectName(id: string) {
     if (isId('canvas', id)) return this.store.get<Canvas>('canvas', id)?.name ?? ''
     if (isId('asset', id)) return this.store.assets.get(id)?.name ?? ''
     if (isId('runtime', id)) return this.store.resolveRuntime(id)?.runtime.name ?? ''
@@ -402,8 +402,8 @@ export class AutomationRecords {
     this.log(session, terminal, {
       event: 'operation',
       operation,
-      resource: target ? readableName(terminal?.window ?? this.resourceName(target)) : '*',
-      resourceId: target || undefined,
+      label: target ? readableName(terminal?.window ?? this.objectName(target)) : '*',
+      objectId: target || undefined,
       result: decision ?? 'reset',
     })
     this.changed()

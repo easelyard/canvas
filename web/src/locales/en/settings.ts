@@ -3,6 +3,8 @@ export default {
   deviceSettings: 'Device settings',
   deviceHint: 'Only applies to this browser.',
   uploadAvatar: 'Upload avatar',
+  cropAvatar: 'Crop avatar',
+  cropKeys: 'Use the arrow keys to move the selection and + or − to resize it.',
   deviceName: 'Device name',
   deviceError: 'Choose a valid image up to 8 MB.',
   avatarColor: 'Avatar color',

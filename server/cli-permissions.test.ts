@@ -56,7 +56,7 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
   f.setCli({ assets: 'none' })
   for (const args of [
     ['push', 'a.txt'],
-    ['list', '--all'],
+    ['ls', '--all'],
     ['show', theirs.id],
   ]) {
     const refused = await f.canvas(['assets', ...args])
@@ -71,7 +71,7 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
   const pushed = await f.canvas(['assets', 'push', 'a.txt'])
   assert.equal(pushed.code, 0, pushed.stderr)
   const own = pushed.stdout.trim()
-  const listed = await f.canvas(['assets', 'list', '--all'], null)
+  const listed = await f.canvas(['assets', 'ls', '--all'], null)
   assert.equal(listed.code, 0, listed.stderr)
   assert.ok(listed.stdout.includes(own))
   assert.ok(!listed.stdout.includes(theirs.id), 'another connection’s Asset is out of reach')
@@ -90,7 +90,7 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
   }
 
   f.setCli({})
-  const all = await f.canvas(['assets', 'list', '--all'])
+  const all = await f.canvas(['assets', 'ls', '--all'])
   for (const id of [own, theirs.id, unassociated.id]) assert.ok(all.stdout.includes(id))
 
   // Tightened while a push is under way, the setting holds for the write.

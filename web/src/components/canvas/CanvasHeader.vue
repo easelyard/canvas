@@ -226,14 +226,14 @@ const menuItems = computed<DeviceMenuItem[][]>(() => {
   }
   const here = scene.route.canvasId.value
   const devices = scene.presence.peers.value.flatMap(({ id, name, avatar, views, positions }) => {
-    const live = views.find((v) => v.canvas === here)
-    const view = live ?? positions.find((v) => v.canvas === here)
+    const live = views.find((v) => v.canvas.id === here)
+    const view = live ?? positions.find((v) => v.canvas.id === here)
     return view
       ? [
           {
             label: name,
             avatar: { src: avatar, alt: name },
-            description: [view.resourceName, !live && time.when(view.activeAt)]
+            description: [view.card?.name, !live && time.when(view.activeAt)]
               .filter(Boolean)
               .join(' · '),
             slot: 'device' as const,

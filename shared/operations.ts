@@ -1,51 +1,50 @@
 import type { AutomationPreset } from './automation.ts'
 
-/** Commands offered to agents. TARGET is the id before the other options. */
-export const operations = {
-  capabilities: 'Show supported actions and effective policy',
-  topology: 'List connections, runtimes, spaces and windows',
-  presence: 'Show active devices and shared views',
-  'devices.ls': 'List known devices',
-  'devices.show': 'DEVICE',
-  'devices.history': 'DEVICE [--before ID] [--limit N]',
-  'terminals.create': 'RUNTIME --space ID [--name NAME] [--manage]',
-  'terminals.rename': 'TERMINAL --name NAME',
-  'terminals.close': 'TERMINAL',
-  'canvases.ls': 'List canvases',
-  'canvases.show': 'CANVAS',
-  'canvases.create': '--name NAME [--manage]',
-  'canvases.rename': 'CANVAS --name NAME',
-  'canvases.take': 'CANVAS',
-  'canvases.layout': 'CANVAS --nodes JSON',
-  'canvases.add': 'CANVAS RESOURCE [--x N --y N]',
-  'canvases.remove': 'CANVAS RESOURCE',
-  'canvases.release': 'CANVAS',
-  'canvases.undo': 'CANVAS',
-  'notes.ls': 'List notes',
-  'notes.read': 'NOTE',
-  'notes.create': '[--canvas ID] [--title TITLE] [--text TEXT]',
-  'notes.append': 'NOTE --text TEXT',
-  'notes.check': 'NOTE --line N --checked true|false --version VERSION',
-  'notes.edit': 'NOTE --text TEXT [--find TEXT] --version VERSION',
-  'notes.take': 'NOTE',
-  'notes.release': 'NOTE',
-  'notes.undo': 'NOTE',
-  'composer.show': 'TERMINAL',
-  'composer.set': 'TERMINAL --text TEXT --draft ID --version N',
-  'composer.append': 'TERMINAL --text TEXT',
-  'composer.attach': 'TERMINAL --asset ID --path PATH --draft ID --version N [--section N]',
-  'live.servers': 'List configured destinations',
-  'live.start': 'TERMINAL --server ID [--stream ID]',
-  'live.stop': 'TERMINAL',
-  'recording.status': 'TERMINAL',
-  'recording.start': 'TERMINAL',
-  'recording.stop': 'TERMINAL',
-  'dashcam.start': 'TERMINAL',
-  'dashcam.save': 'TERMINAL',
-  'dashcam.stop': 'TERMINAL',
-} as const
+export const operations = [
+  'capabilities',
+  'topology',
+  'presence',
+  'devices.ls',
+  'devices.show',
+  'devices.history',
+  'terminals.create',
+  'terminals.rename',
+  'terminals.close',
+  'canvases.ls',
+  'canvases.show',
+  'canvases.create',
+  'canvases.rename',
+  'canvases.take',
+  'canvases.layout',
+  'canvases.add',
+  'canvases.remove',
+  'canvases.release',
+  'canvases.undo',
+  'notes.ls',
+  'notes.read',
+  'notes.create',
+  'notes.append',
+  'notes.check',
+  'notes.edit',
+  'notes.take',
+  'notes.release',
+  'notes.undo',
+  'composer.show',
+  'composer.set',
+  'composer.append',
+  'composer.attach',
+  'live.servers',
+  'live.start',
+  'live.stop',
+  'recording.status',
+  'recording.start',
+  'recording.stop',
+  'dashcam.start',
+  'dashcam.save',
+  'dashcam.stop',
+] as const
 
-export type Operation = keyof typeof operations
+export type Operation = (typeof operations)[number]
 export const assetPermissions = ['assets.read', 'assets.push', 'assets.remove'] as const
 export type Permission =
   | (typeof assetPermissions)[number]
@@ -56,10 +55,11 @@ export type Permission =
   | 'terminals.resize'
   | 'terminals.manage'
   | 'canvases.manage'
+  | 'notes.manage'
 export type Decision = 'allow' | 'ask' | 'deny'
 export interface Rule {
   operation: Permission
-  target?: string
+  scope?: string
   decision: Decision
 }
 export interface Edit {
@@ -80,7 +80,8 @@ export const permissions: Permission[] = [
   'terminals.resize',
   'terminals.manage',
   'canvases.manage',
-  ...(Object.keys(operations) as Operation[]),
+  'notes.manage',
+  ...operations,
 ].filter(
   (op) =>
     !op.startsWith('composer.') &&
@@ -105,13 +106,16 @@ export function defaultDecision(preset: AutomationPreset, operation: Permission)
   if (preset === 'view') return read ? 'allow' : 'deny'
   if (
     preset === 'auto' &&
-    (read || ['composer', 'canvases.create', 'canvases.manage', 'notes.create'].includes(operation))
+    (read ||
+      ['composer', 'canvases.create', 'canvases.manage', 'notes.create', 'notes.manage'].includes(
+        operation,
+      ))
   )
     return 'allow'
   return 'ask'
 }
 
-/** View suspends write rights, including per-resource grants. Switching back restores the rules. */
+/** View suspends write rights, including object grants. Switching back restores the rules. */
 export function effectiveDecision(
   preset: AutomationPreset,
   operation: Permission,

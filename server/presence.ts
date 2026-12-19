@@ -95,10 +95,10 @@ export class Presence {
         .run(encoded, device.id, encoded)
       if (result.changes) this.saved = undefined
     }
-    if (view && !this.store.get('canvas', view.canvas)) return true
+    if (view && !this.store.get('canvas', view.canvas.id)) return true
     const activeAt = interaction
       ? Date.now()
-      : stream.view?.canvas === view?.canvas
+      : stream.view?.canvas.id === view?.canvas.id
         ? (stream.view?.activeAt ?? 0)
         : 0
     stream.view = view ? { ...view, activeAt } : undefined
@@ -124,8 +124,8 @@ export class Presence {
     if (
       previous &&
       previous.activeAt >= view.activeAt - DEVICE_QUIET_MS &&
-      previous.canvas === view.canvas &&
-      previous.resourceId === view.resourceId
+      previous.canvas.id === view.canvas.id &&
+      previous.card?.id === view.card?.id
     ) {
       this.db
         .prepare('UPDATE device_activity SET active_at=?, body=? WHERE id=?')
@@ -174,9 +174,11 @@ export class Presence {
   }
 
   forgetCanvas(canvas: string) {
-    this.db.prepare("DELETE FROM device_activity WHERE json_extract(body,'$.canvas')=?").run(canvas)
+    this.db
+      .prepare("DELETE FROM device_activity WHERE json_extract(body,'$.canvas.id')=?")
+      .run(canvas)
     for (const stream of this.streams.values())
-      if (stream.view?.canvas === canvas) stream.view = undefined
+      if (stream.view?.canvas.id === canvas) stream.view = undefined
     this.saved = undefined
     this.prune()
     this.changed()
@@ -231,7 +233,7 @@ export class Presence {
         recent: this.recent(profile.id),
         positions: this.db
           .prepare(
-            "SELECT body FROM device_activity WHERE id IN (SELECT MAX(id) FROM device_activity WHERE device_id=? GROUP BY json_extract(body,'$.canvas'))",
+            "SELECT body FROM device_activity WHERE id IN (SELECT MAX(id) FROM device_activity WHERE device_id=? GROUP BY json_extract(body,'$.canvas.id'))",
           )
           .all(profile.id)
           .map((row) => JSON.parse(String(row.body)) as DeviceView),
@@ -254,7 +256,7 @@ export class Presence {
         recent: [],
         positions: [],
       }
-      const index = device.views.findIndex((other) => other.canvas === view.canvas)
+      const index = device.views.findIndex((other) => other.canvas.id === view.canvas.id)
       if (index < 0) device.views.push(view)
       else if (view.activeAt >= device.views[index]!.activeAt) device.views[index] = view
       devices.set(profile.id, device)

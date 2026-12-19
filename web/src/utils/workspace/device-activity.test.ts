@@ -4,14 +4,13 @@ import { DEVICE_QUIET_MS } from '../../../../shared/device-activity.ts'
 import type { DeviceActivity } from '../../../../shared/presence.ts'
 import { activityWindows } from './device-activity.ts'
 
-function row(id: number, activeAt: number, canvas: string, resourceId?: string): DeviceActivity {
+function row(id: number, activeAt: number, canvas: string, cardId?: string): DeviceActivity {
   return {
     id,
     startedAt: activeAt,
     activeAt,
-    canvas,
-    canvasName: canvas,
-    resourceId,
+    canvas: { id: canvas, name: canvas },
+    card: cardId ? { id: cardId, kind: 'note' } : undefined,
     width: 1024,
     height: 768,
   }

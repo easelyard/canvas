@@ -132,7 +132,7 @@ const requestSchema = z.object({
     'interrupt',
     'workspace',
   ]),
-  operation: z.enum(Object.keys(operations) as (keyof typeof operations)[]).optional(),
+  operation: z.enum(operations).optional(),
   args: z.record(z.string(), z.unknown()).optional(),
   session: z.string().regex(idPattern('session')).optional(),
   name: z.string().max(200).optional(),
@@ -360,15 +360,15 @@ export class AutomationService implements Disposable {
       if (answer === 'session')
         this.records.setRules(
           session.id,
-          prompt.windowId,
+          prompt.scope,
           [{ operation: prompt.operation, decision: 'allow' }],
           pending.target,
         )
       this.records.log(session, pending.target, {
         event: 'operation',
         operation: prompt.operation,
-        resource: prompt.resource!,
-        resourceId: prompt.windowId || undefined,
+        label: prompt.label,
+        objectId: prompt.scope || undefined,
         result: answer,
       })
       this.settle(pending, answer)
@@ -446,12 +446,12 @@ export class AutomationService implements Disposable {
     })
     if (this.records.releaseAll(uncovered, 'rights')) return
     for (const pending of this.pending.values()) {
-      const { sessionId, operation, windowId, access } = pending.prompt
+      const { sessionId, operation, scope, access } = pending.prompt
       const session = sessions.get(sessionId)
       if (
         !session ||
         (operation
-          ? this.workspace.decision(session, operation, windowId) === 'deny'
+          ? this.workspace.decision(session, operation, scope) === 'deny'
           : this.terminalDecision(session, pending.prompt, access) === 'deny')
       )
         this.settle(pending, 'deny')
@@ -597,8 +597,8 @@ export class AutomationService implements Disposable {
             session,
             {
               operation,
-              windowId: target,
-              resource: target ? this.records.resourceName(target) : operation,
+              scope: target,
+              label: target ? this.records.objectName(target) : operation,
             },
             'take',
             socket,
@@ -618,8 +618,8 @@ export class AutomationService implements Disposable {
       this.records.log(session, undefined, {
         event: 'operation',
         operation,
-        resource: target ? this.records.resourceName(target) : operation,
-        resourceId: target || undefined,
+        label: target ? this.records.objectName(target) : operation,
+        objectId: target || undefined,
         result: accepted ? 'allow' : 'deny',
       })
       this.records.touched()
@@ -785,7 +785,7 @@ export class AutomationService implements Disposable {
           ask: (operation, target, label, window) =>
             this.ask(
               session,
-              { operation, windowId: target, resource: readableName(label) },
+              { operation, scope: target, label: readableName(label) },
               'take',
               socket,
               signal,
@@ -796,6 +796,14 @@ export class AutomationService implements Disposable {
     }
     if (!targetActions.has(request.action) || !request.target)
       throw new Refused('automation-invalid')
+    if (request.action === 'release') {
+      // Giving control back only needs the session's recorded ownership, even offline.
+      const id = parseId('terminal', request.target)
+      const window = id && this.store.terminal(id)
+      if (!window) throw new Refused('automation-target-not-found')
+      signal.throwIfAborted()
+      return { released: this.records.release(window, 'release', session.id) }
+    }
     const resolved = await this.resolve(request.target)
     const window = { runtimeId: resolved.connection.id, windowId: resolved.window.id }
     const control = this.options.control(resolved.connection)
@@ -849,9 +857,6 @@ export class AutomationService implements Disposable {
         if (taken !== 'taken') this.takeable(session, resolved)
         return {}
       }
-      case 'release':
-        gate()
-        return { released: this.records.release(window, 'release', session.id) }
     }
     // Input: only from the session holding the window, which a person may take back meanwhile.
     const held = this.records.takeover(window)
@@ -991,7 +996,7 @@ export class AutomationService implements Disposable {
     const current = this.current(session)
     const allowed = (by: AutomationSession) => {
       const decision = this.terminalDecision(by, window, access)
-      if (decision === 'deny') throw new Refused('automation-denied')
+      if (decision === 'deny') throw new Refused('automation-forbidden')
       return decision === 'allow'
     }
     if (allowed(current)) return false
@@ -1008,7 +1013,7 @@ export class AutomationService implements Disposable {
    */
   private async ask(
     session: AutomationSession,
-    resolved: Resolved | { operation: Permission; windowId: string; resource: string },
+    resolved: Resolved | { operation: Permission; scope: string; label: string },
     access: AutomationAccess,
     socket: Duplex,
     signal: AbortSignal,
@@ -1016,7 +1021,7 @@ export class AutomationService implements Disposable {
   ): Promise<AutomationAnswer> {
     const subject =
       'operation' in resolved
-        ? { ...resolved, runtimeId: session.runtimeId ?? '' }
+        ? resolved
         : { runtimeId: resolved.connection.id, windowId: resolved.window.id }
     const key = JSON.stringify([session.id, subject, access])
     let pending: Pending | undefined = this.pending.get(key)
@@ -1053,8 +1058,8 @@ export class AutomationService implements Disposable {
                 ? {
                     event: 'operation',
                     operation: created.prompt.operation,
-                    resource: created.prompt.resource!,
-                    resourceId: created.prompt.windowId || undefined,
+                    label: created.prompt.label,
+                    objectId: created.prompt.scope || undefined,
                     result: 'expired',
                   }
                 : {
@@ -1182,7 +1187,7 @@ export class AutomationService implements Disposable {
           // What the session may do here without asking, as the page shows it. Listing names and
           // titles is discovery, not access: a session with no rights still has to find the
           // terminal it means before it can ask for it.
-          const terminalId = this.store.terminalId(connection.id, window.id, resource.bootId)
+          const identity = this.terminalRef(connection, window, resource.bootId)
           const origin = this.records
             .sessions()
             .some((item) => item.runtimeId === key.runtimeId && item.windowId === key.windowId)
@@ -1198,8 +1203,7 @@ export class AutomationService implements Disposable {
           // every command names it by: what a person reads in Canvas and an agent picks from.
           const pane = window.panes.find((item) => item.active) ?? window.panes[0]
           result.push({
-            target: `${connection.connectionName}/${connection.name}/${window.name}`,
-            id: terminalId,
+            ...identity,
             ...(origin ? { origin: true } : {}),
             runtimeId: connection.id,
             spaceId: space.id,
@@ -1228,18 +1232,32 @@ export class AutomationService implements Disposable {
       }
     return { ...window, connection: window.runtimeId, window: window.windowId }
   }
-  /** How a CLI names windows: `connection/window`, by what every connection lists now. */
+  private terminalRef(
+    runtime: RuntimeConnection,
+    window: { id: string; name: string },
+    boot?: string,
+  ) {
+    return {
+      id: this.store.terminalId(runtime.id, window.id, boot),
+      name: window.name,
+      path: [runtime.connectionName, runtime.name, window.name].join('/'),
+    }
+  }
   private async windowNames() {
-    const names = new Map<string, string>()
-    for (const { connection, resource } of await this.listings())
-      for (const window of resource.spaces.flatMap((space) => space.windows))
-        names.set(
-          `${connection.id}/${window.id}`,
-          `${connection.connectionName}/${connection.name}/${window.name}`,
-        )
-    return (window: AutomationWindow) =>
-      names.get(`${window.runtimeId}/${window.windowId}`) ??
-      `${window.runtimeId}/${window.windowId}`
+    const listings = await this.listings()
+    for (const { resource } of listings) observeResources(this.store, resource)
+    return ({ runtimeId, windowId, window }: AutomationWindow & { window?: string }) => {
+      const listing = listings.find((item) => item.connection.id === runtimeId)
+      if (!listing) throw new Refused('automation-target-not-found')
+      const { connection, resource } = listing
+      const found = resource.spaces.flatMap((space) => space.windows).find((w) => w.id === windowId)
+      if (found) return this.terminalRef(connection, found, resource.bootId)
+      // A transient listing failure does not release control or retire the window's ID.
+      return {
+        ...this.terminalRef(connection, { id: windowId, name: window ?? windowId }),
+        offline: true,
+      }
+    }
   }
   /** Publishes when a session went to work or stopped, which only the shared state says. */
   private statesKey = ''
@@ -1251,8 +1269,8 @@ export class AutomationService implements Disposable {
   }
 
   private async status(session: AutomationSession) {
-    const current = this.current(session)
     const named = await this.windowNames()
+    const current = this.current(session)
     return {
       id: current.id,
       name: current.name,
@@ -1262,11 +1280,11 @@ export class AutomationService implements Disposable {
       ...(current.windowId ? { origin: named(current as AutomationWindow) } : {}),
       grants: this.records
         .grants(current.id)
-        .map((grant) => ({ target: named(grant), access: grant.access })),
+        .map((grant) => ({ ...named(grant), access: grant.access })),
       takeovers: this.records
         .takeovers()
         .filter((item) => item.sessionId === current.id)
-        .map((item) => named(item)),
+        .map(named),
     }
   }
 

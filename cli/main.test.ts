@@ -23,7 +23,8 @@ function run(args: string[]) {
 test('help and version need neither an account nor package working directory', () => {
   const help = run(['--help'])
   assert.equal(help.status, 0)
-  assert.match(help.stdout, /serve.*open.*version/u)
+  for (const command of ['serve', 'open', 'version', 'automation', 'skills'])
+    assert.ok(help.stdout.includes(command))
   assert(!help.stdout.includes('setup'))
   assert.match(help.stdout, /HERDR_SOCKET_PATH and HERDR_PANE_ID/u)
   assert.equal(run(['serve', '--help']).status, 0)
@@ -36,7 +37,7 @@ test('unsupported commands and absent open arguments fail without starting the s
   for (const args of [['setup'], ['unknown'], ['open'], ['serve', '--unknown']]) {
     const result = run(args)
     assert.equal(result.status, 2)
-    assert.match(result.stderr, /Usage: canvas/u)
+    assert.match(result.stderr, /^error: /u)
   }
 })
 

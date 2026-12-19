@@ -105,7 +105,17 @@ function outcome(result: string, tr: Translate) {
   if (result === 'ok') return ''
   if (['allow', 'ask', 'deny'].includes(result)) return tr('automation.' + result)
   if (['session', 'once', 'expired'].includes(result)) return tr('automation.answer.' + result)
-  const known = ['conflict', 'revoked', 'reset', 'undo', 'denied', 'taken', 'not-taken', 'timeout']
+  const known = [
+    'conflict',
+    'revoked',
+    'reset',
+    'undo',
+    'denied',
+    'forbidden',
+    'taken',
+    'not-taken',
+    'timeout',
+  ]
   return tr('automation.outcome.' + (known.includes(result) ? result : 'failed'))
 }
 
@@ -121,7 +131,7 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
   switch (row.event) {
     case 'operation': {
       const result = row.result.replace(/^automation-/u, '')
-      let target = row.resource === '*' ? tr('automation.all') : row.resource
+      let target = row.label === '*' ? tr('automation.all') : row.label
       if (row.target) {
         const prefix = row.target.connection + ' / ' + row.target.window
         target =
@@ -168,12 +178,12 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
 export function rowsOf(
   rows: readonly AutomationLogRow[],
   target?: AutomationLogTarget,
-  resourceId?: string,
+  objectId?: string,
 ) {
   return rows.flatMap<AutomationLogRow>((row) => {
     if (row.kind === 'event') {
-      if (!row.target && row.event === 'operation' && resourceId)
-        return row.resourceId === resourceId ? [row] : []
+      if (!row.target && row.event === 'operation' && objectId)
+        return row.objectId === objectId ? [row] : []
       return target && sameTarget(row.target, target) ? [row] : []
     }
     if (!target) return []

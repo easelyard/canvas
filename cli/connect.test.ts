@@ -456,4 +456,12 @@ test('the connect command refuses an incomplete pairing URL without a stack trac
   ])
   assert.equal(result.code, 2)
   assert.equal(result.stderr, 'canvas connect: error: Use the complete Canvas connection URL\n')
+  const extra = await runCli(home, join(home, 'config'), [
+    'connect',
+    'pair',
+    'https://canvas.example/#pair=synthetic',
+    'unexpected',
+  ])
+  assert.equal(extra.code, 2)
+  assert.doesNotMatch(extra.stderr, /synthetic/)
 })

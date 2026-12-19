@@ -38,9 +38,9 @@ import SegmentedControl from '../SegmentedControl.vue'
 import AutomationPermissions from './AutomationPermissions.vue'
 import AutomationGrantDialog from './AutomationGrantDialog.vue'
 import AutomationSessionCard from './AutomationSessionCard.vue'
-import AutomationResourceCard from './AutomationResourceCard.vue'
-import { sessionResources } from '../../utils/workspace/automation-resources'
-import { resourceTitle } from '../../composables/workspace/resource-access'
+import AutomationObjectCard from './AutomationObjectCard.vue'
+import { sessionObjects } from '../../utils/workspace/automation-objects'
+import { objectTitle } from '../../composables/workspace/object-access'
 import AutomationTimeline from './AutomationTimeline.vue'
 
 // Automation in two levels. The page: requests waiting for a person, then every session as a card,
@@ -116,19 +116,19 @@ async function forgetAll() {
     submit: () => forgetHistory(),
   })
 }
-const resources = computed(() =>
+const objects = computed(() =>
   session.value
-    ? sessionResources(session.value, automation.summary.value?.edits ?? []).map((item) => {
+    ? sessionObjects(session.value, automation.summary.value?.edits ?? []).map((item) => {
         if (item.kind === 'canvas')
           item.name = workspace.canvases.find((c) => c.id === item.id)?.name || item.name
         if (item.kind === 'note') item.name = workspace.noteById(item.id)?.title || item.name
-        if (!item.name) item.name = resourceTitle(item.kind)
+        if (!item.name) item.name = objectTitle(item.kind)
         return item
       })
     : [],
 )
 const selected = ref('')
-const resource = computed(() => resources.value.find((item) => item.id === selected.value))
+const selectedObject = computed(() => objects.value.find((item) => item.id === selected.value))
 const defaults = ref(false)
 const granting = ref(false)
 /** The one prompt whose menu is open, by the prompt it belongs to. */
@@ -140,7 +140,7 @@ const modes = computed<{ value: TimelineMode; label: string }[]>(() => [
 ])
 
 const dots = computed(() => {
-  const item = resource.value
+  const item = selectedObject.value
   const timeline = session.value?.timeline ?? []
   if (!item) return timeline
   return timeline
@@ -173,9 +173,9 @@ const promptItems = (prompt: AutomationPrompt): DropdownMenuItem[] => [
   })),
 ]
 useFeatureHeader(() => {
-  if (props.focus && resource.value)
+  if (props.focus && selectedObject.value)
     return {
-      title: resource.value.name,
+      title: selectedObject.value.name,
       hideCounts: true,
       back: {
         label: session.value?.name || t('automation.viewSessions'),
@@ -206,7 +206,7 @@ useFeatureHeader(() => {
 </script>
 
 <template>
-  <FeaturePage v-if="focus" :key="resource?.id" ref="frame">
+  <FeaturePage v-if="focus" :key="selectedObject?.id" ref="frame">
     <template #status>
       <FeatureFailure
         v-if="sessionFailure && session"
@@ -222,13 +222,18 @@ useFeatureHeader(() => {
       @retry="refreshSession"
     />
     <template v-else-if="session">
-      <AutomationResourceCard v-if="resource" :session="session" :item="resource" detail />
+      <AutomationObjectCard
+        v-if="selectedObject"
+        :session="session"
+        :item="selectedObject"
+        detail
+      />
       <template v-else>
         <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
         <FeatureGroup
           rule
-          :title="t('automation.rules') + ' · ' + resources.length"
-          :empty="resources.length ? undefined : t('automation.emptyRules')"
+          :title="t('automation.rules') + ' · ' + objects.length"
+          :empty="objects.length ? undefined : t('automation.emptyRules')"
         >
           <template v-if="!session.ended" #actions>
             <UButton
@@ -242,8 +247,8 @@ useFeatureHeader(() => {
             />
           </template>
           <div class="automation-cards">
-            <AutomationResourceCard
-              v-for="item in resources"
+            <AutomationObjectCard
+              v-for="item in objects"
               :key="item.id"
               :session="session"
               :item="item"

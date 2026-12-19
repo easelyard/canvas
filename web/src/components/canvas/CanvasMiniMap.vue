@@ -50,7 +50,7 @@ const deviceFrame = computed(() => {
   if (!view) return
   const region = deviceRegion(view)
   if (region) return region
-  const node = ordered.value.find((n) => n.id === view.resourceId)
+  const node = ordered.value.find((n) => n.id === view.card?.id)
   return node && { ...node.computedPosition, ...node.dimensions }
 })
 const previewId = ref('')
@@ -147,7 +147,7 @@ function release(event: PointerEvent) {
                       paging.active.value &&
                       node.type === 'terminal' &&
                       paging.current.value?.id === windowKey(node.data),
-                    'minimap-preview': previewId === node.id || peer?.view.resourceId === node.id,
+                    'minimap-preview': previewId === node.id || peer?.view.card?.id === node.id,
                   }"
                   :x="node.computedPosition.x"
                   :y="node.computedPosition.y"

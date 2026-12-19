@@ -6,7 +6,7 @@ import { herdrEndpoint, isNamedPipe, isSocketPath } from '../shared/socket-path.
 
 /** A failure the CLI reports as `canvas: <message>`; never server text or socket details. */
 export class CanvasError extends Error {}
-/** A wrong invocation, reported with its command's usage and exit status 2. */
+/** A wrong invocation, reported with exit status 2. */
 export class UsageError extends Error {}
 
 /** Where in Canvas a person changes what a connection's CLI may do. */

@@ -3,12 +3,12 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { DeviceSummary, DeviceView } from '../../../../shared/presence'
+import type { DeviceSummary } from '../../../../shared/presence'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
 import { useDeviceHistory } from '../../composables/workspace/device-history'
 import { visitDeviceView } from '../../composables/workspace/presence'
-import { activityWindows } from '../../utils/workspace/device-activity'
+import { activityWindows, viewLabel } from '../../utils/workspace/device-activity'
 import FeatureGroup from '../FeatureGroup.vue'
 import FeatureTimeline from '../FeatureTimeline.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
@@ -29,9 +29,6 @@ const modes = computed(() => [
   { value: 'time' as const, label: t('automation.timelineTime') },
   { value: 'raw' as const, label: t('automation.timelineRaw') },
 ])
-function target(view: DeviceView) {
-  return view.resourceName || view.resourceId || t('devices.canvas')
-}
 </script>
 
 <template>
@@ -68,7 +65,7 @@ function target(view: DeviceView) {
         <PlaceLink
           icon="i-lucide-panels-top-left"
           class="max-w-full"
-          :label="[row.canvasName, row.resourceName || row.resourceId].filter(Boolean).join(' · ')"
+          :label="viewLabel(row)"
           :go="() => visitDeviceView(scene, row)"
         />
       </li>
@@ -86,8 +83,8 @@ function target(view: DeviceView) {
           class="flex min-w-0 items-center gap-1"
         >
           <PlaceLink
-            :icon="view.resourceId ? 'i-lucide-box' : 'i-lucide-scan'"
-            :label="target(view)"
+            :icon="view.card ? 'i-lucide-box' : 'i-lucide-scan'"
+            :label="view.card?.name || view.card?.id || t('devices.canvas')"
             :go="() => visitDeviceView(scene, view)"
           />
           <span v-if="count > 1" class="text-dimmed tabular-nums">×{{ count }}</span>
