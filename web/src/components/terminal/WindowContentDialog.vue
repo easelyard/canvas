@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
             variant="ghost"
             square
             icon="i-lucide-copy"
-            :class="touch ? 'min-h-[44px] min-w-[44px] justify-center' : ''"
+            :class="touch && 'touch-target'"
             :aria-label="t(item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink')"
             :title="t(item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink')"
             @click="copy(item)"

@@ -38,7 +38,7 @@ defineProps<{
       :color="color"
       variant="soft"
       size="xs"
-      :class="compact ? 'min-w-[44px] min-h-[44px] flex-none justify-center' : 'shrink-0'"
+      :class="compact ? 'touch-target flex-none' : 'shrink-0'"
       :label="action.label"
       @click="action.onSelect"
     />

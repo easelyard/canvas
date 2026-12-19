@@ -417,9 +417,7 @@ onBeforeUnmount(() => request?.abort())
                   activeColor: 'primary',
                   activeVariant: 'soft',
                   square: true,
-                  class: mobileHeader
-                    ? 'min-w-[44px] min-h-[44px] flex-none justify-center'
-                    : undefined,
+                  class: mobileHeader ? 'touch-target flex-none' : undefined,
                 },
               }"
             >

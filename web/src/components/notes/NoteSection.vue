@@ -27,7 +27,7 @@ const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'commo
       color="neutral"
       variant="ghost"
       :size="mobile ? 'lg' : 'sm'"
-      :class="mobile && 'min-h-[44px] min-w-[44px] justify-center'"
+      :class="mobile && 'touch-target'"
       square
       class="note-copy"
       icon="i-lucide-copy"
@@ -41,7 +41,7 @@ const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'commo
       color="neutral"
       variant="ghost"
       :size="mobile ? 'lg' : 'sm'"
-      :class="mobile && 'min-h-[44px] min-w-[44px] justify-center'"
+      :class="mobile && 'touch-target'"
       square
       class="terminal-composer-send"
       icon="i-lucide-send"

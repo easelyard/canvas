@@ -7,6 +7,7 @@ import type { GraphNode } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { isCard } from '../../composables/canvas/scene/graph'
+import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
 import { assetLabel } from '../../composables/files/assets'
@@ -16,6 +17,7 @@ import WindowTitle from '../workspace/WindowTitle.vue'
 import MinimapProgress from './MinimapProgress.vue'
 
 const { t } = useI18n()
+const time = useTimeFormat()
 const scene = useCanvasScene()
 const { shell, camera, paging, flow } = scene
 const dnd = useDnd()
@@ -24,7 +26,11 @@ const compact = computed(() => shell.sidebarDrawer && !shell.mobile)
 const root = useTemplateRef('root')
 const surface = useTemplateRef('surface')
 const { width, height } = useElementSize(surface)
-usePointerDismiss(expanded, root)
+usePointerDismiss(expanded, root, {
+  // Device buttons toggle or replace the open preview themselves.
+  outside: (event) =>
+    !shell.mobile || !(event.target instanceof Element && event.target.closest('[data-peer]')),
+})
 onBeforeUnmount(() => (expanded.value = false))
 
 // Keep VueFlow's global bounds and viewport. Paint the cards once, in canvas stacking order.
@@ -43,15 +49,12 @@ function color(node: GraphNode) {
 }
 
 const peer = scene.presence.previewed
-const deviceFrame = computed(() => {
-  const view = peer.value?.view
-  if (!view) return
-  if (peer.value?.destination.region) return peer.value.destination.region
-  const node = ordered.value.find((n) => n.id === view.card?.id)
-  return node && { ...node.computedPosition, ...node.dimensions }
-})
 const previewId = ref('')
-const preview = computed(() => flow.findNode(previewId.value))
+const selected = computed(() => (previewId.value ? undefined : peer.value))
+const preview = computed(() => {
+  const id = previewId.value || selected.value?.view.card?.id
+  return id ? flow.findNode(id) : undefined
+})
 watch(expanded, () => (previewId.value = ''))
 function choose(node?: GraphNode) {
   if (!node) return
@@ -78,36 +81,58 @@ function release(event: PointerEvent) {
     return
   }
   point(event)
-  choose(preview.value)
+  if (previewId.value) choose(preview.value)
 }
 </script>
 
 <template>
-  <div ref="root" class="minimap-anchor" :class="{ compact, expanded, peek: compact && peer }">
+  <div ref="root" class="minimap-anchor" :class="{ compact, expanded }">
     <div class="minimap-panel">
-      <div v-if="expanded" class="minimap-heading">
-        <template v-if="peer && shell.mobile && !preview">
-          <span class="size-2 shrink-0 rounded-full" :style="{ background: peer.color }" />
-          <span class="flex-1 truncate">{{ peer.label }}</span>
+      <div class="minimap-heading">
+        <template v-if="expanded">
+          <div class="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              v-if="selected || preview"
+              class="size-2 shrink-0 rounded-full"
+              :style="{ background: selected?.color ?? (preview && color(preview)) }"
+            />
+            <span v-if="selected" class="max-w-1/2 shrink-0 truncate">{{ selected.name }}</span>
+            <WindowTitle v-if="preview?.type === 'terminal'" :window="preview.data" />
+            <span v-else-if="preview" class="truncate">
+              {{
+                preview.type === 'note'
+                  ? preview.data.title || t('app.note')
+                  : assetLabel(preview.data.asset)
+              }}
+            </span>
+            <span v-else class="truncate">
+              {{ selected ? selected.view.card?.name : scene.name.value }}
+            </span>
+          </div>
+          <time v-if="selected?.away" class="shrink-0 text-xs text-muted tabular-nums">
+            {{ time.compact(selected.view.activeAt) }}
+          </time>
           <UButton
+            v-if="selected && shell.mobile"
             variant="ghost"
-            size="sm"
+            class="touch-target shrink-0"
             :label="t('devices.go')"
-            @click="scene.presence.selectPeer(peer.id, true)"
+            @click="scene.presence.selectPeer(selected.id, true)"
           />
         </template>
-        <template v-else-if="preview">
-          <span class="size-2 shrink-0 rounded-full" :style="{ background: color(preview) }" />
-          <WindowTitle v-if="preview.type === 'terminal'" class="flex-1" :window="preview.data" />
-          <span v-else class="truncate">
-            {{
-              preview.type === 'note'
-                ? preview.data.title || t('app.note')
-                : assetLabel(preview.data.asset)
-            }}
-          </span>
-        </template>
-        <span v-else class="truncate">{{ scene.name.value }}</span>
+        <UButton
+          class="minimap-expand"
+          color="neutral"
+          variant="ghost"
+          :class="{ 'touch-target': expanded && shell.mobile }"
+          :size="expanded ? 'md' : compact ? 'sm' : 'xs'"
+          :icon="expanded ? 'i-lucide-x' : compact ? 'i-lucide-map' : 'i-lucide-maximize-2'"
+          :title="expanded ? t('common.close') : t('app.expandMinimap')"
+          :aria-label="expanded ? t('common.close') : t('app.expandMinimap')"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+          @keydown.tab="expanded = false"
+        />
       </div>
       <div
         v-if="!compact || expanded || peer"
@@ -154,13 +179,16 @@ function release(event: PointerEvent) {
                       paging.active.value &&
                       node.type === 'terminal' &&
                       paging.current.value?.id === node.id,
-                    'minimap-preview': previewId === node.id || peer?.view.card?.id === node.id,
+                    'minimap-preview': preview?.id === node.id,
                   }"
                   :x="node.computedPosition.x"
                   :y="node.computedPosition.y"
                   v-bind="node.dimensions"
                   fill="currentColor"
-                  :style="{ color: color(node) }"
+                  :style="{
+                    color: color(node),
+                    stroke: selected?.view.card?.id === node.id ? selected.color : undefined,
+                  }"
                   @click.stop="choose(node)"
                 />
                 <MinimapProgress
@@ -172,9 +200,9 @@ function release(event: PointerEvent) {
                 />
               </g>
               <rect
-                v-if="deviceFrame"
-                v-bind="deviceFrame"
-                :stroke="peer?.color"
+                v-if="selected?.destination.region"
+                v-bind="selected.destination.region"
+                :stroke="selected.color"
                 class="device-frame"
                 fill="none"
                 vector-effect="non-scaling-stroke"
@@ -185,19 +213,6 @@ function release(event: PointerEvent) {
           </template>
         </MiniMap>
       </div>
-      <UButton
-        class="minimap-expand"
-        color="neutral"
-        variant="ghost"
-        square
-        :size="expanded || compact ? 'sm' : 'xs'"
-        :icon="expanded ? 'i-lucide-x' : compact ? 'i-lucide-map' : 'i-lucide-maximize-2'"
-        :title="expanded ? t('common.close') : t('app.expandMinimap')"
-        :aria-label="expanded ? t('common.close') : t('app.expandMinimap')"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-        @keydown.tab="expanded = false"
-      />
     </div>
   </div>
 </template>
@@ -219,6 +234,9 @@ function release(event: PointerEvent) {
 .minimap-panel {
   position: absolute;
   inset: 0;
+}
+.minimap-panel,
+.compact:not(.expanded) .minimap-surface {
   background-color: var(--surface);
   border: 1px solid var(--ui-border-accented);
   border-radius: calc(var(--ui-radius) * 2);
@@ -238,8 +256,9 @@ function release(event: PointerEvent) {
 .minimap-surface :deep(svg) {
   display: block;
 }
-.minimap-expand {
+.minimap-anchor:not(.expanded) .minimap-expand {
   position: absolute;
+  z-index: 1;
   top: 2px;
   right: 2px;
   background: color-mix(in oklab, var(--surface) 85%, transparent);
@@ -263,19 +282,23 @@ function release(event: PointerEvent) {
   width: 28px;
   height: 28px;
 }
-.compact:not(.expanded):not(.peek) .minimap-panel {
+.compact:not(.expanded) .minimap-panel {
   background: transparent;
   position: static;
   border: none;
 }
-.compact.peek:not(.expanded) .minimap-panel {
-  inset: auto 0 32px auto;
+.compact:not(.expanded) .minimap-surface {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  translate: -50% 0;
   width: 160px;
   height: 105px;
   pointer-events: none;
 }
 .compact:not(.expanded) .minimap-expand {
   inset: 0;
+  justify-content: center;
 }
 .mobile-layout .expanded .minimap-panel {
   inset: 0 0 auto auto;
@@ -303,26 +326,12 @@ function release(event: PointerEvent) {
   width: min(590px, calc(100dvw - 22px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   max-height: calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
-.minimap-heading {
+.expanded .minimap-heading {
   contain: inline-size;
-  height: 36px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 42px 0 12px;
+  gap: 4px;
+  padding: 5px 5px 5px 12px;
   font-size: var(--text-sm);
-}
-.mobile-layout .minimap-heading {
-  height: 44px;
-}
-.expanded .minimap-expand {
-  top: 5px;
-  right: 5px;
-  width: 26px;
-  height: 26px;
-}
-.mobile-layout .expanded .minimap-expand {
-  width: 34px;
-  height: 34px;
 }
 </style>

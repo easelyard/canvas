@@ -20,7 +20,7 @@ const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
 const button = computed(() => ({
   color: 'neutral' as const,
   variant: 'ghost' as const,
-  class: props.mobile ? 'min-w-[44px] min-h-[44px] justify-center' : '',
+  class: props.mobile ? 'touch-target' : '',
 }))
 </script>
 

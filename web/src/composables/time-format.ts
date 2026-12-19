@@ -7,5 +7,9 @@ export function useTimeFormat() {
   const when = (time: number) => d(time, { dateStyle: 'medium', timeStyle: 'short' })
   const clock = (time: number) => d(time, { timeStyle: 'short' })
   const date = (time: number) => d(time, { dateStyle: 'medium' })
-  return { when, clock, date }
+  const compact = (time: number) =>
+    date(time) === date(Date.now())
+      ? clock(time)
+      : d(time, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return { when, clock, date, compact }
 }

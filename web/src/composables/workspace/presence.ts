@@ -84,6 +84,7 @@ export function usePresence(scene: CanvasScene) {
             label: [name, view.card?.name, !live && time.when(view.activeAt)]
               .filter(Boolean)
               .join(' · '),
+            slot: 'peer' as const,
             avatar: { src: avatar, alt: name },
             'data-peer': id,
             onSelect: () => selectPeer(id),
@@ -102,8 +103,8 @@ export function usePresence(scene: CanvasScene) {
     const peer = peers.value.find((item) => item.id === id)
     if (!peer) return
     if (shell.mobile && !confirm) {
-      preview.value = id
-      menus.minimap.value = true
+      menus.minimap.value = preview.value !== id
+      preview.value = menus.minimap.value ? id : ''
       return
     }
     preview.value = ''

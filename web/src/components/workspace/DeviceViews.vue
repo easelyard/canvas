@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import UAvatar from '@nuxt/ui/components/Avatar.vue'
+import DeviceAvatar from './DeviceAvatar.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -22,23 +21,27 @@ const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
       :key="peer.id"
       variant="ghost"
       color="neutral"
-      class="relative rounded-full p-0 hover:ring hover:ring-primary"
+      class="group rounded-full p-0"
+      :class="{ 'size-[40px]': scene.shell.mobile }"
+      :data-peer="peer.id"
+      :aria-expanded="scene.shell.mobile ? preview === peer.id : undefined"
       :title="peer.label"
       :aria-label="peer.label"
       @pointerenter="!scene.shell.mobile && (preview = peer.id)"
       @pointerleave="!scene.shell.mobile && (preview = '')"
-      @focus="!scene.shell.mobile && (preview = peer.id)"
-      @blur="!scene.shell.mobile && (preview = '')"
       @click="peer.onSelect()"
     >
-      <UAvatar v-bind="peer.avatar" size="xs" />
-      <UIcon
-        v-if="peer.away"
-        name="i-lucide-clock-3"
-        class="absolute -end-0.5 -bottom-0.5 size-3 rounded-full bg-default text-muted ring ring-default"
+      <DeviceAvatar
+        :avatar="peer.avatar"
+        :away="peer.away"
+        :mobile="scene.shell.mobile"
+        class="rounded-full ring-primary group-hover:ring group-aria-expanded:ring"
       />
     </UButton>
     <UDropdownMenu v-if="peers.length > limit" :items="peers.slice(limit)" :modal="false">
+      <template #peer-leading="{ item }">
+        <DeviceAvatar :avatar="item.avatar" :away="item.away" />
+      </template>
       <UButton
         variant="ghost"
         color="neutral"

@@ -16,6 +16,7 @@ import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import type CanvasFileDrop from './CanvasFileDrop.vue'
+import DeviceAvatar from '../workspace/DeviceAvatar.vue'
 import DeviceViews from '../workspace/DeviceViews.vue'
 import { useAutomationEdit } from '../../composables/workspace/automation'
 import OverviewDisplayMenu from './OverviewDisplayMenu.vue'
@@ -173,7 +174,8 @@ async function refreshCanvas() {
   for (const node of scene.graph.nodes.value)
     if (node.type === 'terminal' && node.data.available) retryTerminal(node.data)
 }
-const menuItems = computed<DropdownMenuItem[][]>(() => {
+type HeaderItem = DropdownMenuItem | (typeof scene.presence.peers.value)[number]
+const menuItems = computed<HeaderItem[][]>(() => {
   if (page.value) {
     const groups = [...(featureHeader.value?.more ?? [])]
     if (shell.mobile) groups.push([connectionsItem()])
@@ -307,19 +309,24 @@ const menuUi = ref({
         :aria-label="featureHeader.back.label"
         @click="featureHeader.back.onClick()"
       />
-      <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="title">
-        {{ title }}
-      </h1>
-      <span v-if="counts && !shell.mobile" class="header-counts truncate text-xs text-dimmed">
-        {{ counts }}
-      </span>
-      <!-- The canvas's own save state follows its name; its fixed slot never reflows the row. -->
-      <SaveStatus
-        v-if="scene.custom.value && !shell.mobile && !page"
-        :owner="layoutOwner(scene.route.canvasId.value)"
-        size="xs"
-      />
-      <DeviceViews v-if="!page" />
+      <div
+        class="canvas-heading flex min-w-0 items-center gap-2"
+        :inert="scene.morph.state.value && scene.morph.state.value.phase !== 'enter'"
+      >
+        <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="title">
+          {{ title }}
+        </h1>
+        <span v-if="counts && !shell.mobile" class="header-counts truncate text-xs text-dimmed">
+          {{ counts }}
+        </span>
+        <!-- The canvas's own save state follows its name; its fixed slot never reflows the row. -->
+        <SaveStatus
+          v-if="scene.custom.value && !shell.mobile && !page"
+          :owner="layoutOwner(scene.route.canvasId.value)"
+          size="xs"
+        />
+        <DeviceViews v-if="!page" />
+      </div>
     </div>
     <div
       class="header-actions flex shrink-0 items-center gap-1"
@@ -418,6 +425,9 @@ const menuUi = ref({
         "
         :ui="menuUi"
       >
+        <template #peer-leading="{ item }">
+          <DeviceAvatar :avatar="item.avatar" :away="item.away" />
+        </template>
         <UButton
           ref="menuTrigger"
           class="canvas-menu-trigger"

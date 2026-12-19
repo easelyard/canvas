@@ -91,9 +91,6 @@ const { open: colorOpen, surface: colorSurface } = useCardSurface({
   mobile: () => !!props.data.mobile,
   content: { side: 'bottom', align: 'start', sideOffset: 6 },
 })
-const touchTarget = computed(() =>
-  props.data.mobile && props.data.focus ? 'min-w-[44px] min-h-[44px] justify-center' : '',
-)
 const color = computed(() => (colors.includes(props.data.color) ? props.data.color : 'yellow'))
 // Pending fields are merged above remote snapshots by the parent. Fields edited
 // in another browser can therefore update here without replacing a local draft.
@@ -182,7 +179,7 @@ function setColor(value: (typeof colors)[number]) {
           :size="data.mobile && data.focus ? 'xl' : 'md'"
           square
           class="note-color-trigger"
-          :class="touchTarget"
+          :class="data.mobile && data.focus && 'touch-target'"
           :active="colorOpen"
           active-color="primary"
           active-variant="soft"
@@ -212,7 +209,7 @@ function setColor(value: (typeof colors)[number]) {
               active-variant="soft"
               :size="data.mobile ? 'xl' : 'md'"
               square
-              :class="data.mobile ? 'min-w-[44px] min-h-[44px] justify-center' : ''"
+              :class="data.mobile && 'touch-target'"
               :active="color === item"
               :aria-label="t(`panels.note.colors.${item}`)"
               :title="t(`panels.note.colors.${item}`)"

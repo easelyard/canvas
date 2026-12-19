@@ -126,7 +126,7 @@ const { open, surface } = useCardSurface({
           activeVariant: 'soft',
           size: 'md',
           square: true,
-          class: mobile ? 'min-w-[44px] min-h-[44px] flex-none justify-center' : undefined,
+          class: mobile ? 'touch-target flex-none' : undefined,
         },
       }"
     >

@@ -1047,7 +1047,7 @@ html {
   opacity: 0;
   translate: 0 var(--canvas-morph-shift);
 }
-:is(.canvas-morph-leave, .canvas-morph-wait) .canvas-background {
+:is(.canvas-morph-leave, .canvas-morph-wait) :is(.canvas-background, .canvas-heading) {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1060,8 +1060,11 @@ html {
   .canvas-morph-enter :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
     transition: opacity var(--canvas-motion), translate var(--canvas-motion);
   }
+  .canvas-heading,
   .canvas-background {
     transition: opacity var(--canvas-motion);
+  }
+  .canvas-background {
     @starting-style {
       opacity: 0;
     }

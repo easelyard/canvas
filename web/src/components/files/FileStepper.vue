@@ -22,7 +22,7 @@ const button = computed(() => ({
   variant: 'ghost' as const,
   square: true,
   size: props.small ? ('xs' as const) : ('md' as const),
-  class: props.mobile ? 'min-w-[44px] min-h-[44px] justify-center' : '',
+  class: props.mobile ? 'touch-target' : '',
 }))
 </script>
 

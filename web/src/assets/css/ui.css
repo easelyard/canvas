@@ -168,6 +168,13 @@
   --background-color-scene-tint: var(--scene-tint);
   --background-color-paper: var(--paper);
 }
+
+@utility touch-target {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+}
+
 /* Native buttons not yet migrated to UButton keep their old base; Nuxt UI controls carry data-slot. */
 @layer base {
   button:not(:disabled),

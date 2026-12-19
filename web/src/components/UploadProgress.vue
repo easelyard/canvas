@@ -40,7 +40,8 @@ const percentage = computed(() =>
       <UButton
         color="neutral"
         variant="ghost"
-        size="xs"
+        size="sm"
+        class="shrink-0 rounded-sm text-muted"
         icon="i-lucide-x"
         :aria-label="active ? t('terminal.upload.cancel') : t('terminal.upload.close')"
         :title="active ? t('terminal.upload.cancel') : t('terminal.upload.close')"
@@ -72,7 +73,6 @@ const percentage = computed(() =>
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 19px;
 }
 .file-transfer-name {
   min-width: 0;
@@ -96,14 +96,6 @@ const percentage = computed(() =>
 .file-transfer-row > small {
   color: var(--ui-text-dimmed);
   font-size: var(--text-2xs);
-}
-.file-transfer-row > button {
-  height: 22px;
-  width: 22px;
-  min-width: 22px;
-  padding: 0;
-  color: var(--ui-text-muted);
-  border-radius: var(--ui-radius);
 }
 .upload-failed .file-transfer-status {
   color: var(--ui-error);

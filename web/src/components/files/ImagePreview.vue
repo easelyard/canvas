@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
             color: 'neutral',
             variant: 'ghost',
             square: true,
-            class: touch ? 'min-w-[44px] min-h-[44px] justify-center' : undefined,
+            class: touch ? 'touch-target' : undefined,
           },
         }"
       >
