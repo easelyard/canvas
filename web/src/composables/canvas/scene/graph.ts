@@ -626,6 +626,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     key,
     nodes,
     interaction,
+    visibleOverview,
     visibleOverviewCount,
     terminalData,
     noteData,

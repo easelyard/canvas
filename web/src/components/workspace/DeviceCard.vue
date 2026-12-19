@@ -8,7 +8,6 @@ import { api, apiContext, segment } from '../../api/api'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { device as localDevice } from '../../composables/workspace/device'
 import { confirmAction } from '../../composables/workspace/dialogs'
-import { visitDeviceView } from '../../composables/workspace/presence'
 import { viewLabel } from '../../utils/workspace/device-activity'
 import CopyId from '../CopyId.vue'
 import FeatureTimeline from '../FeatureTimeline.vue'
@@ -85,7 +84,7 @@ function clearHistory() {
           class="relative z-2"
           icon="i-lucide-scan"
           :label="viewLabel(view)"
-          :go="() => visitDeviceView(scene, view)"
+          :go="scene.presence.link(view)"
         />
         <span class="ms-auto shrink-0 text-xs text-dimmed tabular-nums">
           {{ Math.round(view.width) }} × {{ Math.round(view.height) }}

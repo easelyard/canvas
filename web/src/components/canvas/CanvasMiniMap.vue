@@ -6,7 +6,6 @@ import { MiniMap } from '@vue-flow/minimap'
 import type { GraphNode } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { deviceRegion } from '../../composables/workspace/presence'
 import { isCard } from '../../composables/canvas/scene/graph'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -47,8 +46,7 @@ const peer = scene.presence.previewed
 const deviceFrame = computed(() => {
   const view = peer.value?.view
   if (!view) return
-  const region = deviceRegion(view)
-  if (region) return region
+  if (peer.value?.destination.region) return peer.value.destination.region
   const node = ordered.value.find((n) => n.id === view.card?.id)
   return node && { ...node.computedPosition, ...node.dimensions }
 })
@@ -85,10 +83,20 @@ function release(event: PointerEvent) {
 </script>
 
 <template>
-  <div ref="root" class="minimap-anchor" :class="{ compact, expanded }">
+  <div ref="root" class="minimap-anchor" :class="{ compact, expanded, peek: compact && peer }">
     <div class="minimap-panel">
       <div v-if="expanded" class="minimap-heading">
-        <template v-if="preview">
+        <template v-if="peer && shell.mobile && !preview">
+          <span class="size-2 shrink-0 rounded-full" :style="{ background: peer.color }" />
+          <span class="flex-1 truncate">{{ peer.label }}</span>
+          <UButton
+            variant="ghost"
+            size="sm"
+            :label="t('devices.go')"
+            @click="scene.presence.selectPeer(peer.id, true)"
+          />
+        </template>
+        <template v-else-if="preview">
           <span class="size-2 shrink-0 rounded-full" :style="{ background: color(preview) }" />
           <WindowTitle v-if="preview.type === 'terminal'" class="flex-1" :window="preview.data" />
           <span v-else class="truncate">
@@ -102,7 +110,7 @@ function release(event: PointerEvent) {
         <span v-else class="truncate">{{ scene.name.value }}</span>
       </div>
       <div
-        v-if="!compact || expanded"
+        v-if="!compact || expanded || peer"
         ref="surface"
         class="minimap-surface"
         @touchstart.capture.prevent
@@ -255,10 +263,16 @@ function release(event: PointerEvent) {
   width: 28px;
   height: 28px;
 }
-.compact:not(.expanded) .minimap-panel {
+.compact:not(.expanded):not(.peek) .minimap-panel {
   background: transparent;
   position: static;
   border: none;
+}
+.compact.peek:not(.expanded) .minimap-panel {
+  inset: auto 0 32px auto;
+  width: 160px;
+  height: 105px;
+  pointer-events: none;
 }
 .compact:not(.expanded) .minimap-expand {
   inset: 0;

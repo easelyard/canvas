@@ -16,8 +16,6 @@ import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import type CanvasFileDrop from './CanvasFileDrop.vue'
-import { visitDeviceView } from '../../composables/workspace/presence'
-import { useTimeFormat } from '../../composables/time-format'
 import DeviceViews from '../workspace/DeviceViews.vue'
 import { useAutomationEdit } from '../../composables/workspace/automation'
 import OverviewDisplayMenu from './OverviewDisplayMenu.vue'
@@ -27,7 +25,6 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 // The bar above a canvas: what it is, what it holds, and what can be done with it.
 const props = defineProps<{ fileDrop?: InstanceType<typeof CanvasFileDrop> }>()
 const { t } = useI18n()
-const time = useTimeFormat()
 const scene = useCanvasScene()
 const { workspace, edits, shell, view, menus } = scene
 /** A Feature's page covers the canvas; the bar names it and keeps only what still applies. */
@@ -101,9 +98,6 @@ const createItems = computed<DropdownMenuItem[]>(() => [
     : []),
 ])
 const overviewItems = useOverviewMenu()
-watch(menus.canvas, () => {
-  scene.presence.preview.value = undefined
-})
 const menuTrigger = useTemplateRef<{ $el: HTMLElement }>('menuTrigger')
 const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el, {
   // Submenus are portalled. Only canvas gestures need dismissal during capture.
@@ -179,16 +173,14 @@ async function refreshCanvas() {
   for (const node of scene.graph.nodes.value)
     if (node.type === 'terminal' && node.data.available) retryTerminal(node.data)
 }
-type DeviceMenuItem =
-  DropdownMenuItem | { slot: 'device'; label: string; preview: typeof scene.presence.preview.value }
-const menuItems = computed<DeviceMenuItem[][]>(() => {
+const menuItems = computed<DropdownMenuItem[][]>(() => {
   if (page.value) {
     const groups = [...(featureHeader.value?.more ?? [])]
     if (shell.mobile) groups.push([connectionsItem()])
     return groups
   }
-  const groups: DeviceMenuItem[][] = []
-  const actions: DeviceMenuItem[] = []
+  const groups: DropdownMenuItem[][] = []
+  const actions: DropdownMenuItem[] = []
   const refresh = {
     label: t('app.refresh'),
     icon: 'i-lucide-refresh-cw',
@@ -224,26 +216,8 @@ const menuItems = computed<DeviceMenuItem[][]>(() => {
         onSelect: canvasAction(scene.layout.start),
       })
   }
-  const here = scene.route.canvasId.value
-  const devices = scene.presence.peers.value.flatMap(({ id, name, avatar, views, positions }) => {
-    const live = views.find((v) => v.canvas.id === here)
-    const view = live ?? positions.find((v) => v.canvas.id === here)
-    return view
-      ? [
-          {
-            label: name,
-            avatar: { src: avatar, alt: name },
-            description: [view.card?.name, !live && time.when(view.activeAt)]
-              .filter(Boolean)
-              .join(' · '),
-            slot: 'device' as const,
-            preview: { id, here: true },
-            onSelect: () => visitDeviceView(scene, view),
-          },
-        ]
-      : []
-  })
-  if (devices.length)
+  const devices = scene.presence.peers.value
+  if (shell.fullscreen && devices.length)
     actions.push({
       label: t('settings.devices'),
       icon: 'i-lucide-monitor-smartphone',
@@ -345,7 +319,7 @@ const menuUi = ref({
         :owner="layoutOwner(scene.route.canvasId.value)"
         size="xs"
       />
-      <DeviceViews />
+      <DeviceViews v-if="!page" />
     </div>
     <div
       class="header-actions flex shrink-0 items-center gap-1"
@@ -444,15 +418,6 @@ const menuUi = ref({
         "
         :ui="menuUi"
       >
-        <template #device-label="{ item }">
-          <span
-            class="block after:absolute after:inset-0"
-            @pointerenter="scene.presence.preview.value = item.preview"
-            @pointerleave="scene.presence.preview.value = undefined"
-          >
-            {{ item.label }}
-          </span>
-        </template>
         <UButton
           ref="menuTrigger"
           class="canvas-menu-trigger"

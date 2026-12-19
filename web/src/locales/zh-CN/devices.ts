@@ -1,4 +1,5 @@
 export default {
+  go: '前往',
   title: '设备',
   count: '{count} 台设备',
   thisDevice: '当前设备',

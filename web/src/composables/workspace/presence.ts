@@ -1,65 +1,127 @@
-import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, ref, watch, onScopeDispose } from 'vue'
 import { useEventListener, useResizeObserver, useDebounceFn } from '@vueuse/core'
 import { api, apiRevision } from '../../api/api.ts'
 import type { DeviceReport, DeviceView } from '../../../../shared/presence.ts'
 import { isId } from '../../../../shared/ids.ts'
+import { isSystemCanvas, recallCanvasLocation } from '../../utils/canvas/canvas-location.ts'
+import type { CanvasTarget } from '../../utils/canvas/canvas-jump.ts'
+import { useTimeFormat } from '../time-format.ts'
 import { device } from './device.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 
-// Free views describe a rectangle in canvas coordinates. Pages and maximized
-// cards identify the object, whose position can differ on this device.
-export function deviceRegion({ canvas, view, camera, width, height }: DeviceView) {
-  if (!camera || view === 'paged' || canvas.id === 'working-set') return
+// Only custom canvases share their coordinates. Managed canvases follow a terminal.
+function deviceRegion({ camera, width, height }: DeviceView) {
+  if (!camera) return
   width /= camera.zoom
   height /= camera.zoom
   return { x: camera.x - width / 2, y: camera.y - height / 2, width, height }
 }
 
-export function visitDeviceView(scene: CanvasScene, view: DeviceView) {
-  const canvas = view.canvas.id,
-    frameId = view.card?.id ?? ''
-  const region = deviceRegion(view)
-  if (region) return scene.visit(canvas, { region, frameId })
-  if (canvas !== 'working-set' && !view.view)
-    return scene.visit(canvas, { fitNodeId: frameId, frameId })
-
-  const { workspace } = scene
-  const target = frameId && workspace.allWindows.find((item) => item.window.id === frameId)
-  if (
-    canvas === 'working-set' &&
-    target &&
-    !workspace.workingSetEntries.some((item) => item.window.id === frameId)
-  )
-    return scene.visit('overview', { fitNodeId: frameId, frameId })
-  const page = target ? frameId : undefined
-  return scene.visit(canvas, { view: view.view, page, frameId })
-}
-
 export function usePresence(scene: CanvasScene) {
-  const { workspace, route, focus, shell, paging, graph } = scene
-  const preview = shallowRef<{ id: string; here?: boolean }>()
-  const peers = computed(() =>
-    workspace.devices
-      .filter((d) => d.id !== device.value.id && (d.views.length || d.recent.length))
-      .sort(
-        (a, b) =>
-          Number(!!b.views.length) - Number(!!a.views.length) ||
-          a.name.localeCompare(b.name) ||
-          a.id.localeCompare(b.id),
+  const { workspace, route, focus, shell, paging, graph, menus } = scene
+  const time = useTimeFormat()
+  const overviewIds = computed(
+    () =>
+      new Set(
+        graph.visibleOverview.value.flatMap((r) =>
+          r.spaces.flatMap((s) => s.terminals.map((t) => t.id)),
+        ),
       ),
   )
-  // Keep hover and click on the same live report, including while a peer moves.
-  const previewed = computed(() => {
-    const hover = preview.value
-    if (!hover) return
-    const peer = peers.value.find((d) => d.id === hover.id)
+  const workingIds = computed(() => new Set(workspace.workingSetEntries.map((e) => e.terminalId)))
+
+  // A missing target is activity only. Never substitute a different page or canvas.
+  function destination(view: DeviceView): CanvasTarget | undefined {
+    const canvas = view.canvas.id,
+      frameId = view.card?.id ?? ''
+    if (isSystemCanvas(canvas)) {
+      if (!(canvas === 'overview' ? overviewIds : workingIds).value.has(frameId)) return
+      const paged =
+        canvas === 'working-set' ||
+        (canvas === route.canvasId.value
+          ? paging.active.value
+          : recallCanvasLocation(localStorage, route.instanceId.value, canvas)?.view === 'paged')
+      return paged
+        ? { page: frameId, frameId, view: 'paged' as const }
+        : { fitNodeId: frameId, frameId }
+    }
+    const doc = workspace.canvases.find((c) => c.id === canvas)
+    const region = deviceRegion(view)
+    if (
+      !doc?.nodes.some(
+        (n) =>
+          (region || n.id === frameId) &&
+          (n.type !== 'asset' || scene.view.features.includes('assets')),
+      )
+    )
+      return
+    return region ? { region, frameId } : { fitNodeId: frameId, frameId }
+  }
+  function link(view: DeviceView) {
+    const target = destination(view)
+    if (target) return () => scene.visit(view.canvas.id, target)
+  }
+
+  const preview = ref('')
+  const peers = computed(() => {
+    const here = (v: DeviceView) => v.canvas.id === route.canvasId.value
+    return workspace.devices
+      .flatMap(({ id, name, avatar, color, views, positions }) => {
+        if (id === device.value.id) return []
+        const live = views.find(here),
+          view = live ?? positions.find(here)
+        if (!view) return []
+        const target = destination(view)
+        if (!target) return []
+        return [
+          {
+            id,
+            name,
+            color,
+            view,
+            destination: target,
+            away: !live,
+            label: [name, view.card?.name, !live && time.when(view.activeAt)]
+              .filter(Boolean)
+              .join(' · '),
+            avatar: { src: avatar, alt: name },
+            'data-peer': id,
+            onSelect: () => selectPeer(id),
+          },
+        ]
+      })
+      .sort(
+        (a, b) =>
+          Number(a.away) - Number(b.away) ||
+          (a.away ? b.view.activeAt - a.view.activeAt : 0) ||
+          a.name.localeCompare(b.name),
+      )
+  })
+  const previewed = computed(() => peers.value.find((peer) => peer.id === preview.value))
+  function selectPeer(id: string, confirm = false) {
+    const peer = peers.value.find((item) => item.id === id)
     if (!peer) return
-    const canvas = route.canvasId.value
-    const view = hover.here
-      ? (peer.views.find((v) => v.canvas.id === canvas) ??
-        peer.positions.find((v) => v.canvas.id === canvas))
-      : (peer.views[0] ?? peer.recent[0])
-    return view?.canvas.id === canvas ? { view, color: peer.color } : undefined
+    if (shell.mobile && !confirm) {
+      preview.value = id
+      menus.minimap.value = true
+      return
+    }
+    preview.value = ''
+    menus.minimap.value = false
+    void scene.visit(route.canvasId.value, peer.destination)
+  }
+  // Nuxt UI's menu items receive focus from both arrow keys and pointer movement.
+  watch(focus.activeElement, (el, old) => {
+    if (shell.mobile) return
+    const id = el?.getAttribute('data-peer')
+    if (id) preview.value = id
+    else if (old?.hasAttribute('data-peer')) preview.value = ''
+  })
+  watch(menus.minimap, (open) => {
+    if (!open) preview.value = ''
+  })
+  watch(previewed, (peer, previous) => {
+    if (!peer && previous && shell.mobile) menus.minimap.value = false
   })
   const selected = ref('')
   const visible = computed(
@@ -68,18 +130,18 @@ export function usePresence(scene: CanvasScene) {
   function current(): DeviceReport['view'] {
     const area = paging.frame()
     if (!area || !route.current()) return null
-    const { canvas, camera, view, page } = scene.camera.location()
-    const paged = page && graph.nodes.value.find((n) => n.type === 'terminal' && n.id === page)
+    const { canvas, camera, page } = scene.camera.location()
     const id =
-      focus.terminal.value?.id || focus.cardId.value || (paged && paged.id) || selected.value
+      focus.terminal.value?.id ||
+      focus.cardId.value ||
+      (paging.active.value ? page : selected.value)
     const node = graph.nodes.value.find((n) => n.id === id)
     const kind = node?.type ?? focus.terminal.value?.type
     const name =
       node?.data.title || node?.data.name || node?.data.asset?.name || node?.data.asset?.filename
     return {
       canvas: { id: canvas, name: scene.name.value },
-      camera: focus.maximized.value ? undefined : camera,
-      view,
+      camera: scene.custom.value && !focus.maximized.value ? camera : undefined,
       ...area,
       card:
         id && (kind === 'terminal' || kind === 'note' || kind === 'asset')
@@ -169,6 +231,7 @@ export function usePresence(scene: CanvasScene) {
     visible,
     () => {
       moved.cancel()
+      preview.value = ''
       lastAction = ''
       flushView()
     },
@@ -178,7 +241,7 @@ export function usePresence(scene: CanvasScene) {
     [route.canvasId, apiRevision],
     ([canvas, rev], [previous, old]) => {
       selected.value = ''
-      preview.value = undefined
+      preview.value = ''
       lastAction = ''
       navigating =
         rev === old &&
@@ -213,5 +276,5 @@ export function usePresence(scene: CanvasScene) {
     clearTimeout(retry)
     moved.cancel()
   })
-  return { peers, preview, previewed, activity, navigate }
+  return { peers, preview, previewed, selectPeer, link, activity, navigate }
 }

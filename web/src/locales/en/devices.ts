@@ -1,4 +1,5 @@
 export default {
+  go: 'Go to',
   title: 'Devices',
   count: '{count} device | {count} devices',
   thisDevice: 'This device',

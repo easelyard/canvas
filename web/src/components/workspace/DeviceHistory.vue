@@ -7,7 +7,6 @@ import type { DeviceSummary } from '../../../../shared/presence'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
 import { useDeviceHistory } from '../../composables/workspace/device-history'
-import { visitDeviceView } from '../../composables/workspace/presence'
 import { activityWindows, viewLabel } from '../../utils/workspace/device-activity'
 import FeatureGroup from '../FeatureGroup.vue'
 import FeatureTimeline from '../FeatureTimeline.vue'
@@ -66,7 +65,7 @@ const modes = computed(() => [
           icon="i-lucide-panels-top-left"
           class="max-w-full"
           :label="viewLabel(row)"
-          :go="() => visitDeviceView(scene, row)"
+          :go="scene.presence.link(row)"
         />
       </li>
     </ol>
@@ -85,7 +84,7 @@ const modes = computed(() => [
           <PlaceLink
             :icon="view.card ? 'i-lucide-box' : 'i-lucide-scan'"
             :label="view.card?.name || view.card?.id || t('devices.canvas')"
-            :go="() => visitDeviceView(scene, view)"
+            :go="scene.presence.link(view)"
           />
           <span v-if="count > 1" class="text-dimmed tabular-nums">×{{ count }}</span>
         </span>

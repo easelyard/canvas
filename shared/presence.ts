@@ -19,7 +19,6 @@ const view = z.object({
     name: z.string().max(200),
   }),
   camera: z.object({ x: z.number(), y: z.number(), zoom: z.number().min(0.08).max(2) }).optional(),
-  view: z.literal('paged').optional(),
   card: z
     .object({
       id: z.string(),
