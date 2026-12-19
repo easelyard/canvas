@@ -9,7 +9,7 @@ import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import type { WindowTransport } from '../transport.ts'
 import { releaseConnection } from '../lifecycle.ts'
-import { createSpace, listResources, openTerminal } from '../runtimes.ts'
+import { createSpace, snapshot, openTerminal } from '../runtimes.ts'
 import { type Connection, type RuntimeConnection } from '../state.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
 import { stubMachines } from '../test-machines.ts'
@@ -70,7 +70,7 @@ test('an open window shows each title herdr publishes without waiting for a redr
   }
   try {
     await waitFor(
-      async () => (await listResources(runtime)).status === 'online',
+      async () => (await snapshot(runtime)).status === 'online',
       'isolated herdr server did not start',
     )
     const { spaceId, windowId } = await createSpace(runtime, 'Titles')

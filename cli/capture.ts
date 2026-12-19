@@ -33,7 +33,7 @@ interface CaptureOptions {
   probeCommand?: string
   env: string[]
   timeout: number
-  runtime?: Runtime
+  originRuntime?: Runtime
 }
 
 const reasons: Record<string, string> = {
@@ -295,7 +295,7 @@ export async function captureApplication(
     throw new CanvasError('capture port is already in use; the command was not started')
   const port = options.port ?? (await availablePort())
 
-  const identity = await terminalIdentity(options.runtime)
+  const identity = await terminalIdentity(options.originRuntime)
   let child: (ChildProcess & { terminated?: boolean }) | undefined
   let requested: NodeJS.Signals | undefined
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
@@ -440,7 +440,7 @@ const exitStatus = ({ code, signal }: { code: number | null; signal: NodeJS.Sign
 /** `canvas preview` and `canvas open --preview`: serve a site through capture. */
 export async function previewApplication(
   path: string,
-  options: { preview: 'directory' | 'file'; previewRoot?: string; runtime?: Runtime },
+  options: { preview: 'directory' | 'file'; previewRoot?: string; originRuntime?: Runtime },
 ) {
   if (/^https?:\/\//iu.test(path))
     throw new UsageError('preview requires a local directory or file, not a URL')
@@ -477,7 +477,7 @@ export async function previewApplication(
       env: [],
       timeout: 120,
       title: basename(target) || target,
-      runtime: options.runtime,
+      originRuntime: options.originRuntime,
     },
     launchPath,
   )

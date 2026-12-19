@@ -35,9 +35,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** A desktop terminal that takes keyboard focus as soon as it is connected and visible. */
   const focus = shallowRef<{
     canvasId: string
-    runtimeId: string
-    spaceId: string
-    windowId: string
+    terminalId: string
   }>()
   /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
   const jumping = shallowRef<{
@@ -49,8 +47,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** An Asset push opened directly inside its focused or maximized terminal's drop-down. */
   const terminalAssets = shallowRef<{
     mode: 'maximized' | 'canvas'
-    runtimeId: string
-    windowId: string
+    terminalId: string
     assetId: string
     seq: number
   }>()
@@ -78,31 +75,18 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.dialogs.closeSettings()
     return true
   }
-  const online = (target: WindowFocus) =>
-    workspace.resources.some(
-      (connection) =>
-        connection.id === target.runtimeId &&
-        connection.status === 'online' &&
-        !connection.error &&
-        connection.spaces.some((space) =>
-          space.windows.some((window) => window.id === target.windowId),
-        ),
-    )
+  function online(target: WindowFocus) {
+    const listing = workspace.terminalFor(target.terminalId)?.listing
+    return listing?.status === 'online' && !listing.error
+  }
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
   const holds = (canvasId: string, target: WindowFocus) =>
     canvasId === 'overview' ||
     (canvasId === 'working-set' &&
-      workspace.workingSetEntries.some(
-        (entry) => entry.runtimeId === target.runtimeId && entry.windowId === target.windowId,
-      )) ||
+      workspace.workingSetEntries.some((entry) => entry.terminalId === target.terminalId)) ||
     !!workspace.canvases
       .find((canvas) => canvas.id === canvasId)
-      ?.nodes.some(
-        (node) =>
-          isTerminalNode(node) &&
-          node.runtimeId === target.runtimeId &&
-          node.windowId === target.windowId,
-      )
+      ?.nodes.some((node) => isTerminalNode(node) && node.id === target.terminalId)
 
   /** Open a window's card on a canvas that holds it, then focus its terminal. */
   async function goTo(canvasId: string, target: WindowTarget) {
@@ -124,14 +108,11 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   /** The canvas where this browser last used the window; Overview if it never has. */
   async function goToWindow(target: WindowFocus) {
-    const runtime = workspace.runtimes.find((item) => item.id === target.runtimeId)
-    const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
-    if (!connection || !workspace.state) return
+    if (!workspace.state) return
     await goTo(
       lastWindowCanvas(
-        terminalIdentityKey(activeInstance.value.id, connection, target.runtimeId, target.windowId),
-        target.runtimeId,
-        target.windowId,
+        terminalIdentityKey(activeInstance.value.id, target.terminalId),
+        target.terminalId,
         workspace.canvases,
       ),
       target,
@@ -163,50 +144,43 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.focus.selected.value = window
     // A pane named by the place the user came from (an agent in a list) becomes the window's
     // focused pane first, as a press on it would: reading follows the focused pane.
-    if (paneId) await focusPane({ ...window, spaceId: card.data.spaceId }, paneId)
+    if (paneId) await focusPane({ ...window, runtimeId: card.data.runtimeId }, paneId)
     if (reveal.value !== settled) return
     // A touch terminal is used maximized, and takes focus itself when that view opens.
     if (shell.mobile) scene.cards.terminalAction('focus', card.id)
-    else focus.value = { canvasId: request.canvasId, ...window, spaceId: card.data.spaceId }
+    else focus.value = { canvasId: request.canvasId, ...window }
   }
   /** Open the notification's window maximized where the user is, without changing canvas. */
   async function open(event: CanvasNotification) {
     if (!(await scene.layout.leave()) || !prepare()) return
     cancel()
-    const found = notificationTarget(event, workspace.resources)
+    const found = notificationTarget(event, workspace.topology)
     if (!found) return
     const context = apiContext(),
       started = intent
     await scene.focus.close()
     if (!isCurrentApi(context) || started !== intent) return
     const window = {
-      runtimeId: found.runtime.id,
-      windowId: found.window.id,
+      terminalId: found.window.id,
     }
     const placed = scene.canvas.value?.nodes.find(
-      (node): node is TerminalCanvasNode =>
-        isTerminalNode(node) &&
-        node.runtimeId === window.runtimeId &&
-        node.windowId === window.windowId,
+      (node): node is TerminalCanvasNode => isTerminalNode(node) && node.id === window.terminalId,
     )
     const node: TerminalCanvasNode = placed || {
       type: 'terminal',
-      id: found.window.terminalId!,
-      ...window,
-      spaceId: found.space.id,
+      id: found.window.id,
       x: 0,
       y: 0,
-      ...workspace.windowSize(window),
+      ...workspace.windowSize(window.terminalId),
     }
     scene.focus.maximizeTerminal(node)
-    focus.value = { canvasId: scene.route.canvasId.value, ...window, spaceId: node.spaceId }
+    focus.value = { canvasId: scene.route.canvasId.value, ...window }
   }
   async function goToNotification(event: CanvasNotification) {
-    const found = notificationTarget(event, workspace.resources)
+    const found = notificationTarget(event, workspace.topology)
     if (found)
       await goToWindow({
-        runtimeId: found.runtime.id,
-        windowId: found.window.id,
+        terminalId: found.window.id,
       })
   }
   /** Whether a canvas card sits wholly inside the visible stage, so it needs no camera move. */
@@ -239,7 +213,7 @@ export function useWindowReveal(scene: CanvasScene) {
   }
   async function bringCardIntoView(card: Node, target: WindowFocus) {
     if (scene.paging.active.value) {
-      if (scene.paging.current.value?.id !== `${target.runtimeId}/${target.windowId}`) {
+      if (scene.paging.current.value?.id !== target.terminalId) {
         scene.paging.showWindow(card.data)
         await settleCamera(scene.paging.fit(true), scene.reducedMotion.value ? 0 : 200)
       }
@@ -282,11 +256,7 @@ export function useWindowReveal(scene: CanvasScene) {
   async function openAssetNotice(notice: CanvasNotification) {
     if (!available.value) return
     const context = apiContext()
-    const runtime = notice.runtimeId
-      ? workspace.runtimes.find((item) => item.id === notice.runtimeId)
-      : undefined
-    const target =
-      runtime && notice.windowId ? { runtimeId: runtime.id, windowId: notice.windowId } : undefined
+    const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
       !scene.focus.maximized.value && target ? windowNode(nodes.value, target) : undefined
@@ -294,20 +264,15 @@ export function useWindowReveal(scene: CanvasScene) {
       ? !!scene.graph.terminalData(maximizedTerminal).closed
       : !!canvasCard?.data.closed
     const terminalCanShowAssets =
-      !!target && !terminalClosed && !capturedApp(target.runtimeId, target.windowId)?.visible
+      !!target && !terminalClosed && !capturedApp(target.terminalId)?.visible
     const action = resolveAssetPushAction({
       assetsEnabled: scene.view.features.includes('assets'),
-      notice: { runtimeId: notice.runtimeId, windowId: notice.windowId, assetId: notice.assetId },
+      notice,
       maximizedTerminal: maximizedTerminal
-        ? { runtimeId: maximizedTerminal.runtimeId, windowId: maximizedTerminal.windowId }
+        ? { terminalId: maximizedTerminal.id }
         : maximizedTerminal,
       maximizedCard: !!scene.focus.cardId.value,
-      selectedTerminal: scene.focus.selected.value
-        ? {
-            runtimeId: scene.focus.selected.value.runtimeId,
-            windowId: scene.focus.selected.value.windowId,
-          }
-        : undefined,
+      selectedTerminal: scene.focus.selected.value,
       featurePageOpen: !!shell.featurePage,
       mobile: shell.mobile,
       layoutEditing: scene.layout.editing.value,
@@ -322,8 +287,7 @@ export function useWindowReveal(scene: CanvasScene) {
       if (action.mode === 'canvas' && canvasCard) {
         const started = ++intent
         await bringCardIntoView(canvasCard, {
-          runtimeId: target!.runtimeId,
-          windowId: action.windowId,
+          terminalId: action.terminalId,
         })
         if (
           !isCurrentApi(context) ||
@@ -335,8 +299,7 @@ export function useWindowReveal(scene: CanvasScene) {
       }
       terminalAssets.value = {
         mode: action.mode,
-        runtimeId: target?.runtimeId || '',
-        windowId: action.windowId,
+        terminalId: action.terminalId,
         assetId: action.assetId,
         seq: ++assetRevealSeq,
       }
@@ -364,9 +327,8 @@ export function useWindowReveal(scene: CanvasScene) {
       if (
         target &&
         target.canvasId === scene.route.canvasId.value &&
-        ready?.runtimeId === target.runtimeId &&
-        ready.windowId === target.windowId &&
-        focusWindow(target.runtimeId, target.spaceId, target.windowId)
+        ready?.terminalId === target.terminalId &&
+        focusWindow(target.terminalId)
       )
         focus.value = undefined
     },
@@ -379,12 +341,12 @@ export function useWindowReveal(scene: CanvasScene) {
       card = nodes.value.find((item) => item.id === nodeId)
     if (!node || !card || scene.focus.maximized.value) return
     const next = adjacentCanvas(
-      workspace.windowCanvases(node.runtimeId, node.windowId),
+      workspace.windowCanvases(node.id),
       scene.route.canvasId.value,
       direction,
     )
     if (!next) return
-    const anchor = canvasAnchor(node, card.position, getViewport())
+    const anchor = canvasAnchor({ terminalId: node.id }, card.position, getViewport())
     jumping.value = { canvasId: next.id, anchor, focus: focusAfter, direction }
     void scene.visit(next.id, { anchor })
   }
@@ -393,8 +355,8 @@ export function useWindowReveal(scene: CanvasScene) {
     jumping.value = undefined
     if (!done || done.canvasId !== scene.route.canvasId.value) return
     scene.presence.activity(card.id)
-    const { runtimeId, windowId } = done.anchor
-    scene.focus.selected.value = { runtimeId, windowId }
+    const { terminalId } = done.anchor
+    scene.focus.selected.value = { terminalId }
     if (!done.focus) return
     // The cached terminal moves into the destination card; keep keyboard context there.
     const restore = (attempt = 0) => {
@@ -409,7 +371,7 @@ export function useWindowReveal(scene: CanvasScene) {
       )
       const focused =
         done.focus === 'terminal'
-          ? focusWindow(runtimeId, card.data.spaceId, windowId)
+          ? focusWindow(terminalId)
           : !!button &&
             ((button.disabled ? button.closest<HTMLElement>('.vue-flow__node') : button)?.focus({
               preventScroll: true,
@@ -432,18 +394,12 @@ export function useWindowReveal(scene: CanvasScene) {
       )
         return
       const card = element.closest<HTMLElement>('.terminal-card'),
-        runtimeId = card?.dataset.runtimeId,
-        windowId = card?.dataset.windowId
-      const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
-      const connection = workspace.connections.find((item) => item.id === runtime?.connectionId)
-      if (!connection || !runtimeId || !windowId || !workspace.state) return
+        terminalId = card?.dataset.terminalId
+      if (!terminalId || !workspace.state) return
       // A notification may maximize a window on a canvas that has no card for it.
-      if (
-        scene.kind.value === 'working-set' ||
-        !holds(scene.route.canvasId.value, { runtimeId, windowId })
-      )
+      if (scene.kind.value === 'working-set' || !holds(scene.route.canvasId.value, { terminalId }))
         return
-      return terminalIdentityKey(activeInstance.value.id, connection, runtimeId, windowId)
+      return terminalIdentityKey(activeInstance.value.id, terminalId)
     },
     () => scene.route.canvasId.value,
     scene.focus.activeElement,
@@ -478,12 +434,7 @@ export function useWindowReveal(scene: CanvasScene) {
           ? event.target.closest<HTMLElement>('.terminal-card')
           : undefined
       const target = reveal.value?.target
-      if (
-        !target ||
-        card?.dataset.runtimeId !== target.runtimeId ||
-        card?.dataset.windowId !== target.windowId
-      )
-        cancel()
+      if (!target || card?.dataset.terminalId !== target.terminalId) cancel()
     },
   }
 }

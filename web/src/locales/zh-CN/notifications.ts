@@ -5,7 +5,7 @@ export default {
   session: '会话已开始',
   recordingFailed: '录制失败',
   liveFailed: '直播已断开',
-  open: '打开窗口',
+  open: '打开终端',
   openNotice: '打开',
-  go: '转到窗口',
+  go: '转到终端',
 }

@@ -49,7 +49,7 @@ function rejection(
       `already in this Asset: ${reply.paths.map((path) => JSON.stringify(path)).join(', ')}; use --replace to keep them as new versions`,
     )
   if (reply.reason === 'pane-unavailable')
-    return routingError(identity, 'herdr pane is unavailable')
+    return routingError(identity, 'originating terminal is unavailable')
   return new CanvasError(
     (typeof reply.reason === 'string' && reasons[reply.reason]) || 'Canvas rejected this request',
   )
@@ -62,16 +62,16 @@ interface Exchange {
 }
 
 interface Route {
-  runtime?: Runtime
+  originRuntime?: Runtime
   session?: string
 }
 async function exchange<T>(
-  { runtime, session }: Route,
+  { originRuntime, session }: Route,
   request: Record<string, unknown>,
   work: (exchange: Exchange) => Promise<T>,
 ): Promise<T> {
   // Assets need no pane and no runtime: outside one, they belong to the connection alone.
-  const identity = await machineIdentity(runtime)
+  const identity = await machineIdentity(originRuntime)
   const socket = await commandConnection()
   try {
     const lines = new Lines(socket, 64 * 1024 * 1024)
@@ -104,25 +104,25 @@ interface LocalFile {
   /** Where it lands in the Asset. */
   path: string
   /** Where it is on this machine. */
-  connection: string
+  sourcePath: string
   size: number
 }
 
 /** Files under the arguments, named from each argument's own name; links are not followed. */
 export async function collect(arguments_: string[]): Promise<LocalFile[]> {
   const files: LocalFile[] = []
-  const visit = async (connection: string, path: string) => {
-    const info = await lstat(connection)
+  const visit = async (sourcePath: string, path: string) => {
+    const info = await lstat(sourcePath)
     if (info.isSymbolicLink()) return
     if (info.isDirectory()) {
-      for (const name of (await readdir(connection)).sort())
-        await visit(join(connection, name), `${path}/${name}`)
+      for (const name of (await readdir(sourcePath)).sort())
+        await visit(join(sourcePath, name), `${path}/${name}`)
       return
     }
     if (!info.isFile()) return
     if (files.length >= MAX_FILES)
       throw new CanvasError(`an Asset holds at most ${MAX_FILES} files`)
-    files.push({ path, connection, size: info.size })
+    files.push({ path, sourcePath, size: info.size })
   }
   for (const argument of arguments_) {
     let target: string
@@ -181,7 +181,7 @@ export async function push(
       files: files.map((file) => ({
         path: file.path,
         size: file.size,
-        originPath: file.connection,
+        originPath: file.sourcePath,
       })),
       ...(options.to !== undefined ? { to: options.to } : {}),
       ...(options.name !== undefined ? { name: options.name } : {}),
@@ -191,7 +191,7 @@ export async function push(
     async (current) => {
       await answer(current)
       for (const file of files) {
-        await using handle = await open(file.connection, constants.O_RDONLY | constants.O_NOFOLLOW)
+        await using handle = await open(file.sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW)
         let sent = 0
         for await (const chunk of handle.createReadStream({
           autoClose: false,
@@ -229,7 +229,7 @@ export function list(options: Route & { all?: boolean }) {
         : []
       for (const asset of assets)
         process.stdout.write(
-          `${asset.id}  ${time(Number(asset.updatedAt))}  ${String(asset.files).padStart(4)} file${asset.files === 1 ? ' ' : 's'}  ${formatBytes(Number(asset.size)).padStart(10)}  ${String(asset.title).replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}\n`,
+          `${asset.id}  ${time(Number(asset.updatedAt))}  ${String(asset.files).padStart(4)} file${asset.files === 1 ? ' ' : 's'}  ${formatBytes(Number(asset.size)).padStart(10)}  ${String(asset.name).replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')}\n`,
         )
     },
   )

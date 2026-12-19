@@ -38,9 +38,9 @@ const banner = computed(() => {
     }
   }
   if (!terminal) return
-  const { runtimeId, windowId } = terminal
-  const hold = automation.takeover(runtimeId, windowId)
-  if (hold || automation.exclusive(runtimeId, windowId))
+  const { terminalId } = terminal
+  const hold = automation.takeover(terminalId)
+  if (hold || automation.exclusive(terminalId))
     return {
       label: hold ? t('automation.controlling', { name: hold.name }) : t('automation.exclusive'),
       active: !!hold,

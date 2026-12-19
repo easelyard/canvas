@@ -20,32 +20,18 @@ const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace } = scene
 const open = ref(false)
-const resource = computed(() => workspace.resourceFor(props.window))
-const runtime = computed(() =>
-  workspace.runtimes.find((item) => item.id === props.window.runtimeId),
-)
-const connection = computed(() =>
-  workspace.connections.find((item) => item.id === runtime.value?.connectionId),
-)
-/** The same per-window overrides the card edits: one window, one set of settings. */
+const terminal = computed(() => workspace.terminalFor(props.window.terminalId))
 const { overrides } = useTerminalSettings(() =>
-  connection.value
-    ? terminalIdentityKey(
-        activeInstance.value.id,
-        connection.value,
-        props.window.runtimeId,
-        props.window.windowId,
-      )
-    : '',
+  terminalIdentityKey(activeInstance.value.id, props.window.terminalId),
 )
 const settingsOpen = ref(false)
 const actions = useWindowActions(
   scene,
   () => props.window,
   () => ({
-    available: !!resource.value.window && !resource.value.runtime?.error,
-    closed: !resource.value.window,
-    scannable: hasLiveTerminal(props.window.runtimeId, props.window.windowId),
+    available: terminal.value?.listing.status === 'online' && !terminal.value.listing.error,
+    closed: !terminal.value,
+    scannable: hasLiveTerminal(props.window.terminalId),
   }),
   () => {
     settingsOpen.value = true

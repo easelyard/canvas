@@ -21,8 +21,8 @@ test('instance API URLs preserve deployment prefixes and reject foreign or escap
   assert.equal(base, 'https://canvas.example/prefix/')
   assert.equal(resolveApiUrl(base, '/api/state').href, `${base}api/state`)
   assert.equal(
-    resolveApiUrl(base, '/api/terminal?windowId=w1%3At1').href,
-    `${base}api/terminal?windowId=w1%3At1`,
+    resolveApiUrl(base, '/api/terminals/cvt_111111111111?path=file%3At1').href,
+    `${base}api/terminals/cvt_111111111111?path=file%3At1`,
   )
   assert.equal(resolveApiUrl(base, `${base}api/media/scoped`).href, `${base}api/media/scoped`)
   for (const path of [

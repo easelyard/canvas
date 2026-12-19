@@ -5,10 +5,9 @@ import { discardFrames } from '../files/retained-frame.ts'
 import { forgetCaptureTrust } from './capture-trust.ts'
 import { captureUrl } from '../../utils/terminal/capture-url.ts'
 import type { CaptureDescriptor } from '../../../../shared/capture.ts'
-import type { Runtime, RuntimeResource } from '../../api/types.ts'
 
 /** Whether a capture exists is shared server state; showing it is local to this browser. */
-export interface CapturedApp extends Omit<CaptureDescriptor, 'path' | 'windowId'> {
+export interface CapturedApp extends Omit<CaptureDescriptor, 'path' | 'terminalId'> {
   url: string
   visible: boolean
 }
@@ -18,17 +17,16 @@ interface Capture extends Omit<CapturedApp, 'visible'> {
   dispose(): void
 }
 const captures = shallowReactive(new Map<string, Capture>())
-const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 const viewPrefix = (instance: string) => `canvas:capture-view:${instance}:`
 
-export function capturedApp(runtimeId: string, windowId: string): CapturedApp | undefined {
-  const capture = captures.get(key(runtimeId, windowId))
+export function capturedApp(terminalId: string): CapturedApp | undefined {
+  const capture = captures.get(terminalId)
   if (!capture) return
   const { hidden, viewKey: _, dispose: __, ...app } = capture
   return { ...app, visible: hidden.value !== capture.id }
 }
-export function setCaptureVisible(runtimeId: string, windowId: string, visible: boolean) {
-  const capture = captures.get(key(runtimeId, windowId))
+export function setCaptureVisible(terminalId: string, visible: boolean) {
+  const capture = captures.get(terminalId)
   if (capture) capture.hidden.value = visible ? null : capture.id
 }
 function forget(entry: string) {
@@ -45,15 +43,11 @@ function forget(entry: string) {
   captures.delete(entry)
   discardFrames(`capture:${capture.id}`)
 }
-export function receiveCapture(
-  runtimeId: string,
-  windowId: string,
-  message: Record<string, unknown>,
-): boolean {
+export function receiveCapture(terminalId: string, message: Record<string, unknown>): boolean {
   if (message.type !== 'capture') return false
   if (message.capture === null) {
-    const entry = key(runtimeId, windowId)
-    forgetCaptureTrust(runtimeId, windowId)
+    const entry = terminalId
+    forgetCaptureTrust(terminalId)
     if (captures.has(entry)) forget(entry)
     else
       try {
@@ -70,13 +64,13 @@ export function receiveCapture(
     !/^[A-Za-z0-9_-]{43}$/u.test(current.id) ||
     typeof current.path !== 'string' ||
     typeof current.title !== 'string' ||
-    current.windowId !== windowId
+    current.terminalId !== terminalId
   )
     return true
   try {
     const url = captureUrl(apiUrl(`/api/capture/${current.id}/`), current.path)
     if (!url) return true
-    const entry = key(runtimeId, windowId),
+    const entry = terminalId,
       previous = captures.get(entry)
     if (
       previous?.id === current.id &&
@@ -86,7 +80,7 @@ export function receiveCapture(
     )
       return true
     if (previous && previous.id !== current.id) {
-      forgetCaptureTrust(runtimeId, windowId)
+      forgetCaptureTrust(terminalId)
       forget(entry)
     }
     // At most one saved value per native window, not one key per random lease.
@@ -124,46 +118,18 @@ export function clearCaptures() {
   captures.clear()
   discardFrames()
 }
-export function removeCaptures(runtimeId: string, windowId?: string) {
-  if (windowId !== undefined) {
-    forgetCaptureTrust(runtimeId, windowId)
-    forget(key(runtimeId, windowId))
-    return
-  }
-  for (const entry of [...captures.keys()])
-    if (entry.startsWith(runtimeId + '/')) {
-      forgetCaptureTrust(runtimeId, entry.slice(runtimeId.length + 1))
-      forget(entry)
-    }
+export function removeCaptures(terminalId: string) {
+  forgetCaptureTrust(terminalId)
+  forget(terminalId)
 }
-
-export function pruneCaptureViews(
-  instance: string,
-  runtimes: readonly Runtime[],
-  resources: readonly RuntimeResource[],
-  storage?: Storage,
-) {
-  const configured = new Set(runtimes.map((runtime) => runtime.id))
-  const online = new Map(
-    resources
-      .filter((connection) => connection.status === 'online' && !connection.error)
-      .map((connection) => [
-        connection.id,
-        new Set(connection.spaces.flatMap((space) => space.windows.map((window) => window.id))),
-      ]),
-  )
+export function pruneCaptureViews(instance: string, ids: ReadonlySet<string>, storage?: Storage) {
   try {
     storage ||= localStorage
     const prefix = viewPrefix(instance)
     for (let index = storage.length - 1; index >= 0; index--) {
       const entry = storage.key(index)
       if (!entry?.startsWith(prefix)) continue
-      const id = entry.slice(prefix.length),
-        separator = id.indexOf('/'),
-        runtime = id.slice(0, separator),
-        window = id.slice(separator + 1)
-      if (!configured.has(runtime) || (online.has(runtime) && !online.get(runtime)!.has(window)))
-        storage.removeItem(entry)
+      if (!ids.has(entry.slice(prefix.length))) storage.removeItem(entry)
     }
   } catch {
     /* A connection outage must not prevent local presentation. */

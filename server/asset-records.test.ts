@@ -67,7 +67,18 @@ async function fixture(t: TestContext) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  return { root, store, files, records: store.assets, connection, runtime, canvas, blob, request }
+  return {
+    terminalId: store.registerTerminal(runtime.id, 'space', 'w1', 'Test'),
+    root,
+    store,
+    files,
+    records: store.assets,
+    connection,
+    runtime,
+    canvas,
+    blob,
+    request,
+  }
 }
 
 test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing paths', async (t) => {
@@ -75,7 +86,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
   const [a, b] = [await f.blob('alpha'), await f.blob('beta')]
   const asset = f.records.create({
     provenance: cli,
-    association: { runtimeId: f.runtime.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, terminalId: f.terminalId },
     files: [
       { path: 'site/index.html', hash: a },
       { path: 'site/img/logo.png', hash: b },
@@ -89,7 +100,7 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
     ],
   )
   assert.equal(asset.name, 'site', 'a folder is named as the folder is, without a separator')
-  assert.equal(asset.windowId, 'w1')
+  assert.equal(asset.terminalId, f.terminalId)
   for (const path of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/../b', 'back\\slash', 'line\nbreak'])
     assert.throws(() => f.records.create({ provenance: upload, files: [{ path, hash: a }] }))
   assert.throws(
@@ -259,7 +270,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
     files: [{ path: 'page/index.html', hash: index.hash }],
     name: 'Landing page',
     description: 'A single page site',
-    association: { runtimeId: f.runtime.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, terminalId: f.terminalId },
     canvas: { canvasId: f.canvas.id, x: 0, y: 0 },
   })
   assert.equal(created.status, 201, await created.clone().text())
@@ -476,7 +487,7 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
 test('timelines come a page at a time, newest first, for everything or one terminal', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('page')
-  const terminal = { runtimeId: f.runtime.id, windowId: 'w1' }
+  const terminal = { runtimeId: f.runtime.id, terminalId: f.terminalId }
   // Created one after another: the clock may not move between them, the row order still does.
   const made = Array.from({ length: 7 }, (_, index) =>
     f.records.create({
@@ -506,7 +517,7 @@ test('timelines come a page at a time, newest first, for everything or one termi
   const own = f.records.page({ order: 'created', size: 50, ...terminal })
   assert.deepEqual(
     own.items.map((asset) => asset.id),
-    newest.filter((id) => made.find((asset) => asset.id === id)!.windowId === 'w1'),
+    newest.filter((id) => made.find((asset) => asset.id === id)!.terminalId === f.terminalId),
   )
   assert.equal(own.total, 3)
   // By last content change: renaming is not new material and does not move an Asset.
@@ -518,12 +529,12 @@ test('timelines come a page at a time, newest first, for everything or one termi
   assert.equal(f.records.page({ order: 'updated', size: 1 }).items[0]!.id, made[0]!.id)
   // Over HTTP, with the browser's query.
   const response = await f.request(
-    `/api/assets?order=created&size=2&page=2&runtimeId=${f.runtime.id}&windowId=w1`,
+    `/api/assets?order=created&size=2&page=2&runtimeId=${f.runtime.id}&terminalId=${f.terminalId}`,
   )
   assert.equal(response.status, 200)
   const body = (await response.json()) as { items: { id: string }[]; total: number; page: number }
   assert.deepEqual([body.total, body.page, body.items.length], [3, 2, 1])
-  assert.equal((await f.request('/api/assets?windowId=w1')).status, 400)
+  assert.equal((await f.request('/api/assets?terminalId=w1')).status, 400)
   assert.equal((await f.request('/api/assets?size=500')).status, 400)
   // Only what one kind of write created, alone or with a terminal.
   const cli = f.records.page({ order: 'created', size: 50, provenance: 'cli' })
@@ -533,7 +544,9 @@ test('timelines come a page at a time, newest first, for everything or one termi
   )
   assert.equal(f.records.page({ order: 'created', size: 50, provenance: 'scan' }).total, 0)
   const filtered = (await (
-    await f.request(`/api/assets?provenance=upload&runtimeId=${f.runtime.id}&windowId=w1`)
+    await f.request(
+      `/api/assets?provenance=upload&runtimeId=${f.runtime.id}&terminalId=${f.terminalId}`,
+    )
   ).json()) as { total: number }
   assert.equal(filtered.total, 0, 'filters combine')
   assert.equal(
@@ -548,7 +561,7 @@ test('provenance records each write with its names then, and nothing can change 
   const [a, b] = [await f.blob('a'), await f.blob('b')]
   const asset = f.records.create({
     provenance: { kind: 'cli', connection: 'Fixture', window: 'Build' },
-    association: { runtimeId: f.runtime.id, windowId: 'w1' },
+    association: { runtimeId: f.runtime.id, terminalId: f.terminalId },
     files: [{ path: 'notes.md', hash: a, originPath: '/home/u/notes.md' }],
   })
   const pushed = { kind: 'cli', connection: 'Fixture', window: 'Build', path: '/home/u/notes.md' }
@@ -613,7 +626,7 @@ test("a browser upload is the user's, with no names, whatever terminal it belong
   const created = (await (
     await f.request('/api/assets', 'POST', {
       files: [{ path: 'a.txt', hash }],
-      association: { runtimeId: f.runtime.id, windowId: 'w1' },
+      association: { runtimeId: f.runtime.id, terminalId: f.terminalId },
     })
   ).json()) as { id: string; provenance: unknown }
   assert.deepEqual(created.provenance, { kind: 'upload' })
@@ -629,7 +642,7 @@ test("a browser upload is the user's, with no names, whatever terminal it belong
 test('the shared state holds a summary of Assets, not the Assets themselves', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('summary')
-  const terminal = { runtimeId: f.runtime.id, windowId: 'w1' }
+  const terminal = { runtimeId: f.runtime.id, terminalId: f.terminalId }
   const before = f.store.snapshot().assets
   assert.deepEqual(before, {
     revision: before.revision,
@@ -652,7 +665,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   const after = f.store.snapshot()
   assert(after.assets.revision > before.revision, 'every change moves the revision on')
   assert.equal(after.assets.count, 2)
-  assert.deepEqual(after.assets.unseen, [`${f.runtime.id}/w1`])
+  assert.deepEqual(after.assets.unseen, [f.terminalId])
   assert.deepEqual(
     announced,
     [
@@ -662,7 +675,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
         title: 'report.md',
         connectionId: f.connection.id,
         runtimeId: f.runtime.id,
-        windowId: 'w1',
+        terminalId: f.terminalId,
       },
     ],
     'a push is announced as it happens, once; an upload is not a push',
@@ -683,11 +696,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     association: terminal,
     files: [{ path: 'again.md', hash }],
   })
-  assert.deepEqual(
-    f.store.snapshot().assets.unseen,
-    [`${f.runtime.id}/w1`],
-    'the new one is unread',
-  )
+  assert.deepEqual(f.store.snapshot().assets.unseen, [f.terminalId], 'the new one is unread')
   await tick()
   for (const asset of f.records.views()) f.records.markRead(asset.id)
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])

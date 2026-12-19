@@ -6,8 +6,8 @@ import path from 'node:path'
 // The browser cannot load Node.js built-ins: Vite replaces them with a stub that throws when used,
 // so a shared module that imports one breaks only the code path that touches it. Every module the
 // web app reaches, its own and the shared ones, stays free of them.
-const connection = import.meta.dirname
-const entry = path.join(connection, 'main.ts')
+const sourceRoot = import.meta.dirname
+const entry = path.join(sourceRoot, 'main.ts')
 
 const imports = (code: string) =>
   [
@@ -35,7 +35,7 @@ test('no module the browser loads imports a Node.js built-in', () => {
       readFileSync(file, 'utf8').replace(/^\s*import type [^\n]*$/gmu, ''),
     )) {
       if (specifier.startsWith('node:'))
-        offenders.push(`${path.relative(connection, file)} imports ${specifier}`)
+        offenders.push(`${path.relative(sourceRoot, file)} imports ${specifier}`)
       else if (specifier.startsWith('.')) {
         const target = resolveLocal(file, specifier)
         if (target) pending.push(target)

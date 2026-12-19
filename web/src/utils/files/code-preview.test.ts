@@ -214,7 +214,7 @@ test('languages the reader once left plain now come from Shiki’s own list', as
   }
 })
 
-test('Kotlin connections and Gradle Kotlin scripts highlight with the Kotlin grammar', async () => {
+test('Kotlin sources and Gradle Kotlin scripts highlight with the Kotlin grammar', async () => {
   for (const filename of ['Main.kt', 'script.KTS', 'app/build.gradle.kts']) {
     assert.deepEqual(
       textCapabilities(filename),

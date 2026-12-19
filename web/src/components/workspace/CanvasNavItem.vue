@@ -117,7 +117,7 @@ function toggle(event: MouseEvent) {
 function go(agent: CanvasAgent) {
   if (!agent.available || props.actionsAvailable === false) return
   close()
-  emit('go', { runtimeId: agent.runtimeId, windowId: agent.windowId, paneId: agent.pane.id })
+  emit('go', { terminalId: agent.terminalId, paneId: agent.pane.id })
 }
 watch(
   () => currentAgents.value.length,
@@ -226,7 +226,7 @@ const content = computed(() => ({
             block
             class="canvas-agent-row justify-start gap-2 p-2 text-left font-normal"
             :data-agent-id="agent.key"
-            :data-window-id="agent.windowId"
+            :data-terminal-id="agent.terminalId"
             :disabled="!agent.available || actionsAvailable === false"
             :title="[agent.context, windowLabel(agent.window, agent.pane.id)].join('\n')"
             @click="go(agent)"

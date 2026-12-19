@@ -1,10 +1,9 @@
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
 import { sameCompletion, type CompletionToken } from '../../../../shared/completion.ts'
-import type { RuntimeResource } from '../../api/types.ts'
+import type { RuntimeSnapshot } from '../../api/types.ts'
 
 export interface WindowFocus {
-  runtimeId: string
-  windowId: string
+  terminalId: string
 }
 /**
  * Where to go: a window, and the pane in it when the place naming it does (an agent in a list). A
@@ -22,24 +21,21 @@ export interface FocusedStatus extends PaneFocus {
 }
 
 export function samePane(a?: PaneFocus, b?: PaneFocus): boolean {
-  return (
-    !!a && !!b && a.runtimeId === b.runtimeId && a.windowId === b.windowId && a.paneId === b.paneId
-  )
+  return !!a && !!b && a.terminalId === b.terminalId && a.paneId === b.paneId
 }
 
 /** Retain the prior displayed state until the matching result has painted. */
 export function focusedCompletionStatus(
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
   focus: PaneFocus | undefined,
   previous?: FocusedStatus,
 ): FocusedStatus | undefined {
   if (!focus) return
-  const runtime = resources.find(
-    (runtime) => runtime.id === focus.runtimeId && runtime.status === 'online' && !runtime.error,
-  )
-  const pane = runtime?.spaces
-    .flatMap((space) => space.windows)
-    .find((window) => window.id === focus.windowId)
+  const pane = topology
+    .filter((runtime) => runtime.status === 'online' && !runtime.error)
+    .flatMap((runtime) => runtime.spaces)
+    .flatMap((space) => space.terminals)
+    .find((terminal) => terminal.id === focus.terminalId)
     ?.panes.find((pane) => pane.id === focus.paneId)
   if (!pane) return
   let status = pane.status
@@ -51,20 +47,20 @@ export function focusedCompletionStatus(
 }
 
 /** Only the attended pane is projected; siblings retain their own unread state. */
-export function projectFocusedResources(
-  resources: readonly RuntimeResource[],
+export function projectFocusedTopology(
+  topology: readonly RuntimeSnapshot[],
   focus?: FocusedStatus,
-): RuntimeResource[] {
-  if (!focus) return resources as RuntimeResource[]
-  return resources.map((runtime) =>
-    runtime.id !== focus.runtimeId
+): RuntimeSnapshot[] {
+  if (!focus) return topology as RuntimeSnapshot[]
+  return topology.map((runtime) =>
+    !runtime.spaces.some((space) => space.terminals.some((t) => t.id === focus.terminalId))
       ? runtime
       : {
           ...runtime,
           spaces: runtime.spaces.map((space) => ({
             ...space,
-            windows: space.windows.map((window) =>
-              window.id !== focus.windowId || !window.panes.length
+            terminals: space.terminals.map((window) =>
+              window.id !== focus.terminalId || !window.panes.length
                 ? window
                 : {
                     ...window,

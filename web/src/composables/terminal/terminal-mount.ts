@@ -20,7 +20,7 @@ import {
   sendInput,
   sendTerminalKey,
 } from './terminal-keys.ts'
-import { liveTerminalMetadata, metadataKey } from './terminal-metadata.ts'
+import { liveTerminalMetadata } from './terminal-metadata.ts'
 import {
   endFocusSize,
   present,
@@ -35,7 +35,6 @@ import {
   interactive,
   inputElement,
   online,
-  sessionKey,
   sessions,
   setModifiers,
   shownScreen,
@@ -56,7 +55,7 @@ const COMPOSER_INPUT_HOLD_MS = 5000
  */
 export function mountTerminal(
   host: HTMLElement,
-  resource: Session['resource'],
+  target: Session['target'],
   listener: (state: TerminalStatus) => void,
   options: {
     magnified?: boolean
@@ -68,9 +67,9 @@ export function mountTerminal(
 ) {
   installTerminalEvents()
   const context = apiContext()
-  const id = sessionKey(resource)
+  const id = target.terminalId
   const settings = options.settings || defaultTerminalSettings
-  const session = sessions.get(id) ?? createSession(resource, settings, context)
+  const session = sessions.get(id) ?? createSession(target, settings, context)
   sessions.set(id, session)
   // Vue may mount a replacement host before disposing the old component. Only
   // the current host owns its presentation and temporary size request.
@@ -116,7 +115,7 @@ export function mountTerminal(
   if (options.closed) windowRemoved(session)
   listener(session.state)
   if (!options.closed && !session.connection)
-    session.reconnect.resume(liveTerminalMetadata.value.get(metadataKey(resource)) !== null)
+    session.reconnect.resume(liveTerminalMetadata.value.get(target.terminalId) !== null)
   else if (session.state.status === 'connected') session.reconnect.connected()
 
   const mouseDefaults = (session.mouseDefaults = bindTerminalMouseDefaults(
@@ -212,7 +211,7 @@ export function mountTerminal(
       }
       return (
         await api<{ pane: PaneContext | null }>(
-          `${windowPath(resource)}/pane-context`,
+          `${windowPath(target)}/pane-context`,
           { method: 'POST', body: JSON.stringify(point), signal },
           context,
         )
@@ -221,7 +220,7 @@ export function mountTerminal(
     async paneAction(pane: PaneContext, command: PaneAction) {
       if (!usable()) throw new Error(t('terminal.unavailable'))
       await api(
-        `${windowPath(resource)}/pane-action`,
+        `${windowPath(target)}/pane-action`,
         {
           method: 'POST',
           body: JSON.stringify({ pane: { paneId: pane.paneId, bootId: pane.bootId }, command }),
@@ -321,7 +320,7 @@ export function mountTerminal(
       session.connection!.send({ type: 'presentation-cancel', lease: presentation.lease })
     },
     readText(signal: AbortSignal) {
-      return readWindowText(windowPath(resource), () => shownScreen(resource), context, signal)
+      return readWindowText(windowPath(target), () => shownScreen(target), context, signal)
     },
     copySelection(text = session.selection.text) {
       return session.clipboard.copyText(text)

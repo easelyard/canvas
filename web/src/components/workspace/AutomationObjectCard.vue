@@ -43,6 +43,10 @@ const label = computed(() => {
     go = () => scene.reveal.openAssetPage(id)
   return { label: name, icon: objectIcons[kind], go }
 })
+const editable = computed(
+  () =>
+    !props.session.ended && (!props.item.terminal || !!scene.workspace.terminalFor(props.item.id)),
+)
 const level = computed(() => selectedLevel(props.session, props.item))
 const choices = computed(() => [
   ...levels(props.session, props.item.kind),
@@ -70,7 +74,7 @@ async function change(value: string) {
   const { session, item } = props
   changing.value = true
   try {
-    await saveLevel(session.id, item.kind, item.terminal ?? item.id, value)
+    await saveLevel(session.id, item.kind, item.id, value)
   } catch (error) {
     notify.error(error)
   } finally {
@@ -84,7 +88,7 @@ async function change(value: string) {
     class="automation-card content-start text-xs"
     :class="{ detail, inactive: !held && !item.assigned }"
     :data-object="item.kind"
-    :data-window="item.terminal?.windowId"
+    :data-terminal-id="item.terminal?.terminalId"
   >
     <button
       v-if="!detail"
@@ -107,7 +111,7 @@ async function change(value: string) {
       </span>
     </header>
     <p v-if="summary" class="truncate text-dimmed tabular-nums">{{ summary }}</p>
-    <footer v-if="!session.ended" class="automation-card-actions">
+    <footer v-if="editable" class="automation-card-actions">
       <SegmentedControl
         :model-value="level"
         :items="choices"
@@ -117,11 +121,7 @@ async function change(value: string) {
       />
     </footer>
     <AutomationPermissions
-      v-if="
-        detail &&
-        !session.ended &&
-        (!item.terminal || (item.terminal.terminalId && level !== 'block'))
-      "
+      v-if="detail && editable && (!item.terminal || level !== 'block')"
       :session="session"
       :item="item"
     />

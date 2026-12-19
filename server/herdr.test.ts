@@ -19,7 +19,7 @@ import {
   renameWindow,
   closeSpace,
   closeWindow,
-  listResources,
+  snapshot as readRuntime,
   openTerminal,
 } from './runtimes.ts'
 import { type Connection } from './state.ts'
@@ -112,19 +112,19 @@ test('native herdr transport works with an unmodified server: split rendering, k
   }
   try {
     await waitFor(
-      async () => (await listResources(runtime)).status === 'online',
+      async () => (await readRuntime(runtime)).status === 'online',
       'isolated herdr server did not start',
     )
     const created = await createSpace(runtime, 'Synthetic')
-    let space = (await listResources(runtime)).spaces.find((s) => s.name === 'Synthetic')!
+    let space = (await readRuntime(runtime)).spaces.find((s) => s.name === 'Synthetic')!
     assert.ok(space)
-    const window = space.windows[0]!
+    const window = space.terminals[0]!
     assert.deepEqual(created, { spaceId: space.id, windowId: window.id })
     const focusedBeforeCreation = snapshot().focused_tab_id
     const automaticTab = await createWindow(runtime, space.id)
-    const automaticWindow = (await listResources(runtime)).spaces
+    const automaticWindow = (await readRuntime(runtime)).spaces
       .find((s) => s.id === space.id)!
-      .windows.find((w) => w.id === automaticTab.windowId)!
+      .terminals.find((w) => w.id === automaticTab.windowId)!
     assert.equal(automaticWindow.name, '2')
     assert.equal(automaticTab.spaceId, space.id)
     assert.equal(
@@ -141,7 +141,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
     })
     const parentId = (parent.tab as { workspace_id: string }).workspace_id
     const automaticSpace = await createSpace(runtime, '  ', parentId)
-    const newSpace = (await listResources(runtime)).spaces.find(
+    const newSpace = (await readRuntime(runtime)).spaces.find(
       (s) => s.id === automaticSpace.spaceId,
     )!
     assert.equal(
@@ -149,7 +149,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
       'inherited-directory',
       'native workspace naming follows its inherited directory',
     )
-    assert.equal(newSpace.windows[0]!.id, automaticSpace.windowId)
+    assert.equal(newSpace.terminals[0]!.id, automaticSpace.windowId)
     assert.equal(
       snapshot().panes.find((p: { tab_id: string }) => p.tab_id === automaticSpace.windowId).cwd,
       inheritedCwd,
@@ -190,9 +190,9 @@ test('native herdr transport works with an unmodified server: split rendering, k
       '--state',
       'blocked',
     )
-    const statusWindow = (await listResources(runtime)).spaces
+    const statusWindow = (await readRuntime(runtime)).spaces
       .find((s) => s.id === space.id)!
-      .windows.find((w) => w.id === window.id)!
+      .terminals.find((w) => w.id === window.id)!
     assert.equal(statusWindow.panes.length, 2)
     assert.equal(statusWindow.panes.find((p) => p.id === nativePanes[0].pane_id)!.status, 'working')
     assert.equal(
@@ -202,9 +202,9 @@ test('native herdr transport works with an unmodified server: split rendering, k
     assert.equal(statusWindow.status, 'attention')
 
     await createWindow(runtime, space.id, 'Other tab')
-    const other = (await listResources(runtime)).spaces
+    const other = (await readRuntime(runtime)).spaces
       .find((s) => s.id === space.id)!
-      .windows.find((w) => w.name === 'Other tab')!
+      .terminals.find((w) => w.name === 'Other tab')!
     cli('tab', 'focus', other.id)
     command = await openTerminal(runtime, space.id, window.id)
     terminal = await command.connect(90, 25)
@@ -422,12 +422,12 @@ test('native herdr transport works with an unmodified server: split rendering, k
     assert.ok(!screenText().includes('PINNED_SECOND_AFTER_API'))
     await renameSpace(runtime, space.id, 'Renamed space')
     await renameWindow(runtime, space.id, window.id, 'Renamed tab')
-    space = (await listResources(runtime)).spaces.find((s) => s.id === space.id)!
+    space = (await readRuntime(runtime)).spaces.find((s) => s.id === space.id)!
     assert.equal(space.name, 'Renamed space')
-    assert.equal(space.windows.find((w) => w.id === window.id)!.name, 'Renamed tab')
+    assert.equal(space.terminals.find((w) => w.id === window.id)!.name, 'Renamed tab')
     await closeWindow(runtime, space.id, other.id)
     await closeSpace(runtime, space.id)
-    assert.ok(!(await listResources(runtime)).spaces.some((s) => s.id === space.id))
+    assert.ok(!(await readRuntime(runtime)).spaces.some((s) => s.id === space.id))
   } finally {
     machine.close()
     terminal?.kill()

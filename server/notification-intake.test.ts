@@ -14,7 +14,7 @@ const initial: CompletionToken = { bootId: 'boot', sequence: 1 }
 
 function harness() {
   let current = initial
-  const emitted: Array<{ windowId?: string; completion?: CompletionToken }> = []
+  const emitted: Array<{ terminalId?: string; completion?: CompletionToken }> = []
   const reads = {
     observeSnapshot() {},
     completion: () => ({ windowId: 'window', completion: current }),
@@ -46,6 +46,7 @@ function harness() {
     agentReports: () => true,
   }
   const intake = new NotificationIntake(
+    (_, id) => (id === 'window' ? 'cvt_111111111111' : undefined),
     reads,
     () => window,
     () => true,
@@ -81,8 +82,8 @@ test('a newer completion of the same pane is delivered once, with its window', a
   receive(intake, window)
   await settle()
   assert.deepEqual(
-    emitted.map((event) => [event.windowId, event.completion?.sequence]),
-    [['window', 2]],
+    emitted.map((event) => [event.terminalId, event.completion?.sequence]),
+    [['cvt_111111111111', 2]],
   )
   intake[Symbol.dispose]()
 })

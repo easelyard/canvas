@@ -1,3 +1,4 @@
+import { topology } from './runtimes.ts'
 // Test fixtures: one machine's `canvas connect` for a connection, with no browser and no runtime
 // process, and the CLI run from that connection in its terminals.
 //
@@ -20,9 +21,9 @@ import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
 import type {
   RuntimeListing,
-  RuntimeResource,
+  RuntimeSnapshot,
   TerminalControl,
-  WindowResource,
+  TerminalSnapshot,
 } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
@@ -33,7 +34,7 @@ import { cliArgs } from '../cli/test-cli.ts'
 import { saveConfig } from '../cli/config.ts'
 import { testConnectionId, testRuntimeId } from './test-ids.ts'
 
-const window = (id: string, name: string, more: string[] = []): WindowResource => ({
+const window = (id: string, name: string, more: string[] = []): TerminalSnapshot => ({
   id,
   name,
   status: 'idle',
@@ -107,7 +108,7 @@ export async function connectFixture(t: TestContext) {
     /** What the screen says, when a test needs it to change between reads. */
     screen?: () => string
   } = {}
-  const resources = async (): Promise<RuntimeResource> => {
+  const resources = async (): Promise<RuntimeSnapshot> => {
     // As a runtime's: when the read began, before the windows were looked at.
     const { at: readAt, sequence: readSequence } = readMark()
     await slow.listing?.()
@@ -118,8 +119,7 @@ export async function connectFixture(t: TestContext) {
       status: 'online',
       readAt,
       readSequence,
-      ...(watch.boot ? { bootId: watch.boot } : {}),
-      spaces: [{ id: 'space', name: 'Space', windows: [...windows] }],
+      spaces: [{ id: 'space', name: 'Space', terminals: [...windows] }],
     }
   }
   /** What the terminals were asked to do, as their runtime would have been. */
@@ -159,10 +159,10 @@ export async function connectFixture(t: TestContext) {
     },
   }
   /** What each window's viewers were told of its automation, and what its recording marked. */
-  const published: Array<{ windowId: string; message: object }> = []
-  const marks: Array<{ windowId: string; label: string }> = []
+  const published: Array<{ terminalId: string; message: object }> = []
+  const marks: Array<{ terminalId: string; label: string }> = []
   /**
-   * The watches automation holds on connections, as `followResources` would give them; while
+   * The watches automation holds on connections, as `followTopology` would give them; while
    * `broken`, a new one is told at once that its watch broke, as a shared watch retrying is;
    * `close` closes one for good, as releasing its connections does.
    */
@@ -173,9 +173,10 @@ export async function connectFixture(t: TestContext) {
     close(): void
   }> = []
   const watch = { broken: false, boot: undefined as string | undefined }
+  for (const item of windows) store.registerTerminal(runtime.id, 'space', item.id, item.name)
   const automationOptions = {
     store,
-    resources,
+    snapshot: resources,
     control: () => control,
     follow: (followed: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following => {
       let closed = false
@@ -200,11 +201,10 @@ export async function connectFixture(t: TestContext) {
     },
     terminals: {
       windowState: () => {},
-      publish: async (_connectionId, windowId, message) =>
-        void published.push({ windowId, message }),
+      publish: async (terminalId, message) => void published.push({ terminalId, message }),
       announce: () => {},
     },
-    recordings: { mark: (_connectionId, windowId, label) => void marks.push({ windowId, label }) },
+    recordings: { mark: (terminalId, label) => void marks.push({ terminalId, label }) },
   } satisfies AutomationOptions
   const automation = new AutomationService(automationOptions)
   // The machine's runtimes, as the server names the one a command came from.
@@ -217,7 +217,7 @@ export async function connectFixture(t: TestContext) {
     createUpload: (metadata) => files.begin(metadata),
     readTemporary: (id, range) => files.readTemporary(id, range),
     directoryAuthority: async () => ({ hostName: '192.0.2.10', user: 'fixture', port: 22 }),
-    resources,
+    topology: async (runtime) => topology(store, runtime, await resources()),
     recipient: async () => undefined,
     assets: (owner, runtimeId, window, header, socket) =>
       serveAssetRequest({ store, files, connection: owner, runtimeId, window }, header, socket),
@@ -370,7 +370,7 @@ export async function connectFixture(t: TestContext) {
     restart: () => new AutomationService(automationOptions),
     canvas,
     /** Keeps an Asset of one small file, belonging where `association` says. */
-    async addAsset(description: string, association?: { runtimeId: string; windowId?: string }) {
+    async addAsset(description: string, association?: { runtimeId: string; terminalId?: string }) {
       const bytes = Buffer.from(description)
       const { hash } = await files.receive(
         (async function* () {

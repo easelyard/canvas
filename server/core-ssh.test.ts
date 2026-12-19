@@ -10,7 +10,7 @@ import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
-import { listResources, nativeSocketForRuntime, probeRuntime, runtimeSockets } from './runtimes.ts'
+import { snapshot, nativeSocketForRuntime, probeRuntime, runtimeSockets } from './runtimes.ts'
 import { releaseConnection } from './lifecycle.ts'
 import type { Connection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
@@ -111,8 +111,8 @@ test('the Core adapter discovers, probes and lists through machine streams', asy
   assert.deepEqual(await runtimeSockets(runtime), [socket])
   assert.equal(await nativeSocketForRuntime(runtime), socket)
   assert.deepEqual(await probeRuntime(runtime), { status: 'online', serverVersion: '0.1.23' })
-  const listing = await listResources(runtime)
-  assert.deepEqual([listing.status, listing.bootId, listing.spaces], ['online', 'core-fixture', []])
+  const listing = await snapshot(runtime)
+  assert.deepEqual([listing.status, listing.spaces], ['online', []])
   // Every ask went to the connection the runtime belongs to, and every RPC connection was a stream.
   assert(machine.requests.length >= 1)
   assert(machine.requests.every(({ connectionId }) => connectionId === connection.id))

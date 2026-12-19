@@ -8,7 +8,7 @@ import {
 } from './connection-display.ts'
 
 test('an address is the SSH target without its scheme, or the transport itself', () => {
-  assert.equal(connectionAddress({ transport: 'local' }), 'Local')
+  assert.equal(connectionAddress({ transport: 'local' }), 'Server host')
   assert.equal(connectionAddress({ transport: 'connect' }), 'Canvas Connect')
   assert.equal(
     connectionAddress({ transport: 'ssh', target: 'ssh://user@host:22' }),

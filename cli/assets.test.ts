@@ -28,7 +28,7 @@ test('assets push, ls, show, pull and rm work from a terminal with no browser op
     asset.files.map((file) => file.path),
     ['site/img/logo.svg', 'site/index.html', 'notes.md'],
   )
-  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'origin'])
+  assert.deepEqual([asset.runtimeId, asset.terminalId], [f.runtime.id, f.terminalId('origin')])
   // A push is a CLI upload of the pane's window, named as it was; each file keeps its path.
   assert.deepEqual(asset.provenance, { kind: 'cli', connection: 'Alpha', window: 'agent' })
   assert.deepEqual(asset.files.find((file) => file.path === 'notes.md')!.current.provenance, {
@@ -150,10 +150,10 @@ test('a named pane belongs to its window, and an unknown pane is refused', async
   const pushed = await f.canvas(['assets', 'push', 'log.txt'], 'build-pane')
   assert.equal(pushed.code, 0, pushed.stderr)
   const asset = f.store.assets.get(pushed.stdout.trim())!
-  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'build'])
+  assert.deepEqual([asset.runtimeId, asset.terminalId], [f.runtime.id, f.terminalId('build')])
   const refused = await f.canvas(['assets', 'push', 'log.txt'], 'unknown-pane')
   assert.equal(refused.code, 1)
-  assert.match(refused.stderr, /herdr pane is unavailable/u)
+  assert.match(refused.stderr, /originating terminal is unavailable/u)
 })
 
 test('outside any pane, as in a daemon, every assets command works for the connection alone', async (t) => {
@@ -164,7 +164,7 @@ test('outside any pane, as in a daemon, every assets command works for the conne
   const id = pushed.stdout.trim()
   const asset = f.store.assets.get(id)!
   assert.deepEqual(
-    [asset.runtimeId, asset.windowId],
+    [asset.runtimeId, asset.terminalId],
     [f.runtime.id, undefined],
     'no terminal, only the connection',
   )

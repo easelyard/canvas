@@ -232,7 +232,7 @@ useFeatureHeader(() => {
         <AutomationSessionCard :session="session" detail @remove="session && forget(session)" />
         <FeatureGroup
           rule
-          :title="t('automation.rules') + ' · ' + objects.length"
+          :title="t('automation.objects') + ' · ' + objects.length"
           :empty="objects.length ? undefined : t('automation.emptyRules')"
         >
           <template v-if="!session.ended" #actions>

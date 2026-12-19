@@ -14,9 +14,8 @@
 // a browser beyond the one link its owner visits to claim it.
 import WebSocket from 'ws'
 import type { FrameData } from './herdr/wire.ts'
-import { listResources } from './runtimes.ts'
-import type { RuntimeConnection, Store } from './state.ts'
-import type { LiveTerminal, TerminalManager, TerminalTarget } from './terminals.ts'
+import type { Store } from './state.ts'
+import type { LiveTerminal, TerminalManager } from './terminals.ts'
 import type { TerminalMode } from '../shared/terminal-theme.ts'
 import {
   defaultLiveServer,
@@ -51,8 +50,8 @@ const PULSE_MS = 1000
 const MAX_BUFFERED = 1024 * 1024
 
 const refusals = {
-  'live-active': 'This window is already being streamed',
-  'live-unavailable': 'This window cannot be streamed now',
+  'live-active': 'This terminal is already being streamed',
+  'live-unavailable': 'This terminal cannot be streamed now',
   'live-unauthorized': 'Canvas is not authorized on that server',
   'live-server-unknown': 'That server is not known to Canvas',
   'live-server-busy': 'That server is streaming right now',
@@ -86,8 +85,6 @@ export interface LiveSocket {
   close(code?: number, reason?: string): void
   on(event: 'open' | 'close' | 'error', listener: (...args: unknown[]) => void): void
 }
-
-const windowKey = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
 /** A producer socket is ws or wss, or nothing: a server cannot name another kind of address. */
 function streamSocket(value: string | undefined): string | undefined {
@@ -209,10 +206,7 @@ class Connection {
 
 /** One window's stream: where it goes, and what is attached to it. */
 interface Session {
-  key: string
-  runtimeId: string
-  windowId: string
-  target: TerminalTarget
+  terminalId: string
   server: { id: string; url: string }
   stream: { id: string; url: string }
   /** The run in progress, which a dropped socket resumes. */
@@ -250,17 +244,17 @@ export class LiveService {
   }) {
     this.options = options
     options.terminals.windowState({
-      message: (runtimeId, windowId) => this.state(runtimeId, windowId),
+      message: (terminalId) => this.state(terminalId),
     })
     // A window opened again while its stream waited for it is taken up at once.
     options.terminals.opened.subscribe((terminal) => {
-      const session = this.sessions.get(windowKey(terminal.runtimeId, terminal.windowId))
+      const session = this.sessions.get(terminal.terminalId)
       if (session) this.attach(session, terminal)
     })
   }
 
-  private state(runtimeId: string, windowId: string): LiveState {
-    const session = this.sessions.get(windowKey(runtimeId, windowId))
+  private state(terminalId: string): LiveState {
+    const session = this.sessions.get(terminalId)
     return {
       type: 'live',
       live: session
@@ -273,12 +267,12 @@ export class LiveService {
         : null,
     }
   }
-  private publish(runtimeId: string, windowId: string) {
-    void this.options.terminals.publish(runtimeId, windowId, this.state(runtimeId, windowId))
+  private publish(terminalId: string) {
+    void this.options.terminals.publish(terminalId, this.state(terminalId))
   }
   /** The window's stream, as its viewers see it. */
-  current(runtimeId: string, windowId: string): LiveDescriptor | null {
-    return this.state(runtimeId, windowId).live
+  current(terminalId: string): LiveDescriptor | null {
+    return this.state(terminalId).live
   }
 
   // Servers and their credentials.
@@ -412,20 +406,14 @@ export class LiveService {
    * Streams a window to a server, under the stream whose id is given or a new one. The window is
    * opened if no browser shows it, and held as a recording holds one.
    */
-  async start(
-    connection: RuntimeConnection,
-    target: TerminalTarget,
-    serverId: string,
-    streamId?: string,
-  ) {
-    const key = windowKey(connection.id, target.windowId)
+  async start(terminalId: string, serverId: string, streamId?: string) {
     if (this.stopping) throw new LiveError('live-unavailable')
-    if (this.sessions.has(key)) throw new LiveError('live-active')
+    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     const server = this.known(serverId)
     const installId = this.credential(server)
-    const terminal = await this.options.terminals.open(connection, target)
+    const terminal = await this.options.terminals.open(terminalId)
     if (this.stopping) throw new LiveError('live-unavailable')
-    if (this.sessions.has(key)) throw new LiveError('live-active')
+    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     let answer
     try {
       answer = streamId
@@ -439,11 +427,11 @@ export class LiveService {
     const page = livePageUrl(answer.url),
       socket = streamSocket(answer.ws_producer_url)
     if (!page || !socket) throw new LiveError('live-refused')
+    if (this.stopping || terminal.closed || !this.options.store.terminal(terminalId))
+      throw new LiveError('live-unavailable')
+    if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     const session: Session = {
-      key,
-      runtimeId: connection.id,
-      windowId: target.windowId,
-      target,
+      terminalId,
       server: { id: server.id, url: server.url },
       stream: { id: String(answer.id), url: page },
       runToken: answer.run_token,
@@ -452,19 +440,19 @@ export class LiveService {
       closing: false,
       attempt: 0,
     }
-    this.sessions.set(key, session)
+    this.sessions.set(terminalId, session)
     this.attach(session, terminal)
     try {
       session.connection = await this.open(session)
     } catch {
-      this.sessions.delete(key)
+      this.sessions.delete(terminalId)
       this.detach(session)
       throw new LiveError('live-refused')
     }
     // A stream that runs counts its time for every browser's menu, as a recording's state does.
-    session.pulse = setInterval(() => this.publish(target.runtimeId, target.windowId), PULSE_MS)
+    session.pulse = setInterval(() => this.publish(terminalId), PULSE_MS)
     session.pulse.unref()
-    this.publish(target.runtimeId, target.windowId)
+    this.publish(terminalId)
     return {
       serverId: server.id,
       url: answer.url,
@@ -474,12 +462,12 @@ export class LiveService {
   }
 
   /** Ends the window's stream, telling the server its run is finished. */
-  async stop(runtimeId: string, windowId: string): Promise<LiveStop> {
-    const session = this.sessions.get(windowKey(runtimeId, windowId))
+  async stop(terminalId: string): Promise<LiveStop> {
+    const session = this.sessions.get(terminalId)
     if (!session) return { ok: false, reason: 'refused' }
-    this.sessions.delete(session.key)
+    this.sessions.delete(session.terminalId)
     this.end(session)
-    this.publish(runtimeId, windowId)
+    this.publish(terminalId)
     return { ok: true }
   }
 
@@ -518,11 +506,12 @@ export class LiveService {
   private lost(session: Session, connection: Connection) {
     if (connection !== session.connection) return
     session.connection = undefined
-    if (session.closing || this.sessions.get(session.key) !== session) return
+    if (session.closing || this.sessions.get(session.terminalId) !== session) return
     this.retry(session)
   }
   private retry(session: Session) {
-    if (session.timer || session.closing || this.sessions.get(session.key) !== session) return
+    if (session.timer || session.closing || this.sessions.get(session.terminalId) !== session)
+      return
     const delays = this.options.reopenMs ?? REOPEN_MS
     const wait = delays[Math.min(session.attempt++, delays.length - 1)]
     session.timer = setTimeout(() => {
@@ -533,10 +522,9 @@ export class LiveService {
   }
 
   private async resume(session: Session) {
-    if (session.closing || this.sessions.get(session.key) !== session) return
+    if (session.closing || this.sessions.get(session.terminalId) !== session) return
     const server = this.server(session.server.id)
-    if (!server?.installId || !session.terminal)
-      return void (await this.stop(session.runtimeId, session.windowId))
+    if (!server?.installId || !session.terminal) return void (await this.stop(session.terminalId))
     try {
       let answer
       try {
@@ -574,7 +562,7 @@ export class LiveService {
       session.terminal === terminal ||
       terminal.closed ||
       this.stopping ||
-      this.sessions.get(session.key) !== session
+      this.sessions.get(session.terminalId) !== session
     )
       return
     this.detach(session)
@@ -597,8 +585,8 @@ export class LiveService {
   private away(session: Session, terminal: LiveTerminal, removed: boolean) {
     if (session.terminal !== terminal) return
     this.detach(session)
-    if (session.closing || this.sessions.get(session.key) !== session) return
-    if (removed) void this.stop(session.runtimeId, session.windowId)
+    if (session.closing || this.sessions.get(session.terminalId) !== session) return
+    if (removed) void this.stop(session.terminalId)
     else this.reopen(session)
   }
   private reopen(session: Session) {
@@ -611,21 +599,14 @@ export class LiveService {
   }
   private async tryOpen(session: Session) {
     session.timer = undefined
-    if (session.closing || this.sessions.get(session.key) !== session || session.terminal) return
-    const resolved = this.options.store.requireRuntime(session.runtimeId)
-    const connection = resolved.runtime
+    if (session.closing || this.sessions.get(session.terminalId) !== session || session.terminal)
+      return
     try {
-      this.attach(session, await this.options.terminals.open(connection, session.target))
+      this.attach(session, await this.options.terminals.open(session.terminalId))
     } catch {
-      // A window its connection no longer lists is gone for good; anything else may come back.
-      const listing = await listResources(connection).catch(() => undefined)
-      const gone =
-        listing?.status === 'online' &&
-        !listing.spaces.some((space) =>
-          space.windows.some((window) => window.id === session.windowId),
-        )
-      if (gone) await this.stop(session.runtimeId, session.windowId)
-      else if (this.sessions.get(session.key) === session && !session.terminal) this.reopen(session)
+      if (!this.options.store.terminal(session.terminalId)) await this.stop(session.terminalId)
+      else if (this.sessions.get(session.terminalId) === session && !session.terminal)
+        this.reopen(session)
     }
   }
 
@@ -633,7 +614,7 @@ export class LiveService {
   async close() {
     this.stopping = true
     for (const session of [...this.sessions.values()]) {
-      this.sessions.delete(session.key)
+      this.sessions.delete(session.terminalId)
       this.end(session)
     }
   }

@@ -9,8 +9,7 @@ import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import type { AppEnv } from './context.ts'
 
 const windowSchema = z.object({
-  runtimeId: z.string().regex(idPattern('runtime')),
-  windowId: z.string().min(1).max(300),
+  terminalId: z.string().regex(idPattern('terminal')),
 })
 
 const pageSchema = z.object({
@@ -139,6 +138,7 @@ export const automationApi = new Hono<AppEnv>()
       .extend({ exclusive: z.boolean() })
       .strict()
       .parse(await c.req.json())
-    automation.setExclusive(window, exclusive)
-    return c.json({ ok: true })
+    return automation.setExclusive(window, exclusive)
+      ? c.json({ ok: true })
+      : c.json({ error: 'Terminal not found' }, 404)
   })

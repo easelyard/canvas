@@ -20,18 +20,21 @@ import { UsageError, type Runtime } from './terminal.ts'
 
 interface Route {
   session?: string
-  runtime?: Runtime
+  originRuntime?: Runtime
   json?: boolean
 }
 
-async function terminal({ runtime, session, json, ...request }: AutomationRequest & Route) {
-  const reply = await automationRequest({ ...request, session: requiredSession(session) }, runtime)
+async function terminal({ originRuntime, session, json, ...request }: AutomationRequest & Route) {
+  const reply = await automationRequest(
+    { ...request, session: requiredSession(session) },
+    originRuntime,
+  )
   printResult(request.action, reply, !!json || !process.stdout.isTTY)
 }
 
 async function workspace(
   operation: Operation,
-  { runtime, session, json: _json, svg, ...args }: Route & Record<string, unknown>,
+  { originRuntime, session, json: _json, svg, ...args }: Route & Record<string, unknown>,
   target?: string,
 ) {
   const reply = await automationRequest(
@@ -42,7 +45,7 @@ async function workspace(
       args,
       session: requiredSession(session),
     },
-    runtime,
+    originRuntime,
   )
   if (svg) process.stdout.write(layoutSvg(reply))
   else printResult('workspace', reply, true)
@@ -54,7 +57,7 @@ function checked(value: string) {
   return value === 'true'
 }
 
-function nodes(value: string): unknown[] {
+function cards(value: string): unknown[] {
   try {
     const result: unknown = JSON.parse(value)
     if (Array.isArray(result)) return result
@@ -86,8 +89,8 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .description('Start a session and print its ID')
     .addOption(runtimeOption())
     .option('--name <name>', 'session name')
-    .action(async ({ name, runtime }) => {
-      const reply = await automationRequest({ action: 'start', name }, runtime)
+    .action(async ({ name, originRuntime }) => {
+      const reply = await automationRequest({ action: 'start', name }, originRuntime)
       printResult('start', reply, false)
       console.error(
         `canvas: later commands need this session: --session ${String(reply.session)}, or ${sessionVariable}=${String(reply.session)} in the environment or in a .env here or above`,
@@ -166,12 +169,23 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .addOption(timeout())
     .addOption(json())
     .action((target, opts) => terminal({ action: 'wait', target, ...opts }))
-  routed(terminals.command('create <runtime-id>'))
-    .description('Create a terminal in a runtime and space from topology')
-    .requiredOption('--space <id>', 'space ID')
-    .option('--name <name>')
+  routed(terminals.command('create'))
+    .description('Create a terminal in an existing space or as the first terminal in a new space')
+    .addOption(
+      new Option('--alongside <terminal>', 'use this terminal’s space').conflicts([
+        'runtime',
+        'newSpace',
+      ]),
+    )
+    .option('--runtime <runtime>', 'runtime ID from topology for a new space')
+    .option('--new-space <name>', 'create this space on --runtime')
+    .option('--name <name>', 'terminal name')
     .addOption(manage())
-    .action((id, opts) => workspace('terminals.create', opts, id))
+    .action(({ alongside, runtime, ...opts }) => {
+      if (!alongside && !(runtime && opts.newSpace))
+        throw new UsageError('use --alongside <terminal> or --runtime <runtime> --new-space <name>')
+      return workspace('terminals.create', opts, alongside ?? runtime)
+    })
   routed(terminals.command('rename <terminal>'))
     .description('Rename a terminal')
     .requiredOption('--name <name>')
@@ -199,9 +213,9 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .action((id, opts) => workspace('canvases.rename', opts, id))
   routed(canvases.command('layout <canvas>'))
     .description('Move or resize cards after taking the canvas')
-    .requiredOption('--nodes <json>', 'array of changes, e.g. [{"id":"…","x":0,"y":0}]', nodes)
+    .requiredOption('--cards <json>', 'array of changes, e.g. [{"id":"…","x":0,"y":0}]', cards)
     .action((id, opts) => workspace('canvases.layout', opts, id))
-  routed(canvases.command('add <canvas> <card>'))
+  routed(canvases.command('add <canvas> <object>'))
     .description('Place a terminal, note or Asset by ID')
     .option('--x <n>', 'left coordinate', number)
     .option('--y <n>', 'top coordinate', number)
@@ -220,7 +234,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
   routed(notes.command('create'))
     .description('Create a note, optionally on a canvas you control')
     .option('--canvas <id>')
-    .option('--title <title>')
+    .option('--name <name>')
     .option('--text <text>')
     .addOption(manage())
     .action((opts) => workspace('notes.create', opts))
@@ -257,7 +271,9 @@ Run canvas skills get automation for examples and handoff workflows.`,
 
   const composer = group
     .command('composer')
-    .description('Read drafts with terminal read access or edit after terminals take')
+    .description(
+      'Requires Composer permission and terminal read access to view drafts or a takeover to edit',
+    )
   routed(composer.command('show <terminal>'))
     .description('Read the draft, its ID and version')
     .action((id, opts) => workspace('composer.show', opts, id))
@@ -272,7 +288,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .requiredOption('--version <n>', 'version from composer show', count)
     .action((id, opts) => workspace('composer.set', opts, id))
   routed(composer.command('attach <terminal>'))
-    .description('Attach an Asset file to a draft')
+    .description('Attach a file to a draft with Asset read access')
     .requiredOption('--asset <id>')
     .requiredOption('--path <path>')
     .requiredOption('--draft <id>')
@@ -318,8 +334,8 @@ Run canvas skills get automation for examples and handoff workflows.`,
 
 interface Card {
   id: string
-  type: string
-  title?: string
+  kind: string
+  name?: string
   x: number
   y: number
   width: number
@@ -328,7 +344,7 @@ interface Card {
 
 /** Geometry only. No browser, content capture or external resources. */
 function layoutSvg(reply: Record<string, unknown>) {
-  const cards = ((reply.canvas ?? reply) as { nodes: Card[] }).nodes
+  const cards = ((reply.canvas ?? reply) as { cards: Card[] }).cards
   if (!Array.isArray(cards)) throw new UsageError('Missing canvas geometry')
   const x = cards.length ? Math.min(...cards.map((c) => c.x)) : 0
   const y = cards.length ? Math.min(...cards.map((c) => c.y)) : 0
@@ -341,8 +357,8 @@ function layoutSvg(reply: Record<string, unknown>) {
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
   const blocks = cards.map((c) => {
-    const color = c.type === 'terminal' ? '#315473' : c.type === 'note' ? '#64532c' : '#37554b'
-    return `<g transform="translate(${Number(c.x)} ${Number(c.y)})"><rect width="${Number(c.width)}" height="${Number(c.height)}" rx="8" fill="${color}" stroke="#ddd"/><text x="12" y="26">${xml(c.type + ' ' + (c.title || c.id))}</text></g>`
+    const color = c.kind === 'terminal' ? '#315473' : c.kind === 'note' ? '#64532c' : '#37554b'
+    return `<g transform="translate(${Number(c.x)} ${Number(c.y)})"><rect width="${Number(c.width)}" height="${Number(c.height)}" rx="8" fill="${color}" stroke="#ddd"/><text x="12" y="26">${xml(c.kind + ' ' + (c.name || c.id))}</text></g>`
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x - 12} ${y - 12} ${w + 24} ${h + 24}" fill="white" font-family="sans-serif">${blocks.join('')}</svg>\n`
 }

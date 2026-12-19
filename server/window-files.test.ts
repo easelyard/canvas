@@ -14,7 +14,6 @@ import { WindowFileService, type WindowFileOptions } from './window-files.ts'
 import { OpenDownloadService } from './open-download.ts'
 import {
   Store,
-  connectionKey,
   type Canvas,
   type Connection,
   type Runtime,
@@ -62,6 +61,7 @@ async function fixture(
   readFileOverride?: WindowFileOptions['readFile'],
   regularFiles?: WindowFileOptions['regularFiles'],
   paneMap?: () => Promise<PaneMap | undefined>,
+  target?: string,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-content-'))
   await writeFile(join(root, 'report.txt'), 'fixture file\n')
@@ -70,7 +70,8 @@ async function fixture(
   const connection: Connection = {
     id: testConnectionId(),
     name: 'Fixture',
-    transport: 'local',
+    transport: target ? 'ssh' : 'local',
+    target,
   }
   store.put('connection', connection)
   const runtime: Runtime = {
@@ -83,16 +84,14 @@ async function fixture(
   const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
   store.addSession('first-session')
   store.addSession('other-session')
+  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'Build')
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Files',
     nodes: [
       {
-        id: 'anchor',
+        id: terminalId,
         type: 'terminal',
-        runtimeId: runtime.id,
-        spaceId: 'space',
-        windowId: 'window',
         x: 10,
         y: 20,
         width: 480,
@@ -103,7 +102,7 @@ async function fixture(
   const downloads = new OpenDownloadService({
     createUpload: (input) => assets.begin(input),
     readTemporary: (id) => assets.readTemporary(id),
-    resources: async () => {
+    topology: async () => {
       throw new Error('No remote scan requests')
     },
     runtimes: () => [],
@@ -117,8 +116,7 @@ async function fixture(
     store,
     assets,
     regularFiles,
-    windowName: (runtimeId, windowId) =>
-      runtimeId === runtime.id && windowId === 'window' ? 'Build' : undefined,
+    windowName: (id) => (terminalId === id ? 'Build' : undefined),
     registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
     readFile: (connection, path, signal) => {
       reads++
@@ -129,10 +127,9 @@ async function fixture(
     store,
     { username: 'fixture', passwordHash: 'unused' },
     {
-      paneMap: async (current: RuntimeConnection) => {
+      paneMap: async (id: string) => {
         const result = await paneMap?.()
-        const latest = store.resolveRuntime(current.id)?.runtime
-        return latest && connectionKey(latest) === connectionKey(current) ? result : undefined
+        return store.terminal(id) ? result : undefined
       },
     } as unknown as TerminalManager,
     {
@@ -159,7 +156,7 @@ async function fixture(
       body: JSON.stringify(body),
       signal,
     })
-  const windowPath = `/api/runtimes/${runtime.id}/spaces/space/windows/window`
+  const windowPath = `/api/terminals/${terminalId}`
   /** A browser's scan of `content`: candidates found locally, files checked on the connection. */
   const scan = () =>
     scanContent(content, cellWidth, async (paths) => {
@@ -183,6 +180,7 @@ async function fixture(
     store,
     connection,
     runtime: runtimeConnection,
+    terminalId,
     canvas,
     assets,
     downloads,
@@ -525,7 +523,7 @@ test('the pane map route authenticates, names an unpainted window and reads no f
   map = undefined
   assert.equal((await read()).status, 409)
   assert.equal(
-    (await read('first-session', f.windowPath.replace(f.runtime.id, randomUUID()) + '/pane-map'))
+    (await read('first-session', f.windowPath.replace(f.terminalId, randomUUID()) + '/pane-map'))
       .status,
     400,
   )
@@ -564,7 +562,7 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     asset.files.map((file) => file.path),
     ['report.txt', 'chart.svg'],
   )
-  assert.deepEqual([asset.runtimeId, asset.windowId], [f.runtime.id, 'window'])
+  assert.deepEqual([asset.runtimeId, asset.terminalId], [f.runtime.id, f.terminalId])
   // A save of several files records the scan and its names; each version keeps its own path.
   assert.deepEqual(asset.provenance, {
     kind: 'scan',
@@ -611,8 +609,8 @@ test('a staged preview becomes an Asset of its terminal, or joins an existing on
   assert.equal(kept.status, 201)
   const asset = (await kept.json()) as AssetView
   assert.deepEqual(
-    [asset.runtimeId, asset.windowId, asset.files[0]!.path],
-    [f.runtime.id, 'window', 'report.txt'],
+    [asset.runtimeId, asset.terminalId, asset.files[0]!.path],
+    [f.runtime.id, f.terminalId, 'report.txt'],
   )
   // A file a scan opened is a scan's, wherever it is kept from.
   assert.deepEqual(asset.provenance, {
@@ -634,7 +632,7 @@ test('file opens refuse a removed connection and a signed-out session', async (t
   const f = await fixture(t)
   const path = join(f.root, 'report.txt')
   assert.equal(
-    (await f.call(`${f.windowPath.replace(f.runtime.id, randomUUID())}/files/open`, { path }))
+    (await f.call(`${f.windowPath.replace(f.terminalId, randomUUID())}/files/open`, { path }))
       .status,
     400,
   )
@@ -719,13 +717,18 @@ test('one metadata scan drops missing paths, directories, devices and FIFOs with
 
 test('OSC 8 file hostnames are metadata and paths are checked on the selected SSH connection', async (t) => {
   let checked = false
-  const f = await fixture(t, undefined, async (connection, paths, signal) => {
-    assert.equal(connection.transport, 'ssh')
-    assert.equal(connection.target, 'configured-alias')
-    checked = true
-    return regularConnectionFiles({ ...connection, transport: 'local' }, paths, signal)
-  })
-  f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'configured-alias' })
+  const f = await fixture(
+    t,
+    undefined,
+    async (connection, paths, signal) => {
+      assert.equal(connection.transport, 'ssh')
+      assert.equal(connection.target, 'configured-alias')
+      checked = true
+      return regularConnectionFiles({ ...connection, transport: 'local' }, paths, signal)
+    },
+    undefined,
+    'configured-alias',
+  )
   const content = pane([], f.root)
   content.links = [
     { label: 'Machine hostname', url: `file://actual-remote-host${f.root}/report.txt#L123` },
@@ -803,7 +806,7 @@ test('connection replacement, logout and request cancellation abort an ongoing m
       })
       const controller = new AbortController()
       const pending = f.service.check(
-        f.runtime.id,
+        f.terminalId,
         [join(f.root, 'report.txt')],
         'first-session',
         controller.signal,
@@ -835,8 +838,7 @@ test('cancelling a selected-file transfer removes staged partials and never adds
   }))
   const controller = new AbortController()
   const pending = f.service.open(
-    f.runtime.id,
-    'window',
+    f.terminalId,
     join(f.root, 'report.txt'),
     'first-session',
     controller.signal,
@@ -860,7 +862,7 @@ test('cancellation before asset commit also removes the partial file', async (t)
         staged: {
           kind: 'scan',
           runtimeId: f.runtime.id,
-          windowId: 'window',
+          terminalId: 'window',
           connection: 'Fixture',
         },
       },
@@ -889,8 +891,7 @@ test('logout or connection replacement cancels an active pull and cleans partial
         close: async () => {},
       }))
       const pending = f.service.open(
-        f.runtime.id,
-        'window',
+        f.terminalId,
         join(f.root, 'report.txt'),
         'first-session',
         new AbortController().signal,

@@ -106,7 +106,7 @@ class FixtureApi implements CoreApi {
   }
 }
 
-test('core snapshots preserve opaque app documents and stable synthetic identities without writes or federated access', async () => {
+test('core snapshots preserve opaque app documents and omit unplaced terminals without writes or federated access', async () => {
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
   api.doc = null
@@ -115,9 +115,7 @@ test('core snapshots preserve opaque app documents and stable synthetic identiti
   const first = await layout.snapshot(),
     next = await layout.snapshot()
   assert.deepEqual(first.spaces, next.spaces)
-  assert.equal(first.spaces.length, 1)
-  assert.equal(first.spaces[0]!.id, 'core:unplaced')
-  assert.equal(panes(first.spaces[0]!.tabs[0]!)[0]!.id, 'core-pane:t1')
+  assert.deepEqual(first.spaces, [])
   assert.equal(first.terminals.length, 1)
   assert(
     !api.calls.some((call) => ['doc.set', 'terminal.label', 'terminal.run'].includes(call.method)),
@@ -222,7 +220,7 @@ test('native status uses report and shared seen turns, preserving error and unkn
   assert.equal(metadata.readAuthority, 'native')
   assert.equal(metadata.name, '1')
   assert.deepEqual(metadata.panes[0]!.completion, { bootId: 'fixture-core', sequence: 2 })
-  assert.equal(layout.resources(snapshot)[0]!.name, 'fixture')
+  assert.equal(layout.list(snapshot)[0]!.name, 'fixture')
   await layout.markSeen('t1', 1)
   assert(!api.calls.some((call) => call.method === 'terminal.label'))
   await layout.markSeen('t1', 2)
@@ -312,25 +310,6 @@ test('a lost successful document reply recovers the created IDs without killing 
   assert.equal(api.terminals.at(-1)!.state, 'live')
   assert.equal(api.calls.filter((call) => call.method === 'terminal.run').length, 1)
   assert(!api.calls.some((call) => call.method === 'terminal.kill'))
-})
-
-test('ungrouped core terminals support stable-name and pane operations through explicit document adoption', async () => {
-  const api = new FixtureApi(),
-    layout = new CoreLayout(api)
-  api.doc = null
-  api.version = 0
-  await layout.renameWindow('core:unplaced', 't1', 'Adopted')
-  const snapshot = await layout.snapshot()
-  assert.equal(snapshot.spaces.length, 1)
-  assert.equal(snapshot.spaces[0]!.tabs[0]!.name, 'Adopted')
-  assert.equal(panes(snapshot.spaces[0]!.tabs[0]!)[0]!.id, 'core-pane:t1')
-  await layout.paneAction('core:unplaced', 't1', 'core-pane:t1', { action: 'split-down' })
-  assert.equal(panes(layout.findWindow(await layout.snapshot(), 'core:unplaced', 't1')).length, 2)
-  assert.equal(
-    api.calls.filter((call) => call.method === 'terminal.run').length,
-    1,
-    'adopting an existing terminal must not start another process',
-  )
 })
 
 test('close preserves a terminal referenced elsewhere and respects cancellation before writes', async () => {
@@ -463,7 +442,7 @@ test('closure of the last terminal leaves a mod tab intact and does not remove a
   )
 })
 
-test('closure skips replaced or removed pane identities and does not materialize synthetic windows', async () => {
+test('closure skips replaced or removed pane identities and leaves ungrouped terminals alone', async () => {
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
   await layout.reconcileClosedPanes([

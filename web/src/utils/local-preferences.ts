@@ -7,8 +7,9 @@ const objectPrefixes = [
   'canvas:note-scroll:',
   'canvas:card-zoom:',
   'canvas:capture-view:',
+  'canvas:terminal-settings:',
+  'canvas:window-canvas:',
 ]
-const terminalPrefixes = ['canvas:terminal-settings:', 'canvas:window-canvas:']
 const browserViews = new Set([
   'canvas:view:minimap',
   'canvas:view:navigation',
@@ -27,29 +28,11 @@ function removeWhere(matches: (key: string) => boolean, storage?: Storage) {
     /* An unavailable browser store must not prevent navigation. */
   }
 }
-function terminalInstance(key: string): string | undefined {
-  const prefix = terminalPrefixes.find((prefix) => key.startsWith(prefix))
-  if (!prefix) return
-  try {
-    const identity: unknown = JSON.parse(key.slice(prefix.length))
-    if (
-      Array.isArray(identity) &&
-      identity.length === 8 &&
-      identity.every((value) => typeof value === 'string')
-    )
-      return identity[0]
-  } catch {
-    /* Unrelated keys are never adopted as Canvas preferences. */
-  }
-}
-
 /** Removing or repointing an instance retires only its local object preferences. */
 export function clearInstancePreferences(instance: string, storage?: Storage) {
   removeWhere(
     (key) =>
       key === `canvas:last-canvas:${instance}` ||
-      key.startsWith(`canvas:capture-view:${instance}:`) ||
-      terminalInstance(key) === instance ||
       objectPrefixes.some((prefix) => key.startsWith(`${prefix}${instance}:`)),
     storage,
   )
@@ -60,8 +43,6 @@ export function pruneInstancePreferences(instances: readonly { id: string }[], s
   const valid = new Set(instances.map((instance) => instance.id))
   removeWhere((key) => {
     if (browserViews.has(key)) return false
-    if (terminalPrefixes.some((prefix) => key.startsWith(prefix)))
-      return !valid.has(terminalInstance(key) || '')
     const prefix = [...objectPrefixes, 'canvas:last-canvas:'].find((prefix) =>
       key.startsWith(prefix),
     )

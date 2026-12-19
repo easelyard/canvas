@@ -10,7 +10,6 @@ import type { AssetView } from '../../../../shared/assets'
 import { assetLabel } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { updateAsset } from '../../composables/files/assets'
-import { pickerChoice, pickerWindowChoice } from '../../utils/workspace/window-picker'
 import { useSubmit } from '../../composables/use-submit'
 
 // Which Runtime or window an Asset belongs to, chosen in the shared window tree.
@@ -19,13 +18,7 @@ const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
-const choice = ref(
-  props.asset.runtimeId
-    ? props.asset.windowId
-      ? pickerWindowChoice(props.asset.runtimeId, props.asset.windowId)
-      : props.asset.runtimeId
-    : '',
-)
+const choice = ref(props.asset.terminalId ?? props.asset.runtimeId ?? '')
 const selected = computed({
   get: () => [choice.value],
   set: (value: string[]) => {
@@ -34,14 +27,14 @@ const selected = computed({
 })
 const { busy, error, run } = useSubmit()
 async function submit() {
-  const target = pickerChoice(choice.value)
-  const saved = await run(() =>
-    updateAsset(props.asset, {
-      association: target
-        ? { runtimeId: target.runtimeId, ...(target.windowId ? { windowId: target.windowId } : {}) }
-        : null,
-    }),
-  )
+  const target = choice.value
+  const owner = workspace.terminalFor(target)
+  const association = owner
+    ? { runtimeId: owner.runtimeId, terminalId: target }
+    : target
+      ? { runtimeId: target }
+      : null
+  const saved = await run(() => updateAsset(props.asset, { association }))
   if (saved) emit('close', true)
 }
 </script>
@@ -68,7 +61,7 @@ async function submit() {
           v-model:selected="selected"
           :connections="workspace.connections"
           :runtimes="workspace.runtimes"
-          :resources="workspace.resources"
+          :topology="workspace.topology"
           :query="search"
           :fresh="workspace.freshStatuses"
           :single="{ none: t('assets.unlinked') }"

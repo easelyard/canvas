@@ -47,8 +47,7 @@ export class CaptureError extends Error {
 export interface CapturePreparation {
   /** Exact browser API base bound to the authenticated terminal connection. */
   publicBase: string
-  windowId?: string
-  runtimeId?: string
+  terminalId?: string
   session: string
   port: number
   title?: string
@@ -68,8 +67,6 @@ interface Capture extends CapturePreparation {
   id: string
   connection: Connection
   connectionKey: string
-  /** The runtime's identity where one was named: a repointed runtime is another machine. */
-  runtimeKey?: string
   publicUrl: URL
   path?: string
   lastActivity: number
@@ -85,7 +82,7 @@ interface AppCookie {
   secure: boolean
 }
 export interface CaptureOptions {
-  onChange?(runtimeId: string, windowId: string): void
+  onChange?(terminalId: string): void
 }
 
 /** Explicitly trusted commands, bound to a live connection/account lease.
@@ -114,29 +111,22 @@ export class CaptureService {
     if (!this.store.hasSession(options.session))
       throw new CaptureError('capture-sign-in', 'Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
-    const runtime =
-      options.runtimeId === undefined ? undefined : this.store.resolveRuntime(options.runtimeId)
+    const terminal = options.terminalId && this.store.terminal(options.terminalId)
     const runtimeExists =
-      options.runtimeId === undefined || runtime?.connection.id === connection.id
+      options.terminalId === undefined ||
+      (terminal && this.store.resolveRuntime(terminal.runtimeId)?.connection.id === connection.id)
     if (!current || !runtimeExists || connectionKey(current) !== connectionKey(connection))
       throw new CaptureError('capture-connection-changed', 'Connection changed')
     if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535)
       throw new CaptureError('capture-invalid-request', 'Capture port must be between 1 and 65535')
-    if (options.windowId !== undefined && (!options.windowId || options.windowId.length > 4096))
-      throw new CaptureError('capture-invalid-request', 'Capture terminal identity is invalid')
     this.prune()
     if (
-      options.windowId &&
-      this.captures
-        .values()
-        .some(
-          (capture) =>
-            capture.runtimeId === options.runtimeId && capture.windowId === options.windowId,
-        )
+      options.terminalId &&
+      this.captures.values().some((capture) => capture.terminalId === options.terminalId)
     )
       throw new CaptureError(
         'capture-already-active',
-        'This window already has a captured application; stop it before starting another',
+        'This terminal already has a captured application; stop it before starting another',
       )
     if (this.captures.size >= 32)
       throw new CaptureError('capture-limit', 'At most 32 captured applications are supported')
@@ -153,7 +143,6 @@ export class CaptureService {
       id,
       connection: { ...connection },
       connectionKey: connectionKey(connection),
-      ...(runtime ? { runtimeKey: connectionKey(runtime.runtime) } : {}),
       publicUrl,
       cookies: new Map(),
       connections: new Set(),
@@ -170,8 +159,7 @@ export class CaptureService {
         if (!this.valid(capture)) throw new CaptureError('capture-expired', 'Capture expired')
         capture.path = url.slice(capture.publicUrl.href.length - 1)
         capture.lastActivity = Date.now()
-        if (capture.runtimeId && capture.windowId)
-          this.options.onChange?.(capture.runtimeId, capture.windowId)
+        if (capture.terminalId) this.options.onChange?.(capture.terminalId)
         return { id, url }
       },
       close: () => {
@@ -179,22 +167,19 @@ export class CaptureService {
       },
     }
   }
-  current(runtimeId: string, windowId: string): CaptureDescriptor | null {
+  current(terminalId: string): CaptureDescriptor | null {
     const capture = this.captures
       .values()
       .find(
         (capture) =>
-          capture.runtimeId === runtimeId &&
-          capture.windowId === windowId &&
-          capture.path !== undefined &&
-          this.valid(capture),
+          capture.terminalId === terminalId && capture.path !== undefined && this.valid(capture),
       )
     return capture
       ? {
           id: capture.id,
           path: capture.path!,
           title: capture.title!,
-          windowId,
+          terminalId,
           ...(capture.preview ? { preview: capture.preview } : {}),
         }
       : null
@@ -229,15 +214,11 @@ export class CaptureService {
   }
   private valid(capture: Capture): boolean {
     const connection = this.store.get<Connection>('connection', capture.connection.id)
-    const runtime =
-      capture.runtimeId === undefined ? undefined : this.store.resolveRuntime(capture.runtimeId)
     return (
       !this.closed &&
       this.captures.get(capture.id) === capture &&
       this.store.hasSession(capture.session) &&
-      (capture.runtimeId === undefined ||
-        (runtime?.connection.id === capture.connection.id &&
-          connectionKey(runtime.runtime) === capture.runtimeKey)) &&
+      (capture.terminalId === undefined || !!this.store.terminal(capture.terminalId)) &&
       !!connection &&
       connectionKey(connection) === capture.connectionKey
     )
@@ -258,8 +239,7 @@ export class CaptureService {
     capture.cookies.clear()
     capture.path = undefined
     capture.closing = Promise.resolve()
-    if (capture.runtimeId && capture.windowId)
-      this.options.onChange?.(capture.runtimeId, capture.windowId)
+    if (capture.terminalId) this.options.onChange?.(capture.terminalId)
     capture.onEnded?.()
     return capture.closing
   }
@@ -278,7 +258,7 @@ export class CaptureService {
     if (
       !capture ||
       !this.store.hasSession(session) ||
-      (!capture.windowId && capture.session !== session) ||
+      (!capture.terminalId && capture.session !== session) ||
       !this.valid(capture)
     )
       return false
@@ -620,8 +600,7 @@ export class CaptureService {
 /** What a terminal's capture request is bound to. */
 export interface CaptureRequestContext {
   connection: Connection
-  runtimeId: string
-  windowId: string
+  terminalId: string
   session: string
   /** The browser API base of the channel that serves the window; none behind no known base. */
   publicBase?: string
@@ -656,8 +635,7 @@ export function serveCaptureRequest(
   let lease: CaptureLease
   try {
     lease = captures.prepareCapture(context.connection, {
-      runtimeId: context.runtimeId,
-      windowId: context.windowId,
+      terminalId: context.terminalId,
       session: context.session,
       publicBase,
       port,

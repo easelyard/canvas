@@ -1,8 +1,7 @@
 import type { Rect } from '@vue-flow/core'
 /** The screen position of a window's top-left corner that a canvas jump keeps fixed. */
 export interface CanvasAnchor {
-  runtimeId: string
-  windowId: string
+  terminalId: string
   x: number
   y: number
   zoom: number
@@ -41,13 +40,12 @@ export function adjacentCanvas(
 
 /** Records where a window currently appears on screen. */
 export function canvasAnchor(
-  target: { runtimeId: string; windowId: string },
+  target: { terminalId: string },
   position: Point,
   viewport: Viewport,
 ): CanvasAnchor {
   return {
-    runtimeId: target.runtimeId,
-    windowId: target.windowId,
+    terminalId: target.terminalId,
     x: viewport.x + position.x * viewport.zoom,
     y: viewport.y + position.y * viewport.zoom,
     zoom: viewport.zoom,

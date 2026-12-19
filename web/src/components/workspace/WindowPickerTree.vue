@@ -7,11 +7,10 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
-import type { Connection, Runtime, RuntimeResource } from '../../api/types'
+import type { Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import {
   pickerChecked,
   pickerGroups,
-  pickerWindowChoice,
   updatePickerSelection,
   type PickerWindow,
 } from '../../utils/workspace/window-picker'
@@ -27,7 +26,7 @@ type PickerItem = TreeItem & {
   /** A runtime group or space row, which takes operations on that group. */
   kind?: 'runtime' | 'space'
   runtimeId?: string
-  spaceId?: string
+  nativeSpaceId?: string
   count?: number
   window?: PickerWindow
   live?: boolean
@@ -36,7 +35,7 @@ type PickerItem = TreeItem & {
   children?: PickerItem[]
 }
 const props = defineProps<{
-  resources: RuntimeResource[]
+  topology: RuntimeSnapshot[]
   connections: Connection[]
   runtimes: Runtime[]
   query: string
@@ -46,7 +45,7 @@ const props = defineProps<{
   fresh?: boolean
   /**
    * One choice instead of many: a Runtime or window row, with `none` as an optional first row.
-   * Values are Runtime IDs or `runtimeId/windowId`, the empty string for `none`.
+   * Values are runtime or terminal IDs, the empty string for `none`.
    */
   single?: { none?: string }
 }>()
@@ -58,7 +57,7 @@ const NONE = '\u0000none'
 const online = computed(
   () =>
     new Set(
-      props.resources
+      props.topology
         .filter((listing) => listing.status === 'online' && !listing.error)
         .map((listing) => listing.id),
     ),
@@ -67,7 +66,7 @@ const items = computed<PickerItem[]>(() => {
   const groups = pickerGroups(
     props.connections,
     props.runtimes,
-    props.resources,
+    props.topology,
     props.query,
     props.existing ?? new Set(),
     !!props.single,
@@ -80,7 +79,7 @@ const items = computed<PickerItem[]>(() => {
     kind: 'runtime' as const,
     runtimeId: group.runtimeId,
     choice: props.single ? group.runtimeId : undefined,
-    count: group.spaces.reduce((count, space) => count + space.windows.length, 0),
+    count: group.spaces.reduce((count, space) => count + space.terminals.length, 0),
     children: group.spaces.map((space) => ({
       key: `${group.runtimeId}/${space.id}`,
       label: space.name,
@@ -88,17 +87,17 @@ const items = computed<PickerItem[]>(() => {
       eligible: space.eligible,
       kind: 'space' as const,
       runtimeId: group.runtimeId,
-      spaceId: space.id,
-      count: space.windows.length,
-      children: space.windows.map((window) => ({
-        key: window.key,
+      nativeSpaceId: space.id,
+      count: space.terminals.length,
+      children: space.terminals.map((window) => ({
+        key: window.id,
         label: windowLabel(window),
         slot: 'window' as const,
         disabled: !props.single && window.added,
-        eligible: window.added && !props.single ? [] : [window.key],
-        choice: props.single ? pickerWindowChoice(group.runtimeId, window.id) : undefined,
+        eligible: window.added && !props.single ? [] : [window.id],
+        choice: props.single ? window.id : undefined,
         runtimeId: group.runtimeId,
-        spaceId: space.id,
+        nativeSpaceId: space.id,
         window,
         live: !!props.fresh && online.value.has(group.runtimeId),
       })),
@@ -130,9 +129,11 @@ watch(
   () => !!props.single,
   (single) => {
     if (!single) return
-    const chosen = props.selected[0]?.split('/')[0]
+    const chosen = props.selected[0]
     collapsed.value = new Set(
-      items.value.filter((item) => item.key !== chosen).map((item) => item.key),
+      items.value
+        .filter((item) => item.key !== chosen && !(chosen && item.eligible.includes(chosen)))
+        .map((item) => item.key),
     )
   },
   { immediate: true },
@@ -270,7 +271,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.newWindow')"
             :aria-label="t('app.newWindow')"
-            @click.stop="tree.newWindow(picked(item).runtimeId!, picked(item).spaceId!)"
+            @click.stop="tree.newWindow(picked(item).runtimeId!, picked(item).nativeSpaceId!)"
           />
           <UButton
             icon="i-lucide-pencil"
@@ -279,7 +280,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.renameSpace')"
             :aria-label="t('app.renameSpace')"
-            @click.stop="tree.renameSpace(picked(item).runtimeId!, picked(item).spaceId!)"
+            @click.stop="tree.renameSpace(picked(item).runtimeId!, picked(item).nativeSpaceId!)"
           />
           <UButton
             icon="i-lucide-x"
@@ -288,7 +289,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             size="xs"
             :title="t('app.closeSpace')"
             :aria-label="t('app.closeSpace')"
-            @click.stop="tree.closeSpace(picked(item).runtimeId!, picked(item).spaceId!)"
+            @click.stop="tree.closeSpace(picked(item).runtimeId!, picked(item).nativeSpaceId!)"
           />
         </template>
       </span>
@@ -312,9 +313,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :aria-label="t('app.renameWindow')"
           @click.stop="
             tree.renameWindow({
-              runtimeId: picked(item).runtimeId!,
-              spaceId: picked(item).spaceId!,
-              windowId: picked(item).window!.id,
+              terminalId: picked(item).window!.id,
             })
           "
         />
@@ -327,9 +326,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
           :aria-label="t('app.closeWindow')"
           @click.stop="
             tree.closeWindow({
-              runtimeId: picked(item).runtimeId!,
-              spaceId: picked(item).spaceId!,
-              windowId: picked(item).window!.id,
+              terminalId: picked(item).window!.id,
             })
           "
         />

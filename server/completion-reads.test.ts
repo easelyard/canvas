@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
 import { CompletionReads } from './completion-reads.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import type { RuntimeResource } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtimes.ts'
 import { connectionRuntime } from './state.ts'
 const connection: Connection = { id: 'cvr_000000000001', name: 'Connection', transport: 'local' }
 const runtime: Runtime = {
@@ -110,21 +110,21 @@ test('poll projection cannot revive read completion or overwrite a newer native 
     runtime = connectionView()
   reads.observe(runtime, window)
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
-  const resource: RuntimeResource = {
+  const resource: RuntimeSnapshot = {
     id: runtime.id,
     name: runtime.name,
     runtime: runtime.runtime,
     readAt: 0,
     readSequence: 0,
     status: 'online',
-    spaces: [{ id: 'space', name: 'Space', windows: [window] }],
+    spaces: [{ id: 'space', name: 'Space', terminals: [window] }],
   }
   assert.equal(
-    reads.projectResources(runtime, resource).spaces[0]!.windows[0]!.panes[0]!.status,
+    reads.projectTopology(runtime, resource).spaces[0]!.terminals[0]!.panes[0]!.status,
     'idle',
   )
   const newer = structuredClone(resource)
-  newer.spaces[0]!.windows[0]!.panes[0] = {
+  newer.spaces[0]!.terminals[0]!.panes[0] = {
     id: 'left',
     name: 'Left',
     active: true,
@@ -132,11 +132,11 @@ test('poll projection cannot revive read completion or overwrite a newer native 
     stateSequence: 4,
   }
   assert.equal(
-    reads.projectResources(runtime, newer).spaces[0]!.windows[0]!.panes[0]!.status,
+    reads.projectTopology(runtime, newer).spaces[0]!.terminals[0]!.panes[0]!.status,
     'working',
   )
   const offline = { ...resource, status: 'offline' as const }
-  assert.equal(reads.projectResources(runtime, offline), offline)
+  assert.equal(reads.projectTopology(runtime, offline), offline)
   assert.equal(
     reads.project(runtime, window).panes[0]!.status,
     'idle',
@@ -285,16 +285,16 @@ test('last endpoint disconnect retires live projection authority without deletin
   reads.observe(runtime, window)
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
   reads.disconnected(runtime.id)
-  const resource: RuntimeResource = {
+  const resource: RuntimeSnapshot = {
     id: runtime.id,
     name: runtime.name,
     runtime: runtime.runtime,
     readAt: 0,
     readSequence: 0,
     status: 'online',
-    spaces: [{ id: 'space', name: 'Space', windows: [window] }],
+    spaces: [{ id: 'space', name: 'Space', terminals: [window] }],
   }
-  assert.equal(reads.projectResources(runtime, resource), resource)
+  assert.equal(reads.projectTopology(runtime, resource), resource)
   assert(store.get('completion-read', runtime.id))
   assert.equal(
     reads.observe(runtime, window).panes[0]!.status,
@@ -349,17 +349,17 @@ test('native read labels remain authoritative through reads, unread changes and 
     'done',
     'upstream mark unread is preserved',
   )
-  const resource: RuntimeResource = {
+  const resource: RuntimeSnapshot = {
     id: nativeRuntime.id,
     name: nativeRuntime.name,
     runtime: nativeRuntime.runtime,
     readAt: 0,
     readSequence: 0,
     status: 'online',
-    spaces: [{ id: 'space', name: 'Space', windows: [unread] }],
+    spaces: [{ id: 'space', name: 'Space', terminals: [unread] }],
   }
   assert.equal(
-    reads.projectResources(nativeSource, resource),
+    reads.projectTopology(nativeSource, resource),
     resource,
     'fresh labels win over cached rendered views',
   )

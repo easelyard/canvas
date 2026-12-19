@@ -1,6 +1,6 @@
-import type { WindowResource } from '../../api/types.ts'
+import type { TerminalSnapshot } from '../../api/types.ts'
 
-type WindowTitle = Pick<WindowResource, 'name' | 'panes'>
+type WindowTitle = Pick<TerminalSnapshot, 'name' | 'panes'>
 
 export function windowTerminalTitle(window: WindowTitle, paneId?: string): string {
   const pane = paneId

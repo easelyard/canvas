@@ -11,7 +11,6 @@ import {
 } from '../../terminal/terminal-read-focus.ts'
 import type { WindowFocus } from '../../../utils/workspace/completion-focus.ts'
 import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types.ts'
-import { windowKey } from '../../../stores/workspace.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** What holds the user's attention: a maximized card, and the terminal they last chose. */
@@ -56,7 +55,7 @@ export function useCardFocus(scene: CanvasScene) {
       cardId.value
     )
       return
-    return terminal.value || selected.value
+    return terminal.value ? { terminalId: terminal.value.id } : selected.value
   })
   watch(logical, (value) => setTerminalReadFocus(value), { flush: 'sync', immediate: true })
 
@@ -102,7 +101,7 @@ export function useCardFocus(scene: CanvasScene) {
   function maximizeTerminal(node: TerminalCanvasNode) {
     shell.closePanels()
     scene.camera.save()
-    selected.value = { runtimeId: node.runtimeId, windowId: node.windowId }
+    selected.value = { terminalId: node.id }
     terminal.value = node
   }
   function maximizeCard(id: string) {
@@ -121,7 +120,7 @@ export function useCardFocus(scene: CanvasScene) {
 
   // The maximized window closed natively, or its card left this canvas.
   watch(
-    () => terminal.value && liveTerminalMetadata.value.get(windowKey(terminal.value)) === null,
+    () => terminal.value && liveTerminalMetadata.value.get(terminal.value.id) === null,
     (closed) => {
       if (closed) void closeTerminal()
     },
@@ -133,10 +132,9 @@ export function useCardFocus(scene: CanvasScene) {
     if (before && !now && terminal.value && scene.custom.value) void closeTerminal()
   })
   watch(
-    () => workspace.runtimes.map((runtime) => runtime.id),
-    (runtimeIds) => {
-      const runtimeId = terminal.value?.runtimeId
-      if (runtimeId && !runtimeIds.includes(runtimeId)) terminal.value = null
+    () => workspace.discovered && !!terminal.value && !workspace.terminalFor(terminal.value.id),
+    (gone) => {
+      if (gone) void closeTerminal()
     },
   )
 
@@ -152,7 +150,7 @@ export function useCardFocus(scene: CanvasScene) {
       event.target.matches('.vue-flow__node')
         ? event.target.querySelector<HTMLElement>('.terminal-card')
         : undefined)
-    if (element?.dataset.runtimeId && element.dataset.windowId) {
+    if (element?.dataset.runtimeId && element.dataset.terminalId) {
       if (
         element.classList.contains('terminal-mobile-preview') ||
         element.dataset.presentation === 'paused' ||
@@ -160,8 +158,7 @@ export function useCardFocus(scene: CanvasScene) {
       )
         return
       const target = {
-        runtimeId: element.dataset.runtimeId,
-        windowId: element.dataset.windowId,
+        terminalId: element.dataset.terminalId,
       }
       if (event instanceof PointerEvent && event.target.closest('.terminal-host'))
         prepareTerminalReadFocus(target)

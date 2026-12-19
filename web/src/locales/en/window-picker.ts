@@ -1,4 +1,4 @@
 export default {
-  selectGroup: 'Select windows in {name}',
+  selectGroup: 'Select terminals in {name}',
   added: 'Added',
 }

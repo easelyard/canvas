@@ -14,7 +14,6 @@ import { log, logging } from '../../utils/diagnostics/log.ts'
 import { openTerminalConnection, terminalAccess } from './terminal-connection.ts'
 import {
   liveTerminalMetadata,
-  metadataKey,
   metadataPublishedAt,
   sawServerTime,
   updateMetadata,
@@ -32,7 +31,6 @@ import {
   inputElement,
   online,
   setState,
-  windowSessions,
   type CompletionFrame,
   type Session,
 } from './terminal-session.ts'
@@ -131,29 +129,28 @@ export function connectionFailed(
 }
 /** The native window is gone: every view of it closes for good. */
 export function windowRemoved(session: Session, at?: unknown) {
-  const { runtimeId, windowId } = session.resource
-  removeWindowStates(runtimeId, windowId)
-  for (const view of windowSessions(runtimeId, windowId)) {
-    if (view.state.status === 'closed') continue
-    view.selectionRevision = (view.selectionRevision || 0) + 1
-    view.uploads.invalidate(t('terminal.closed'))
-    view.reconnect.stop()
-    disconnect(view)
-    view.fileRead?.abort()
-    view.fileRead = undefined
-    view.uploads.clear()
-    view.keyboard?.blur()
-    view.desktopInput?.element.blur()
-    setState(view, {
-      ...view.state,
+  const { terminalId } = session.target
+  removeWindowStates(terminalId)
+  if (session.state.status !== 'closed') {
+    session.selectionRevision = (session.selectionRevision || 0) + 1
+    session.uploads.invalidate(t('terminal.closed'))
+    session.reconnect.stop()
+    disconnect(session)
+    session.fileRead?.abort()
+    session.fileRead = undefined
+    session.uploads.clear()
+    session.keyboard?.blur()
+    session.desktopInput?.element.blur()
+    setState(session, {
+      ...session.state,
       status: 'closed',
       error: undefined,
       retryAttempt: undefined,
       fileReading: false,
     })
   }
-  const key = metadataKey(session.resource)
-  metadataPublishedAt.set(key, sawServerTime(at))
+  const key = session.target.terminalId
+  metadataPublishedAt.set(key, { runtimeId: session.target.runtimeId, at: sawServerTime(at) })
   if (liveTerminalMetadata.value.get(key) !== null) {
     const next = new Map(liveTerminalMetadata.value)
     next.set(key, null)
@@ -292,14 +289,14 @@ function receive(
   message: Record<string, unknown>,
   probe: boolean,
 ) {
-  const { runtimeId, windowId } = session.resource
+  const { terminalId } = session.target
   if (message.type === 'pong' && session.pickerPing?.id === message.id) {
     clearPickerPing(session)
     session.uploadUnverified = false
     refreshUploads(session)
   } else if (
     receiveDownload(connection, message) ||
-    receiveWindowState(runtimeId, windowId, message) ||
+    receiveWindowState(terminalId, message) ||
     receiveDirectory(connection, message) ||
     receiveUrl(connection, message) ||
     session.uploads.receive(message)
@@ -308,7 +305,7 @@ function receive(
   else if (message.type === 'mouse-areas') {
     if (isMouseAreas(message.areas)) session.painter.setMouseAreas(message.areas)
   } else if (message.type === 'metadata') {
-    if (isWindowMetadata(message.window) && message.window.id === windowId)
+    if (isWindowMetadata(message.window) && message.window.id === terminalId)
       updateMetadata(session, message.window, message.at)
   } else if (message.type === 'completion-frame') {
     const frame = completionFrame(message)
@@ -427,7 +424,7 @@ export async function connect(session: Session, probe: boolean) {
         connectionFailed(session, t('terminal.connection.expired'), false)
         return
       }
-      if (!runtimeIds.has(session.resource.runtimeId)) {
+      if (!runtimeIds.has(session.target.runtimeId)) {
         connectionFailed(session, t('terminal.connection.removed'), false)
         return
       }
@@ -441,7 +438,7 @@ export async function connect(session: Session, probe: boolean) {
     return
   const connection: TerminalConnection = openTerminalConnection(
     context,
-    session.resource,
+    session.target,
     session.view,
     {
       message: (message) => {

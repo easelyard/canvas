@@ -6,11 +6,11 @@ export function contentFontsPlugin(): Plugin {
   const id = 'virtual:canvas-fonts.css'
   return {
     name: 'canvas-fonts',
-    resolveId(connection) {
-      if (connection === id) return `\0${id}`
+    resolveId(moduleId) {
+      if (moduleId === id) return `\0${id}`
     },
-    load(connection) {
-      if (connection === `\0${id}`) return contentFontCss((file) => `/src/assets/fonts/${file}`)
+    load(moduleId) {
+      if (moduleId === `\0${id}`) return contentFontCss((file) => `/src/assets/fonts/${file}`)
     },
   }
 }

@@ -8,7 +8,6 @@ import {
   type PageDirection,
 } from '../../../utils/canvas/overview-paging.ts'
 import { ringNeighbour } from '../../../utils/canvas/ring-layout.ts'
-import { windowKey } from '../../../stores/workspace.ts'
 import type { CanvasScene } from './scene.ts'
 
 const ease = (value: number) => 1 - (1 - value) ** 3
@@ -31,21 +30,20 @@ export function useCanvasPaging(scene: CanvasScene) {
   const preferredX = ref<number>()
   const pages = computed<OverviewPage[]>(() => {
     const found = nodes.value
-      .filter((node) => node.type === 'terminal' || (node.type === 'create' && node.data.spaceId))
+      .filter(
+        (node) => node.type === 'terminal' || (node.type === 'create' && node.data.nativeSpaceId),
+      )
       .map((node) => ({
-        id: node.type === 'terminal' ? `${node.data.runtimeId}/${node.data.windowId}` : node.id,
+        id: node.id,
         // A space may wrap into several visual rows; cards in one row share their y.
-        row:
-          scene.kind.value === 'working-set'
-            ? 'ring'
-            : `${node.data.runtimeId}/${node.data.spaceId}/${node.position.y}`,
+        row: scene.kind.value === 'working-set' ? 'ring' : String(node.position.y),
         ...node.position,
         width: node.data.width,
         height: node.data.height,
       }))
     if (scene.kind.value !== 'working-set') return found
     // The ring goes round most recent first, whatever order its cards are in.
-    const order = [...new Set(scene.workspace.workingSetEntries.map(windowKey))]
+    const order = [...new Set(scene.workspace.workingSetEntries.map((entry) => entry.terminalId))]
     return found.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
   })
   const arrows = {
@@ -82,9 +80,7 @@ export function useCanvasPaging(scene: CanvasScene) {
   function pin() {
     if (scene.kind.value !== 'working-set') return
     const id = current.value?.id
-    scene.graph.pinRing(
-      nodes.value.find((node) => `${node.data.runtimeId}/${node.data.windowId}` === id),
-    )
+    scene.graph.pinRing(nodes.value.find((node) => node.id === id))
   }
   function neighbor(direction: PageDirection) {
     const id = current.value?.id || ''
@@ -132,7 +128,7 @@ export function useCanvasPaging(scene: CanvasScene) {
       current.value = page
       pin()
     }
-    const target = nodes.value.find((n) => n.type === 'terminal' && windowKey(n.data) === page.id)
+    const target = nodes.value.find((n) => n.type === 'terminal' && n.id === page.id)
     if (target) scene.presence.activity(target.id)
     void fit(true)
   }
@@ -148,8 +144,8 @@ export function useCanvasPaging(scene: CanvasScene) {
     else await scene.camera.restore()
     scene.camera.save()
   }
-  function showWindow(target: { runtimeId: string; windowId: string }) {
-    select(pages.value.find((page) => page.id === `${target.runtimeId}/${target.windowId}`))
+  function showWindow(target: { id: string }) {
+    select(pages.value.find((page) => page.id === target.id))
   }
   function reset(paged = false) {
     overviewPaged.value = paged

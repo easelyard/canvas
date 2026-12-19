@@ -17,11 +17,11 @@ test('window canvas neighbours follow sidebar order without wrapping', () => {
 
 test('an anchored window keeps its exact screen position and scale on another canvas', () => {
   const anchor = canvasAnchor(
-    { runtimeId: 'runtime', windowId: 'w' },
+    { terminalId: 'w' },
     { x: 120, y: -40 },
     { x: 33.5, y: 210, zoom: 0.75 },
   )
-  assert.deepEqual(anchor, { runtimeId: 'runtime', windowId: 'w', x: 123.5, y: 180, zoom: 0.75 })
+  assert.deepEqual(anchor, { terminalId: 'w', x: 123.5, y: 180, zoom: 0.75 })
   const viewport = anchoredViewport(anchor, { x: 2048, y: 96.25 })
   assert.equal(viewport.zoom, 0.75)
   assert.equal(viewport.x + 2048 * viewport.zoom, anchor.x)

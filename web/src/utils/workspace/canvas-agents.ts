@@ -1,50 +1,45 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
 import type { OverviewOrder } from '../canvas/overview.ts'
-import type { Canvas, PaneResource, RuntimeResource, WindowResource } from '../../api/types.ts'
+import type { Canvas, PaneSnapshot, RuntimeSnapshot, TerminalSnapshot } from '../../api/types.ts'
 
 export interface CanvasAgent {
   key: string
   runtimeId: string
-  windowId: string
-  pane: PaneResource
-  window: WindowResource
+  terminalId: string
+  pane: PaneSnapshot
+  window: TerminalSnapshot
   context: string
   status: ProgramStatus
   available: boolean
 }
 
-/** Use the same displayed resources as the canvas dot; filtering never hides agents here. */
+/** Use the same displayed topology as the canvas dot; filtering never hides agents here. */
 export function canvasAgents(
   canvas: Canvas | undefined,
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
   order: OverviewOrder = 'native',
-  masked?: (runtimeId: string, windowId: string) => boolean,
+  masked?: (terminalId: string) => boolean,
 ): CanvasAgent[] {
-  const windows =
-    canvas &&
-    new Set(
-      canvas.nodes.flatMap((node) =>
-        node.type === 'terminal' ? [`${node.runtimeId}/${node.windowId}`] : [],
-      ),
-    )
+  const terminals =
+    canvas && new Set(canvas.nodes.flatMap((node) => (node.type === 'terminal' ? [node.id] : [])))
   const agents = new Map<string, CanvasAgent>()
-  for (const resource of resources)
-    for (const space of resource.spaces)
-      for (const window of space.windows) {
-        if (windows && !windows.has(`${resource.id}/${window.id}`)) continue
+  for (const listing of topology)
+    for (const space of listing.spaces)
+      for (const window of space.terminals) {
+        if (terminals && !terminals.has(window.id)) continue
         for (const pane of window.panes) {
           if (!pane.agent?.trim() && pane.status === 'unknown') continue
-          const key = `${resource.id}/${window.id}/${pane.id}`
-          const available = resource.status === 'online' && !resource.error
+          const key = `${window.id}/${pane.id}`
+          const available = listing.status === 'online' && !listing.error
           if (!agents.has(key))
             agents.set(key, {
               key,
-              runtimeId: resource.id,
-              windowId: window.id,
+              runtimeId: listing.id,
+              terminalId: window.id,
               pane,
               window,
-              context: [resource.name, space.name].filter(Boolean).join(' / '),
-              status: available && !masked?.(resource.id, window.id) ? pane.status : 'unknown',
+              context: [listing.name, space.name].filter(Boolean).join(' / '),
+              status: available && !masked?.(window.id) ? pane.status : 'unknown',
               available,
             })
         }

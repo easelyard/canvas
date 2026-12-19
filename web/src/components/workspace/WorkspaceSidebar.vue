@@ -12,7 +12,7 @@ import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
 import { contentFontReady } from '../../composables/settings/content-font'
-import type { Canvas, Connection, Runtime, RuntimeResource } from '../../api/types'
+import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
 import { runtimeIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
@@ -83,13 +83,12 @@ watch(
 
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
 const dnd = useDnd()
-function agentsOf(canvas?: Canvas, resources = workspace.resources) {
+function agentsOf(canvas?: Canvas, topology = workspace.topology) {
   return canvasAgents(
     canvas,
-    resources,
+    topology,
     view.order,
-    (runtimeId, windowId) =>
-      dnd.windowMuted(runtimeId, windowId) || (!!canvas && dnd.canvasMuted(canvas.id)),
+    (terminalId) => dnd.windowMuted(terminalId) || (!!canvas && dnd.canvasMuted(canvas.id)),
   )
 }
 /** The working set's own quiet hides its agents' statuses; the terminals' cards stay real. */
@@ -102,8 +101,8 @@ function workingSetAgents() {
 const runtimeConnections = computed(() =>
   workspace.connectionGroups.filter((group) => group.runtimes.length),
 )
-function runtimeTitle(connection: Connection, runtime: Runtime, resource?: RuntimeResource) {
-  const version = resource?.serverVersion
+function runtimeTitle(connection: Connection, runtime: Runtime, listing?: RuntimeSnapshot) {
+  const version = listing?.serverVersion
   return [
     runtime.name,
     connectionAddress(connection),
@@ -260,22 +259,22 @@ async function newCanvas() {
                 <span class="truncate">{{ group.name }}</span>
               </h2>
               <CanvasNavItem
-                v-for="{ runtime, resource } in group.runtimes"
+                v-for="{ runtime, listing } in group.runtimes"
                 :key="runtime.id"
                 class="runtime-nav-item"
                 icon="i-lucide-server"
                 :fresh="workspace.freshStatuses"
                 :name="runtime.name"
-                :title="runtimeTitle(group.connection, runtime, resource)"
+                :title="runtimeTitle(group.connection, runtime, listing)"
                 v-bind="{
                   ...runtimeIndicator(
-                    resource,
+                    listing,
                     t('terminal.connection.connecting'),
                     dnd.windowMuted,
                   ),
                   ...agentList(`runtime:${runtime.id}`),
                 }"
-                :agents="() => agentsOf(undefined, resource ? [resource] : [])"
+                :agents="() => agentsOf(undefined, listing ? [listing] : [])"
                 :actions-available="scene.reveal.available.value"
                 :aria-description="hint"
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"

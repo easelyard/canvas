@@ -51,14 +51,14 @@ const names = (runtime: Runtime) =>
 const carries = (runtime: Runtime, env: NodeJS.ProcessEnv) =>
   names(runtime).some((name) => !!env[name])
 
-/** Which runtime's identity this process carries; `selected` comes from --runtime. */
+/** Which runtime's identity this process carries; `selected` comes from --origin-runtime. */
 export function identityRuntime(selected?: Runtime, env = process.env): Runtime {
   if (selected) return selected
   const core = carries('hc', env),
     tui = carries('herdr', env)
   if (core && tui)
     throw new CanvasError(
-      'both Core and TUI identities are present; specify --runtime hc or --runtime herdr',
+      'both Core and TUI identities are present; specify --origin-runtime hc or --origin-runtime herdr',
     )
   return core ? 'hc' : 'herdr'
 }
@@ -88,7 +88,7 @@ export async function terminalIdentity(
     !/[\x00-\x1f\x7f]/u.test(pane)
   )
     return { runtime, nativeSocket: await canonical(socket), pane }
-  throw new CanvasError('run this command inside a connected herdr pane')
+  throw new CanvasError('run this command inside a connected terminal')
 }
 
 /** A runtime's own socket on this machine, found as Canvas finds it, with no pane. */

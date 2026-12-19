@@ -2,23 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-// Scene code addresses a card by the Runtime and window it shows, and the card publishes them as
-// data-runtime-id/data-window-id. A sweep that renamed only one side left selection, read focus,
-// and reveal lookups reading an attribute no card sets, so these tests hold both sides
-// to the same keys.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const terminal = read('../../../components/terminal/TerminalNode.vue')
 const create = read('../../../components/canvas/OverviewCreateNode.vue')
 const focus = read('./focus.ts')
 const windows = read('./windows.ts')
 
-test('a terminal card publishes the runtime its readers look for', () => {
+test('focus and creation find a card by its public terminal id', () => {
   assert.match(terminal, /:data-runtime-id="data\.runtimeId"/)
-  assert.match(terminal, /:data-window-id="data\.windowId"/)
-  assert.match(focus, /element\.dataset\.runtimeId/)
-  assert.match(focus, /element\.dataset\.windowId/)
+  assert.match(terminal, /:data-terminal-id="data\.terminalId"/)
+  assert.match(focus, /element\.dataset\.terminalId/)
   assert.doesNotMatch(focus, /dataset\.connectionId/)
-  assert.match(windows, /\[data-runtime-id="\$\{target\.runtimeId\}"\]\[data-window-id=/)
+  assert.match(windows, /\[data-terminal-id=/)
 })
 
 test('the Overview create tile carries the key its reveal handler reads', () => {

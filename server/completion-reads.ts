@@ -3,7 +3,7 @@ import { isCompletionToken, sameCompletion, type CompletionToken } from '../shar
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
 import type { RuntimeConnection, Store } from './state.ts'
-import type { RuntimeResource } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtimes.ts'
 
 interface ReadRecord {
   id: string
@@ -200,16 +200,16 @@ export class CompletionReads {
   disconnected(runtimeId: string) {
     this.known.delete(runtimeId)
   }
-  projectResources(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource {
-    if (connection.runtime === 'hc') return resource
+  projectTopology(connection: RuntimeConnection, listing: RuntimeSnapshot): RuntimeSnapshot {
+    if (connection.runtime === 'hc') return listing
     const windows = this.windowsOf(connection)
-    if (resource.status !== 'online' || resource.error || !this.current(connection) || !windows)
-      return resource
+    if (listing.status !== 'online' || listing.error || !this.current(connection) || !windows)
+      return listing
     return {
-      ...resource,
-      spaces: resource.spaces.map((space) => ({
+      ...listing,
+      spaces: listing.spaces.map((space) => ({
         ...space,
-        windows: space.windows.map((window) => {
+        terminals: space.terminals.map((window) => {
           const known = windows.get(window.id)
           if (!known) return window
           const panes = window.panes.map((pane) => {

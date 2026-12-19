@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { windowAutomation } from '../../composables/terminal/window-automation'
+import { removeAutomation, windowAutomation } from '../../composables/terminal/window-automation'
 import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +8,7 @@ import type { NodeProps } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { NodeResizer } from '@vue-flow/node-resizer'
-import { logWindow } from '../../../../shared/log-line'
+import { logIdentifier } from '../../../../shared/log-line'
 import { log } from '../../utils/diagnostics/log'
 import UploadProgress from '../UploadProgress.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
@@ -105,13 +105,13 @@ const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
-const app = computed(() => capturedApp(props.data.runtimeId, props.data.windowId))
+const app = computed(() => capturedApp(props.data.terminalId))
 const captureHost = ref<HTMLElement>()
 const trustedApp = computed(
   () =>
     !!app.value &&
     (app.value.preview !== 'static' ||
-      captureTrusted(props.data.runtimeId, props.data.windowId, app.value.id) ||
+      captureTrusted(props.data.terminalId, app.value.id) ||
       isMarkdownFile(new URL(app.value.url).pathname)),
 )
 function withTrustedApp(run: (url: string) => void) {
@@ -120,7 +120,7 @@ function withTrustedApp(run: (url: string) => void) {
   if (!current) return
   const execute = () => {
     if (!isCurrentApi(context) || app.value?.id !== current.id) return
-    if (!trustedApp.value) trustCapture(props.data.runtimeId, props.data.windowId, current.id)
+    if (!trustedApp.value) trustCapture(props.data.terminalId, current.id)
     run(current.url)
   }
   if (trustedApp.value) execute()
@@ -141,11 +141,11 @@ const showApp = computed(
     status.value.status === 'connected',
 )
 function showCapturedApp() {
-  setCaptureVisible(props.data.runtimeId, props.data.windowId, true)
+  setCaptureVisible(props.data.terminalId, true)
 }
 function returnToTerminal() {
   const current = terminal
-  setCaptureVisible(props.data.runtimeId, props.data.windowId, false)
+  setCaptureVisible(props.data.terminalId, false)
   nextTick(() => {
     if (!showApp.value && host.value?.isConnected && terminal === current) current?.focus()
   })
@@ -160,8 +160,7 @@ async function stopCapturedApp() {
   captureError.value = ''
   try {
     await api(`/api/captured-apps/${current.id}/stop`, { method: 'POST', body: '{}' })
-    if (app.value?.id === current.id)
-      setCaptureVisible(props.data.runtimeId, props.data.windowId, false)
+    if (app.value?.id === current.id) setCaptureVisible(props.data.terminalId, false)
   } catch (error) {
     if (app.value?.id === current.id)
       captureError.value = error instanceof Error ? error.message : String(error)
@@ -192,7 +191,7 @@ const status = ref<TerminalStatus>(
 const closed = computed(() => props.data.closed || status.value.status === 'closed')
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
-const muted = computed(() => dnd.windowMuted(props.data.runtimeId, props.data.windowId))
+const muted = computed(() => dnd.windowMuted(props.data.terminalId))
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => !!props.data.mobile && props.data.focus)
 const modifiers = computed(() => status.value.modifiers || emptyModifiers())
@@ -201,7 +200,7 @@ const reconnecting = computed(
 )
 const keepTerminal = computed(
   () =>
-    (!!closed.value && !!cachedTerminalView(props.data.runtimeId, props.data.windowId)) ||
+    (!!closed.value && !!cachedTerminalView(props.data.terminalId)) ||
     props.data.available ||
     (!!props.data.runtimeOffline && (status.value.status === 'connected' || reconnecting.value)),
 )
@@ -296,7 +295,7 @@ const loading = computed(
 )
 watch(loading, (on) =>
   log('loading', {
-    w: logWindow({ runtimeId: props.data.runtimeId, windowId: props.data.windowId }),
+    w: logIdentifier(props.data.terminalId),
     on,
     opaque: firstFrame.value,
   }),
@@ -434,7 +433,7 @@ function contentPointerDown(event: PointerEvent) {
   else if (event.pointerType !== 'touch') terminal?.focus()
 }
 // The composer is a window-owned note shown over the terminal; it never resizes the grid.
-const composerTarget = () => ({ runtimeId: props.data.runtimeId, windowId: props.data.windowId })
+const composerTarget = () => ({ terminalId: props.data.terminalId })
 const composer = useComposer(composerTarget)
 const composerOpen = ref(false)
 const composerPanel = ref<InstanceType<typeof TerminalComposer>>()
@@ -457,9 +456,7 @@ const assetsFocus = ref<string>()
 const assetsFocusSeq = ref(0)
 /** When the list opened: its skeleton counts its wait from here, not from when it mounted. */
 const assetsShownAt = ref(0)
-const assetsUnseen = computed(
-  () => !assetsOpen.value && assets.unseen(props.data.runtimeId, props.data.windowId),
-)
+const assetsUnseen = computed(() => !assetsOpen.value && assets.unseen(props.data.terminalId))
 // On desktop, Assets take keyboard focus until closed.
 const assetsDropDown = ref<{ focus(): void }>()
 function closeAssets(focusTerminal = false) {
@@ -481,10 +478,19 @@ watch(assetsDropDown, (dropDown) => {
 watch(composerOpen, (open) => {
   if (open) assetsOpen.value = false
 })
+// If the runtime and channel both went down, a released takeover cannot reach this card.
+watch(
+  () => props.data.runtimeOffline && status.value.status !== 'connected',
+  (offline) => {
+    const id = props.data.terminalId
+    if (offline && windowAutomation(id)?.takeover) removeAutomation(id)
+  },
+  { immediate: true },
+)
 const canCompose = computed(
   () =>
     !showApp.value &&
-    keepTerminal.value &&
+    (keepTerminal.value || !!props.data.runtimeOffline) &&
     !closed.value &&
     !mobilePreview.value &&
     !maximizedElsewhere.value &&
@@ -510,8 +516,7 @@ const attention = computed(() => ({
 const recording = useRecordingControl(
   () => ({
     runtimeId: props.data.runtimeId,
-    spaceId: props.data.spaceId,
-    windowId: props.data.windowId,
+    terminalId: props.data.terminalId,
   }),
   () => status.value.status === 'connected' && !!props.data.available,
 )
@@ -714,8 +719,7 @@ watch(scene.reveal.terminalAssets, (request) => {
     !request ||
     (request.mode === 'maximized' ? !props.data.focus : !!props.data.focus) ||
     maximizedElsewhere.value ||
-    request.runtimeId !== props.data.runtimeId ||
-    request.windowId !== props.data.windowId ||
+    request.terminalId !== props.data.terminalId ||
     !showAssets.value ||
     mobilePreview.value
   )
@@ -852,8 +856,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
     ]"
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
-    :data-space-id="data.spaceId"
-    :data-window-id="data.windowId"
+    :data-terminal-id="data.terminalId"
     :data-connection-status="closed ? 'closed' : keepTerminal ? status.status : 'unavailable'"
     :data-presentation="maximizedElsewhere ? 'paused' : data.focus ? 'maximized' : 'normal'"
     :data-program-status="muted ? 'unknown' : data.status"
@@ -1110,7 +1113,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
             :focus="assetsFocus"
             :focus-seq="assetsFocusSeq"
             :since="assetsShownAt"
-            :window="{ runtimeId: data.runtimeId, windowId: data.windowId }"
+            :window="{ runtimeId: data.runtimeId, terminalId: data.terminalId }"
           />
         </TerminalDropDown>
       </Transition>
@@ -1126,7 +1129,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :hold-input="holdInput"
           :error="composerError"
           :sending="composerSending"
-          :read-only="!!windowAutomation(data.runtimeId, data.windowId)?.takeover"
+          :read-only="!!windowAutomation(data.terminalId)?.takeover"
           @close="closeComposer(true)"
           @send="sendComposer"
           @edited="composerError = ''"
@@ -1278,7 +1281,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
     />
     <MobileKeyboard
       v-if="mobileFocus && !showApp"
-      :session-key="`${data.runtimeId}/${data.windowId}`"
+      :session-key="data.terminalId"
       :disabled="!data.available || status.status !== 'connected' || maximizedElsewhere"
       :modifiers="modifiers"
       :touch-mode="status.touchMode || 'scroll'"

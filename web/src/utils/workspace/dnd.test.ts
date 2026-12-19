@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentNotificationAllowed, windowDndKey } from './dnd.ts'
+import { agentNotificationAllowed } from './dnd.ts'
 
 const quiet = new Set(['muted'])
 
@@ -48,20 +48,5 @@ test('the notice is held back only while every canvas showing the terminal is qu
       canvasMuted: (canvasId) => canvasId !== 'custom',
     }),
     true,
-  )
-})
-
-test('a window and a canvas of the same id keep distinct quiet marks', () => {
-  assert.equal(windowDndKey('runtime', 'window'), 'runtime/window')
-  assert.notEqual(windowDndKey('runtime', 'window'), windowDndKey('runtime', 'other'))
-  assert.notEqual(
-    windowDndKey('runtime-a', 'window'),
-    windowDndKey('runtime-b', 'window'),
-    'the same window id on another runtime keeps its own quiet mark',
-  )
-  assert.notEqual(
-    windowDndKey('runtime', 'window'),
-    windowDndKey('connection', 'window'),
-    'a connection id never stands in for the runtime owning the window',
   )
 })

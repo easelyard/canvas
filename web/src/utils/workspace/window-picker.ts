@@ -1,15 +1,13 @@
-import type { Connection, Runtime, RuntimeResource, WindowResource } from '../../api/types.ts'
+import type { Connection, Runtime, RuntimeSnapshot, TerminalSnapshot } from '../../api/types.ts'
 import { windowLabel } from './window-title.ts'
 
-export interface PickerWindow extends WindowResource {
-  key: string
+export interface PickerWindow extends TerminalSnapshot {
   added: boolean
-  runtimeId: string
 }
 export interface PickerSpace {
   id: string
   name: string
-  windows: PickerWindow[]
+  terminals: PickerWindow[]
   eligible: string[]
 }
 /** A runtime group: a connection's runtime with the spaces its listing shows. */
@@ -23,7 +21,7 @@ interface PickerGroup {
 export function pickerGroups(
   connections: readonly Connection[],
   runtimes: readonly Runtime[],
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
   query: string,
   existing: ReadonlySet<string>,
   includeEmptyRuntimes = false,
@@ -34,25 +32,23 @@ export function pickerGroups(
       .filter((runtime) => runtime.connectionId === connection.id)
       .flatMap((runtime) => {
         const name = `${connection.name} / ${runtime.name}`
-        const resource = resources.find((item) => item.id === runtime.id)
-        const spaces = (resource?.spaces || []).flatMap((space) => {
-          const windows = space.windows
+        const listing = topology.find((item) => item.id === runtime.id)
+        const spaces = (listing?.spaces || []).flatMap((space) => {
+          const terminals = space.terminals
             .filter((window) =>
               `${name} ${space.name} ${windowLabel(window)}`.toLocaleLowerCase().includes(search),
             )
             .map((window) => ({
               ...window,
-              key: `${runtime.id}/${space.id}/${window.id}`,
-              runtimeId: runtime.id,
-              added: existing.has(`${runtime.id}/${window.id}`),
+              added: existing.has(window.id),
             }))
-          return windows.length
+          return terminals.length
             ? [
                 {
                   id: space.id,
                   name: space.name,
-                  windows,
-                  eligible: windows.filter((window) => !window.added).map((window) => window.key),
+                  terminals,
+                  eligible: terminals.filter((window) => !window.added).map((window) => window.id),
                 },
               ]
             : []
@@ -69,16 +65,6 @@ export function pickerGroups(
           : []
       }),
   )
-}
-/** The one value a single choice emits for a window: its runtime and window, never its space. */
-export const pickerWindowChoice = (runtimeId: string, windowId: string) =>
-  `${runtimeId}/${windowId}`
-
-/** What a single choice value says: the runtime chosen, or one of its windows. */
-export function pickerChoice(value: string): { runtimeId: string; windowId?: string } | undefined {
-  const [runtimeId, windowId] = value.split('/')
-  if (!runtimeId) return
-  return { runtimeId, ...(windowId ? { windowId } : {}) }
 }
 export function pickerChecked(
   keys: readonly string[],

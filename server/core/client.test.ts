@@ -282,6 +282,25 @@ test('missed-event recovery uses its own snapshot and does not replay old comple
   }
 })
 
+test('moving a tab between spaces keeps its stream and routes pane actions to its new space', async () => {
+  const f = fixture()
+  const client = await open(f)
+  try {
+    const source = f.document.spaces[0]!
+    f.document.spaces.push({ ...source, id: 'other', tabs: source.tabs.splice(0) })
+    f.controls.documentVersion++
+    await f.event('doc', {})
+    await client.paneAction(
+      { bootId: 'core', paneId: 'pane', name: '' },
+      { action: 'rename', name: 'Moved' },
+    )
+    assert.equal(client.completionSnapshot()?.windows[0]?.panes[0]?.name, 'Moved')
+    assert.deepEqual(f.attached, ['t1'])
+  } finally {
+    client.kill()
+  }
+})
+
 test('document refresh and pane-action results cannot replace the ordered terminal mirror with a future list', async () => {
   const f = fixture(false, 20)
   const client = await open(f)
@@ -317,14 +336,13 @@ test('document refresh and pane-action results cannot replace the ordered termin
   }
 })
 
-test('native lifecycle events preserve unrelated terminals, replace restarted streams and remove synthetic tabs', async () => {
+test('native lifecycle events ignore unplaced terminals and replace restarted streams', async () => {
   const f = fixture(false, 20)
-  f.document.spaces = []
   const opening = createCoreClient({
     rpc: f.rpc,
     layout: f.layout,
-    spaceId: 'core:unplaced',
-    tabId: 't1',
+    spaceId: 'space',
+    tabId: 'tab',
     cols: 20,
     rows: 6,
   })
@@ -338,13 +356,13 @@ test('native lifecycle events preserve unrelated terminals, replace restarted st
     const other = { ...structuredClone(f.terminal), address: 't2', turn: 7 }
     await f.notification('event', { terminal: 't2', type: 'created', data: other }, 21)
     const windows = client.completionSnapshot()!.windows
-    assert.equal(windows.find((window) => window.id === 't1')?.panes[0]?.stateSequence, 0)
-    assert.equal(windows.find((window) => window.id === 't2')?.panes[0]?.stateSequence, 7)
+    assert.equal(windows.find((window) => window.id === 'tab')?.panes[0]?.stateSequence, 0)
+    assert.equal(windows.length, 1)
     assert.equal(f.controls.listCalls, 0, 'lifecycle records do not sample unrelated future state')
     await f.event('status', { status: null }, 22)
     await f.event('lost', { reason: 'signaled', exit_code: null, signal: 9, finished_ms: null }, 23)
     assert.equal(
-      client.completionSnapshot()?.windows.find((window) => window.id === 't1')?.status,
+      client.completionSnapshot()?.windows.find((window) => window.id === 'tab')?.status,
       'unknown',
     )
     await f.notification(
@@ -358,7 +376,7 @@ test('native lifecycle events preserve unrelated terminals, replace restarted st
     )
     assert(
       !client.completionSnapshot()?.windows.some((window) => window.id === 't2'),
-      'finished records leave the synthetic live-terminal layout',
+      'unplaced terminals never appear in the layout',
     )
     Object.assign(f.terminal, { turn: 2, status: { state: 'working' }, pid: 999 })
     await f.event('restarted', structuredClone(f.terminal), 25)
@@ -371,11 +389,12 @@ test('native lifecycle events preserve unrelated terminals, replace restarted st
     await tick()
     await tick()
     assert.equal((await shownContent(client))?.[0]?.lines[0]?.trim(), 'AFTER')
+    f.terminals.length = 0
     await f.event('removed', {}, 26)
     assert.deepEqual(
       exits,
       [{ exitCode: 0, reason: 'removed' }],
-      'removing the last synthetic native tab closes its view',
+      'removing the last native tab closes its view',
     )
   } finally {
     client.kill()

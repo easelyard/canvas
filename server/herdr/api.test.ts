@@ -197,7 +197,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     closeWindow,
     createSpace,
     createWindow,
-    listResources,
+    snapshot: readRuntime,
     nativeSocketForRuntime,
     openTerminal,
     renameSpace,
@@ -285,7 +285,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   useLocalMachine(t)
   assert.deepEqual(await localHerdrSockets(runtime), paths)
   assert.equal(await nativeSocketForRuntime(runtime), paths.api)
-  const resources = await listResources(runtime)
+  const resources = await readRuntime(runtime)
   assert.equal(resources.status, 'online')
   assert.equal(
     resources.serverVersion,
@@ -294,7 +294,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   )
   for (const version of [undefined, null, 999, '', ' ', '0.9.5\x00bad', 'v'.repeat(129)]) {
     snapshot.version = version
-    const unknown = await listResources(runtime)
+    const unknown = await readRuntime(runtime)
     assert.equal(
       unknown.status,
       'online',
@@ -304,12 +304,12 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   }
   snapshot.version = '0.9.6'
   assert.equal(
-    (await listResources(runtime)).serverVersion,
+    (await readRuntime(runtime)).serverVersion,
     '0.9.6',
     'a restarted or upgraded server updates its version on the next resource snapshot',
   )
   snapshotUnavailable = true
-  const offline = await listResources(runtime)
+  const offline = await readRuntime(runtime)
   assert.equal(offline.status, 'offline')
   assert.equal(
     offline.serverVersion,
@@ -318,7 +318,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   )
   snapshotUnavailable = false
   assert.equal(
-    (await listResources(runtime)).serverVersion,
+    (await readRuntime(runtime)).serverVersion,
     '0.9.6',
     'reconnection obtains the current server version',
   )
@@ -326,7 +326,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     requests.every((request) => request.method === 'session.snapshot'),
     'version discovery sends no extra probe, CLI command or terminal attachment',
   )
-  const windows = resources.spaces[0]!.windows
+  const windows = resources.spaces[0]!.terminals
   assert.deepEqual(
     windows.map((window) => window.id),
     ['w1:t1', 'w1:t2'],
@@ -341,7 +341,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   )
   assert.equal(windows[1]!.status, 'done', 'tabs without pane details retain their native status')
   snapshot.panes[1]!.agent_status = 'blocked'
-  assert.equal((await listResources(runtime)).spaces[0]!.windows[0]!.status, 'attention')
+  assert.equal((await readRuntime(runtime)).spaces[0]!.terminals[0]!.status, 'attention')
   const handle = await openTerminal(runtime, 'w1', 'w1:t1')
   assert.equal(typeof handle.connect, 'function')
   await handle.cleanup()
@@ -402,22 +402,26 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
       {} as TerminalManager,
     )
     const call = (path: string, method: string, body: unknown) =>
-      app.request(`http://localhost/api/runtimes/${storedRuntime.id}/${path}`, {
-        method,
-        headers: {
-          Host: 'localhost',
-          Origin: 'http://localhost',
-          Authorization: 'Bearer creation-fixture',
-          'Content-Type': 'application/json',
+      app.request(
+        path.startsWith('/')
+          ? `http://localhost${path}`
+          : `http://localhost/api/runtimes/${storedRuntime.id}/${path}`,
+        {
+          method,
+          headers: {
+            Host: 'localhost',
+            Origin: 'http://localhost',
+            Authorization: 'Bearer creation-fixture',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify(body),
-      })
-    for (const body of [{}, { name: '  ', sourceSpaceId: 'w1' }]) {
+      )
+    const referenceTerminalId = store.registerTerminal(storedRuntime.id, 'w1', 'w1:t1', 'Test')
+    for (const body of [{}, { name: '  ', referenceTerminalId }]) {
       const response = await call('spaces', 'POST', body)
       assert.equal(response.status, 201)
       assert.deepEqual(await response.json(), {
-        spaceId: 'w2',
-        windowId: 'w2:t1',
         terminalId: store.terminalId(storedRuntime.id, 'w2:t1'),
       })
       assert.equal(
@@ -426,22 +430,20 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
         'blank names preserve native automatic naming',
       )
     }
-    const createdTab = await call('spaces/w1/windows', 'POST', {})
+    const createdTab = await call('spaces/w1/terminals', 'POST', {})
     assert.equal(createdTab.status, 201)
     assert.deepEqual(await createdTab.json(), {
-      spaceId: 'w1',
-      windowId: 'w1:t3',
       terminalId: store.terminalId(storedRuntime.id, 'w1:t3'),
     })
-    for (const path of ['spaces/w1', 'spaces/w1/windows/w1:t1'])
+    for (const path of ['spaces/w1', `/api/terminals/${referenceTerminalId}`])
       for (const body of [{}, { name: '  ' }])
         assert.equal(
           (await call(path, 'PATCH', body)).status,
           400,
           'renaming still requires a name',
         )
-    assert.equal((await call('spaces', 'POST', { sourceSpaceId: 'missing' })).status, 400)
-    assert.equal((await call('spaces/w1/windows', 'POST', { name: 42 })).status, 400)
+    assert.equal((await call('spaces', 'POST', { referenceTerminalId: 'missing' })).status, 400)
+    assert.equal((await call('spaces/w1/terminals', 'POST', { name: 42 })).status, 400)
   } finally {
     store.close()
   }
@@ -449,7 +451,7 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
 
 test('an endpoint that answered with an error is kept; one that cannot be reached is looked up again', async (t) => {
   const { releaseConnection } = await import('../lifecycle.ts')
-  const { listResources, renameWindow } = await import('../runtimes.ts')
+  const { snapshot: readRuntime, renameWindow } = await import('../runtimes.ts')
   const root = await mkdtemp(join(tmpdir(), 'cv-endpoint-')),
     clients = new Set<Socket>(),
     servers: ReturnType<typeof createServer>[] = []
@@ -517,7 +519,7 @@ test('an endpoint that answered with an error is kept; one that cannot be reache
   const runtime = testRuntimeConnection(connection, { herdrSocket: join(root, 'herdr.sock') })
   useLocalMachine(t)
   const label = async () => {
-    const listed = await listResources(runtime)
+    const listed = await readRuntime(runtime)
     return listed.status === 'online' ? listed.spaces[0]?.name : listed.status
   }
   assert.equal(await label(), 'first')

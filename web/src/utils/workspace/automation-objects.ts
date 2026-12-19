@@ -28,10 +28,7 @@ export function sessionObjects(session: AutomationSessionView, edits: Edit[]) {
     return item
   }
   for (const terminal of session.terminals) {
-    const item = get(
-      terminal.terminalId ?? terminal.runtimeId + '/' + terminal.windowId,
-      'terminal',
-    )
+    const item = get(terminal.terminalId, 'terminal')
     item.terminal = terminal
     item.assigned = !!terminal.access
     item.name = terminal.window

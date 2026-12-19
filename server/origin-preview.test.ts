@@ -86,10 +86,11 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     name: 'Herdr',
     runtime: 'herdr',
   })
+  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'Window')
   const downloads = new OpenDownloadService({
     createUpload: (metadata) => assets.begin(metadata),
     readTemporary: (id, range) => assets.readTemporary(id, range),
-    resources: async () => {
+    topology: async () => {
       throw new Error('Not used by file previews')
     },
     runtimes: () => [],
@@ -142,7 +143,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
         staged: {
           kind: 'cli',
           runtimeId: runtime.id,
-          windowId: 'window',
+          terminalId,
           connection: 'S',
         },
         ...(includeOrigin ? { origin } : {}),
@@ -213,6 +214,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     name,
     store,
     connection,
+    terminalId,
     captures,
     previews,
     assets,
@@ -350,7 +352,7 @@ test('only browser previews expire after idle time, and successful access extend
     publicBase: f.base,
     session: 'owner',
     port: 12345,
-    windowId: 'window',
+    terminalId: f.terminalId,
   })
   await ordinary.ready()
   t.mock.timers.setTime(now + 800)

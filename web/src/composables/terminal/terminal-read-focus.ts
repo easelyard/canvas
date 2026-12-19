@@ -2,14 +2,7 @@ import { shallowRef, watch } from 'vue'
 import { log } from '../../utils/diagnostics/log.ts'
 import { sameCompletion } from '../../../../shared/completion.ts'
 import type { PaneFocus, WindowFocus } from '../../utils/workspace/completion-focus.ts'
-import {
-  interactive,
-  online,
-  paused,
-  sessions,
-  windowSessions,
-  type Session,
-} from './terminal-session.ts'
+import { interactive, online, paused, sessions, type Session } from './terminal-session.ts'
 
 // Which pane the user is reading: the focused pane of the window that has logical attention,
 // while its card is really on screen. A completion painted there is reported as read.
@@ -29,8 +22,8 @@ watch(
 
 /** Logical attention is independent of the DOM keyboard/input controller. */
 export function prepareTerminalReadFocus(focus: WindowFocus) {
-  for (const session of windowSessions(focus.runtimeId, focus.windowId)) {
-    if (!online(session)) continue
+  const session = sessions.get(focus.terminalId)
+  if (session && online(session)) {
     session.readGeneration = (session.readGeneration || 0) + 1
     session.readGesture = true
     session.completion = undefined
@@ -51,11 +44,7 @@ export function setTerminalReadFocus(focus?: WindowFocus) {
   refreshReadFocus()
 }
 export function refreshReadFocus() {
-  const session =
-    logicalFocus &&
-    [...windowSessions(logicalFocus.runtimeId, logicalFocus.windowId)].find(
-      (session) => session.host?.isConnected,
-    )
+  const session = logicalFocus && sessions.get(logicalFocus.terminalId)
   const host = session?.host
   if (host !== readHost) {
     readObserver?.disconnect()
@@ -95,8 +84,7 @@ export function refreshReadFocus() {
   const previous = terminalReadFocus.value
   if (
     !previous ||
-    previous.runtimeId !== next.runtimeId ||
-    previous.windowId !== next.windowId ||
+    previous.terminalId !== next.terminalId ||
     previous.paneId !== next.paneId ||
     !sameCompletion(previous.painted, next.painted)
   )
@@ -136,11 +124,7 @@ export function reportViewState(session: Session) {
     !session.editing &&
     !session.appShowing
   const focus = terminalReadFocus.value
-  const focused =
-    visible &&
-    !!focus &&
-    focus.runtimeId === session.resource.runtimeId &&
-    focus.windowId === session.resource.windowId
+  const focused = visible && !!focus && focus.terminalId === session.target.terminalId
   if (session.reportedVisible === visible && session.reportedFocused === focused) return
   session.reportedVisible = visible
   session.reportedFocused = focused

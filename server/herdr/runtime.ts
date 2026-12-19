@@ -1,4 +1,4 @@
-// The herdr runtime: its sockets, resources, operations and windows.
+// The herdr runtime: its sockets, list, operations and windows.
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import type { RuntimeConnection } from '../state.ts'
@@ -21,7 +21,7 @@ import { onRelease } from '../lifecycle.ts'
 import { discoverRuntime, forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
-  type PaneResource,
+  type PaneSnapshot,
   type Runtime,
   type RuntimeListing,
   type TerminalControl,
@@ -84,7 +84,6 @@ const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) =
   try {
     const api = await herdrApi(connection, signal)
     const watching = watchHerdr(api, {
-      reading: handlers.reading,
       snapshot: (result, read) => handlers.snapshot(listing(connection, result), read),
       pane: (record) => titles.update(record),
       ended(error) {
@@ -134,10 +133,7 @@ function name(value: string): string {
   return value.trim()
 }
 
-async function resources(
-  connection: RuntimeConnection,
-  signal?: AbortSignal,
-): Promise<RuntimeListing> {
+async function list(connection: RuntimeConnection, signal?: AbortSignal): Promise<RuntimeListing> {
   return listing(connection, await requestHerdr(connection, 'session.snapshot', {}, signal))
 }
 
@@ -180,10 +176,10 @@ function listing(connection: RuntimeConnection, response: Record<string, unknown
   const spaces = snapshot.workspaces.map((workspace) => ({
     id: workspace.workspace_id,
     name: workspace.label || workspace.workspace_id,
-    windows: snapshot.tabs
+    terminals: snapshot.tabs
       .filter((tab) => tab.workspace_id === workspace.workspace_id)
       .map((tab) => {
-        const panes: PaneResource[] = snapshot.panes
+        const panes: PaneSnapshot[] = snapshot.panes
           .filter((pane) => pane.tab_id === tab.tab_id)
           .map((pane, index) => ({
             id: pane.pane_id,
@@ -206,7 +202,7 @@ function listing(connection: RuntimeConnection, response: Record<string, unknown
         }
       }),
   }))
-  // This is the connected server's build identity, already included in its resource snapshot.
+  // This is the connected server's build identity, already included in its listing snapshot.
   const version = typeof snapshot.version === 'string' ? snapshot.version.trim() : ''
   const serverVersion =
     version && version.length <= 128 && !/[\x00-\x1f\x7f-\x9f]/u.test(version) ? version : undefined
@@ -228,10 +224,10 @@ function createdWindow(response: Record<string, unknown>): { spaceId: string; wi
 }
 
 async function requireSpace(connection: RuntimeConnection, spaceId: string, windowId?: string) {
-  const { spaces } = await resources(connection)
+  const { spaces } = await list(connection)
   const space = spaces.find((space) => space.id === spaceId)
   if (!space) throw new Error('Space no longer exists; refresh the overview')
-  if (windowId && !space.windows.some((window) => window.id === windowId))
+  if (windowId && !space.terminals.some((window) => window.id === windowId))
     throw new Error('Window no longer belongs to this space; refresh the overview')
   return space
 }
@@ -356,11 +352,11 @@ const control: TerminalControl = {
 export const herdrRuntime: Runtime = {
   control,
   async version(connection, signal) {
-    const { serverVersion } = await resources(connection, signal)
+    const { serverVersion } = await list(connection, signal)
     if (!serverVersion) throw new Error('Herdr did not report a server version')
     return serverVersion
   },
-  resources: (connection) => resources(connection),
+  list: (connection) => list(connection),
   nativeSocket: async (connection) =>
     (await rememberEndpoint(connection, () => discoverHerdrSockets(connection))).api,
   watch,
@@ -386,14 +382,14 @@ export const herdrRuntime: Runtime = {
     // that survived in another space, or infer removal from a failed discovery.
     let after
     try {
-      after = await resources(connection)
+      after = await list(connection)
     } catch {
       return []
     }
     const remaining = new Set(
-      after.spaces.flatMap((space) => space.windows.map((window) => window.id)),
+      after.spaces.flatMap((space) => space.terminals.map((window) => window.id)),
     )
-    return space.windows.map((window) => window.id).filter((id) => !remaining.has(id))
+    return space.terminals.map((window) => window.id).filter((id) => !remaining.has(id))
   },
   async createWindow(connection, spaceId, label) {
     await requireSpace(connection, spaceId)

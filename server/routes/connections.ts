@@ -28,24 +28,26 @@ export const connectionsApi = new Hono<AppEnv>()
     const opened = options.openUrl?.(getConnection(value.connectionId), value.url, c.var.session)
     return opened ? c.json(opened) : c.json({ error: 'Web forwarding is unavailable' }, 503)
   })
-  .get('/api/resources', async (c) => {
+  .get('/api/topology', async (c) => {
     const { store, terminals, options } = c.var.app
-    const resources = await Promise.all(
+    const listings = await Promise.all(
       store.list<Runtime>('runtime').map(async (item) => {
         const { runtime } = store.requireRuntime(item.id)
-        const read = await runtimes.listResources(runtime)
+        const read = await runtimes.snapshot(runtime)
         const current = store.resolveRuntime(runtime.id)?.runtime
         if (!current || connectionKey(current) !== connectionKey(runtime)) return
-        const listed = options.completionReads?.projectResources(runtime, read) || read
-        const resource = runtimes.publicResources(
-          store,
-          runtimes.withProgress(listed, terminals.progress(runtime.id)),
+        const listed = options.completionReads?.projectTopology(runtime, read) || read
+        const listing = runtimes.publicTopology(
+          runtimes.withProgress(
+            runtimes.topology(store, runtime, listed),
+            terminals.progress(runtime.id),
+          ),
         )
-        options.watchers?.answered(resource)
-        return resource
+        options.watchers?.answered(listing)
+        return listing
       }),
     )
-    return c.json({ runtimes: resources.filter(Boolean) })
+    return c.json({ runtimes: listings.filter(Boolean) })
   })
   .post('/api/connections', async (c) => {
     const { store } = c.var.app

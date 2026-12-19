@@ -47,7 +47,6 @@ export interface CoreTab {
   name: string
   root: CoreNode
   machine?: string
-  synthetic?: boolean
   [key: string]: unknown
 }
 export interface CoreSpace {
@@ -56,7 +55,6 @@ export interface CoreSpace {
   folder: string
   tabs: CoreTab[]
   machine?: string
-  synthetic?: boolean
   [key: string]: unknown
 }
 export interface CoreDocument {
@@ -95,7 +93,6 @@ export interface CoreProjection {
   splits: PaneSurfaceSplit[]
 }
 
-const UNPLACED = 'core:unplaced'
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -152,22 +149,22 @@ export function parseDocument(value: unknown): CoreDocument {
   const doc = clone(value) as unknown as CoreDocument
   doc.spaces ??= []
   const ids = new Set<string>()
-  const resources = new Set<string>()
+  const layoutIds = new Set<string>()
   for (const space of doc.spaces) {
     if (
       !object(space) ||
       !validId(space.id) ||
-      resources.has(space.id) ||
+      layoutIds.has(space.id) ||
       !Array.isArray(space.tabs)
     )
       throw new Error('Invalid herdr-app space')
-    resources.add(space.id)
+    layoutIds.add(space.id)
     space.name = text(space.name)
     space.folder = text(space.folder)
     for (const tab of space.tabs) {
-      if (!object(tab) || !validId(tab.id) || resources.has(tab.id))
+      if (!object(tab) || !validId(tab.id) || layoutIds.has(tab.id))
         throw new Error('Invalid herdr-app tab')
-      resources.add(tab.id)
+      layoutIds.add(tab.id)
       tab.name = text(tab.name)
       validateNode(tab.root, ids)
     }
@@ -230,31 +227,6 @@ function qualifiedDocument(doc: CoreDocument, machine?: string): CoreSpace[] {
 /** Layout projection is separate from the ordered native terminal mirror. */
 export function projectCoreSnapshot(snapshot: Omit<CoreSnapshot, 'spaces'>): CoreSnapshot {
   const spaces = snapshot.documents.flatMap((item) => qualifiedDocument(item.value, item.on))
-  const placed = new Set(
-    spaces.flatMap((space) =>
-      space.tabs.flatMap((tab) =>
-        panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
-      ),
-    ),
-  )
-  const unplaced = snapshot.terminals.filter(
-    (item) => item.state === 'live' && !placed.has(item.address),
-  )
-  if (unplaced.length) {
-    const tabs = unplaced.map((item) => ({
-      id: item.address,
-      name: item.name || item.title || item.address,
-      root: {
-        id: item.address,
-        type: 'row',
-        children: [terminalNode(item.address, `core-pane:${item.address}`)],
-      },
-      synthetic: true,
-    }))
-    const existing = spaces.find((space) => space.id === UNPLACED)
-    if (existing) existing.tabs.push(...tabs)
-    else spaces.push({ id: UNPLACED, name: 'Terminals', folder: '', synthetic: true, tabs })
-  }
   return { ...snapshot, spaces }
 }
 
@@ -288,7 +260,7 @@ export function coreWindowMetadata(
       name: pane.title || terminal?.name || pane.terminal || `Pane ${index + 1}`,
       active: pane.id === (focusedPane || all[0]?.id),
       status,
-      ...(pane.terminal ? { terminalId: pane.terminal } : {}),
+      ...(pane.terminal ? { nativeTerminalAddress: pane.terminal } : {}),
       ...(terminal?.status?.app ? { agent: terminal.status.app } : {}),
       terminalTitle: terminal?.title || '',
       stateSequence: turn,
@@ -504,11 +476,11 @@ export class CoreLayout {
     })
   }
 
-  resources(snapshot: CoreSnapshot) {
+  list(snapshot: CoreSnapshot) {
     return snapshot.spaces.map((space) => ({
       id: space.id,
       name: space.name || this.spaceName(snapshot, space),
-      windows: space.tabs
+      terminals: space.tabs
         .map((tab) => coreWindowMetadata(snapshot, tab.id)!)
         .map((window) => ({
           id: window.id,
@@ -697,34 +669,6 @@ export class CoreLayout {
     }
   }
 
-  private async materialize(tab: CoreTab, authorized = () => true): Promise<void> {
-    if (!tab.synthetic) return
-    await this.write(
-      undefined,
-      (doc) => {
-        let space = doc.spaces.find((item) => item.id === UNPLACED)
-        if (!space) {
-          space = { id: UNPLACED, name: 'Terminals', folder: '', tabs: [] }
-          doc.spaces.push(space)
-        }
-        const existing = space.tabs.find((item) => item.id === tab.id)
-        if (existing) {
-          if (
-            JSON.stringify(panes(existing).map((item) => item.terminal)) !==
-            JSON.stringify(panes(tab).map((item) => item.terminal))
-          )
-            throw changed()
-          return
-        }
-        const value = clone(tab)
-        delete value.synthetic
-        delete value.machine
-        space.tabs.push(value)
-      },
-      authorized,
-    )
-  }
-
   private async discard(address: string, error: unknown): Promise<never> {
     // A failed reply does not prove a failed write. Never stop a terminal whose
     // successful layout save (or another client's adoption) we can still observe.
@@ -780,11 +724,11 @@ export class CoreLayout {
   ): Promise<{ spaceId: string; windowId: string }> {
     name = label(name)
     const snapshot = await this.snapshot()
-    const connection = sourceSpaceId ? this.target(snapshot, sourceSpaceId).space : undefined
-    const on = connection?.machine,
+    const source = sourceSpaceId ? this.target(snapshot, sourceSpaceId).space : undefined
+    const on = source?.machine,
       id = `s-${randomUUID()}`,
       tab = `t-${randomUUID()}`
-    const folder = connection ? this.folderFor(snapshot, connection, referenceWindowId) : {}
+    const folder = source ? this.folderFor(snapshot, source, referenceWindowId) : {}
     const started = await this.start(folder.cwd, on),
       used = started.cwd || folder.cwd || '',
       address = started.address
@@ -822,11 +766,7 @@ export class CoreLayout {
       address = started.address
     try {
       await this.write(on, (doc) => {
-        let target = doc.spaces.find((item) => item.id === local(spaceId, on))
-        if (!target && space.synthetic) {
-          target = { id: spaceId, name: space.name, folder: folder.cwd || space.folder, tabs: [] }
-          doc.spaces.push(target)
-        }
+        const target = doc.spaces.find((item) => item.id === local(spaceId, on))
         if (!target) throw changed()
         target.tabs.push(tabNode(id, name, local(address, on)))
       })
@@ -838,8 +778,7 @@ export class CoreLayout {
   }
 
   async renameSpace(spaceId: string, name: string): Promise<void> {
-    const { space, on } = this.target(await this.snapshot(), spaceId)
-    if (space.synthetic) for (const tab of space.tabs) await this.materialize(tab)
+    const { on } = this.target(await this.snapshot(), spaceId)
     await this.write(on, (doc) => {
       const target = doc.spaces.find((item) => item.id === local(spaceId, on))
       if (!target) throw changed()
@@ -848,8 +787,7 @@ export class CoreLayout {
   }
 
   async renameWindow(spaceId: string, tabId: string, name: string): Promise<void> {
-    const { tab, on } = this.target(await this.snapshot(), spaceId, tabId)
-    if (tab!.synthetic) await this.materialize(tab!)
+    const { on } = this.target(await this.snapshot(), spaceId, tabId)
     await this.write(on, (doc) => {
       const target = doc.spaces
         .find((item) => item.id === local(spaceId, on))
@@ -862,13 +800,11 @@ export class CoreLayout {
   private async endRemoved(addresses: string[]): Promise<void> {
     const latest = await this.snapshot()
     const retained = new Set(
-      latest.spaces
-        .filter((space) => !space.synthetic)
-        .flatMap((space) =>
-          space.tabs.flatMap((tab) =>
-            panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
-          ),
+      latest.spaces.flatMap((space) =>
+        space.tabs.flatMap((tab) =>
+          panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
         ),
+      ),
     )
     const failures: string[] = []
     for (const address of new Set(addresses)) {
@@ -902,7 +838,6 @@ export class CoreLayout {
       addresses = space.tabs.flatMap((tab) =>
         panes(tab).flatMap((pane) => (pane.terminal ? [pane.terminal] : [])),
       )
-    if (space.synthetic) throw new Error('Close individual ungrouped terminals instead')
     const originalValue = snapshot.documents
       .find((item) => item.on === on)!
       .value.spaces.find((item) => item.id === local(spaceId, on))!
@@ -925,15 +860,14 @@ export class CoreLayout {
       .find((item) => item.on === on)
       ?.value.spaces.find((item) => item.id === local(spaceId, on))
       ?.tabs.find((item) => item.id === local(tabId, on))
-    if (!tab!.synthetic)
-      await this.write(on, (doc) => {
-        const space = doc.spaces.find((item) => item.id === local(spaceId, on)),
-          index = space?.tabs.findIndex((item) => item.id === local(tabId, on)) ?? -1
-        if (!space || index < 0) throw changed()
-        if (JSON.stringify(space.tabs[index]) !== JSON.stringify(baseline)) throw changed()
-        space.tabs.splice(index, 1)
-        if (!space.tabs.length) doc.spaces = doc.spaces.filter((item) => item !== space)
-      })
+    await this.write(on, (doc) => {
+      const space = doc.spaces.find((item) => item.id === local(spaceId, on)),
+        index = space?.tabs.findIndex((item) => item.id === local(tabId, on)) ?? -1
+      if (!space || index < 0) throw changed()
+      if (JSON.stringify(space.tabs[index]) !== JSON.stringify(baseline)) throw changed()
+      space.tabs.splice(index, 1)
+      if (!space.tabs.length) doc.spaces = doc.spaces.filter((item) => item !== space)
+    })
     await this.endRemoved(addresses)
   }
 
@@ -950,19 +884,15 @@ export class CoreLayout {
     if (!original) throw changed()
     if (!authorized()) throw new Error('Core operation was cancelled')
     if (action.action === 'zoom') return snapshot
-    if (tab!.synthetic) {
-      await this.materialize(tab!, authorized)
-      return this.paneAction(spaceId, tabId, paneId, action, authorized)
-    }
     const id = `p-${randomUUID()}`
-    const connection = snapshot.terminals.find((item) => item.address === original.terminal)
+    const source = snapshot.terminals.find((item) => item.address === original.terminal)
     const address =
       action.action === 'split-right' || action.action === 'split-down'
         ? (
             await this.start(
-              connection?.foreground?.cwd || connection?.cwd || space.folder || undefined,
+              source?.foreground?.cwd || source?.cwd || space.folder || undefined,
               on,
-              connection ? { cols: connection.cols, rows: connection.rows } : undefined,
+              source ? { cols: source.cols, rows: source.rows } : undefined,
             )
           ).address
         : undefined
@@ -1042,7 +972,6 @@ export class CoreLayout {
     )
       throw new Error('Invalid Herdr split ratio')
     const { tab, on } = this.target(await this.snapshot(), spaceId, tabId)
-    if (tab!.synthetic) throw new Error('This terminal has no shared split layout')
     const indices: number[] = []
     let index = 0
     for (const item of path) {

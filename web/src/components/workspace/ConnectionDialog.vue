@@ -32,7 +32,7 @@ import {
   type RuntimeDraftProblem,
 } from '../../utils/workspace/runtime-draft'
 import { runtimeKind, runtimeMeta, runtimeVersion } from '../../utils/workspace/connection-display'
-import type { Connection, Runtime, RuntimeResource } from '../../api/types'
+import type { Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
 const props = defineProps<{
@@ -102,7 +102,7 @@ const { busy, error, run } = useSubmit()
 
 // The probe answers per runtime, so its versions and failures land on their own rows; the footer
 // keeps one fixed slot that counts the answers and never joins versions into a sentence.
-type ProbeAnswer = Pick<RuntimeResource, 'id' | 'status' | 'serverVersion' | 'readAt' | 'error'>
+type ProbeAnswer = Pick<RuntimeSnapshot, 'id' | 'status' | 'serverVersion' | 'readAt' | 'error'>
 const PROBE_DELAY_MS = 500
 const retries = ref(0)
 const probe = ref<'pending' | 'failed' | ProbeAnswer[]>()
@@ -233,9 +233,9 @@ function setRuntimeType(runtime: RuntimeRow, value: Runtime['runtime']) {
 function runtimeWindows(runtime: RuntimeRow) {
   if (!runtime.id) return 0
   return (
-    workspace.resources
+    workspace.topology
       .find((item) => item.id === runtime.id)
-      ?.spaces.reduce((count, space) => count + space.windows.length, 0) ?? 0
+      ?.spaces.reduce((count, space) => count + space.terminals.length, 0) ?? 0
   )
 }
 function removeRuntime(runtime: RuntimeRow) {
@@ -260,7 +260,7 @@ function rowHealth(runtime: RuntimeRow) {
   const { id, key } = runtime
   // New rows keep their draft key through save and close. A partial save can leave them here.
   if (!id || (key !== id && !error.value)) return
-  const listing = workspace.listedResources.find((item) => item.id === id)
+  const listing = workspace.listedTopology.find((item) => item.id === id)
   const answer = Array.isArray(probe.value) && probe.value.find((item) => item.id === id)
   const current = !answer || (listing && listing.readAt > answer.readAt) ? listing : answer
   if (!current) return { state: 'connecting', text: t('app.checkingConnection') }

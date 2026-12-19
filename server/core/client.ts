@@ -143,7 +143,7 @@ class CoreWindowClient implements WindowTransport {
   private readonly options
 
   constructor(options: CoreClientOptions) {
-    this.options = options
+    this.options = { ...options }
     validateViewport(options.cols, options.rows, 'core')
     this.cols = options.cols
     this.rows = options.rows
@@ -239,13 +239,15 @@ class CoreWindowClient implements WindowTransport {
         terminals,
       })
     }
-    let tab: CoreTab
-    try {
-      tab = this.options.layout.findWindow(state, this.options.spaceId, this.options.tabId)
-    } catch {
+    // A tab can move between spaces without changing its identity or streams.
+    const { tabId } = this.options
+    const space = state.spaces.find((space) => space.tabs.some((tab) => tab.id === tabId))
+    const tab = space?.tabs.find((tab) => tab.id === tabId)
+    if (!space || !tab) {
       this.finish({ exitCode: 0, reason: 'removed' })
       return
     }
+    this.options.spaceId = space.id
     this.state = state
     this.tab = tab
     const projected = projectTab(tab, this.cols, this.rows, this.zoomed)
@@ -271,7 +273,7 @@ class CoreWindowClient implements WindowTransport {
   /** The panes of a new snapshot whose program has exited, asking the core where in doubt. */
   private async endedPanes(state: CoreSnapshot) {
     const ended: Array<{ id: string; terminal: string }> = []
-    for (const tab of state.spaces.flatMap((space) => space.tabs).filter((tab) => !tab.synthetic)) {
+    for (const tab of state.spaces.flatMap((space) => space.tabs)) {
       for (const pane of panes(tab)) {
         if (!pane.terminal) continue
         const terminal = state.terminals.find((item) => item.address === pane.terminal)

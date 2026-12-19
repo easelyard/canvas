@@ -8,3 +8,11 @@ export const testConnectionId = () => newId('connection', randomBytes(12))
 export const testRuntimeId = () => newId('runtime', randomBytes(12))
 export const testAssetId = () => newId('asset', randomBytes(12))
 export const testSessionId = () => newId('session', randomBytes(12))
+
+export const registerTerminal = (
+  store: import('./state.ts').Store,
+  runtimeId: string,
+  nativeTabId: string,
+  nativeSpaceId = 'space',
+  name = nativeTabId,
+) => store.registerTerminal(runtimeId, nativeSpaceId, nativeTabId, name)

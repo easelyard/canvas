@@ -46,9 +46,9 @@ const reasons: Record<string, string> = {
   'automation-timeout': 'nobody answered in Canvas in time',
   'automation-exclusive': 'a person keeps this terminal in Canvas; it cannot be taken over',
   'automation-not-taken': 'take this terminal over first (canvas automation terminals take)',
-  'automation-offline': 'that connection is offline',
+  'automation-offline': 'that runtime is offline',
   'automation-target-not-found':
-    'no such terminal; canvas automation terminals ls prints the id of each the session may read',
+    'terminal not found. Run canvas automation terminals ls for current IDs and access levels',
   'automation-terminal-not-found': 'that terminal is gone',
   'automation-terminal-finished': 'that terminal has finished',
   'automation-terminal-blocked': 'the program is blocked; use --force to type anyway',
@@ -195,7 +195,7 @@ export async function automationRequest(
       const refused = settingRefusal(reply)
       if (refused) throw refused
       if (reply.reason === 'pane-unavailable')
-        throw routingError(identity, 'herdr pane is unavailable')
+        throw routingError(identity, 'originating terminal is unavailable')
       if (reply.reason === 'automation-limit') throw new CanvasError(limitMessage(reply))
       if (request.action === 'workspace') {
         const group = request.operation?.split('.')[0]
@@ -210,6 +210,17 @@ export async function automationRequest(
           const kind = request.operation === 'notes.create' ? 'canvases' : group
           throw new CanvasError('take control first with canvas automation ' + kind + ' take ID')
         }
+        if (
+          reply.reason === 'automation-conflict' &&
+          (group === 'recording' || group === 'dashcam' || group === 'live')
+        )
+          throw new CanvasError(
+            'stream or recording conflict. Check canvas automation recording status ID',
+          )
+        if (reply.reason === 'automation-unavailable' && request.operation === 'live.start')
+          throw new CanvasError(
+            'live destination unavailable or unauthorized. Check canvas automation live servers',
+          )
         if (reply.reason === 'automation-invalid')
           throw new CanvasError('invalid parameters for ' + request.operation?.replace('.', ' '))
       }
@@ -287,9 +298,9 @@ export function printResult(
   const name = (value: unknown) => quoted(String(value))
   if (action === 'release') return reply.released ? undefined : out('not taken over')
   if (action === 'ls') {
-    const windows = (reply.windows as Array<Record<string, unknown>>) ?? []
+    const terminals = (reply.terminals as Array<Record<string, unknown>>) ?? []
     return out(
-      windows
+      terminals
         .map((item) =>
           [
             // What a person reads in Canvas, the id an agent can name it by, and where it lives:
@@ -299,7 +310,7 @@ export function printResult(
             item.space ? `space ${quoted(String(item.space))}` : '',
             item.title ? `title ${quoted(String(item.title))}` : '',
             item.agent ? `agent ${quoted(String(item.agent))}` : '',
-            word(item.status),
+            item.offline ? 'offline' : word(item.status),
             `access ${word(item.access)}`,
             item.taken === true
               ? 'taken by this session'

@@ -11,7 +11,7 @@ import { createApp } from './app.ts'
 import { UploadService } from './uploads.ts'
 import { sendComposer } from './composer-send.ts'
 import type { TerminalManager } from './terminals.ts'
-import type { RuntimeResource } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtimes.ts'
 import { divider } from '../shared/sections.ts'
 import type { PasteSegment } from '../shared/paste.ts'
 import { blobFile } from './test-blobs.ts'
@@ -46,7 +46,7 @@ async function fixture(t: TestContext) {
   }
   store.put('runtime', runtime)
   const connection = connectionRuntime(owner, runtime)
-  const target = { runtimeId: connection.id, windowId: 'window-a' }
+  const target = { terminalId: store.registerTerminal(connection.id, 'space', 'window-a', 'a') }
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -60,7 +60,7 @@ async function fixture(t: TestContext) {
       pasted.push(segments.map((segment) => segment.text))
     },
   } as unknown as TerminalManager
-  const uploads = new UploadService(terminals, {
+  const uploads = new UploadService(terminals, store, {
     write: async (_source, file, bytes) => {
       const chunks: Buffer[] = []
       for await (const chunk of bytes) chunks.push(Buffer.from(chunk))
@@ -69,7 +69,7 @@ async function fixture(t: TestContext) {
       return path
     },
     remove: async () => {},
-    resources: async () =>
+    topology: async () =>
       ({
         id: connection.id,
         runtime: connection.runtime,
@@ -81,10 +81,10 @@ async function fixture(t: TestContext) {
           {
             id: 'space',
             name: 'Space',
-            windows: [{ id: 'window-a', name: 'a', panes: [], status: 'unknown' }],
+            terminals: [{ id: target.terminalId, name: 'a', panes: [], status: 'unknown' }],
           },
         ],
-      }) as unknown as RuntimeResource,
+      }) as unknown as RuntimeSnapshot,
   })
   t.after(async () => {
     await uploads.closeAll()
@@ -93,18 +93,15 @@ async function fixture(t: TestContext) {
     await rm(root, { recursive: true, force: true })
   })
   const request = (path: string, init: RequestInit = {}) =>
-    app.request(
-      `http://canvas.test/api/runtimes/${connection.id}/windows/window-a/composer${path}`,
-      {
-        ...init,
-        headers: {
-          Authorization: 'Bearer fixture',
-          'Content-Type': 'application/json',
-          'Canvas-Write': `test.${++writes}`,
-          ...init.headers,
-        },
+    app.request(`http://canvas.test/api/terminals/${target.terminalId}/composer${path}`, {
+      ...init,
+      headers: {
+        Authorization: 'Bearer fixture',
+        'Content-Type': 'application/json',
+        'Canvas-Write': `test.${++writes}`,
+        ...init.headers,
       },
-    )
+    })
   const upload = async (name = 'log.txt', body = 'abc') => {
     const response = await request(`/files?filename=${name}&size=${Buffer.byteLength(body)}`, {
       method: 'POST',
@@ -124,21 +121,12 @@ async function fixture(t: TestContext) {
   const send = async (id = 'send', offset = 0) => {
     const socket = new FakeSocket(),
       composer = store.composer(target)!
-    await sendComposer(
-      store,
-      assets,
-      uploads,
-      connection.id,
-      'window-a',
-      socket as never,
-      'fixture',
-      {
-        id,
-        offset,
-        composer: composer.id,
-        version: composer.version,
-      },
-    )
+    await sendComposer(store, assets, uploads, target.terminalId, socket as never, 'fixture', {
+      id,
+      offset,
+      composer: composer.id,
+      version: composer.version,
+    })
     return socket.messages
   }
   return {
@@ -165,13 +153,13 @@ test('a composer is a window-owned note shared through state and released when e
   const view = await f.edit('hello')
   assert.equal(view.content, 'hello')
   assert.equal(view.version, 1)
-  assert.equal(f.store.snapshot().composers[`${f.connection.id}/window-a`]?.content, 'hello')
+  assert.equal(f.store.snapshot().composers[f.target.terminalId]?.content, 'hello')
   assert.equal((await f.edit('hello')).version, 1, 'an unchanged draft is not a new version')
   await f.edit('')
   assert.deepEqual(f.store.snapshot().composers, {}, 'an empty draft without files is removed')
   assert.equal(
     (
-      await f.app.request(`http://canvas.test/api/runtimes/${randomUUID()}/windows/w/composer`, {
+      await f.app.request(`http://canvas.test/api/terminals/${randomUUID()}/composer`, {
         method: 'PATCH',
         body: JSON.stringify({ content: 'x' }),
         headers: {
@@ -207,7 +195,7 @@ test('composer attachments survive garbage collection, link into notes without c
     })
   ).json()
   assert.equal(linked[0].hash, stored.hash)
-  f.store.removeWindowReferences(f.connection, ['window-a'])
+  f.store.removeTerminal(f.target.terminalId)
   assert.equal(f.store.composer(f.target), undefined)
   assert(f.store.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.remove('canvas', canvas.id)
@@ -236,7 +224,7 @@ test('sending keeps file references for editor undo until the window closes', as
   )
   await f.edit(`check ${token(log.id)}`)
   assert.equal(f.pasted.length, 1)
-  f.store.removeWindowReferences(f.connection, ['window-a'])
+  f.store.removeTerminal(f.target.terminalId)
   assert(!f.store.attachmentReferenced(log.id))
 })
 
@@ -263,9 +251,8 @@ test('a draft changed on another device or emptied is never sent', async (t) => 
   await sendComposer(
     f.store,
     f.assets,
-    new UploadService({} as TerminalManager),
-    f.connection.id,
-    'window-a',
+    new UploadService({} as TerminalManager, f.store),
+    f.target.terminalId,
     socket as never,
     'fixture',
     { id: 'stale', composer: composer.id, version: composer.version, offset: 0 },
@@ -291,7 +278,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
   const f = await fixture(t),
     asset = await f.upload()
   await f.edit(`x ${token(asset.id)}`)
-  f.store.removeWindowReferences(f.connection, ['window-a'])
+  f.store.removeTerminal(f.target.terminalId)
   assert.equal(
     (await f.request('', { method: 'PATCH', body: JSON.stringify({ base: '', content: 'late' }) }))
       .status,
@@ -309,7 +296,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
   )
   assert.deepEqual(f.store.snapshot().composers, {})
   assert(!f.store.attachmentReferenced(asset.id))
-  const other = { runtimeId: f.connection.id, windowId: 'window-b' },
+  const other = { terminalId: f.store.registerTerminal(f.connection.id, 'space', 'window-b', 'b') },
     kept = f.store.updateComposer(other, 'draft')
   assert(kept.id)
   f.store.remove('runtime', f.connection.id)
@@ -329,10 +316,11 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
         f.pasted.push(segments.map((segment) => segment.text))
       },
     } as unknown as TerminalManager,
+    f.store,
     {
       write: async () => '/inbox/a.txt',
       remove: async () => {},
-      resources: async () =>
+      topology: async () =>
         ({
           ...f.connection,
           status: 'online',
@@ -340,28 +328,19 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
             {
               id: 's',
               name: 's',
-              windows: [{ id: 'window-a', name: 'a', panes: [], status: 'unknown' }],
+              terminals: [{ id: f.target.terminalId, name: 'a', panes: [], status: 'unknown' }],
             },
           ],
-        }) as unknown as RuntimeResource,
+        }) as unknown as RuntimeSnapshot,
     },
   )
   t.after(() => uploads.closeAll())
-  await sendComposer(
-    f.store,
-    f.assets,
-    uploads,
-    f.connection.id,
-    'window-a',
-    socket as never,
-    'fixture',
-    {
-      id: 'race',
-      offset: 0,
-      composer: composer.id,
-      version: composer.version,
-    },
-  )
+  await sendComposer(f.store, f.assets, uploads, f.target.terminalId, socket as never, 'fixture', {
+    id: 'race',
+    offset: 0,
+    composer: composer.id,
+    version: composer.version,
+  })
   assert.equal(socket.messages.at(-1)?.state, 'completed')
   assert.equal(f.pasted.length, 1)
   assert.equal(f.store.composer(f.target)?.content, 'typed during delivery')

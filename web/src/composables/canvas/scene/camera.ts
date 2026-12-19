@@ -240,7 +240,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   }
   /** `remember` forces the view into browser storage, as when the tab is being hidden. */
   function save(remember?: boolean) {
-    if (pending || !session.authenticated || !workspace.resourcesLoaded) return
+    if (pending || !session.authenticated || !workspace.topologyLoaded) return
     if (scene.focus.maximized.value) {
       scene.route.save(location(), remember)
       return
@@ -273,7 +273,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   async function restore() {
     clearFit()
     const request = scene.route.request.value
-    if (!session.authenticated || !workspace.resourcesLoaded) return
+    if (!session.authenticated || !workspace.topologyLoaded) return
     const id = scene.route.canvasId.value,
       instance = activeInstance.value.id
     const attempt = ++restoration
@@ -316,7 +316,12 @@ export function useCanvasCamera(scene: CanvasScene) {
       }
       return
     }
-    if (request?.fitNodeId) notify.info(t('app.runtimeNotVisible'))
+    if (request?.fitNodeId)
+      notify.info(
+        t(
+          request.fitNodeId.startsWith('runtime:') ? 'app.runtimeNotVisible' : 'app.cardNotVisible',
+        ),
+      )
     const own = scene.route.current()
     const saved = request
       ? resolveCanvasLocation(

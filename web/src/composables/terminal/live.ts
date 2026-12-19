@@ -13,10 +13,8 @@ import { ApiError, api, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 
 const lives = shallowReactive(new Map<string, LiveDescriptor>())
-const key = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
 
-export const windowLive = (runtimeId: string, windowId: string) =>
-  lives.get(key(runtimeId, windowId))
+export const windowLive = (terminalId: string) => lives.get(terminalId)
 
 const isDescriptor = (value: unknown): value is LiveDescriptor => {
   const live = value as LiveDescriptor
@@ -30,20 +28,14 @@ const isDescriptor = (value: unknown): value is LiveDescriptor => {
   )
 }
 
-export function receiveLive(
-  runtimeId: string,
-  windowId: string,
-  message: Record<string, unknown>,
-): boolean {
+export function receiveLive(terminalId: string, message: Record<string, unknown>): boolean {
   if (message.type !== 'live') return false
-  if (message.live === null) lives.delete(key(runtimeId, windowId))
-  else if (isDescriptor(message.live)) lives.set(key(runtimeId, windowId), message.live)
+  if (message.live === null) lives.delete(terminalId)
+  else if (isDescriptor(message.live)) lives.set(terminalId, message.live)
   return true
 }
-/** A window that is gone, or every window of a connection, streams nothing any more. */
-export function removeLives(runtimeId: string, windowId?: string) {
-  if (windowId !== undefined) return void lives.delete(key(runtimeId, windowId))
-  for (const entry of [...lives.keys()]) if (entry.startsWith(runtimeId + '/')) lives.delete(entry)
+export function removeLives(terminalId: string) {
+  lives.delete(terminalId)
 }
 /** Another account or instance: none of these windows are its. */
 export function clearLives() {
@@ -53,11 +45,8 @@ export function clearLives() {
 export type LiveAction = { action: 'start'; server: string; stream?: string } | { action: 'stop' }
 
 /** Asks the server to start or stop streaming a window. */
-export function streamWindow(
-  window: { runtimeId: string; spaceId: string; windowId: string },
-  request: LiveAction,
-) {
-  const path = `/api/runtimes/${segment(window.runtimeId)}/spaces/${segment(window.spaceId)}/windows/${segment(window.windowId)}/live`
+export function streamWindow(window: { terminalId: string }, request: LiveAction) {
+  const path = `/api/terminals/${segment(window.terminalId)}/live`
   return api<LiveDescriptor | LiveStop>(path, { method: 'POST', body: JSON.stringify(request) })
 }
 

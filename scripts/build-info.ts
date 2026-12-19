@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { BuildInfo } from '../shared/build-info.ts'
 
-/** Read once at build time; emitted artifacts need neither Git nor the connection checkout. */
+/** Read once at build time; emitted artifacts need neither Git nor the source checkout. */
 export function readBuildInfo(root = dirname(import.meta.dirname)): BuildInfo {
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     version: string

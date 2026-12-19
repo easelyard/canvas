@@ -9,7 +9,7 @@ const workerSource = await readFile(
 )
 async function click(
   url: string,
-  windows: Array<{
+  terminals: Array<{
     url: string
     focus(): Promise<void>
     navigate?(url: string): Promise<unknown>
@@ -29,7 +29,7 @@ async function click(
         listener = receive
       },
       clients: {
-        matchAll: async () => windows,
+        matchAll: async () => terminals,
         openWindow: async (value: string) => {
           opened.push(value)
         },
@@ -44,7 +44,7 @@ async function click(
         instance: 'backend',
         connectionId: 'machine',
         runtimeId: 'runtime',
-        windowId: 'window',
+        terminalId: 'window',
       },
       close() {
         closed = true
@@ -59,7 +59,7 @@ async function click(
 }
 test('notification click focuses the matching saved instance without switching another client', async () => {
   const focused: string[] = [],
-    messages: Array<{ type: string; runtimeId: string; windowId: string }> = []
+    messages: Array<{ type: string; runtimeId: string; terminalId: string }> = []
   const client = (instance: string) => ({
     url: `https://canvas.example/#/i/${instance}/overview`,
     focus: async () => {
@@ -77,7 +77,7 @@ test('notification click focuses the matching saved instance without switching a
   assert.equal(messages.length, 1)
   assert.equal(messages[0].type, 'canvas:notification-open')
   assert.equal(messages[0].runtimeId, 'runtime', 'the click keeps the Runtime it names')
-  assert.equal(messages[0].windowId, 'window')
+  assert.equal(messages[0].terminalId, 'window')
   assert(result.closed)
   assert.deepEqual(result.opened, [])
 })

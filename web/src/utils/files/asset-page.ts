@@ -8,7 +8,7 @@ export interface AssetPageQuery {
   /** Ask for the page that holds this Asset. */
   focus?: string
   /** Only this terminal's Assets. */
-  window?: { runtimeId: string; windowId: string }
+  window?: { terminalId: string }
   /** Only Assets that one kind of write created. */
   provenance?: ProvenanceKind
   /** Only Assets a person has not opened since their last change. */
@@ -22,7 +22,7 @@ export const assetPageParams = (query: AssetPageQuery) =>
     size: String(query.size),
     page: String(query.page),
     ...(query.focus ? { focus: query.focus } : {}),
-    ...(query.window ? query.window : {}),
+    ...(query.window ? { terminalId: query.window.terminalId } : {}),
     ...(query.provenance ? { provenance: query.provenance } : {}),
     ...(query.unread ? { unread: '1' } : {}),
   })

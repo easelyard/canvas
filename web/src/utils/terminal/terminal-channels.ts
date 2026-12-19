@@ -1,4 +1,4 @@
-import { inputKind, logIdentifier, logType, logWindow } from '../../../../shared/log-line.ts'
+import { inputKind, logIdentifier, logType } from '../../../../shared/log-line.ts'
 import type { LogId } from '../../../../shared/log-line.ts'
 import { log, logging, sawServer } from '../diagnostics/log.ts'
 import { LinkWatch, Outbox, type Stamp, type StallReason } from './link-watch.ts'
@@ -46,9 +46,7 @@ interface Channel {
   w: LogId
 }
 export interface TerminalWindow {
-  runtimeId: string
-  spaceId: string
-  windowId: string
+  terminalId: string
 }
 /** The page the socket lives in. */
 export interface TerminalPage {
@@ -153,7 +151,7 @@ export class TerminalChannels {
       events,
       resumed: false,
       timed: logging(),
-      w: logWindow({ runtimeId: window.runtimeId, windowId: window.windowId }),
+      w: logIdentifier(window.terminalId),
     }
     this.channels.set(channel, target)
     const live = () => this.channels.has(channel) && this.socket.readyState === this.socket.OPEN
@@ -226,7 +224,7 @@ export class TerminalChannels {
   }
   /** Only the target is sent: a caller's window may be a larger object. */
   private announce(channel: number, { window, view, timed }: Channel) {
-    const { runtimeId, spaceId, windowId } = window
+    const { terminalId } = window
     this.write({
       type: 'open',
       paneBackground: true,
@@ -235,9 +233,7 @@ export class TerminalChannels {
       attempt: view.attempt(),
       maximized: view.maximized(),
       ...(timed ? { timed } : {}),
-      runtimeId,
-      spaceId,
-      windowId,
+      terminalId,
     })
   }
   /** Numbers a message, sends it and logs it by its type, never by what it holds. */

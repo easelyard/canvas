@@ -42,14 +42,17 @@ export class NotificationIntake implements Disposable {
   private readonly reads
   /** The open window that takes in the connection's notices, if any. */
   private readonly owner
+  private readonly terminalId
   /** Whether the connection's notices are wanted now. */
   private readonly accepting
 
   constructor(
+    terminalId: (runtimeId: string, nativeTabId: string) => string | undefined,
     reads: CompletionReads | undefined,
     owner: (connection: RuntimeConnection) => Window | undefined,
     accepting: (connectionId: string, runtimeId?: string) => boolean,
   ) {
+    this.terminalId = terminalId
     this.reads = reads
     this.owner = owner
     this.accepting = accepting
@@ -86,24 +89,18 @@ export class NotificationIntake implements Disposable {
   /** A notice that one of the connection's windows raised. */
   receive(connection: RuntimeConnection, window: Window, notification: NativeNotification) {
     if (!this.accepting(connection.connectionId, connection.id) || window.closed) return
-    if (notification.origin === 'program') {
-      if (!window.agentReports(notification.paneId))
-        this.notifications.emit({
-          ...notification,
-          id: randomUUID(),
-          connectionId: connection.connectionId,
-          runtimeId: connection.id,
-        })
+    const program = notification.origin === 'program'
+    if (program ? window.agentReports(notification.paneId) : this.owner(connection) !== window)
       return
-    }
-    if (this.owner(connection) !== window) return
+    const { windowId, spaceId: _space, ...notice } = notification
     const event: CanvasNotification = {
-      ...notification,
+      ...notice,
       id: randomUUID(),
       connectionId: connection.connectionId,
       runtimeId: connection.id,
+      ...(windowId ? { terminalId: this.terminalId(connection.id, windowId) } : {}),
     }
-    if (notification.kind !== 'done' || !this.reads) {
+    if (program || notification.kind !== 'done' || !this.reads) {
       this.notifications.emit(event)
       return
     }
@@ -157,7 +154,7 @@ export class NotificationIntake implements Disposable {
       if (this.delivered.size > 1000) this.delivered.delete(this.delivered.keys().next().value!)
       this.notifications.emit({
         ...pending.notification,
-        windowId: completion.windowId,
+        terminalId: this.terminalId(connection.id, completion.windowId),
         completion: completion.completion,
       })
     }

@@ -12,9 +12,9 @@ test('a timeline query names only what narrows it, as the server reads it', () =
       order: 'updated',
       size: 15,
       page: 2,
-      window: { runtimeId: 'runtime', windowId: 'w' },
+      window: { terminalId: 'w' },
       provenance: 'recording',
     }).toString(),
-    'order=updated&size=15&page=2&runtimeId=runtime&windowId=w&provenance=recording',
+    'order=updated&size=15&page=2&terminalId=w&provenance=recording',
   )
 })

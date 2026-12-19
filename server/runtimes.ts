@@ -1,4 +1,4 @@
-// A connection's runtime, whichever it is: its resources, spaces, windows and terminals.
+// A connection's runtime, whichever it is: its list, spaces, windows and terminals.
 import type { RuntimeConnection, Store } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
@@ -21,8 +21,8 @@ import {
 import { coreRuntime } from './core/runtime.ts'
 import { herdrRuntime } from './herdr/runtime.ts'
 
-export interface PaneResource {
-  terminalId?: string
+export interface PaneSnapshot {
+  nativeTerminalAddress?: string
   stateSequence?: number
   completion?: CompletionToken
   id: string
@@ -32,20 +32,20 @@ export interface PaneResource {
   terminalTitle?: string
   status: ProgramStatus
 }
-export interface WindowResource {
+export interface TerminalSnapshot {
   id: string
   name: string
   status: ProgramStatus
-  panes: PaneResource[]
+  panes: PaneSnapshot[]
   /** A program's progress report (OSC 9;4), while the window is open in a browser. */
   progress?: WindowProgress
 }
-export interface SpaceResource {
+export interface SpaceSnapshot {
   id: string
   name: string
-  windows: WindowResource[]
+  terminals: TerminalSnapshot[]
 }
-export interface RuntimeResource {
+export interface RuntimeSnapshot {
   id: string
   runtime: 'herdr' | 'hc'
   name: string
@@ -56,15 +56,10 @@ export interface RuntimeResource {
   readAt: number
   /** The server's sequence when the read began: what is numbered later is newer than this. */
   readSequence: number
-  /**
-   * The terminal server's boot, where its runtime names one (Core's id): a new boot's terminals
-   * are others, whatever ids they reuse.
-   */
-  bootId?: string
-  spaces: SpaceResource[]
+  spaces: SpaceSnapshot[]
 }
 /** What a runtime lists of a connection. */
-export type RuntimeListing = Pick<RuntimeResource, 'spaces' | 'serverVersion' | 'bootId'>
+export type RuntimeListing = Pick<RuntimeSnapshot, 'spaces' | 'serverVersion'>
 export interface TerminalHandle {
   connect(cols: number, rows: number): Promise<WindowTransport>
   cleanup(): Promise<void>
@@ -132,8 +127,8 @@ export interface Runtime {
   control: TerminalControl
   /** The server's version, read through a connection of its own. */
   version(connection: RuntimeConnection, signal?: AbortSignal): Promise<string>
-  resources(connection: RuntimeConnection): Promise<RuntimeListing>
-  /** Reports what `resources` would list, whenever it may have changed. */
+  list(connection: RuntimeConnection): Promise<RuntimeListing>
+  /** Reports what `list` would list, whenever it may have changed. */
   watch: StartWatch<RuntimeListing>
   /** The command socket the canvas CLI on the connection talks to. */
   nativeSocket(connection: RuntimeConnection): Promise<string>
@@ -175,7 +170,7 @@ export const runtimeFailureStatus = (error: unknown) =>
 export async function probeRuntime(
   runtime: RuntimeConnection,
   signal?: AbortSignal,
-): Promise<Pick<RuntimeResource, 'status' | 'serverVersion'>> {
+): Promise<Pick<RuntimeSnapshot, 'status' | 'serverVersion'>> {
   try {
     return { status: 'online', serverVersion: await runtimeOf(runtime).version(runtime, signal) }
   } catch (error) {
@@ -192,9 +187,9 @@ export async function runtimeSockets(runtime: RuntimeConnection): Promise<string
   return [paths.api, paths.client]
 }
 
-export async function listResources(runtime: RuntimeConnection): Promise<RuntimeResource> {
+export async function snapshot(runtime: RuntimeConnection): Promise<RuntimeSnapshot> {
   const read = readMark()
-  const result: RuntimeResource = {
+  const result: RuntimeSnapshot = {
     id: runtime.id,
     runtime: runtime.runtime,
     name: runtime.name,
@@ -204,7 +199,7 @@ export async function listResources(runtime: RuntimeConnection): Promise<Runtime
     spaces: [],
   }
   try {
-    Object.assign(result, await runtimeOf(runtime).resources(runtime))
+    Object.assign(result, await runtimeOf(runtime).list(runtime))
   } catch (error) {
     result.status = runtimeFailureStatus(error)
     result.error = error instanceof Error ? error.message : 'Connection failed'
@@ -212,36 +207,62 @@ export async function listResources(runtime: RuntimeConnection): Promise<Runtime
   return result
 }
 
-/** Reconcile the native listing before using any public id, including after a restart. */
-export function observeResources(store: Store, resource: RuntimeResource) {
-  const resolved = store.resolveRuntime(resource.id)
-  if (resource.status !== 'online' || !resolved) return
-  const runtime = resolved.runtime
-  const windows = resource.spaces.flatMap((space) => space.windows)
+// A failed listing has no opinion on the directory. A superseded one cannot create
+// identities or undo a more recent close.
+export function topology(
+  store: Store,
+  runtime: RuntimeConnection,
+  listing: RuntimeSnapshot,
+): RuntimeSnapshot {
+  const available = listing.status === 'online' && !listing.error
+  const directory = store.reconcileDirectory(
+    runtime,
+    available ? listing.spaces : undefined,
+    listing.readAt,
+  )
+  if (!directory) {
+    return {
+      ...listing,
+      ...(available ? { status: 'offline' as const, error: 'Superseded terminal listing' } : {}),
+      spaces: store.directory(runtime.id).map((space) => ({
+        id: space.id,
+        name: space.name,
+        terminals: space.terminals.map(({ id, name }) => ({
+          id,
+          name,
+          status: 'unknown',
+          panes: [],
+        })),
+      })),
+    }
+  }
+  const spaces = listing.spaces.map((space, i) => ({
+    ...space,
+    terminals: space.terminals.map((tab, j) => ({ ...tab, id: directory[i]!.terminals[j]!.id })),
+  }))
+  const terminals = spaces.flatMap((space) => space.terminals)
   store.automation.observe(
     { runtimeId: runtime.id },
     {
-      readAt: resource.readAt,
-      windows: new Set(windows.map((window) => window.id)),
+      windows: new Set(terminals.map((t) => t.id)),
       panes: new Set(
-        windows.flatMap((window) => window.panes.flatMap((p) => paneAddress(runtime, p) ?? [])),
+        terminals.flatMap((t) => t.panes.flatMap((p) => paneAddress(runtime, p) ?? [])),
       ),
-      ...(resource.bootId ? { boot: resource.bootId } : {}),
     },
-    resource.readSequence,
+    listing.readSequence,
   )
+  return { ...listing, spaces }
 }
 
-/** HTTP and SSE expose the same ids that Automation uses. */
-export function publicResources(store: Store, resource: RuntimeResource) {
-  observeResources(store, resource)
+/** Native addresses remain available to the control adapter only. */
+export function publicTopology(listing: RuntimeSnapshot): RuntimeSnapshot {
   return {
-    ...resource,
-    spaces: resource.spaces.map((space) => ({
+    ...listing,
+    spaces: listing.spaces.map((space) => ({
       ...space,
-      windows: space.windows.map((window) => ({
-        ...window,
-        terminalId: store.terminalId(resource.id, window.id, resource.bootId),
+      terminals: space.terminals.map((t) => ({
+        ...t,
+        panes: t.panes.map(({ nativeTerminalAddress: _, ...p }) => p),
       })),
     })),
   }
@@ -252,15 +273,15 @@ export function publicResources(store: Store, resource: RuntimeResource) {
  * none, and a browser takes this listing over the progress it was last sent.
  */
 export function withProgress(
-  resource: RuntimeResource,
+  listing: RuntimeSnapshot,
   progress: ReadonlyMap<string, WindowProgress>,
-): RuntimeResource {
-  if (!progress.size) return resource
+): RuntimeSnapshot {
+  if (!progress.size) return listing
   return {
-    ...resource,
-    spaces: resource.spaces.map((space) => ({
+    ...listing,
+    spaces: listing.spaces.map((space) => ({
       ...space,
-      windows: space.windows.map((window) => {
+      terminals: space.terminals.map((window) => {
         const value = progress.get(window.id)
         return value ? { ...window, progress: value } : window
       }),
@@ -268,20 +289,20 @@ export function withProgress(
   }
 }
 
-async function requireResource(
+async function requireSpace(
   connection: RuntimeConnection,
   spaceId: string,
   windowId?: string,
-): Promise<SpaceResource> {
+): Promise<SpaceSnapshot> {
   let snapshot: RuntimeListing
   try {
-    snapshot = await runtimeOf(connection).resources(connection)
+    snapshot = await runtimeOf(connection).list(connection)
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : 'Connection is offline')
   }
   const space = snapshot.spaces.find((s) => s.id === spaceId)
   if (!space) throw new Error('Space no longer exists; refresh the overview')
-  if (windowId && !space.windows.some((w) => w.id === windowId))
+  if (windowId && !space.terminals.some((w) => w.id === windowId))
     throw new Error('Window no longer belongs to this space; refresh the overview')
   return space
 }
@@ -292,15 +313,15 @@ export function terminalControl(connection: RuntimeConnection): TerminalControl 
   return runtimeOf(connection).control
 }
 /** The address a runtime gives a pane: Core's terminal, or herdr's pane. */
-export const paneAddress = (connection: RuntimeConnection, pane: PaneResource) =>
-  connection.runtime === 'hc' ? pane.terminalId : pane.id
+export const paneAddress = (connection: RuntimeConnection, pane: PaneSnapshot) =>
+  connection.runtime === 'hc' ? pane.nativeTerminalAddress : pane.id
 
 export async function nativeSocketForRuntime(connection: RuntimeConnection): Promise<string> {
   validateConnection(connection)
   return runtimeOf(connection).nativeSocket(connection)
 }
 /** Follows what the connection lists, until disposed. */
-export const followResources = (
+export const followTopology = (
   connection: RuntimeConnection,
   listener: FollowListener<RuntimeListing>,
 ): Following => followRuntime(connection, runtimeOf(connection).watch, listener)
@@ -352,6 +373,6 @@ export async function openTerminal(
   spaceId: string,
   windowId: string,
 ): Promise<TerminalHandle> {
-  await requireResource(connection, spaceId, windowId)
+  await requireSpace(connection, spaceId, windowId)
   return runtimeOf(connection).openTerminal(connection, { spaceId, windowId })
 }

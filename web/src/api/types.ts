@@ -26,8 +26,7 @@ export interface Runtime {
   herdrSession?: string
   herdrSocket?: string
 }
-export interface PaneResource {
-  terminalId?: string
+export interface PaneSnapshot {
   completion?: CompletionToken
   id: string
   name: string
@@ -36,21 +35,20 @@ export interface PaneResource {
   agent?: string
   terminalTitle?: string
 }
-export interface WindowResource {
-  terminalId?: string
+export interface TerminalSnapshot {
   id: string
   name: string
   status: ProgramStatus
   /** A program's progress report (OSC 9;4), while the window is open in a browser. */
   progress?: WindowProgress
-  panes: PaneResource[]
+  panes: PaneSnapshot[]
 }
-export interface SpaceResource {
+export interface SpaceSnapshot {
   id: string
   name: string
-  windows: WindowResource[]
+  terminals: TerminalSnapshot[]
 }
-export interface RuntimeResource {
+export interface RuntimeSnapshot {
   id: string
   name: string
   runtime: 'herdr' | 'hc'
@@ -59,7 +57,7 @@ export interface RuntimeResource {
   serverVersion?: string
   /** When the server began the read of it, on the server's clock. */
   readAt: number
-  spaces: SpaceResource[]
+  spaces: SpaceSnapshot[]
 }
 export interface NodeLayout {
   id: string
@@ -70,9 +68,6 @@ export interface NodeLayout {
 }
 export interface TerminalCanvasNode extends NodeLayout {
   type: 'terminal'
-  runtimeId: string
-  spaceId: string
-  windowId: string
 }
 export type NoteColor = 'yellow' | 'blue' | 'green' | 'pink' | 'neutral'
 export interface NoteCanvasNode extends NodeLayout {
@@ -114,8 +109,7 @@ export interface WindowSize {
 /** A terminal window's draft: a note owned by the native window. */
 export interface ComposerView {
   id: string
-  runtimeId: string
-  windowId: string
+  terminalId: string
   content: string
   version: number
   attachments: Attachment[]
@@ -142,8 +136,7 @@ export interface SharedState {
 export interface TerminalData {
   preferenceKey: string
   runtimeId: string
-  spaceId: string
-  windowId: string
+  terminalId: string
   name: string
   subtitle: string
   width: number
@@ -154,12 +147,11 @@ export interface TerminalData {
   status: ProgramStatus
   statusFresh: boolean
   progress?: WindowProgress
-  panes: PaneResource[]
+  panes: PaneSnapshot[]
   overview: boolean
   focus: boolean
   mobile?: boolean
-  /** `spaceId` is the space that holds the window now, where the new tab opens. */
-  newWindow?: { spaceId: string; pending(): boolean; create(): void }
+  newWindow?: { pending(): boolean; create(): void }
   canvasJump?: {
     /** The canvases beside this one that also hold the window. */
     previous?: CanvasEntry

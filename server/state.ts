@@ -76,20 +76,6 @@ export type RuntimeConnection = Runtime & {
   cli?: Connection['cli']
 }
 
-/** The connection fields a joined runtime carries, as the connection record they came from. */
-export function connectionOf(runtime: RuntimeConnection): Connection {
-  return {
-    id: runtime.connectionId,
-    name: runtime.connectionName,
-    transport: runtime.transport,
-    ...(runtime.target !== undefined ? { target: runtime.target } : {}),
-    ...(runtime.sshIdentityFile !== undefined ? { sshIdentityFile: runtime.sshIdentityFile } : {}),
-    ...(runtime.sshKnownHostsFile !== undefined
-      ? { sshKnownHostsFile: runtime.sshKnownHostsFile }
-      : {}),
-    ...(runtime.cli !== undefined ? { cli: runtime.cli } : {}),
-  }
-}
 export function connectionRuntime(connection: Connection, runtime: Runtime): RuntimeConnection {
   if (runtime.connectionId !== connection.id) throw new Error('Runtime not found')
   return {
@@ -140,9 +126,6 @@ export const terminalNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('terminal'),
     id: z.string().regex(idPattern('terminal')),
-    runtimeId: z.string().regex(idPattern('runtime')),
-    spaceId: z.string().max(300),
-    windowId: z.string().max(300),
   })
   .strict()
 export const noteColorSchema = z.enum(['yellow', 'blue', 'green', 'pink', 'neutral'])
@@ -199,6 +182,7 @@ export type NoteNodeView = NoteNode & { attachments: Attachment[] }
  * scan's open. An Asset made from it belongs to that terminal and records it as its provenance.
  */
 export interface StagedFrom extends ComposerTarget {
+  runtimeId: string
   kind: 'cli' | 'scan'
   /** The connection's and window's names when the file was read. */
   connection: string
@@ -214,17 +198,24 @@ export interface StoredFile {
   filename: string
 }
 export interface ComposerTarget {
-  runtimeId: string
-  windowId: string
+  terminalId: string
 }
-/** A terminal's draft: a note owned by its native window instead of a canvas. */
+interface DirectorySpace {
+  id: string
+  name: string
+  terminals: { id: string; nativeTabId: string; name: string }[]
+}
+interface Directory {
+  id: string
+  spaces: DirectorySpace[]
+}
+/** A terminal's draft: a note owned by its terminal instead of a canvas. */
 export interface Composer extends ComposerTarget {
   id: string
   content: string
   version: number
 }
 export type ComposerView = Composer & { attachments: Attachment[] }
-export const composerKey = (target: ComposerTarget) => `${target.runtimeId}/${target.windowId}`
 export const isTerminalNode = (node: CanvasNode): node is TerminalNode => node.type === 'terminal'
 export const canvasSchema = z
   .object({
@@ -254,7 +245,6 @@ interface RemovedCard {
   index: number
   sessionId: string
   expiresAt: number
-  connectionKey?: string
   restored: boolean
   timer: ReturnType<typeof setTimeout>
 }
@@ -289,8 +279,12 @@ export class Store extends EventEmitter {
   private removals = new Map<string, RemovedCard>()
   readonly assets: AssetRecords
   readonly automation: AutomationRecords
-  /** Windows recently closed through Canvas; late draft or read writes must not recreate their records. */
-  private closedWindows = new Map<string, number>()
+  private readonly directories = new Map<string, DirectorySpace[]>()
+  private readonly terminals = new Map<
+    string,
+    { runtimeId: string; nativeSpaceId: string; nativeTabId: string; name: string }
+  >()
+  private readonly latestRead = new Map<string, number>()
   private lastRead = 0
   constructor(path: string) {
     super()
@@ -322,6 +316,7 @@ export class Store extends EventEmitter {
       "INSERT OR IGNORE INTO documents(kind,id,body) VALUES('canvas',?,?)",
     )
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
+    for (const { id, spaces } of this.list<Directory>('directory')) this.indexDirectory(id, spaces)
     this.assets = new AssetRecords(this)
     this.automation = new AutomationRecords(this)
     this.presence = new Presence(this)
@@ -380,33 +375,121 @@ export class Store extends EventEmitter {
     if (!resolved) throw new Error('Runtime not found')
     return resolved
   }
-  /** Native window numbers may be reused. A public id lasts for one window's lifetime. */
-  terminalId(runtimeId: string, windowId: string, boot?: string): string {
-    const live = this.db
-      .prepare(
-        'SELECT id FROM automation_terminals WHERE runtime_id=? AND window_id=? AND retired_at IS NULL',
-      )
-      .get(runtimeId, windowId)
-    if (live) return String(live.id)
-    const { connection } = this.requireRuntime(runtimeId)
-    let id: string
-    do id = newId('terminal', randomBytes(12))
-    while (this.db.prepare('SELECT 1 FROM automation_terminals WHERE id=?').get(id))
-    this.db
-      .prepare(
-        'INSERT INTO automation_terminals(id,connection_id,runtime_id,window_id,boot,issued_at) VALUES(?,?,?,?,?,?)',
-      )
-      .run(id, connection.id, runtimeId, windowId, boot ?? '', serverTime())
+  terminal(id: string) {
+    return this.terminals.get(id)
+  }
+  requireTerminal(id: string) {
+    const terminal = this.terminal(id)
+    if (!terminal) throw new Error('Terminal not found')
+    return terminal
+  }
+  findTerminalId(runtimeId: string, nativeTabId: string) {
+    for (const space of this.directory(runtimeId)) {
+      const terminal = space.terminals.find((t) => t.nativeTabId === nativeTabId)
+      if (terminal) return terminal.id
+    }
+  }
+  terminalId(runtimeId: string, nativeTabId: string) {
+    const id = this.findTerminalId(runtimeId, nativeTabId)
+    if (!id) throw new Error('Terminal not found')
     return id
   }
-  /** Historical ids stay inert even after the native number is reused. */
-  terminal(id: string) {
-    const row = this.db
-      .prepare(
-        'SELECT runtime_id, window_id FROM automation_terminals WHERE id=? AND retired_at IS NULL',
-      )
-      .get(id)
-    return row ? { runtimeId: String(row.runtime_id), windowId: String(row.window_id) } : undefined
+  directory(runtimeId: string) {
+    return this.directories.get(runtimeId) ?? []
+  }
+  private indexDirectory(runtimeId: string, spaces: DirectorySpace[]) {
+    this.directories.set(runtimeId, spaces)
+    for (const space of spaces)
+      for (const { id, nativeTabId, name } of space.terminals)
+        this.terminals.set(id, { runtimeId, nativeSpaceId: space.id, nativeTabId, name })
+  }
+
+  /** Only a complete listing from the current endpoint or a confirmed edit can change identity. */
+  reconcileDirectory(
+    runtime: RuntimeConnection,
+    spaces:
+      | readonly {
+          id: string
+          name: string
+          terminals: readonly { id: string; name: string }[]
+        }[]
+      | undefined,
+    at: number,
+  ) {
+    const current = this.resolveRuntime(runtime.id)
+    if (
+      !current ||
+      connectionKey(current.runtime) !== connectionKey(runtime) ||
+      at < (this.latestRead.get(runtime.id) ?? 0)
+    )
+      return false
+    if (!spaces) {
+      this.latestRead.set(runtime.id, at)
+      return false
+    }
+    const before = this.directory(runtime.id)
+    const old = new Map(
+      before.flatMap((space) => space.terminals.map((t) => [t.nativeTabId, t.id] as const)),
+    )
+    const seen = new Set<string>()
+    const next = spaces.map((space) => ({
+      id: space.id,
+      name: space.name,
+      terminals: space.terminals.map(({ id: nativeTabId, name }) => {
+        if (seen.has(nativeTabId)) throw new Error('Duplicate native tab')
+        seen.add(nativeTabId)
+        let id = old.get(nativeTabId)
+        if (!id) {
+          do id = newId('terminal', randomBytes(12))
+          while (this.terminals.has(id))
+        }
+        old.delete(nativeTabId)
+        return { id, nativeTabId, name }
+      }),
+    }))
+    if (!isDeepStrictEqual(before, next))
+      this.saveDirectory(runtime.id, next, new Set(old.values()))
+    this.latestRead.set(runtime.id, at)
+    return next
+  }
+
+  registerTerminal(runtimeId: string, nativeSpaceId: string, nativeTabId: string, name: string) {
+    const existing = this.findTerminalId(runtimeId, nativeTabId)
+    if (existing) return existing
+    const { runtime } = this.requireRuntime(runtimeId)
+    const spaces = this.directory(runtimeId).map((space) => ({
+      id: space.id,
+      name: space.name,
+      terminals: space.terminals.map((t) => ({ id: t.nativeTabId, name: t.name })),
+    }))
+    let space = spaces.find((s) => s.id === nativeSpaceId)
+    if (!space) spaces.push((space = { id: nativeSpaceId, name: nativeSpaceId, terminals: [] }))
+    space.terminals.push({ id: nativeTabId, name })
+    this.reconcileDirectory(runtime, spaces, serverTime())
+    return this.terminalId(runtimeId, nativeTabId)
+  }
+  removeTerminal(id: string) {
+    const target = this.terminal(id)
+    if (!target) return
+    const { runtimeId } = target
+    this.removeTerminals(this.requireRuntime(runtimeId).runtime, [target.nativeTabId])
+  }
+  removeTerminals(runtime: RuntimeConnection, nativeTabs: readonly string[]) {
+    const runtimeId = runtime.id
+    const current = this.resolveRuntime(runtimeId)
+    if (!current || connectionKey(current.runtime) !== connectionKey(runtime)) return
+    const tabs = new Set(nativeTabs),
+      closed = new Set<string>()
+    const spaces = this.directory(runtimeId).map((space) => ({
+      ...space,
+      terminals: space.terminals.filter((t) => {
+        if (!tabs.has(t.nativeTabId)) return true
+        closed.add(t.id)
+        return false
+      }),
+    }))
+    if (closed.size) this.saveDirectory(runtimeId, spaces, closed)
+    this.latestRead.set(runtimeId, serverTime())
   }
   put<T extends { id?: string }>(kind: string, obj: T): T & { id: string } {
     const resultId =
@@ -431,9 +514,7 @@ export class Store extends EventEmitter {
           return noteCardSchema.parse(node)
         }
         if (node.type === 'asset' && !this.assets.get(node.id)) throw new Error('Asset not found')
-        return isTerminalNode(node)
-          ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
-          : node
+        return isTerminalNode(node) ? { ...node, ...this.windowSize(node.id) } : node
       })
       result = { ...result, nodes }
       this.upsert(kind, result.id, result)
@@ -443,21 +524,17 @@ export class Store extends EventEmitter {
     }
     const previous =
       kind === 'connection' ? this.get<Connection>('connection', result.id) : undefined
-    this.upsert(kind, result.id, result)
-    if (kind === 'connection') {
-      const key = connectionKey(result as unknown as Connection)
-      this.cancelRemovals(
-        (item) =>
-          item.node.type === 'terminal' &&
-          this.resolveRuntime(item.node.runtimeId)?.connection.id === result.id &&
-          item.connectionKey !== key,
+    if (previous && connectionKey(previous) !== connectionKey(result as unknown as Connection)) {
+      const runtimes = this.list<Runtime>('runtime').filter((r) => r.connectionId === result.id)
+      this.retireDirectories(
+        runtimes.map((r) => r.id),
+        () => {
+          this.revokeConnectionCredentials(result.id)
+          this.automation.removeConnection(result.id, 'changed')
+          this.upsert(kind, result.id, result)
+        },
       )
-      // Pointed elsewhere, the connection is another machine: its windows' ids name others there.
-      if (previous && connectionKey(previous) !== key) {
-        this.revokeConnectionCredentials(result.id)
-        this.automation.removeConnection(result.id, 'changed')
-      }
-    }
+    } else this.upsert(kind, result.id, result)
     this.changed()
     return result
   }
@@ -478,150 +555,84 @@ export class Store extends EventEmitter {
   updateRuntime(runtime: Runtime) {
     const previous = this.get<Runtime>('runtime', runtime.id)
     if (!previous) throw new Error('Runtime not found')
-    this.upsert('runtime', runtime.id, runtime)
     if (runtimeIdentity(previous) !== runtimeIdentity(runtime)) {
-      // Pointed elsewhere, the runtime is another terminal server: restored cards would name
-      // windows of the old one, and nothing that held its windows may carry over.
-      this.cancelRemovals(
-        (item) => item.node.type === 'terminal' && item.node.runtimeId === runtime.id,
-      )
-      this.automation.removeRuntime(runtime.id, 'runtime-changed')
-    }
+      this.retireDirectories([runtime.id], () => {
+        this.automation.removeRuntime(runtime.id, 'runtime-changed')
+        this.upsert('runtime', runtime.id, runtime)
+      })
+    } else this.upsert('runtime', runtime.id, runtime)
     this.changed()
     return runtime
   }
   remove(kind: string, id: string) {
     if (kind === 'note') return this.removeNote(id)
-    if (kind === 'connection') {
-      this.revokeConnectionCredentials(id)
-      const runtimes = this.list<Runtime>('runtime').filter(
-        (runtime) => runtime.connectionId === id,
-      )
-      // End all sessions with the machine's reason before removing its runtimes.
-      this.automation.removeConnection(id)
-      for (const runtime of runtimes) this.remove('runtime', runtime.id)
-      for (const key of this.closedWindows.keys())
-        if (runtimes.some((runtime) => key.startsWith(`${runtime.id}/`)))
-          this.closedWindows.delete(key)
+    const erase = this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?')
+    if (kind === 'runtime' || kind === 'connection') {
+      const ids =
+        kind === 'runtime'
+          ? [id]
+          : this.list<Runtime>('runtime')
+              .filter((r) => r.connectionId === id)
+              .map((r) => r.id)
+      this.retireDirectories(ids, () => {
+        if (kind === 'connection') {
+          this.revokeConnectionCredentials(id)
+          this.automation.removeConnection(id)
+          erase.run(kind, id)
+        } else this.automation.removeRuntime(id)
+        for (const runtimeId of ids) erase.run('runtime', runtimeId)
+      })
+    } else erase.run(kind, id)
+    if (kind === 'canvas') {
+      this.cancelRemovals((item) => item.canvasId === id)
+      this.presence.forgetCanvas(id)
     }
-    if (kind === 'runtime') {
-      this.db
-        .prepare(
-          "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND substr(id,1,?)=?",
-        )
-        .run(id.length + 1, `${id}/`)
-      this.removeComposers((composer) => composer.runtimeId === id)
-      this.automation.removeRuntime(id)
-      using transaction = this.begin()
-      const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-      for (const canvas of this.list<Canvas>('canvas')) {
-        const nodes = canvas.nodes.filter(
-          (node) => node.type !== 'terminal' || node.runtimeId !== id,
-        )
-        if (nodes.length !== canvas.nodes.length)
-          update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
-      }
-      transaction.commit()
-      this.cancelRemovals((item) => item.node.type === 'terminal' && item.node.runtimeId === id)
-    }
-    this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run(kind, id)
-    this.cancelRemovals(
-      (item) =>
-        (kind === 'canvas' && item.canvasId === id) ||
-        (kind === 'connection' &&
-          item.node.type === 'terminal' &&
-          this.resolveRuntime(item.node.runtimeId)?.connection.id === id),
-    )
-    if (kind === 'canvas') this.presence.forgetCanvas(id)
     this.changed()
   }
-  /** Publish all references of successfully closed native windows as one change. */
-  /** Windows of one runtime went away: their cards, sizes, reads, drafts and files go too. */
-  removeWindowReferences(runtime: RuntimeConnection, windowIds: readonly string[]) {
-    const connection = this.get<Connection>('connection', runtime.connectionId)
-    const current = this.resolveRuntime(runtime.id)?.runtime
-    if (
-      !connection ||
-      !current ||
-      connectionKey(connection) !== connectionKey(connectionOf(runtime)) ||
-      connectionKey(current) !== connectionKey(runtime)
-    )
-      return
-    const closed = new Set(windowIds)
-    if (!closed.size) return
-    let changed = false
+  /** Endpoint edits and the old terminal references commit together. Publish only after commit. */
+  private retireDirectories(ids: string[], edit: () => void) {
     using transaction = this.begin()
-    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-    for (const canvas of this.list<Canvas>('canvas')) {
-      const nodes = canvas.nodes.filter(
-        (node) =>
-          !isTerminalNode(node) || node.runtimeId !== runtime.id || !closed.has(node.windowId),
-      )
-      if (nodes.length === canvas.nodes.length) continue
-      update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
-      changed = true
-    }
-    const removeWindow = this.db.prepare(
-      "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND id=?",
-    )
-    for (const windowId of closed)
-      changed = !!removeWindow.run(`${runtime.id}/${windowId}`).changes || changed
-    changed =
-      this.removeComposers(
-        (composer) => composer.runtimeId === runtime.id && closed.has(composer.windowId),
-      ) || changed
-    changed = this.automation.removeWindows(runtime.id, [...closed]) || changed
-    // Native IDs may be reused later; the guard only outlives in-flight browser writes.
-    const until = Date.now() + 120_000
-    for (const windowId of closed)
-      this.closedWindows.set(composerKey({ runtimeId: runtime.id, windowId }), until)
+    edit()
+    const retired = ids.map((id) => {
+      const closed = new Set(this.directory(id).flatMap((s) => s.terminals.map((t) => t.id)))
+      this.writeDirectory(id, [], closed)
+      return { id, closed }
+    })
     transaction.commit()
-    this.cancelRemovals(
-      (item) =>
-        item.node.type === 'terminal' &&
-        item.node.runtimeId === runtime.id &&
-        closed.has(item.node.windowId),
-    )
-    if (changed) this.changed()
-  }
-  /** Update placements only from a snapshot of the same endpoint and workspace revision. */
-  reconcileWindowReferences(
-    runtime: RuntimeConnection,
-    present: ReadonlyMap<string, string>,
-    revision: number,
-  ): boolean {
-    const connection = this.get<Connection>('connection', runtime.connectionId),
-      current = this.resolveRuntime(runtime.id)?.runtime
-    if (
-      this.revision !== revision ||
-      !connection ||
-      !current ||
-      connectionKey(connection) !== connectionKey(connectionOf(runtime)) ||
-      connectionKey(current) !== connectionKey(runtime)
-    )
-      return false
-    const missing = new Set<string>()
-    let changed = false
-    for (const canvas of this.list<Canvas>('canvas')) {
-      let updated = false
-      for (const node of canvas.nodes) {
-        if (!isTerminalNode(node) || node.runtimeId !== runtime.id) continue
-        const id = present.get(node.windowId)
-        if (!id) missing.add(node.windowId)
-        else if (node.id !== id) {
-          // A restarted runtime can reuse the native number. Keep the layout, never the old id.
-          node.id = id
-          updated = true
-        }
-      }
-      if (updated) {
-        this.upsert('canvas', canvas.id, canvas)
-        changed = true
-      }
+    for (const { id, closed } of retired) {
+      this.unindex(closed)
+      this.directories.delete(id)
+      this.latestRead.delete(id)
     }
-    this.removeWindowReferences(runtime, [...missing])
-    if (changed && this.revision === revision) this.changed()
-    return true
+  }
+  private unindex(closed: Set<string>) {
+    for (const id of closed) this.terminals.delete(id)
+    this.cancelRemovals((item) => closed.has(item.node.id))
+  }
+  private saveDirectory(runtimeId: string, spaces: DirectorySpace[], closed: Set<string>) {
+    using transaction = this.begin()
+    this.writeDirectory(runtimeId, spaces, closed)
+    transaction.commit()
+    this.unindex(closed)
+    this.indexDirectory(runtimeId, spaces)
+    if (closed.size) this.changed()
+  }
+  private writeDirectory(runtimeId: string, spaces: DirectorySpace[], closed: Set<string>) {
+    if (spaces.length) this.upsert('directory', runtimeId, { id: runtimeId, spaces })
+    else this.db.prepare("DELETE FROM documents WHERE kind='directory' AND id=?").run(runtimeId)
+    if (closed.size) {
+      for (const canvas of this.list<Canvas>('canvas')) {
+        const nodes = canvas.nodes.filter((n) => !closed.has(n.id))
+        if (nodes.length !== canvas.nodes.length)
+          this.upsert('canvas', canvas.id, { ...canvas, nodes })
+      }
+      const remove = this.db.prepare(
+        "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND id=?",
+      )
+      for (const id of closed) remove.run(id)
+      this.removeComposers((c) => closed.has(c.terminalId))
+      this.automation.removeWindows(runtimeId, [...closed])
+    }
   }
   private cancelRemovals(matches: (item: RemovedCard) => boolean) {
     for (const [token, item] of this.removals)
@@ -643,8 +654,6 @@ export class Store extends EventEmitter {
     const node = canvas.nodes[index]!,
       token = randomUUID(),
       expiresAt = Date.now() + CARD_REMOVAL_UNDO_MS
-    const ownerConnection =
-      node.type === 'terminal' ? this.resolveRuntime(node.runtimeId)?.connection : undefined
     const timer = setTimeout(() => this.removals.delete(token), CARD_REMOVAL_UNDO_MS)
     timer.unref()
     this.removals.set(token, {
@@ -655,7 +664,6 @@ export class Store extends EventEmitter {
       expiresAt,
       timer,
       restored: false,
-      ...(ownerConnection ? { connectionKey: connectionKey(ownerConnection) } : {}),
     })
     canvas.nodes.splice(index, 1)
     try {
@@ -694,24 +702,15 @@ export class Store extends EventEmitter {
     if (!canvas || isSystemCanvas(canvasId)) return
     if (item.restored) return canvas
     const node = item.node
-    if (node.type === 'terminal') {
-      const ownerConnection = this.resolveRuntime(node.runtimeId)?.connection
-      if (
-        !ownerConnection ||
-        connectionKey(ownerConnection) !== item.connectionKey ||
-        !this.terminal(node.id)
-      )
-        return
-    } else if (node.type === 'asset' && !this.assets.get(node.id)) return
+    if (node.type === 'terminal' && !this.terminal(node.id)) return
+    if (node.type === 'asset' && !this.assets.get(node.id)) return
     const existing = canvas.nodes.some((current) => current.id === node.id)
     if (!existing) {
       if (canvas.nodes.length >= MAX_CANVAS_ITEMS) throw new Error('Canvas contains too many items')
       canvas.nodes.splice(
         Math.min(item.index, canvas.nodes.length),
         0,
-        isTerminalNode(node)
-          ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
-          : node,
+        isTerminalNode(node) ? { ...node, ...this.windowSize(node.id) } : node,
       )
       this.db
         .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
@@ -772,7 +771,7 @@ export class Store extends EventEmitter {
       ),
       composers: Object.fromEntries(
         this.list<Composer>('composer').map((composer) => [
-          composerKey(composer),
+          composer.terminalId,
           this.composerView(composer),
         ]),
       ),
@@ -854,7 +853,7 @@ export class Store extends EventEmitter {
           const note = notes ? notes.get(node.id) : this.note(node.id)
           return note ? [{ ...node, ...note, attachments: this.noteAttachments(node.id) }] : []
         }
-        return [{ ...node, ...this.windowSize(node.runtimeId, node.windowId) }]
+        return [{ ...node, ...this.windowSize(node.id) }]
       }),
       background: background
         ? {
@@ -874,16 +873,13 @@ export class Store extends EventEmitter {
     }
     const byId = new Map(changes.map((change) => [change.id, change]))
     if (byId.size !== changes.length) throw new Error('Duplicate layout node')
-    const sizes = new Map<string, Partial<WindowSize>>()
     for (const change of changes) {
       const node = canvas.nodes.find((node) => node.id === change.id)
       if (!node) {
         if (change.expected) throw new LayoutConflict()
         else continue
       }
-      const geometry = isTerminalNode(node)
-        ? { ...node, ...this.windowSize(node.runtimeId, node.windowId) }
-        : node
+      const geometry = isTerminalNode(node) ? { ...node, ...this.windowSize(node.id) } : node
       for (const field of layoutFields) {
         if (
           change.expected?.[field] !== undefined &&
@@ -893,15 +889,11 @@ export class Store extends EventEmitter {
           throw new LayoutConflict()
       }
       if (isTerminalNode(node)) {
-        const key = `${node.runtimeId}/${node.windowId}`,
-          patch = sizes.get(key) || {}
-        for (const field of ['width', 'height'] as const)
-          if (change[field] !== undefined) {
-            if (patch[field] !== undefined && patch[field] !== change[field])
-              throw new LayoutConflict()
-            patch[field] = change[field]
-          }
-        sizes.set(key, patch)
+        if (change.width !== undefined || change.height !== undefined) {
+          const { width = geometry.width, height = geometry.height } = change
+          if (width !== geometry.width || height !== geometry.height) normalGeometryChanged = true
+          this.setWindowSize(node.id, { width, height })
+        }
       }
     }
     const nodes = canvas.nodes.map((node) => {
@@ -913,19 +905,6 @@ export class Store extends EventEmitter {
       return { ...node, ...geometry }
     })
     const result: Canvas = { ...canvasSchema.parse({ ...canvas, nodes }), id }
-    for (const [key, patch] of sizes)
-      if (Object.keys(patch).length) {
-        const node = canvas.nodes.find(
-          (node) => isTerminalNode(node) && `${node.runtimeId}/${node.windowId}` === key,
-        )! as TerminalNode
-        const previous = this.windowSize(node.runtimeId, node.windowId)
-        if (
-          (patch.width !== undefined && patch.width !== previous.width) ||
-          (patch.height !== undefined && patch.height !== previous.height)
-        )
-          normalGeometryChanged = true
-        this.setWindowSize(node.runtimeId, node.windowId, patch)
-      }
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       .run(JSON.stringify(result), id)
@@ -933,20 +912,19 @@ export class Store extends EventEmitter {
     this.changed(normalGeometryChanged)
     return result
   }
-  windowSize(runtimeId: string, windowId: string): WindowSize {
-    const stored = this.get<WindowSize>('window-size', `${runtimeId}/${windowId}`)
+  windowSize(id: string): WindowSize {
+    const stored = this.get<WindowSize>('window-size', id)
     return stored ? { width: stored.width, height: stored.height } : { ...defaultWindowSize }
   }
-  normalTerminalSize(runtimeId: string, windowId: string, reservedHeight = 0) {
-    const size = this.windowSize(runtimeId, windowId)
+  normalTerminalSize(id: string, reservedHeight = 0) {
+    const size = this.windowSize(id)
     return normalTerminalGrid(
       { ...size, height: size.height - reservedHeight },
       this.settings().terminalCell,
     )
   }
-  setWindowSize(runtimeId: string, windowId: string, patch: Partial<WindowSize>) {
-    const id = `${runtimeId}/${windowId}`
-    const value = { id, ...this.windowSize(runtimeId, windowId), ...patch }
+  setWindowSize(id: string, patch: Partial<WindowSize>) {
+    const value = { id, ...this.windowSize(id), ...patch }
     this.upsert('window-size', id, value)
     // The owning canvas write publishes the combined geometry/layout snapshot.
   }
@@ -999,10 +977,10 @@ export class Store extends EventEmitter {
     const coordinates = nodeLayoutSchema.pick({ x: true, y: true }).parse(position)
     using transaction = this.begin()
     let added = false
-    const connection = this.get<Canvas>('canvas', sourceCanvasId),
+    const source = this.get<Canvas>('canvas', sourceCanvasId),
       target = this.get<Canvas>('canvas', targetCanvasId)
-    if (!connection || !target) throw new Error('Canvas not found')
-    const node = connection.nodes.find((item) => item.id === nodeId)
+    if (!source || !target) throw new Error('Canvas not found')
+    const node = source.nodes.find((item) => item.id === nodeId)
     if (!node || node.type === 'terminal') throw new Error('Shareable card not found')
     if (node.type === 'asset' && !this.assets.get(node.id)) throw new Error('Asset not found')
     const canvas = target
@@ -1106,29 +1084,17 @@ export class Store extends EventEmitter {
     return assets
   }
 
-  /** Window-owned records need their connection and a window that Canvas has not closed. */
-  acceptsWindow(target: ComposerTarget): boolean {
-    const key = composerKey(target),
-      closedUntil = this.closedWindows.get(key)
-    if (closedUntil !== undefined && closedUntil <= Date.now()) this.closedWindows.delete(key)
-    return !!this.resolveRuntime(target.runtimeId) && !(closedUntil! > Date.now())
+  acceptsWindow({ terminalId }: ComposerTarget) {
+    return this.terminals.has(terminalId)
   }
-  /** Records when a window's read focus starts; strictly increasing, so order survives equal or rewound clocks. */
-  markWindowRead(connection: RuntimeConnection, windowId: string) {
-    const current = this.resolveRuntime(connection.id)?.runtime
-    if (
-      !current ||
-      connectionKey(current) !== connectionKey(connection) ||
-      !this.acceptsWindow({ runtimeId: connection.id, windowId })
-    )
-      return
-    const id = `${connection.id}/${windowId}`,
-      at = (this.lastRead = Math.max(Date.now(), this.lastRead + 1))
+  markWindowRead(id: string) {
+    if (!this.terminal(id)) return
+    const at = (this.lastRead = Math.max(Date.now(), this.lastRead + 1))
     this.upsert('window-read', id, { id, at })
     this.changed()
   }
   composer(target: ComposerTarget): Composer | undefined {
-    return this.get<Composer>('composer', composerKey(target))
+    return this.get<Composer>('composer', target.terminalId)
   }
   /** The stored draft, or the empty one of a window that has none. */
   currentComposer(target: ComposerTarget): ComposerView {
@@ -1145,8 +1111,7 @@ export class Store extends EventEmitter {
     if (existing) return existing
     const composer: Composer = {
       id: randomUUID(),
-      runtimeId: target.runtimeId,
-      windowId: target.windowId,
+      terminalId: target.terminalId,
       content: '',
       version: 0,
     }
@@ -1154,7 +1119,7 @@ export class Store extends EventEmitter {
     return composer
   }
   private writeComposer(composer: Composer) {
-    this.upsert('composer', composerKey(composer), composer)
+    this.upsert('composer', composer.terminalId, composer)
   }
   /** An empty draft without retained files has nothing left to own. */
   private releaseEmptyComposer(composer: Composer): boolean {
@@ -1163,9 +1128,7 @@ export class Store extends EventEmitter {
       this.db.prepare('SELECT 1 FROM note_attachments WHERE note_id=?').get(composer.id)
     )
       return false
-    this.db
-      .prepare("DELETE FROM documents WHERE kind='composer' AND id=?")
-      .run(composerKey(composer))
+    this.db.prepare("DELETE FROM documents WHERE kind='composer' AND id=?").run(composer.terminalId)
     return true
   }
   private removeComposers(matches: (composer: Composer) => boolean): boolean {
@@ -1175,7 +1138,7 @@ export class Store extends EventEmitter {
       this.db.prepare('DELETE FROM note_attachments WHERE note_id=?').run(composer.id)
       this.db
         .prepare("DELETE FROM documents WHERE kind='composer' AND id=?")
-        .run(composerKey(composer))
+        .run(composer.terminalId)
       removed = true
     }
     return removed

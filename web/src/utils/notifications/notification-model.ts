@@ -1,7 +1,7 @@
 import { isCompletionToken, sameCompletion } from '../../../../shared/completion.ts'
 import { notificationKey, type CanvasNotification } from '../../../../shared/notification.ts'
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
-import type { RuntimeResource } from '../../api/types.ts'
+import type { RuntimeSnapshot } from '../../api/types.ts'
 
 export function isCanvasNotification(value: unknown): value is CanvasNotification {
   if (!value || typeof value !== 'object') return false
@@ -13,12 +13,10 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
     ['attention', 'done', 'update', 'custom', 'asset', 'session', 'failure'].includes(event.kind) &&
     (event.completion === undefined || isCompletionToken(event.completion)) &&
     (event.failure === undefined || event.failure === 'recording' || event.failure === 'live') &&
-    ['body', 'agent', 'spaceId', 'windowId', 'paneId', 'assetId', 'sessionId', 'runtimeId'].every(
-      (key) => {
-        const field = event[key as keyof CanvasNotification]
-        return field === undefined || typeof field === 'string'
-      },
-    )
+    ['body', 'agent', 'terminalId', 'paneId', 'assetId', 'sessionId', 'runtimeId'].every((key) => {
+      const field = event[key as keyof CanvasNotification]
+      return field === undefined || typeof field === 'string'
+    })
   )
 }
 
@@ -26,22 +24,22 @@ export function isCanvasNotification(value: unknown): value is CanvasNotificatio
 export const isNotice = (event: CanvasNotification) =>
   event.kind === 'asset' || event.kind === 'session' || event.kind === 'failure'
 
-function notificationLocation(event: CanvasNotification, resources: readonly RuntimeResource[]) {
-  const runtime = resources.find((runtime) => runtime.id === event.runtimeId)
+function notificationLocation(event: CanvasNotification, topology: readonly RuntimeSnapshot[]) {
+  const runtime = topology.find((runtime) => runtime.id === event.runtimeId)
   if (!runtime) return
   for (const space of runtime.spaces)
-    for (const window of space.windows) {
+    for (const window of space.terminals) {
       const pane = event.paneId ? window.panes.find((pane) => pane.id === event.paneId) : undefined
-      if (event.paneId ? !!pane : event.windowId === window.id)
+      if (event.terminalId === window.id && (!event.paneId || pane))
         return { runtime, space, window, pane }
     }
 }
 
 export function notificationTarget(
   event: CanvasNotification,
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
 ) {
-  const target = notificationLocation(event, resources)
+  const target = notificationLocation(event, topology)
   return target?.runtime.status === 'online' && !target.runtime.error ? target : undefined
 }
 
@@ -49,18 +47,18 @@ export function notificationTarget(
  *  raised stays what happened, whatever any window shows now. */
 export function notificationPresent(
   event: CanvasNotification,
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
 ): boolean {
   if (isNotice(event)) return true
-  if (event.origin === 'program') return !!notificationLocation(event, resources)
-  const runtime = resources.find((runtime) => runtime.id === event.runtimeId)
+  if (event.origin === 'program') return !!notificationLocation(event, topology)
+  const runtime = topology.find((runtime) => runtime.id === event.runtimeId)
   return (
     !!runtime &&
     (runtime.status !== 'online' ||
       !!runtime.error ||
       (event.kind === 'done'
-        ? notificationCurrent(event, resources)
-        : !!notificationLocation(event, resources)))
+        ? notificationCurrent(event, topology)
+        : !!notificationLocation(event, topology)))
   )
 }
 
@@ -70,24 +68,24 @@ export function notificationPresent(
  */
 export function notificationStands(
   event: CanvasNotification,
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
 ): boolean {
   return (
-    notificationPresent(event, resources) &&
-    (event.kind !== 'attention' || notificationCurrent(event, resources))
+    notificationPresent(event, topology) &&
+    (event.kind !== 'attention' || notificationCurrent(event, topology))
   )
 }
 
 export function attentionSummary(
-  resources: readonly RuntimeResource[],
-  masked?: (runtimeId: string, windowId: string) => boolean,
+  topology: readonly RuntimeSnapshot[],
+  masked?: (terminalId: string) => boolean,
 ) {
-  const windows = new Map<string, 'attention' | 'done'>()
-  for (const connection of resources) {
+  const terminals = new Map<string, 'attention' | 'done'>()
+  for (const connection of topology) {
     if (connection.status !== 'online' || connection.error) continue
     for (const space of connection.spaces)
-      for (const window of space.windows) {
-        if (masked?.(connection.id, window.id)) continue
+      for (const window of space.terminals) {
+        if (masked?.(window.id)) continue
         const states = window.panes.length
           ? window.panes.map((pane) => pane.status)
           : [window.status]
@@ -96,30 +94,30 @@ export function attentionSummary(
           : states.includes('done')
             ? 'done'
             : undefined
-        if (status) windows.set(`${connection.id}/${window.id}`, status)
+        if (status) terminals.set(window.id, status)
       }
   }
   return {
-    count: windows.size,
-    status: [...windows.values()].includes('attention')
+    count: terminals.size,
+    status: [...terminals.values()].includes('attention')
       ? 'attention'
-      : windows.size
+      : terminals.size
         ? 'done'
         : undefined,
   } as const
 }
 
-/** Favicon reflects every native state; the badge only counts actionable windows. */
+/** Favicon reflects every native state; the badge only counts actionable terminals. */
 export function faviconStatus(
-  resources: readonly RuntimeResource[],
-  masked?: (runtimeId: string, windowId: string) => boolean,
+  topology: readonly RuntimeSnapshot[],
+  masked?: (terminalId: string) => boolean,
 ): ProgramStatus | undefined {
-  const statuses = resources
+  const statuses = topology
     .filter((connection) => connection.status === 'online' && !connection.error)
     .flatMap((connection) =>
       connection.spaces.flatMap((space) =>
-        space.windows
-          .filter((window) => !masked?.(connection.id, window.id))
+        space.terminals
+          .filter((window) => !masked?.(window.id))
           .flatMap((window) =>
             window.panes.length ? window.panes.map((pane) => pane.status) : [window.status],
           ),
@@ -133,9 +131,9 @@ export { notificationKey }
 /** A completion remains the same event after its shared read state becomes Idle. */
 export function notificationCurrent(
   event: CanvasNotification,
-  resources: readonly RuntimeResource[],
+  topology: readonly RuntimeSnapshot[],
 ): boolean {
-  const target = notificationTarget(event, resources)
+  const target = notificationTarget(event, topology)
   if (!target) return false
   return event.kind === 'done'
     ? !!event.completion &&

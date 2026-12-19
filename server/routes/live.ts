@@ -4,7 +4,7 @@
 import { z } from 'zod'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
-import { validateRuntimeWindowParams } from './access.ts'
+import { validateTerminalParams } from './access.ts'
 import { LiveApiError } from '../live-api.ts'
 import { LiveError } from '../live.ts'
 import type { AppEnv } from './context.ts'
@@ -101,36 +101,25 @@ export const liveApi = new Hono<AppEnv>()
       return refusal(c, error)
     }
   })
-  .post(
-    '/api/runtimes/:runtimeId/spaces/:space/windows/:window/live',
-    validateRuntimeWindowParams,
-    async (c) => {
-      const { store, options } = c.var.app
-      const { runtimeId, space, window: windowId } = c.req.valid('param')
-      const service = options.live
-      if (!service) return c.json({ error: 'Live streaming unavailable' }, 404)
-      const request = actionSchema.parse(await c.req.json())
-      const { runtime } = store.requireRuntime(runtimeId)
-      switch (request.action) {
-        case 'start':
-          // A window is recorded or streamed, never both: the record control leaves the stream out
-          // while it does, and the server refuses one that gets past it.
-          if (options.recordings?.current(runtime.id, windowId))
-            return c.json({ error: 'This window is being recorded', code: 'recording-active' }, 409)
-          try {
-            return c.json(
-              await service.start(
-                runtime,
-                { runtimeId: runtime.id, spaceId: space, windowId },
-                request.server,
-                request.stream,
-              ),
-            )
-          } catch (error) {
-            return refusal(c, error)
-          }
-        case 'stop':
-          return c.json(await service.stop(runtime.id, windowId))
-      }
-    },
-  )
+  .post('/api/terminals/:terminalId/live', validateTerminalParams, async (c) => {
+    const { store, options } = c.var.app
+    const { terminalId } = c.req.valid('param')
+    const service = options.live
+    if (!service) return c.json({ error: 'Live streaming unavailable' }, 404)
+    const request = actionSchema.parse(await c.req.json())
+    store.requireTerminal(terminalId)
+    switch (request.action) {
+      case 'start':
+        // A window is recorded or streamed, never both: the record control leaves the stream out
+        // while it does, and the server refuses one that gets past it.
+        if (options.recordings?.current(terminalId))
+          return c.json({ error: 'This terminal is being recorded', code: 'recording-active' }, 409)
+        try {
+          return c.json(await service.start(terminalId, request.server, request.stream))
+        } catch (error) {
+          return refusal(c, error)
+        }
+      case 'stop':
+        return c.json(await service.stop(terminalId))
+    }
+  })

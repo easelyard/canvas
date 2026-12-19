@@ -51,16 +51,16 @@ const ordinary = limitJson(1024 * 1024)
 const editor = limitJson(3 * 1024 * 1024) // Two 200k-character texts, including JSON escapes.
 export const jsonBodyLimit: MiddlewareHandler = (c, next) =>
   (c.req.method === 'PATCH' &&
-    /^\/api\/(?:notes\/[^/]+|runtimes\/[^/]+\/windows\/[^/]+\/composer)$/u.test(c.req.path)
+    /^\/api\/(?:notes\/[^/]+|terminals\/[^/]+\/composer)$/u.test(c.req.path)
     ? editor
     : ordinary)(c, next)
 
-export const runtimeWindowParams = z.object({
-  runtimeId: z.string().regex(idPattern('runtime')),
-  space: z.string().min(1).max(300),
-  window: z.string().min(1).max(300),
-})
-
-export const validateRuntimeWindowParams = zValidator('param', runtimeWindowParams, (result) => {
-  if (!result.success) throw result.error
-})
+export const validateTerminalParams = zValidator(
+  'param',
+  z.object({
+    terminalId: z.string().regex(idPattern('terminal')),
+  }),
+  (result) => {
+    if (!result.success) throw result.error
+  },
+)

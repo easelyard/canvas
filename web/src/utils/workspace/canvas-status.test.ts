@@ -10,18 +10,18 @@ import type {
   Canvas,
   CanvasNode,
   ProgramStatus,
-  RuntimeResource,
-  WindowResource,
+  RuntimeSnapshot,
+  TerminalSnapshot,
 } from '../../api/types.ts'
 
-const window = (id: string, name: string, status: ProgramStatus): WindowResource => ({
+const window = (id: string, name: string, status: ProgramStatus): TerminalSnapshot => ({
   id,
   name,
   status,
   panes: [{ id: `${id}-pane`, name: '1', active: true, status }],
 })
 
-const resources: RuntimeResource[] = [
+const topology: RuntimeSnapshot[] = [
   {
     id: 'a',
     name: 'A',
@@ -32,7 +32,7 @@ const resources: RuntimeResource[] = [
       {
         id: 'space',
         name: 'Space',
-        windows: [
+        terminals: [
           window('working', 'Working', 'working'),
           window('done', 'Done', 'done'),
           window('attention', 'Attention', 'attention'),
@@ -41,12 +41,9 @@ const resources: RuntimeResource[] = [
     ],
   },
 ]
-const terminal = (windowId: string, runtimeId = 'a'): CanvasNode => ({
-  id: windowId,
+const terminal = (terminalId: string): CanvasNode => ({
+  id: terminalId,
   type: 'terminal',
-  runtimeId,
-  spaceId: 'old-space',
-  windowId,
   x: 0,
   y: 0,
   width: 400,
@@ -54,20 +51,20 @@ const terminal = (windowId: string, runtimeId = 'a'): CanvasNode => ({
 })
 const canvas = (id: string, nodes: CanvasNode[]): Canvas => ({ id, name: id, nodes })
 
-test('canvas indicators aggregate all linked windows regardless of spaces or duplicate cards', () => {
+test('canvas indicators aggregate all linked terminals regardless of spaces or duplicate cards', () => {
   const result = canvasIndicators(
     [
       canvas('done', [terminal('working'), terminal('done'), terminal('done')]),
       canvas('attention', [terminal('done'), terminal('attention')]),
     ],
-    resources,
+    topology,
   )
   assert.deepEqual(result.overview, { count: 3, status: 'attention' })
   assert.deepEqual(result.done, { count: 3, status: 'done' })
   assert.deepEqual(result.attention, { count: 2, status: 'attention' })
 })
 
-test('empty canvases, nonterminal cards and unreported windows retain distinct meanings', () => {
+test('empty canvases, nonterminal cards and unreported terminals retain distinct meanings', () => {
   const note: CanvasNode = {
     id: 'n',
     type: 'note',
@@ -96,8 +93,8 @@ test('empty canvases, nonterminal cards and unreported windows retain distinct m
 })
 
 test('background or refreshing tabs keep their last native status without adding animation state', () => {
-  const source = resources[0]!,
-    window = source.spaces[0]!.windows[2]!
+  const source = topology[0]!,
+    window = source.spaces[0]!.terminals[2]!
   assert.deepEqual(windowVisualState(source, window, false), { status: 'attention', fresh: false })
   assert.deepEqual(canvasIndicators([canvas('a', [terminal('attention')])], [source]).a, {
     count: 1,
@@ -113,8 +110,8 @@ test('background or refreshing tabs keep their last native status without adding
 })
 
 test('retained offline snapshots cannot announce attention', () => {
-  const source = resources[0]!,
-    window = source.spaces[0]!.windows[2]!
+  const source = topology[0]!,
+    window = source.spaces[0]!.terminals[2]!
   for (const [entry, fresh] of [
     [{ ...source, status: 'offline' }, true],
     [{ ...source, error: 'disconnected' }, true],
@@ -131,20 +128,20 @@ test('retained offline snapshots cannot announce attention', () => {
 
 test('an offline runtime cannot override live work in another runtime or leak status by window id', () => {
   const online = {
-    ...resources[0]!,
+    ...topology[0]!,
     id: 'b',
     readAt: 0,
     spaces: [
       {
         id: 's',
         name: 'S',
-        windows: [window('attention', 'Busy', 'working')],
+        terminals: [window('attention', 'Busy', 'working')],
       },
     ],
   }
-  const mixed = [{ ...resources[0]!, status: 'offline', error: 'unavailable' }, online]
+  const mixed = [{ ...topology[0]!, status: 'offline', error: 'unavailable' }, online]
   const result = canvasIndicators(
-    [canvas('both', [terminal('attention'), terminal('attention', 'b')])],
+    [canvas('both', [terminal('attention'), terminal('attention')])],
     mixed,
   )
   assert.deepEqual(result.both, { count: 2, status: 'working' })
@@ -152,12 +149,12 @@ test('an offline runtime cannot override live work in another runtime or leak st
 })
 
 test('online runtimes count every window across spaces; unavailable ones keep only their reason', () => {
-  const source: RuntimeResource = {
-    ...resources[0]!,
+  const source: RuntimeSnapshot = {
+    ...topology[0]!,
     readAt: 0,
     spaces: [
-      ...resources[0]!.spaces,
-      { id: 'other', name: 'Other', windows: [window('idle', 'Idle', 'idle')] },
+      ...topology[0]!.spaces,
+      { id: 'other', name: 'Other', terminals: [window('idle', 'Idle', 'idle')] },
     ],
   }
   assert.deepEqual(runtimeIndicator(source, 'Connecting'), {
@@ -165,7 +162,7 @@ test('online runtimes count every window across spaces; unavailable ones keep on
   })
   assert.deepEqual(
     runtimeIndicator(
-      { ...source, spaces: [{ id: 'empty', name: 'Empty', windows: [] }] },
+      { ...source, spaces: [{ id: 'empty', name: 'Empty', terminals: [] }] },
       'Connecting',
     ),
     { indicator: { count: 0, status: null } },
@@ -177,7 +174,7 @@ test('online runtimes count every window across spaces; unavailable ones keep on
   assert.deepEqual(
     runtimeIndicator({ ...source, error: 'Discovery failed' }, 'Connecting'),
     { unavailable: 'Discovery failed' },
-    'retained live windows of a failing runtime are not counted',
+    'retained live terminals of a failing runtime are not counted',
   )
   assert.deepEqual(runtimeIndicator({ ...source, status: 'offline' }, 'Connecting'), {
     unavailable: 'Connecting',
@@ -199,7 +196,7 @@ test('agent indicators count agents and report their highest priority; no agents
 
 test('quieted terminals and canvases keep their counts but report nothing', () => {
   const masks = {
-    window: (runtimeId: string, windowId: string) => runtimeId === 'a' && windowId === 'attention',
+    window: (terminalId: string) => terminalId === 'attention',
     canvas: (canvasId: string) => canvasId === 'attention',
   }
   const result = canvasIndicators(
@@ -207,14 +204,14 @@ test('quieted terminals and canvases keep their counts but report nothing', () =
       canvas('done', [terminal('working'), terminal('done')]),
       canvas('attention', [terminal('attention')]),
     ],
-    resources,
+    topology,
     () => true,
     masks,
   )
   assert.deepEqual(result.overview, { count: 3, status: 'done' })
   assert.deepEqual(result.done, { count: 2, status: 'done' })
   assert.deepEqual(result.attention, { count: 1, status: 'unknown' })
-  assert.deepEqual(runtimeIndicator(resources[0]!, 'Connecting', masks.window), {
+  assert.deepEqual(runtimeIndicator(topology[0]!, 'Connecting', masks.window), {
     indicator: { count: 3, status: 'done' },
   })
   assert.deepEqual(agentIndicator([{ status: 'done' }, { status: 'working' }], true), {

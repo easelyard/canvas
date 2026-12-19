@@ -1,12 +1,13 @@
-// What every connection lists, pushed while a browser listens. The runtimes say when to read; the
-// server keeps no copy, only a digest so that a read which found nothing new is not sent.
+// Push runtime changes to browsers. Only the directory persists between subscriptions.
 import { hash } from 'node:crypto'
 import { Events } from './channels.ts'
 import {
-  publicResources,
+  topology,
+  publicTopology,
+  withProgress,
   runtimeFailureStatus,
   type RuntimeListing,
-  type RuntimeResource,
+  type RuntimeSnapshot,
 } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
@@ -21,22 +22,20 @@ import {
 /** How long the watches outlast the last browser, as an open terminal does. */
 const GRACE_MS = 20_000
 // When it was read is no news by itself.
-const digestOf = (resource: RuntimeResource) =>
-  hash('sha256', JSON.stringify({ ...resource, readAt: 0, readSequence: 0 }), 'base64')
+const digestOf = (view: RuntimeSnapshot) =>
+  hash('sha256', JSON.stringify({ ...view, readAt: 0, readSequence: 0 }), 'base64')
 
 interface Watched {
   connection: Connection
   runtime: RuntimeConnection
   key: string
   following: Following
-  /** Revision when the native snapshot started, or none when no read is in flight. */
-  readRevision?: number
   /** The digest of what was last pushed; none when the next reading is pushed whatever it is. */
   sent?: string
 }
 
 export class ConnectionWatchers implements Disposable {
-  readonly changes = new Events<RuntimeResource>()
+  readonly changes = new Events<RuntimeSnapshot>()
   private readonly watched = new Map<string, Watched>()
   private viewers = 0
   private running = false
@@ -48,7 +47,10 @@ export class ConnectionWatchers implements Disposable {
     store: Store
     follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
     /** Adds what Canvas itself knows of the runtime's windows. */
-    project(connection: RuntimeConnection, resource: RuntimeResource): RuntimeResource
+    project(connection: RuntimeConnection, view: RuntimeSnapshot): RuntimeSnapshot
+    progress?(
+      id: string,
+    ): ReadonlyMap<string, import('../shared/window-metadata.ts').WindowProgress>
     graceMs?: number
   }) {
     this.options = options
@@ -113,25 +115,15 @@ export class ConnectionWatchers implements Disposable {
     const entry = { connection, runtime, key } as Watched
     this.watched.set(runtime.id, entry)
     entry.following = this.options.follow(runtime, {
-      reading: () => {
-        if (this.watched.get(runtime.id) === entry) entry.readRevision = this.options.store.revision
-      },
       snapshot: (listing, read) =>
-        this.publish(
-          entry,
-          {
-            status: 'online',
-            readAt: read.at,
-            readSequence: read.sequence,
-            ...listing,
-          },
-          read,
-        ),
+        this.publish(entry, {
+          status: 'online',
+          readAt: read.at,
+          readSequence: read.sequence,
+          ...listing,
+        }),
       failed: (error) => {
         if (this.watched.get(runtime.id) !== entry) return
-        // A failure replayed synchronously on joining predates this watch.
-        if (entry.following && runtime.runtime === 'herdr')
-          this.options.store.automation.loseRuntime(runtime.id)
         const read = readMark()
         this.publish(entry, {
           status: runtimeFailureStatus(error),
@@ -152,47 +144,34 @@ export class ConnectionWatchers implements Disposable {
    * A browser read this listing for itself. Read later than the last push, it is what that
    * browser shows; if it differs from the push, the next reading is sent even when it matches.
    */
-  answered(resource: RuntimeResource) {
-    const entry = this.watched.get(resource.id)
-    if (entry && digestOf(resource) !== entry.sent) this.resend(entry)
+  answered(view: RuntimeSnapshot) {
+    const entry = this.watched.get(view.id)
+    if (entry && digestOf(view) !== entry.sent) this.resend(entry)
   }
   private resend(entry: Watched) {
     entry.sent = undefined
     entry.following.refresh()
   }
-  private publish(
-    entry: Watched,
-    listed: Omit<RuntimeResource, 'id' | 'name' | 'runtime'>,
-    read?: { at: number; sequence: number },
-  ) {
+  private publish(entry: Watched, listed: Omit<RuntimeSnapshot, 'id' | 'name' | 'runtime'>) {
     if (this.watched.get(entry.runtime.id) !== entry) return
     const { runtime } = entry
-    const resource = publicResources(this.options.store, {
-      id: runtime.id,
-      runtime: runtime.runtime,
-      name: runtime.name,
-      ...listed,
-    })
-    if (
-      resource.status === 'online' &&
-      !resource.error &&
-      read &&
-      entry.readRevision !== undefined
-    ) {
-      const present = new Map(
-        resource.spaces.flatMap((space) =>
-          space.windows.map((window) => [window.id, window.terminalId] as const),
-        ),
-      )
-      const applied = this.options.store.reconcileWindowReferences(
-        runtime,
-        present,
-        entry.readRevision,
-      )
-      entry.readRevision = undefined
-      if (!applied) entry.following.refresh()
+    const view = topology(
+      this.options.store,
+      runtime,
+      this.options.project(runtime, {
+        id: runtime.id,
+        runtime: runtime.runtime,
+        name: runtime.name,
+        ...listed,
+      }),
+    )
+    if (listed.status === 'online' && view.status !== 'online') {
+      entry.following.refresh()
+      return
     }
-    const projected = this.options.project(runtime, resource)
+    const projected = publicTopology(
+      this.options.progress ? withProgress(view, this.options.progress(runtime.id)) : view,
+    )
     const digest = digestOf(projected)
     if (digest === entry.sent) return
     entry.sent = digest

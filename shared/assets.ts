@@ -3,7 +3,7 @@ import type { Page } from './paging.ts'
 /** The Runtime window an Asset belongs to. */
 export interface AssetAssociation {
   runtimeId: string
-  windowId?: string
+  terminalId?: string
 }
 
 /** How content came into Canvas: a browser upload, the CLI, a recording, or a scan's save. */
@@ -60,7 +60,7 @@ export interface AssetView {
   provenance: AssetProvenance
   description: string
   runtimeId?: string
-  windowId?: string
+  terminalId?: string
   files: AssetFileView[]
 }
 
@@ -123,6 +123,6 @@ export interface AssetSummary {
   count: number
   /** Assets that came or changed since a person last opened them. */
   unread: number
-  /** Terminals, as `runtimeId/windowId`, holding an unread Asset. */
+  /** Terminals, by terminal ID, holding an unread Asset. */
   unseen: string[]
 }

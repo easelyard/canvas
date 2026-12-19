@@ -64,11 +64,7 @@ const choices = computed(() => {
 })
 const existing = computed(
   () =>
-    new Set(
-      props.session.terminals
-        .filter((item) => item.access)
-        .map((item) => item.runtimeId + '/' + item.windowId),
-    ),
+    new Set(props.session.terminals.filter((item) => item.access).map((item) => item.terminalId)),
 )
 async function add() {
   if (adding.value || !selected.value.length) return
@@ -76,11 +72,7 @@ async function add() {
   try {
     const type = kind.value
     const access = level.value
-    for (const key of selected.value) {
-      const [runtimeId, , windowId] = key.split('/')
-      const target = type === 'terminal' ? { runtimeId: runtimeId!, windowId: windowId! } : key
-      await saveLevel(props.session.id, type, target, access)
-    }
+    for (const id of selected.value) await saveLevel(props.session.id, type, id, access)
     emit('close')
   } catch (error) {
     notify.error(error)
@@ -120,7 +112,7 @@ async function add() {
           :fresh="workspace.freshStatuses"
           :connections="workspace.connections"
           :runtimes="workspace.runtimes"
-          :resources="workspace.resources"
+          :topology="workspace.topology"
           :query="search"
           :existing="existing"
         />

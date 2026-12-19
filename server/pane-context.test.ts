@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
-import { Store, type Connection } from './state.ts'
+import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { PanePoint } from '../shared/pane-context.ts'
 import { testCanvasId } from './test-ids.ts'
@@ -23,24 +23,22 @@ async function fixture(t: TestContext) {
   })
   const connection = createTestConnection(store, { name: 'Connection' })
   const runtime = createTestRuntime(store, connection)
+  const id = store.registerTerminal(runtime.id, 'space', 'window', 'Window')
   const asked: PanePoint[] = []
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    async paneContext(_source: Connection, _space: string, _window: string, point: PanePoint) {
+    async paneContext(_id: string, point: PanePoint) {
       asked.push(point)
       return { bootId: 'boot', paneId: 'pane', name: '' }
     },
   } as unknown as TerminalManager)
   store.addSession('fixture')
   const ask = (layout: unknown) =>
-    app.request(
-      `http://localhost/api/runtimes/${runtime.id}/spaces/space/windows/window/pane-context`,
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ column: 2, row: 1, cols: 80, rows: 24, layout }),
-      },
-    )
+    app.request(`http://localhost/api/terminals/${id}/pane-context`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ column: 2, row: 1, cols: 80, rows: 24, layout }),
+    })
   return { ask, asked }
 }
 

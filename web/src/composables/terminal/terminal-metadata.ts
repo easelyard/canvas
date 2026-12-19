@@ -1,13 +1,13 @@
 import { shallowRef } from 'vue'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
-import type { LiveWindowMetadata } from '../../utils/workspace/live-resources.ts'
+import type { LiveWindowMetadata } from '../../utils/workspace/live-topology.ts'
 import { refreshReadFocus } from './terminal-read-focus.ts'
-import { windowSessions, type Session } from './terminal-session.ts'
+import { type Session } from './terminal-session.ts'
 
 /** What connected terminals know of their windows, ahead of the next listing; null once removed. */
 export const liveTerminalMetadata = shallowRef<ReadonlyMap<string, LiveWindowMetadata>>(new Map())
 /** When each was published, on the server's clock: a listing read later supersedes it. */
-export const metadataPublishedAt = new Map<string, number>()
+export const metadataPublishedAt = new Map<string, { runtimeId: string; at: number }>()
 /** The latest time seen on the server's clock, for a removal this browser makes itself. */
 let serverSeen = 0
 export function sawServerTime(at: unknown): number {
@@ -18,36 +18,24 @@ export function sawServerTime(at: unknown): number {
 /** The connections the workspace has; metadata of any other is not kept. */
 export const metadataRuntimes = new Set<string>()
 
-export const metadataKey = (resource: { runtimeId: string; windowId: string }) =>
-  `${resource.runtimeId}/${resource.windowId}`
-
 /** Records a window's metadata from this session's connection, or forgets it without one. */
 export function updateMetadata(session: Session, metadata?: WindowMetadata, at?: unknown) {
-  const { runtimeId, windowId } = session.resource
+  const { runtimeId, terminalId } = session.target
   if (metadata && !metadataRuntimes.has(runtimeId)) return
   session.metadata = metadata
   if (metadata) session.metadataAt = sawServerTime(at)
   refreshReadFocus()
   if (metadata) session.lastName = metadata.name
-  // A native window can move between spaces while its previous view retires.
-  // Closing that view must not erase metadata from its replacement connection.
-  let publisher = session
-  if (!metadata && metadataRuntimes.has(runtimeId)) {
-    const other = [...windowSessions(runtimeId, windowId)].find(
-      (other) => other !== session && other.connection?.open && other.metadata,
-    )
-    if (other) {
-      publisher = other
-      metadata = other.metadata
-    }
-  }
-  const key = metadataKey(session.resource)
+  const key = terminalId
   const previous = liveTerminalMetadata.value.get(key)
   if (previous === null) return
-  if (metadata) metadataPublishedAt.set(key, publisher.metadataAt ?? 0)
+  if (metadata) metadataPublishedAt.set(key, { runtimeId, at: session.metadataAt ?? 0 })
   if (JSON.stringify(previous) === JSON.stringify(metadata)) return
   const next = new Map(liveTerminalMetadata.value)
   if (metadata) next.set(key, metadata)
-  else next.delete(key)
+  else {
+    next.delete(key)
+    metadataPublishedAt.delete(key)
+  }
   liveTerminalMetadata.value = next
 }

@@ -27,15 +27,18 @@ const runtime: RuntimeConnection = {
     herdrSocket: '/fixture/a.sock',
   }),
 }
-const target = { runtimeId: runtime.id, spaceId: 'space', windowId: 'window' }
-const key = JSON.stringify([runtime.id, target.windowId])
+function setup(store: Store) {
+  store.put('connection', connection)
+  store.put('runtime', runtime)
+  return store.registerTerminal(runtime.id, 'space', 'window', 'Window')
+}
 const socket = () => ({ readyState: 1 }) as unknown as TerminalChannel
 
-function entry(manager: TerminalManager, currentRuntime = runtime) {
+function entry(manager: TerminalManager, key: string, currentRuntime = runtime) {
   const terminal = {
     connectionId: currentRuntime.connectionId,
     runtimeId: currentRuntime.id,
-    spaceId: target.spaceId,
+    terminalId: key,
     connectionKey: connectionKey(currentRuntime),
     closed: false,
     clients: new Set<TerminalChannel>(),
@@ -56,12 +59,12 @@ function entry(manager: TerminalManager, currentRuntime = runtime) {
 for (const method of ['PATCH', 'DELETE'] as const)
   test(`${method} retires a connection through machine cleanup and configuration commit`, async (t) => {
     const store = new Store(':memory:'),
-      manager = new TerminalManager()
+      manager = new TerminalManager(store)
     t.after(async () => {
       await manager.closeAll()
       store.close()
     })
-    store.put('connection', connection)
+    const key = setup(store)
     store.addSession('fixture')
     const cleaning = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>()
@@ -78,8 +81,8 @@ for (const method of ['PATCH', 'DELETE'] as const)
         headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-    const previous = entry(manager)
-    await manager.connect(runtime, target, socket())
+    const previous = entry(manager, key)
+    await manager.connect(key, socket())
     const changing = request(
       method,
       method === 'PATCH' ? { target: 'ssh://fixture@host-b' } : undefined,
@@ -92,7 +95,7 @@ for (const method of ['PATCH', 'DELETE'] as const)
     ])
     assert.equal(previous.closed, true)
     assert.deepEqual(store.get('connection', connection.id), connection)
-    await assert.rejects(manager.connect(runtime, target, socket()), /closing/)
+    await assert.rejects(manager.connect(key, socket()), /closing/)
     assert.equal(manager.entries.size, 0, 'cleanup cannot admit another old-endpoint attachment')
     const concurrent = await request(
       method,
@@ -115,8 +118,9 @@ for (const method of ['PATCH', 'DELETE'] as const)
         'a partial endpoint patch preserves a concurrent name-only edit',
       )
       const nextRuntime = connectionRuntime(current, runtime)
-      const replacement = entry(manager, nextRuntime)
-      await manager.connect(nextRuntime, target, socket())
+      const next = store.registerTerminal(runtime.id, 'space', 'window', 'Next')
+      const replacement = entry(manager, next, nextRuntime)
+      await manager.connect(next, socket())
       assert.equal(replacement.clients.size, 1)
       assert.equal(previous.clients.size, 0)
     }
@@ -124,55 +128,77 @@ for (const method of ['PATCH', 'DELETE'] as const)
 
 test('failed connection cleanup retains configuration and releases the retirement gate', async (t) => {
   const store = new Store(':memory:'),
-    manager = new TerminalManager()
+    manager = new TerminalManager(store)
   t.after(async () => {
     await manager.closeAll()
     store.close()
   })
-  store.put('connection', connection)
+  const key = setup(store)
   store.addSession('fixture')
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
     closeOpenCommands: async () => {
       throw new Error('Fixture cleanup failed')
     },
   })
-  entry(manager)
+  entry(manager, key)
   const response = await app.request(`http://localhost/api/connections/${connection.id}`, {
     method: 'DELETE',
     headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
   })
   assert.equal(response.status, 400)
   assert.deepEqual(store.get('connection', connection.id), connection)
-  const replacement = entry(manager)
-  await manager.connect(runtime, target, socket())
+  const replacement = entry(manager, key)
+  await manager.connect(key, socket())
   assert.equal(replacement.clients.size, 1)
 })
 
-test('existing transport identity must match the requested endpoint', async (t) => {
-  const manager = new TerminalManager(),
-    terminal = entry(manager)
-  t.after(() => manager.closeAll())
-  await assert.rejects(
-    manager.connect(
-      connectionRuntime(connection, { ...runtime, herdrSocket: '/fixture/b.sock' }),
-      target,
-      socket(),
-    ),
-    /connection changed/,
+test('a failed endpoint change preserves the original terminal and draft', (t) => {
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  const terminalId = setup(store)
+  store.updateComposer({ terminalId }, 'draft')
+  store.db.exec(
+    "CREATE TRIGGER stop_cleanup BEFORE DELETE ON documents WHEN OLD.kind='composer' BEGIN SELECT RAISE(ABORT,'failed cleanup'); END",
   )
-  assert.equal(terminal.clients.size, 0)
-  await manager.connect({ ...runtime, connectionName: 'Renamed' }, target, socket())
-  assert.equal(terminal.clients.size, 1, 'display name is not connection identity')
+  assert.throws(
+    () => store.updateRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' }),
+    /failed cleanup/,
+  )
+  assert.equal(store.requireRuntime(runtime.id).runtime.herdrSocket, runtime.herdrSocket)
+  assert.equal(store.terminalId(runtime.id, 'window'), terminalId)
+  assert.equal(store.currentComposer({ terminalId }).content, 'draft')
+})
+
+test('existing transport identity must match the requested endpoint', async (t) => {
+  const store = new Store(':memory:'),
+    key = setup(store),
+    manager = new TerminalManager(store),
+    terminal = entry(manager, key)
+  t.after(async () => {
+    await manager.closeAll()
+    store.close()
+  })
+  store.put('connection', { ...connection, name: 'Renamed' })
+  await manager.connect(key, socket())
+  assert.equal(terminal.clients.size, 1)
+  store.updateRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' })
+  await assert.rejects(manager.connect(key, socket()), /Terminal not found/)
+  assert.equal(terminal.clients.size, 1)
 })
 
 test('an attachment resolving during retirement never joins its waiting browser', async (t) => {
-  const manager = new TerminalManager(),
-    terminal = entry(manager),
+  const store = new Store(':memory:'),
+    key = setup(store),
+    manager = new TerminalManager(store),
+    terminal = entry(manager, key),
     ready = Promise.withResolvers<void>()
-  t.after(() => manager.closeAll())
+  t.after(async () => {
+    await manager.closeAll()
+    store.close()
+  })
   t.after(() => ready.resolve())
   manager.entries.set(key, ready.promise.then(() => terminal) as never)
-  const connecting = manager.connect(runtime, target, socket())
+  const connecting = manager.connect(key, socket())
   const rejected = assert.rejects(connecting, /closing/)
   const retiring = manager.closeRuntime(runtime.id)
   ready.resolve()

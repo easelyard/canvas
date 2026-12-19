@@ -1,4 +1,4 @@
-// One watch of each connection, shared by whoever follows it.
+// One watch of each runtime, shared by whoever follows it.
 import { setTimeout as sleep } from 'node:timers/promises'
 import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
@@ -16,7 +16,6 @@ export type StartWatch<T> = (
   connection: RuntimeConnection,
   handlers: {
     snapshot(value: T, read: ReadMark): void
-    reading?(read: ReadMark): void
     ended(error: Error): void
   },
   signal: AbortSignal,
@@ -24,8 +23,6 @@ export type StartWatch<T> = (
 
 export interface FollowListener<T> {
   snapshot(value: T, read: ReadMark): void
-  /** A native read began; its result can only describe shared state from this point. */
-  reading?(read: ReadMark): void
   /** Nothing is known of the connection until its next snapshot. */
   failed(error: Error): void
   /**
@@ -36,7 +33,7 @@ export interface FollowListener<T> {
 }
 export interface Following extends Disposable {
   refresh(): void
-  /** The connection's connections were released, which ends its watch for good. */
+  /** The runtime watch ended when its connection was released. */
   readonly closed: boolean
 }
 
@@ -92,9 +89,6 @@ class Follower<T> {
     }
     signal.addEventListener('abort', () => end(), { signal: done.signal })
     const handlers = {
-      reading: (read: ReadMark) => {
-        if (!done.signal.aborted) this.reading(read)
-      },
       snapshot: (value: T, read: ReadMark) => {
         if (!done.signal.aborted) this.read(value, read)
       },
@@ -115,9 +109,6 @@ class Follower<T> {
     this.delay = FIRST_RETRY_MS
     log('connection', 'watch', { connection: this.name, state: 'read' })
     for (const listener of this.listeners) listener.snapshot(value, read)
-  }
-  private reading(read: ReadMark) {
-    for (const listener of this.listeners) listener.reading?.(read)
   }
   private failed(error: Error) {
     this.failure = error
@@ -156,7 +147,7 @@ onRelease((connectionId) => {
     }
 })
 
-/** Follows a connection until disposed. `start` is the connection's runtime's. */
+/** Follows a runtime until disposed. */
 export function followRuntime<T>(
   connection: RuntimeConnection,
   start: StartWatch<T>,

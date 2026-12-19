@@ -18,6 +18,7 @@ import type { AutomationSession } from './automation-records.ts'
 import type { AutomationOptions, Resolved } from './automation.ts'
 import { newId, isId, parseId, idPattern } from '../shared/ids.ts'
 import {
+  connectionKey,
   canvasSchema,
   noteNodeSchema,
   defaultNoteLayout,
@@ -43,8 +44,9 @@ export class Refused extends Error {
 interface RequestContext {
   current(): AutomationSession
   resolve(id: string): Promise<Resolved>
+  target(id: string): Resolved['target'] | undefined
   read(window: Resolved): Promise<void>
-  listings(): Promise<Array<{ connection: RuntimeConnection; resource: runtimes.RuntimeResource }>>
+  listings(): Promise<Array<{ runtime: RuntimeConnection; snapshot: runtimes.RuntimeSnapshot }>>
   ask(
     operation: Permission,
     target: string,
@@ -108,10 +110,10 @@ const managementRights: Record<'canvases.create' | 'notes.create', Permission[]>
   ],
 }
 const prerequisites: Partial<Record<Operation, Permission[]>> = {
-  'composer.show': ['terminals.read'],
-  'composer.set': ['terminals.take'],
-  'composer.append': ['terminals.take'],
-  'composer.attach': ['terminals.take', 'assets.read'],
+  'composer.show': ['composer', 'terminals.read'],
+  'composer.set': ['composer', 'terminals.take'],
+  'composer.append': ['composer', 'terminals.take'],
+  'composer.attach': ['composer', 'terminals.take', 'assets.read'],
   'terminals.close': ['terminals.take'],
   'canvases.layout': ['canvases.take'],
   'canvases.rename': ['canvases.take'],
@@ -141,7 +143,7 @@ export class WorkspaceAutomation {
     this.records = this.store.automation
   }
 
-  /** Removing and re-adding the same resource is a new placement, even at identical coordinates. */
+  /** Removing and re-adding the same object is a new placement, even at identical coordinates. */
   unplaced(canvas: string, id: string) {
     const change = this.changes.get(key('canvas', canvas))
     if (change?.after.has(id)) change.replaced.add(id)
@@ -158,9 +160,7 @@ export class WorkspaceAutomation {
     return {
       ...canvas,
       nodes: canvas.nodes.map((node) =>
-        node.type === 'terminal'
-          ? { ...node, ...this.store.windowSize(node.runtimeId, node.windowId) }
-          : node,
+        node.type === 'terminal' ? { ...node, ...this.store.windowSize(node.id) } : node,
       ),
     }
   }
@@ -299,11 +299,10 @@ export class WorkspaceAutomation {
           let resized = false
           for (const { before, after } of change.resized.values()) {
             if (change.replaced.has(before.id) || !this.store.terminal(before.id)) continue
-            const { runtimeId, windowId } = before
-            const size = this.store.windowSize(runtimeId, windowId)
+            const size = this.store.windowSize(before.id)
             for (const field of ['width', 'height'] as const) {
               if (before[field] === after[field] || size[field] !== after[field]) continue
-              this.store.setWindowSize(runtimeId, windowId, { [field]: before[field] })
+              this.store.setWindowSize(before.id, { [field]: before[field] })
               resized = true
             }
           }
@@ -381,12 +380,12 @@ export class WorkspaceAutomation {
         asset = parseId('asset', id),
         note = parseId('note', id)
       if (!terminal && !asset && !note) throw invalid()
-      args = { ...args, terminal, asset, note, node: terminal ?? asset ?? note }
+      args = { ...args, terminal, asset, note, card: terminal ?? asset ?? note }
     }
     if (operation === 'notes.create')
       target = args.canvas === undefined ? '' : identifier.parse(args.canvas)
     const terminal = needsTerminal(operation) ? await ctx.resolve(target) : undefined
-    if (terminal) target = parseId('terminal', target)!
+    if (terminal) target = terminal.target.terminalId
     const permission = permissionFor(operation, managed)
     let label = terminal
       ? [terminal.target.connection, terminal.target.window].join(' / ')
@@ -404,7 +403,7 @@ export class WorkspaceAutomation {
       label = this.store.note(target)?.title || operation
     }
     if (operation === 'notes.create')
-      label = (target && this.canvas(target).name) || String(args.title || operation)
+      label = (target && this.canvas(target).name) || String(args.name || operation)
     if (operation === 'composer.attach') label += ' / ' + identifier.parse(args.path)
     if (operation === 'live.start') {
       const server = identifier.parse(args.server)
@@ -417,13 +416,22 @@ export class WorkspaceAutomation {
       if (!destination?.authorized) throw new Refused('automation-unavailable')
       label += ' → ' + destination.url + ' / ' + (stream ?? 'new')
     }
+    let alongside: string | undefined
     if (operation === 'terminals.create') {
-      const runtime = this.store.resolveRuntime(target)?.runtime
+      // A reference chooses a native group, never the permissions or layout of the new terminal.
+      alongside = parseId('terminal', target)
+      const reference = alongside ? this.store.terminal(alongside) : undefined
+      if (alongside && !reference) throw missing()
+      const runtimeId = reference?.runtimeId ?? parseId('runtime', target)
+      if (!runtimeId || (args.newSpace !== undefined) === !!alongside) throw invalid()
+      const runtime = this.store.resolveRuntime(runtimeId)?.runtime
       if (!runtime) throw missing()
       const name = args.name === undefined ? '' : nameSchema.parse({ name: args.name }).name
-      label = [runtime.connectionName, runtime.name, identifier.parse(args.space), name]
-        .filter(Boolean)
-        .join(' / ')
+      const space = reference
+        ? this.store.directory(runtimeId).find((item) => item.id === reference.nativeSpaceId)?.name
+        : nameSchema.parse({ name: args.newSpace }).name
+      label = [runtime.connectionName, runtime.name, space, name].filter(Boolean).join(' / ')
+      target = runtimeId
     }
     let window = terminal?.target
     const audit = (result: string, objectId = target) => {
@@ -442,11 +450,7 @@ export class WorkspaceAutomation {
       if (policy === 'deny') throw new Refused('automation-forbidden')
       if (policy === 'allow' || (covered && !this.records.rule(current.id, op, id))) return false
       const subject =
-        op === 'terminals.resize'
-          ? (await ctx.resolve(id)).target
-          : id === target
-            ? window
-            : undefined
+        op === 'terminals.resize' ? ctx.target(id) : id === target ? window : undefined
       if (subject && op === 'terminals.resize')
         subjectLabel = [subject.connection, subject.window].join(' / ')
       const answer = await ctx.ask(op, id, subjectLabel, subject)
@@ -541,17 +545,16 @@ export class WorkspaceAutomation {
               id,
               name,
               runtimes: listings
-                .filter((entry) => entry.connection.connectionId === id)
-                .map(({ resource: r }) => ({
+                .filter((entry) => entry.runtime.connectionId === id)
+                .map(({ snapshot: r }) => ({
                   id: r.id,
                   name: r.name,
                   runtime: r.runtime,
                   status: r.status,
                   spaces: r.spaces.map((space) => ({
-                    id: space.id,
                     name: space.name,
-                    windows: space.windows.map((w) => ({
-                      id: this.store.terminalId(r.id, w.id, r.bootId),
+                    terminals: space.terminals.map((w) => ({
+                      id: w.id,
                       name: w.name,
                       status: w.status,
                     })),
@@ -625,31 +628,37 @@ export class WorkspaceAutomation {
           const runtime = this.store.requireRuntime(target).runtime
           const name =
             args.name === undefined ? undefined : nameSchema.parse({ name: args.name }).name
-          const { windowId, spaceId } = await runtimes.createWindow(
+          const reference = alongside ? this.store.terminal(alongside) : undefined
+          if (alongside && reference?.runtimeId !== target) throw missing()
+          const { windowId, spaceId } = reference
+            ? await runtimes.createWindow(
+                runtime,
+                reference.nativeSpaceId,
+                name,
+                reference.nativeTabId,
+              )
+            : await runtimes.createSpace(runtime, nameSchema.parse({ name: args.newSpace }).name)
+          if (connectionKey(runtime) !== connectionKey(this.store.requireRuntime(target).runtime))
+            throw missing()
+          const id = this.store.registerTerminal(runtime.id, spaceId, windowId, name || '')
+          if (!reference && name) await runtimes.renameWindow(runtime, spaceId, windowId, name)
+          const snapshot = runtimes.topology(
+            this.store,
             runtime,
-            identifier.parse(args.space),
-            name,
+            await this.options.snapshot(runtime),
           )
-          const listing = await this.options.resources(runtime)
-          runtimes.observeResources(this.store, listing)
           const current = ctx.current()
-          const created = listing.spaces.flatMap((s) => s.windows).find((w) => w.id === windowId)
+          const created = snapshot.spaces.flatMap((s) => s.terminals).find((t) => t.id === id)
           if (!created) throw missing()
-          const id = this.store.terminalId(runtime.id, windowId, listing.bootId)
-          window = {
-            runtimeId: runtime.id,
-            windowId,
-            connection: runtime.connectionName,
-            window: created.name,
-          }
-          label = created.name
+          window = ctx.target(id)
+          if (!window) throw missing()
           if (
             managed &&
             this.decision(current, 'terminals.read', id) !== 'deny' &&
             this.decision(current, 'terminals.take', id) !== 'deny'
           )
             this.records.grant(session.id, window, 'take')
-          return { id, name: created.name, spaceId }
+          return { id, name: created.name }
         }
         if (operation === 'canvases.create') {
           const { id, name } = this.store.put('canvas', canvasSchema.parse({ name: args.name }))
@@ -703,22 +712,22 @@ export class WorkspaceAutomation {
     const original = this.canvas(id)
     if (op === 'canvases.show') {
       const change = this.changes.get(key('canvas', id))
-      const nodes = original.nodes.map((node) => {
+      const cards = original.nodes.map((node) => {
         const { id, type, x, y, width, height } = node
         const tracked = change?.after.get(id)
         const changed = change?.edit.active && (!tracked || !geometryMatches(tracked, node))
-        const info =
-          node.type === 'note'
-            ? { title: this.store.note(id)?.title }
-            : node.type === 'asset'
-              ? {}
-              : {
-                  runtimeId: node.runtimeId,
-                  spaceId: node.spaceId,
-                }
-        return { id, type, x, y, width, height, ...info, ...(changed && { changed: true }) }
+        return {
+          id,
+          kind: type,
+          name: this.records.objectName(id),
+          x,
+          y,
+          width,
+          height,
+          ...(changed && { changed: true }),
+        }
       })
-      return { canvas: { id, name: original.name, nodes } }
+      return { canvas: { id, name: original.name, cards } }
     }
     if (op === 'canvases.take') {
       this.change(session, 'canvas', id, true, original.nodes)
@@ -749,7 +758,7 @@ export class WorkspaceAutomation {
     }
     const affected: string[] = []
     if (op === 'canvases.layout') {
-      const { nodes } = layoutSchema.parse({ nodes: args.nodes })
+      const { nodes } = layoutSchema.parse({ nodes: args.cards })
       const before = nodeMap(original.nodes)
       const resizing = new Map<string, boolean>()
       for (const patch of nodes) {
@@ -783,45 +792,24 @@ export class WorkspaceAutomation {
           (node.width === previous.width && node.height === previous.height)
         )
           continue
-        const window = node.runtimeId + '/' + node.windowId
-        const first = taken.resized.get(window)
-        taken.resized.set(window, { before: first?.before ?? previous, after: node })
+        const first = taken.resized.get(node.id)
+        taken.resized.set(node.id, { before: first?.before ?? previous, after: node })
       }
     } else if (op === 'canvases.add') {
-      const found = args.terminal ? await ctx.resolve(identifier.parse(args.terminal)) : undefined
       check()
       const canvas = this.canvas(id)
       const coords = {
         x: args.x ?? 80,
         y: args.y ?? Math.max(80, ...canvas.nodes.map((node) => node.y + node.height + 24)),
       }
+      if (canvas.nodes.some((item) => item.id === args.card)) throw conflict()
       let node: CanvasNode
-      if (found) {
-        const runtimeId = found.connection.id,
-          windowId = found.window.id
-        if (
-          canvas.nodes.some(
-            (item) =>
-              item.type === 'terminal' &&
-              item.runtimeId === runtimeId &&
-              item.windowId === windowId,
-          )
-        )
-          throw conflict()
-        node = {
-          id: String(args.terminal),
-          type: 'terminal',
-          runtimeId,
-          windowId,
-          spaceId: found.spaceId,
-          ...this.store.windowSize(runtimeId, windowId),
-          x: 0,
-          y: 0,
-        }
+      if (args.terminal) {
+        const id = identifier.parse(args.terminal)
+        if (!this.store.terminal(id)) throw missing()
+        node = { id, type: 'terminal', ...this.store.windowSize(id), x: 0, y: 0 }
       } else if (args.asset) {
         const asset = this.asset(session, args.asset)
-        if (canvas.nodes.some((item) => item.type === 'asset' && item.id === asset.id))
-          throw conflict()
         node = {
           id: asset.id,
           type: 'asset',
@@ -833,7 +821,6 @@ export class WorkspaceAutomation {
       } else {
         const note = this.store.note(identifier.parse(args.note))
         if (!note) throw missing()
-        if (canvas.nodes.some((item) => item.id === note.id)) throw conflict()
         node = { id: note.id, ...defaultNoteLayout }
       }
       const next = canvasSchema.parse({
@@ -844,7 +831,7 @@ export class WorkspaceAutomation {
       taken.after.set(node.id, next.nodes.at(-1)!)
       affected.push(node.id)
     } else if (op === 'canvases.remove') {
-      const node = verify(original.nodes.find((item) => item.id === args.node))
+      const node = verify(original.nodes.find((item) => item.id === args.card))
       this.store.put('canvas', {
         ...original,
         nodes: original.nodes.filter((item) => item !== node),
@@ -883,31 +870,26 @@ export class WorkspaceAutomation {
     const { recordings, live } = this.options
     if (op === 'live.servers') return { servers: live?.servers() ?? [] }
     if (!terminal) throw invalid()
-    const { connection, spaceId, window } = terminal
+    const { connection } = terminal
     ctx.current()
-    const runtimeId = connection.id,
-      windowId = window.id
-    const target = { runtimeId, windowId, spaceId }
+    const { nativeSpaceId, nativeTabId } = this.store.requireTerminal(id)
+    const target = { terminalId: id }
     if (op === 'terminals.close') {
-      if (
-        this.records
-          .sessions()
-          .some((item) => item.runtimeId === runtimeId && item.windowId === windowId)
-      )
+      if (this.records.sessions().some((item) => item.terminalId === id))
         throw new Refused('automation-origin')
       if (this.records.takeover(target)?.sessionId !== session.id)
         throw new Refused('automation-not-taken')
-      await runtimes.closeWindow(connection, spaceId, windowId)
-      this.store.removeWindowReferences(connection, [windowId])
+      await runtimes.closeWindow(connection, nativeSpaceId, nativeTabId)
+      this.store.removeTerminal(id)
       return { closed: true }
     }
     if (op === 'terminals.rename') {
       const name = nameSchema.parse({ name: args.name }).name
-      await runtimes.renameWindow(connection, spaceId, windowId, name)
+      await runtimes.renameWindow(connection, nativeSpaceId, nativeTabId, name)
       return { id, name }
     }
     if (op.startsWith('composer.')) {
-      const owner = { runtimeId, windowId }
+      const owner = target
       const draft = this.store.currentComposer(owner)
       if (op === 'composer.show') {
         // Attachments kept only for the browser's undo history aren't part of this draft.
@@ -963,8 +945,8 @@ export class WorkspaceAutomation {
       const view = this.store.updateComposer(owner, composerSchema.parse({ content }).content)
       return { draft: view.id, version: view.version }
     }
-    const recording = recordings?.current?.(runtimeId, windowId)
-    if (op === 'recording.status') return { recording, live: live?.current(runtimeId, windowId) }
+    const recording = recordings?.current?.(id)
+    if (op === 'recording.status') return { recording, live: live?.current(id) }
     if (op === 'live.start' && live) {
       if (recording) throw conflict()
       const server = identifier.parse(args.server)
@@ -973,20 +955,19 @@ export class WorkspaceAutomation {
         .regex(/^[0-9]+$/u)
         .optional()
         .parse(args.stream)
-      return { live: await live.start(connection, target, server, stream) }
+      return { live: await live.start(id, server, stream) }
     }
-    if (op === 'live.stop' && live) return { result: await live.stop(runtimeId, windowId) }
+    if (op === 'live.stop' && live) return { result: await live.stop(id) }
     const mode = op.startsWith('dashcam.') ? 'dashcam' : 'normal'
     if ((op === 'recording.start' || op === 'dashcam.start') && recordings?.start) {
-      if (live?.current(runtimeId, windowId)) throw conflict()
-      await recordings.start(connection, target, mode, false)
+      if (live?.current(id)) throw conflict()
+      await recordings.start(id, mode, false)
       return { mode }
     }
-    if (op === 'dashcam.save' && recordings?.clip)
-      return { result: await recordings.clip(runtimeId, windowId) }
+    if (op === 'dashcam.save' && recordings?.clip) return { result: await recordings.clip(id) }
     if ((op === 'recording.stop' || op === 'dashcam.stop') && recordings?.stop) {
       if (recording?.mode !== mode) throw conflict()
-      return { result: await recordings.stop(runtimeId, windowId) }
+      return { result: await recordings.stop(id) }
     }
     throw new Refused('automation-unavailable')
   }
@@ -1015,7 +996,7 @@ export class WorkspaceAutomation {
       const note = noteNodeSchema.parse({
         id: newId('note', randomBytes(12)),
         ...defaultNoteLayout,
-        title: args.title,
+        title: args.name,
         content: args.text,
         y: Math.max(80, ...(canvas?.nodes ?? []).map((node) => node.y + node.height + 24)),
       })

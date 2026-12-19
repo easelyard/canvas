@@ -7,7 +7,6 @@ import type { Canvas } from '../../api/types.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 import {
   nodeForCard,
-  nodeForWindow,
   placeBelow,
   placeTerminalNodes,
   type WindowRef,
@@ -24,18 +23,13 @@ export function useMembership(scene: CanvasScene) {
 
   function member(target: MembershipTarget, canvas: Canvas): boolean {
     return target.kind === 'terminal'
-      ? !!nodeForWindow(canvas, target.runtimeId, target.windowId)
+      ? !!nodeForCard(canvas, target.terminalId)
       : !!nodeForCard(canvas, target.nodeId)
   }
 
   async function join(target: MembershipTarget, canvas: Canvas) {
     if (target.kind === 'terminal') {
-      const [node] = placeTerminalNodes(
-        canvas,
-        [target],
-        (item) => workspace.windowSize(item),
-        (item) => workspace.resourceFor(item).window!.terminalId!,
-      )
+      const [node] = placeTerminalNodes(canvas, [target.terminalId], workspace.windowSize)
       await write(`/api/canvases/${segment(canvas.id)}/nodes`, 'POST', { nodes: [node] })
     } else if (target.kind === 'note') {
       if (!(await scene.edits.flushNotes())) return
@@ -67,7 +61,7 @@ export function useMembership(scene: CanvasScene) {
   async function leave(target: MembershipTarget, canvas: Canvas) {
     const node =
       target.kind === 'terminal'
-        ? nodeForWindow(canvas, target.runtimeId, target.windowId)
+        ? nodeForCard(canvas, target.terminalId)
         : nodeForCard(canvas, target.nodeId)
     if (!node) return
     // Leaving the canvas being shown is that canvas's own remove: it keeps the undo offer.

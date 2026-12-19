@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { type Connection } from '../state.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
 import type { DeviceEvent } from '../../shared/presence.ts'
-import type { RuntimeResource } from '../runtimes.ts'
+import type { RuntimeSnapshot } from '../runtimes.ts'
 import type { AppEnv } from './context.ts'
 
 export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
@@ -124,9 +124,9 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     )
     flush()
   }
-  const publishListing = (resource: RuntimeResource) => {
+  const publishListing = (listing: RuntimeSnapshot) => {
     if (closed || !checkSession()) return
-    listings.set(resource.id, `event: resources\ndata: ${JSON.stringify(resource)}\n\n`)
+    listings.set(listing.id, `event: topology\ndata: ${JSON.stringify(listing)}\n\n`)
     flush()
   }
   const aborted = () => close()

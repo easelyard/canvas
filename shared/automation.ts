@@ -13,8 +13,7 @@ export type AutomationAccess = 'read' | 'take'
 
 /** One terminal window, as the shared state names it. */
 export interface AutomationWindow {
-  runtimeId: string
-  windowId: string
+  terminalId: string
 }
 
 /**
@@ -27,13 +26,13 @@ export type AutomationAnswer =
 /** A request waiting for a person, shown in every browser that has Automation on. */
 export type AutomationPrompt = (
   | (AutomationWindow & { operation?: never; scope?: never; label?: never })
-  | { operation: Permission; scope: string; label: string; runtimeId?: never; windowId?: never }
+  | { operation: Permission; scope: string; label: string; terminalId?: never }
 ) & {
   id: string
   sessionId: string
   /** The name the session gave itself; where it started is what identifies it. */
   name: string
-  origin: { connectionId: string; runtimeId?: string; windowId?: string }
+  origin: { connectionId: string; runtimeId?: string; terminalId?: string }
   access: AutomationAccess
   /** When it was asked, and when no answer denies it, on the server's clock. */
   askedAt: number
@@ -54,7 +53,7 @@ export interface AutomationSessionSummary {
   /** Connection-owned sessions may have no originating runtime. */
   connectionId: string
   runtimeId?: string
-  windowId?: string
+  terminalId?: string
 }
 
 /**
@@ -112,7 +111,6 @@ export interface AutomationSessionView extends AutomationSessionSummary {
  * the session did there. One that was only granted and never used is still one it may touch.
  */
 export interface AutomationTerminalView extends AutomationLogTarget {
-  terminalId?: string
   /** The session grant only. A one-time takeover ends without leaving this right behind. */
   access: AutomationAccess | null
   /** It holds the terminal right now. */

@@ -54,7 +54,7 @@ export default defineConfig({
         this.emitFile({
           type: 'asset',
           fileName: notificationWorker.fileName,
-          source: notificationWorker.connection,
+          source: notificationWorker.source,
         })
       },
     },

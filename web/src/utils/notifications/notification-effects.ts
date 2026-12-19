@@ -6,7 +6,7 @@ import {
   showSystemNotification,
 } from '../../composables/notifications/notification-settings.ts'
 
-type Focus = { runtimeId: string; windowId: string; paneId?: string }
+type Focus = { terminalId: string; paneId?: string }
 type Delivery = {
   backend: string
   id: string
@@ -170,8 +170,7 @@ export async function deliverNotificationEffects(
     const attended =
       !!focus &&
       !!event.runtimeId &&
-      focus.runtimeId === event.runtimeId &&
-      focus.windowId === event.windowId &&
+      focus.terminalId === event.terminalId &&
       (!event.paneId || event.paneId === focus.paneId)
     if (options.quiet || (attended && event.kind !== 'done')) record.quiet = true
     if (
@@ -200,14 +199,14 @@ export async function deliverNotificationEffects(
       try {
         await showSystemNotification(registration, options.title, {
           body: options.body,
-          tag: `canvas:${serverInstanceId}:${event.runtimeId || event.connectionId}:${event.paneId || event.windowId || event.id}`,
+          tag: `canvas:${serverInstanceId}:${event.runtimeId || event.connectionId}:${event.paneId || event.terminalId || event.id}`,
           data: {
             type: 'canvas-notification',
             url: options.url,
             serverInstanceId,
             ...(event.runtimeId ? { runtimeId: event.runtimeId } : {}),
             connectionId: event.connectionId,
-            windowId: event.windowId,
+            terminalId: event.terminalId,
           },
         })
         record.system = true

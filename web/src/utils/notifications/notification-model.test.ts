@@ -11,9 +11,9 @@ import {
   notificationStands,
   notificationTarget,
 } from './notification-model.ts'
-import { mergeLiveResources } from '../workspace/live-resources.ts'
+import { mergeLiveTopology } from '../workspace/live-topology.ts'
 import type { CanvasNotification } from '../../../../shared/notification.ts'
-import type { RuntimeResource } from '../../api/types.ts'
+import type { RuntimeSnapshot } from '../../api/types.ts'
 
 const event: CanvasNotification = {
   id: 'event',
@@ -22,9 +22,9 @@ const event: CanvasNotification = {
   kind: 'done',
   title: 'Done',
   paneId: 'pane2',
-  windowId: 'old-window',
+  terminalId: 'window',
 }
-const resources: RuntimeResource[] = [
+const topology: RuntimeSnapshot[] = [
   {
     id: 'runtime',
     name: 'Runtime',
@@ -35,7 +35,7 @@ const resources: RuntimeResource[] = [
       {
         id: 'space',
         name: 'Space',
-        windows: [
+        terminals: [
           {
             id: 'window',
             name: 'Window',
@@ -52,29 +52,30 @@ const resources: RuntimeResource[] = [
   },
 ]
 
-test('badge counts native windows once across panes and retains the most urgent state', () => {
-  assert.deepEqual(attentionSummary(resources), { count: 2, status: 'attention' })
-  assert.deepEqual(attentionSummary([...resources, ...resources]), {
+test('badge counts native terminals once across panes and retains the most urgent state', () => {
+  assert.deepEqual(attentionSummary(topology), { count: 2, status: 'attention' })
+  assert.deepEqual(attentionSummary([...topology, ...topology]), {
     count: 2,
     status: 'attention',
   })
-  assert.deepEqual(attentionSummary([{ ...resources[0]!, error: 'offline' }]), {
+  assert.deepEqual(attentionSummary([{ ...topology[0]!, error: 'offline' }]), {
     count: 0,
     status: undefined,
   })
 })
-test('notifications target their pane after a move rather than the window aggregate', () => {
-  const target = notificationTarget(event, resources)
+test('notifications locate a pane within its terminal', () => {
+  const target = notificationTarget(event, topology)
   assert.equal(target?.window.id, 'window')
   assert.equal(target?.pane?.status, 'done')
-  assert.equal(notificationTarget({ ...event, paneId: 'missing' }, resources), undefined)
+  assert.equal(notificationTarget({ ...event, paneId: 'missing' }, topology), undefined)
+  assert.equal(notificationTarget({ ...event, terminalId: 'retired' }, topology), undefined)
   assert.equal(
-    notificationTarget({ ...event, runtimeId: undefined }, resources),
+    notificationTarget({ ...event, runtimeId: undefined }, topology),
     undefined,
     'a machine notice names no window to target',
   )
   assert.equal(
-    notificationTarget({ ...event, runtimeId: 'missing' }, resources),
+    notificationTarget({ ...event, runtimeId: 'missing' }, topology),
     undefined,
     'an explicit missing Runtime does not fall back to another Runtime on the Connection',
   )
@@ -84,8 +85,8 @@ test('displayed completion survives read acknowledgement, but not a new task', (
   const completion = { bootId: 'fixture', sequence: 1 },
     done = { ...event, completion }
   for (const status of ['done', 'idle', 'working', 'attention'] as const) {
-    const current = structuredClone(resources)
-    const pane = current[0]!.spaces[0]!.windows[0]!.panes[1]!
+    const current = structuredClone(topology)
+    const pane = current[0]!.spaces[0]!.terminals[0]!.panes[1]!
     Object.assign(pane, { status, completion })
     assert.equal(
       notificationPresent(done, current),
@@ -121,14 +122,14 @@ test('displayed completion survives read acknowledgement, but not a new task', (
     )
   }
   assert.equal(notificationPresent(done, []), false)
-  assert.equal(notificationPresent({ ...done, runtimeId: 'missing' }, resources), false)
-  assert.equal(notificationPresent({ ...done, paneId: 'removed' }, resources), false)
+  assert.equal(notificationPresent({ ...done, runtimeId: 'missing' }, topology), false)
+  assert.equal(notificationPresent({ ...done, paneId: 'removed' }, topology), false)
   assert.equal(
-    notificationPresent({ ...done, paneId: undefined, windowId: 'removed' }, resources),
+    notificationPresent({ ...done, paneId: undefined, terminalId: 'removed' }, topology),
     false,
   )
-  const newer = structuredClone(resources)
-  Object.assign(newer[0]!.spaces[0]!.windows[0]!.panes[1]!, {
+  const newer = structuredClone(topology)
+  Object.assign(newer[0]!.spaces[0]!.terminals[0]!.panes[1]!, {
     status: 'done',
     completion: { ...completion, sequence: 2 },
   })
@@ -152,7 +153,7 @@ test('notification frames require known kinds and string identity and content', 
 test('favicon follows working and idle live metadata even when the attention badge is empty', () => {
   for (const status of ['working', 'idle', 'unknown'] as const) {
     const pane = { id: 'pane', name: 'Pane', status, active: true }
-    const polled: RuntimeResource[] = [
+    const polled: RuntimeSnapshot[] = [
       {
         id: 'runtime',
         name: 'Runtime',
@@ -163,23 +164,23 @@ test('favicon follows working and idle live metadata even when the attention bad
           {
             id: 'space',
             name: 'Space',
-            windows: [{ id: 'window', name: 'Window', status: 'done', panes: [] }],
+            terminals: [{ id: 'window', name: 'Window', status: 'done', panes: [] }],
           },
         ],
       },
     ]
-    const current = mergeLiveResources(
+    const current = mergeLiveTopology(
       polled,
-      new Map([['runtime/window', { id: 'window', name: 'Window', status, panes: [pane] }]]),
+      new Map([['window', { id: 'window', name: 'Window', status, panes: [pane] }]]),
     )
     assert.equal(faviconStatus(current), status)
     assert.deepEqual(attentionSummary(current), { count: 0, status: undefined })
   }
 })
-test('favicon uses native urgency across panes, excludes offline connections and restores without windows', () => {
-  assert.equal(faviconStatus(resources), 'attention')
-  assert.equal(faviconStatus([{ ...resources[0]!, status: 'offline' }]), undefined)
-  assert.equal(faviconStatus([{ ...resources[0]!, error: 'offline' }]), undefined)
+test('favicon uses native urgency across panes, excludes offline connections and restores without terminals', () => {
+  assert.equal(faviconStatus(topology), 'attention')
+  assert.equal(faviconStatus([{ ...topology[0]!, status: 'offline' }]), undefined)
+  assert.equal(faviconStatus([{ ...topology[0]!, error: 'offline' }]), undefined)
   assert.equal(faviconStatus([]), undefined)
 })
 
@@ -190,14 +191,14 @@ test('only what Canvas itself raises is a notice; a program message is not', () 
     runtimeId: 'runtime',
     kind: 'custom',
     origin: 'program',
-    windowId: 'window',
+    terminalId: 'window',
   }
   assert.equal(isNotice(program), false)
   for (const kind of ['asset', 'session', 'failure'] as const)
     assert(isNotice({ ...program, kind, origin: undefined }))
   assert.equal(isNotice(event), false)
   assert.equal(
-    notificationPresent({ ...program, kind: 'asset', runtimeId: undefined }, resources),
+    notificationPresent({ ...program, kind: 'asset', runtimeId: undefined }, topology),
     true,
     'a machine notice stands without a Runtime to show it',
   )
@@ -212,20 +213,19 @@ test("a program's notice stands while its window does; an agent's attention whil
     origin: 'program',
     title: 'Window',
     body: 'Build finished',
-    windowId: 'window',
+    terminalId: 'window',
     paneId: 'pane1',
   }
   // No window status is ever "custom"; the notice is about the program, not a status.
-  assert.equal(notificationStands(program, resources), true)
-  assert.equal(notificationStands({ ...program, paneId: 'closed' }, resources), false)
+  assert.equal(notificationStands(program, topology), true)
+  assert.equal(notificationStands({ ...program, paneId: 'closed' }, topology), false)
   const attention = { ...program, kind: 'attention' as const, origin: undefined }
-  assert.equal(notificationStands(attention, resources), true)
-  assert.equal(notificationStands({ ...attention, paneId: 'pane2' }, resources), false)
+  assert.equal(notificationStands(attention, topology), true)
+  assert.equal(notificationStands({ ...attention, paneId: 'pane2' }, topology), false)
 })
 
-test('quieted windows stay out of the badge and the favicon', () => {
-  const masked = (runtimeId: string, windowId: string) =>
-    runtimeId === 'runtime' && windowId === 'window'
-  assert.deepEqual(attentionSummary(resources, masked), { count: 1, status: 'done' })
-  assert.equal(faviconStatus(resources, masked), 'done')
+test('quieted terminals stay out of the badge and the favicon', () => {
+  const masked = (terminalId: string) => terminalId === 'window'
+  assert.deepEqual(attentionSummary(topology, masked), { count: 1, status: 'done' })
+  assert.equal(faviconStatus(topology, masked), 'done')
 })

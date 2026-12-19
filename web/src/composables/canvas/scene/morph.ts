@@ -7,7 +7,7 @@ interface Morph {
   /** Vertical travel in pixels; its sign follows the canvases' sidebar order. */
   shift: number
   /** A window that jumps between canvases stays still while the rest moves. */
-  anchor?: { runtimeId: string; windowId: string }
+  anchor?: { terminalId: string }
 }
 
 /** Canvas switches move content along sidebar order: the old cards leave, the new enter. */
@@ -47,7 +47,7 @@ export function useCanvasMorph(scene: CanvasScene) {
   const presentable = () =>
     !scene.shell.featurePage &&
     scene.graph.presented() &&
-    scene.workspace.resourcesLoaded &&
+    scene.workspace.topologyLoaded &&
     scene.workspace.pageVisible &&
     !scene.reducedMotion.value
 
@@ -65,7 +65,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     const morph: Morph = {
       phase: 'leave',
       shift: order.indexOf(to) < order.indexOf(scene.route.canvasId.value) ? -48 : 48,
-      anchor: anchor && { runtimeId: anchor.runtimeId, windowId: anchor.windowId },
+      anchor: anchor && { terminalId: anchor.terminalId },
     }
     state.value = morph
     if (anchor) scene.graph.rebuild()
@@ -103,12 +103,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     complete,
     anchors(node: Node) {
       const anchor = state.value?.anchor
-      return (
-        !!anchor &&
-        node.type === 'terminal' &&
-        node.data.runtimeId === anchor.runtimeId &&
-        node.data.windowId === anchor.windowId
-      )
+      return !!anchor && node.type === 'terminal' && node.data.terminalId === anchor.terminalId
     },
   }
 }

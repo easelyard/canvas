@@ -14,14 +14,11 @@ const states = [
 ]
 
 /** Whether the message was one of the window's states, which it then holds. */
-export const receiveWindowState = (
-  runtimeId: string,
-  windowId: string,
-  message: Record<string, unknown>,
-) => states.some((state) => state.receive(runtimeId, windowId, message))
-/** A window that is gone, or every window of a runtime, holds no state. */
-export function removeWindowStates(runtimeId: string, windowId?: string) {
-  for (const state of states) state.remove(runtimeId, windowId)
+export const receiveWindowState = (terminalId: string, message: Record<string, unknown>) =>
+  states.some((state) => state.receive(terminalId, message))
+/** Forget all transient state when the terminal closes. */
+export function removeWindowStates(terminalId: string) {
+  for (const state of states) state.remove(terminalId)
 }
 /** Another account or instance: no window state here is its. */
 export function clearWindowStates() {

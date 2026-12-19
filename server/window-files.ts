@@ -18,7 +18,7 @@ export interface WindowFileOptions {
   store: Store
   assets: AssetStore
   /** The name a window has now, while it is open; a scan's provenance records it. */
-  windowName(runtimeId: string, windowId: string): string | undefined
+  windowName(terminalId: string): string | undefined
   registerStaged(assetId: string, sessionId: string): string
   readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<ConnectionFile>
   regularFiles?(
@@ -89,7 +89,8 @@ export class WindowFileService {
   }
 
   /** Which of these paths name regular files, each mapped to the path it was found at. */
-  check(runtimeId: string, paths: string[], sessionId: string, signal: AbortSignal) {
+  check(terminalId: string, paths: string[], sessionId: string, signal: AbortSignal) {
+    const { runtimeId } = this.options.store.requireTerminal(terminalId)
     return this.run(runtimeId, sessionId, false, signal, async (signal, current) => {
       const connection = this.options.store.requireRuntime(runtimeId).connection
       const files = await (this.options.regularFiles || regularConnectionFiles)(
@@ -104,12 +105,12 @@ export class WindowFileService {
 
   /** Copies one connection file to Canvas as a staged download of this window. */
   open(
-    runtimeId: string,
-    windowId: string,
+    terminalId: string,
     path: string,
     sessionId: string,
     signal: AbortSignal,
   ): Promise<WindowContentOpen> {
+    const { runtimeId } = this.options.store.requireTerminal(terminalId)
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       let file: ConnectionFile | undefined,
@@ -128,9 +129,9 @@ export class WindowFileService {
             staged: {
               kind: 'scan',
               runtimeId,
-              windowId,
+              terminalId,
               connection: connection.name,
-              window: this.options.windowName(runtimeId, windowId),
+              window: this.options.windowName(terminalId),
             },
             origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },
           },
@@ -159,13 +160,13 @@ export class WindowFileService {
    * stored before the Asset changes, so a failed copy changes nothing.
    */
   save(
-    runtimeId: string,
-    windowId: string,
+    terminalId: string,
     paths: string[],
     sessionId: string,
     options: { to?: string; replace?: boolean },
     signal: AbortSignal,
   ) {
+    const { runtimeId } = this.options.store.requireTerminal(terminalId)
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       const files: NewFile[] = []
@@ -187,7 +188,7 @@ export class WindowFileService {
       current()
       // A scan's save records the window it was read in, as that window is called now.
       const records = this.options.store.assets,
-        window = this.options.windowName(runtimeId, windowId),
+        window = this.options.windowName(terminalId),
         provenance = {
           kind: 'scan' as const,
           connection: connection.name,
@@ -197,7 +198,7 @@ export class WindowFileService {
         return records.addFiles(options.to, files, { replace: options.replace, provenance }).asset
       return records.create({
         provenance,
-        association: { runtimeId, windowId },
+        association: { runtimeId, terminalId },
         files,
       })
     })

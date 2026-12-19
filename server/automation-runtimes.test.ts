@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import { releaseConnection } from './lifecycle.ts'
-import { listResources, terminalControl } from './runtimes.ts'
+import { snapshot, terminalControl } from './runtimes.ts'
 import type { Connection, RuntimeConnection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
@@ -95,10 +95,9 @@ test(
       argv: ['/bin/sh'],
       env: { PS1: 'P> ' },
     })
-    // Its listing names its boot, as its status does: automation's records are of this boot.
-    const status = await rpc.call<{ core: { id: string } }>('server.status', {})
     rpc.close()
-    assert.equal((await listResources(runtime)).bootId, status.core.id)
+    // CLI-created PTYs are native control targets without appearing in the shared app layout.
+    assert.deepEqual((await snapshot(runtime)).spaces, [])
     const control = terminalControl(runtime)
     const signal = new AbortController().signal
     // Input goes through a gate the runtime opens as it writes; this one always lets it.
@@ -253,9 +252,7 @@ test(
     )
     await sleep(500)
     assert.doesNotMatch((await control.read(runtime, pane, 20, signal)).text, /never-typed/u)
-    // While herdr runs, a window id closed is not given to another. A restart after a crash may
-    // give the ids of its last run again, and herdr names no boot: so automation ends a herdr
-    // connection's sessions whenever its watch breaks, and keeps only a person's marks.
+    // The TUI keeps tab IDs stable across renames and does not recycle a closed tab's ID.
     const tabs = async () =>
       ((await api('session.snapshot')).snapshot as { tabs: Array<{ tab_id: string }> }).tabs.map(
         (tab) => tab.tab_id,

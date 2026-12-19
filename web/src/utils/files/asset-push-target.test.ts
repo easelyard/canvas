@@ -4,7 +4,7 @@ import { resolveAssetPushAction, type AssetPushContext } from './asset-push-targ
 
 const base: AssetPushContext = {
   assetsEnabled: true,
-  notice: { runtimeId: 'runtime-1', windowId: 'win-1', assetId: 'cva_123456789012' },
+  notice: { terminalId: 'win-1', assetId: 'cva_123456789012' },
   maximizedTerminal: null,
   maximizedCard: false,
   selectedTerminal: undefined,
@@ -18,25 +18,23 @@ const base: AssetPushContext = {
 
 test('ignores asset notices when Assets is disabled or assetId is missing', () => {
   assert.deepEqual(resolveAssetPushAction({ ...base, assetsEnabled: false }), { kind: 'ignore' })
-  assert.deepEqual(
-    resolveAssetPushAction({ ...base, notice: { runtimeId: 'runtime-1', windowId: 'win-1' } }),
-    { kind: 'ignore' },
-  )
+  assert.deepEqual(resolveAssetPushAction({ ...base, notice: { terminalId: 'win-1' } }), {
+    kind: 'ignore',
+  })
 })
 
 test('opens the terminal dropdown in place when the maximized terminal owns the asset', () => {
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      maximizedTerminal: { runtimeId: 'runtime-1', windowId: 'win-1' },
+      maximizedTerminal: { terminalId: 'win-1' },
       mobile: true,
       panelOpen: true,
     }),
     {
       kind: 'terminal-dropdown',
       mode: 'maximized',
-      runtimeId: 'runtime-1',
-      windowId: 'win-1',
+      terminalId: 'win-1',
       assetId: 'cva_123456789012',
     },
   )
@@ -46,15 +44,15 @@ test('unmaximizes and opens the global Assets page when a different terminal or 
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      maximizedTerminal: { runtimeId: 'runtime-1', windowId: 'win-2' },
+      maximizedTerminal: { terminalId: 'win-2' },
     }),
     { kind: 'global-page', unmaximize: true, assetId: 'cva_123456789012' },
   )
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      maximizedTerminal: { runtimeId: 'runtime-1', windowId: 'win-1' },
-      notice: { runtimeId: 'runtime-1', assetId: 'cva_123456789012' },
+      maximizedTerminal: { terminalId: 'win-1' },
+      notice: { assetId: 'cva_123456789012' },
     }),
     { kind: 'global-page', unmaximize: true, assetId: 'cva_123456789012' },
   )
@@ -69,7 +67,7 @@ test('falls back to unmaximizing when the matching maximized terminal cannot sho
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      maximizedTerminal: { runtimeId: 'runtime-1', windowId: 'win-1' },
+      maximizedTerminal: { terminalId: 'win-1' },
       terminalCanShowAssets: false,
     }),
     { kind: 'global-page', unmaximize: true, assetId: 'cva_123456789012' },
@@ -80,24 +78,23 @@ test('opens the canvas terminal dropdown when that terminal is focused on a desk
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      selectedTerminal: { runtimeId: 'runtime-1', windowId: 'win-1' },
+      selectedTerminal: { terminalId: 'win-1' },
     }),
     {
       kind: 'terminal-dropdown',
       mode: 'canvas',
-      runtimeId: 'runtime-1',
-      windowId: 'win-1',
+      terminalId: 'win-1',
       assetId: 'cva_123456789012',
     },
   )
 })
 
 test('opens the global Assets page when the focused terminal is different or not on an interactive canvas', () => {
-  const focused = { ...base, selectedTerminal: { runtimeId: 'runtime-1', windowId: 'win-1' } }
+  const focused = { ...base, selectedTerminal: { terminalId: 'win-1' } }
   assert.deepEqual(
     resolveAssetPushAction({
       ...base,
-      selectedTerminal: { runtimeId: 'runtime-1', windowId: 'win-2' },
+      selectedTerminal: { terminalId: 'win-2' },
     }),
     { kind: 'global-page', unmaximize: false, assetId: 'cva_123456789012' },
   )

@@ -14,7 +14,7 @@ import { duplexPair, type Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import type { Canvas, Connection, RuntimeConnection } from './state.ts'
 import { Store, connectionRuntime } from './state.ts'
-import type { RuntimeResource } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtimes.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -38,7 +38,7 @@ const runtime: RuntimeConnection = connectionRuntime(connection, {
   name: 'Herdr',
   runtime: 'herdr',
 })
-const resources: RuntimeResource = {
+const topology: RuntimeSnapshot = {
   id: runtime.id,
   runtime: runtime.runtime,
   name: runtime.name,
@@ -49,7 +49,7 @@ const resources: RuntimeResource = {
     {
       id: 'space',
       name: 'Space',
-      windows: [
+      terminals: [
         {
           id: 'window',
           name: 'Window',
@@ -99,7 +99,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     nativeSocket = join(root, 'herdr.sock')
   for (const directory of [home, config]) await mkdir(directory, { recursive: true })
   const receiver = new FakeWebSocket()
-  let resourceState = resources
+  let resourceState = topology
   const store = new Store(join(root, 'canvas.db'))
   store.put('connection', connection)
   store.put('runtime', {
@@ -116,9 +116,6 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       {
         id: 'anchor',
         type: 'terminal',
-        runtimeId: runtime.id,
-        spaceId: 'space',
-        windowId: 'window',
         x: 40,
         y: 50,
         width: 480,
@@ -168,13 +165,13 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       }
     },
     readTemporary: (id, range) => assets.readTemporary(id, range),
-    resources: async () => resourceState,
+    topology: async () => resourceState,
     runtimes: (connectionId) => (connectionId === connection.id ? [runtime] : []),
     sockets: async () => [nativeSocket],
-    recipient: async (_runtimeId, windowId) => {
-      observations.recipientWindows.push(windowId)
+    recipient: async (terminalId) => {
+      observations.recipientWindows.push(terminalId)
       return options.recipientAvailable !== false &&
-        (!options.recipientWindow || options.recipientWindow === windowId)
+        (!options.recipientWindow || options.recipientWindow === terminalId)
         ? {
             socket: receiver as never,
             sessionId: 'authenticated-session',
@@ -324,7 +321,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     observations,
     serve,
     run,
-    setResources(value: typeof resources) {
+    setResources(value: typeof topology) {
       resourceState = value
     },
   }
@@ -779,13 +776,13 @@ test('a terminal no browser shows fails with not-attached without sending file d
 
 test('daemon callers route only by their explicit socket and pane, never another live window', async (t) => {
   const f = await fixture(t, { recipientWindow: 'target-window' })
-  const original = resources.spaces[0]!.windows[0]!
+  const original = topology.spaces[0]!.terminals[0]!
   f.setResources({
-    ...resources,
+    ...topology,
     spaces: [
       {
-        ...resources.spaces[0]!,
-        windows: [
+        ...topology.spaces[0]!,
+        terminals: [
           {
             ...original,
             id: 'old-window',
@@ -808,13 +805,16 @@ test('daemon callers route only by their explicit socket and pane, never another
       await f.run(path, { HERDR_PANE_ID: 'old-pane' }),
       /no Canvas browser is showing this terminal/u,
     )
-    notRouted(await f.run(path, { HERDR_PANE_ID: 'removed-pane' }), /herdr pane is unavailable/u)
+    notRouted(
+      await f.run(path, { HERDR_PANE_ID: 'removed-pane' }),
+      /originating terminal is unavailable/u,
+    )
     notRouted(
       await f.run(path, {
         HERDR_SOCKET_PATH: join(f.root, 'other-herdr.sock'),
         HERDR_PANE_ID: 'target-pane',
       }),
-      /herdr pane is unavailable/u,
+      /originating terminal is unavailable/u,
     )
   }
   assert.deepEqual(f.observations.recipientWindows, ['old-window', 'old-window', 'old-window'])
@@ -1021,8 +1021,8 @@ test('file transfer headers require the current protocol and an exact native pan
 
 test('capture accepts a pane of a split tab and refuses only an unavailable capture handler', async (t) => {
   const f = await fixture(t)
-  const split = structuredClone(resources)
-  split.spaces[0]!.windows[0]!.panes.push({
+  const split = structuredClone(topology)
+  split.spaces[0]!.terminals[0]!.panes.push({
     id: 'second-pane',
     name: 'shell',
     active: false,

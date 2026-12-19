@@ -3,7 +3,7 @@
 // channel (recording.ts); the browser that asked is answered with what was saved.
 import { z } from 'zod'
 import { Hono } from 'hono'
-import { validateRuntimeWindowParams } from './access.ts'
+import { validateTerminalParams } from './access.ts'
 import { RecordingError } from '../recording.ts'
 import type { AppEnv } from './context.ts'
 
@@ -22,28 +22,23 @@ const actionSchema = z.discriminatedUnion('action', [
 ])
 
 export const recordingApi = new Hono<AppEnv>().post(
-  '/api/runtimes/:runtimeId/spaces/:space/windows/:window/recording',
-  validateRuntimeWindowParams,
+  '/api/terminals/:terminalId/recording',
+  validateTerminalParams,
   async (c) => {
     const { store, options } = c.var.app
-    const { runtimeId, space, window: windowId } = c.req.valid('param')
+    const { terminalId } = c.req.valid('param')
     const recordings = options.recordings
     if (!recordings) return c.json({ error: 'Recording unavailable' }, 404)
     const request = actionSchema.parse(await c.req.json())
-    const { runtime } = store.requireRuntime(runtimeId)
+    store.requireTerminal(terminalId)
     switch (request.action) {
       case 'start':
         // A window is recorded or streamed, never both; the record control hides one while the
         // other runs, and the server refuses one that gets past it.
-        if (options.live?.current(runtime.id, windowId))
-          return c.json({ error: 'This window is being streamed', code: 'live-active' }, 409)
+        if (options.live?.current(terminalId))
+          return c.json({ error: 'This terminal is being streamed', code: 'live-active' }, 409)
         try {
-          await recordings.start(
-            runtime,
-            { runtimeId: runtime.id, spaceId: space, windowId },
-            request.mode,
-            request.input,
-          )
+          await recordings.start(terminalId, request.mode, request.input)
         } catch (error) {
           if (error instanceof RecordingError)
             return c.json({ error: error.message, code: error.reason }, 409)
@@ -51,13 +46,13 @@ export const recordingApi = new Hono<AppEnv>().post(
         }
         return c.json({ ok: true })
       case 'stop':
-        return c.json(await recordings.stop(runtime.id, windowId, request.save))
+        return c.json(await recordings.stop(terminalId, request.save))
       case 'clip':
-        return c.json(await recordings.clip(runtime.id, windowId))
+        return c.json(await recordings.clip(terminalId))
       case 'convert':
-        return c.json({ ok: await recordings.convert(runtime.id, windowId) })
+        return c.json({ ok: await recordings.convert(terminalId) })
       case 'unlimited':
-        return c.json({ ok: await recordings.unlimited(runtime.id, windowId) })
+        return c.json({ ok: await recordings.unlimited(terminalId) })
     }
   },
 )

@@ -38,8 +38,8 @@ const immutable = (table: string) =>
 export const ASSET_SCHEMA = [
   // `seen_at`: when a person last opened this Asset, in any way: its file, its download, its site,
   // a card that shows it. An Asset changed since then is unread.
-  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', runtime_id TEXT, window_id TEXT, deleted_at INTEGER, CHECK(window_id IS NULL OR runtime_id IS NOT NULL))`,
-  'CREATE INDEX IF NOT EXISTS assets_window ON assets(runtime_id, window_id)',
+  `CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, seen_at INTEGER NOT NULL DEFAULT 0, pushed_at INTEGER, ${provenanceColumnsSql}, name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', runtime_id TEXT, terminal_id TEXT, deleted_at INTEGER, CHECK(terminal_id IS NULL OR runtime_id IS NOT NULL))`,
+  'CREATE INDEX IF NOT EXISTS assets_terminal ON assets(runtime_id, terminal_id)',
   // A timeline can show only the Assets one kind of write created.
   'CREATE INDEX IF NOT EXISTS assets_provenance ON assets(provenance_kind) WHERE deleted_at IS NULL',
   'CREATE TABLE IF NOT EXISTS asset_entries (asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(asset_id,path))',
@@ -174,7 +174,7 @@ export class AssetRecords {
     page?: number
     focus?: string
     runtimeId?: string
-    windowId?: string
+    terminalId?: string
     /** Only Assets a write of this kind created. */
     provenance?: ProvenanceKind
     /** Only Assets a person has not opened since their last change. */
@@ -183,7 +183,7 @@ export class AssetRecords {
     const column = query.order === 'updated' ? 'updated_at' : 'created_at'
     const filters = [
       ['runtime_id', query.runtimeId],
-      ['window_id', query.windowId],
+      ['terminal_id', query.terminalId],
       ['provenance_kind', query.provenance],
     ].filter((filter): filter is [string, string] => !!filter[1])
     const clause = [
@@ -230,13 +230,12 @@ export class AssetRecords {
     const unseen: string[] = []
     for (const row of this.db
       .prepare(
-        'SELECT a.runtime_id, a.window_id, COUNT(*) AS total, SUM(a.updated_at > a.seen_at) AS unread FROM assets a WHERE a.deleted_at IS NULL GROUP BY a.runtime_id, a.window_id',
+        'SELECT a.runtime_id, a.terminal_id, COUNT(*) AS total, SUM(a.updated_at > a.seen_at) AS unread FROM assets a WHERE a.deleted_at IS NULL GROUP BY a.runtime_id, a.terminal_id',
       )
       .all()) {
       count += Number(row.total)
       unread += Number(row.unread)
-      if (row.window_id !== null && Number(row.unread))
-        unseen.push(`${String(row.runtime_id)}/${String(row.window_id)}`)
+      if (row.terminal_id !== null && Number(row.unread)) unseen.push(String(row.terminal_id))
     }
     return { revision: this.revision, count, unread, unseen }
   }
@@ -292,7 +291,7 @@ export class AssetRecords {
       name: String(row.name),
       description: String(row.description),
       ...(row.runtime_id ? { runtimeId: String(row.runtime_id) } : {}),
-      ...(row.window_id ? { windowId: String(row.window_id) } : {}),
+      ...(row.terminal_id ? { terminalId: String(row.terminal_id) } : {}),
       files,
     }
   }
@@ -314,7 +313,7 @@ export class AssetRecords {
       kind: 'asset',
       connectionId,
       ...(asset.runtimeId ? { runtimeId: asset.runtimeId } : {}),
-      ...(asset.windowId ? { windowId: asset.windowId } : {}),
+      ...(asset.terminalId ? { terminalId: asset.terminalId } : {}),
       assetId: asset.id,
       title: asset.name,
     } satisfies Omit<CanvasNotification, 'id'>)
@@ -377,7 +376,7 @@ export class AssetRecords {
       )
       this.db
         .prepare(
-          `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},name,description,runtime_id,window_id) VALUES(?,?,?,?,${columns.holders},?,?,?,?)`,
+          `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},name,description,runtime_id,terminal_id) VALUES(?,?,?,?,${columns.holders},?,?,?,?)`,
         )
         .run(
           id,
@@ -388,7 +387,7 @@ export class AssetRecords {
           name,
           (input.description ?? '').slice(0, 2000),
           input.association?.runtimeId ?? null,
-          input.association?.windowId ?? null,
+          input.association?.terminalId ?? null,
         )
       input.files.forEach((file, position) => this.insertEntry(id, file, position, now, provenance))
       if (input.card) {
@@ -602,8 +601,8 @@ export class AssetRecords {
           .run(patch.description.slice(0, 2000), id)
       if (patch.association !== undefined)
         this.db
-          .prepare('UPDATE assets SET runtime_id=?, window_id=? WHERE id=?')
-          .run(patch.association?.runtimeId ?? null, patch.association?.windowId ?? null, id)
+          .prepare('UPDATE assets SET runtime_id=?, terminal_id=? WHERE id=?')
+          .run(patch.association?.runtimeId ?? null, patch.association?.terminalId ?? null, id)
     })
     this.changed()
     return this.get(id)!

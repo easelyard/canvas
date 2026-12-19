@@ -161,7 +161,7 @@ test('live notifications reach authenticated subscribers, coalesce by pane and r
     f.notify({
       ...event(`burst-${index}`),
       runtimeId: runtime.id,
-      windowId: 'window',
+      terminalId: 'cvt_111111111111',
       paneId: 'pane',
     })
   const received: string[] = []
@@ -225,11 +225,8 @@ test('concurrent layout, membership and name edits merge against the latest canv
   })
   const runtime = createTestRuntime(f.store, connection)
   const node = (windowId: string) => ({
-    id: f.store.terminalId(runtime.id, windowId),
+    id: f.store.registerTerminal(runtime.id, 'space', windowId, 'Build'),
     type: 'terminal' as const,
-    runtimeId: runtime.id,
-    spaceId: 'space',
-    windowId,
     x: 0,
     y: 0,
     width: 500,

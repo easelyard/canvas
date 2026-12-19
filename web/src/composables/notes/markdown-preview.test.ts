@@ -72,7 +72,7 @@ test('script, credentialed and file-relative URLs cannot become active preview l
   assert.match(html, /relative/u)
 })
 
-test('connection documents resolve adjacent resources within their root and preserve exact encoded names', async () => {
+test('source documents resolve adjacent resources within their root and preserve exact encoded names', async () => {
   const root = `https://canvas.test/prefix/api/capture/${'x'.repeat(43)}/`
   const tree = await parseFileMarkdown(
     '# Heading\n\n[Anchor](#heading)\n\n![figure](../images/a%20%23%20%E4%B8%AD.png)\n\n[Next](next.md)\n\n[HTML](page.html)\n\n![outside](../../outside.png)\n\n[API](../../state)',
@@ -120,7 +120,7 @@ test('formulas in code spans and blocks stay literal text', async () => {
   assert(html.includes('$$\nz\n$$\n\\[w\\]'))
 })
 
-test('an invalid formula keeps its connection visible instead of an ellipsis', async () => {
+test('an invalid formula keeps its source visible instead of an ellipsis', async () => {
   const { html } = await render('Bad $\\frac{1}$ formula')
   assert.match(html, /katex-error/u)
   assert(html.includes('\\frac{1}'))

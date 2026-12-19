@@ -12,23 +12,18 @@ import { Events, Latest } from './channels.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { RecordingService, type RecordingTerminals } from './recording.ts'
 import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
-import {
-  LiveTerminal,
-  type TerminalManager,
-  type TerminalTarget,
-  type WindowState,
-} from './terminals.ts'
+import { LiveTerminal, type TerminalManager, type WindowState } from './terminals.ts'
 import type { Screen, TransportExit, WindowTransport } from './transport.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
 import type { RecordingState } from '../shared/recording.ts'
 import { blobFile } from './test-blobs.ts'
-import { testConnectionId, testRuntimeId } from './test-ids.ts'
+import { registerTerminal, testConnectionId, testRuntimeId } from './test-ids.ts'
 import { connectionRuntime } from './state.ts'
 
 /** A native window that shows whatever grid a test gives it, as the herdr client would. */
-function fakeWindow(connection: RuntimeConnection, target: TerminalTarget, cols = 20, rows = 3) {
+function fakeWindow(connection: RuntimeConnection, terminalId: string, cols = 20, rows = 3) {
   const channels = {
     screen: new Latest<Screen>(),
     painted: new Latest<WindowMetadata>(),
@@ -55,7 +50,8 @@ function fakeWindow(connection: RuntimeConnection, target: TerminalTarget, cols 
   const viewer = new Viewer()
   const terminal = new LiveTerminal({
     connection,
-    target,
+    terminalId,
+    nativeTabId: 'window',
     handle: { cleanup: async () => {} } as never,
     proc,
     size: { cols, rows },
@@ -113,7 +109,7 @@ function fakeWindow(connection: RuntimeConnection, target: TerminalTarget, cols 
       }),
     describe: (name: string, status: WindowMetadata['status']) =>
       channels.metadata.set({
-        id: target.windowId,
+        id: 'window',
         name,
         status,
         panes: [{ id: 'pane', name: '1', active: true, status, agent: 'claude' }],
@@ -167,7 +163,7 @@ async function fixture(
   }
   store.put('runtime', runtime)
   const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
-  const target = { runtimeId: runtime.id, spaceId: 'space', windowId: 'window' }
+  const terminalId = registerTerminal(store, runtime.id, 'window')
   // Each open of a window that is not open makes a new one, as the native runtime would.
   const windows: ReturnType<typeof fakeWindow>[] = []
   let current: ReturnType<typeof fakeWindow> | undefined
@@ -181,13 +177,12 @@ async function fixture(
     opened: new Events<LiveTerminal>(),
     windowState: (state) => void states.push(state),
     announce: (notice) => void announced.push(notice),
-    publish: async (_sourceId, _windowId, message) =>
-      void published.push(message as RecordingState),
+    publish: async (_terminalId, message) => void published.push(message as RecordingState),
     async open() {
       await gate
       if (failOpen) throw new Error('unreachable')
       if (!current || current.terminal.closed) {
-        const window = fakeWindow(runtimeConnection, target)
+        const window = fakeWindow(runtimeConnection, terminalId)
         window.onClose(() => {
           if (current === window) current = undefined
         })
@@ -200,14 +195,13 @@ async function fixture(
       return current.terminal
     },
   } as RecordingTerminals & { opened: Events<LiveTerminal> }
-  const make = (listing?: () => Promise<{ status: string; spaces: unknown[] }>) =>
+  const make = () =>
     new RecordingService({
       store,
       assets,
       terminals,
       directory: join(root, 'recordings'),
       freeSpace: async () => options.free?.() ?? 1e12,
-      resources: (listing ?? (async () => ({ status: 'offline', spaces: [] }))) as never,
       segmentMs: options.segmentMs ?? 150,
       tickMs: 25,
       reopenMs: [20],
@@ -229,18 +223,15 @@ async function fixture(
     await rm(root, { recursive: true, force: true })
   })
   const request = (action: object) =>
-    app.request(
-      `http://localhost/api/runtimes/${runtime.id}/spaces/space/windows/window/recording`,
-      {
-        method: 'POST',
-        headers: {
-          Host: 'localhost',
-          Authorization: 'Bearer owner',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(action),
+    app.request(`http://localhost/api/terminals/${terminalId}/recording`, {
+      method: 'POST',
+      headers: {
+        Host: 'localhost',
+        Authorization: 'Bearer owner',
+        'Content-Type': 'application/json',
       },
-    )
+      body: JSON.stringify(action),
+    })
   /** The saved recording: its header, and its events with their absolute times. */
   const cast = async (id: string) => {
     const asset = store.assets.get(id)!
@@ -268,7 +259,7 @@ async function fixture(
     assets,
     connection,
     runtime: runtimeConnection,
-    target,
+    terminalId,
     recordings,
     make,
     request,
@@ -322,7 +313,7 @@ test('a recording is saved as an Asset of its window: asciicast v3, input and ma
   window.type('ls\r')
   window.show('ls output')
   window.describe('Build', 'working')
-  f.recordings.mark(f.target.runtimeId, 'window', 'taken over')
+  f.recordings.mark(f.terminalId, 'taken over')
   await wait(60)
   const stopped = await (await f.request({ action: 'stop', save: true })).json()
   assert.equal(stopped.ok, true)
@@ -330,8 +321,8 @@ test('a recording is saved as an Asset of its window: asciicast v3, input and ma
   const { asset, header, events } = await f.cast(stopped.asset.id)
   assert.match(stopped.asset.name, /^Build \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.cast$/u)
   assert.deepEqual(
-    [asset.files[0]!.path, asset.runtimeId, asset.windowId],
-    [stopped.asset.name, f.target.runtimeId, 'window'],
+    [asset.files[0]!.path, asset.runtimeId, asset.terminalId],
+    [stopped.asset.name, f.runtime.id, f.terminalId],
   )
   assert.deepEqual(asset.provenance, { kind: 'recording', connection: 'Server', window: 'Build' })
   assert(asset.pushedAt, 'browsers announce it as they announce what terminals send')
@@ -413,12 +404,12 @@ test('near its cap a recording says so; told to go on it passes it; else it stop
   )
   f.window().showColours(200, 150)
   await wait(150)
-  assert(f.recordings.current(f.target.runtimeId, 'window'), 'it goes on past its cap')
+  assert(f.recordings.current(f.terminalId), 'it goes on past its cap')
   await f.request({ action: 'stop', save: true })
 
   await f.request({ action: 'start', mode: 'normal', input: false })
   f.window().showColours(200, 150)
-  await until(() => !f.recordings.current(f.target.runtimeId, 'window'), 'stops at its cap')
+  await until(() => !f.recordings.current(f.terminalId), 'stops at its cap')
   await until(
     () =>
       f.store.assets.views().filter((asset) => asset.provenance.kind === 'recording').length === 2,
@@ -439,10 +430,7 @@ test('a disk without room for a save refuses a recording, and stops one in time 
   await wait(50)
   // It stops while the disk still holds a copy of it and a reserve for everything else.
   free = 100 * 1024 * 1024
-  await until(
-    () => !f.recordings.current(f.target.runtimeId, 'window'),
-    'stops before the disk fills',
-  )
+  await until(() => !f.recordings.current(f.terminalId), 'stops before the disk fills')
   await until(() => f.store.assets.views().length === 1, 'and is saved')
 })
 
@@ -453,7 +441,7 @@ test('a dashcam keeps going: a clip is saved, it becomes a recording, or it stop
   await wait(60)
   const clip = await (await f.request({ action: 'clip' })).json()
   assert.equal(clip.ok, true)
-  assert(f.recordings.current(f.target.runtimeId, 'window'), 'a clip leaves it running')
+  assert(f.recordings.current(f.terminalId), 'a clip leaves it running')
   assert((await f.cast(clip.asset.id)).text.includes('dashcam'))
   assert.equal((await (await f.request({ action: 'convert' })).json()).ok, true)
   assert.equal(f.published.at(-1)?.recording?.mode, 'normal')
@@ -505,7 +493,7 @@ test('a removed window ends its recording: saved with its exit, or a dashcam dro
   f.window().exit('removed')
   await until(async () => !(await directories(f.root)).length, 'dropped')
   assert.equal(f.store.assets.views().length, 1)
-  assert.equal(f.recordings.current(f.target.runtimeId, 'window'), null)
+  assert.equal(f.recordings.current(f.terminalId), null)
 })
 
 test('a restart saves a recording it interrupted and takes up a dashcam where it was', async (t) => {
@@ -518,24 +506,21 @@ test('a restart saves a recording it interrupted and takes up a dashcam where it
   const next = f.make()
   t.after(() => next.close())
   await next.resume()
-  await until(() => !!next.current(f.target.runtimeId, 'window'), 'it goes on')
+  await until(() => !!next.current(f.terminalId), 'it goes on')
   assert.deepEqual(
-    [
-      next.current(f.target.runtimeId, 'window')?.mode,
-      next.current(f.target.runtimeId, 'window')?.input,
-    ],
+    [next.current(f.terminalId)?.mode, next.current(f.terminalId)?.input],
     ['dashcam', true],
   )
   f.window().show('after restart')
   await wait(60)
-  const saved = await next.stop(f.target.runtimeId, 'window', true)
+  const saved = await next.stop(f.terminalId, true)
   assert(saved.ok && 'asset' in saved)
   const { text } = await f.cast(saved.asset.id)
   assert(text.includes('before restart') && text.includes('after restart'))
 
   // A crash leaves a normal recording on disk, as it was at that moment; the next start saves it.
   const crashed = f.make()
-  await crashed.start(f.runtime, f.target, 'normal', false)
+  await crashed.start(f.terminalId, 'normal', false)
   f.window().show('crashed')
   const [directory] = await directories(f.root)
   const recording = join(f.root, 'recordings', directory!)
@@ -570,11 +555,7 @@ test('a held window stays open with nobody watching until it is let go', async (
     runtime: 'herdr',
   }
   const runtimeConnection = connectionRuntime(connection, runtime)
-  const window = fakeWindow(runtimeConnection, {
-    runtimeId: runtime.id,
-    spaceId: 's',
-    windowId: 'w',
-  })
+  const window = fakeWindow(runtimeConnection, 'cvt_111111111111')
   let removed: boolean | undefined
   const hold = window.terminal.hold((value) => (removed = value))
   window.terminal.closeWhenUnwatched()
@@ -584,11 +565,7 @@ test('a held window stays open with nobody watching until it is let go', async (
   t.mock.timers.tick(60_000)
   assert.equal(window.terminal.closed, true)
   assert.equal(removed, undefined, 'one let go is not told')
-  const again = fakeWindow(runtimeConnection, {
-    runtimeId: runtime.id,
-    spaceId: 's',
-    windowId: 'w',
-  })
+  const again = fakeWindow(runtimeConnection, 'cvt_111111111111')
   again.terminal.hold((value) => (removed = value))
   again.exit('removed')
   assert.equal(removed, true)
@@ -607,7 +584,7 @@ test('a recording stopped while its window opens again lets the window go', asyn
   await until(() => f.windows.length === 2, 'the open finishes')
   await wait(30)
   assert.equal(f.windows[1]!.held(), 0, 'nothing holds the window it opened')
-  assert.equal(f.recordings.current(f.target.runtimeId, 'window'), null)
+  assert.equal(f.recordings.current(f.terminalId), null)
 })
 
 test("a recording saved after its connection is removed keeps the connection's name", async (t) => {

@@ -26,7 +26,8 @@ export function rejectedResponse(
   if (refused) return refused
   if (reason === 'not-attached')
     return routingError(identity, 'no Canvas browser is showing this terminal')
-  if (reason === 'pane-unavailable') return routingError(identity, 'herdr pane is unavailable')
+  if (reason === 'pane-unavailable')
+    return routingError(identity, 'originating terminal is unavailable')
   const messages: Record<string, string> = {
     cancelled: 'copy cancelled',
     'not-started': 'copy did not start',

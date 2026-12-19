@@ -1,3 +1,4 @@
+import { idPattern } from '../../shared/ids.ts'
 // Request bodies the API accepts.
 import { z } from 'zod'
 import {
@@ -17,12 +18,9 @@ export const createWindowSchema = z
   .object({
     name: z.string().trim().max(100).optional(),
     /** The window a person came from: its folder is where a new terminal starts. */
-    referenceWindowId: z.string().min(1).max(1000).optional(),
+    referenceTerminalId: z.string().regex(idPattern('terminal')).optional(),
   })
   .strict()
-export const createSpaceSchema = createWindowSchema.extend({
-  sourceSpaceId: z.string().min(1).max(100).optional(),
-})
 export const paneContextSchema = z
   .object({ bootId: z.string().min(1).max(4096), paneId: z.string().min(1).max(4096) })
   .strict()

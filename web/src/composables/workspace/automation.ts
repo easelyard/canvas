@@ -62,18 +62,16 @@ export function useAutomation() {
       }
     }),
     /** The session holding the window, which every browser shows whatever its Features. */
-    takeover: (runtimeId: string, windowId: string) =>
-      windowAutomation(runtimeId, windowId)?.takeover ?? undefined,
+    takeover: (terminalId: string) => windowAutomation(terminalId)?.takeover ?? undefined,
     /** Whether a person keeps the window to themselves, also shown in every browser. */
-    exclusive: (runtimeId: string, windowId: string) =>
-      !!windowAutomation(runtimeId, windowId)?.exclusive,
+    exclusive: (terminalId: string) => !!windowAutomation(terminalId)?.exclusive,
   }
 }
 /** A window as automation's records name it, with the names they kept once it is gone. */
 type NamedWindow = {
   connectionId?: string
   runtimeId?: string
-  windowId?: string
+  terminalId?: string
   connection?: string
   window?: string
 }
@@ -84,20 +82,10 @@ type NamedWindow = {
 export function useAutomationPlace() {
   const scene = useCanvasScene()
   const windowPlace = useWindowPlace()
-  const workspace = useWorkspaceStore()
   return (window: NamedWindow): PlaceLinkLabel => {
-    const runtime = window.runtimeId
-      ? workspace.state?.runtimes.find((item) => item.id === window.runtimeId)
-      : undefined
-    const connectionId = runtime?.connectionId ?? window.connectionId
-    if (!connectionId) return { icon: 'i-lucide-unplug', label: t('assets.removed') }
     return placeLabel(
       scene.reveal,
-      windowPlace(
-        window.runtimeId
-          ? { runtimeId: window.runtimeId, windowId: window.windowId, connectionId }
-          : { connectionId },
-      ),
+      windowPlace(window),
       window.connection && window.window
         ? { connection: window.connection, window: window.window }
         : undefined,
@@ -115,8 +103,7 @@ const post = (path: string, body: object = {}) =>
 /** Keeps the window for people, or stops; 收回 keeps it, which ends a takeover at once. */
 export const keepWindow = (window: AutomationWindow, exclusive: boolean) =>
   post('/api/automation/exclusive', {
-    runtimeId: window.runtimeId,
-    windowId: window.windowId,
+    terminalId: window.terminalId,
     exclusive,
   }).catch(notify.error)
 const skipUnsafe = useLocalStorage('canvas:automation:skip-unsafe', false, { writeDefaults: false })

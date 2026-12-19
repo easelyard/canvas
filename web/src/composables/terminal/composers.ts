@@ -10,13 +10,11 @@ import { notify } from '../notify.ts'
 export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content.ts'
 
 export interface ComposerTarget {
-  runtimeId: string
-  windowId: string
+  terminalId: string
 }
-const key = (target: ComposerTarget) => `${target.runtimeId}/${target.windowId}`
 export const composerOwner = (target: ComposerTarget): NoteOwner => ({
-  key: `composer:${key(target)}`,
-  path: `/api/runtimes/${segment(target.runtimeId)}/windows/${segment(target.windowId)}/composer`,
+  key: `composer:${target.terminalId}`,
+  path: `/api/terminals/${segment(target.terminalId)}/composer`,
 })
 
 const remote = shallowRef<Record<string, ComposerView>>({})
@@ -46,7 +44,7 @@ export function applyComposers(value: Record<string, ComposerView>) {
 
 /** A closed window's unsaved text has nowhere to go. */
 export function discardComposerDraft(target: ComposerTarget) {
-  const current = key(target)
+  const current = target.terminalId
   timers.cancel(current)
   drafts.delete(current)
   pendingWrites.discard(composerOwner(target).key)
@@ -58,7 +56,7 @@ export function saveComposer(target: ComposerTarget, keepalive = false) {
 
 export function useComposer(target: () => ComposerTarget) {
   return computed(() => {
-    const current = key(target()),
+    const current = target().terminalId,
       view = remote.value[current]
     return {
       content: drafts.get(current)?.content ?? view?.content ?? '',
@@ -68,7 +66,7 @@ export function useComposer(target: () => ComposerTarget) {
 }
 
 export function editComposer(target: ComposerTarget, content: string) {
-  const current = key(target)
+  const current = target.terminalId
   const base = drafts.get(current)?.base ?? remote.value[current]?.content ?? ''
   drafts.set(current, { target, base, content })
   pendingWrites.start(composerOwner(target).key)
@@ -77,7 +75,7 @@ export function editComposer(target: ComposerTarget, content: string) {
 
 /** A file finishing after its editor closed still lands at its recorded position. */
 export function insertComposerAttachment(target: ComposerTarget, value: NoteInsertion) {
-  const current = key(target)
+  const current = target.terminalId
   editComposer(
     target,
     insertNoteContent(drafts.get(current)?.content ?? remote.value[current]?.content ?? '', value),
@@ -89,7 +87,7 @@ export async function flushComposer(
   target: ComposerTarget,
   keepalive = false,
 ): Promise<ComposerView | undefined> {
-  const current = key(target),
+  const current = target.terminalId,
     owner = composerOwner(target),
     context = apiContext()
   const previous = saving.get(current)

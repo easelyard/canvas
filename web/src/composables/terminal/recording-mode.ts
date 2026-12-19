@@ -10,10 +10,8 @@ import {
   type RecordingAction,
 } from './recording.ts'
 
-export function useRecordingMode(
-  window: () => { runtimeId: string; spaceId: string; windowId: string },
-) {
-  const state = computed(() => windowRecording(window().runtimeId, window().windowId))
+export function useRecordingMode(window: () => { terminalId: string }) {
+  const state = computed(() => windowRecording(window().terminalId))
   /** Whether the next recording keeps input as well; off again once one starts. */
   const input = ref(false)
   const busy = ref(false)

@@ -34,7 +34,7 @@ const summaries = computed(() =>
   compact.value ? props.dots.map((dot) => summaryOfRows(dot.rows, t)) : [],
 )
 const entryKey = (entry: AutomationEntry, index: number) =>
-  `${entry.kind}:${entry.target?.runtimeId ?? ''}/${entry.target?.windowId ?? ''}:${index}`
+  `${entry.kind}:${entry.target?.terminalId ?? ''}:${index}`
 /** Every row of every window, in the order the server kept them: newest first. */
 const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 </script>

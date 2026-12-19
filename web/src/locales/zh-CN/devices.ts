@@ -1,7 +1,7 @@
 export default {
   title: '设备',
   count: '{count} 台设备',
-  thisDevice: '本机',
+  thisDevice: '当前设备',
   noDevices: '暂无设备',
   visible: '当前视野',
   noViews: '暂无打开的视野',

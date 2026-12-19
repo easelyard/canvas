@@ -29,7 +29,7 @@ const filesSchema = z.array(fileSchema).min(1).max(4096)
 const associationSchema = z
   .object({
     runtimeId: z.string().regex(idPattern('runtime')),
-    windowId: z.string().min(1).max(300).optional(),
+    terminalId: z.string().regex(idPattern('terminal')).optional(),
   })
   .strict()
 const descriptionSchema = z.string().max(MAX_ASSET_DESCRIPTION)
@@ -42,6 +42,8 @@ const nameSchema = z
 
 const associated = (store: Store, value: z.infer<typeof associationSchema> | null | undefined) => {
   if (value && !store.resolveRuntime(value.runtimeId)) throw new Error('Runtime not found')
+  if (value?.terminalId && store.terminal(value.terminalId)?.runtimeId !== value.runtimeId)
+    throw new Error('Terminal not found')
   return value ?? undefined
 }
 const conflict = (error: unknown) =>
@@ -50,18 +52,15 @@ const conflict = (error: unknown) =>
     : undefined
 
 // Timelines, a page at a time: every Asset, or one terminal's, or those one kind of write made.
-const pageSchema = associationSchema
-  .partial()
-  .extend({
-    order: z.enum(['created', 'updated']).default('created'),
-    size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
-    page: z.coerce.number().int().min(1).optional(),
-    focus: z.string().min(1).max(100).optional(),
-    provenance: z.enum(provenanceKinds).optional(),
-    /** Only unread Assets: `1`, absent for every Asset. */
-    unread: z.literal('1').optional(),
-  })
-  .refine((query) => !query.windowId || query.runtimeId, 'A terminal needs its Runtime')
+const pageSchema = associationSchema.partial().extend({
+  order: z.enum(['created', 'updated']).default('created'),
+  size: z.coerce.number().int().min(1).max(maxPageSize).default(defaultPageSize),
+  page: z.coerce.number().int().min(1).optional(),
+  focus: z.string().min(1).max(100).optional(),
+  provenance: z.enum(provenanceKinds).optional(),
+  /** Only unread Assets: `1`, absent for every Asset. */
+  unread: z.literal('1').optional(),
+})
 
 export const assetsApi = new Hono<AppEnv>()
   .get('/api/assets', (c) => {
@@ -228,7 +227,7 @@ export const assetsApi = new Hono<AppEnv>()
         : {}),
     }
     // Kept now, it records the connection as it is called now, or as it was when the file was read.
-    const { kind, runtimeId, windowId, window } = staged.from
+    const { kind, runtimeId, terminalId, window } = staged.from
     const provenance = {
       kind,
       connection: store.resolveRuntime(runtimeId)?.connection.name ?? staged.from.connection,
@@ -237,7 +236,7 @@ export const assetsApi = new Hono<AppEnv>()
     try {
       if (to) return c.json(records.addFiles(to, [file], { replace, provenance }).asset)
       return c.json(
-        records.create({ provenance, association: { runtimeId, windowId }, files: [file] }),
+        records.create({ provenance, association: { runtimeId, terminalId }, files: [file] }),
         201,
       )
     } catch (error) {

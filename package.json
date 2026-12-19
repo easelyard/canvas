@@ -103,7 +103,7 @@
     "dist/web",
     "!dist/**/.vite/license.md"
   ],
-  "description": "A browser workspace for local and SSH-connected herdr windows",
+  "description": "A browser workspace for herdr terminals over local, SSH and Canvas Connect connections",
   "license": "Apache-2.0",
   "bin": {
     "canvas": "dist/canvas.mjs"

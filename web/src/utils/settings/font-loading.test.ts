@@ -50,18 +50,18 @@ const timeoutError = () => new Error('timeout')
 
 test('a failed face retries alone at its immutable URL; successful native styles are reused', async () => {
   const primary = chain[0]!
-  // The stylesheet can have an unloaded alias whose shared connection remembers a
+  // The stylesheet can have an unloaded alias whose shared source remembers a
   // failure from another family. It must not poison the new application.
   const poisoned = new Face(primary.family, 'normal', '400', async () => {
-    throw new Error('old CSS connection failed')
+    throw new Error('old CSS source failed')
   })
   const fonts = new Set([poisoned]) as unknown as FontFaceSet
-  const created: { connection: string; face: Face }[] = []
+  const created: { source: string; face: Face }[] = []
   const loader = createFontLoader({
     fonts,
     url,
     timeoutError,
-    createFace: (family, connection, descriptors) => {
+    createFace: (family, source, descriptors) => {
       const face = new Face(
         family,
         descriptors.style!,
@@ -72,7 +72,7 @@ test('a failed face retries alone at its immutable URL; successful native styles
             }
           : undefined,
       )
-      created.push({ connection, face })
+      created.push({ source, face })
       return face as unknown as FontFace
     },
   })
@@ -84,7 +84,7 @@ test('a failed face retries alone at its immutable URL; successful native styles
   assert.equal(loader.available(primary), true)
   assert.equal(created.length, 5)
   assert.equal(
-    created[4]!.connection,
+    created[4]!.source,
     `url(${JSON.stringify(url(primary.bundled!.faces[1]!.file))}) format("woff2")`,
   )
   assert(created.every(({ face }) => face.calls === 1))

@@ -22,8 +22,8 @@ import { presentSourceUrl, presentUrl } from './urls.ts'
 
 // Files and links between this browser and the window's connection.
 
-export const windowPath = ({ runtimeId, spaceId, windowId }: Session['resource']) =>
-  `/api/runtimes/${segment(runtimeId)}/spaces/${segment(spaceId)}/windows/${segment(windowId)}`
+export const windowPath = ({ terminalId }: { terminalId: string }) =>
+  `/api/terminals/${segment(terminalId)}`
 
 /** This view may hand the window a file or pasted text. */
 export function acceptsFile(session: Session) {
@@ -141,7 +141,7 @@ export function openTerminalLink(session: Session, uri: string) {
     openWeb: (url) => presentUrl({ id: uuid(), url, forwarded: false }),
     forwardWeb: (url) => {
       const connectionId = useWorkspaceStore().runtimes.find(
-        (runtime) => runtime.id === session.resource.runtimeId,
+        (runtime) => runtime.id === session.target.runtimeId,
       )?.connectionId
       if (connectionId)
         void presentSourceUrl(connectionId, url, apiContext()).catch(reportDownloadError)
@@ -150,7 +150,7 @@ export function openTerminalLink(session: Session, uri: string) {
     openFile: (path) => {
       if (session.fileLink) return
       const opening = (session.fileLink = previewWindowFile(
-        windowPath(session.resource),
+        windowPath(session.target),
         path,
         apiContext(),
       )

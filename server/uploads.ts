@@ -4,7 +4,7 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { z } from 'zod'
 import type { Connection, RuntimeConnection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
-import { listResources } from './runtimes.ts'
+import { snapshot, topology } from './runtimes.ts'
 import { validateInboxFile, writeInboxFile, removeInboxFiles, type InboxFile } from './inbox.ts'
 import {
   filePasteParts,
@@ -55,7 +55,7 @@ interface Batch {
   connection: Connection
   runtime: RuntimeConnection
   runtimeId: string
-  windowId: string
+  terminalId: string
   session: string
   socket: TerminalChannel
   files: InboxFile[]
@@ -86,10 +86,12 @@ export class UploadService {
 
   constructor(
     terminals: TerminalManager,
+    store: import('./state.ts').Store,
     options = {
       write: writeInboxFile,
       remove: removeInboxFiles,
-      resources: listResources,
+      topology: async (runtime: RuntimeConnection) =>
+        topology(store, runtime, await snapshot(runtime)),
     },
   ) {
     this.terminals = terminals
@@ -127,7 +129,7 @@ export class UploadService {
   async begin(
     connection: Connection,
     runtime: RuntimeConnection,
-    windowId: string,
+    terminalId: string,
     socket: TerminalChannel,
     session: string,
     input: unknown,
@@ -149,7 +151,7 @@ export class UploadService {
         )
           throw new Error('invalidReference')
       }
-      const batch = await this.open(connection, runtime, windowId, socket, session, {
+      const batch = await this.open(connection, runtime, terminalId, socket, session, {
         id,
         files: request.files,
         parts: request.parts ?? filePasteParts(request.files.length),
@@ -193,17 +195,17 @@ export class UploadService {
   private async open(
     connection: Connection,
     runtime: RuntimeConnection,
-    windowId: string,
+    terminalId: string,
     socket: TerminalChannel,
     session: string,
     request: Pick<Batch, 'id' | 'files' | 'parts' | 'tokens'> & { stored?: boolean },
   ): Promise<Batch> {
     const total = request.files.reduce((sum, file) => sum + file.size, 0)
     if (!Number.isSafeInteger(total)) throw new Error('invalidSize')
-    const key = `${runtime.id}/${windowId}`
+    const key = terminalId
     if (this.stopped || this.batches.has(key)) throw new Error('busy')
     const generation = this.sourceGenerations.get(connection.id) || 0
-    const paste = await this.terminals.captureFilePaste(runtime.id, windowId, socket)
+    const paste = await this.terminals.captureFilePaste(terminalId, socket)
     if (this.stopped || (this.sourceGenerations.get(connection.id) || 0) !== generation)
       throw new Error('closed')
     if (!paste || socket.readyState !== 1) throw new Error('notConnected')
@@ -214,7 +216,7 @@ export class UploadService {
       connection,
       runtime,
       runtimeId: runtime.id,
-      windowId,
+      terminalId,
       socket,
       session,
       paths: [],
@@ -243,7 +245,7 @@ export class UploadService {
   async sendStored(
     connection: Connection,
     runtime: RuntimeConnection,
-    windowId: string,
+    terminalId: string,
     socket: TerminalChannel,
     session: string,
     request: StoredDelivery & { id: string; files: StoredFile[]; parts: PastePart[] },
@@ -260,7 +262,7 @@ export class UploadService {
         0,
       )
       if (text > MAX_TERMINAL_PASTE_BYTES) throw new Error('tooLarge')
-      const current = (batch = await this.open(connection, runtime, windowId, socket, session, {
+      const current = (batch = await this.open(connection, runtime, terminalId, socket, session, {
         id,
         files: request.files,
         parts: request.parts,
@@ -309,10 +311,12 @@ export class UploadService {
   }
   /** Paste all segments once every file is in the inbox; returns whether this batch was delivered. */
   private async deliver(batch: Batch, delivery?: StoredDelivery): Promise<boolean> {
-    const native = await this.options.resources(batch.runtime)
+    const native = await this.options.topology(batch.runtime)
     if (
-      !native ||
-      !native.spaces.some((space) => space.windows.some((window) => window.id === batch.windowId))
+      native.status !== 'online' ||
+      !native.spaces.some((space) =>
+        space.terminals.some((window) => window.id === batch.terminalId),
+      )
     )
       throw new Error('windowClosed')
     if (this.batches.get(batch.key) !== batch) return false

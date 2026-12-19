@@ -7,7 +7,7 @@ import { activeInstance } from '../../instances/instances.ts'
 import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { notify } from '../../notify.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
-import { windowIsClosed } from '../../../utils/workspace/live-resources.ts'
+import { windowIsClosed } from '../../../utils/workspace/live-topology.ts'
 import { insertNoteContent, NOTE_LIMIT } from '../../../utils/notes/note-document.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
@@ -17,12 +17,11 @@ import { adjacentCanvas } from '../../../utils/canvas/canvas-jump.ts'
 import { cardZoomKey } from '../../../utils/canvas/card-zoom.ts'
 import { useOrderTransition } from '../order-transition.ts'
 import {
-  overviewResources,
+  overviewTopology,
   overviewSpaceLayout,
   type OverviewInteraction,
 } from '../../../utils/canvas/overview.ts'
 import { ringLayout, type RingPin } from '../../../utils/canvas/ring-layout.ts'
-import { windowKey } from '../../../stores/workspace.ts'
 import {
   isTerminalNode,
   type CanvasNode,
@@ -30,7 +29,7 @@ import {
   type AssetData,
   type NoteCanvasNode,
   type NoteData,
-  type RuntimeResource,
+  type RuntimeSnapshot,
   type TerminalCanvasNode,
   type TerminalData,
 } from '../../../api/types.ts'
@@ -41,13 +40,7 @@ export const isCard = (node: Pick<Node, 'type'>) =>
   (cardTypes as readonly string[]).includes(node.type || '')
 /** A window's card in the node list, whichever canvas reference or system layout drew it. */
 export const windowNode = (nodes: readonly Node[], target: OverviewInteraction) =>
-  nodes.find(
-    (node) =>
-      node.type === 'terminal' &&
-      node.data.runtimeId === target.runtimeId &&
-      node.data.windowId === target.windowId,
-  )
-
+  nodes.find((node) => node.type === 'terminal' && node.id === target.terminalId)
 /** The cards of the current canvas as VueFlow nodes, kept in step with shared state. */
 export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell, flow } = scene
@@ -65,21 +58,20 @@ export function useCanvasGraph(scene: CanvasScene) {
       scene.windows.pendingCreated.value ||
       scene.focus.selected.value ||
       scene.reveal.target('overview') ||
-      scene.focus.terminal.value ||
+      (scene.focus.terminal.value ? { terminalId: scene.focus.terminal.value.id } : undefined) ||
       focusedWindow()
     )
   })
   function focusedWindow() {
     const card = scene.focus.activeElement.value?.closest<HTMLElement>('.terminal-card')
-    if (card?.dataset.runtimeId && card.dataset.windowId)
+    if (card?.dataset.runtimeId && card.dataset.terminalId)
       return {
-        runtimeId: card.dataset.runtimeId,
-        windowId: card.dataset.windowId,
+        terminalId: card.dataset.terminalId,
       }
   }
   const visibleOverview = computed(() =>
-    overviewResources(
-      workspace.resources,
+    overviewTopology(
+      workspace.topology,
       {
         statuses: view.statuses,
         excluded: view.scope === 'unplaced' ? workspace.placedWindows : undefined,
@@ -91,41 +83,36 @@ export function useCanvasGraph(scene: CanvasScene) {
   const visibleOverviewCount = computed(() =>
     visibleOverview.value.reduce(
       (total, connection) =>
-        total + connection.spaces.reduce((sum, space) => sum + space.windows.length, 0),
+        total + connection.spaces.reduce((sum, space) => sum + space.terminals.length, 0),
       0,
     ),
   )
 
   function terminalData(node: TerminalCanvasNode, system = !scene.custom.value): TerminalData {
-    const found = workspace.resourceFor(node)
-    const runtime = workspace.runtimes.find((item) => item.id === node.runtimeId)
-    const config = workspace.connections.find((item) => item.id === runtime?.connectionId)
+    const found = workspace.terminalFor(node.id)
+    const runtimeId = found?.runtimeId ?? ''
     const canvasId = scene.canvas.value?.id
-    const canvases = workspace.windowCanvases(node.runtimeId, node.windowId)
-    const visual = windowVisualState(found.runtime, found.window, workspace.freshStatuses)
-    const closed = windowIsClosed(
-      found.runtime,
-      node.windowId,
-      liveTerminalMetadata.value.get(windowKey(node)),
-    )
+    const canvases = workspace.windowCanvases(node.id)
+    const visual = windowVisualState(found?.listing, found?.window, workspace.freshStatuses)
+    const closed = windowIsClosed(found?.listing, node.id, liveTerminalMetadata.value.get(node.id))
     return {
       ...node,
-      preferenceKey: config
-        ? terminalIdentityKey(activeInstance.value.id, config, runtime?.id || '', node.windowId)
-        : '',
-      newWindow: canvasId
-        ? {
-            spaceId: found.spaceId,
-            pending: () =>
-              scene.windows.creating.has(scene.windows.creationId(node.runtimeId, found.spaceId)),
-            create: () =>
-              scene.windows.createWindow(node.runtimeId, found.spaceId, {
-                canvasId,
-                anchor: { ...node },
-                focusedId: scene.focus.terminal.value?.id,
-              }),
-          }
-        : undefined,
+      runtimeId,
+      terminalId: node.id,
+      preferenceKey: terminalIdentityKey(activeInstance.value.id, node.id),
+      newWindow:
+        canvasId && found
+          ? {
+              pending: () =>
+                scene.windows.creating.has(scene.windows.creationId(runtimeId, found.space.id)),
+              create: () =>
+                scene.windows.createWindow(runtimeId, found.space.id, {
+                  canvasId,
+                  anchor: { ...node },
+                  focusedId: scene.focus.terminal.value?.id,
+                }),
+            }
+          : undefined,
       canvasJump: {
         previous: adjacentCanvas(canvases, scene.route.canvasId.value, 'previous'),
         next: adjacentCanvas(canvases, scene.route.canvasId.value, 'next'),
@@ -133,16 +120,16 @@ export function useCanvasGraph(scene: CanvasScene) {
       },
       status: visual.status,
       statusFresh: visual.fresh,
-      ...(visual.fresh && found.window?.progress ? { progress: found.window.progress } : {}),
+      ...(visual.fresh && found?.window?.progress ? { progress: found?.window.progress } : {}),
       name:
-        found.window?.name ||
-        cachedTerminalView(node.runtimeId, node.windowId)?.name ||
+        found?.window?.name ||
+        cachedTerminalView(node.id)?.name ||
         t(closed ? 'app.closedWindow' : 'app.window'),
-      subtitle: `${found.runtime?.name || config?.name || t('app.unknownConnection')} / ${found.space?.name || t('app.space')}`,
-      available: !!found.window && !found.runtime?.error,
+      subtitle: `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`,
+      available: found?.listing.status === 'online' && !found.listing.error,
       closed,
-      runtimeOffline: !!found.runtime?.error,
-      panes: found.window?.panes || [],
+      runtimeOffline: !!found && (found.listing.status !== 'online' || !!found.listing.error),
+      panes: found?.window?.panes || [],
       overview: system,
       focus: false,
       mobile: shell.mobile,
@@ -218,7 +205,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     }
   }
   function terminalNode(node: TerminalCanvasNode, system = false): Node {
-    node = { ...node, ...workspace.windowSize(node), ...scene.layout.geometry(node.id) }
+    node = { ...node, ...workspace.windowSize(node.id), ...scene.layout.geometry(node.id) }
     return cardNode(node, terminalData(node, system), system)
   }
   function canvasNode(node: CanvasNode): Node {
@@ -228,11 +215,11 @@ export function useCanvasGraph(scene: CanvasScene) {
   }
 
   function createNode(
-    resource: RuntimeResource,
-    spaceId: string | undefined,
+    listing: RuntimeSnapshot,
+    nativeSpaceId: string | undefined,
     bounds: { x: number; y: number; width: number; height: number },
   ): Node {
-    const id = scene.windows.creationId(resource.id, spaceId)
+    const id = scene.windows.creationId(listing.id, nativeSpaceId)
     return {
       id,
       type: 'create',
@@ -241,20 +228,19 @@ export function useCanvasGraph(scene: CanvasScene) {
       selectable: false,
       style: { width: `${bounds.width}px`, height: `${bounds.height}px` },
       data: {
-        runtimeId: resource.id,
-        spaceId,
+        runtimeId: listing.id,
+        nativeSpaceId,
         width: bounds.width,
         height: bounds.height,
-        context: [resource.name, resource.spaces.find((space) => space.id === spaceId)?.name]
+        context: [listing.name, listing.spaces.find((space) => space.id === nativeSpaceId)?.name]
           .filter(Boolean)
           .join(' / '),
-        available:
-          !resource.error && !['offline', 'error', 'disconnected'].includes(resource.status),
+        available: !listing.error && !['offline', 'error', 'disconnected'].includes(listing.status),
         pending: () => scene.windows.creating.has(id),
         create: () =>
-          spaceId
-            ? scene.windows.createWindow(resource.id, spaceId)
-            : scene.windows.createSpace(resource.id),
+          nativeSpaceId
+            ? scene.windows.createWindow(listing.id, nativeSpaceId)
+            : scene.windows.createSpace(listing.id),
       },
     }
   }
@@ -264,22 +250,20 @@ export function useCanvasGraph(scene: CanvasScene) {
     const creation = view.showsCreation
     let y = 0
     for (const { connection: config, runtimes } of workspace.connectionGroups) {
-      for (const { runtime, resource } of runtimes) {
-        if (!resource) continue
-        const visible = visibleOverview.value.find((item) => item.id === resource.id)
-        const rows = resource.spaces.flatMap((space) => {
-          const windows = visible?.spaces.find((item) => item.id === space.id)?.windows || []
-          if (!windows.length && !creation) return []
+      for (const { runtime, listing } of runtimes) {
+        if (!listing) continue
+        const visible = visibleOverview.value.find((item) => item.id === listing.id)
+        const rows = listing.spaces.flatMap((space) => {
+          const terminals = visible?.spaces.find((item) => item.id === space.id)?.terminals || []
+          if (!terminals.length && !creation) return []
           const layout = overviewSpaceLayout(
-            windows.map((window) =>
-              workspace.windowSize({ runtimeId: runtime.id, windowId: window.id }),
-            ),
+            terminals.map((window) => workspace.windowSize(window.id)),
             view.perRow,
             creation,
             defaultWindowSize,
             { x: 24, y: 34 },
           )
-          return [{ space: { ...space, windows }, layout, height: 54 + layout.height }]
+          return [{ space: { ...space, terminals }, layout, height: 54 + layout.height }]
         })
         if (!rows.length && !creation) continue
         const width = Math.max(
@@ -300,7 +284,7 @@ export function useCanvasGraph(scene: CanvasScene) {
                 : config.transport === 'ssh'
                   ? 'SSH'
                   : t('app.canvasConnect'),
-            count: rows.reduce((sum, row) => sum + row.space.windows.length, 0),
+            count: rows.reduce((sum, row) => sum + row.space.terminals.length, 0),
             width,
             height,
           },
@@ -319,21 +303,18 @@ export function useCanvasGraph(scene: CanvasScene) {
             id: `space:${runtime.id}:${space.id}`,
             type: 'group',
             position: { x: 24, y: rowY },
-            data: { kind: 'space', name: space.name, count: space.windows.length },
+            data: { kind: 'space', name: space.name, count: space.terminals.length },
             draggable: false,
             selectable: false,
             style: { width: `${width - 48}px`, pointerEvents: 'none' },
           })
-          space.windows.forEach((window, index) => {
+          space.terminals.forEach((window, index) => {
             const card = layout.cards[index]!
             result.push(
               terminalNode(
                 {
                   type: 'terminal',
-                  id: window.terminalId!,
-                  runtimeId: runtime.id,
-                  windowId: window.id,
-                  spaceId: space.id,
+                  id: window.id,
                   ...card,
                   y: rowY + card.y,
                 },
@@ -341,13 +322,13 @@ export function useCanvasGraph(scene: CanvasScene) {
               ),
             )
           })
-          const create = layout.cards[space.windows.length]
-          if (create) result.push(createNode(resource, space.id, { ...create, y: rowY + create.y }))
+          const create = layout.cards[space.terminals.length]
+          if (create) result.push(createNode(listing, space.id, { ...create, y: rowY + create.y }))
           rowY += rowHeight
         }
         if (creation)
           result.push(
-            createNode(resource, undefined, {
+            createNode(listing, undefined, {
               x: 24,
               y: rowY + 4,
               width: width - 48,
@@ -373,17 +354,9 @@ export function useCanvasGraph(scene: CanvasScene) {
   function workingSetNodes(): Node[] {
     const windows = new Map<string, Omit<TerminalCanvasNode, 'x' | 'y'>>()
     for (const agent of workspace.workingSetEntries) {
-      const id = agent.window.terminalId!
+      const id = agent.terminalId
       if (windows.has(id)) continue
-      const { spaceId } = workspace.resourceFor({ ...agent, spaceId: '' })
-      windows.set(id, {
-        type: 'terminal',
-        id,
-        ...workspace.windowSize(agent),
-        spaceId,
-        runtimeId: agent.runtimeId,
-        windowId: agent.windowId,
-      })
+      windows.set(id, { type: 'terminal', id, ...workspace.windowSize(id) })
     }
     const cards = [...windows.values()]
     // Reads re-order the ring, not the cards: moving a card's element in the page would take the
@@ -499,7 +472,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     target: overviewNodes,
     commit,
     refresh: refreshData,
-    enabled: () => scene.kind.value === 'overview' && workspace.resourcesLoaded,
+    enabled: () => scene.kind.value === 'overview' && workspace.topologyLoaded,
     active: () =>
       scene.kind.value === 'overview' &&
       workspace.pageVisible &&
@@ -525,37 +498,37 @@ export function useCanvasGraph(scene: CanvasScene) {
   const layouts = { overview: overviewNodes, 'working-set': workingSetNodes, custom: customNodes }
   /** Lay the canvas out again. `order`/`manual` say why Overview's geometry changed. */
   function rebuild(change: 'auto' | 'order' | 'manual' = 'auto') {
-    if (!workspace.resourcesLoaded) return
+    if (!workspace.topologyLoaded) return
     if (scene.kind.value === 'overview') overviewMotion.request(change)
     else commit(layouts[scene.kind.value]())
   }
   /** New status, names and other card data; the layout stays as it is. */
   function refresh() {
-    if (!workspace.resourcesLoaded) return
+    if (!workspace.topologyLoaded) return
     if (scene.kind.value === 'overview') overviewMotion.request('auto')
     else refreshData(layouts[scene.kind.value]())
   }
 
   // Discovery: new or removed windows change the layout; anything else only refreshes data. The
   // order connections are listed in is part of it: Overview groups follow it even with no runtimes.
-  let resourceSignature = '',
+  let topologySignature = '',
     layoutSignature = '',
     orderSignature = ''
   watch(
     () => ({
       order: workspace.orderedConnections.map((connection) => connection.id),
-      resources: workspace.resources,
+      topology: workspace.topology,
     }),
-    ({ order, resources: next }) => {
+    ({ order, topology: next }) => {
       const signature = JSON.stringify([order, next])
-      if (signature === resourceSignature) return
-      resourceSignature = signature
+      if (signature === topologySignature) return
+      topologySignature = signature
       const orderChanged = JSON.stringify(order) !== orderSignature
       orderSignature = JSON.stringify(order)
       const layout = JSON.stringify(
         next.map((runtime) => [
           runtime.id,
-          runtime.spaces.map((space) => [space.id, space.windows.map((window) => window.id)]),
+          runtime.spaces.map((space) => [space.id, space.terminals.map((window) => window.id)]),
         ]),
       )
       const changed = layout !== layoutSignature
@@ -576,7 +549,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       workspace.runtimes,
     ])
   workspace.onApplied(({ topologyChanged }) => {
-    if (topologyChanged) resourceSignature = layoutSignature = orderSignature = ''
+    if (topologyChanged) topologySignature = layoutSignature = orderSignature = ''
     const signature = stateShape()
     if (signature === stateSignature || scene.layout.gesturing()) return
     stateSignature = signature
@@ -587,7 +560,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   })
   // The working set's members and order follow reads, not discovery.
   watch(
-    () => workspace.workingSetEntries.map(windowKey).join(),
+    () => workspace.workingSetEntries.map((entry) => entry.terminalId).join(),
     () => {
       if (scene.kind.value === 'working-set') rebuild()
     },
@@ -627,17 +600,17 @@ export function useCanvasGraph(scene: CanvasScene) {
         workspace.orderedCanvases.map((canvas) => [
           canvas.id,
           canvas.name,
-          canvas.nodes.filter(isTerminalNode).map(windowKey),
+          canvas.nodes.filter(isTerminalNode).map((node) => node.id),
         ]),
       ),
     refresh,
   )
   watch(locale, () => {
     ariaLiveMessage.value = ''
-    if (workspace.resourcesLoaded) commit(layouts[scene.kind.value]())
+    if (workspace.topologyLoaded) commit(layouts[scene.kind.value]())
   })
   watch(
-    () => workspace.resourcesLoaded,
+    () => workspace.topologyLoaded,
     (loaded) => {
       if (loaded) rebuild()
     },
@@ -674,9 +647,6 @@ export function useCanvasGraph(scene: CanvasScene) {
         ? {
             type: 'terminal',
             id,
-            runtimeId: node.data.runtimeId,
-            spaceId: node.data.spaceId,
-            windowId: node.data.windowId,
             x: node.position.x,
             y: node.position.y,
             width: node.data.width,

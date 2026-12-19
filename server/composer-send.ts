@@ -20,8 +20,7 @@ export async function sendComposer(
   store: Store,
   assets: AssetStore,
   uploads: UploadService,
-  runtimeId: string,
-  windowId: string,
+  terminalId: string,
   socket: TerminalChannel,
   session: string,
   input: unknown,
@@ -47,7 +46,7 @@ export async function sendComposer(
     fail('invalidRequest')
     return
   }
-  const target = { runtimeId, windowId },
+  const target = { terminalId },
     composer = store.composer(target)
   if (
     !composer ||
@@ -78,12 +77,12 @@ export async function sendComposer(
       open: async () => (await assets.read(asset.id))?.body,
     })
   }
-  const { connection, runtime } = store.requireRuntime(runtimeId)
+  const { connection, runtime } = store.requireRuntime(store.requireTerminal(terminalId).runtimeId)
   const current = () => {
     const draft = store.composer(target)
     return draft?.id === composer.id && draft.version === composer.version
   }
-  return uploads.sendStored(connection, runtime, windowId, socket, session, {
+  return uploads.sendStored(connection, runtime, terminalId, socket, session, {
     id,
     files: stored,
     parts,

@@ -1,4 +1,4 @@
-import { logWindow } from '../../../../shared/log-line.ts'
+import { logIdentifier } from '../../../../shared/log-line.ts'
 import { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import { CellMirror } from '../../../../shared/cell-wire.ts'
 import { isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
@@ -40,7 +40,7 @@ const selects = (event: MouseEvent) => event.shiftKey && !/Mac/.test(navigator.p
 
 /** A session with its screen, pointer devices and transfers; a card mounts it and adds a keyboard. */
 export function createSession(
-  resource: Session['resource'],
+  target: Session['target'],
   settings: TerminalSettings,
   context: ApiContext,
 ): Session {
@@ -88,8 +88,8 @@ export function createSession(
   // Browser uploads and composer deliveries stop if the page closes.
   const transfer = `terminal-upload:${uuid()}`
   const session: Session = {
-    resource: { ...resource },
-    logId: logWindow({ runtimeId: resource.runtimeId, windowId: resource.windowId }),
+    target: { ...target },
+    logId: logIdentifier(target.terminalId),
     view: new TerminalView(uuid(), () => session.magnified),
     state: { status: 'connecting' },
     listeners: new Set(),

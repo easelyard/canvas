@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { activeInstanceId } from '../instances/instances.ts'
-import { windowDndKey, type DndState, type DndStore } from '../../utils/workspace/dnd.ts'
+import { type DndState, type DndStore } from '../../utils/workspace/dnd.ts'
 
 export * from '../../utils/workspace/dnd.ts'
 
@@ -22,22 +22,19 @@ function stateFor(instance: string, create: boolean): DndState {
 export function useDnd(instanceId?: string) {
   const instance = computed(() => instanceId ?? activeInstanceId.value)
   const state = computed(() => stateFor(instance.value, false))
-  const windowMuted = (runtimeId: string, windowId: string) =>
-    !!state.value.windows[windowDndKey(runtimeId, windowId)]
+  const windowMuted = (terminalId: string) => !!state.value.windows[terminalId]
   const canvasMuted = (canvasId: string) => !!state.value.canvases[canvasId]
-  function setWindow(runtimeId: string, windowId: string, muted: boolean) {
+  function setWindow(terminalId: string, muted: boolean) {
     const current = stateFor(instance.value, true)
-    const key = windowDndKey(runtimeId, windowId)
-    if (muted) current.windows[key] = true
-    else delete current.windows[key]
+    if (muted) current.windows[terminalId] = true
+    else delete current.windows[terminalId]
   }
   function setCanvas(canvasId: string, muted: boolean) {
     const current = stateFor(instance.value, true)
     if (muted) current.canvases[canvasId] = true
     else delete current.canvases[canvasId]
   }
-  const toggleWindow = (runtimeId: string, windowId: string) =>
-    setWindow(runtimeId, windowId, !windowMuted(runtimeId, windowId))
+  const toggleWindow = (terminalId: string) => setWindow(terminalId, !windowMuted(terminalId))
   const toggleCanvas = (canvasId: string) => setCanvas(canvasId, !canvasMuted(canvasId))
   return {
     windowMuted,

@@ -268,7 +268,7 @@ export function createCanvasScene(): CanvasScene {
     { immediate: true },
   )
   watch(
-    () => workspace.resourcesLoaded,
+    () => workspace.topologyLoaded,
     (loaded) => {
       if (loaded) void scene.camera.restore()
     },

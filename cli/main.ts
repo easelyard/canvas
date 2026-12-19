@@ -25,8 +25,8 @@ function assetId(value: string) {
 
 function registerAssets(parent: Command, automated = false) {
   const group = parent.command('assets').description('Store and retrieve files and folders')
-  const route = ({ runtime, session }: { runtime?: Runtime; session?: string }) => ({
-    runtime,
+  const route = ({ originRuntime, session }: { originRuntime?: Runtime; session?: string }) => ({
+    originRuntime,
     session: automated || session !== undefined ? requiredSession(session) : undefined,
   })
 
@@ -107,13 +107,17 @@ program
   .option('--preview', 'serve the file as a local website')
   .option('--preview-root <root>', 'root directory for relative links with --preview')
   .addHelpText('after', routing)
-  .action(async (path, { preview, previewRoot, runtime }) => {
+  .action(async (path, { preview, previewRoot, originRuntime }) => {
     cancelTransfer()
     if (preview)
-      process.exitCode = await previewApplication(path, { preview: 'file', previewRoot, runtime })
+      process.exitCode = await previewApplication(path, {
+        preview: 'file',
+        previewRoot,
+        originRuntime,
+      })
     else if (previewRoot) throw new UsageError('--preview-root requires --preview')
-    else if (/^https?:\/\//iu.test(path)) await openUrl(path, runtime)
-    else await openPath(path, runtime)
+    else if (/^https?:\/\//iu.test(path)) await openUrl(path, originRuntime)
+    else await openPath(path, originRuntime)
   })
 program
   .command('preview [path]')

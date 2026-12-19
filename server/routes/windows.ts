@@ -1,9 +1,9 @@
 // Runtime-owned windows, panes, composers and files.
 import { z } from 'zod'
 import { Hono } from 'hono'
-import { requireFileBytes, requireSession, validateRuntimeWindowParams } from './access.ts'
+import { requireFileBytes, requireSession, validateTerminalParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
-import { composerKey, connectionKey, type Store } from '../state.ts'
+import { connectionKey, type Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshRuntime } from '../runtime-follow.ts'
 import { parseWriteMark, reconcileText } from '../write-order.ts'
@@ -11,7 +11,6 @@ import type { AppEnv } from './context.ts'
 import {
   nameSchema,
   createWindowSchema,
-  createSpaceSchema,
   paneContextSchema,
   paneActionSchema,
   composerSchema,
@@ -24,55 +23,53 @@ import { idPattern } from '../../shared/ids.ts'
 import { AssetConflict } from '../asset-records.ts'
 
 const runtime = (store: Store, id: string) => store.requireRuntime(id).runtime
-const windowTarget = (c: { req: { param(name: string): string } }) => ({
-  runtimeId: c.req.param('runtimeId'),
-  windowId: c.req.param('window'),
-})
 const runtimePath = '/api/runtimes/:runtimeId'
-const windowPath = `${runtimePath}/spaces/:space/windows/:window`
-
+const terminalPath = '/api/terminals/:terminalId'
+const reference = (store: Store, runtimeId: string, id?: string) => {
+  if (!id) return
+  const tab = store.requireTerminal(id)
+  if (tab.runtimeId !== runtimeId) throw new Error('Terminal not found')
+  return tab
+}
 const taken = { error: 'Terminal under automation control' }
 const composerWriteSchema = composerSchema.extend({ base: composerSchema.shape.content })
 
 export const windowsApi = new Hono<AppEnv>()
-  .patch(`${runtimePath}/windows/:window/composer`, async (c) => {
+  .patch(`${terminalPath}/composer`, async (c) => {
     const { store, order } = c.var.app
-    const target = windowTarget(c)
+    const target = { terminalId: c.req.param('terminalId') }
     const mark = parseWriteMark(c.req.header('canvas-write'))
-    const resource = `composer/${composerKey(target)}`
+    const subject = `composer/${target.terminalId}`
     if (!store.acceptsWindow(target)) return c.json({ error: 'Window not found' }, 404)
     const { base, content } = composerWriteSchema.parse(await c.req.json())
     if (store.automation.takeover(target)) return c.json(taken, 409)
-    if (!order.fresh(mark, resource, ['content']).length)
+    if (!order.fresh(mark, subject, ['content']).length)
       return c.json(store.currentComposer(target))
     const merged = reconcileText('composer', base, content, store.composer(target)?.content ?? '')
     const view = store.updateComposer(target, composerSchema.shape.content.parse(merged))
-    order.record(mark, resource, ['content'])
+    order.record(mark, subject, ['content'])
     return c.json(view)
   })
-  .post(`${runtimePath}/windows/:window/composer/file-references`, async (c) => {
+  .post(`${terminalPath}/composer/file-references`, async (c) => {
     const { store } = c.var.app
     const { files } = z
       .object({ files: storedFilesSchema })
       .strict()
       .parse(await c.req.json())
-    const target = windowTarget(c)
+    const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
     const assets = store.referenceComposerFiles(target, files)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
-  .get(`${windowPath}/pane-map`, async (c) => {
+  .get(`${terminalPath}/pane-map`, async (c) => {
     const { store, terminals } = c.var.app
     const session = c.var.session
-    const result = await terminals.paneMap(
-      runtime(store, c.req.param('runtimeId')),
-      c.req.param('space'),
-      c.req.param('window'),
-    )
+    store.requireTerminal(c.req.param('terminalId'))
+    const result = await terminals.paneMap(c.req.param('terminalId'))
     if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
   })
-  .post(`${windowPath}/pane-context`, async (c) => {
+  .post(`${terminalPath}/pane-context`, async (c) => {
     const { store, terminals } = c.var.app
     const session = c.var.session
     const point = z
@@ -85,18 +82,14 @@ export const windowsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    const result = await terminals.paneContext(
-      runtime(store, c.req.param('runtimeId')),
-      c.req.param('space'),
-      c.req.param('window'),
-      point,
-    )
+    const result = await terminals.paneContext(c.req.param('terminalId'), point)
     if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return c.json({ pane: result || null })
   })
-  .post(`${windowPath}/pane-action`, validateRuntimeWindowParams, async (c) => {
+  .post(`${terminalPath}/pane-action`, validateTerminalParams, async (c) => {
     const { store, terminals } = c.var.app
-    const { runtimeId, space, window: windowId } = c.req.valid('param')
+    const { terminalId } = c.req.valid('param')
+    const { runtimeId } = store.requireTerminal(terminalId)
     const { pane, command } = z
       .object({ pane: paneContextSchema, command: paneActionSchema })
       .strict()
@@ -106,28 +99,20 @@ export const windowsApi = new Hono<AppEnv>()
     const session = c.var.session
     const authorized = () => {
       const current = store.resolveRuntime(terminal.id)?.runtime
-      return store.hasSession(session) && !!current && connectionKey(current) === connection
-    }
-    await terminals.paneAction(
-      terminal,
-      space,
-      windowId,
-      { ...pane, name: '' },
-      command,
-      authorized,
-    )
-    refreshRuntime(terminal)
-    if (command.action === 'close') {
-      const listing = await runtimes.listResources(terminal)
-      if (
-        listing.status === 'online' &&
-        !listing.spaces.some((space) => space.windows.some((window) => window.id === windowId))
+      return (
+        store.hasSession(session) &&
+        !!store.terminal(terminalId) &&
+        !!current &&
+        connectionKey(current) === connection
       )
-        store.removeWindowReferences(terminal, [windowId])
     }
+    await terminals.paneAction(terminalId, { ...pane, name: '' }, command, authorized)
+    refreshRuntime(terminal)
+    if (command.action === 'close')
+      runtimes.topology(store, terminal, await runtimes.snapshot(terminal))
     return c.json({ ok: true })
   })
-  .post(`${windowPath}/files/check`, async (c) => {
+  .post(`${terminalPath}/files/check`, async (c) => {
     const { options } = c.var.app
     const { paths } = z
       .object({ paths: z.array(connectionPathSchema).min(1).max(MAX_CHECKED_PATHS) })
@@ -135,14 +120,14 @@ export const windowsApi = new Hono<AppEnv>()
       .parse(await c.req.json())
     if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
     const files = await options.windowFiles.check(
-      c.req.param('runtimeId'),
+      c.req.param('terminalId'),
       paths,
       c.var.session,
       c.req.raw.signal,
     )
     return c.json({ files: Object.fromEntries(files) })
   })
-  .post(`${windowPath}/files/open`, async (c) => {
+  .post(`${terminalPath}/files/open`, async (c) => {
     const { options } = c.var.app
     const { path } = z
       .object({ path: connectionPathSchema })
@@ -151,15 +136,14 @@ export const windowsApi = new Hono<AppEnv>()
     if (!options.windowFiles) return c.json({ error: 'Window not found' }, 404)
     return c.json(
       await options.windowFiles.open(
-        c.req.param('runtimeId'),
-        c.req.param('window'),
+        c.req.param('terminalId'),
         path,
         c.var.session,
         c.req.raw.signal,
       ),
     )
   })
-  .post(`${windowPath}/files/save`, async (c) => {
+  .post(`${terminalPath}/files/save`, async (c) => {
     const { options } = c.var.app
     const { paths, to, replace } = z
       .object({
@@ -173,8 +157,7 @@ export const windowsApi = new Hono<AppEnv>()
     try {
       return c.json(
         await options.windowFiles.save(
-          c.req.param('runtimeId'),
-          c.req.param('window'),
+          c.req.param('terminalId'),
           paths,
           c.var.session,
           { to, replace },
@@ -189,10 +172,16 @@ export const windowsApi = new Hono<AppEnv>()
   })
   .post(`${runtimePath}/spaces`, async (c) => {
     const { store } = c.var.app
-    const { name, sourceSpaceId, referenceWindowId } = createSpaceSchema.parse(await c.req.json())
+    const { name, referenceTerminalId } = createWindowSchema.parse(await c.req.json())
     const target = runtime(store, c.req.param('runtimeId'))
-    const created = await runtimes.createSpace(target, name, sourceSpaceId, referenceWindowId)
-    return c.json({ ...created, terminalId: store.terminalId(target.id, created.windowId) }, 201)
+    const from = reference(store, target.id, referenceTerminalId)
+    const { spaceId, windowId } = await runtimes.createSpace(
+      target,
+      name,
+      from?.nativeSpaceId,
+      from?.nativeTabId,
+    )
+    return createdTerminal(store, target, spaceId, windowId, '', c)
   })
   .patch(`${runtimePath}/spaces/:space`, async (c) => {
     const { store } = c.var.app
@@ -204,49 +193,64 @@ export const windowsApi = new Hono<AppEnv>()
     const { store } = c.var.app
     const terminal = runtime(store, c.req.param('runtimeId'))
     const windows = await runtimes.closeSpace(terminal, c.req.param('space'))
-    store.removeWindowReferences(terminal, windows)
+    store.removeTerminals(terminal, windows)
     return c.json({ ok: true })
   })
-  .post(`${runtimePath}/spaces/:space/windows`, async (c) => {
+  .post(`${runtimePath}/spaces/:space/terminals`, async (c) => {
     const { store } = c.var.app
-    const { name, referenceWindowId } = createWindowSchema.parse(await c.req.json())
+    const { name, referenceTerminalId } = createWindowSchema.parse(await c.req.json())
     const target = runtime(store, c.req.param('runtimeId'))
-    const created = await runtimes.createWindow(
+    const from = reference(store, target.id, referenceTerminalId)
+    const { spaceId, windowId } = await runtimes.createWindow(
       target,
       c.req.param('space'),
       name,
-      referenceWindowId,
+      from?.nativeTabId,
     )
-    return c.json({ ...created, terminalId: store.terminalId(target.id, created.windowId) }, 201)
+    return createdTerminal(store, target, spaceId, windowId, name, c)
   })
-  .patch(`${windowPath}`, async (c) => {
+  .patch(terminalPath, async (c) => {
     const { store } = c.var.app
     const { name } = nameSchema.parse(await c.req.json())
+    const tab = store.requireTerminal(c.req.param('terminalId'))
     await runtimes.renameWindow(
-      runtime(store, c.req.param('runtimeId')),
-      c.req.param('space'),
-      c.req.param('window'),
+      runtime(store, tab.runtimeId),
+      tab.nativeSpaceId,
+      tab.nativeTabId,
       name,
     )
     return c.json({ ok: true })
   })
-  .delete(`${windowPath}`, async (c) => {
+  .delete(terminalPath, async (c) => {
     const { store } = c.var.app
-    const terminal = runtime(store, c.req.param('runtimeId'))
-    const windowId = c.req.param('window')
-    await runtimes.closeWindow(terminal, c.req.param('space'), windowId)
-    store.removeWindowReferences(terminal, [windowId])
+    const id = c.req.param('terminalId')
+    const tab = store.requireTerminal(id)
+    await runtimes.closeWindow(runtime(store, tab.runtimeId), tab.nativeSpaceId, tab.nativeTabId)
+    store.removeTerminal(id)
     return c.json({ ok: true })
   })
 
+function createdTerminal(
+  store: Store,
+  target: ReturnType<typeof runtime>,
+  spaceId: string,
+  tabId: string,
+  name: string | undefined,
+  c: import('hono').Context<AppEnv>,
+) {
+  if (connectionKey(runtime(store, target.id)) !== connectionKey(target))
+    throw new Error('Runtime changed')
+  return c.json({ terminalId: store.registerTerminal(target.id, spaceId, tabId, name || '') }, 201)
+}
+
 // Composer file bytes are not JSON; the route guards its own session and body type.
 export const windowsUploadApi = new Hono<AppEnv>().post(
-  `${runtimePath}/windows/:window/composer/files`,
+  `${terminalPath}/composer/files`,
   requireSession,
   requireFileBytes,
   async (c) => {
     const { store, options } = c.var.app
-    const target = windowTarget(c)
+    const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!store.acceptsWindow(target) || !options.assets)
       return c.json({ error: 'Window not found' }, 404)

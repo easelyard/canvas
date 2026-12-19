@@ -105,8 +105,8 @@ watch(
       :key="workspace.state.instanceId"
       :instance-id="activeInstance.id"
       :server-instance-id="workspace.state.instanceId"
-      :resources="workspace.rawResources"
-      :display-resources="workspace.resources"
+      :topology="workspace.rawTopology"
+      :display-topology="workspace.topology"
       :focus="terminalReadFocus"
       :refresh="() => workspace.refresh(true)"
       :actions-available="scene.reveal.available.value"
@@ -251,10 +251,7 @@ watch(
     <div v-if="shell.settingsOpen && shell.mobile && hasSafeTop" class="overlay-root">
       <CutoutPreview
         :overview="!scene.custom.value"
-        :captured="
-          !!focus.terminal.value &&
-          !!capturedApp(focus.terminal.value.runtimeId, focus.terminal.value.windowId)?.visible
-        "
+        :captured="!!focus.terminal.value && !!capturedApp(focus.terminal.value.id)?.visible"
       />
     </div>
   </div>

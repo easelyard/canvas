@@ -32,11 +32,8 @@ async function fixture(t: TestContext) {
   const connection = createTestConnection(store, { name: 'Native' })
   const runtime = createTestRuntime(store, connection)
   const terminal: CanvasNode = {
-    id: store.terminalId(runtime.id, 'window'),
+    id: store.registerTerminal(runtime.id, 'space', 'window', 'Build'),
     type: 'terminal',
-    runtimeId: runtime.id,
-    spaceId: 'space',
-    windowId: 'window',
     x: 400.5,
     y: -10,
     width: 480,
@@ -170,7 +167,6 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
     'connection',
     'endpoint',
     'native-close',
-    'lost',
     'session',
     'other-sessions',
   ] as const)
@@ -187,11 +183,7 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
       }
       if (mutation === 'endpoint')
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'other-host' })
-      if (mutation === 'lost') f.store.automation.loseRuntime(f.runtime.id)
-      if (mutation === 'native-close')
-        f.store.removeWindowReferences(f.store.requireRuntime(f.runtime.id).runtime, [
-          f.terminal.type === 'terminal' ? f.terminal.windowId : '',
-        ])
+      if (mutation === 'native-close') f.store.removeTerminal(f.terminal.id)
       if (mutation === 'session') {
         f.store.removeSession('first')
         f.store.addSession('first')

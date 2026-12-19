@@ -11,7 +11,6 @@ import { isCard } from '../../composables/canvas/scene/graph'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
 import { assetLabel } from '../../composables/files/assets'
-import { windowKey } from '../../stores/workspace'
 import { noteColor, statusColor } from '../../utils/status'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import WindowTitle from '../workspace/WindowTitle.vue'
@@ -36,7 +35,7 @@ const ordered = computed(() =>
   nodes.value.filter(isCard).sort((a, b) => a.computedPosition.z - b.computedPosition.z),
 )
 function status(node: GraphNode) {
-  return dnd.windowMuted(node.data.runtimeId, node.data.windowId) ? 'unknown' : node.data.status
+  return dnd.windowMuted(node.data.terminalId) ? 'unknown' : node.data.status
 }
 function color(node: GraphNode) {
   if (node.type === 'terminal') return statusColor(status(node))
@@ -146,7 +145,7 @@ function release(event: PointerEvent) {
                     'minimap-current':
                       paging.active.value &&
                       node.type === 'terminal' &&
-                      paging.current.value?.id === windowKey(node.data),
+                      paging.current.value?.id === node.id,
                     'minimap-preview': previewId === node.id || peer?.view.card?.id === node.id,
                   }"
                   :x="node.computedPosition.x"

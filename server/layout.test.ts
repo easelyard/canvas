@@ -9,7 +9,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
   const store = new Store(':memory:')
   try {
     const runtimeId = createTestRuntime(store, createTestConnection(store)).id,
-      terminalId = store.terminalId(runtimeId, 'window'),
+      terminalId = store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
       canvas = store.put<Canvas>('canvas', {
         id: testCanvasId(),
         name: 'Test',
@@ -17,9 +17,6 @@ test('conditional layout is atomic and preserves concurrent note content and unt
           {
             id: terminalId,
             type: 'terminal',
-            runtimeId,
-            spaceId: 'space',
-            windowId: 'window',
             x: 0,
             y: 0,
             width: 500,
@@ -36,7 +33,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
         ],
       })
     const noteId = canvas.nodes[1]!.id
-    const initial = store.windowSize(runtimeId, 'window')
+    const initial = store.windowSize(terminalId)
     let events = 0
     store.on('change', () => {
       events++
@@ -50,7 +47,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
         ]),
       LayoutConflict,
     )
-    assert.deepEqual(store.windowSize(runtimeId, 'window'), initial)
+    assert.deepEqual(store.windowSize(terminalId), initial)
     assert.equal(events, 0)
     const changes = [
       { id: terminalId, width: 700, expected: { width: initial.width } },
@@ -58,7 +55,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
     ]
     const result = store.applyLayout(canvas.id, changes)!
     assert.equal(events, 1)
-    assert.equal(store.windowSize(runtimeId, 'window').width, 700)
+    assert.equal(store.windowSize(terminalId).width, 700)
     assert.deepEqual(result.nodes[1], { ...canvas.nodes[1], x: 80 })
     assert.equal(store.note(noteId)?.content, 'peer edit')
     assert.doesNotThrow(

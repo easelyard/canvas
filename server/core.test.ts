@@ -12,7 +12,7 @@ import {
   closeWindow,
   createSpace,
   createWindow,
-  listResources,
+  snapshot as readRuntime,
   openTerminal,
   probeRuntime,
   renameSpace,
@@ -154,32 +154,32 @@ test(
       await rm(root, { recursive: true, force: true })
     })
     await until(
-      async () => (await listResources(runtime)).status === 'online',
+      async () => (await readRuntime(runtime)).status === 'online',
       'isolated core did not start',
     )
     rpc = await CoreRpc.connect(socket)
     assert.equal((await probeRuntime(runtime)).serverVersion, rpc.hello.version)
     const created = await createSpace(runtime, 'Synthetic')
     const layout = new CoreLayout(rpc)
-    let resource = await listResources(runtime),
+    let resource = await readRuntime(runtime),
       space = resource.spaces.find((item) => item.id === created.spaceId)!
     assert.equal(space.name, 'Synthetic')
-    assert.equal(space.windows[0]!.id, created.windowId)
-    const originalPane = space.windows[0]!.panes[0]!,
-      terminalId = originalPane.terminalId!
+    assert.equal(space.terminals[0]!.id, created.windowId)
+    const originalPane = space.terminals[0]!.panes[0]!,
+      terminalId = originalPane.nativeTerminalAddress!
     assert(terminalId)
     assert.equal(originalPane.status, 'unknown', 'unreported programs have no guessed agent state')
     await renameSpace(runtime, created.spaceId, 'Renamed space')
     await renameWindow(runtime, created.spaceId, created.windowId, 'Renamed window')
-    resource = await listResources(runtime)
+    resource = await readRuntime(runtime)
     space = resource.spaces.find((item) => item.id === created.spaceId)!
     assert.equal(space.name, 'Renamed space')
-    assert.equal(space.windows[0]!.name, 'Renamed window')
+    assert.equal(space.terminals[0]!.name, 'Renamed window')
     const other = await createWindow(runtime, created.spaceId, 'Second window')
     assert(
-      (await listResources(runtime)).spaces
+      (await readRuntime(runtime)).spaces
         .find((item) => item.id === created.spaceId)!
-        .windows.some((item) => item.id === other.windowId),
+        .terminals.some((item) => item.id === other.windowId),
     )
     await closeWindow(runtime, created.spaceId, other.windowId)
     // A space created without a connection has no folder of its own: its first terminal starts
@@ -226,9 +226,9 @@ test(
     await client.paneAction(target, { action: 'rename', name: 'Pane 中文' })
     await until(
       async () =>
-        (await listResources(runtime)).spaces
+        (await readRuntime(runtime)).spaces
           .find((item) => item.id === created.spaceId)!
-          .windows[0]!.panes.some((item) => item.name === 'Pane 中文'),
+          .terminals[0]!.panes.some((item) => item.name === 'Pane 中文'),
       'pane rename was not shared',
     )
     const unicode = '中文🙂 literal \\u4e3a'
@@ -307,22 +307,22 @@ test(
     await writeFile(control, 'working')
     await until(
       async () =>
-        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
-          .windows[0]!.status === 'working',
+        (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!
+          .terminals[0]!.status === 'working',
       'OSC 7501 working was not projected',
     )
     await writeFile(control, 'idle')
     await until(
       async () =>
-        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
-          .windows[0]!.status === 'done',
+        (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!
+          .terminals[0]!.status === 'done',
       'turn completion was not projected',
     )
     const afterDone = await layout.snapshot(),
       record = afterDone.terminals.find((item) => item.address === terminalId)!
     await layout.markSeen(terminalId, record.turn)
     assert.equal(
-      (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!.windows[0]!
+      (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!.terminals[0]!
         .status,
       'idle',
       'native shared seen label controls displayed read state',
@@ -334,8 +334,8 @@ test(
       await writeFile(control, state)
       await until(
         async () =>
-          (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
-            .windows[0]!.status === expected,
+          (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!
+            .terminals[0]!.status === expected,
         `OSC 7501 ${state} was not projected`,
       )
     }
@@ -343,8 +343,8 @@ test(
     await client.paneAction(context(), { action: 'split-right' })
     await until(
       async () =>
-        (await listResources(runtime)).spaces.find((item) => item.id === created.spaceId)!
-          .windows[0]!.panes.length === 2 && frame?.panes.length === 2,
+        (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!
+          .terminals[0]!.panes.length === 2 && frame?.panes.length === 2,
       'native split did not reach metadata and paint',
     )
     assert.equal(
@@ -491,7 +491,7 @@ test(
     await cloneHandle.cleanup()
     releaseConnection(cloned.id)
     await closeSpace(runtime, created.spaceId)
-    assert(!(await listResources(runtime)).spaces.some((item) => item.id === created.spaceId))
+    assert(!(await readRuntime(runtime)).spaces.some((item) => item.id === created.spaceId))
     assert.equal(
       (await layout.snapshot()).terminals.filter((item) => item.state === 'live').length,
       0,

@@ -24,11 +24,11 @@ import { herdrApiRequest } from './herdr/api.ts'
 import {
   createSpace,
   createWindow,
-  listResources,
+  snapshot as readRuntime,
   probeRuntime,
   runtimeSockets,
   withProgress,
-  type RuntimeResource,
+  type RuntimeSnapshot,
 } from './runtimes.ts'
 import { parseSshTarget, shellQuote, sshOptions } from './connection-command.ts'
 import { releaseConnection } from './lifecycle.ts'
@@ -270,7 +270,7 @@ test("discovery selects each tab's remembered pane rather than global focus or t
     rmSync(root, { recursive: true, force: true })
   })
   machine.streams.length = 0
-  const windows = async () => (await listResources(runtime)).spaces[0]!.windows
+  const windows = async () => (await readRuntime(runtime)).spaces[0]!.terminals
   assert.deepEqual(
     (await windows()).map((window) => window.panes.find((pane) => pane.active)?.terminalTitle),
     ['Background shell', 'Selected task', 'Foreground shell'],
@@ -354,7 +354,7 @@ test('official herdr preserves inactive single and split tab titles without atta
     }
   }
   await until(
-    async () => (await listResources(runtime)).status === 'online',
+    async () => (await readRuntime(runtime)).status === 'online',
     'isolated official herdr did not start',
   )
   const space = await createSpace(runtime, 'Titles'),
@@ -408,9 +408,9 @@ test('official herdr preserves inactive single and split tab titles without atta
       .every((pane) => !pane.focused),
     'inactive API panes reproduce the missing-title condition',
   )
-  const windows = (await listResources(runtime)).spaces.find(
+  const windows = (await readRuntime(runtime)).spaces.find(
     (item) => item.id === space.spaceId,
-  )!.windows
+  )!.terminals
   assert.equal(
     windows.find((window) => window.id === space.windowId)!.panes.find((pane) => pane.active)
       ?.terminalTitle,
@@ -431,9 +431,9 @@ test('official herdr preserves inactive single and split tab titles without atta
         ?.terminal_title_stripped,
     'native title did not clear',
   )
-  const cleared = (await listResources(runtime)).spaces
+  const cleared = (await readRuntime(runtime)).spaces
     .find((item) => item.id === space.spaceId)!
-    .windows.find((window) => window.id === split.windowId)!
+    .terminals.find((window) => window.id === split.windowId)!
   assert.equal(cleared.panes.find((pane) => pane.active)?.terminalTitle, '')
 })
 
@@ -575,20 +575,20 @@ test('a payload installs only under its own content hash, once', (t) => {
 
 test('a listing carries the progress its open windows report, and only theirs', () => {
   const window = (id: string) => ({ id, name: id, status: 'unknown' as const, panes: [] })
-  const resource: RuntimeResource = {
+  const resource: RuntimeSnapshot = {
     id: 'runtime',
     name: 'Herdr',
     runtime: 'herdr',
     readAt: 0,
     readSequence: 0,
     status: 'online',
-    spaces: [{ id: 'space', name: 'Space', windows: [window('open'), window('closed')] }],
+    spaces: [{ id: 'space', name: 'Space', terminals: [window('open'), window('closed')] }],
   }
   assert.equal(withProgress(resource, new Map()), resource)
   const listed = withProgress(resource, new Map([['open', { state: 'normal', value: 40 }]]))
   assert.deepEqual(
-    listed.spaces[0]!.windows.map((item) => item.progress),
+    listed.spaces[0]!.terminals.map((item) => item.progress),
     [{ state: 'normal', value: 40 }, undefined],
   )
-  assert.equal(resource.spaces[0]!.windows[0]!.progress, undefined, 'the listing is not changed')
+  assert.equal(resource.spaces[0]!.terminals[0]!.progress, undefined, 'the listing is not changed')
 })

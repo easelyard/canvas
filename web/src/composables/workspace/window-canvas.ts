@@ -27,8 +27,7 @@ export function useWindowCanvasHistory(
 
 export function lastWindowCanvas(
   identity: string,
-  runtimeId: string,
-  windowId: string,
+  terminalId: string,
   canvases: readonly Canvas[],
   storage: Pick<Storage, 'getItem'> = localStorage,
 ) {
@@ -42,10 +41,7 @@ export function lastWindowCanvas(
     canvases.find(
       (canvas) =>
         canvas.id === saved &&
-        canvas.nodes.some(
-          (node) =>
-            node.type === 'terminal' && node.runtimeId === runtimeId && node.windowId === windowId,
-        ),
+        canvas.nodes.some((node) => node.type === 'terminal' && node.id === terminalId),
     )?.id || 'overview'
   )
 }

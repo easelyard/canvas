@@ -16,13 +16,7 @@ import { TerminalManager, type TerminalTarget } from './terminals.ts'
 import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
-import {
-  followResources,
-  listResources,
-  runtimeSockets,
-  terminalControl,
-  withProgress,
-} from './runtimes.ts'
+import { followTopology, topology, snapshot, runtimeSockets, terminalControl } from './runtimes.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
 import { editorAuthority } from './connection-command.ts'
 import { MAX_HEADER, OpenDownloadService } from './open-download.ts'
@@ -77,36 +71,29 @@ const machine = new Machines({
 setMachines(machine)
 const urlForwards = new UrlForwardService(store)
 const captures = new CaptureService(store, {
-  onChange: (runtimeId, windowId) => {
-    void terminals.publish(runtimeId, windowId, captureState(runtimeId, windowId))
+  onChange: (terminalId) => {
+    void terminals.publish(terminalId, captureState(terminalId))
   },
 })
-const captureState = (runtimeId: string, windowId: string): CaptureState => ({
+const captureState = (terminalId: string): CaptureState => ({
   type: 'capture',
-  capture: captures.current(runtimeId, windowId),
+  capture: captures.current(terminalId),
 })
 const assets = new AssetStore(dataDir, store)
 const completionReads = new CompletionReads(store)
 const terminals = new TerminalManager(
+  store,
   completionReads,
-  (connection, windowId) => store.removeWindowReferences(connection, [windowId]),
-  (runtimeId, windowId) =>
-    store.normalTerminalSize(
-      runtimeId,
-      windowId,
-      captures.current(runtimeId, windowId) ? captureToolbarHeight : 0,
-    ),
-  (connection, windowId) => store.markWindowRead(connection, windowId),
+  (id) => store.removeTerminal(id),
+  (id) => store.normalTerminalSize(id, captures.current(id) ? captureToolbarHeight : 0),
+  (id) => store.markWindowRead(id),
 )
-terminals.windowState({ message: (runtimeId, windowId) => captureState(runtimeId, windowId) })
+terminals.windowState({ message: captureState })
 const watchers = new ConnectionWatchers({
   store,
-  follow: followResources,
-  project: (connection, resource) =>
-    completionReads.projectResources(
-      connection,
-      withProgress(resource, terminals.progress(connection.id)),
-    ),
+  progress: (id) => terminals.progress(id),
+  follow: followTopology,
+  project: (connection, listing) => completionReads.projectTopology(connection, listing),
 })
 completionReads.changes.subscribe((connectionId) => watchers.refresh(connectionId))
 terminals.listingChanges.subscribe((connectionId) => watchers.refresh(connectionId))
@@ -127,15 +114,15 @@ void recordings.resume()
 // Live streams to asciinema servers, held as a recording is: by the window, without a browser.
 const live = new LiveService({ store, terminals })
 // A session holding a window locks every browser's input to it, and its recording marks that.
-const uploads = new UploadService(terminals)
+const uploads = new UploadService(terminals, store)
 const automation = new AutomationService({
   store,
-  resources: listResources,
+  snapshot,
   control: terminalControl,
   terminals,
   recordings,
   live,
-  follow: followResources,
+  follow: followTopology,
 })
 const originPreviews = new OriginPreviewService(store, captures)
 /** The session each terminal socket signed in with, and what each of its channels serves. */
@@ -143,11 +130,10 @@ const socketSessions = new WeakMap<WebSocket, string>()
 const machineSockets = new WeakMap<WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
 const downloads = new OpenDownloadService({
-  capture: async (runtime, windowId, header, socket, recipient) =>
+  capture: async (runtime, terminalId, header, socket, recipient) =>
     serveCaptureRequest(captures, socket, header, {
       connection: store.requireRuntime(runtime.id).connection,
-      runtimeId: runtime.id,
-      windowId,
+      terminalId,
       session: recipient.sessionId,
       publicBase: channels.get(recipient.socket)?.captureBase,
     }),
@@ -164,15 +150,15 @@ const downloads = new OpenDownloadService({
   directoryAuthority: editorAuthority,
   createUpload: (metadata) => assets.begin(metadata),
   readTemporary: (id, range) => assets.readTemporary(id, range),
-  resources: listResources,
+  topology: async (runtime) => topology(store, runtime, await snapshot(runtime)),
   runtimes: (connectionId) =>
     store
       .list<Runtime>('runtime')
       .filter((runtime) => runtime.connectionId === connectionId)
       .flatMap((runtime) => store.resolveRuntime(runtime.id)?.runtime ?? []),
   sockets: (runtime) => runtimeSockets(runtime),
-  recipient: async (runtimeId, windowId) => {
-    const recipient = await terminals.downloadRecipient(runtimeId, windowId)
+  recipient: async (terminalId) => {
+    const recipient = await terminals.downloadRecipient(terminalId)
     const socket = recipient?.socket
     const sessionId = socket && channels.get(socket)?.session
     return socket && sessionId && store.hasSession(sessionId)
@@ -187,7 +173,7 @@ const downloads = new OpenDownloadService({
 const windowFiles = new WindowFileService({
   store,
   assets,
-  windowName: (connectionId, windowId) => terminals.windowName(connectionId, windowId),
+  windowName: (terminalId) => terminals.windowName(terminalId),
   registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
 })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
@@ -452,12 +438,13 @@ function logSocket(link: TerminalSocket, request: IncomingMessage) {
 /** Attaches a window to a channel of an authenticated socket. */
 function openWindowChannel(
   channel: TerminalChannel,
-  { runtimeId, spaceId, windowId }: TerminalTarget,
+  { terminalId }: TerminalTarget,
   session: string,
   captureBase?: string,
 ) {
   // A tab left open may name a runtime that is gone: it is told so, and the server goes on.
-  const resolved = store.resolveRuntime(runtimeId)
+  const target = store.terminal(terminalId)
+  const resolved = target && store.resolveRuntime(target.runtimeId)
   const connection = resolved?.connection
   const runtime = resolved?.runtime
   if (!connection || !runtime) {
@@ -466,7 +453,7 @@ function openWindowChannel(
     return
   }
   const current = () => {
-    const now = store.resolveRuntime(runtimeId)?.connection
+    const now = store.terminal(terminalId) && store.resolveRuntime(runtime.id)?.connection
     return !!now && connectionKey(now) === connectionKey(connection)
   }
   channels.set(channel, { session, captureBase })
@@ -476,14 +463,14 @@ function openWindowChannel(
     const id = message.id
     if (message.type === 'upload-begin') {
       if (current())
-        void uploads.begin(connection, runtime, windowId, channel, session, {
+        void uploads.begin(connection, runtime, terminalId, channel, session, {
           id: message.id,
           files: message.files,
           parts: message.parts,
         })
     } else if (message.type === 'composer-send') {
       if (current())
-        void sendComposer(store, assets, uploads, runtimeId, windowId, channel, session, {
+        void sendComposer(store, assets, uploads, terminalId, channel, session, {
           id: message.id,
           composer: message.composer,
           version: message.version,
@@ -497,7 +484,7 @@ function openWindowChannel(
     else if (message.type === 'url-received') downloads.urlReceived(id, channel, session)
   })
   channel.send({ type: 'status', status: 'connecting' })
-  void terminals.connect(runtime, { runtimeId, spaceId, windowId }, channel).catch((error) => {
+  void terminals.connect(terminalId, channel).catch((error) => {
     channel.send({ type: 'status', status: 'error', error: error.message })
     channel.close()
   })

@@ -187,7 +187,7 @@ async function fixture(t: TestContext) {
     tty = false,
     runtime?: 'hc' | 'herdr',
   ): Promise<Run> =>
-    machine.run(['open', ...(runtime ? ['--runtime', runtime] : []), '--', path], {
+    machine.run(['open', ...(runtime ? ['--origin-runtime', runtime] : []), '--', path], {
       env: extra,
       pane: 'w1:p2',
       cwd: machine.root,
@@ -263,7 +263,7 @@ test('canvas open requires a valid herdr pane identity before connecting', async
   ]) {
     const result = await f.run('file', environment)
     assert.equal(result.code, 1)
-    assert.equal(result.stderr, 'canvas: run this command inside a connected herdr pane\n')
+    assert.equal(result.stderr, 'canvas: run this command inside a connected terminal\n')
   }
   assert.equal(endpoint.headers.length, 0)
   assert.equal(f.machine.accepted(), 0, 'no command socket was opened')

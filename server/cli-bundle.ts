@@ -11,7 +11,7 @@ const root = dirname(import.meta.dirname)
 let engine: string | undefined
 /**
  * libghostty-vt, compressed into the bundle: 826 KiB of WebAssembly travel as about 255 KiB. A
- * server run from connection builds this payload when it first connects a machine, so the quality is
+ * server run from source builds this payload when it first connects a machine, so the quality is
  * the one that stays fast (about 50 ms) rather than the slowest, a second, for 10% less.
  */
 function embeddedEngine(): string {
@@ -21,7 +21,7 @@ function embeddedEngine(): string {
   ).toString('base64'))
 }
 
-/** How `canvas.mjs` is built; `buildInfo` replaces the unversioned connection module. */
+/** How `canvas.mjs` is built; `buildInfo` replaces the unversioned source module. */
 export function bundleOptions(buildInfoModule?: string): BuildOptions {
   const plugins: Plugin[] = buildInfoModule
     ? [
@@ -72,7 +72,7 @@ export function bundleOptions(buildInfoModule?: string): BuildOptions {
   }
 }
 
-/** The payload a connection-mode server deploys to SSH machines, built in memory. */
+/** The payload a server run from source deploys to SSH machines, built in memory. */
 export async function bundleCli(): Promise<Buffer> {
   const { build } = await import('esbuild')
   const result = await build({ ...bundleOptions(), write: false, outfile: 'canvas.mjs' })

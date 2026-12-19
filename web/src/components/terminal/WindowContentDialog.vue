@@ -24,7 +24,7 @@ import { forwardSourceUrl, presentUrl } from '../../composables/terminal/urls'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { useWorkspaceStore } from '../../stores/workspace'
 
-type Target = { runtimeId: string; spaceId: string; windowId: string; name: string }
+type Target = { terminalId: string; name: string }
 type FileItem = Extract<WindowContentItem, { kind: 'file' }>
 type FileAction = 'download' | 'preview'
 const props = defineProps<{ target: Target | null }>()
@@ -49,7 +49,7 @@ const { result: windowPage } = useAssetPage(() =>
         order: order.value,
         size: 100,
         page: 1,
-        window: { runtimeId: props.target.runtimeId, windowId: props.target.windowId },
+        window: { terminalId: props.target.terminalId },
       }
     : undefined,
 )
@@ -75,8 +75,7 @@ const panes = computed(
         })),
       })) || [],
 )
-const windowPath = (target: Target) =>
-  `/api/runtimes/${segment(target.runtimeId)}/spaces/${segment(target.spaceId)}/windows/${segment(target.windowId)}`
+const windowPath = (target: Target) => `/api/terminals/${segment(target.terminalId)}`
 let scanRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
 let retryItem: { item: FileItem; action: FileAction } | undefined
@@ -200,7 +199,7 @@ async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
   const snapshot = result.value,
     context = apiContext()
   if (!snapshot || opening.value || props.target !== snapshot.target) return
-  const runtime = workspace.runtimes.find((item) => item.id === snapshot.target.runtimeId)
+  const runtime = workspace.terminalFor(snapshot.target.terminalId)?.runtime
   if (!runtime) return
   const current = (fileRequest = new AbortController())
   opening.value = item.id

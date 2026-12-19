@@ -14,21 +14,6 @@ import {
   terminalIdentityKey,
 } from '../../utils/terminal/terminal-identity.ts'
 import { pruneInstancePreferences } from '../../utils/local-preferences.ts'
-import type { Connection, Runtime, RuntimeResource } from '../../api/types.ts'
-
-const connection: Connection = {
-  id: 'connection',
-  name: 'Connection',
-  transport: 'ssh',
-  target: 'host',
-}
-const runtime: Runtime = {
-  id: 'runtime',
-  connectionId: connection.id,
-  name: 'Runtime',
-  runtime: 'herdr',
-  herdrSession: 'main',
-}
 function storage(): Storage {
   const values = new Map<string, string>()
   return {
@@ -55,7 +40,7 @@ test('terminal defaults remain reactive while each explicit field overrides inde
   const store = storage(),
     scope = effectScope(),
     options = browser(store),
-    identity = terminalIdentityKey('backend', connection, runtime.id, 'tab')
+    identity = terminalIdentityKey('backend', 'tab')
   const { defaults, terminal } = scope.run(() => ({
     defaults: useTerminalDefaults(options),
     terminal: useTerminalSettings(identity, options),
@@ -104,7 +89,7 @@ test('native identities isolate overrides across tabs and runtimes while default
   const store = storage(),
     scope = effectScope(),
     options = browser(store),
-    first = terminalIdentityKey('backend', connection, runtime.id, 'first')
+    first = terminalIdentityKey('backend', 'first')
   const key = ref(first),
     terminal = scope.run(() => useTerminalSettings(key, options))!
   terminal.overrides.value = { mouseHover: false }
@@ -113,14 +98,9 @@ test('native identities isolate overrides across tabs and runtimes while default
   const other = scope.run(() => useTerminalSettings(first, options))!
   assert.equal(other.effective.value.mouseHover, false)
   assert.equal(other.zoom.value, 140)
-  assert.equal(
-    terminalIdentityKey('backend', { ...connection, name: 'Renamed' }, runtime.id, 'first'),
-    first,
-  )
   for (const identity of [
-    terminalIdentityKey('other', connection, runtime.id, 'first'),
-    terminalIdentityKey('backend', connection, runtime.id, 'new'),
-    terminalIdentityKey('backend', connection, 'other-runtime', 'first'),
+    terminalIdentityKey('other', 'first'),
+    terminalIdentityKey('backend', 'new'),
   ]) {
     key.value = identity
     assert.deepEqual(terminal.effective.value, defaultTerminalSettings)
@@ -138,47 +118,19 @@ test('native identities isolate overrides across tabs and runtimes while default
 
 test('confirmed native closure removes its overrides; offline discovery and other instances do not', () => {
   const store = storage(),
-    key = (instance: string, tab: string) =>
-      terminalSettingsKey(terminalIdentityKey(instance, connection, runtime.id, tab))
+    key = (instance: string, tab: string) => terminalSettingsKey(terminalIdentityKey(instance, tab))
   for (const id of [key('backend', 'keep'), key('backend', 'closed'), key('other', 'closed')])
     store.setItem(id, '{"maximizedZoom":125}')
   store.setItem(terminalDefaultsKey, '{"mouseHover":false}')
   store.setItem('unrelated', 'keep')
-  const resources = (status: string, ids: string[]): RuntimeResource[] => [
-    {
-      id: runtime.id,
-      name: runtime.name,
-      runtime: runtime.runtime,
-      status,
-      readAt: 0,
-      spaces: [
-        {
-          id: 'space',
-          name: 'Space',
-          windows: ids.map((id) => ({
-            id,
-            name: id,
-            status: 'idle' as const,
-            panes: [{ id: `${id}-pane`, name: '1', active: true, status: 'idle' as const }],
-          })),
-        },
-      ],
-    },
-  ]
-  pruneTerminalPreferences('backend', [connection], [runtime], resources('offline', []), store)
+  pruneTerminalPreferences('backend', new Set(['keep', 'closed']), store)
   assert.equal(store.length, 5)
-  pruneTerminalPreferences('backend', [connection], [runtime], resources('online', ['keep']), store)
+  pruneTerminalPreferences('backend', new Set(['keep']), store)
   assert.equal(store.getItem(key('backend', 'closed')), null)
   assert(store.getItem(key('backend', 'keep')))
   assert(store.getItem(key('other', 'closed')))
   assert(store.getItem(terminalDefaultsKey))
-  pruneTerminalPreferences(
-    'backend',
-    [{ ...connection, target: 'other-host' }],
-    [runtime],
-    resources('offline', []),
-    store,
-  )
+  pruneTerminalPreferences('backend', new Set(), store)
   assert.equal(store.getItem(key('backend', 'keep')), null)
 })
 

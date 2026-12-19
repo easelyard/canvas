@@ -5,10 +5,7 @@ import { pruneCardZooms } from '../../utils/canvas/card-zoom.ts'
 import { pruneFileViews } from '../files/file-view.ts'
 import { pruneNoteScrolls } from '../notes/note-scroll.ts'
 import { pruneCaptureViews } from '../terminal/capture.ts'
-import {
-  pruneTerminalPreferences,
-  terminalIdentityKey,
-} from '../../utils/terminal/terminal-identity.ts'
+import { pruneTerminalPreferences } from '../../utils/terminal/terminal-identity.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
 
 /**
@@ -40,39 +37,21 @@ export function usePreferencePruning(retained: () => ReadonlySet<string> | undef
     { flush: 'sync', immediate: true },
   )
   watch(
-    () => {
-      const state = workspace.state
-      if (!state) return
-      const connections = new Map(
-        state.connections.map((connection) => [connection.id, connection]),
-      )
-      return JSON.stringify([
-        state.runtimes.flatMap((runtime) => {
-          const connection = connections.get(runtime.connectionId)
-          return connection
-            ? [terminalIdentityKey(activeInstance.value.id, connection, runtime.id, '')]
-            : []
-        }),
-        workspace.listedResources.map((resource) => [
-          resource.id,
-          resource.status,
-          !!resource.error,
-          resource.spaces.flatMap((space) => space.windows.map((window) => window.id)),
-        ]),
-      ])
-    },
-    () => {
-      const state = workspace.state
-      if (!state) return
+    () =>
+      workspace.discovered &&
+      workspace.listedTopology
+        .flatMap((listing) =>
+          listing.spaces.flatMap((space) => space.terminals.map((terminal) => terminal.id)),
+        )
+        .join(),
+    (ids) => {
+      if (ids === false) return
+      const keep = new Set(ids.split(','))
       const instance = activeInstance.value.id
-      pruneTerminalPreferences(
-        instance,
-        state.connections,
-        state.runtimes,
-        workspace.listedResources,
-      )
-      pruneCaptureViews(instance, state.runtimes, workspace.listedResources)
+      pruneTerminalPreferences(instance, keep)
+      pruneCaptureViews(instance, keep)
     },
+    { immediate: true },
   )
   return { pruneCards }
 }

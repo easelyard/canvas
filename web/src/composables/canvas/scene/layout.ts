@@ -18,7 +18,6 @@ import {
 } from '../../../utils/canvas/card-alignment.ts'
 import { LayoutDraft } from '../../../utils/canvas/layout-draft.ts'
 import { layoutEditingKey } from '../layout-editing.ts'
-import { windowKey } from '../../../stores/workspace.ts'
 import { isTerminalNode } from '../../../api/types.ts'
 import { isCard } from './graph.ts'
 import type { CanvasScene } from './scene.ts'
@@ -146,7 +145,7 @@ export function useCanvasLayout(scene: CanvasScene) {
     endGesture()
     if (node) {
       const size = { width, height: Math.max(160, Math.min(3000, height)) }
-      if (!draft.value && isTerminalNode(node)) workspace.windowSizes[windowKey(node)] = size
+      if (!draft.value && isTerminalNode(node)) workspace.windowSizes[node.id] = size
       store(id, { ...size, ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) })
     }
     scene.graph.rebuild()

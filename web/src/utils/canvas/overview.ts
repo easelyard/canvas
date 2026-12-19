@@ -1,39 +1,40 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
-import type { RuntimeResource } from '../../api/types.ts'
+import type { RuntimeSnapshot } from '../../api/types.ts'
 
 export const overviewStatuses = ['attention', 'done', 'working', 'idle', 'unknown'] as const
-/** The task-focused preset keeps windows that need attention or are active. */
+/** The task-focused preset keeps terminals that need attention or are active. */
 export const overviewFocusStatuses = ['attention', 'done', 'working'] as const
 export const overviewPerRowChoices = [0, 1, 2, 3, 4, 6, 8] as const
 export type OverviewOrder = 'native' | 'status'
 /** Every native window, or only those no custom canvas shows yet. */
 export type OverviewScope = 'all' | 'unplaced'
-export type OverviewInteraction = { runtimeId: string; windowId: string }
+export type OverviewInteraction = { terminalId: string }
 export interface OverviewFilter {
   statuses: readonly ProgramStatus[]
-  /** `connection/window` keys to leave out, such as windows already placed on a canvas. */
+  /** Terminal IDs to leave out, such as terminals already placed on a canvas. */
   excluded?: ReadonlySet<string>
 }
 
 /** Project window aggregates without mutating native order or pane details. The window
  * being interacted with stays listed whatever the filter says. */
-export function overviewResources(
-  resources: readonly RuntimeResource[],
+export function overviewTopology(
+  topology: readonly RuntimeSnapshot[],
   filter: OverviewFilter,
   order: OverviewOrder,
   interacting?: OverviewInteraction,
-): RuntimeResource[] {
+): RuntimeSnapshot[] {
   const selected = new Set(filter.statuses)
-  return resources.flatMap((connection) => {
+  return topology.flatMap((connection) => {
     const spaces = connection.spaces.flatMap((space) => {
-      const windows = space.windows.filter(
+      const terminals = space.terminals.filter(
         (window) =>
-          (selected.has(window.status) && !filter.excluded?.has(`${connection.id}/${window.id}`)) ||
-          (connection.id === interacting?.runtimeId && window.id === interacting.windowId),
+          ((connection.status !== 'online' || !!connection.error || selected.has(window.status)) &&
+            !filter.excluded?.has(window.id)) ||
+          window.id === interacting?.terminalId,
       )
       if (order === 'status')
-        windows.sort((a, b) => statusPriority[b.status] - statusPriority[a.status])
-      return windows.length ? [{ ...space, windows }] : []
+        terminals.sort((a, b) => statusPriority[b.status] - statusPriority[a.status])
+      return terminals.length ? [{ ...space, terminals }] : []
     })
     return spaces.length ? [{ ...connection, spaces }] : []
   })
@@ -46,7 +47,7 @@ export type OverviewCardPlacement = OverviewCard & { x: number; y: number }
  * `perRow` cards (0 keeps one line). A create card takes the next slot, sized
  * like the last window but as tall as its line's tallest card. */
 export function overviewSpaceLayout(
-  windows: readonly OverviewCard[],
+  terminals: readonly OverviewCard[],
   perRow: number,
   create: boolean,
   fallback: OverviewCard,
@@ -58,9 +59,9 @@ export function overviewSpaceLayout(
     if (perRow > 0 && lines.at(-1)!.length === perRow) lines.push([])
     return lines.at(-1)!
   }
-  for (const window of windows) openLine().push(window)
+  for (const window of terminals) openLine().push(window)
   if (create) {
-    const last = windows.at(-1) ?? fallback,
+    const last = terminals.at(-1) ?? fallback,
       row = openLine()
     row.push({
       width: last.width,

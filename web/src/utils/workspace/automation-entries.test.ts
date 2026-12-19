@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import type { AutomationLogRow } from '../../../../shared/automation.ts'
 import { entriesOf, rawEntriesOf, rowsOf } from './automation-entries.ts'
 
-const target = (windowId: string) => ({
+const target = (terminalId: string) => ({
   connectionId: 'src',
-  runtimeId: 'runtime',
-  windowId,
+  terminalId,
   connection: 'Alpha',
-  window: windowId,
+  window: terminalId,
 })
 const at = (from: number, to = from) => ({ id: from, from, to })
 const rows: AutomationLogRow[] = [

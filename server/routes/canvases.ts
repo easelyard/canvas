@@ -38,11 +38,7 @@ import {
 
 /** A card may only use the id issued for this live window. */
 function validReferences(store: Store, nodes: Canvas['nodes']) {
-  return nodes.every((node) => {
-    if (!isTerminalNode(node)) return true
-    const window = store.terminal(node.id)
-    return window?.runtimeId === node.runtimeId && window.windowId === node.windowId
-  })
+  return nodes.every((node) => !isTerminalNode(node) || !!store.terminal(node.id))
 }
 
 const standaloneNoteSchema = noteCreateSchema.pick({ title: true, content: true, color: true })
@@ -149,18 +145,18 @@ export const canvasesApi = new Hono<AppEnv>()
     const { store, order } = c.var.app
     const nodeId = c.req.param('node'),
       mark = parseWriteMark(c.req.header('canvas-write')),
-      resource = `note/${nodeId}`
+      subject = `note/${nodeId}`
     const { base, ...patch } = noteWriteSchema.parse(await c.req.json())
     if (store.noteHeld(nodeId)) return c.json({ error: 'Note is being edited by automation' }, 409)
     const note = store.note(nodeId)
     if (!note) return c.json({ error: 'Note not found' }, 404)
-    const fresh = order.fresh(mark, resource, Object.keys(patch) as (keyof typeof patch)[])
+    const fresh = order.fresh(mark, subject, Object.keys(patch) as (keyof typeof patch)[])
     if (fresh.length) {
       if (fresh.includes('content') && patch.content !== undefined && base !== undefined)
         patch.content = reconcileText('note', base, patch.content, note.content)
       Object.assign(note, notePatchSchema.parse(pick(patch, fresh)))
       store.put('note', note)
-      order.record(mark, resource, fresh)
+      order.record(mark, subject, fresh)
     }
     return c.json(note)
   })
@@ -172,15 +168,15 @@ export const canvasesApi = new Hono<AppEnv>()
     const { nodes } = layoutSchema.parse(await c.req.json())
     const cards = store.get<Canvas>('canvas', id)?.nodes ?? []
     // Every canvas showing a window shares its size, so that is ordered per window.
-    const resource = (node: LayoutUpdate, field: LayoutField) => {
+    const subject = (node: LayoutUpdate, field: LayoutField) => {
       const card = cards.find((item) => item.id === node.id)
       return card && isTerminalNode(card) && (field === 'width' || field === 'height')
-        ? `window-size/${card.runtimeId}/${card.windowId}`
+        ? `window-size/${card.id}`
         : `layout/${id}/${node.id}`
     }
     const fresh = nodes.flatMap((node): LayoutUpdate[] => {
       const fields = writtenFields(node).filter(
-        (field) => order.fresh(mark, resource(node, field), [field]).length,
+        (field) => order.fresh(mark, subject(node, field), [field]).length,
       )
       if (!fields.length) return []
       return [
@@ -198,7 +194,7 @@ export const canvasesApi = new Hono<AppEnv>()
           : store.applyLayout(id, fresh)
       if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
       for (const node of fresh)
-        for (const field of writtenFields(node)) order.record(mark, resource(node, field), [field])
+        for (const field of writtenFields(node)) order.record(mark, subject(node, field), [field])
       return c.json(store.canvasView(canvas))
     } catch (error) {
       if (error instanceof LayoutConflict)

@@ -56,11 +56,8 @@ function fixture(t: TestContext) {
   }
   const runtimeId = createTestRuntime(store, createTestConnection(store)).id
   const terminal = {
-    id: store.terminalId(runtimeId, 'window'),
+    id: store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
     type: 'terminal' as const,
-    runtimeId,
-    spaceId: 'space',
-    windowId: 'window',
     x: 0,
     y: 0,
     width: 500,

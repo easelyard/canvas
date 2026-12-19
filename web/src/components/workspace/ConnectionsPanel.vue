@@ -14,7 +14,7 @@ import { statusLabel } from '../../utils/status'
 import FeatureFailure from '../FeatureFailure.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { ProgramStatus, Connection, Runtime, RuntimeResource } from '../../api/types'
+import type { ProgramStatus, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import {
   confirmAction,
@@ -34,8 +34,8 @@ const { workspace, shell } = scene
 const dnd = useDnd()
 const tree = useTreeActions()
 /** A quieted window reads as not reported here too; its own card keeps the real details. */
-const shownStatus = (status: ProgramStatus, runtimeId: string, windowId: string) =>
-  dnd.windowMuted(runtimeId, windowId) ? 'unknown' : status
+const shownStatus = (status: ProgramStatus, terminalId: string) =>
+  dnd.windowMuted(terminalId) ? 'unknown' : status
 const expanded = ref('')
 const openMenu = ref('')
 /** A click elsewhere closes the panel and keeps the focus that click gave. */
@@ -80,7 +80,7 @@ watch(
   },
   { flush: 'sync' },
 )
-const online = (resource?: RuntimeResource) => resource?.status === 'online' && !resource.error
+const online = (listing?: RuntimeSnapshot) => listing?.status === 'online' && !listing.error
 function removeConnection(connection: Connection) {
   void confirmAction({
     title: t('app.removeNamed', { name: connection.name }),
@@ -230,7 +230,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
           {{ t('app.addRuntime') }}
         </UButton>
         <UCollapsible
-          v-for="{ runtime, resource } in runtimes"
+          v-for="{ runtime, listing } in runtimes"
           :key="runtime.id"
           :open="expanded === runtime.id"
           class="runtime-card rounded-md border border-default"
@@ -255,11 +255,11 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     }}
                   </span>
                   <span
-                    v-if="resource?.serverVersion"
+                    v-if="listing?.serverVersion"
                     class="runtime-version min-w-0 truncate"
-                    :title="`${runtimeKind(runtime.runtime)} ${resource.serverVersion}`"
+                    :title="`${runtimeKind(runtime.runtime)} ${listing.serverVersion}`"
                   >
-                    {{ runtimeKind(runtime.runtime) }} {{ resource.serverVersion }}
+                    {{ runtimeKind(runtime.runtime) }} {{ listing.serverVersion }}
                   </span>
                 </span>
               </span>
@@ -286,30 +286,30 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
           <template #content>
             <div class="flex flex-col gap-2 border-t border-default p-2">
               <FeatureSkeleton
-                v-if="!resource && !workspace.loadFailure"
+                v-if="!listing && !workspace.loadFailure"
                 variant="row"
                 :rows="1"
                 raised
               />
               <FeatureFailure
-                v-else-if="!resource"
+                v-else-if="!listing"
                 compact
                 :message="t('app.loadFailed')"
                 @retry="workspace.refresh()"
               />
               <p
-                v-else-if="resource.status === 'disconnected'"
+                v-else-if="listing.status === 'disconnected'"
                 class="runtime-error text-xs text-muted"
               >
                 {{ t('app.connectionDisconnected') }}
               </p>
-              <p v-else-if="resource.error" class="runtime-error text-xs text-error wrap-anywhere">
-                {{ resource.error }}
+              <p v-else-if="listing.error" class="runtime-error text-xs text-error wrap-anywhere">
+                {{ listing.error }}
               </p>
-              <p v-else-if="!online(resource)" class="runtime-error text-xs text-muted">
+              <p v-else-if="!online(listing)" class="runtime-error text-xs text-muted">
                 {{ t('app.runtimeOffline') }}
               </p>
-              <section v-for="space in resource?.spaces || []" :key="space.id" class="space-row">
+              <section v-for="space in listing?.spaces || []" :key="space.id" class="space-row">
                 <header class="flex items-center gap-1">
                   <UIcon name="i-lucide-layers" class="size-3.5 flex-none text-muted" />
                   <strong class="min-w-0 flex-1 truncate text-sm font-medium">
@@ -322,7 +322,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.newWindow')"
                     :aria-label="t('app.newWindow')"
-                    :disabled="!online(resource)"
+                    :disabled="!online(listing)"
                     @click="tree.newWindow(runtime.id, space.id)"
                   />
                   <UButton
@@ -332,7 +332,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.renameSpace')"
                     :aria-label="t('app.renameSpace')"
-                    :disabled="!online(resource)"
+                    :disabled="!online(listing)"
                     @click="tree.renameSpace(runtime.id, space.id)"
                   />
                   <UButton
@@ -342,29 +342,27 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.closeSpace')"
                     :aria-label="t('app.closeSpace')"
-                    :disabled="!online(resource)"
+                    :disabled="!online(listing)"
                     @click="tree.closeSpace(runtime.id, space.id)"
                   />
                 </header>
                 <div
-                  v-for="window in space.windows"
+                  v-for="window in space.terminals"
                   :key="window.id"
                   class="window-row flex items-center gap-2 ps-5"
                 >
                   <StatusDot
                     class="flex-none"
-                    :status="shownStatus(window.status, runtime.id, window.id)"
+                    :status="shownStatus(window.status, window.id)"
                     :pulse="
                       workspace.freshStatuses &&
-                      online(resource) &&
-                      needsAttention(shownStatus(window.status, runtime.id, window.id))
+                      online(listing) &&
+                      needsAttention(shownStatus(window.status, window.id))
                     "
-                    :title="statusLabel(shownStatus(window.status, runtime.id, window.id))"
+                    :title="statusLabel(shownStatus(window.status, window.id))"
                   />
                   <WindowTitle :window="window" class="min-w-0 flex-1 text-sm" />
-                  <WindowActionsMenu
-                    :window="{ runtimeId: runtime.id, spaceId: space.id, windowId: window.id }"
-                  />
+                  <WindowActionsMenu :window="{ terminalId: window.id }" />
                 </div>
               </section>
               <UButton
@@ -373,7 +371,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                 color="neutral"
                 variant="ghost"
                 size="sm"
-                :disabled="!online(resource)"
+                :disabled="!online(listing)"
                 @click="tree.newSpace(runtime.id)"
               >
                 {{ t('app.newSpace') }}

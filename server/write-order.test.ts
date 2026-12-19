@@ -67,7 +67,7 @@ function fixture(t: TestContext) {
     noteId: note.id,
     notePath: `/api/notes/${note.id}`,
     canvas: `/api/canvases/${canvas.id}`,
-    composer: `/api/runtimes/${runtime.id}/windows/window/composer`,
+    composer: `/api/terminals/${store.registerTerminal(runtime.id, 'space', 'window', 'W')}/composer`,
     note: () =>
       store
         .canvasView(store.get<Canvas>('canvas', canvas.id)!)
@@ -148,11 +148,8 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
   const f = fixture(t)
   const runtimeId = f.store.list<Runtime>('runtime')[0]!.id
   const card = {
-    id: f.store.terminalId(runtimeId, 'window'),
+    id: f.store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
     type: 'terminal' as const,
-    runtimeId,
-    spaceId: 'space',
-    windowId: 'window',
     x: 0,
     y: 0,
     width: 500,
@@ -168,7 +165,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
     'page.1',
   )
   assert.equal(late.status, 200)
-  assert.equal(f.store.windowSize(card.runtimeId, card.windowId).width, 700)
+  assert.equal(f.store.windowSize(card.id).width, 700)
   assert.equal(f.store.get<Canvas>('canvas', a!.id)!.nodes[0]!.x, 40, 'positions stay per canvas')
 })
 

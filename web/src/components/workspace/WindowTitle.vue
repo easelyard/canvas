@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { WindowResource } from '../../api/types'
+import type { TerminalSnapshot } from '../../api/types'
 import { windowTerminalTitle } from '../../utils/workspace/window-title'
 
 const props = defineProps<{
-  window: Pick<WindowResource, 'name' | 'panes'>
+  window: Pick<TerminalSnapshot, 'name' | 'panes'>
   paneId?: string
   description?: string
 }>()

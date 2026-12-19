@@ -10,7 +10,7 @@ import {
   type Connection,
   type RuntimeConnection,
 } from './state.ts'
-import { paneAddress, type RuntimeResource } from './runtimes.ts'
+import { paneAddress, type RuntimeSnapshot } from './runtimes.ts'
 import { isNamedPipe } from '../shared/socket-path.ts'
 import { directoryPath } from './directory-path.ts'
 import { sanitizeEditorAuthority, type EditorAuthority } from '../shared/editor-target.ts'
@@ -51,7 +51,7 @@ export interface OpenDownloadOptions {
   openUrl?(connection: Connection, url: string, sessionId: string): Promise<OpenedUrl> | OpenedUrl
   capture?(
     runtime: RuntimeConnection,
-    windowId: string,
+    terminalId: string,
     header: Record<string, unknown>,
     socket: Duplex,
     recipient: DownloadRecipient,
@@ -73,12 +73,12 @@ export interface OpenDownloadOptions {
   ): Promise<void>
   /** Why the connection's CLI settings refuse this kind of request, if they do. */
   refusal?(connection: Connection, kind: OpenRequest['kind']): string | undefined
-  resources(runtime: RuntimeConnection): Promise<RuntimeResource>
+  topology(runtime: RuntimeConnection): Promise<RuntimeSnapshot>
   /** The runtimes a connection configures, to name the one a command came from. */
   runtimes(connectionId: string): RuntimeConnection[]
   /** The native sockets a runtime listens on, as the machine reports them. */
   sockets(runtime: RuntimeConnection): Promise<string[]>
-  recipient(runtimeId: string, windowId: string): Promise<DownloadRecipient | undefined>
+  recipient(terminalId: string): Promise<DownloadRecipient | undefined>
 }
 
 interface DownloadTicket {
@@ -88,7 +88,7 @@ interface DownloadTicket {
   socket: Duplex
   connectionId: string
   runtimeId: string
-  windowId: string
+  terminalId: string
   /** The connection's and window's names when the file was read, which its Asset records. */
   connectionName: string
   windowName: string
@@ -252,12 +252,12 @@ export class OpenDownloadService {
   /** The window a pane of the runtime names, when exactly one window holds it. */
   private async windowAt(runtime: RuntimeConnection, paneId: string) {
     if (!paneId) return undefined
-    const resources = await this.options.resources(runtime).catch(() => undefined)
-    if (!resources) return undefined
-    const matches = resources.spaces
-      .flatMap((space) => space.windows)
+    const listing = await this.options.topology(runtime).catch(() => undefined)
+    if (!listing || listing.status !== 'online' || listing.error) return null
+    const matches = listing.spaces
+      .flatMap((space) => space.terminals)
       .filter((window) => window.panes.some((pane) => paneAddress(runtime, pane) === paneId))
-    return matches.length === 1 ? matches[0] : undefined
+    return matches.length > 1 ? null : matches[0]
   }
 
   private async acceptHeader(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
@@ -287,7 +287,8 @@ export class OpenDownloadService {
     if (request.kind === 'asset') {
       if (!this.options.assets) return refuse('asset-unavailable')
       const window = runtime ? await this.windowAt(runtime, request.paneId) : undefined
-      if (request.paneId && runtime && !window) return refuse('pane-unavailable')
+      if (window === null || (request.paneId && runtime?.runtime === 'herdr' && !window))
+        return refuse('pane-unavailable')
       return this.options.assets(
         connection,
         runtime?.id,
@@ -298,11 +299,17 @@ export class OpenDownloadService {
     }
     if (!runtime) return refuse('pane-unavailable')
     const matches = await this.windowAt(runtime, request.paneId)
+    if (
+      matches === null &&
+      request.kind === 'automation' &&
+      (header as Record<string, unknown>).action === 'start'
+    )
+      return refuse('pane-unavailable')
     if (request.kind === 'automation') {
       if (!this.options.automation) return refuse('automation-unavailable')
       return this.options.automation(
         runtime,
-        request.paneId ? matches : undefined,
+        matches ?? undefined,
         header as Record<string, unknown>,
         socket,
       )
@@ -310,7 +317,7 @@ export class OpenDownloadService {
     if (!request.paneId) return refuse('pane-unavailable')
     const window = matches
     if (!window) return refuse('pane-unavailable')
-    const recipient = await this.options.recipient(runtime.id, window.id).catch(() => undefined)
+    const recipient = await this.options.recipient(window.id).catch(() => undefined)
     if (socket.destroyed) return
     if (
       !recipient ||
@@ -332,7 +339,7 @@ export class OpenDownloadService {
     if (request.kind !== 'file')
       return this.sendReference(connection, runtime, request.path, socket, recipient, request.kind)
     const { filename, size, path } = request,
-      windowId = window.id
+      terminalId = window.id
     const id = randomBytes(32).toString('base64url')
     const ticket: DownloadTicket = {
       id,
@@ -340,7 +347,7 @@ export class OpenDownloadService {
       socket,
       connectionId: connection.id,
       runtimeId: runtime.id,
-      windowId,
+      terminalId,
       connectionName: connection.name,
       windowName: window.name,
       ...(path
@@ -537,7 +544,7 @@ export class OpenDownloadService {
           staged: {
             kind: 'cli',
             runtimeId: ticket.runtimeId,
-            windowId: ticket.windowId,
+            terminalId: ticket.terminalId,
             connection: ticket.connectionName,
             window: ticket.windowName,
           },

@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useToast, type Toast } from '@nuxt/ui/composables/useToast'
 import type { CanvasNotification } from '../../../../shared/notification'
-import type { RuntimeResource } from '../../api/types'
+import type { RuntimeSnapshot } from '../../api/types'
 import { sameCompletion } from '../../../../shared/completion'
 import { samePane, type PaneFocus } from '../../utils/workspace/completion-focus'
 import { apiContext, isCurrentApi, uuid } from '../../api/api'
@@ -41,8 +41,8 @@ import canvasIcon from '../../../public/icons/canvas.svg?raw'
 const props = defineProps<{
   instanceId: string
   serverInstanceId: string
-  resources: RuntimeResource[]
-  displayResources: RuntimeResource[]
+  topology: RuntimeSnapshot[]
+  displayTopology: RuntimeSnapshot[]
   focus?: PaneFocus
   actionsAvailable: boolean
   refresh(): Promise<void>
@@ -59,15 +59,15 @@ function agentNotice(event: CanvasNotification) {
   return (event.kind === 'attention' || event.kind === 'done') && event.origin !== 'program'
 }
 /** A quieted terminal interrupts nothing; one awake canvas showing it is enough to push. */
-function agentMuted(runtimeId: string, windowId: string) {
+function agentMuted(terminalId: string) {
   return !agentNotificationAllowed({
-    windowMuted: dnd.windowMuted(runtimeId, windowId),
-    canvases: workspace.windowCanvases(runtimeId, windowId).map((canvas) => canvas.id),
+    windowMuted: dnd.windowMuted(terminalId),
+    canvases: workspace.windowCanvases(terminalId).map((canvas) => canvas.id),
     canvasMuted: dnd.canvasMuted,
   })
 }
 const agentAllowed = (event: CanvasNotification) =>
-  !event.runtimeId || !agentMuted(event.runtimeId, event.windowId ?? '')
+  !event.terminalId || !agentMuted(event.terminalId)
 const owner = uuid(),
   toastPrefix = `notification:${context.revision}:${props.serverInstanceId}:`
 let releaseOwner = holdNotificationOwner(owner),
@@ -86,7 +86,7 @@ const pending = new Map<
 >()
 let timer: ReturnType<typeof setTimeout> | undefined,
   disposed = false
-const summary = computed(() => attentionSummary(props.displayResources, agentMuted))
+const summary = computed(() => attentionSummary(props.displayTopology, agentMuted))
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const originalIcon = `${import.meta.env.BASE_URL}icons/canvas.svg`
 // The favicon is a standalone SVG on a permanently dark tile.
@@ -99,7 +99,7 @@ const badgeColors = {
   unknown: '#6c7086',
 }
 const favicon = computed(() => {
-  const status = faviconStatus(props.displayResources, agentMuted)
+  const status = faviconStatus(props.displayTopology, agentMuted)
   return status
     ? `data:image/svg+xml,${encodeURIComponent(
         canvasIcon.replace(
@@ -128,7 +128,7 @@ function current() {
 }
 /** Whether the Runtime a terminal notice names is there and reachable now. */
 function online(runtimeId?: string) {
-  return props.resources.some(
+  return props.topology.some(
     (runtime) => runtime.id === runtimeId && runtime.status === 'online' && !runtime.error,
   )
 }
@@ -141,8 +141,7 @@ function interacting(event: CanvasNotification) {
   const focus = props.focus
   return (
     !!focus &&
-    focus.runtimeId === event.runtimeId &&
-    focus.windowId === event.windowId &&
+    focus.terminalId === event.terminalId &&
     (!event.paneId || focus.paneId === event.paneId)
   )
 }
@@ -150,14 +149,14 @@ function noticeValid(notice: Notice) {
   return (
     current() &&
     !notice.dismissed &&
-    notificationCurrent(notice.event, props.resources) &&
+    notificationCurrent(notice.event, props.topology) &&
     (notice.focus ? samePane(notice.focus, props.focus) : !interacting(notice.event))
   )
 }
 function toastValid(notice: Notice) {
   return notice.event.kind === 'attention'
     ? noticeValid(notice)
-    : current() && !notice.dismissed && notificationStands(notice.event, props.resources)
+    : current() && !notice.dismissed && notificationStands(notice.event, props.topology)
 }
 function acceptsToast(id: string | number) {
   const notice = [...active.values()].find((notice) => notice.toast === id)
@@ -168,9 +167,9 @@ function actionAvailable(event: CanvasNotification) {
     current() &&
     props.actionsAvailable &&
     (isNotice(event) ||
-      (!!notificationTarget(event, props.resources) &&
+      (!!notificationTarget(event, props.topology) &&
         (!['attention', 'done'].includes(event.kind) ||
-          notificationCurrent(event, props.resources))))
+          notificationCurrent(event, props.topology))))
   )
 }
 function act(action: 'open' | 'go', event: CanvasNotification) {
@@ -188,13 +187,13 @@ function title(event: CanvasNotification) {
     return t(
       event.failure === 'live' ? 'notifications.liveFailed' : 'notifications.recordingFailed',
     )
-  const target = notificationTarget(event, props.resources)
+  const target = notificationTarget(event, props.topology)
   return target && (event.kind === 'attention' || event.kind === 'done')
     ? `${windowLabel(target.window, event.paneId)} · ${t(`notifications.${event.kind}`)}`
     : (event.title ?? '')
 }
 function description(event: CanvasNotification) {
-  const target = notificationTarget(event, props.resources)
+  const target = notificationTarget(event, props.topology)
   return [
     target
       ? [target.runtime.name, target.space.name, target.pane?.name].filter(Boolean).join(' / ')
@@ -245,7 +244,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
     })
     return
   }
-  const target = notificationTarget(event, props.resources)
+  const target = notificationTarget(event, props.topology)
   const heading = title(event),
     body = description(event)
   if (previous?.toast) toast.remove(previous.toast)
@@ -303,7 +302,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
     instance: props.instanceId,
     canvas: 'overview',
     view: 'paged',
-    page: `${event.runtimeId}/${event.windowId}`,
+    page: event.terminalId,
   })
   void deliverNotificationEffects(props.serverInstanceId, event, {
     title: heading,
@@ -316,7 +315,7 @@ function show(event: CanvasNotification, focus?: PaneFocus) {
 function reconcile() {
   clearTimeout(timer)
   for (const [key, notice] of active) {
-    if (!notificationStands(notice.event, props.resources)) {
+    if (!notificationStands(notice.event, props.topology)) {
       if (notice.toast) toast.remove(notice.toast)
       active.delete(key)
     } else if (!toastValid(notice)) {
@@ -334,8 +333,8 @@ function reconcile() {
       pending.delete(key)
       continue
     }
-    const target = notificationTarget(item.event, props.resources)
-    if (target && notificationCurrent(item.event, props.resources)) {
+    const target = notificationTarget(item.event, props.topology)
+    if (target && notificationCurrent(item.event, props.topology)) {
       // A tool boundary can look completed briefly. Wait for stable completion,
       // starting when live state matches, even if that state arrived late.
       if (item.notBefore === undefined) {
@@ -350,7 +349,7 @@ function reconcile() {
       )
         continue
       pending.delete(key)
-      show({ ...item.event, windowId: target.window.id, spaceId: target.space.id }, item.focus)
+      show({ ...item.event, terminalId: target.window.id }, item.focus)
     } else if (item.notBefore !== undefined || !online(item.event.runtimeId)) pending.delete(key)
   }
   if (pending.size)
@@ -387,7 +386,7 @@ function receive(value: unknown) {
   } else show(value)
 }
 watch(
-  [() => props.resources, () => props.focus],
+  [() => props.topology, () => props.focus],
   () => {
     syncFocus()
     reconcile()
@@ -445,7 +444,7 @@ if ('serviceWorker' in navigator)
       data.instance !== props.serverInstanceId ||
       typeof data.connectionId !== 'string' ||
       typeof data.runtimeId !== 'string' ||
-      typeof data.windowId !== 'string'
+      typeof data.terminalId !== 'string'
     )
       return
     const notice: CanvasNotification = {
@@ -454,9 +453,9 @@ if ('serviceWorker' in navigator)
       title: '',
       connectionId: data.connectionId,
       runtimeId: data.runtimeId,
-      windowId: data.windowId,
+      terminalId: data.terminalId,
     }
-    if (current() && notificationTarget(notice, props.resources)) emit('open', notice)
+    if (current() && notificationTarget(notice, props.topology)) emit('open', notice)
   })
 onBeforeUnmount(() => {
   disposed = true

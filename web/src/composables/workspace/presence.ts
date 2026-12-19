@@ -24,14 +24,14 @@ export function visitDeviceView(scene: CanvasScene, view: DeviceView) {
     return scene.visit(canvas, { fitNodeId: frameId, frameId })
 
   const { workspace } = scene
-  const target = frameId && workspace.allWindows.find((item) => item.window.terminalId === frameId)
+  const target = frameId && workspace.allWindows.find((item) => item.window.id === frameId)
   if (
     canvas === 'working-set' &&
     target &&
-    !workspace.workingSetEntries.some((item) => item.window.terminalId === frameId)
+    !workspace.workingSetEntries.some((item) => item.window.id === frameId)
   )
     return scene.visit('overview', { fitNodeId: frameId, frameId })
-  const page = target ? target.runtimeId + '/' + target.window.id : undefined
+  const page = target ? frameId : undefined
   return scene.visit(canvas, { view: view.view, page, frameId })
 }
 
@@ -69,11 +69,7 @@ export function usePresence(scene: CanvasScene) {
     const area = paging.frame()
     if (!area || !route.current()) return null
     const { canvas, camera, view, page } = scene.camera.location()
-    const paged =
-      page &&
-      graph.nodes.value.find(
-        (n) => n.type === 'terminal' && n.data.runtimeId + '/' + n.data.windowId === page,
-      )
+    const paged = page && graph.nodes.value.find((n) => n.type === 'terminal' && n.id === page)
     const id =
       focus.terminal.value?.id || focus.cardId.value || (paged && paged.id) || selected.value
     const node = graph.nodes.value.find((n) => n.id === id)
@@ -188,7 +184,7 @@ export function usePresence(scene: CanvasScene) {
         rev === old &&
         !!previous &&
         canvas !== previous &&
-        workspace.resourcesLoaded &&
+        workspace.topologyLoaded &&
         visible.value
       if (navigating) void moved()
     },

@@ -3,11 +3,11 @@ import { api, apiContext, isCurrentApi, segment } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { windowLabel } from '../../../utils/workspace/window-title.ts'
 import type { CardRemovalResponse } from '../../../../../shared/card-removal.ts'
-import type { Canvas, TerminalCanvasNode } from '../../../api/types.ts'
+import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 import { assetLabel } from '../../files/assets.ts'
 
-type WindowRef = Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>
+import type { WindowRef } from '../../../utils/workspace/canvas-membership.ts'
 
 /** What a card's controls do: maximize, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
@@ -15,12 +15,10 @@ export function useCardActions(scene: CanvasScene) {
   const { t } = useI18n()
 
   const scan = (node: WindowRef) => {
-    const { window, spaceId } = workspace.resourceFor(node)
+    const window = workspace.terminalFor(node.terminalId)?.window
     shell.connectionsOpen = false
     scene.dialogs.scan({
-      runtimeId: node.runtimeId,
-      spaceId,
-      windowId: node.windowId,
+      terminalId: node.terminalId,
       name: window ? windowLabel(window) : t('app.window'),
     })
   }
@@ -42,7 +40,7 @@ export function useCardActions(scene: CanvasScene) {
       if (!isCurrentApi(context) || !saved) return
       const name =
         saved.type === 'terminal'
-          ? workspace.resourceFor(saved).window?.name || t('app.window')
+          ? workspace.terminalFor(saved.id)?.window.name || t('app.window')
           : saved.type === 'asset'
             ? assetLabel(saved.asset)
             : saved.title || t('app.note')

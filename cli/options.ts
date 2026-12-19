@@ -4,7 +4,7 @@ import { automationSession, sessionVariable } from './automation.ts'
 import { UsageError } from './terminal.ts'
 
 export const runtimeOption = () =>
-  new Option('--runtime <runtime>', 'originating runtime in nested terminals').choices([
+  new Option('--origin-runtime <kind>', 'originating runtime in nested terminals').choices([
     'hc',
     'herdr',
   ])

@@ -26,12 +26,13 @@ export interface NativeNotification {
   paneId?: string
 }
 
-export interface CanvasNotification extends NativeNotification {
+export interface CanvasNotification extends Omit<NativeNotification, 'spaceId' | 'windowId'> {
   id: string
   /** The machine owning the native event. */
   connectionId: string
   /** The runtime and window that emitted it, when it came from a terminal. */
   runtimeId?: string
+  terminalId?: string
   completion?: CompletionToken
   /** The Asset that arrived; `title` is its name. */
   assetId?: string
@@ -48,17 +49,12 @@ export interface CanvasNotification extends NativeNotification {
 export function notificationKey(
   event: Pick<
     CanvasNotification,
-    'id' | 'connectionId' | 'runtimeId' | 'kind' | 'assetId' | 'sessionId' | 'paneId' | 'windowId'
+    'id' | 'connectionId' | 'runtimeId' | 'kind' | 'assetId' | 'sessionId' | 'paneId' | 'terminalId'
   >,
 ) {
   if (event.kind === 'asset' && event.assetId) return `asset:${event.assetId}`
   if (event.kind === 'session' && event.sessionId) return `session:${event.sessionId}`
-  // Window and pane notices are one window's wherever it lives: its runtime names it alone.
-  if (event.kind === 'failure' && event.windowId && event.runtimeId)
-    return `${event.runtimeId}/window/${event.windowId}`
-  return event.paneId && event.runtimeId
-    ? `${event.runtimeId}/pane/${event.paneId}`
-    : event.windowId && event.runtimeId
-      ? `${event.runtimeId}/window/${event.windowId}`
-      : event.id
+  if (event.kind !== 'failure' && event.paneId && event.runtimeId)
+    return `${event.runtimeId}/pane/${event.paneId}`
+  return event.terminalId ?? event.id
 }

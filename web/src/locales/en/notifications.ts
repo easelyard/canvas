@@ -5,7 +5,7 @@ export default {
   session: 'Session started',
   recordingFailed: 'Recording failed',
   liveFailed: 'Live stream ended',
-  open: 'Open window',
+  open: 'Open terminal',
   openNotice: 'Open',
-  go: 'Go to window',
+  go: 'Go to terminal',
 }

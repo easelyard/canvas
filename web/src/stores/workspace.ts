@@ -16,10 +16,10 @@ import { notify } from '../composables/notify.ts'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
 import {
   focusedCompletionStatus,
-  projectFocusedResources,
+  projectFocusedTopology,
   type FocusedStatus,
 } from '../utils/workspace/completion-focus.ts'
-import { mergeLiveResources, newerListings } from '../utils/workspace/live-resources.ts'
+import { mergeLiveTopology, newerListings } from '../utils/workspace/live-topology.ts'
 import { RetryDelay } from '../utils/workspace/retry-delay.ts'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
 import { workingSet } from '../utils/workspace/working-set.ts'
@@ -33,7 +33,6 @@ import { terminalReadFocus } from '../composables/terminal/terminal-read-focus.t
 import {
   acknowledgeTerminalMetadata,
   clearTerminals,
-  hasLiveTerminal,
   retainTerminalMetadata,
 } from '../composables/terminal/terminals.ts'
 import { closeTrustedPreview } from '../composables/files/trusted-preview.ts'
@@ -45,16 +44,12 @@ import {
   type NoteCanvasNode,
   type SharedState,
   type Connection,
-  type RuntimeResource,
-  type TerminalCanvasNode,
+  type RuntimeSnapshot,
   type WindowSize,
 } from '../api/types.ts'
 import { useEditsStore } from './edits.ts'
 import { useSessionStore } from './session.ts'
 import { useViewStore } from './view.ts'
-
-export const windowKey = (window: { runtimeId: string; windowId: string }) =>
-  `${window.runtimeId}/${window.windowId}`
 
 /** The signed-in instance's shared state and the native windows discovered behind it. */
 export const useWorkspaceStore = defineStore('workspace', () => {
@@ -98,12 +93,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     'working-set': state.value?.workingSetBackground ?? null,
   }))
 
-  const listedResources = ref<RuntimeResource[]>([])
-  const rawResources = computed(() =>
-    mergeLiveResources(listedResources.value, liveTerminalMetadata.value),
+  const listedTopology = ref<RuntimeSnapshot[]>([])
+  const rawTopology = computed(() =>
+    mergeLiveTopology(listedTopology.value, liveTerminalMetadata.value),
   )
   const focusedStatus = computed<FocusedStatus | undefined>((previous) =>
-    focusedCompletionStatus(rawResources.value, terminalReadFocus.value, previous),
+    focusedCompletionStatus(rawTopology.value, terminalReadFocus.value, previous),
   )
   const { order: sidebarOrder, remember: rememberSidebarOrder } = useSidebarOrder(
     () => state.value?.navigationOrder,
@@ -125,9 +120,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.value.canvases))
   const connectionGroups = computed(() => {
     const listings = new Map(
-      projectFocusedResources(rawResources.value, focusedStatus.value).map((resource) => [
-        resource.id,
-        resource,
+      projectFocusedTopology(rawTopology.value, focusedStatus.value).map((listing) => [
+        listing.id,
+        listing,
       ]),
     )
     return orderedConnections.value.map((connection) => ({
@@ -136,42 +131,42 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       connection,
       runtimes: runtimes.value
         .filter((runtime) => runtime.connectionId === connection.id)
-        .map((runtime) => ({ runtime, resource: listings.get(runtime.id) })),
+        .map((runtime) => ({ runtime, listing: listings.get(runtime.id) })),
     }))
   })
-  const resources = computed(() =>
+  const topology = computed(() =>
     connectionGroups.value.flatMap((group) =>
-      group.runtimes.flatMap(({ resource }) => resource ?? []),
+      group.runtimes.flatMap(({ listing }) => listing ?? []),
     ),
   )
-  const resourcesFresh = ref(false)
-  const resourcesLoaded = ref(false)
+  const topologyFresh = ref(false)
+  const topologyLoaded = ref(false)
   const loadFailure = shallowRef<unknown>()
   const refreshing = ref(false)
   const visibility = useDocumentVisibility()
   const pageVisible = computed(() => visibility.value === 'visible')
   /** Attention animates only from a current listing on a visible page. */
-  const freshStatuses = computed(() => resourcesFresh.value && pageVisible.value)
+  const freshStatuses = computed(() => topologyFresh.value && pageVisible.value)
   const undiscoveredRuntimes = computed(() =>
-    runtimes.value.filter((runtime) => !resources.value.some((item) => item.id === runtime.id)),
+    runtimes.value.filter((runtime) => !topology.value.some((item) => item.id === runtime.id)),
   )
-  const pending = computed(() => !state.value || !resourcesLoaded.value)
-  const discovered = computed(() => resourcesLoaded.value && !undiscoveredRuntimes.value.length)
+  const pending = computed(() => !state.value || !topologyLoaded.value)
+  const discovered = computed(() => topologyLoaded.value && !undiscoveredRuntimes.value.length)
 
   const allWindows = computed(() =>
-    resources.value.flatMap((resource) => {
-      const runtime = runtimes.value.find((item) => item.id === resource.id)
+    topology.value.flatMap((listing) => {
+      const runtime = runtimes.value.find((item) => item.id === listing.id)
       const connection = connections.value.find((item) => item.id === runtime?.connectionId)
       if (!runtime || !connection) return []
-      return resource.spaces.flatMap((space) =>
-        space.windows.map((window) => ({
+      return listing.spaces.flatMap((space) =>
+        space.terminals.map((window) => ({
           connection,
           runtime,
-          resource,
+          listing,
           runtimeId: runtime.id,
           space,
           window,
-          key: `${runtime.id}/${space.id}/${window.id}`,
+          key: window.id,
         })),
       )
     }),
@@ -180,10 +175,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const canvasesByWindow = computed(() => {
     const result = new Map<string, { id: string; name: string }[]>(),
       overview = { id: 'overview', name: t('app.overview') }
-    for (const { runtimeId, window } of allWindows.value)
-      result.set(`${runtimeId}/${window.id}`, [overview])
+    for (const { window } of allWindows.value) result.set(window.id, [overview])
     for (const canvas of orderedCanvases.value)
-      for (const key of new Set(canvas.nodes.filter(isTerminalNode).map(windowKey))) {
+      for (const key of new Set(canvas.nodes.filter(isTerminalNode).map((node) => node.id))) {
         const list = result.get(key)
         if (list) list.push(canvas)
         else result.set(key, [canvas])
@@ -194,7 +188,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const placedWindows = computed(
     () =>
       new Set(
-        canvases.value.flatMap((canvas) => canvas.nodes.filter(isTerminalNode).map(windowKey)),
+        canvases.value.flatMap((canvas) =>
+          canvas.nodes.filter(isTerminalNode).map((node) => node.id),
+        ),
       ),
   )
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
@@ -204,7 +200,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const assets = useViewStore().features.includes('assets')
     return canvasIndicators(
       canvases.value,
-      resources.value,
+      topology.value,
       (node) => assets || node.type !== 'asset',
       { window: dnd.windowMuted, canvas: dnd.canvasMuted },
     )
@@ -214,7 +210,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const workingSetEntries = computed(() =>
     discovered.value
       ? workingSet(
-          resources.value,
+          topology.value,
           state.value?.windowReads || {},
           clock.value.getTime(),
           dnd.windowMuted,
@@ -225,39 +221,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
   )
 
-  function windowSize(node: Pick<TerminalCanvasNode, 'runtimeId' | 'windowId'>): WindowSize {
-    return windowSizes.value[windowKey(node)] || defaultWindowSize
-  }
-  function resourceFor(node: Pick<TerminalCanvasNode, 'runtimeId' | 'spaceId' | 'windowId'>) {
-    const runtime = resources.value.find((item) => item.id === node.runtimeId)
-    const space = runtime?.spaces.find((item) => item.id === node.spaceId)
-    // A window can move to another space while remaining on a canvas.
-    const home =
-      space?.windows.some((item) => item.id === node.windowId) === true
-        ? space
-        : runtime?.spaces.find((item) => item.windows.some((window) => window.id === node.windowId))
-    return {
-      runtime,
-      space,
-      window: home?.windows.find((item) => item.id === node.windowId),
-      /** The space that holds the window now. */
-      spaceId: home?.id || node.spaceId,
-    }
+  const terminals = computed(
+    () => new Map(allWindows.value.map((entry) => [entry.window.id, entry])),
+  )
+  const terminalFor = (id: string) => terminals.value.get(id)
+  function windowSize(id: string): WindowSize {
+    return windowSizes.value[id] || defaultWindowSize
   }
   function canvasName(id: string) {
     if (id === 'overview') return t('app.overview')
     if (id === 'working-set') return t('app.workingSet')
     return canvases.value.find((canvas) => canvas.id === id)?.name || t('app.canvas')
   }
-  function windowCanvases(runtimeId: string, windowId: string) {
-    return canvasesByWindow.value.get(`${runtimeId}/${windowId}`) || []
+  function windowCanvases(terminalId: string) {
+    return canvasesByWindow.value.get(terminalId) || []
   }
 
   /** Fires after each applied snapshot, once canvases and sizes reflect it. */
   const applied = createEventHook<{ topologyChanged: boolean }>()
   const notified = createEventHook<unknown>()
   let stateEvents: ReturnType<typeof subscribeState> | undefined
-  let resourceRequest: Promise<void> | undefined
+  let topologyRequest: Promise<void> | undefined
   // A read asked for while one runs follows it: the running one may have begun before the change.
   let readAgain = false
   // A full read that failed is tried again, later each time, until one succeeds. Nothing else
@@ -323,8 +307,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           isTerminalNode(node) &&
           (patch.width !== undefined || patch.height !== undefined)
         )
-          sizes[windowKey(node)] = {
-            ...(sizes[windowKey(node)] || windowSize(node)),
+          sizes[node.id] = {
+            ...(sizes[node.id] || windowSize(node.id)),
             ...(patch.width === undefined ? {} : { width: patch.width }),
             ...(patch.height === undefined ? {} : { height: patch.height }),
           }
@@ -350,13 +334,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }))
     edits.settle(canvases.value)
     if (topologyChanged) {
-      resourcesFresh.value = false
-      listedResources.value = listedResources.value.filter(
-        (resource) =>
-          !changedRuntimes.includes(resource.id) &&
-          snapshot.runtimes.some((runtime) => runtime.id === resource.id),
+      topologyFresh.value = false
+      listedTopology.value = listedTopology.value.filter(
+        (listing) =>
+          !changedRuntimes.includes(listing.id) &&
+          snapshot.runtimes.some((runtime) => runtime.id === listing.id),
       )
-      if (resourcesLoaded.value) void refresh(true)
+      if (topologyLoaded.value) void refresh(true)
     }
     void applied.trigger({ topologyChanged })
   }
@@ -367,46 +351,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     apply(snapshot)
   }
 
-  /** An unreachable connection keeps the windows whose terminals are still connected. */
-  function withLiveWindows(listing: RuntimeResource): RuntimeResource {
-    if (!listing.error) return listing
-    return {
-      ...listing,
-      spaces: (
-        resources.value.find((previous) => previous.id === listing.id)?.spaces || []
-      ).flatMap((space) => {
-        const windows = space.windows.filter((window) => hasLiveTerminal(listing.id, window.id))
-        return windows.length ? [{ ...space, windows }] : []
-      }),
-    }
-  }
   /** Takes what the server listed, pushed or asked for, unless a later read of it is here. */
-  function list(incoming: readonly RuntimeResource[]) {
+  function list(incoming: readonly RuntimeSnapshot[]) {
     const news = newerListings(
-      listedResources.value,
+      listedTopology.value,
       incoming.filter((listing) => runtimes.value.some((runtime) => runtime.id === listing.id)),
-    ).map(withLiveWindows)
-    resourcesFresh.value = true
+    )
+    topologyFresh.value = true
     if (news.length) {
-      const merged = new Map(listedResources.value.map((listing) => [listing.id, listing]))
+      const merged = new Map(listedTopology.value.map((listing) => [listing.id, listing]))
       for (const listing of news) merged.set(listing.id, listing)
-      listedResources.value = runtimes.value.flatMap((runtime) => merged.get(runtime.id) ?? [])
+      listedTopology.value = runtimes.value.flatMap((runtime) => merged.get(runtime.id) ?? [])
       acknowledgeTerminalMetadata(news)
     }
     // Pushes alone can complete what a failed first read began.
     if (!undiscoveredRuntimes.value.length) {
-      resourcesLoaded.value = true
+      topologyLoaded.value = true
       loadFailure.value = undefined
     }
   }
   /** Reads every connection once. A silent refresh follows one in flight and reports nothing. */
   async function refresh(silent = false): Promise<void> {
-    if (resourceRequest) {
+    if (topologyRequest) {
       if (silent) {
         readAgain = true
         return
       }
-      await resourceRequest
+      await topologyRequest
       return refresh()
     }
     if (!state.value) return
@@ -416,30 +387,29 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       connections: connections.value,
       runtimes: runtimes.value,
     })
-    resourceRequest = (async () => {
+    topologyRequest = (async () => {
       try {
-        const body = await api<{ runtimes: RuntimeResource[] }>('/api/resources')
+        const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
         if (
           configuration !==
           JSON.stringify({ connections: connections.value, runtimes: runtimes.value })
         )
           return
-        resourcesLoaded.value = true
+        topologyLoaded.value = true
         loadFailure.value = undefined
         settleListing()
         list(body.runtimes)
       } catch (reason) {
         if (isCurrentApi(context)) {
-          resourcesFresh.value = false
+          topologyFresh.value = false
           retryListing()
-          if (!resourcesLoaded.value || undiscoveredRuntimes.value.length)
-            loadFailure.value = reason
+          if (!topologyLoaded.value || undiscoveredRuntimes.value.length) loadFailure.value = reason
           else if (!silent) notify.error(reason)
         }
       } finally {
         if (isCurrentApi(context)) {
           refreshing.value = false
-          resourceRequest = undefined
+          topologyRequest = undefined
           const again =
             readAgain ||
             configuration !==
@@ -449,7 +419,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         }
       }
     })()
-    return resourceRequest
+    return topologyRequest
   }
   /** After a change the server made on request: take its snapshot, then rediscover windows. */
   async function reload() {
@@ -463,11 +433,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     stateEvents = subscribeState({
       // All of it is sent again, perhaps by a restarted server with a clock of its own.
       connected() {
-        listedResources.value = listedResources.value.map((listing) => ({ ...listing, readAt: 0 }))
+        listedTopology.value = listedTopology.value.map((listing) => ({ ...listing, readAt: 0 }))
       },
       disconnected() {
         pageKey.value = ''
-        resourcesFresh.value = false
+        topologyFresh.value = false
       },
       devices(event) {
         // A stream repeats a bitmap only when it changes.
@@ -478,7 +448,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         pageKey.value = event.pageKey
       },
       state: (snapshot) => apply(snapshot as SharedState),
-      resources: (listing) => list([listing as RuntimeResource]),
+      topology: (listing) => list([listing as RuntimeSnapshot]),
       account(name) {
         session.username = name
       },
@@ -519,12 +489,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     canvases.value = []
     unplacedNotes.value = []
     windowSizes.value = {}
-    listedResources.value = []
-    resourcesFresh.value = false
-    resourcesLoaded.value = false
+    listedTopology.value = []
+    topologyFresh.value = false
+    topologyLoaded.value = false
     loadFailure.value = undefined
     refreshing.value = false
-    resourceRequest = undefined
+    topologyRequest = undefined
     readAgain = false
     settleListing()
   }
@@ -541,14 +511,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     windowSizes,
     settings,
     systemBackgrounds,
-    listedResources,
-    rawResources,
-    resources,
+    listedTopology,
+    rawTopology,
+    topology,
     orderedConnections,
     orderedCanvases,
     sidebarOrder,
     rememberSidebarOrder,
-    resourcesLoaded,
+    topologyLoaded,
     loadFailure,
     refreshing,
     pageVisible,
@@ -563,7 +533,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workingSetEntries,
     workingSetIndicator,
     windowSize,
-    resourceFor,
+    terminalFor,
     windowCanvases,
     canvasName,
     onApplied: applied.on,

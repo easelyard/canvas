@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { RuntimeListing, RuntimeResource } from './runtimes.ts'
+import type { RuntimeListing, RuntimeSnapshot } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
@@ -44,12 +44,14 @@ function fixture(t: TestContext) {
     project: (_connection, resource) => resource,
     graceMs: 30,
   })
-  const pushed: RuntimeResource[] = []
+  const pushed: RuntimeSnapshot[] = []
   watchers.changes.subscribe((resource) => pushed.push(resource))
   t.after(() => watchers[Symbol.dispose]())
   return { store, connection, runtimes, follows, watchers, pushed }
 }
-const listing = (name: string): RuntimeListing => ({ spaces: [{ id: 'space', name, windows: [] }] })
+const listing = (name: string): RuntimeListing => ({
+  spaces: [{ id: 'space', name, terminals: [] }],
+})
 
 test('runtimes are watched only while a browser listens, and a little longer', async (t) => {
   const f = fixture(t)
@@ -95,7 +97,7 @@ test('a runtime failure and a disconnected machine each publish once', (t) => {
     f.pushed.map((resource) => resource.status),
     ['online', 'offline', 'disconnected'],
   )
-  listener.snapshot(listing('a'), { at: 5, sequence: 5 })
+  listener.snapshot(listing('a'), { at: f.pushed.at(-1)!.readAt + 1, sequence: 5 })
   assert.equal(f.pushed.at(-1)!.status, 'online')
 })
 
@@ -128,110 +130,52 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   assert.equal(f.follows[1]!.ended, true)
 })
 
-test('online snapshots prune missing references only for the endpoint and state read', (t) => {
-  const f = fixture(t),
-    runtime = f.runtimes[0]!
-  const canvas = () => f.store.get<Canvas>('canvas', 'windows')!
-  const terminal = (windowId: string) => f.store.terminalId(runtime.id, windowId)
-  f.store.put<Canvas>('canvas', {
-    id: 'windows',
-    name: 'Windows',
-    nodes: ['closed', 'offline', 'added', 'replaced'].map((windowId) => ({
-      id: terminal(windowId),
-      type: 'terminal' as const,
-      runtimeId: runtime.id,
-      spaceId: 'space',
-      windowId,
-      x: 0,
-      y: 0,
-      width: 480,
-      height: 302,
-    })),
-  })
+test('the terminal directory survives disconnects and ignores late or replaced snapshots', (t) => {
+  const f = fixture(t)
   f.watchers.view()
-  const original = f.follows[0]!
-  const present = (windows: string[]) => ({
-    spaces: [
+  const { listener, connection } = f.follows[0]!
+  const publish = (at: number, present = true) =>
+    listener.snapshot(
       {
-        id: 'space',
-        name: 'Space',
-        windows: windows.map((id) => ({ id, name: id, status: 'idle' as const, panes: [] })),
+        spaces: [
+          {
+            id: 's',
+            name: 'Work',
+            terminals: present ? [{ id: 'tab', name: 'Build', panes: [], status: 'working' }] : [],
+          },
+        ],
       },
-    ],
+      { at, sequence: at },
+    )
+  publish(1)
+  const id = f.store.terminalId(connection.id, 'tab')
+  f.store.updateComposer({ terminalId: id }, 'draft')
+  f.store.put<Canvas>('canvas', {
+    id: 'work',
+    name: 'Work',
+    nodes: [{ type: 'terminal', id, x: 1, y: 1, width: 480, height: 302 }],
   })
-  original.listener.reading?.({ at: 1, sequence: 1 })
-  original.listener.snapshot(present(['offline', 'added', 'replaced']), { at: 2, sequence: 2 })
-  assert.deepEqual(
-    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
-    ['offline', 'added', 'replaced'],
-  )
-
-  original.listener.reading?.({ at: 3, sequence: 3 })
-  original.listener.failed(new Error('unreachable'))
-  assert.deepEqual(
-    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
-    ['offline', 'added', 'replaced'],
-  )
-
-  original.listener.reading?.({ at: 4, sequence: 4 })
-  f.store.put('canvas', {
-    ...canvas(),
-    nodes: [
-      ...canvas().nodes,
-      { ...canvas().nodes[0]!, id: terminal('added-during-read'), windowId: 'added-during-read' },
-    ],
-  })
-  original.listener.snapshot(present([]), { at: 5, sequence: 5 })
-  assert.deepEqual(
-    canvas().nodes.map((node) => node.type === 'terminal' && node.windowId),
-    ['offline', 'added', 'replaced', 'added-during-read'],
-  )
-  assert.equal(original.refreshed, 1, 'a changed store schedules a fresh native snapshot')
-  original.listener.reading?.({ at: 6, sequence: 6 })
-  original.listener.snapshot(present([]), { at: 7, sequence: 7 })
-  assert.deepEqual(canvas().nodes, [])
-
-  f.store.put('canvas', {
-    ...canvas(),
-    nodes: [
-      {
-        id: terminal('replacement-window'),
-        type: 'terminal',
-        runtimeId: runtime.id,
-        spaceId: 'space',
-        windowId: 'replacement-window',
-        x: 0,
-        y: 0,
-        width: 480,
-        height: 302,
-      },
-    ],
-  })
-  const replacementId = terminal('replacement-window')
-  const oldEndpoint = f.store.requireRuntime(runtime.id).runtime
-  const replacement = { ...runtime, herdrSession: 'replacement' }
-  f.store.updateRuntime(replacement)
+  listener.failed(new Error('offline'))
+  assert.equal(f.pushed.at(-1)?.spaces[0]?.terminals[0]?.id, id)
+  publish(2, false)
+  assert.equal(f.pushed.at(-1)?.status, 'offline')
+  const now = f.pushed.at(-1)!.readAt
+  publish(now + 2)
+  assert.equal(f.store.registerTerminal(connection.id, 'previous', 'tab', 'Late'), id)
+  assert.equal(f.store.directory(connection.id).length, 1)
+  assert.equal(f.store.terminalId(connection.id, 'tab'), id)
+  assert.equal(f.store.currentComposer({ terminalId: id }).content, 'draft')
+  publish(now + 4, false)
+  publish(now + 3)
+  assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
+  assert.equal(f.store.composer({ terminalId: id }), undefined)
+  assert.deepEqual(f.store.get<Canvas>('canvas', 'work')!.nodes, [])
+  publish(now + 5)
+  assert.notEqual(f.store.terminalId(connection.id, 'tab'), id)
+  f.store.updateRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })
   f.watchers.sync()
-  original.listener.snapshot(present([]), { at: 8, sequence: 8 })
-  assert.equal(
-    canvas().nodes[0]?.id,
-    replacementId,
-    'the old endpoint cannot prune its replacement',
-  )
-  assert.equal(
-    f.store.reconcileWindowReferences(oldEndpoint, new Map(), f.store.revision),
-    false,
-    'the store rejects cleanup from a replaced endpoint even at the current revision',
-  )
-  assert.equal(canvas().nodes[0]?.id, replacementId)
-  const current = f.follows.at(-1)!
-  current.listener.reading?.({ at: 9, sequence: 9 })
-  current.listener.snapshot(present(['replacement-window']), { at: 10, sequence: 10 })
-  assert.equal(f.store.terminal(replacementId), undefined)
-  assert.equal(canvas().nodes[0]?.id, terminal('replacement-window'))
-  current.listener.reading?.({ at: 11, sequence: 11 })
-  current.listener.snapshot(present([]), { at: 12, sequence: 12 })
-  assert.deepEqual(canvas().nodes, [])
+  publish(now + 6)
+  assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
 })
 
 test('a listing a browser read for itself that differs from the push has the next reading sent', (t) => {

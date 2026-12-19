@@ -9,18 +9,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
-import {
-  Store,
-  type Canvas,
-  type Connection,
-  type RuntimeConnection,
-  type TerminalNode,
-} from './state.ts'
+import { Store, type Canvas, type Connection, type TerminalNode } from './state.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
-import { TerminalManager, terminalKey } from './terminals.ts'
+import { TerminalManager } from './terminals.ts'
 import { releaseConnection } from './lifecycle.ts'
 import { setMachines, type Machines } from './machine.ts'
-import { closeWindow, createSpace, createWindow, listResources } from './runtimes.ts'
+import { closeWindow, createSpace, createWindow, snapshot as readRuntime } from './runtimes.ts'
 import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
@@ -138,9 +132,7 @@ async function fixture(t: TestContext) {
     closeRuntime: async () => {},
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
     async paneAction(
-      _runtime: RuntimeConnection,
-      _spaceId: string,
-      windowId: string,
+      id: string,
       _pane: unknown,
       command: { action: string },
       authorized: () => boolean,
@@ -151,7 +143,7 @@ async function fixture(t: TestContext) {
       await hold
       if (fail) throw new Error('Close refused')
       if (command.action === 'close' && lastPane) {
-        const index = tabs.findIndex((tab) => tab.tab_id === windowId)
+        const index = tabs.findIndex((tab) => tab.tab_id === store.terminal(id)?.nativeTabId)
         if (index >= 0) tabs.splice(index, 1)
       }
     },
@@ -169,25 +161,22 @@ async function fixture(t: TestContext) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
   const close = (window = 'closed') =>
-    request(`/api/runtimes/${runtime.id}/spaces/space/windows/${window}`, 'DELETE')
+    request(`/api/terminals/${store.terminalId(runtime.id, window)}`, 'DELETE')
   const closePane = () =>
-    request(`/api/runtimes/${runtime.id}/spaces/space/windows/closed/pane-action`, 'POST', {
+    request(`/api/terminals/${closed.id}/pane-action`, 'POST', {
       pane: { bootId: 'fixture', paneId: 'pane' },
       command: { action: 'close' },
     })
   const node = (windowId: string, runtimeId = runtime.id, spaceId = 'space'): TerminalNode => ({
-    id: store.terminalId(runtimeId, windowId),
+    id: store.registerTerminal(runtimeId, spaceId, windowId, windowId),
     type: 'terminal',
-    runtimeId,
-    spaceId,
-    windowId,
     x: 0,
     y: 0,
     width: 480,
     height: 302,
   })
   const note = createTestNote(store, { title: 'Note', content: 'Keep', x: 10, y: 20 })
-  const closed = node('closed', runtime.id, 'old-space'),
+  const closed = node('closed'),
     kept = node('kept'),
     foreign = node('closed', otherRuntime.id)
   const a = store.put<Canvas>('canvas', {
@@ -200,9 +189,9 @@ async function fixture(t: TestContext) {
     name: 'B',
     nodes: [node('closed'), foreign],
   })
-  store.setWindowSize(runtime.id, 'closed', { width: 900, height: 600 })
-  store.setWindowSize(runtime.id, 'kept', { width: 700, height: 400 })
-  store.setWindowSize(otherRuntime.id, 'closed', { width: 800, height: 500 })
+  store.setWindowSize(closed.id, { width: 900, height: 600 })
+  store.setWindowSize(kept.id, { width: 700, height: 400 })
+  store.setWindowSize(foreign.id, { width: 800, height: 500 })
   t.after(async () => {
     for (const socket of sockets) socket.destroy()
     await Promise.all([
@@ -297,9 +286,9 @@ test('explicit native close removes every matching reference and shared size in 
     state.canvases.find((canvas) => canvas.id === f.b.id)!.nodes.map((node) => node.id),
     [f.foreign.id],
   )
-  assert.equal(state.windowSizes[`${f.runtime.id}/closed`], undefined)
-  assert.deepEqual(state.windowSizes[`${f.runtime.id}/kept`], { width: 700, height: 400 })
-  assert.deepEqual(state.windowSizes[`${f.otherRuntime.id}/closed`], { width: 800, height: 500 })
+  assert.equal(state.windowSizes[f.closed.id], undefined)
+  assert.deepEqual(state.windowSizes[f.kept.id], { width: 700, height: 400 })
+  assert.deepEqual(state.windowSizes[f.foreign.id], { width: 800, height: 500 })
   assert(!f.tabs.some((tab) => tab.tab_id === 'closed'))
   layout.release()
   assert.equal((await layout.result).status, 200)
@@ -309,7 +298,7 @@ test('explicit native close removes every matching reference and shared size in 
   )
   assert(!f.store.get<Canvas>('canvas', f.a.id)!.nodes.some((node) => node.id === f.closed.id))
   assert.equal(
-    f.store.get('window-size', `${f.runtime.id}/closed`),
+    f.store.get('window-size', f.closed.id),
     undefined,
     'late layout must not recreate a deleted native size',
   )
@@ -318,14 +307,13 @@ test('explicit native close removes every matching reference and shared size in 
 test('failed and unauthorized native closes preserve references and sizes', async (t) => {
   const f = await fixture(t),
     before = f.store.snapshot()
-  const invalidRuntime = await f.request(
-    '/api/runtimes/not-a-runtime/spaces/space/windows/closed/pane-action',
-    'POST',
-    { pane: { bootId: 'fixture', paneId: 'pane' }, command: { action: 'close' } },
-  )
+  const invalidRuntime = await f.request('/api/terminals/not-a-terminal/pane-action', 'POST', {
+    pane: { bootId: 'fixture', paneId: 'pane' },
+    command: { action: 'close' },
+  })
   assert.equal(invalidRuntime.status, 400)
-  assert.match((await invalidRuntime.json()).error, /runtimeId/u)
-  const endpoint = `/api/runtimes/${f.runtime.id}/spaces/space/windows/closed`
+  assert.match((await invalidRuntime.json()).error, /terminalId/u)
+  const endpoint = `/api/terminals/${f.closed.id}`
   assert.equal(
     (await f.app.request(`http://localhost${endpoint}`, { method: 'DELETE' })).status,
     401,
@@ -346,7 +334,7 @@ test('closing the last pane through Canvas removes every window reference and sh
     f.store.list<Canvas>('canvas').flatMap((canvas) => canvas.nodes.map((node) => node.id)),
     [f.kept.id, f.note.id, f.foreign.id],
   )
-  assert.equal(f.store.snapshot().windowSizes[`${f.runtime.id}/closed`], undefined)
+  assert.equal(f.store.snapshot().windowSizes[f.closed.id], undefined)
   assert.deepEqual(f.requests, ['pane.close', 'session.snapshot'])
 })
 
@@ -364,17 +352,14 @@ test('a failed or unauthorized pane close and unavailable discovery never remove
       before = f.store.snapshot()
     assert.equal(
       (
-        await f.app.request(
-          `http://localhost/api/runtimes/${f.runtime.id}/spaces/space/windows/closed/pane-action`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              pane: { bootId: 'fixture', paneId: 'pane' },
-              command: { action: 'close' },
-            }),
-          },
-        )
+        await f.app.request(`http://localhost/api/terminals/${f.closed.id}/pane-action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pane: { bootId: 'fixture', paneId: 'pane' },
+            command: { action: 'close' },
+          }),
+        })
       ).status,
       401,
     )
@@ -398,13 +383,15 @@ test('an endpoint edit during pane closure cannot remove replacement references'
   assert.deepEqual(f.store.snapshot(), before)
 })
 
-test('external closure remains a discoverable closed placeholder without deleting references', async (t) => {
+test('a raw native read alone cannot delete terminal references', async (t) => {
   const f = await fixture(t),
     before = f.store.snapshot()
   await closeWindow(f.runtime, 'space', 'closed')
-  const resources = await listResources(f.runtime)
+  const resources = await readRuntime(f.runtime)
   assert.equal(resources.status, 'online')
-  assert(resources.spaces.every((space) => space.windows.every((window) => window.id !== 'closed')))
+  assert(
+    resources.spaces.every((space) => space.terminals.every((window) => window.id !== 'closed')),
+  )
   assert.deepEqual(f.store.snapshot(), before)
 })
 
@@ -436,12 +423,7 @@ test('a display-name edit during native close still clears the same endpoint ref
     f.store
       .list<Canvas>('canvas')
       .every((canvas) =>
-        canvas.nodes.every(
-          (node) =>
-            node.type !== 'terminal' ||
-            node.runtimeId !== f.runtime.id ||
-            node.windowId !== 'closed',
-        ),
+        canvas.nodes.every((node) => node.type !== 'terminal' || node.id !== f.closed.id),
       ),
   )
 })
@@ -483,7 +465,7 @@ test('a tab moved out during space closure retains its references and shared siz
     .flatMap((canvas) => canvas.nodes.map((node) => node.id))
   assert.equal(ids.filter((id) => id === f.closed.id).length, 2)
   assert(!ids.includes(sibling.id))
-  assert.deepEqual(f.store.windowSize(f.runtime.id, 'closed'), { width: 900, height: 600 })
+  assert.deepEqual(f.store.windowSize(f.closed.id), { width: 900, height: 600 })
 })
 
 test('a successful space close with unavailable follow-up discovery keeps references', async (t) => {
@@ -509,11 +491,11 @@ test('reference cleanup rolls back every canvas and size when a write fails', as
   f.store.db.exec(
     `CREATE TRIGGER refuse_reference_cleanup BEFORE UPDATE ON documents WHEN OLD.kind='canvas' AND OLD.id='${f.b.id}' BEGIN SELECT RAISE(ABORT, 'fixture write failed'); END;`,
   )
-  assert.throws(() => f.store.removeWindowReferences(f.runtime, ['closed']), /fixture write failed/)
+  assert.throws(() => f.store.removeTerminal(f.closed.id), /fixture write failed/)
   assert.deepEqual(f.store.snapshot(), before)
 })
 
-test('official herdr window and final-pane closes remove references while nonfinal and external closes preserve them', async (t) => {
+test('official herdr window and final-pane closes remove references while external closes are reconciled on the next full snapshot', async (t) => {
   const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
   if (!binary) {
     t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY to an unmodified upstream server')
@@ -536,7 +518,7 @@ test('official herdr window and final-pane closes remove references while nonfin
   }
   const native = spawn(binary, ['--session', 'close-reference', 'server'], { env, stdio: 'ignore' })
   const store = new Store(join(directory, 'canvas.db'))
-  const manager = new TerminalManager()
+  const manager = new TerminalManager(store)
   const connection = store.put<Connection>('connection', {
     id: testConnectionId(),
     name: 'Isolated native',
@@ -563,7 +545,7 @@ test('official herdr window and final-pane closes remove references while nonfin
     await rm(directory, { recursive: true, force: true })
   })
   const deadline = Date.now() + 10000
-  while ((await listResources(runtime)).status !== 'online') {
+  while ((await readRuntime(runtime)).status !== 'online') {
     assert(
       Date.now() < deadline && native.exitCode === null,
       'isolated native server did not become ready',
@@ -573,10 +555,7 @@ test('official herdr window and final-pane closes remove references while nonfin
   const space = await createSpace(runtime, 'Close fixture'),
     other = await createWindow(runtime, space.spaceId, 'Keep')
   const node = (id: string, windowId: string): TerminalNode => ({
-    id,
-    runtimeId: runtime.id,
-    spaceId: space.spaceId,
-    windowId,
+    id: store.registerTerminal(runtime.id, space.spaceId, windowId, id),
     type: 'terminal',
     x: 0,
     y: 0,
@@ -595,8 +574,9 @@ test('official herdr window and final-pane closes remove references while nonfin
   })
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager)
   store.addSession('fixture')
+  const keptId = store.terminalId(runtime.id, other.windowId)
   const close = await app.request(
-    `http://localhost/api/runtimes/${runtime.id}/spaces/${space.spaceId}/windows/${space.windowId}`,
+    `http://localhost/api/terminals/${store.terminalId(runtime.id, space.windowId)}`,
     {
       method: 'DELETE',
       headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
@@ -605,14 +585,16 @@ test('official herdr window and final-pane closes remove references while nonfin
   assert.equal(close.status, 200)
   assert.deepEqual(
     store.list<Canvas>('canvas').map((canvas) => canvas.nodes.map((node) => node.id)),
-    [['kept'], []],
+    [[keptId], []],
   )
-  const snapshot = await listResources(runtime)
+  const snapshot = await readRuntime(runtime)
   assert(
-    snapshot.spaces.some((space) => space.windows.some((window) => window.id === other.windowId)),
+    snapshot.spaces.some((space) => space.terminals.some((window) => window.id === other.windowId)),
   )
   assert(
-    snapshot.spaces.every((group) => group.windows.every((window) => window.id !== space.windowId)),
+    snapshot.spaces.every((group) =>
+      group.terminals.every((window) => window.id !== space.windowId),
+    ),
   )
 
   const external = await createWindow(runtime, space.spaceId, 'External close')
@@ -621,13 +603,13 @@ test('official herdr window and final-pane closes remove references while nonfin
     ...secondCanvas,
     nodes: [node('also-kept', other.windowId), node('external', external.windowId)],
   })
-  store.setWindowSize(runtime.id, other.windowId, { width: 900, height: 600 })
+  store.setWindowSize(keptId, { width: 900, height: 600 })
   const beforeExternal = store.snapshot()
   await closeWindow(runtime, space.spaceId, external.windowId)
   assert.deepEqual(
     store.snapshot(),
     beforeExternal,
-    'external closure preserves the neutral Closed placeholder',
+    'external closure waits for an authoritative listing',
   )
 
   const client = new EventEmitter() as EventEmitter & {
@@ -644,33 +626,30 @@ test('official herdr window and final-pane closes remove references while nonfin
     client.readyState = 3
     client.emit('close')
   }
-  await manager.connect(
-    runtime,
-    { runtimeId: runtime.id, spaceId: space.spaceId, windowId: other.windowId },
-    client as unknown as TerminalChannel,
-  )
-  const terminal = (await manager.entries.get(terminalKey(runtime.id, other.windowId)))!
+  await manager.connect(keptId, client as unknown as TerminalChannel)
+  const terminal = (await manager.entries.get(keptId))!
   const metadata = terminal.proc.completionSnapshot()!
   const pane = {
     bootId: metadata.state.bootId,
     paneId: metadata.windows.find((window) => window.id === other.windowId)!.panes[0]!.id,
   }
   const action = (command: { action: string }) =>
-    app.request(
-      `http://localhost/api/runtimes/${runtime.id}/spaces/${space.spaceId}/windows/${other.windowId}/pane-action`,
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pane, command }),
-      },
-    )
+    app.request(`http://localhost/api/terminals/${keptId}/pane-action`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pane, command }),
+    })
   assert.equal((await action({ action: 'split-right' })).status, 200)
-  const beforePaneClose = store.snapshot()
+  const beforePaneClose = store.windowSize(keptId)
   const closeOne = await action({ action: 'close' })
   assert.equal(closeOne.status, 200, await closeOne.text())
-  assert.deepEqual(store.snapshot(), beforePaneClose, 'closing a nonfinal pane keeps the window')
-  const remaining = (await listResources(runtime)).spaces
-    .flatMap((space) => space.windows)
+  assert.deepEqual(
+    store.windowSize(keptId),
+    beforePaneClose,
+    'closing a nonfinal pane keeps its size',
+  )
+  const remaining = (await readRuntime(runtime)).spaces
+    .flatMap((space) => space.terminals)
     .find((window) => window.id === other.windowId)!
   pane.paneId = remaining.panes![0]!.id
   const lastPaneClose = await action({ action: 'close' })
@@ -679,18 +658,10 @@ test('official herdr window and final-pane closes remove references while nonfin
     store
       .list<Canvas>('canvas')
       .every(
-        (canvas) =>
-          !canvas.nodes.some(
-            (node) => node.type === 'terminal' && node.windowId === other.windowId,
-          ),
+        (canvas) => !canvas.nodes.some((node) => node.type === 'terminal' && node.id === keptId),
       ),
     'closing the last pane removes its window references',
   )
-  assert.equal(store.snapshot().windowSizes[`${runtime.id}/${other.windowId}`], undefined)
-  assert(
-    store
-      .list<Canvas>('canvas')
-      .some((canvas) => canvas.nodes.some((node) => node.id === 'external')),
-    'explicit close never prunes an externally closed sibling',
-  )
+  assert.equal(store.snapshot().windowSizes[keptId], undefined)
+  assert.equal(store.findTerminalId(runtime.id, external.windowId), undefined)
 })

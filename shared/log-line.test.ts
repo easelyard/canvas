@@ -1,13 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  inputKind,
-  logIdentifier,
-  logLine,
-  logTime,
-  logWindow,
-  type LogFields,
-} from './log-line.ts'
+import { inputKind, logIdentifier, logLine, logTime, type LogFields } from './log-line.ts'
 
 const clock = {
   epoch: Date.UTC(2026, 10, 14, 13, 11, 3, 120),
@@ -21,12 +14,12 @@ test('a line carries the exact local time with its offset, the page clock and th
   assert.equal(logTime(clock.epoch, -330), '2026-11-14T07:41:03.120-05:30')
   assert.equal(
     logLine(clock, 'cells', {
-      w: logWindow({ runtimeId: 'src', windowId: 'wF:t1' }),
+      w: logIdentifier('cvt_111111111111'),
       kind: 'patch',
       rev: 2841,
       ms: 0.4567,
     }),
-    '{"t":"2026-11-14T21:11:03.120+08:00","m":5123.5,"s":"ab12","e":"cells","w":"src/wF:t1","kind":"patch","rev":2841,"ms":0.46}',
+    '{"t":"2026-11-14T21:11:03.120+08:00","m":5123.5,"s":"ab12","e":"cells","w":"cvt_111111111111","kind":"patch","rev":2841,"ms":0.46}',
   )
 })
 

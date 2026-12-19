@@ -61,7 +61,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     })
   const connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
-    windowId = 'w1'
+    terminalId = 'w1'
   store.put<Connection>('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
   store.put<Runtime>('runtime', {
     id: runtimeId,
@@ -75,11 +75,8 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     name: 'Files',
     nodes: [
       {
-        id: store.terminalId(runtimeId, windowId),
+        id: store.registerTerminal(runtimeId, 'space', terminalId, 'Build'),
         type: 'terminal',
-        runtimeId,
-        spaceId: 'space',
-        windowId,
         x: 40,
         y: 60,
         width: 480,
@@ -92,9 +89,9 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   /** A note on the canvas owns persistent uploads; Overview's downloads are staged. */
   const context = (canvasId: string = canvas.id) =>
     canvasId === 'overview'
-      ? ({ staged: { kind: 'cli', runtimeId, windowId, connection: 'Fixture' } } as const)
+      ? ({ staged: { kind: 'cli', runtimeId, terminalId, connection: 'Fixture' } } as const)
       : { noteId: note.id }
-  return { dir, store, assets, request, canvas, note, connectionId, windowId, begin, context }
+  return { dir, store, assets, request, canvas, note, connectionId, terminalId, begin, context }
 }
 
 test('attachments stream to private storage and publish metadata with their note', async (t) => {

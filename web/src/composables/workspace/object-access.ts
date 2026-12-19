@@ -1,4 +1,4 @@
-import type { AutomationSessionView, AutomationWindow } from '../../../../shared/automation.ts'
+import type { AutomationSessionView } from '../../../../shared/automation.ts'
 import { effectiveDecision, type Decision, type Permission } from '../../../../shared/operations.ts'
 import type { AutomationObject, ObjectKind } from '../../utils/workspace/automation-objects.ts'
 import { api, segment } from '../../api/api.ts'
@@ -83,17 +83,12 @@ export function saveRules(
     body: JSON.stringify({ scope, rules }),
   })
 }
-export function saveLevel(
-  session: string,
-  kind: ObjectKind,
-  scope: string | AutomationWindow,
-  level: string,
-) {
-  if (typeof scope !== 'string') {
+export function saveLevel(session: string, kind: ObjectKind, scope: string, level: string) {
+  if (kind === 'terminal') {
     const access = level === 'default' ? null : level === 'block' ? 'deny' : level
     return api('/api/automation/sessions/' + segment(session) + '/grant', {
       method: 'PUT',
-      body: JSON.stringify({ runtimeId: scope.runtimeId, windowId: scope.windowId, access }),
+      body: JSON.stringify({ terminalId: scope, access }),
     })
   }
   const groups = Object.entries(bundles[kind])

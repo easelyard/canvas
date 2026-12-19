@@ -3,7 +3,7 @@ import { isLayoutToken } from './pane-context.ts'
 import { statusPriority, type ProgramStatus } from './status.ts'
 
 export interface PaneMetadata {
-  terminalId?: string
+  nativeTerminalAddress?: string
   id: string
   name: string
   active: boolean
@@ -61,11 +61,11 @@ export function isWindowMetadata(value: unknown): value is WindowMetadata {
         typeof pane.name === 'string' &&
         typeof pane.active === 'boolean' &&
         status(pane.status) &&
-        (pane.terminalId === undefined ||
-          (typeof pane.terminalId === 'string' &&
-            pane.terminalId.length > 0 &&
-            pane.terminalId.length <= 4096 &&
-            !/[\x00-\x1f\x7f]/u.test(pane.terminalId))) &&
+        (pane.nativeTerminalAddress === undefined ||
+          (typeof pane.nativeTerminalAddress === 'string' &&
+            pane.nativeTerminalAddress.length > 0 &&
+            pane.nativeTerminalAddress.length <= 4096 &&
+            !/[\x00-\x1f\x7f]/u.test(pane.nativeTerminalAddress))) &&
         (pane.agent === undefined || typeof pane.agent === 'string') &&
         (pane.terminalTitle === undefined || typeof pane.terminalTitle === 'string') &&
         (pane.stateSequence === undefined ||

@@ -7,11 +7,11 @@ import { notify } from '../notify.ts'
 import { liveFailure, streamWindow, windowLive } from './live.ts'
 
 export function useLiveControl(
-  window: () => { runtimeId: string; spaceId: string; windowId: string },
+  window: () => { terminalId: string },
   /** Whether a stream can start now: the window is there and connected. */
   startable: () => boolean,
 ) {
-  const state = computed(() => windowLive(window().runtimeId, window().windowId))
+  const state = computed(() => windowLive(window().terminalId))
   /** Whether its dialog, which starts a stream or shows the one running, is open. */
   const dialog = ref(false)
   const busy = ref(false)

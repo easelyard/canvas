@@ -73,13 +73,13 @@ export interface CliAssetsContext {
 function summary(asset: AssetView) {
   return {
     id: asset.id,
-    title: asset.name,
+    name: asset.name,
     description: asset.description,
     files: asset.files.length,
     size: assetSize(asset),
     createdAt: asset.createdAt,
     updatedAt: asset.updatedAt,
-    ...(asset.windowId ? { windowId: asset.windowId } : {}),
+    ...(asset.terminalId ? { terminalId: asset.terminalId } : {}),
   }
 }
 
@@ -154,7 +154,7 @@ export async function serveAssetRequest(
     switch (header.action) {
       case 'list': {
         const all = header.all === true
-        const windowId = context.window?.id
+        const terminalId = context.window?.id
         const assets = records
           .views()
           .filter(
@@ -163,7 +163,7 @@ export async function serveAssetRequest(
               (!authorized || authorized(item.id)) &&
               (all ||
                 (item.runtimeId === context.runtimeId &&
-                  (windowId ? item.windowId === windowId : !item.windowId))),
+                  (terminalId ? item.terminalId === terminalId : !item.terminalId))),
           )
         return void socket.end(line({ ok: true, assets: assets.map(summary) }))
       }
@@ -368,7 +368,7 @@ export async function serveAssetRequest(
                       ? {
                           association: {
                             runtimeId: context.runtimeId,
-                            ...(window ? { windowId: window.id } : {}),
+                            ...(window ? { terminalId: window.id } : {}),
                           },
                         }
                       : {}),

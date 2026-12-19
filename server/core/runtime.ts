@@ -1,4 +1,4 @@
-// The herdr-core runtime: its socket, resources, operations and windows.
+// The herdr-core runtime: its socket, list, operations and windows.
 import type { Duplex } from 'node:stream'
 import type { RuntimeConnection } from '../state.ts'
 import { CoreRpc } from '../core/rpc.ts'
@@ -67,7 +67,6 @@ const watch: StartWatch<RuntimeListing> = async (connection, handlers, signal) =
   const rpc = await connectCore(connection, signal)
   const layout = new CoreLayout(rpc)
   return watchCore(rpc, () => listingOf({ layout, rpc }), {
-    reading: handlers.reading,
     snapshot: (value, read) => handlers.snapshot(value, read),
     ended(error) {
       forgetEndpoint(connection)
@@ -157,7 +156,7 @@ const control: TerminalControl = {
     ),
 }
 
-/** What Core lists: its windows, its version, and its boot, which a new start of Core changes. */
+/** What Core lists: its spaces, terminals and version. */
 async function listingOf({
   layout,
   rpc,
@@ -167,9 +166,8 @@ async function listingOf({
 }): Promise<RuntimeListing> {
   const snapshot = await layout.snapshot()
   return {
-    spaces: layout.resources(snapshot),
+    spaces: layout.list(snapshot),
     serverVersion: rpc.hello.version,
-    bootId: snapshot.coreId,
   }
 }
 
@@ -178,7 +176,7 @@ export const coreRuntime: Runtime = {
   control,
   version: (connection, signal) =>
     withCore(connection, async ({ rpc }) => rpc.hello.version, signal),
-  resources: (connection) => withCore(connection, listingOf),
+  list: (connection) => withCore(connection, listingOf),
   nativeSocket: (connection) => rememberEndpoint(connection, () => discoverCoreSocket(connection)),
   watch,
   createSpace: (connection, label, sourceSpaceId, referenceWindowId) =>

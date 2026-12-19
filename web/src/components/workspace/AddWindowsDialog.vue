@@ -12,7 +12,7 @@ import WindowPickerTree from './WindowPickerTree.vue'
 import { segment, write } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/use-submit'
-import { useWorkspaceStore, windowKey } from '../../stores/workspace'
+import { useWorkspaceStore } from '../../stores/workspace'
 import { placeTerminalNodes } from '../../utils/workspace/canvas-membership'
 import { isTerminalNode, type Canvas } from '../../api/types'
 
@@ -23,18 +23,18 @@ const emit = defineEmits<{ close: [canvasId?: string] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 // Opened before anything read the connections, the picker has nothing to show: it asks for them.
-if (!workspace.resourcesLoaded) void workspace.refresh()
+if (!workspace.topologyLoaded) void workspace.refresh()
 const formId = useId()
 const { busy, error, run } = useSubmit()
 const search = ref('')
 const selected = ref<string[]>([])
 /** What the canvas already shows; picking it again changes nothing. */
-const existing = computed(() => new Set(props.canvas.nodes.filter(isTerminalNode).map(windowKey)))
+const existing = computed(
+  () => new Set(props.canvas.nodes.filter(isTerminalNode).map((node) => node.id)),
+)
 const chosen = computed(() =>
   workspace.allWindows.filter(
-    (item) =>
-      selected.value.includes(item.key) &&
-      !existing.value.has(`${item.runtimeId}/${item.window.id}`),
+    (item) => selected.value.includes(item.key) && !existing.value.has(item.window.id),
   ),
 )
 // A window that closed, or that the canvas already shows, leaves the selection.
@@ -44,16 +44,10 @@ watch(chosen, (items) => {
 async function submit() {
   if (!chosen.value.length) return
   const added = await run(async () => {
-    const refs = chosen.value.map((item) => ({
-      runtimeId: item.runtimeId,
-      spaceId: item.space.id,
-      windowId: item.window.id,
-    }))
     const nodes = placeTerminalNodes(
       props.canvas,
-      refs,
-      (item) => workspace.windowSize(item),
-      (item) => workspace.resourceFor(item).window!.terminalId!,
+      chosen.value.map((item) => item.window.id),
+      workspace.windowSize,
     )
     await write(`/api/canvases/${segment(props.canvas.id)}/nodes`, 'POST', { nodes })
     await workspace.sync()
@@ -97,12 +91,12 @@ function keepSearching(event: KeyboardEvent) {
           @retry="workspace.refresh()"
         />
         <WindowPickerTree
-          v-if="workspace.resourcesLoaded"
+          v-if="workspace.topologyLoaded"
           v-model:selected="selected"
           :fresh="workspace.freshStatuses"
           :connections="workspace.connections"
           :runtimes="workspace.runtimes"
-          :resources="workspace.resources"
+          :topology="workspace.topology"
           :query="search"
           :existing="existing"
         />

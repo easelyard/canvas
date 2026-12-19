@@ -136,6 +136,30 @@ test('canvas automation sends one request per command, as the options name it', 
   ])
 })
 
+test('new terminal destinations are independent of the CLI origin', async (t) => {
+  const f = await fixture(t, () => [{ ok: true }])
+  const env = { CANVAS_AUTOMATION_SESSION: session.id }
+  const id = 'cvt_111111111111',
+    runtime = 'cvu_111111111111'
+  for (const args of [
+    ['--alongside', id],
+    ['--runtime', runtime, '--new-space', 'Project'],
+  ]) {
+    const result = await f.canvas(
+      ['terminals', 'create', '--origin-runtime', 'herdr', ...args],
+      env,
+    )
+    assert.equal(result.code, 0, result.stderr)
+  }
+  assert.deepEqual(
+    f.headers.map((h) => [h.runtime, h.target, h.args]),
+    [
+      ['herdr', id, {}],
+      ['herdr', runtime, { newSpace: 'Project' }],
+    ],
+  )
+})
+
 test('canvas automation reads its session from the nearest .env up, after the environment', async (t) => {
   const f = await fixture(t, () => [{ ok: true, session }])
   const top = await mkdtemp(join(tmpdir(), 'canvas-dotenv-'))
@@ -202,6 +226,8 @@ test('canvas automation usage errors name what is wrong and send nothing', async
   const id = 'cvt_111111111111'
   for (const [args, message] of [
     [['terminals', 'read'], /terminal/],
+    [['terminals', 'create', '--runtime', 'cvu_111111111111'], /--new-space/],
+    [['terminals', 'create', '--alongside', id, '--new-space', 'X'], /--alongside/],
     [['start', 'extra'], /too many arguments/],
     [['start', '--session', session.id], /--session/],
     [['status', '--session', 'cvs_short'], /session ID/],
@@ -245,7 +271,7 @@ test('canvas automation escapes what other terminals named, in every line it pri
   const terminal = { id: 'cvt_111111111111', name: evil, path: `Alpha/herdr/${evil}` }
   const f = await fixture(t, (header) =>
     header.action === 'ls'
-      ? [{ ok: true, windows: [{ ...terminal, status: 'idle', taken: evil }] }]
+      ? [{ ok: true, terminals: [{ ...terminal, status: 'idle', taken: evil }] }]
       : [
           {
             ok: true,

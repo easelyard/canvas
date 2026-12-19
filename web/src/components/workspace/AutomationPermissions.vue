@@ -15,6 +15,8 @@ import {
 import type { AutomationSessionView } from '../../../../shared/automation'
 import type { AutomationObject } from '../../utils/workspace/automation-objects'
 import { decisionFor, saveRules } from '../../composables/workspace/object-access'
+import { isId } from '../../../../shared/ids'
+import { useWindowPlace } from '../../composables/workspace/window-place'
 import { notify } from '../../composables/notify'
 import UModal from '../CanvasModal.vue'
 
@@ -23,6 +25,7 @@ const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 provideSegmentedFit()
 const open = ref(false)
+const place = useWindowPlace()
 const choices = computed(() => [
   { value: 'default' as const, label: t('terminal.settings.inherit') },
   ...(['allow', 'ask', 'deny'] as const).map((value) => ({
@@ -33,7 +36,6 @@ const choices = computed(() => [
 const title = computed(() => t(props.item ? 'automation.morePermissions' : 'automation.defaults'))
 const fields = computed(() => {
   const { session, item } = props
-  const scope = item?.id
   const available = permissions.filter((op) => {
     if (!item) return true
     switch (item.kind) {
@@ -55,21 +57,35 @@ const fields = computed(() => {
         )
     }
   })
-  return available.map((operation) => {
+  function field(operation: Permission, scope?: string, description?: string) {
     const base = defaultDecision(session.preset, operation)
     const disabled = base === 'deny'
     const rule = session.rules?.find((r) => r.operation === operation && r.scope === scope)
     return {
       operation,
+      scope,
+      description,
       label: t('automation.ops.' + operation.replace('.', '_')),
       value: disabled ? ('deny' as const) : (rule?.decision ?? ('default' as const)),
       inherited: disabled || rule ? undefined : scope ? decisionFor(session, operation) : base,
       disabled,
     }
+  }
+  // A session approval for creating terminals applies only to its runtime.
+  return available.flatMap((operation) => {
+    const rows = [field(operation, item?.id)]
+    if (!item && (operation === 'terminals.create' || operation === 'terminals.manage')) {
+      for (const rule of session.rules ?? []) {
+        if (rule.operation !== operation || !rule.scope || !isId('runtime', rule.scope)) continue
+        const runtime = place({ runtimeId: rule.scope })
+        if (runtime.kind === 'connection') rows.push(field(operation, rule.scope, runtime.name))
+      }
+    }
+    return rows
   })
 })
-function change(operation: Permission, value: Decision | 'default') {
-  void saveRules(props.session.id, props.item?.id, [
+function change(operation: Permission, scope: string | undefined, value: Decision | 'default') {
+  void saveRules(props.session.id, scope, [
     { operation, decision: value === 'default' ? null : value },
   ]).catch(notify.error)
 }
@@ -107,7 +123,8 @@ function change(operation: Permission, value: Decision | 'default') {
       <div class="grid gap-3">
         <UFormField
           v-for="field in fields"
-          :key="field.operation"
+          :key="field.operation + (field.scope ?? '')"
+          :description="field.description"
           :label="field.label"
           orientation="horizontal"
           :ui="settingsField"
@@ -120,7 +137,7 @@ function change(operation: Permission, value: Decision | 'default') {
             :inherited="field.inherited"
             :inert="field.disabled || undefined"
             :class="{ 'opacity-50': field.disabled }"
-            @update:model-value="change(field.operation, $event)"
+            @update:model-value="change(field.operation, field.scope, $event)"
           />
         </UFormField>
       </div>

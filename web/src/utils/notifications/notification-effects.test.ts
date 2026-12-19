@@ -118,7 +118,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
     id,
     connectionId: 'machine',
     runtimeId: 'runtime',
-    windowId: 'window',
+    terminalId: 'window',
     paneId: 'pane',
     kind: 'done' as const,
     title: 'Fixture',
@@ -166,7 +166,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
         serverInstanceId: 'backend-a',
         runtimeId: 'runtime',
         connectionId: 'machine',
-        windowId: 'window',
+        terminalId: 'window',
       })
       await deliver('backend-b', 'shared')
       assert.equal(sounds, 2)
@@ -210,8 +210,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       alive.add('old')
       alive.add('new')
       await effects.syncNotificationFocus('backend-a', 'old', {
-        runtimeId: 'runtime',
-        windowId: 'window',
+        terminalId: 'window',
         paneId: 'pane',
       })
       await deliver('backend-b', 'other-backend')
@@ -225,8 +224,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       await deliver('backend-a', 'no-pane')
       assert.equal(shown.length, 2)
       await effects.syncNotificationFocus('backend-a', 'new', {
-        runtimeId: 'runtime',
-        windowId: 'window',
+        terminalId: 'window',
         paneId: 'pane',
       })
       await deliver('backend-a', 'attended')

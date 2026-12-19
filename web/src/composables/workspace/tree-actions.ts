@@ -5,24 +5,24 @@ import { useCanvasScene } from '../canvas/scene/scene.ts'
 
 export function useTreeActions() {
   const scene = useCanvasScene()
-  const resource = (runtimeId: string) =>
-    scene.workspace.resources.find((item) => item.id === runtimeId)
+  const listing = (runtimeId: string) =>
+    scene.workspace.topology.find((item) => item.id === runtimeId)
   return {
     newSpace: (runtimeId: string) => scene.windows.createSpace(runtimeId),
-    newWindow: (runtimeId: string, spaceId: string) =>
-      scene.windows.createWindow(runtimeId, spaceId),
-    renameSpace(runtimeId: string, spaceId: string) {
-      const runtime = resource(runtimeId)
-      if (runtime) scene.windows.editSpace(runtime, spaceId, 'rename')
+    newWindow: (runtimeId: string, nativeSpaceId: string) =>
+      scene.windows.createWindow(runtimeId, nativeSpaceId),
+    renameSpace(runtimeId: string, nativeSpaceId: string) {
+      const runtime = listing(runtimeId)
+      if (runtime) scene.windows.editSpace(runtime, nativeSpaceId, 'rename')
     },
-    closeSpace(runtimeId: string, spaceId: string) {
-      const runtime = resource(runtimeId)
-      if (runtime) scene.windows.editSpace(runtime, spaceId, 'close')
+    closeSpace(runtimeId: string, nativeSpaceId: string) {
+      const runtime = listing(runtimeId)
+      if (runtime) scene.windows.editSpace(runtime, nativeSpaceId, 'close')
     },
-    renameWindow(window: { runtimeId: string; spaceId: string; windowId: string }) {
+    renameWindow(window: { terminalId: string }) {
       scene.windows.editWindow(window, 'rename')
     },
-    closeWindow(window: { runtimeId: string; spaceId: string; windowId: string }) {
+    closeWindow(window: { terminalId: string }) {
       scene.windows.editWindow(window, 'close')
     },
   }

@@ -8,8 +8,6 @@ export interface DndState {
 }
 export type DndStore = Record<string, DndState>
 
-export const windowDndKey = (runtimeId: string, windowId: string) => `${runtimeId}/${windowId}`
-
 /**
  * Whether an agent's change may interrupt: not when the terminal itself is quieted, and only when
  * at least one canvas showing it is awake. A terminal on no canvas is not held back by a canvas.

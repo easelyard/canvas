@@ -3,34 +3,10 @@
 import type { Canvas, CanvasNode, TerminalCanvasNode, WindowSize } from '../../api/types.ts'
 
 export interface WindowRef {
-  runtimeId: string
-  spaceId: string
-  windowId: string
+  terminalId: string
 }
-
-/** The terminal node a canvas shows for a window, if it shows it. */
-export function nodeForWindow(
-  canvas: Pick<Canvas, 'nodes'>,
-  runtimeId: string,
-  windowId: string,
-): TerminalCanvasNode | undefined {
-  return canvas.nodes.find(
-    (node): node is TerminalCanvasNode =>
-      node.type === 'terminal' && node.runtimeId === runtimeId && node.windowId === windowId,
-  )
-}
-
 export function nodeForCard(canvas: Pick<Canvas, 'nodes'>, nodeId: string): CanvasNode | undefined {
   return canvas.nodes.find((node) => node.id === nodeId)
-}
-
-/** Every canvas that shows a window, in the order given (the sidebar's). */
-export function canvasesWithWindow(
-  canvases: readonly Canvas[],
-  runtimeId: string,
-  windowId: string,
-): Canvas[] {
-  return canvases.filter((canvas) => !!nodeForWindow(canvas, runtimeId, windowId))
 }
 
 /** Every canvas that shows a card, in the order given. */
@@ -71,17 +47,13 @@ export function placeBelow(
 /** New terminal nodes for windows joining a canvas, each sized as the workspace shows it. */
 export function placeTerminalNodes(
   canvas: Pick<Canvas, 'nodes'>,
-  items: readonly WindowRef[],
-  sizeOf: (item: WindowRef) => WindowSize,
-  idOf: (item: WindowRef) => string,
+  terminalIds: readonly string[],
+  sizeOf: (id: string) => WindowSize,
 ): TerminalCanvasNode[] {
-  const sizes = items.map(sizeOf)
+  const sizes = terminalIds.map(sizeOf)
   return placeBelow(canvas, sizes).map((at, index) => ({
     type: 'terminal',
-    id: idOf(items[index]!),
-    runtimeId: items[index]!.runtimeId,
-    spaceId: items[index]!.spaceId,
-    windowId: items[index]!.windowId,
+    id: terminalIds[index]!,
     ...at,
     ...sizes[index]!,
   }))

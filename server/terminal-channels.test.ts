@@ -73,10 +73,9 @@ function fixture() {
   )
   return { socket, opened }
 }
-const target = (windowId: string) => ({
-  runtimeId: 'runtime',
-  spaceId: 'space',
-  windowId,
+const terminal = (id: string) => 'cvt_' + id.padStart(12, '0')
+const target = (id: string) => ({
+  terminalId: terminal(id),
   view: 'view-0001',
   attempt: 1,
 })
@@ -86,8 +85,8 @@ test('a channel carries one window: its messages in, and its JSON and cells out 
   f.socket.say({ type: 'open', channel: 0, ...target('a') })
   f.socket.say({ type: 'open', channel: 300, ...target('b') })
   assert.deepEqual(
-    f.opened.map(({ target }) => target.windowId),
-    ['a', 'b'],
+    f.opened.map(({ target }) => target.terminalId),
+    [terminal('a'), terminal('b')],
   )
   f.socket.say({ type: 'input', channel: 300, seq: 1, data: 'x' })
   f.socket.say({ type: 'focus', channel: 0, seq: 1 })
@@ -114,9 +113,9 @@ test('a channel carries one window: its messages in, and its JSON and cells out 
 test('an open needs a whole target and a number not in use; no socket holds more than 128 channels', () => {
   const f = fixture()
   for (const open of [
-    { channel: 0, runtimeId: 'runtime', spaceId: 'space' },
-    { channel: 1, ...target('') },
-    { channel: 2, ...target('a'), runtimeId: 7 },
+    { channel: 0 },
+    { channel: 1, ...target('a'), terminalId: 'w1:t1' },
+    { channel: 2, ...target('a'), terminalId: 7 },
   ])
     f.socket.say({ type: 'open', ...open })
   assert.deepEqual(
@@ -128,8 +127,8 @@ test('an open needs a whole target and a number not in use; no socket holds more
   f.socket.say({ type: 'open', channel: 5, ...target('a') })
   f.socket.say({ type: 'open', channel: 5, ...target('b') })
   assert.deepEqual(
-    f.opened.map(({ target }) => target.windowId),
-    ['a'],
+    f.opened.map(({ target }) => target.terminalId),
+    [terminal('a')],
   )
   for (let channel = 6; channel < 200; channel++)
     f.socket.say({ type: 'open', channel, ...target('c') })
@@ -152,7 +151,7 @@ test('either side ends a channel alone; the socket closing ends the rest', () =>
   assert.deepEqual(f.socket.sent, [{ type: 'close', channel: 1, ack: 0 }])
   assert.deepEqual([a!.channel.readyState, b!.channel.readyState, c!.channel.readyState], [3, 3, 1])
   // The number is free again, though a browser does not reuse one.
-  f.socket.say({ type: 'open', channel: 0, ...target('again') })
+  f.socket.say({ type: 'open', channel: 0, ...target('new') })
   assert.equal(f.opened.length, 5)
   f.socket.readyState = 3
   f.socket.emit('close')
@@ -175,8 +174,8 @@ test('one authentication serves every channel of the socket', async (t) => {
       (token) => token === 'valid',
       (token) => {
         accepted.push(token)
-        serveTerminalChannels(link, (channel, { windowId }) => {
-          targets.push(windowId)
+        serveTerminalChannels(link, (channel, { terminalId }) => {
+          targets.push(terminalId)
           channel.send({ type: 'status', status: 'connecting' })
           channel.send(Uint8Array.of(7))
         })
@@ -206,7 +205,7 @@ test('one authentication serves every channel of the socket', async (t) => {
     client.send(JSON.stringify({ type: 'open', channel, ...target(`w${channel}`) }))
   while (received.length < 6) await once(client, 'message')
   assert.deepEqual(accepted, ['valid'])
-  assert.deepEqual(targets, ['w0', 'w1', 'w2'])
+  assert.deepEqual(targets, ['w0', 'w1', 'w2'].map(terminal))
   assert.deepEqual(
     received,
     [0, 1, 2].flatMap((channel) => [
@@ -225,7 +224,7 @@ test('channels opened before authentication are never attached', async (t) => {
     authenticateWebSocket(
       socket,
       (token) => token === 'valid',
-      () => serveTerminalChannels(link, (_, { windowId }) => void targets.push(windowId)),
+      () => serveTerminalChannels(link, (_, { terminalId }) => void targets.push(terminalId)),
     )
   })
   await once(server, 'listening')

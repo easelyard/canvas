@@ -39,11 +39,11 @@ export function parseWriteMark(header: string | undefined): WriteMark {
 
 /**
  * A page sends a keepalive copy of a save that may not survive its closing, so two of its writes
- * to one resource can arrive in either order. Each field keeps the newest write of each page;
+ * to one subject can arrive in either order. Each field keeps the newest write of each page;
  * writes of different pages are not ordered against each other.
  *
  * The record matters only while writes of one page cross in flight, so it lives in memory and
- * forgets the resources written longest ago.
+ * forgets the subjects written longest ago.
  */
 export class WriteOrder {
   private readonly applied = new Map<string, Map<string, number>>()
@@ -53,18 +53,14 @@ export class WriteOrder {
     this.limit = limit
   }
 
-  /** The fields of `resource` that no newer write of the same page has stored. */
-  fresh<Field extends string>(
-    mark: WriteMark,
-    resource: string,
-    fields: readonly Field[],
-  ): Field[] {
-    const known = this.applied.get(key(mark, resource))
+  /** The fields of `subject` that no newer write of the same page has stored. */
+  fresh<Field extends string>(mark: WriteMark, subject: string, fields: readonly Field[]): Field[] {
+    const known = this.applied.get(key(mark, subject))
     return fields.filter((field) => (known?.get(field) ?? 0) < mark.sequence)
   }
   /** The write stored these fields. */
-  record(mark: WriteMark, resource: string, fields: readonly string[]) {
-    const id = key(mark, resource),
+  record(mark: WriteMark, subject: string, fields: readonly string[]) {
+    const id = key(mark, subject),
       known = this.applied.get(id) ?? new Map<string, number>()
     for (const field of fields) known.set(field, Math.max(known.get(field) ?? 0, mark.sequence))
     this.applied.delete(id)
@@ -75,4 +71,4 @@ export class WriteOrder {
     }
   }
 }
-const key = (mark: WriteMark, resource: string) => `${mark.page} ${resource}`
+const key = (mark: WriteMark, subject: string) => `${mark.page} ${subject}`

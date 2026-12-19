@@ -10,11 +10,11 @@ import UPopover from '@nuxt/ui/components/Popover.vue'
 import { paneLabel, paneName, statusColor, statusLabel } from '../../utils/status'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import StatusDot from '../StatusDot.vue'
-import type { PaneResource, ProgramStatus } from '../../api/types'
+import type { PaneSnapshot, ProgramStatus } from '../../api/types'
 
 const { t } = useI18n()
 const props = defineProps<{
-  panes: PaneResource[]
+  panes: PaneSnapshot[]
   status: ProgramStatus
   available: boolean
   connection: 'connecting' | 'connected' | 'disconnected' | 'closed'

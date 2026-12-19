@@ -4,7 +4,7 @@ export interface CaptureDescriptor {
   /** Root-relative path inside this capture, including its query and fragment. */
   path: string
   title: string
-  windowId: string
+  terminalId: string
   preview?: 'static'
 }
 export interface CaptureState {

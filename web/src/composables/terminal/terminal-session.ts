@@ -62,7 +62,7 @@ export interface CompletionFrame {
  * host, and a maximize or a canvas switch moves it to another host with its screen intact.
  */
 export interface Session {
-  resource: { runtimeId: string; spaceId: string; windowId: string }
+  target: { runtimeId: string; terminalId: string }
   /** The window's name in the diagnostic log. */
   logId: LogId
   state: TerminalStatus
@@ -156,15 +156,6 @@ export interface Session {
 }
 
 export const sessions = new Map<string, Session>()
-export const sessionKey = (resource: Session['resource']) =>
-  `${resource.runtimeId}\u0000${resource.spaceId}\u0000${resource.windowId}`
-/** Every session of a native window: one per space it has been seen in. */
-export function* windowSessions(runtimeId: string, windowId: string) {
-  for (const session of sessions.values())
-    if (session.resource.runtimeId === runtimeId && session.resource.windowId === windowId)
-      yield session
-}
-
 export function contentFocusable(session: Session) {
   return !session.editing && !session.appShowing && (!session.mobile || session.magnified)
 }
@@ -253,8 +244,8 @@ export function afterPaint(session: Session, run: () => void) {
  * The screen this browser shows of a window, while what it shows is the screen it last
  * received: a read of it then describes exactly what the user sees.
  */
-export function shownScreen(resource: Session['resource']) {
-  const session = sessions.get(sessionKey(resource))
+export function shownScreen(target: { terminalId: string }) {
+  const session = sessions.get(target.terminalId)
   if (
     !session ||
     session.mirror.revision < 0 ||

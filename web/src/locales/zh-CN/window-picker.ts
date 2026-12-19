@@ -1,1 +1,1 @@
-export default { selectGroup: '选择 {name} 的窗口', added: '已加入' }
+export default { selectGroup: '选择 {name} 的终端', added: '已加入' }
