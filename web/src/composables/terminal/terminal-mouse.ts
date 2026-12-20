@@ -74,12 +74,13 @@ export function bindTerminalMouse(surface: HTMLElement, options: MouseOptions) {
   const press = (event: MouseEvent) => {
     // The hidden input keeps the keyboard: a press on the grid must not take focus from it.
     event.preventDefault()
-    if (event.button > 1 || held || !options.active() || options.withholds(event)) return
+    if (event.button > 1 || held || options.withholds(event)) return
     const cell = at(event)
     if (event.button === 0 && options.selects(event)) {
       held = 'select'
       options.selection.begin(cell, event.detail)
     } else {
+      if (!options.active()) return
       held = event.button === 0 ? 'left' : 'middle'
       last = cell
       report('press', held, cell, event)

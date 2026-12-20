@@ -135,7 +135,11 @@ function release(event: PointerEvent) {
               :style="{ background: selected?.color ?? (preview && color(preview)) }"
             />
             <span v-if="selected" class="max-w-1/2 shrink-0 truncate">{{ selected.name }}</span>
-            <WindowTitle v-if="preview?.type === 'terminal'" :window="preview.data" />
+            <WindowTitle
+              v-if="preview?.type === 'terminal'"
+              class="flex-1"
+              :window="preview.data"
+            />
             <span v-else-if="preview" class="truncate">
               {{
                 preview.type === 'note'

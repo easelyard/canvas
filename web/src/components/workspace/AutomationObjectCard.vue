@@ -97,7 +97,7 @@ async function change(value: string) {
       @click="emit('open')"
     />
     <header :title="holdHint">
-      <PlaceLink v-bind="label" />
+      <PlaceLink class="object-title" v-bind="label" />
       <AutomationBanner
         v-if="held || item.edit?.undo"
         compact
@@ -125,3 +125,11 @@ async function change(value: string) {
     />
   </article>
 </template>
+
+<style scoped>
+.automation-card .object-title {
+  color: var(--ui-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+</style>

@@ -23,7 +23,9 @@ const title = computed(() =>
 
 <style scoped>
 .window-title {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -35,10 +37,6 @@ const title = computed(() =>
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-}
-.window-title:has(.terminal-live-title) .terminal-tab-name {
-  max-width: 40%;
-  flex-shrink: 0;
 }
 .terminal-live-title {
   color: var(--window-title-color, var(--ui-text-muted));

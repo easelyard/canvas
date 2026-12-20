@@ -10,6 +10,7 @@ import type { TerminalReconnect } from '../../utils/terminal/terminal-reconnect.
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import type { TerminalView } from '../../utils/terminal/terminal-view.ts'
 import type { TerminalUploads, TerminalUploadState } from '../../utils/terminal/uploads.ts'
+import { windowAutomation } from './window-automation.ts'
 import type { CellPainter } from './cell-painter.ts'
 import type { bindDesktopInput } from './desktop-input.ts'
 import type { bindMobileInput } from './mobile-input.ts'
@@ -213,6 +214,10 @@ export function setState(session: Session, state: TerminalStatus) {
       tells = logged(next)
     if (JSON.stringify(told) !== JSON.stringify(tells)) log('state', { w: session.logId, ...tells })
   }
+  if (state.readOnly && session.shiftPaste !== undefined) {
+    clearTimeout(session.shiftPaste)
+    session.shiftPaste = undefined
+  }
   session.desktopInput?.refresh()
   session.keyboardLock?.refresh()
   session.touchpad.refresh()
@@ -228,9 +233,19 @@ export function setModifiers(session: Session, modifiers: Partial<TerminalModifi
   }
   setState(session, { ...session.state, modifiers: session.modifiers })
 }
+/** A browser can claim input from another browser, but only an explicit release ends a takeover. */
+export function takenOver(session: Session) {
+  return !!windowAutomation(session.target.terminalId)?.takeover
+}
 /** Take input control of the window for this browser. */
 export function claimFocus(session: Session) {
-  if (!interactive(session) || !online(session) || maximizedElsewhere(session)) return
+  if (
+    !interactive(session) ||
+    !online(session) ||
+    maximizedElsewhere(session) ||
+    takenOver(session)
+  )
+    return
   session.connection!.send({ type: 'focus' })
   setState(session, { ...session.state, readOnly: false })
 }

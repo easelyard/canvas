@@ -182,6 +182,7 @@ const adopted = hasTerminalFrame(props.data)
 const status = ref<TerminalStatus>(
   adopted ? { status: 'connected', screenReady: true } : { status: 'connecting' },
 )
+const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
 const closed = computed(() => props.data.closed || status.value.status === 'closed')
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
@@ -574,6 +575,9 @@ watch(
   },
   { flush: 'sync' },
 )
+watch(takenOver, (held) => {
+  if (held && mobileFocus.value && status.value.keyboardRequested) terminal?.blur()
+})
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal?.blur()
   else if (composerOpen.value) composerPanel.value?.claimKeyboard()
@@ -753,6 +757,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
               : 'terminal.action.showKeyboard',
           ),
           icon: 'i-lucide-keyboard',
+          disabled: takenOver.value,
           onSelect: toggleKeyboard,
         },
       ]
@@ -947,6 +952,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           <template #keyboard>
             <UButton
               class="terminal-keyboard"
+              :disabled="takenOver"
               icon="i-lucide-keyboard"
               :title="
                 status.keyboardRequested
@@ -1146,7 +1152,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :hold-input="holdInput"
           :error="composerError"
           :sending="composerSending"
-          :read-only="!!windowAutomation(data.terminalId)?.takeover"
+          :read-only="takenOver"
           @close="closeComposer(true)"
           @send="sendComposer"
           @edited="composerError = ''"
@@ -1301,7 +1307,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
     <MobileKeyboard
       v-if="mobileFocus && !showApp"
       :session-key="data.terminalId"
-      :disabled="!data.available || status.status !== 'connected' || maximizedElsewhere"
+      :disabled="
+        !data.available || status.status !== 'connected' || maximizedElsewhere || takenOver
+      "
       :modifiers="modifiers"
       :touch-mode="status.touchMode || 'scroll'"
       :keyboard-mode="status.keyboardMode || 'system'"

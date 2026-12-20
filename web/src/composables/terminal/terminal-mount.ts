@@ -16,7 +16,7 @@ import { bindTerminalKeyboardLock } from './terminal-keyboard-lock.ts'
 import {
   blurTerminal,
   focusTerminal,
-  operable,
+  canWrite,
   sendInput,
   sendTerminalKey,
 } from './terminal-keys.ts'
@@ -109,7 +109,7 @@ export function mountTerminal(
   session.keyboardLock?.dispose()
   session.keyboardLock = bindTerminalKeyboardLock(
     inputElement(session)!,
-    () => !!session.host?.isConnected && operable(session) && !session.state.readOnly,
+    () => !!session.host?.isConnected && canWrite(session),
   )
   session.listeners.add(listener)
   if (options.closed) windowRemoved(session)

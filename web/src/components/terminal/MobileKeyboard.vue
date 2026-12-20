@@ -584,7 +584,7 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
-        :disabled="composing"
+        :disabled="inactive"
         :aria-label="switchLabel"
         :title="switchLabel"
         :aria-pressed="keyboardMode === 'builtin'"

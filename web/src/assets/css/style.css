@@ -445,14 +445,6 @@ html {
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.terminal-notice.terminal-banner-compact {
-  position: relative;
-  z-index: 2;
-  inset: auto;
-  transform: none;
-  flex: none;
-  margin-inline-start: auto;
-}
 .terminal-banner-label {
   min-width: 0;
   overflow: hidden;

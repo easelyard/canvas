@@ -17,6 +17,7 @@ import {
   maximizedElsewhere,
   online,
   setModifiers,
+  takenOver,
   type Session,
 } from './terminal-session.ts'
 
@@ -32,6 +33,9 @@ export function operable(session: Session) {
     !session.state.linkDoubt
   )
 }
+export function canWrite(session: Session) {
+  return operable(session) && !session.state.readOnly && !takenOver(session)
+}
 /** A single key of a US keyboard; other text is an input method's and takes no modifiers. */
 const typedCharacter = (data: string) => /^[\x20-\x7e]$/.test(data)
 
@@ -41,8 +45,7 @@ const typedCharacter = (data: string) => /^[\x20-\x7e]$/.test(data)
  */
 export function sendInput(session: Session, data: string, typed = true) {
   const connection = session.connection
-  const writable = () =>
-    session.connection === connection && operable(session) && !session.state.readOnly
+  const writable = () => session.connection === connection && canWrite(session)
   if (!data || !writable()) return
   if (typed) session.selection.clear()
   // One character typed while the touch modifiers are latched is that key pressed with them.
@@ -66,7 +69,7 @@ export function sendInput(session: Session, data: string, typed = true) {
 }
 /** Input from a deliberate act on this view, which takes control of the window first. */
 export function sendTerminalData(session: Session, data: string) {
-  if (!data || !operable(session)) return false
+  if (!data || !operable(session) || takenOver(session)) return false
   setModifiers(session)
   claimFocus(session)
   sendInput(session, data)
@@ -106,7 +109,6 @@ export function inputFocused(session: Session, focused: boolean) {
     session.nativeKey = undefined
     setModifiers(session)
   } else claimFocus(session)
-  session.painter.setFocus(focused)
   sendInput(session, encodeFocus(focused), false)
 }
 
@@ -130,6 +132,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     setModifiers(session)
     return 'native'
   }
+  if (takenOver(session)) return session.clipboard.key(event) ?? 'sent'
   const shiftPaste =
     event.ctrlKey &&
     event.shiftKey &&
@@ -144,16 +147,16 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
   ) {
     const input = inputElement(session)
     clearTimeout(session.shiftPaste)
-    session.shiftPaste = setTimeout(() => {
-      session.shiftPaste = undefined
+    const request = (session.shiftPaste = setTimeout(() => {
       if (document.activeElement !== input) return
       void navigator.clipboard?.readText?.().then(
         (text) => {
-          if (text && document.activeElement === input) pasteText(session, text)
+          if (text && session.shiftPaste === request && document.activeElement === input)
+            pasteText(session, text)
         },
         () => {},
       )
-    }, 150)
+    }, 150))
   }
   if (!(shiftPaste && session.settings.shiftPaste === 'terminal')) {
     const clipboard = session.clipboard.key(event)

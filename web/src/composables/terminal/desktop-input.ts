@@ -4,6 +4,7 @@ import { encodeKey } from '../../utils/terminal/terminal-encoder.ts'
 
 interface DesktopInputOptions {
   active(): boolean
+  readOnly?(): boolean
   /** Bytes for the terminal. */
   send(data: string): void
   /**
@@ -127,6 +128,16 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
   parent.append(element)
   const refresh = () => {
     element.tabIndex = options.active() ? 0 : -1
+    const readOnly = !!options.readOnly?.()
+    if (element.readOnly === readOnly) return
+    element.readOnly = readOnly
+    if (readOnly) {
+      clearTimeout(commitTimer)
+      commitTimer = undefined
+      composing = false
+      element.value = ''
+      options.preedit?.('')
+    }
   }
   refresh()
   return {

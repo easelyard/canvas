@@ -18,6 +18,11 @@ const props = defineProps<{
 const { t } = useI18n()
 const automation = useAutomation()
 const touch = useMobileLayout()
+const button = computed(() =>
+  props.compact
+    ? ({ variant: 'ghost', size: 'xs' } as const)
+    : ({ variant: 'soft', size: touch.value ? 'md' : 'xs' } as const),
+)
 const banner = computed(() => {
   const { terminal, edit, compact } = props
   // A session card supplies only its own held terminal, even when no window is mounted.
@@ -54,8 +59,14 @@ const banner = computed(() => {
   <div
     v-if="banner"
     v-card-control
-    class="terminal-notice terminal-banner"
-    :class="{ 'terminal-banner-warning': banner.active, 'terminal-banner-compact': compact }"
+    :class="
+      compact
+        ? [
+            'relative z-2 ms-auto flex shrink-0 items-center gap-1',
+            banner.active ? 'text-warning' : 'text-muted',
+          ]
+        : ['terminal-notice terminal-banner', { 'terminal-banner-warning': banner.active }]
+    "
     role="status"
   >
     <UIcon
@@ -68,16 +79,14 @@ const banner = computed(() => {
       <UButton
         v-if="banner.reclaim"
         :color="banner.active ? 'warning' : 'neutral'"
-        variant="soft"
-        :size="touch ? 'md' : 'xs'"
+        v-bind="button"
         :label="t(banner.active ? 'automation.takeBack' : 'automation.exclusiveEnd')"
         @click="banner.reclaim()"
       />
       <UButton
         v-if="edit?.undo"
         color="neutral"
-        variant="soft"
-        :size="touch ? 'md' : 'xs'"
+        v-bind="button"
         icon="i-lucide-undo-2"
         :title="t(edit.active ? 'automation.stopUndo' : 'common.undo')"
         :aria-label="t(edit.active ? 'automation.stopUndo' : 'common.undo')"

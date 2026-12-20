@@ -7,6 +7,7 @@ import {
   interactive,
   setModifiers,
   setState,
+  takenOver,
   type Session,
 } from './terminal-session.ts'
 
@@ -25,6 +26,7 @@ export function bindKeyboard(session: Session) {
         interactive(session) &&
         session.state.status !== 'closed' &&
         !(session.state.presentation?.maximized && !session.state.presentation.owned),
+      readOnly: () => takenOver(session),
       send: (data) => sendInput(session, data),
       key: (event) => handleKey(session, event),
       paste: (text) => pasteText(session, text),
@@ -62,7 +64,8 @@ export function bindKeyboard(session: Session) {
     })
   }
   session.keyboard = bindMobileKeyboard(input.element, {
-    active: () => session.mobile && session.magnified && !!session.host?.isConnected,
+    active: () =>
+      session.mobile && session.magnified && !!session.host?.isConnected && !takenOver(session),
     changed: keyboardChanged,
     setEditable: input.setEditable,
     finishEditing: input.finishEditing,

@@ -6,13 +6,16 @@ import { t } from '../../plugins/i18n.ts'
 import { TerminalClipboard } from '../../utils/clipboard.ts'
 import { emptyModifiers } from '../../utils/terminal/terminal-input.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
-import { TerminalReconnect } from '../../utils/terminal/terminal-reconnect.ts'
+import {
+  TerminalReconnect,
+  terminalInputHasFocus,
+} from '../../utils/terminal/terminal-reconnect.ts'
 import { bindTerminalTouch } from '../../utils/terminal/terminal-touch.ts'
 import { TerminalUploads } from '../../utils/terminal/uploads.ts'
 import { pendingWrites } from '../pending-writes.ts'
 import { CellPainter } from './cell-painter.ts'
 import { openTerminalLink } from './terminal-files.ts'
-import { focusTerminal, operable, sendInput } from './terminal-keys.ts'
+import { canWrite, focusTerminal, sendInput } from './terminal-keys.ts'
 import {
   schedulePresentation,
   terminalFont,
@@ -23,7 +26,6 @@ import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-foc
 import {
   contentFocusable,
   inputElement,
-  interactive,
   maximizedElsewhere,
   online,
   setState,
@@ -65,8 +67,7 @@ export function createSession(
   })
   const selection = new TerminalSelection(mirror, painter)
   /** May send pointer input: the user controls the window from this view. */
-  const pointing = () =>
-    operable(session) && !session.state.readOnly && !session.state.transitioning
+  const pointing = () => canWrite(session) && !session.state.transitioning
   const cell = (x: number, y: number) => painter.cellAt(x, y)
   const send = (data: string) => sendInput(session, data)
   const rowHeight = () =>
@@ -94,6 +95,8 @@ export function createSession(
     state: { status: 'connecting' },
     listeners: new Set(),
     changed: () => {
+      // Control can change without a DOM focus event.
+      painter.setFocus(canWrite(session) && terminalInputHasFocus(inputElement(session)))
       refreshUploads(session)
       refreshReadFocus()
     },
@@ -147,8 +150,7 @@ export function createSession(
           session.state.presentation?.maximized &&
           (!session.state.presentation.owned || !session.magnified)
         ),
-      controlsInput: () =>
-        interactive(session) && session.state.status === 'connected' && !session.state.readOnly,
+      controlsInput: () => canWrite(session),
       focused: () => document.activeElement === inputElement(session),
       selection: () => selection.text,
       selects,
