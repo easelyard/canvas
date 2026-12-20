@@ -18,11 +18,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const automation = useAutomation()
 const touch = useMobileLayout()
-const button = computed(() =>
-  props.compact
-    ? ({ variant: 'ghost', size: 'xs' } as const)
-    : ({ variant: 'soft', size: touch.value ? 'md' : 'xs' } as const),
-)
+const buttonSize = computed(() => (touch.value && !props.compact ? 'md' : 'xs'))
 const banner = computed(() => {
   const { terminal, edit, compact } = props
   // A session card supplies only its own held terminal, even when no window is mounted.
@@ -79,14 +75,16 @@ const banner = computed(() => {
       <UButton
         v-if="banner.reclaim"
         :color="banner.active ? 'warning' : 'neutral'"
-        v-bind="button"
+        variant="soft"
+        :size="buttonSize"
         :label="t(banner.active ? 'automation.takeBack' : 'automation.exclusiveEnd')"
         @click="banner.reclaim()"
       />
       <UButton
         v-if="edit?.undo"
         color="neutral"
-        v-bind="button"
+        variant="soft"
+        :size="buttonSize"
         icon="i-lucide-undo-2"
         :title="t(edit.active ? 'automation.stopUndo' : 'common.undo')"
         :aria-label="t(edit.active ? 'automation.stopUndo' : 'common.undo')"
