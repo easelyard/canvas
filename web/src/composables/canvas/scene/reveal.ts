@@ -1,5 +1,5 @@
-import { computed, nextTick, shallowRef, watch } from 'vue'
 import type { Node } from '@vue-flow/core'
+import { computed, nextTick, shallowRef, watch } from 'vue'
 import { apiContext, isCurrentApi } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { notificationSurface } from '../../notifications/notification-surface.ts'
@@ -51,6 +51,13 @@ export function useWindowReveal(scene: CanvasScene) {
     assetId: string
     seq: number
   }>()
+  const assetFocus = shallowRef<{ focus: string; focusSeq: number }>()
+  watch(
+    () => shell.featurePage,
+    () => {
+      assetFocus.value = undefined
+    },
+  )
   let assetRevealSeq = 0
   let intent = 0
 
@@ -99,9 +106,8 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!online(target) || !holds(canvasId, target)) return
     reveal.value = { canvasId, target, pending: true }
     shell.closePanels()
-    if (canvasId !== scene.route.canvasId.value) return scene.visit(canvasId)
+    if (shell.featurePage || canvasId !== scene.route.canvasId.value) return scene.visit(canvasId)
     scene.morph.cancel()
-    shell.featurePage = null
     scene.graph.rebuild()
     await nextTick()
     if (isCurrentApi(context) && started === intent) void show()
@@ -119,7 +125,7 @@ export function useWindowReveal(scene: CanvasScene) {
     )
   }
   /** Centre the revealed window (maximize it on touch) once its card is measured. */
-  async function show() {
+  async function show(animate = true) {
     const request = reveal.value
     if (
       !request?.pending ||
@@ -137,9 +143,8 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!getNodesInitialized.value.some((node) => node.id === card.id)) return
     const settled = (reveal.value = { ...request, pending: false })
     // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
-    if (shell.mobile) await scene.camera.centre(card)
-    else await scene.camera.show(card)
-    if (reveal.value !== settled) return
+    if (!(await scene.camera.show(card, animate && !shell.mobile)) || reveal.value !== settled)
+      return
     const { paneId, ...window } = request.target
     scene.focus.selected.value = window
     // A pane named by the place the user came from (an agent in a list) becomes the window's
@@ -202,51 +207,22 @@ export function useWindowReveal(scene: CanvasScene) {
       box.bottom <= stage.bottom + pad
     )
   }
-  /** VueFlow never resolves an interrupted glide; bound the wait so opening cannot stall. */
-  function settleCamera(move: Promise<unknown> | undefined, ms: number) {
-    if (!move) return Promise.resolve()
-    if (ms <= 0) return move.then(() => undefined)
-    return Promise.race([
-      move.then(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, ms + 30)),
-    ])
-  }
-  async function bringCardIntoView(card: Node, target: WindowFocus) {
-    if (scene.paging.active.value) {
-      if (scene.paging.current.value?.id !== target.terminalId) {
-        scene.paging.showWindow(card.data)
-        await settleCamera(scene.paging.fit(true), scene.reducedMotion.value ? 0 : 200)
-      }
-      return
-    }
-    if (!cardInView(card.id)) {
-      scene.camera.resetGesture()
-      const ms = scene.reducedMotion.value ? 0 : 200
-      await settleCamera(scene.camera.centre(card, ms), ms)
-    }
-  }
   /** Opens a global Feature page cleanly: leaves layout editing, drops hidden focus and closes any overlay. */
   async function openFeaturePage(
-    feature: FeaturePage['feature'],
+    feature: FeaturePage,
     focusId?: string,
     options?: { fromNotice?: boolean },
   ) {
     if (!scene.view.features.includes(feature)) return
     if (options?.fromNotice && !available.value) return
     const context = apiContext()
-    if (!(await scene.layout.leave()) || !isCurrentApi(context)) return
-    if (options?.fromNotice && !available.value) return
     if (options?.fromNotice) scene.dialogs.closeSettings()
-    cancel()
-    const started = intent
-    scene.focus.clearContent()
-    if (scene.focus.maximized.value) await scene.focus.close()
-    if (!isCurrentApi(context) || started !== intent) return
     shell.closePanels()
-    shell.featurePage = {
-      feature,
-      ...(focusId ? { focus: focusId, seq: ++assetRevealSeq } : {}),
-    }
+    await scene.camera.save()
+    if (!isCurrentApi(context)) return
+    await scene.route.feature(feature, feature === 'assets' ? undefined : focusId)
+    if (feature === 'assets' && shell.featurePage === 'assets' && isCurrentApi(context))
+      assetFocus.value = focusId ? { focus: focusId, focusSeq: ++assetRevealSeq } : undefined
   }
   /** Opens the global Assets page on `assetId`, closing any maximized overlay first. */
   async function openAssetPage(assetId: string) {
@@ -286,9 +262,7 @@ export function useWindowReveal(scene: CanvasScene) {
       shell.closePanels()
       if (action.mode === 'canvas' && canvasCard) {
         const started = ++intent
-        await bringCardIntoView(canvasCard, {
-          terminalId: action.terminalId,
-        })
+        if (!cardInView(canvasCard.id) && !(await scene.camera.show(canvasCard))) return
         if (
           !isCurrentApi(context) ||
           started !== intent ||
@@ -416,6 +390,7 @@ export function useWindowReveal(scene: CanvasScene) {
     openNotice,
     openAssetPage,
     openFeaturePage,
+    assetFocus,
     show,
     jump,
     finishJump,

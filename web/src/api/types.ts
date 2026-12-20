@@ -4,7 +4,6 @@ import type { NavigationOrder } from '../../../shared/navigation-order.ts'
 import type { ProgramStatus } from '../../../shared/status.ts'
 import type { WindowProgress } from '../../../shared/window-metadata.ts'
 import type { CompletionToken } from '../../../shared/completion.ts'
-import type { CanvasDirection, CanvasEntry } from '../utils/canvas/canvas-jump.ts'
 import type { AssetSummary, AssetView } from '../../../shared/assets.ts'
 export type { ProgramStatus } from '../../../shared/status.ts'
 
@@ -151,40 +150,17 @@ export interface TerminalData {
   overview: boolean
   focus: boolean
   mobile?: boolean
-  newWindow?: { pending(): boolean; create(): void }
-  canvasJump?: {
-    /** The canvases beside this one that also hold the window. */
-    previous?: CanvasEntry
-    next?: CanvasEntry
-    go(direction: CanvasDirection, focus: 'terminal' | 'button' | undefined): void
-  }
-  onAction: (action: string, id: string) => void
-  onResize: (id: string, width: number, height: number, x?: number, y?: number) => void
-  onResizeStart: (id: string, bounds: Omit<NodeLayout, 'id'>) => void
+  nativeSpaceId?: string
 }
-export interface NoteData extends NoteCanvasNode {
+interface CardData {
   canvasId: string
-  zoomKey: string
-  scrollKey: string
-  canPersistView: () => boolean
-  mobile?: boolean
-  focus?: boolean
-  onResize: (id: string, width: number, height: number, x?: number, y?: number) => void
-  onResizeStart: (id: string, bounds: Omit<NodeLayout, 'id'>) => void
-  onChange: (id: string, patch: NotePatch) => void
-  onAttachment: (value: import('../composables/notes/note-uploads.ts').NoteInsertion) => void
-  onFlush: () => void
-  onAction: (action: string, id: string) => void
-}
-export interface AssetData extends AssetCanvasNode {
-  zoomKey: string
   instanceKey: string
-  canvasId: string
-  canPersistView: () => boolean
-  mobile?: boolean
-  focus?: boolean
-  onResize: TerminalData['onResize']
-  onResizeStart: (id: string, bounds: Omit<NodeLayout, 'id'>) => void
-  onRemove: (id: string) => void
-  onAction?: (action: string, id: string) => void
+  revision: number
+  zoomKey: string
+  mobile: boolean
+  focus: boolean
 }
+export interface NoteData extends NoteCanvasNode, CardData {
+  scrollKey: string
+}
+export interface AssetData extends AssetCanvasNode, CardData {}

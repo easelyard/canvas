@@ -1,5 +1,11 @@
 import { watch } from 'vue'
-import { createRouter, createWebHashHistory, type RouteLocationRaw } from 'vue-router'
+import {
+  createRouter,
+  createWebHashHistory,
+  type RouteLocationRaw,
+  type RouteLocationNormalized,
+} from 'vue-router'
+import { idSource } from '../../../shared/ids.ts'
 import {
   canvasPattern,
   locationQuery,
@@ -28,10 +34,9 @@ function lastRoute(instance: string): RouteLocationRaw {
 const known = (id: unknown): id is string =>
   typeof id === 'string' && instances.value.some((instance) => instance.id === id)
 
-/**
- * The address names a saved instance and one of its canvases; the camera rides in the
- * query. Signing in is a state of the instance, not a page, so it has no route.
- */
+const detail = ({ params }: RouteLocationNormalized) => ({ focus: params.focus })
+
+// Feature pages share their parent canvas and its camera. Only the child view changes.
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -50,6 +55,31 @@ export const router = createRouter({
       path: `/i/:instance(${instancePattern})/:canvas(${canvasPattern})`,
       name: 'canvas',
       component: () => import('../pages/WorkspacePage.vue'),
+      children: [
+        {
+          name: 'assets',
+          path: 'assets',
+          component: () => import('../components/files/AssetTimeline.vue'),
+        },
+        {
+          name: 'notes',
+          path: `notes/:focus(${idSource('note')})?`,
+          component: () => import('../components/notes/NotesPage.vue'),
+          props: detail,
+        },
+        {
+          name: 'devices',
+          path: `devices/:focus(${idSource('device')})?`,
+          component: () => import('../components/workspace/DevicesPage.vue'),
+          props: detail,
+        },
+        {
+          name: 'automation',
+          path: `automation/:focus(${idSource('session')})?/:objectId?`,
+          component: () => import('../components/workspace/AutomationPage.vue'),
+          props: (route) => ({ ...detail(route), objectId: route.params.objectId }),
+        },
+      ],
     },
     { path: '/:unmatched(.*)*', redirect: '/' },
   ],

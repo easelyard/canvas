@@ -4,6 +4,8 @@ import { apiContext, isCurrentApi, orderedWrite, requireCurrentApi, segment } fr
 import { createAutosave } from '../utils/autosave.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
+import type { NoteInsertion } from '../composables/notes/note-uploads.ts'
+import { insertNoteContent, NOTE_LIMIT } from '../utils/notes/note-document.ts'
 import {
   createKeepaliveCopies,
   guardPageExit,
@@ -37,7 +39,7 @@ export const useEditsStore = defineStore('edits', () => {
   let draftBase = ''
   /** A staged layout draft counts as unsaved work when the page is closed. */
   let unsavedDraft = () => false
-  const noteChanged = createEventHook<string>()
+  const noteChanged = createEventHook<{ id: string; patch: NotePatch }>()
 
   const unsavedNotes = () => [...savingNotes.values(), ...pendingNotes.values()]
   function checkpoint() {
@@ -102,8 +104,19 @@ export const useEditsStore = defineStore('edits', () => {
     checkpoint()
     pendingWrites.start(id)
     noteTimers.schedule(id, () => void flushNotes(undefined, { force: false }))
-    void noteChanged.trigger(id)
+    void noteChanged.trigger({ id, patch: changed })
   }
+  // An upload may finish after the editor has switched to another note.
+  function noteAttachment(id: string) {
+    return (value: NoteInsertion) => {
+      const note = workspace.noteById(id)
+      if (!note) return
+      const content = insertNoteContent(note.content, value)
+      if (content.length > NOTE_LIMIT) notify.error(t('panels.note.tooLong'))
+      else editNote(id, { content })
+    }
+  }
+
   const writeNote = (edit: NoteEdit, keepalive: boolean, context = apiContext()) =>
     orderedWrite<NoteCanvasNode>(
       `/api/notes/${segment(edit.id)}`,
@@ -296,6 +309,7 @@ export const useEditsStore = defineStore('edits', () => {
     noteDrafts,
     settle,
     editNote,
+    noteAttachment,
     flushNotes,
     editLayout,
     flushLayout,

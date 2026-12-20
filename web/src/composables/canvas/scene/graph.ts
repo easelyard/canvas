@@ -1,19 +1,17 @@
-import { computed, ref, watch } from 'vue'
-import type { Node, NodeChange, NodePositionChange } from '@vue-flow/core'
+import { computed, ref, toRaw, watch } from 'vue'
+import { dequal } from 'dequal/lite'
+import type { Node, NodePositionChange } from '@vue-flow/core'
 import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiRevision } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { defaultWindowSize } from '../../../../../shared/window-size.ts'
-import { notify } from '../../notify.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
 import { windowIsClosed } from '../../../utils/workspace/live-topology.ts'
-import { insertNoteContent, NOTE_LIMIT } from '../../../utils/notes/note-document.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
-import { adjacentCanvas } from '../../../utils/canvas/canvas-jump.ts'
 import { cardZoomKey } from '../../../utils/canvas/card-zoom.ts'
 import { useOrderTransition } from '../order-transition.ts'
 import {
@@ -45,7 +43,7 @@ export const windowNode = (nodes: readonly Node[], target: OverviewInteraction) 
 export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell, flow } = scene
   const { t, n, locale } = useI18n()
-  const { nodes, setNodes, ariaLiveMessage } = flow
+  const { nodes, setNodes, findNode, ariaLiveMessage } = flow
   /** Bumped to remount VueFlow after a maximized card returns to the canvas. */
   const key = ref(0)
   /** The first camera for this canvas has been applied; reorders may animate from here. */
@@ -91,36 +89,18 @@ export function useCanvasGraph(scene: CanvasScene) {
   function terminalData(node: TerminalCanvasNode, system = !scene.custom.value): TerminalData {
     const found = workspace.terminalFor(node.id)
     const runtimeId = found?.runtimeId ?? ''
-    const canvasId = scene.canvas.value?.id
-    const canvases = workspace.windowCanvases(node.id)
     const visual = windowVisualState(found?.listing, found?.window, workspace.freshStatuses)
     const closed = windowIsClosed(found?.listing, node.id, liveTerminalMetadata.value.get(node.id))
     return {
-      ...node,
       runtimeId,
+      width: node.width,
+      height: node.height,
       terminalId: node.id,
       preferenceKey: terminalIdentityKey(activeInstance.value.id, node.id),
-      newWindow:
-        canvasId && found
-          ? {
-              pending: () =>
-                scene.windows.creating.has(scene.windows.creationId(runtimeId, found.space.id)),
-              create: () =>
-                scene.windows.createWindow(runtimeId, found.space.id, {
-                  canvasId,
-                  anchor: { ...node },
-                  focusedId: scene.focus.terminal.value?.id,
-                }),
-            }
-          : undefined,
-      canvasJump: {
-        previous: adjacentCanvas(canvases, scene.route.canvasId.value, 'previous'),
-        next: adjacentCanvas(canvases, scene.route.canvasId.value, 'next'),
-        go: (direction, focus) => void scene.reveal.jump(node.id, direction, focus),
-      },
+      nativeSpaceId: found?.space.id,
       status: visual.status,
       statusFresh: visual.fresh,
-      ...(visual.fresh && found?.window?.progress ? { progress: found?.window.progress } : {}),
+      progress: visual.fresh ? found?.window?.progress : undefined,
       name:
         found?.window?.name ||
         cachedTerminalView(node.id)?.name ||
@@ -133,79 +113,63 @@ export function useCanvasGraph(scene: CanvasScene) {
       overview: system,
       focus: false,
       mobile: shell.mobile,
-      onAction: scene.cards.terminalAction,
-      onResize: scene.layout.resizeEnd,
-      onResizeStart: scene.layout.resizeStart,
     }
   }
-  /** Whether a card's reading position may still be stored: same account, card still there. */
-  function persists(id: string, type: 'note' | 'asset') {
-    const { id: instance, base } = activeInstance.value,
-      canvasId = scene.route.canvasId.value
-    return () =>
-      activeInstance.value.id === instance &&
-      activeInstance.value.base === base &&
+  /** Only persist reading positions for a card still present on this account. */
+  function persists({ revision, canvasId, id }: NoteData | AssetData) {
+    return (
+      apiRevision.value === revision &&
       !!workspace.state?.canvases
         .find((canvas) => canvas.id === canvasId)
-        ?.nodes.some((candidate) => candidate.id === id && candidate.type === type)
+        ?.nodes.some((candidate) => candidate.id === id)
+    )
   }
-  function noteData(node: NoteCanvasNode, focus = false): NoteData {
-    const canvasId = scene.route.canvasId.value,
-      instance = activeInstance.value.id
-    return {
-      ...node,
-      canvasId,
-      zoomKey: cardZoomKey(instance, node.id),
-      scrollKey: noteScrollKey(instance, canvasId, node.id),
-      mobile: shell.mobile,
-      focus,
-      onResize: scene.layout.resizeEnd,
-      onResizeStart: scene.layout.resizeStart,
-      canPersistView: persists(node.id, 'note'),
-      onAttachment: (value) => {
-        const latest = workspace.noteById(node.id)
-        if (!latest) return
-        const content = insertNoteContent(latest.content, value)
-        if (content.length > NOTE_LIMIT) notify.error(t('panels.note.tooLong'))
-        else edits.editNote(node.id, { content })
-      },
-      onChange: edits.editNote,
-      onFlush: () => void edits.flushNotes(canvasId),
-      onAction: scene.cards.cardAction,
-    }
-  }
-  function assetData(node: AssetCanvasNode, focus = false): AssetData {
+  function cardData<T extends NoteCanvasNode | AssetCanvasNode>(node: T, focus: boolean) {
     const instanceKey = activeInstance.value.id
     return {
       ...node,
-      zoomKey: cardZoomKey(instanceKey, node.id),
+      revision: apiRevision.value,
       instanceKey,
       canvasId: scene.route.canvasId.value,
+      zoomKey: cardZoomKey(instanceKey, node.id),
       mobile: shell.mobile,
       focus,
-      onResize: scene.layout.resizeEnd,
-      onResizeStart: scene.layout.resizeStart,
-      onRemove: (id) => void scene.cards.remove(id),
-      onAction: scene.cards.cardAction,
-      canPersistView: persists(node.id, 'asset'),
     }
+  }
+  function noteData(node: NoteCanvasNode, focus = false): NoteData {
+    const data = cardData(node, focus)
+    return { ...data, scrollKey: noteScrollKey(data.instanceKey, data.canvasId, node.id) }
+  }
+  function assetData(node: AssetCanvasNode, focus = false): AssetData {
+    return cardData(node, focus)
   }
 
   function cardNode(node: CanvasNode, data: object, system = false): Node {
     const editing = scene.layout.editing.value
+    const draggable = !system && (!shell.mobile || editing)
     return {
       id: node.id,
       type: node.type,
       position: { x: node.x, y: node.y },
       data,
+      class: scene.morph.nodeClass,
       style: { width: `${node.width}px`, height: `${node.height}px` },
-      draggable: !system && (!shell.mobile || editing),
+      draggable,
+      domAttributes: {
+        'aria-roledescription': t('app.card'),
+        'aria-describedby': shell.mobile
+          ? undefined
+          : draggable
+            ? 'canvas-card-move-help'
+            : 'canvas-card-select-help',
+      },
       selectable: !shell.mobile,
       dragHandle: editing ? '.card-layout-mask' : '.drag-handle',
     }
   }
   function terminalNode(node: TerminalCanvasNode, system = false): Node {
-    node = { ...node, ...workspace.windowSize(node.id), ...scene.layout.geometry(node.id) }
+    if (!system)
+      node = { ...node, ...workspace.windowSize(node.id), ...scene.layout.geometry(node.id) }
     return cardNode(node, terminalData(node, system), system)
   }
   function canvasNode(node: CanvasNode): Node {
@@ -236,11 +200,6 @@ export function useCanvasGraph(scene: CanvasScene) {
           .filter(Boolean)
           .join(' / '),
         available: !listing.error && !['offline', 'error', 'disconnected'].includes(listing.status),
-        pending: () => scene.windows.creating.has(id),
-        create: () =>
-          nativeSpaceId
-            ? scene.windows.createWindow(listing.id, nativeSpaceId)
-            : scene.windows.createSpace(listing.id),
       },
     }
   }
@@ -352,39 +311,16 @@ export function useCanvasGraph(scene: CanvasScene) {
   }
   /** Working set: recently used windows around a ring, most recent first. */
   function workingSetNodes(): Node[] {
-    const windows = new Map<string, Omit<TerminalCanvasNode, 'x' | 'y'>>()
-    for (const agent of workspace.workingSetEntries) {
-      const id = agent.terminalId
-      if (windows.has(id)) continue
-      windows.set(id, { type: 'terminal', id, ...workspace.windowSize(id) })
-    }
-    const cards = [...windows.values()]
+    const ids = new Set(workspace.workingSetEntries.map(({ terminalId }) => terminalId))
+    const cards = [...ids].map((id) => ({ id, ...workspace.windowSize(id) }))
     // Reads re-order the ring, not the cards: moving a card's element in the page would take the
     // keyboard from its terminal, so the cards keep one order and paging follows the ring's.
     return ringLayout(cards, ringPin)
-      .map((placed, index) => terminalNode({ ...cards[index]!, x: placed.x, y: placed.y }, true))
+      .map((placed) => terminalNode({ type: 'terminal', ...placed }, true))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
   }
 
-  // VueFlow has no locale API; its public attributes and live-message state
-  // let Canvas describe the existing keyboard behavior without replacing it.
-  function accessible<T extends Node>(node: T): T {
-    const card = isCard(node)
-    return {
-      ...node,
-      domAttributes: {
-        ...node.domAttributes,
-        'aria-roledescription': card ? t('app.card') : undefined,
-        'aria-describedby':
-          card && node.selectable !== false
-            ? node.draggable
-              ? 'canvas-card-move-help'
-              : 'canvas-card-select-help'
-            : undefined,
-      },
-    }
-  }
-  function announceMove(changes: NodeChange[]) {
+  function announceMove(moved: NodePositionChange[]) {
     const active = document.activeElement
     if (
       !(active instanceof HTMLElement) ||
@@ -392,14 +328,6 @@ export function useCanvasGraph(scene: CanvasScene) {
       !active.matches('.vue-flow__node, .vue-flow__nodesselection-rect')
     )
       return
-    const moved = changes.filter(
-      (change): change is NodePositionChange =>
-        change.type === 'position' &&
-        change.dragging === false &&
-        !!change.position &&
-        !!change.from &&
-        (change.position.x !== change.from.x || change.position.y !== change.from.y),
-    )
     const change = active.matches('.vue-flow__nodesselection-rect')
       ? moved[0]
       : moved.find((item) => item.id === active.dataset.id)
@@ -408,7 +336,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       ariaLiveMessage.value = t('app.cardsMoved', moved.length)
       return
     }
-    const node = nodes.value.find((item) => item.id === change.id)
+    const node = findNode(change.id)
     ariaLiveMessage.value = t('app.cardMoved', {
       name:
         node?.type === 'terminal'
@@ -421,36 +349,29 @@ export function useCanvasGraph(scene: CanvasScene) {
     })
   }
 
-  function commit(next: Node[]) {
-    const previous = new Map(
-      nodes.value.map((node) => [node.id, node as Node & { selected?: boolean }]),
-    )
-    setNodes(
-      next.map((node) =>
-        accessible({
-          ...node,
-          selected: previous.get(node.id)?.selected,
-          ...(scene.morph.anchors(node) ? { class: 'canvas-morph-anchor' } : {}),
-        }),
-      ),
-    )
-  }
-  /**
-   * New card data on the nodes already laid out; their geometry does not change. A card whose
-   * data says the same keeps the object it has, so one window's news renders one card, not all:
-   * a card's functions only use what its data says, and the comparison leaves them out.
-   */
-  function refreshData(next: Node[]) {
-    const updated = new Map(next.map((node) => [node.id, node.data]))
-    let changed = false
-    const refreshed = nodes.value.map((node) => {
-      if (!updated.has(node.id)) return node
-      const data = { ...updated.get(node.id), width: node.data.width, height: node.data.height }
-      if (JSON.stringify(data) === JSON.stringify(node.data)) return node
-      changed = true
-      return { ...node, data }
-    })
-    if (changed) setNodes(refreshed)
+  // VueFlow reuses nodes by ID. Retain each data object too so moving a card or
+  // receiving one terminal's metadata never rerenders unrelated terminal views.
+  function commit(next: Node[], holdLayout = false) {
+    let reorder = nodes.value.length !== next.length
+    for (const [index, node] of next.entries()) {
+      const current = findNode(node.id)
+      if (!current || current !== nodes.value[index]) reorder = true
+      if (!current) continue
+      const data = holdLayout
+        ? { ...node.data, width: current.data.width, height: current.data.height }
+        : node.data
+      if (!dequal(toRaw(current.data), data)) current.data = data
+      if (holdLayout) continue
+      node.data = current.data
+      if (!dequal(current.position, node.position)) current.position = node.position
+      if (!dequal(current.style, node.style)) current.style = node.style
+      if (!dequal(current.domAttributes, node.domAttributes))
+        current.domAttributes = node.domAttributes
+      current.draggable = node.draggable
+      current.selectable = node.selectable
+      current.dragHandle = node.dragHandle
+    }
+    if (!holdLayout && reorder) setNodes(next)
   }
   /** Asset cards show only while this browser has Assets switched on. */
   const assetsShown = () => view.features.includes('assets')
@@ -471,7 +392,6 @@ export function useCanvasGraph(scene: CanvasScene) {
     current: () => nodes.value,
     target: overviewNodes,
     commit,
-    refresh: refreshData,
     enabled: () => scene.kind.value === 'overview' && workspace.topologyLoaded,
     active: () =>
       scene.kind.value === 'overview' &&
@@ -496,92 +416,43 @@ export function useCanvasGraph(scene: CanvasScene) {
   })
 
   const layouts = { overview: overviewNodes, 'working-set': workingSetNodes, custom: customNodes }
-  /** Lay the canvas out again. `order`/`manual` say why Overview's geometry changed. */
-  function rebuild(change: 'auto' | 'order' | 'manual' = 'auto') {
+  /** Manual changes to Overview's filters or wrap setting also fit the result. */
+  function rebuild(change: 'auto' | 'manual' = 'auto') {
     if (!workspace.topologyLoaded) return
-    if (scene.kind.value === 'overview') overviewMotion.request(change)
-    else commit(layouts[scene.kind.value]())
+    const kind = scene.kind.value
+    if (kind === 'overview') return overviewMotion.request(change)
+    commit(layouts[kind]())
+    // A reordered ring keeps its current card pinned. Refit only a removed
+    // or resized card so a status update never interrupts a page turn.
+    if (kind !== 'working-set' || scene.route.request.value || scene.focus.maximized.value) return
+    const { current, pages } = scene.paging
+    const page = current.value
+      ? pages.value.find((item) => item.id === current.value?.id)
+      : pages.value[0]
+    if (!dequal(current.value, page)) {
+      if (pages.value.length) scene.camera.queueResize()
+      else {
+        scene.paging.select(undefined)
+        void scene.camera.save()
+      }
+    }
   }
-  /** New status, names and other card data; the layout stays as it is. */
-  function refresh() {
-    if (!workspace.topologyLoaded) return
-    if (scene.kind.value === 'overview') overviewMotion.request('auto')
-    else refreshData(layouts[scene.kind.value]())
-  }
-
-  // Discovery: new or removed windows change the layout; anything else only refreshes data. The
-  // order connections are listed in is part of it: Overview groups follow it even with no runtimes.
-  let topologySignature = '',
-    layoutSignature = '',
-    orderSignature = ''
+  // Vue batches concurrent snapshot, discovery and read changes into one refresh.
   watch(
-    () => ({
-      order: workspace.orderedConnections.map((connection) => connection.id),
-      topology: workspace.topology,
-    }),
-    ({ order, topology: next }) => {
-      const signature = JSON.stringify([order, next])
-      if (signature === topologySignature) return
-      topologySignature = signature
-      const orderChanged = JSON.stringify(order) !== orderSignature
-      orderSignature = JSON.stringify(order)
-      const layout = JSON.stringify(
-        next.map((runtime) => [
-          runtime.id,
-          runtime.spaces.map((space) => [space.id, space.terminals.map((window) => window.id)]),
-        ]),
-      )
-      const changed = layout !== layoutSignature
-      layoutSignature = layout
-      if (scene.layout.gesturing()) return
-      if (scene.kind.value === 'overview') rebuild(changed || orderChanged ? 'order' : 'auto')
-      else if (changed) rebuild()
-      else refresh()
-    },
-  )
-  // Shared state: rebuild only when this canvas's cards or the window sizes changed.
-  let stateSignature = ''
-  const stateShape = () =>
-    JSON.stringify([
-      scene.canvas.value?.nodes,
-      workspace.windowSizes,
-      workspace.connections,
-      workspace.runtimes,
-    ])
-  workspace.onApplied(({ topologyChanged }) => {
-    if (topologyChanged) topologySignature = layoutSignature = orderSignature = ''
-    const signature = stateShape()
-    if (signature === stateSignature || scene.layout.gesturing()) return
-    stateSignature = signature
-    rebuild()
-  })
-  watch(assetsShown, () => {
-    if (scene.kind.value === 'custom') rebuild()
-  })
-  // The working set's members and order follow reads, not discovery.
-  watch(
-    () => workspace.workingSetEntries.map((entry) => entry.terminalId).join(),
+    [
+      () => workspace.topologyLoaded,
+      () => workspace.topology,
+      () => workspace.freshStatuses,
+      () => workspace.canvases,
+      () => workspace.windowSizes,
+      () => scene.kind.value === 'working-set' && workspace.workingSetEntries,
+      assetsShown,
+    ],
     () => {
-      if (scene.kind.value === 'working-set') rebuild()
+      if (!scene.layout.gesturing()) rebuild()
     },
   )
-  edits.onNoteChanged((id) => {
-    const note = scene.canvas.value?.nodes.find(
-      (item): item is NoteCanvasNode => item.id === id && item.type === 'note',
-    )
-    if (!note) return
-    setNodes(
-      nodes.value.map((node) =>
-        node.id === id
-          ? {
-              ...node,
-              data: { ...node.data, ...note },
-              style: { ...node.style, height: `${note.height}px` },
-            }
-          : node,
-      ),
-    )
-  })
+  edits.onNoteChanged(({ id, patch }) => flow.updateNodeData(id, patch))
   watch(interaction, (value) => {
     scene.windows.remember(value)
     if (scene.kind.value === 'overview') rebuild()
@@ -592,29 +463,10 @@ export function useCanvasGraph(scene: CanvasScene) {
       if (scene.kind.value === 'overview') rebuild('manual')
     },
   )
-  watch(() => workspace.freshStatuses, refresh)
-  // The canvases a card can jump to follow every canvas's windows, name and place in the list.
-  watch(
-    () =>
-      JSON.stringify(
-        workspace.orderedCanvases.map((canvas) => [
-          canvas.id,
-          canvas.name,
-          canvas.nodes.filter(isTerminalNode).map((node) => node.id),
-        ]),
-      ),
-    refresh,
-  )
   watch(locale, () => {
     ariaLiveMessage.value = ''
     if (workspace.topologyLoaded) commit(layouts[scene.kind.value]())
   })
-  watch(
-    () => workspace.topologyLoaded,
-    (loaded) => {
-      if (loaded) rebuild()
-    },
-  )
   watch(
     () => shell.mobile,
     () => {
@@ -630,9 +482,9 @@ export function useCanvasGraph(scene: CanvasScene) {
     visibleOverviewCount,
     terminalData,
     noteData,
+    persists,
     assetData,
     rebuild,
-    refresh,
     announceMove,
     pinRing,
     remount: () => key.value++,
@@ -643,7 +495,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     presented: () => presented,
     /** A terminal card as the plain canvas node it stands for. */
     terminalOf(id: string): TerminalCanvasNode | undefined {
-      const node = nodes.value.find((item) => item.id === id)
+      const node = findNode(id)
       return node?.type === 'terminal'
         ? {
             type: 'terminal',

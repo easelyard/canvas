@@ -209,15 +209,14 @@ export function createCanvasScene(): CanvasScene {
     scene.focus.clearContent()
     scene.windows.cancelReveal()
     shell.sidebarOpen = false
-    if (canvasId === route.canvasId.value) {
-      // A different canvas dismisses the feature page when its route commits.
+    if (!shell.featurePage && canvasId === route.canvasId.value) {
       scene.morph.cancel()
-      shell.featurePage = null
       await scene.focus.close()
-      if (!route.request.value && !target) return
+      if (target) await scene.camera.locate(target)
+      return
     }
     void edits.flushNotes(route.canvasId.value)
-    scene.camera.save()
+    await scene.camera.save()
     await route.visit(canvasId, target)
   }
 
@@ -228,16 +227,24 @@ export function createCanvasScene(): CanvasScene {
   onBeforeRouteUpdate(async (to, from) => {
     if (to.params.instance !== from.params.instance) return session.canLeave()
     const next = String(to.params.canvas)
-    if (next === from.params.canvas) return true
+    const switching = next !== from.params.canvas
+    const covering = from.name === 'canvas' && to.name !== 'canvas'
+    if (!switching && !covering) return true
     if (!(await scene.layout.leave())) return false
+    if (switching) scene.presence.flushNavigation()
     // Stop the camera before navigation detaches the graph it is animating.
     scene.camera.halt()
     scene.focus.clearContent()
     scene.windows.cancelReveal()
-    if (!scene.reveal.target(next, false)) scene.reveal.cancel()
+    if (to.name !== 'canvas' || !scene.reveal.target(next, false)) scene.reveal.cancel()
+    if (!switching) {
+      await scene.focus.close()
+      return true
+    }
     if (scene.focus.cardId.value) void edits.flushNotes(String(from.params.canvas))
     return (
-      (await scene.morph.leave(next, route.pendingTarget()?.anchor)) || !route.pending(to.fullPath)
+      (await scene.morph.leave(next, route.pendingTarget(to.fullPath)?.anchor)) ||
+      !route.pending(to.fullPath)
     )
   })
 
@@ -263,7 +270,7 @@ export function createCanvasScene(): CanvasScene {
         shell.scanTarget = null
         scene.graph.rebuild()
       } else scene.morph.cancel()
-      void scene.camera.restore()
+      void scene.camera.restore(!switched)
     },
     { immediate: true },
   )
@@ -277,22 +284,13 @@ export function createCanvasScene(): CanvasScene {
   watch(
     () => !!workspace.state && scene.custom.value && !scene.canvas.value,
     (missing) => {
-      if (missing)
-        void router.replace({
-          name: 'canvas',
-          params: { instance: route.instanceId.value, canvas: 'overview' },
-        })
+      if (missing) void router.replace({ params: { canvas: 'overview' } })
     },
     { immediate: true },
   )
 
-  // A Feature's page covers its canvas: moving to another canvas (Back included) leaves it, and
-  // switching its Feature off closes it; switching Assets off also closes a maximized Asset card.
-  watch(route.canvasId, () => {
-    shell.featurePage = null
-  })
   watch(
-    () => shell.featurePage?.feature,
+    () => shell.featurePage,
     (feature) => {
       if (feature) scene.morph.cancel()
       scene.menus.display.value = false
@@ -304,13 +302,14 @@ export function createCanvasScene(): CanvasScene {
     },
   )
   watch(
-    () => scene.view.features,
-    (features) => {
-      const page = shell.featurePage
-      if (page && !features.includes(page.feature)) shell.featurePage = null
+    [() => scene.view.features, () => shell.featurePage],
+    ([features, page]) => {
+      if (page && !features.includes(page))
+        void router.replace({ name: 'canvas', query: router.currentRoute.value.query })
       if (!features.includes('assets') && scene.focus.card.value?.type === 'asset')
         void scene.focus.closeCard()
     },
+    { immediate: true },
   )
 
   useEventListener(window, 'keydown', (event) => {

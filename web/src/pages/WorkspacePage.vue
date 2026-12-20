@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useTemplateRef, watch } from 'vue'
+import { RouterView } from 'vue-router'
 import { useDark } from '@vueuse/core'
 import { isSystemCanvas } from '../../../shared/system-canvases'
 import type { CanvasNotification } from '../../../shared/notification'
@@ -13,15 +14,11 @@ import CanvasStage from '../components/canvas/CanvasStage.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
 import AssetNode from '../components/files/AssetNode.vue'
-import AssetTimeline from '../components/files/AssetTimeline.vue'
-import DevicesPage from '../components/workspace/DevicesPage.vue'
-import AutomationPage from '../components/workspace/AutomationPage.vue'
 import { useAutomationPrompts } from '../composables/workspace/automation'
 import AccountDialog from '../components/instances/AccountDialog.vue'
 import { activeInstance } from '../composables/instances/instances'
 import { useDisplayCutout } from '../composables/display-cutout'
 import { notify } from '../composables/notify'
-import NotesPage from '../components/notes/NotesPage.vue'
 import NoteNode from '../components/notes/NoteNode.vue'
 import NotificationCenter from '../components/notifications/NotificationCenter.vue'
 import NotificationHost from '../components/notifications/NotificationHost.vue'
@@ -48,7 +45,7 @@ import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 // One signed-in workspace: the sidebar, and the canvas the address names.
 const { t } = useI18n()
 const scene = createCanvasScene()
-const { workspace, session, shell, focus, layout, morph, graph, view } = scene
+const { workspace, session, shell, focus, layout, morph, graph } = scene
 const dark = useDark()
 watch(
   [() => workspace.settings?.terminalTheme, dark],
@@ -122,21 +119,11 @@ watch(
     >
       <CanvasStage ref="stage" />
       <CanvasControls v-if="shell.sidebarDrawer" />
-      <template v-if="shell.featurePage && view.features.includes(shell.featurePage.feature)">
-        <AssetTimeline
-          v-if="shell.featurePage.feature === 'assets'"
-          class="workspace-page"
-          :focus="shell.featurePage.focus"
-          :focus-seq="shell.featurePage.seq"
-        />
-        <NotesPage v-else-if="shell.featurePage.feature === 'notes'" class="workspace-page" />
-        <DevicesPage
-          v-else-if="shell.featurePage.feature === 'devices'"
-          class="workspace-page"
-          :focus="shell.featurePage.focus"
-        />
-        <AutomationPage v-else class="workspace-page" :focus="shell.featurePage.focus" />
-      </template>
+      <RouterView
+        v-if="shell.featurePage && scene.view.features.includes(shell.featurePage)"
+        class="workspace-page"
+        v-bind="shell.featurePage === 'assets' ? scene.reveal.assetFocus.value : undefined"
+      />
     </main>
     <WorkspaceSidebar>
       <CanvasHeader v-if="drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
@@ -158,14 +145,12 @@ watch(
         v-else-if="focus.card.value?.type === 'note'"
         :id="focus.card.value.id"
         :key="focus.card.value.id"
-        :selected="false"
         :data="graph.noteData(focus.card.value, true)"
       />
       <AssetNode
         v-else-if="focus.card.value?.type === 'asset'"
         :id="focus.card.value.id"
         :key="`asset:${focus.card.value.id}`"
-        :selected="false"
         :data="graph.assetData(focus.card.value, true)"
       />
     </div>

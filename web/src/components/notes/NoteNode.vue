@@ -7,7 +7,7 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, nextTick, ref, watch } from 'vue'
-import type { NodeProps } from '@vue-flow/core'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { NoteData, NotePatch } from '../../api/types'
@@ -42,10 +42,8 @@ const NoteEditor = lazySurface(
 )
 const { t } = useI18n()
 
-const props = withDefaults(
-  defineProps<Pick<NodeProps<NoteData>, 'id' | 'data'> & { selected?: boolean }>(),
-  { selected: false },
-)
+const props = defineProps<{ id: string; data: NoteData }>()
+const { edits, graph, cards, layout } = useCanvasScene()
 const agentEdit = useAutomationEdit('note', () => props.id)
 const held = computed(() => !!agentEdit.value?.active)
 const layoutRoot = ref<HTMLElement>()
@@ -54,6 +52,7 @@ const zoom = useContentZoom(() => props.data.zoomKey)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
 const owner = computed(() => noteOwner(props.id))
+const insertAttachment = computed(() => edits.noteAttachment(props.id))
 // Whether the note's content holds focus, as its CardContent body reports it.
 const cardActive = useCardActive(layoutRoot)
 const menu = computed<DropdownMenuItem[]>(() => [
@@ -70,7 +69,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('common.settings'),
     icon: 'i-lucide-settings',
-    onSelect: () => props.data.onAction('settings', props.id),
+    onSelect: () => cards.cardAction('settings', props.id),
   },
 ])
 const colors = ['yellow', 'blue', 'green', 'pink', 'neutral'] as const
@@ -107,10 +106,10 @@ watch(
   },
 )
 function emitChange(patch: NotePatch) {
-  if (!held.value) props.data.onChange(props.id, patch)
+  if (!held.value) edits.editNote(props.id, patch)
 }
 function flush() {
-  props.data.onFlush()
+  void edits.flushNotes(props.data.canvasId)
 }
 function finishTitle() {
   editingTitle.value = false
@@ -144,10 +143,16 @@ function setColor(value: (typeof colors)[number]) {
     :min-height="160"
     :max-width="4000"
     :max-height="3000"
-    @resize-start="(event) => data.onResizeStart(id, event.params)"
+    @resize-start="(event) => layout.resizeStart(id, event.params)"
     @resize-end="
       (event) =>
-        data.onResize(id, event.params.width, event.params.height, event.params.x, event.params.y)
+        layout.resizeEnd(
+          id,
+          event.params.width,
+          event.params.height,
+          event.params.x,
+          event.params.y,
+        )
     "
   />
   <article
@@ -256,9 +261,9 @@ function setColor(value: (typeof colors)[number]) {
           :shortcuts="data.focus ? ['zoom'] : []"
           canvases
           :remove-label="t('panels.note.remove')"
-          @canvases="data.onAction('canvases', id)"
-          @toggle="data.onAction(data.focus ? 'unfocus' : 'focus', id)"
-          @remove="data.onAction('remove', id)"
+          @canvases="cards.cardAction('canvases', id)"
+          @toggle="cards.cardAction(data.focus ? 'unfocus' : 'focus', id)"
+          @remove="cards.cardAction('remove', id)"
         >
           <template #zoom>
             <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
@@ -275,9 +280,9 @@ function setColor(value: (typeof colors)[number]) {
         :attachments="data.attachments || []"
         :owner="owner"
         :scroll-key="data.scrollKey"
-        :can-persist="data.canPersistView"
+        :can-persist="() => graph.persists(data)"
         :read-only="mobilePreview || held"
-        :insert-attachment="data.onAttachment"
+        :insert-attachment="insertAttachment"
         @change="
           (value: string) => {
             content = value
@@ -299,7 +304,7 @@ function setColor(value: (typeof colors)[number]) {
     <CardPreview
       v-if="mobilePreview && !editing"
       :label="t('common.openCard', { name: title || t('panels.note.name') })"
-      @open="data.onAction('focus', id)"
+      @open="cards.cardAction('focus', id)"
     />
   </article>
   <CardLayoutControls

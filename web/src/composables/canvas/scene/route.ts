@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { createEventHook } from '@vueuse/core'
-import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   locationQuery,
   parseLocation,
@@ -9,11 +9,11 @@ import {
   type CanvasLocation,
 } from '../../../utils/canvas/canvas-location.ts'
 import type { CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
+import type { FeaturePage } from '../../../stores/shell.ts'
 import { useWorkspaceStore } from '../../../stores/workspace.ts'
 
-/** A navigation that arrived from outside the camera: a link, history or `visit`. The
- * view applies it once the canvas has its nodes, then reports the camera it settled on. */
-export type CanvasRequest = { location: CanvasLocation; revision: number } & CanvasTarget
+/** A link, history entry or visit. Only the camera it settles on survives the visit. */
+export type CanvasRequest = { location: CanvasLocation } & CanvasTarget
 
 export function useCanvasRoute() {
   const route = useRoute(),
@@ -21,18 +21,15 @@ export function useCanvasRoute() {
     workspace = useWorkspaceStore()
   const instanceId = computed(() => String(route.params.instance))
   const canvasId = computed(() => String(route.params.canvas))
+  const current = () => parseLocation(instanceId.value, canvasId.value, route.query)
   const request = shallowRef<CanvasRequest>()
-  /** Explicit target of the navigation in flight; `visit` sets it before the route moves. */
-  let target: CanvasTarget | undefined
-  /** Routes this view wrote itself while following the camera; they are not requests. */
-  const written = new Set<string>()
-  let revision = 0
-  /** A navigation that is not ours and has not settled; camera writes wait for it. */
+  let visit: { path: string; target?: CanvasTarget } | undefined
+  let written: string | undefined
   let arriving: string | undefined
   const aborted = createEventHook<void>()
   onScopeDispose(
     router.beforeEach((to) => {
-      if (!written.has(to.fullPath)) arriving = to.fullPath
+      if (written !== to.fullPath) arriving = to.fullPath
     }),
   )
   onScopeDispose(
@@ -43,74 +40,79 @@ export function useCanvasRoute() {
     }),
   )
 
-  const toRoute = (location: CanvasLocation) => ({
-    name: 'canvas' as const,
-    params: { instance: location.instance, canvas: location.canvas },
-    query: locationQuery(location),
-  })
-  function stage() {
-    const location = parseLocation(instanceId.value, canvasId.value, route.query)
-    request.value = location && { location, revision: ++revision, ...target }
-    target = undefined
-    written.clear()
-  }
-  stage()
+  // A Feature covers the canvas. Moving through it leaves that canvas mounted and undisturbed.
   watch(
-    () => route.fullPath,
-    (path) => {
-      if (!written.delete(path)) stage()
+    router.currentRoute,
+    (to, from) => {
+      if (to.fullPath === written) return
+      if (to.name !== 'canvas' && from?.params.canvas === to.params.canvas) return
+      const location = current()
+      request.value = location && { location, ...(to.fullPath === visit?.path && visit.target) }
     },
-    { flush: 'sync' },
+    { immediate: true, flush: 'sync' },
   )
 
-  /** A background tab follows its own address but never overwrites the remembered view. */
-  function write(location: CanvasLocation, remember = workspace.pageVisible) {
+  /** A hidden canvas never overwrites either the address or the remembered view. */
+  async function write(location: CanvasLocation, remember = workspace.pageVisible) {
+    if (arriving || route.name !== 'canvas' || location.canvas !== canvasId.value) return
     if (remember) rememberCanvasLocation(localStorage, location)
-    const next = toRoute(location),
-      path = router.resolve(next).fullPath
+    const next = { query: locationQuery(location) }
+    const path = router.resolve(next).fullPath
     if (path === route.fullPath) return
-    written.add(path)
-    void router.replace(next)
+    written = path
+    await router.replace(next)
+    if (written === path) written = undefined
+  }
+
+  function feature(name: FeaturePage, focus?: string, objectId?: string) {
+    return router.push({ name, params: { focus, objectId }, query: route.query })
+  }
+
+  /** Back to the parent, including from a direct link. A deleted item is replaced in place. */
+  function parent(focus?: string, missing = false) {
+    const next = { name: route.name!, params: { focus }, query: route.query }
+    if (missing) void router.replace(next)
+    else if (router.options.history.state.back === router.resolve(next).fullPath) router.back()
+    else void router.push(next)
   }
 
   return {
     instanceId,
     canvasId,
+    current,
     request,
-    /** A navigation was refused or superseded before it arrived. */
+    feature,
+    parent,
     onAborted: aborted.on,
-    /** Let Vue Router cancel a superseded navigation without rolling back newer history. */
     pending: (path: string) => arriving === path,
-    /** The view the address names right now. */
-    current: () => parseLocation(instanceId.value, canvasId.value, route.query),
-    /** The target of a navigation that has not committed yet, for its leave guard. */
-    pendingTarget: () => target,
-    /** Open a canvas at its remembered view, or at an explicit target. */
-    async visit(canvas: string, next?: CanvasTarget) {
+    pendingTarget: (path: string) => (path === visit?.path ? visit.target : undefined),
+    /** From a Feature, resume this tab's own canvas before consulting browser storage. */
+    async visit(canvas: string, target?: CanvasTarget) {
       const instance = instanceId.value
-      const location = (!next && recallCanvasLocation(localStorage, instance, canvas)) || {
-        instance,
-        canvas,
-        view: next?.view,
-        page: next?.page,
+      const location =
+        !target &&
+        (canvas === canvasId.value
+          ? current()
+          : recallCanvasLocation(localStorage, instance, canvas))
+      const next = {
+        name: 'canvas',
+        params: { instance, canvas },
+        query: locationQuery(
+          location || { instance, canvas, view: target?.view, page: target?.page },
+        ),
       }
-      target = next
-      const failure = await router.push(toRoute(location))
-      // The same address again still applies its target, such as fitting one node.
-      if (isNavigationFailure(failure, NavigationFailureType.duplicated)) stage()
-      else if (failure) target = undefined
+      const entry = (visit = { path: router.resolve(next).fullPath, target })
+      await router.push(next)
+      if (visit === entry) visit = undefined
     },
-    /** Follow the camera in the address bar; ignored while a request is being applied. */
     save(location: CanvasLocation, remember?: boolean) {
-      if (arriving || request.value || location.instance !== instanceId.value) return false
-      write(location, remember)
-      return true
+      if (!request.value && location.instance === instanceId.value) return write(location, remember)
     },
     /** The request reached its camera: the address now names where the view actually is. */
     restored(applied: CanvasRequest | undefined, actual: CanvasLocation) {
       if (request.value !== applied || actual.instance !== instanceId.value) return false
       request.value = undefined
-      write(actual)
+      void write(actual)
       return true
     },
   }

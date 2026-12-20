@@ -27,14 +27,13 @@ export function layoutChange(
   }
   return resized ? 'resize' : moved ? 'order' : 'none'
 }
-type Change = 'auto' | 'order' | 'manual'
+type Change = 'auto' | 'manual'
 
 /** One layout commit boundary: live data stays reactive while geometry waits. */
 export function useOrderTransition<T extends OrderedNode>(options: {
   current(): readonly T[]
   target(): T[]
-  commit(nodes: T[]): void
-  refresh(nodes: T[]): void
+  commit(nodes: T[], holdLayout?: boolean): void
   settled(manual: boolean): Promise<void>
   enabled(): boolean
   active(): boolean
@@ -67,9 +66,9 @@ export function useOrderTransition<T extends OrderedNode>(options: {
     if (!pending || !options.enabled()) return
     const next = options.target(),
       current = options.current()
-    options.refresh(next)
     const change = layoutChange(current, next)
     if (change === 'none') {
+      options.commit(next)
       pending = undefined
       stopLater()
       return
@@ -87,6 +86,7 @@ export function useOrderTransition<T extends OrderedNode>(options: {
       if (revision === generation && options.enabled()) await options.settled(manual)
       return
     }
+    options.commit(next, true)
     if (running || (!manual && options.blocked())) return
     const delay = pending === 'auto' ? 1000 - (performance.now() - lastAutomatic) : 0
     if (delay > 0) {

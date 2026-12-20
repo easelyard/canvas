@@ -31,7 +31,7 @@ export function usePresence(scene: CanvasScene) {
   const workingIds = computed(() => new Set(workspace.workingSetEntries.map((e) => e.terminalId)))
 
   // A missing target is activity only. Never substitute a different page or canvas.
-  function destination(view: DeviceView): CanvasTarget | undefined {
+  function destination(view: DeviceView, fitCard = false): CanvasTarget | undefined {
     const canvas = view.canvas.id,
       frameId = view.card?.id ?? ''
     if (isSystemCanvas(canvas)) {
@@ -45,20 +45,19 @@ export function usePresence(scene: CanvasScene) {
         ? { page: frameId, frameId, view: 'paged' as const }
         : { fitNodeId: frameId, frameId }
     }
-    const doc = workspace.canvases.find((c) => c.id === canvas)
-    const region = deviceRegion(view)
-    if (
-      !doc?.nodes.some(
-        (n) =>
-          (region || n.id === frameId) &&
-          (n.type !== 'asset' || scene.view.features.includes('assets')),
-      )
-    )
-      return
-    return region ? { region, frameId } : { fitNodeId: frameId, frameId }
+    const nodes = workspace.canvases.find((c) => c.id === canvas)?.nodes
+    if (!nodes?.length) return
+    const assets = scene.view.features.includes('assets')
+    const card = nodes.find((n) => n.id === frameId && (n.type !== 'asset' || assets))
+    const region = !fitCard && deviceRegion(view)
+    if (!region) return card && { fitNodeId: frameId, frameId }
+    if (!assets && nodes.every((n) => n.type === 'asset')) return
+    // A saved view stays put even when its card has moved or disappeared.
+    const rect = card?.type === 'terminal' ? { ...card, ...workspace.windowSize(card.id) } : card
+    return { region, frameId: rect && scene.flow.isNodeIntersecting(rect, region) ? frameId : '' }
   }
-  function link(view: DeviceView) {
-    const target = destination(view)
+  function link(view: DeviceView, fitCard = false) {
+    const target = destination(view, fitCard)
     if (target) return () => scene.visit(view.canvas.id, target)
   }
 
@@ -81,7 +80,7 @@ export function usePresence(scene: CanvasScene) {
             view,
             destination: target,
             away: !live,
-            label: [name, view.card?.name, !live && time.when(view.activeAt)]
+            label: [name, target.frameId && view.card?.name, !live && time.when(view.activeAt)]
               .filter(Boolean)
               .join(' · '),
             slot: 'peer' as const,
@@ -157,21 +156,25 @@ export function usePresence(scene: CanvasScene) {
     lastAt = 0
   let queue = Promise.resolve()
   let navigating = false
+  let unsent: DeviceReport | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   // Serialize deliberate changes. On hide, send the final view immediately, even on slow links.
   function send(interaction = false) {
     const pageKey = workspace.pageKey
-    if (!pageKey) return
+    if (!pageKey || (visible.value && route.request.value && !interaction)) return
     const hidden = !visible.value
-    const view = hidden && !interaction ? null : current()
+    // Hiding bypasses the queue. Carry the last unacknowledged action with it.
+    const last = hidden && !interaction && unsent?.pageKey === pageKey ? unsent.view : undefined
+    const view = hidden && !interaction ? (last ?? null) : current()
     const profile = device.value
     const report: DeviceReport = {
       pageKey,
       view,
-      interaction: !!view && interaction,
+      interaction: !!view && (interaction || hidden),
       sequence: ++sequence,
       hidden,
     }
+    if (report.interaction) unsent = report
     const post = async () => {
       if (
         workspace.pageKey !== pageKey ||
@@ -186,6 +189,7 @@ export function usePresence(scene: CanvasScene) {
           keepalive: hidden,
           signal: AbortSignal.timeout(6000),
         })
+        if (unsent === report) unsent = undefined
         if (report.profile && device.value === profile) registered = pageKey
       } catch {
         if (report.sequence === sequence && workspace.pageKey === pageKey && visible.value)
@@ -197,12 +201,13 @@ export function usePresence(scene: CanvasScene) {
     else queue = queue.then(post)
   }
   // The event stream tells us about everyone else. Only local intent advances our history.
-  function activity(id = '') {
+  function activity(id = '', landed = false) {
     if (!visible.value || scene.layout.editing.value) return
     navigating = false
     selected.value = id
     const action = route.canvasId.value + '/' + id
-    if (lastAction === action && Date.now() - lastAt < 2000) return
+    if (!landed && lastAction === action && Date.now() - lastAt < 2000) return
+    moved.cancel()
     lastAction = action
     lastAt = Date.now()
     send(true)
@@ -212,13 +217,18 @@ export function usePresence(scene: CanvasScene) {
     navigating = false
   }
   const moved = useDebounceFn(flushView, 250)
+  function flushNavigation() {
+    if (!navigating) return
+    moved.cancel()
+    flushView()
+  }
   function navigate(id = '') {
     if (!visible.value || scene.layout.editing.value) return
     selected.value = id
     navigating = true
     void moved()
   }
-  watch([() => route.current(), focus.maximized], () => void moved())
+  watch([() => route.current(), route.request, focus.maximized], () => void moved())
   useResizeObserver(scene.surface, () => void moved())
   watch(
     [() => workspace.pageKey, device],
@@ -268,7 +278,7 @@ export function usePresence(scene: CanvasScene) {
       event.target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
     if (id && (isId('terminal', id) || isId('asset', id) || isId('note', id))) activity(id)
   }
-  useEventListener(document, ['pointerup', 'keydown', 'wheel'], interact, {
+  useEventListener(document, ['pointerup', 'keydown'], interact, {
     capture: true,
     passive: true,
   })
@@ -277,5 +287,15 @@ export function usePresence(scene: CanvasScene) {
     clearTimeout(retry)
     moved.cancel()
   })
-  return { peers, preview, previewed, selectPeer, link, activity, navigate }
+  return {
+    peers,
+    preview,
+    previewed,
+    selectPeer,
+    link,
+    activity,
+    navigate,
+    interact,
+    flushNavigation,
+  }
 }

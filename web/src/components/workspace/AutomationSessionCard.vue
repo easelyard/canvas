@@ -11,11 +11,11 @@ import type { ProgramStatus } from '../../../../shared/status'
 import {
   endSession,
   setSessionPreset,
-  showSession,
   takeBackAll,
   useAutomation,
   useAutomationPlace,
 } from '../../composables/workspace/automation'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { useTimeFormat } from '../../composables/time-format'
 import CopyId from '../CopyId.vue'
 import PlaceLink from '../PlaceLink.vue'
@@ -31,6 +31,7 @@ const props = defineProps<{ session: AutomationSessionView; detail?: boolean }>(
 const emit = defineEmits<{ remove: [] }>()
 const { t } = useI18n()
 const format = useTimeFormat()
+const { route } = useCanvasScene()
 const automation = useAutomation()
 const place = useAutomationPlace()
 
@@ -64,7 +65,7 @@ const origin = computed(() => place(props.session))
       type="button"
       class="automation-card-open"
       :aria-label="session.name"
-      @click="showSession(session.id)"
+      @click="route.feature('automation', session.id)"
     />
     <header>
       <StatusDot :status="status" :title="ended ? t('automation.ended') : undefined" decorative />

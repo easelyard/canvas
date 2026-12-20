@@ -92,11 +92,6 @@ export function useAutomationPlace() {
     )
   }
 }
-/** Opens a session on the Automation page, or the page's list of them. */
-export function showSession(id?: string) {
-  useShellStore().featurePage = { feature: 'automation', ...(id ? { focus: id } : {}) }
-}
-
 const post = (path: string, body: object = {}) =>
   api(path, { method: 'POST', body: JSON.stringify(body) })
 

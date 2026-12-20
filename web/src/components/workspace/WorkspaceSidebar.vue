@@ -42,7 +42,7 @@ function onCloseAutoFocus(event: Event) {
   )
     event.preventDefault()
 }
-function openPage(feature: FeaturePage['feature']) {
+function openPage(feature: FeaturePage) {
   shell.sidebarOpen = false
   void scene.reveal.openFeaturePage(feature)
 }
@@ -149,7 +149,7 @@ async function newCanvas() {
             class="feature-nav-item"
             icon="i-lucide-package"
             :name="t('assets.title')"
-            :active="shell.featurePage?.feature === 'assets'"
+            :active="shell.featurePage === 'assets'"
             :indicator="assetsIndicator"
             :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
             :fresh="workspace.freshStatuses"
@@ -161,7 +161,7 @@ async function newCanvas() {
             class="feature-nav-item"
             icon="i-lucide-sticky-note"
             :name="t('panels.note.library')"
-            :active="shell.featurePage?.feature === 'notes'"
+            :active="shell.featurePage === 'notes'"
             :agents="() => []"
             @select="openPage('notes')"
           />
@@ -170,7 +170,7 @@ async function newCanvas() {
             class="feature-nav-item"
             icon="i-lucide-bot"
             :name="t('automation.title')"
-            :active="shell.featurePage?.feature === 'automation'"
+            :active="shell.featurePage === 'automation'"
             :indicator="automation.indicator.value"
             :detail="prompts ? t('automation.waiting', prompts) : undefined"
             :fresh="workspace.freshStatuses"
@@ -182,7 +182,7 @@ async function newCanvas() {
             class="feature-nav-item"
             icon="i-lucide-monitor-smartphone"
             :name="t('devices.title')"
-            :active="shell.featurePage?.feature === 'devices'"
+            :active="shell.featurePage === 'devices'"
             :agents="() => []"
             @select="openPage('devices')"
           />

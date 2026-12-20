@@ -1,4 +1,5 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, toRaw } from 'vue'
+import { dequal } from 'dequal/lite'
 import { defineStore } from 'pinia'
 import {
   createEventHook,
@@ -43,7 +44,6 @@ import {
   type Canvas,
   type NoteCanvasNode,
   type SharedState,
-  type Connection,
   type RuntimeSnapshot,
   type WindowSize,
 } from '../api/types.ts'
@@ -61,8 +61,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     devices.value = []
     pageKey.value = ''
   }
-  const connections = ref<Connection[]>([])
-  const runtimes = computed(() => state.value?.runtimes ?? [])
+  // Stable across unrelated snapshots. A topology response belongs to one configuration.
+  const configuration = shallowRef<Pick<SharedState, 'connections' | 'runtimes'>>()
+  const connections = computed(() => configuration.value?.connections ?? [])
+  const runtimes = computed(() => configuration.value?.runtimes ?? [])
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
   const canvases = ref<Canvas[]>([])
   const unplacedNotes = ref<NoteCanvasNode[]>([])
@@ -237,8 +239,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return canvasesByWindow.value.get(terminalId) || []
   }
 
-  /** Fires after each applied snapshot, once canvases and sizes reflect it. */
-  const applied = createEventHook<{ topologyChanged: boolean }>()
   const notified = createEventHook<unknown>()
   let stateEvents: ReturnType<typeof subscribeState> | undefined
   let topologyRequest: Promise<void> | undefined
@@ -284,10 +284,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         )
       })
       .map((runtime) => runtime.id)
-    const connectionsChanged =
-      JSON.stringify(connections.value) !== JSON.stringify(snapshot.connections)
-    const runtimesChanged = JSON.stringify(runtimes.value) !== JSON.stringify(snapshot.runtimes)
-    const topologyChanged = connectionsChanged || runtimesChanged
+    const topologyChanged =
+      !dequal(connections.value, snapshot.connections) || !dequal(runtimes.value, snapshot.runtimes)
+    if (topologyChanged)
+      configuration.value = { connections: snapshot.connections, runtimes: snapshot.runtimes }
     state.value = snapshot
     applyComposers(snapshot.composers)
     retainBackgrounds(
@@ -313,8 +313,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             ...(patch.height === undefined ? {} : { height: patch.height }),
           }
       }
-    windowSizes.value = sizes
-    connections.value = snapshot.connections
+    if (!dequal(toRaw(windowSizes.value), sizes)) windowSizes.value = sizes
     retainTerminalMetadata(
       snapshot.runtimes.map((runtime) => runtime.id),
       changedRuntimes,
@@ -324,7 +323,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ...note,
       ...noteDrafts.get(note.id),
     }))
-    canvases.value = snapshot.canvases.map((canvas) => ({
+    const nextCanvases = snapshot.canvases.map((canvas) => ({
       ...canvas,
       nodes: canvas.nodes.map((node) => ({
         ...node,
@@ -332,6 +331,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ...(node.type === 'note' ? noteDrafts.get(node.id) : {}),
       })),
     }))
+    if (!dequal(toRaw(canvases.value), nextCanvases)) canvases.value = nextCanvases
     edits.settle(canvases.value)
     if (topologyChanged) {
       topologyFresh.value = false
@@ -342,7 +342,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       )
       if (topologyLoaded.value) void refresh(true)
     }
-    void applied.trigger({ topologyChanged })
   }
   async function sync() {
     const previous = state.value
@@ -383,18 +382,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (!state.value) return
     refreshing.value = !silent
     const context = apiContext()
-    const configuration = JSON.stringify({
-      connections: connections.value,
-      runtimes: runtimes.value,
-    })
+    const requested = configuration.value
     topologyRequest = (async () => {
       try {
         const body = await api<{ runtimes: RuntimeSnapshot[] }>('/api/topology')
-        if (
-          configuration !==
-          JSON.stringify({ connections: connections.value, runtimes: runtimes.value })
-        )
-          return
+        if (requested !== configuration.value) return
         topologyLoaded.value = true
         loadFailure.value = undefined
         settleListing()
@@ -410,10 +402,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         if (isCurrentApi(context)) {
           refreshing.value = false
           topologyRequest = undefined
-          const again =
-            readAgain ||
-            configuration !==
-              JSON.stringify({ connections: connections.value, runtimes: runtimes.value })
+          const again = readAgain || requested !== configuration.value
           readAgain = false
           if (again) void refresh(true)
         }
@@ -485,7 +474,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     hideMobileKeyboard()
     resetContentFont()
     state.value = undefined
-    connections.value = []
+    configuration.value = undefined
     canvases.value = []
     unplacedNotes.value = []
     windowSizes.value = {}
@@ -536,7 +525,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     terminalFor,
     windowCanvases,
     canvasName,
-    onApplied: applied.on,
     onNotification: notified.on,
     apply,
     sync,

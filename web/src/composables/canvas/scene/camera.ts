@@ -1,14 +1,20 @@
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
-import { getNodesInside, type Node } from '@vue-flow/core'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { dequal } from 'dequal/lite'
+import {
+  getNodesInside,
+  type Node,
+  type TransitionOptions,
+  type ViewportTransform,
+} from '@vue-flow/core'
 import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
+import { apiRevision } from '../../../api/api.ts'
 import { activeInstance, activeInstanceId } from '../../instances/instances.ts'
 import { notify } from '../../notify.ts'
 import { uiZoom } from '../../ui-scale.ts'
 import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../../viewport.ts'
 import { useCanvasNavigation } from '../canvas-navigation.ts'
-import { anchoredViewport } from '../../../utils/canvas/canvas-jump.ts'
+import { anchoredViewport, type CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
 import {
   cameraFromViewport,
   recallCanvasLocation,
@@ -20,7 +26,6 @@ import {
 } from '../../../utils/canvas/canvas-location.ts'
 import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
 import { isCard, windowNode } from './graph.ts'
-import { pageMotion } from './paging.ts'
 import type { CanvasScene } from './scene.ts'
 
 const FIT = { padding: 0.14, maxZoom: 1 }
@@ -47,7 +52,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   const fittedCard = ref(false)
   /** Keeps a navigation fit aligned while the terminal's first native grid settles.
    * Explicit user interaction releases it; ordinary output never moves the camera. */
-  const navigationFit = shallowRef<{ canvasId: string; id: string; pending: boolean }>()
+  const navigationFit = ref<string>()
   function cardWithFocus(active?: Element | null) {
     if (!active) return
     const body = active.closest('.card-content')
@@ -100,11 +105,52 @@ export function useCanvasCamera(scene: CanvasScene) {
     flush: 'sync',
   })
 
-  const duration = (value: number) => (scene.reducedMotion.value ? 0 : value)
-  const fitAll = (ms = duration(200)) => fitView({ ...FIT, duration: ms })
-  function centre(node: Node, ms = 0) {
+  // Vue Flow resolves a completed transition, but not an interrupted one. Every
+  // new move and every direct manipulation releases the previous caller.
+  let interrupt: (() => void) | undefined
+  function halt() {
+    if (!interrupt) return
+    interrupt()
+    interrupt = undefined
+    void setViewport(getViewport())
+  }
+  onScopeDispose(halt)
+  function manipulate() {
+    halt()
+    clearFit()
+    scene.presence.navigate()
+  }
+  async function move(apply: (options: TransitionOptions) => Promise<boolean>, ms: number) {
+    halt()
+    if (!ms || scene.reducedMotion.value || !workspace.pageVisible) return apply({})
+    const cancelled = Promise.withResolvers<boolean>()
+    const stop = (interrupt = () => cancelled.resolve(false))
+    const done = await Promise.race([
+      apply({ duration: ms, interpolate: 'linear', ease: (t) => 1 - (1 - t) ** 3 }),
+      cancelled.promise,
+    ])
+    if (interrupt !== stop) return false
+    interrupt = undefined
+    return done
+  }
+  function panTo(viewport: ViewportTransform, animate = true) {
+    const { x, y, zoom } = getViewport()
+    const same =
+      Math.abs(x - viewport.x) < 0.01 &&
+      Math.abs(y - viewport.y) < 0.01 &&
+      Math.abs(zoom - viewport.zoom) < 0.00001
+    return move((options) => setViewport(viewport, options), animate && !same ? 200 : 0)
+  }
+  const fitAll = (ms = 200) => move((options) => fitView({ ...FIT, ...options }), ms)
+  async function centre(node: Node, animate = false) {
     const area = scene.paging.frame()
-    if (area) return setViewport(pageViewport(bounds(node), area), pageMotion(ms))
+    const rect = bounds(node)
+    if (!area || !(await panTo(pageViewport(rect, area), animate))) return false
+    // The native grid may resize during a glide. Correct the destination before recording it.
+    const latest = flow.findNode(node.id)
+    if (!latest) return false
+    const actual = bounds(latest)
+    return dequal(rect, actual) || panTo(pageViewport(actual, area), false)
   }
   // Keep the focused card under the user's eyes during an agent layout commit.
   watch(
@@ -132,83 +178,88 @@ export function useCanvasCamera(scene: CanvasScene) {
         void centre(target)
       } else if (current.x !== prior.x || current.y !== prior.y) {
         const { x, y, zoom } = getViewport()
-        void setViewport({
-          x: x + (prior.x - current.x) * zoom,
-          y: y + (prior.y - current.y) * zoom,
-          zoom,
-        })
+        void panTo(
+          {
+            x: x + (prior.x - current.x) * zoom,
+            y: y + (prior.y - current.y) * zoom,
+            zoom,
+          },
+          false,
+        )
       }
     },
     { flush: 'post' },
   )
-  function fit() {
+  function landed(id = '') {
+    void save()
+    scene.presence.activity(id, true)
+  }
+  async function fit() {
     if (!nodes.value.length) return
     navigationFit.value = undefined
-    if (scene.paging.active.value) {
-      void scene.paging.fit(true)
-      return
-    }
-    const target = fitTarget.value
-    if (target && !fittedCard.value && scene.paging.frame()) {
-      fittedCard.value = true
-      void centre(target, duration(200))
-    } else {
-      fittedCard.value = false
-      void fitAll()
-    }
+    if (scene.paging.active.value) return scene.paging.fit(true)
+    const target = fitsCard.value && fitTarget.value
+    fittedCard.value = !!target
+    if (target ? await centre(target, true) : await fitAll()) landed(target ? target.id : '')
   }
-  function zoom(step: typeof zoomIn) {
+  async function zoom(step: typeof zoomIn) {
     clearFit()
-    scene.presence.navigate()
-    void step({ duration: duration(150) })
+    if (await move(step, 150)) landed()
   }
-  /** Bring one card into view without focusing, maximizing or editing it. */
-  async function show(node: Node) {
-    if (!isCard(node) || scene.focus.maximized.value) return
+
+  // A page targets a terminal, a free camera targets a node or a world-space region.
+  // Only an explicit device handoff may focus the frame. Never activate its contents.
+  async function locate(target: CanvasTarget, animate = true) {
     clearFit()
-    scene.focus.clearContent()
-    const canvasId = scene.route.canvasId.value,
-      context = apiContext()
     resetGesture()
-    scene.windows.cancelReveal()
-    // Blurring can remove a focus-exempt window from the filtered overview.
-    const request = (navigationFit.value = { canvasId, id: node.id, pending: true })
-    await nextTick()
-    if (
-      !isCurrentApi(context) ||
-      scene.route.canvasId.value !== canvasId ||
-      scene.focus.maximized.value ||
-      navigationFit.value !== request
-    )
-      return
-    const target = nodes.value.find((item) => item.id === node.id && item.type === node.type)
-    if (!target || !scene.paging.frame()) return
-    scene.presence.activity(target.id)
-    if (scene.paging.active.value) {
-      if (target.type !== 'terminal') return
-      scene.paging.showWindow(target.data)
-      void scene.paging.fit(true)
-    } else navigationFit.value = { ...request, pending: false }
+    const area = scene.paging.frame()
+    if (!area || scene.focus.maximized.value) return false
+    const id = target.fitNodeId ?? target.page
+    const node = id && flow.findNode(id)
+    if (id && !node) {
+      notify.info(t(id.startsWith('runtime:') ? 'app.runtimeNotVisible' : 'app.cardNotVisible'))
+      return false
+    }
+    if (target.page && node) {
+      scene.paging.showWindow(node)
+      if (!(await scene.paging.fit(animate, false))) return false
+    } else if (node) {
+      if (scene.paging.active.value) scene.paging.reset()
+      if (!(await centre(node, animate))) return false
+      navigationFit.value = node.id
+    } else if (target.region) {
+      if (!(await panTo(pageViewport(target.region, area, 0), animate))) return false
+    } else return false
+    const card = target.frameId && flow.findNode(target.frameId)
+    const visible = card && getNodesInside([card], { x: 0, y: 0, ...area }, getViewport(), true)[0]
+    landed(visible ? visible.id : node && isCard(node) ? node.id : '')
+    if (visible && !shell.mobile)
+      scene.surface.value
+        ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
+        ?.focus({ preventScroll: true })
+    return true
   }
-  const followed = computed(() => {
-    const request = navigationFit.value
-    return request &&
-      !request.pending &&
-      request.canvasId === scene.route.canvasId.value &&
-      !scene.focus.maximized.value &&
-      !scene.paging.active.value
-      ? nodes.value.find((node) => node.id === request.id)
-      : undefined
-  })
+  async function show(node: Node, animate = true) {
+    if (!isCard(node) || scene.focus.maximized.value) return false
+    scene.focus.clearContent()
+    scene.windows.cancelReveal()
+    // Blurring can remove a focus-exempt terminal from a filtered overview.
+    const canvas = scene.route.canvasId.value
+    await nextTick()
+    if (canvas !== scene.route.canvasId.value) return false
+    return locate(scene.paging.active.value ? { page: node.id } : { fitNodeId: node.id }, animate)
+  }
+  // Keep a fitted card aligned when the terminal's first native grid settles.
   watch(
     () => {
-      const node = followed.value
-      return node
-        ? `${node.position.x}/${node.position.y}/${node.data.width}/${node.data.height}`
-        : ''
+      const node = navigationFit.value && flow.findNode(navigationFit.value)
+      return node && bounds(node)
     },
-    () => {
-      if (followed.value) void centre(followed.value, duration(200))
+    (rect, old) => {
+      if (!rect || !old || scene.focus.maximized.value || scene.paging.active.value) return
+      if (dequal(rect, old)) return
+      const area = scene.paging.frame()
+      if (area) void panTo(pageViewport(rect, area), false)
     },
     { flush: 'post' },
   )
@@ -240,10 +291,9 @@ export function useCanvasCamera(scene: CanvasScene) {
   }
   /** `remember` forces the view into browser storage, as when the tab is being hidden. */
   function save(remember?: boolean) {
-    if (pending || !session.authenticated || !workspace.topologyLoaded) return
+    if (pending || interrupt || !session.authenticated || !workspace.topologyLoaded) return
     if (scene.focus.maximized.value) {
-      scene.route.save(location(), remember)
-      return
+      return scene.route.save(location(), remember)
     }
     const next = canvasFrame(scene.surface.value)
     // A phone's layout width changed (rotation, keyboard): re-centre before saving.
@@ -252,25 +302,16 @@ export function useCanvasCamera(scene: CanvasScene) {
       return
     }
     if (next) frame = next
-    scene.route.save(location(), remember)
+    return scene.route.save(location(), remember)
   }
-  function settled(request: typeof scene.route.request.value, actual = location()) {
+  function settled(request: typeof scene.route.request.value) {
     pending = ''
     frame = canvasFrame(scene.surface.value)
-    if (!scene.route.restored(request, actual)) return
+    if (!scene.route.restored(request, location())) return
     scene.morph.complete()
-    if (!frame || !request || request.frameId === undefined) return
-    const node = flow.findNode(request.frameId)
-    const visible = node && getNodesInside([node], { x: 0, y: 0, ...frame }, getViewport(), true)[0]
-    scene.presence.navigate(visible?.id)
-    // Enter activates the content. Landing here must never send input or mark it read.
-    if (visible && !shell.mobile)
-      scene.surface.value
-        ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
-        ?.focus({ preventScroll: true })
   }
   /** Apply the open request, or this canvas's remembered view, once its nodes are measured. */
-  async function restore() {
+  async function restore(animate = false) {
     clearFit()
     const request = scene.route.request.value
     if (!session.authenticated || !workspace.topologyLoaded) return
@@ -301,27 +342,16 @@ export function useCanvasCamera(scene: CanvasScene) {
       return
     }
     const revealed = scene.reveal.target(id, false)
-    const target = request?.fitNodeId
-      ? nodes.value.find((node) => node.id === request.fitNodeId)
-      : revealed && windowNode(nodes.value, revealed)
-    if (target) {
-      const viewport = pageViewport(bounds(target), area)
-      await setViewport(viewport)
-      if (attempt !== restoration || scene.route.request.value !== request) return
-      settled(request, { instance, canvas: id, camera: cameraFromViewport(viewport, area) })
-      navigationFit.value = { canvasId: id, id: target.id, pending: false }
-      if (revealed) {
-        scene.presence.activity(target.id)
-        void scene.reveal.show()
-      }
+    if (request?.fitNodeId || request?.region || request?.page) {
+      await locate(request, animate)
+      if (current()) settled(request)
       return
     }
-    if (request?.fitNodeId)
-      notify.info(
-        t(
-          request.fitNodeId.startsWith('runtime:') ? 'app.runtimeNotVisible' : 'app.cardNotVisible',
-        ),
-      )
+    if (revealed && windowNode(nodes.value, revealed)) {
+      settled(request)
+      void scene.reveal.show(animate)
+      return
+    }
     const own = scene.route.current()
     const saved = request
       ? resolveCanvasLocation(
@@ -337,17 +367,16 @@ export function useCanvasCamera(scene: CanvasScene) {
     if (scene.paging.active.value) {
       if (request && saved)
         scene.paging.select(restoreCanvasPage(saved, scene.paging.pages.value, area))
-      await scene.paging.fit()
+      await scene.paging.fit(animate, false)
     } else {
-      const viewport = request?.region
-        ? pageViewport(request.region, area, 0)
-        : saved?.camera && viewportFromCamera(saved.camera, area)
-      if (viewport) await setViewport(viewport)
-      else if (nodes.value.length) await fitAll(0)
-      else await setViewport({ x: area.width / 2, y: area.height / 2, zoom: 1 })
+      const viewport = saved?.camera && viewportFromCamera(saved.camera, area)
+      if (viewport) await panTo(viewport, animate)
+      else if (nodes.value.length) await fitAll(animate ? 200 : 0)
+      else await panTo({ x: area.width / 2, y: area.height / 2, zoom: 1 }, false)
     }
     if (!current()) return
     settled(request)
+    if (animate && !interrupt) scene.presence.activity('', true)
     void scene.reveal.show()
   }
   /** VueFlow measured new nodes: finish a waiting restoration, then pending focus requests. */
@@ -366,11 +395,12 @@ export function useCanvasCamera(scene: CanvasScene) {
   function queueResize() {
     cancelAnimationFrame(resizeFrame)
     resizeFrame = requestAnimationFrame(() => {
+      if (pending) return
       if (scene.paging.active.value) {
         void scene.paging.fit()
         return
       }
-      if (!shell.mobile || scene.focus.maximized.value || pending) return
+      if (!shell.mobile || scene.focus.maximized.value) return
       const next = canvasFrame(scene.surface.value)
       if (!next) return
       const previous = frame
@@ -379,7 +409,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       const centred = preserveCanvasCenter(viewport, previous, next)
       if (centred === viewport) return
       const id = scene.route.canvasId.value
-      void setViewport(centred).then(() => {
+      void panTo(centred, false).then(() => {
         if (id === scene.route.canvasId.value && !scene.focus.maximized.value) save()
       })
     })
@@ -395,7 +425,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   const navigation = useCanvasNavigation({
     getCanvasId: () => `${activeInstance.value.id}/${scene.route.canvasId.value}`,
     getViewport,
-    setViewport,
+    setViewport: (viewport) => panTo(viewport, false),
     panBy: flow.panBy,
     select: scene.focus.select,
     panModifier: () => scene.view.panModifier,
@@ -412,15 +442,13 @@ export function useCanvasCamera(scene: CanvasScene) {
     mobile: () => shell.mobile,
     editing: () => scene.layout.editing.value,
     gestureCancelled: () => scene.layout.cancelGesture(),
-    onNavigate: () => {
-      clearFit()
-      scene.presence.navigate()
-    },
+    onContentWheel: (event) => scene.presence.interact(event),
+    onNavigate: manipulate,
     paging: {
       enabled: () => scene.paging.active.value,
       canMove: (direction) => !!scene.paging.neighbor(direction),
       move: (direction) => scene.paging.move(direction),
-      recenter: (animate) => scene.paging.fit(animate),
+      recenter: (animate) => scene.paging.fit(animate, false),
     },
     beforeFullscreen: () => {
       clearFit()
@@ -461,7 +489,10 @@ export function useCanvasCamera(scene: CanvasScene) {
     clearFit,
     fit,
     fitAll,
-    centre,
+    panTo,
+    manipulate,
+    landed,
+    locate,
     zoomIn: () => zoom(zoomIn),
     zoomOut: () => zoom(zoomOut),
     show,
@@ -489,11 +520,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     /** Whether the first camera of this canvas is still being applied. */
     restoring: () => !!pending,
     /** Stop a camera animation before its graph is replaced. */
-    halt: () => void setViewport(getViewport()),
-    abandon() {
-      pending = ''
-      restoration++
-    },
+    halt,
   }
 }
 export type CanvasCamera = ReturnType<typeof useCanvasCamera>

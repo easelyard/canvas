@@ -4,7 +4,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
-import type { NodeProps } from '@vue-flow/core'
+import { adjacentCanvas } from '../../utils/canvas/canvas-jump'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { NodeResizer } from '@vue-flow/node-resizer'
@@ -97,10 +97,8 @@ const TerminalComposer = lazySurface(loadComposer, () =>
   ),
 )
 const { t } = useI18n()
-const props = defineProps<
-  Pick<NodeProps<TerminalData>, 'id' | 'data'> &
-    Partial<Omit<NodeProps<TerminalData>, 'id' | 'data'>>
->()
+const props = defineProps<{ id: string; data: TerminalData }>()
+const scene = useCanvasScene()
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const hostContent = ref<InstanceType<typeof CardContent>>()
@@ -213,6 +211,9 @@ const maximizedElsewhere = computed(
 const captureActive = ref(false)
 // A menu or popover the card opened keeps it active while it holds focus.
 const cardActive = useCardActive(layoutRoot)
+// A desktop header's actions are hidden until hovered or focused. Mount the
+// menu and its shortcuts on first use and keep them for the life of the card.
+const actionsReady = ref(false)
 const captureContent = ref<InstanceType<typeof CardContent>>()
 // A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
 useCardActivation(layoutRoot, () => {
@@ -348,23 +349,24 @@ const uploadLabel = computed(() => {
       : `${uploadPercent.value}%`
 })
 const label = computed(() => windowLabel(props.data, status.value.focusedPaneId))
-const canvasJumps = computed(() =>
-  props.data.focus || props.data.mobile || !props.data.canvasJump
-    ? []
-    : (['previous', 'next'] as const).map((direction) => {
-        const target = props.data.canvasJump![direction],
-          action = t(`terminal.action.${direction}Canvas`)
-        return {
-          direction,
-          target,
-          label: target ? t('terminal.action.canvasNamed', { action, name: target.name }) : action,
-        }
-      }),
-)
+const canvasJumps = computed(() => {
+  if (props.data.focus || props.data.mobile) return []
+  const entries = scene.workspace.windowCanvases(props.id)
+  return (['previous', 'next'] as const).map((direction) => {
+    const target = adjacentCanvas(entries, scene.route.canvasId.value, direction)
+    const action = t(`terminal.action.${direction}Canvas`)
+    return {
+      direction,
+      target,
+      label: target ? t('terminal.action.canvasNamed', { action, name: target.name }) : action,
+    }
+  })
+})
 const showCanvasJumps = computed(() => canvasJumps.value.some((jump) => jump.target))
 // The button preserves terminal focus for pointers; keyboard use keeps button focus.
 function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
-  props.data.canvasJump?.go(
+  scene.reveal.jump(
+    props.id,
     direction,
     event.detail === 0 ? 'button' : inputFocused.value ? 'terminal' : undefined,
   )
@@ -661,7 +663,7 @@ function mount() {
           (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
         )
           current.done()
-        if (superseded) props.data.onAction('unfocus', props.id)
+        if (superseded) scene.cards.terminalAction('unfocus', props.id)
       },
       {
         magnified: props.data.focus,
@@ -706,13 +708,12 @@ function action(name: string) {
   if (name === 'reconnect') terminal?.reconnect()
   else {
     if (name === 'unfocus' && props.data.mobile) terminal?.blur()
-    props.data.onAction(name, props.id)
+    scene.cards.terminalAction(name, props.id)
   }
 }
 // The window's own actions are the ones its row in Connections offers (useWindowActions); the card
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
-const scene = useCanvasScene()
 const terminalMode = computed(() => scene.workspace.settings?.terminalTheme ?? 'dark')
 watch(scene.reveal.terminalAssets, (request) => {
   if (
@@ -743,6 +744,17 @@ const windowActions = useWindowActions(
     settingsOpen.value = true
   },
 )
+function newWindow() {
+  const { runtimeId, nativeSpaceId } = props.data
+  const canvasId = scene.canvas.value?.id
+  const anchor = scene.graph.terminalOf(props.id) ?? scene.focus.terminal.value
+  if (anchor && canvasId && nativeSpaceId)
+    scene.windows.createWindow(runtimeId, nativeSpaceId, {
+      canvasId,
+      anchor,
+      focusedId: scene.focus.terminal.value?.id,
+    })
+}
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(!showApp.value && mobileFocus.value
     ? [
@@ -764,13 +776,18 @@ const menu = computed<DropdownMenuItem[]>(() => [
         resetLabel: t('terminal.settings.restoreDefault'),
       })
     : []),
-  ...(props.data.newWindow
+  ...(!props.data.overview && props.data.nativeSpaceId
     ? [
         {
           label: t('app.newWindow'),
           icon: 'i-lucide-square-plus',
-          disabled: !props.data.available || closed.value || props.data.newWindow.pending(),
-          onSelect: () => props.data.newWindow?.create(),
+          disabled:
+            !props.data.available ||
+            closed.value ||
+            scene.windows.creating.has(
+              scene.windows.creationId(props.data.runtimeId, props.data.nativeSpaceId),
+            ),
+          onSelect: newWindow,
         },
       ]
     : []),
@@ -813,7 +830,7 @@ const resizable = computed(() => status.value.status === 'connected' || closed.v
 function resizeStarted(event: { params: { x: number; y: number; width: number; height: number } }) {
   if (!resizable.value) return
   if (!editing.value) terminal?.setResizing(true)
-  props.data.onResizeStart(props.id, event.params)
+  scene.layout.resizeStart(props.id, event.params)
 }
 async function resized(event: { params: { width: number; height: number; x: number; y: number } }) {
   if (props.data.overview || props.data.focus) return
@@ -821,7 +838,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   terminal?.setResizing(false)
   if (!resizable.value) return
   const { width, height, x, y } = event.params
-  props.data.onResize(props.id, width, height, x, y)
+  scene.layout.resizeEnd(props.id, width, height, x, y)
 }
 </script>
 <template>
@@ -840,7 +857,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   <article
     ref="layoutRoot"
     tabindex="-1"
-    class="terminal-card"
+    class="terminal-card size-full"
     :class="[
       {
         'terminal-transition': covered,
@@ -866,10 +883,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
     :style="{
       '--program-color': statusColor(frameStatus),
       '--capture-toolbar-height': `${captureToolbarHeight}px`,
-      width: dimensions || data.focus ? '100%' : `${data.width}px`,
-      height: dimensions || data.focus ? '100%' : `${data.height}px`,
     }"
     :aria-label="`${label} · ${data.subtitle}`"
+    @pointerenter.once="actionsReady = true"
+    @focusin.once="actionsReady = true"
   >
     <CardHeader
       class="terminal-header drag-handle"
@@ -907,6 +924,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
       </span>
       <template #actions>
         <CardHeaderActions
+          v-if="
+            !mobilePreview &&
+            (actionsReady || data.focus || closed || cardActive || recording.kind.value !== 'idle')
+          "
           class="terminal-actions"
           :items="menu"
           :expanded="data.focus"
@@ -998,6 +1019,15 @@ async function resized(event: { params: { width: number; height: number; x: numb
             />
           </template>
         </CardHeaderActions>
+        <!-- Reserve the same md buttons and gaps before the first hover. -->
+        <span
+          v-else-if="!mobilePreview"
+          aria-hidden="true"
+          class="shrink-0"
+          :style="{
+            width: `calc((2rem + 2px) * ${shortcuts.length + (data.overview ? 2 : 3)} - 2px)`,
+          }"
+        />
       </template>
     </CardHeader>
     <div
@@ -1152,6 +1182,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         :action="paneAction"
       />
       <TerminalSettingsDialog
+        v-if="settingsOpen"
         v-model="overrides"
         :open="settingsOpen"
         @close="settingsOpen = false"
@@ -1333,6 +1364,11 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .closed .terminal-host {
   opacity: 0.45;
 }
+@starting-style {
+  .terminal-card:not(.focused, .closed, .recorded) .terminal-actions {
+    opacity: 0;
+  }
+}
 .closed .terminal-actions {
   opacity: 1;
   pointer-events: auto;
@@ -1491,9 +1527,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
 }
 .terminal-mobile-preview .terminal-host {
   pointer-events: none;
-}
-.terminal-mobile-preview .terminal-actions {
-  visibility: hidden;
 }
 .terminal-mobile.focused {
   min-height: 0;

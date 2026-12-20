@@ -7,7 +7,7 @@ import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, ref, watch } from 'vue'
-import type { NodeProps } from '@vue-flow/core'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
 import type { AssetData } from '../../api/types'
@@ -64,14 +64,11 @@ import { editAssetDetails, editAssetOwner } from '../../composables/workspace/di
 import { copyAssetPull } from '../../utils/files/asset-transfer'
 import type { FilePreview } from '../../utils/files/file-preview'
 import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
-import { useShellStore } from '../../stores/shell'
 
 const { t, n } = useI18n()
 const format = useTimeFormat()
-const props = withDefaults(
-  defineProps<Pick<NodeProps<AssetData>, 'id' | 'data'> & { selected?: boolean }>(),
-  { selected: false },
-)
+const props = defineProps<{ id: string; data: AssetData }>()
+const { shell, graph, cards, layout } = useCanvasScene()
 const asset = computed(() => props.data.asset)
 // A click anywhere on the card reads its Asset, as a keyboard activation of one of its files does.
 const read = useAssetRead()
@@ -140,7 +137,6 @@ const step = (offset: -1 | 1, keepFocus = false) => {
   // Keep focus on the persistent CardContent host when stepping replaces the inner preview child.
   if (keepFocus && !mobilePreview.value) void nextTick(() => view.value?.focus())
 }
-const shell = useShellStore()
 function onStepKeydown(event: KeyboardEvent) {
   const activeInside =
     !!layoutRoot.value &&
@@ -186,7 +182,7 @@ const { rendered, wrap, formatted, highlighted, reading, remember } = useFileVie
   () => props.data.canvasId,
   viewKey,
   markup,
-  () => props.data.canPersistView(),
+  () => graph.persists(props.data),
 )
 const sitePreview = useOriginPreview()
 const previewBusy = sitePreview.busy
@@ -293,7 +289,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('common.settings'),
     icon: 'i-lucide-settings',
-    onSelect: () => props.data.onAction?.('settings', props.id),
+    onSelect: () => cards.cardAction('settings', props.id),
   },
   {
     label: t('assets.delete'),
@@ -367,10 +363,16 @@ const summary = computed(() =>
     :min-height="160"
     :max-width="4000"
     :max-height="3000"
-    @resize-start="(event) => data.onResizeStart(id, event.params)"
+    @resize-start="(event) => layout.resizeStart(id, event.params)"
     @resize-end="
       (event) =>
-        data.onResize(id, event.params.width, event.params.height, event.params.x, event.params.y)
+        layout.resizeEnd(
+          id,
+          event.params.width,
+          event.params.height,
+          event.params.x,
+          event.params.y,
+        )
     "
   />
   <article
@@ -423,9 +425,9 @@ const summary = computed(() =>
           :priority="['copy', 'versions', 'zoom']"
           canvases
           :remove-label="t('panels.file.remove')"
-          @canvases="data.onAction?.('canvases', id)"
-          @toggle="data.onAction?.(data.focus ? 'unfocus' : 'focus', id)"
-          @remove="data.onRemove(id)"
+          @canvases="cards.cardAction('canvases', id)"
+          @toggle="cards.cardAction(data.focus ? 'unfocus' : 'focus', id)"
+          @remove="cards.remove(id)"
         >
           <template v-for="key in textShortcuts" :key="key" #[key]>
             <TextPreviewActions
@@ -553,7 +555,7 @@ const summary = computed(() =>
     <CardPreview
       v-if="mobilePreview && !editing"
       :label="t('common.openCard', { name: title })"
-      @open="data.onAction?.('focus', id)"
+      @open="cards.cardAction('focus', id)"
     />
   </article>
   <CardLayoutControls

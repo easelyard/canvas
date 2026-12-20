@@ -65,10 +65,9 @@ export function useCanvasMorph(scene: CanvasScene) {
     const morph: Morph = {
       phase: 'leave',
       shift: order.indexOf(to) < order.indexOf(scene.route.canvasId.value) ? -48 : 48,
-      anchor: anchor && { terminalId: anchor.terminalId },
+      anchor,
     }
     state.value = morph
-    if (anchor) scene.graph.rebuild()
     await finished()
     if (state.value !== morph) return false
     state.value = { ...morph, phase: 'wait' }
@@ -101,9 +100,8 @@ export function useCanvasMorph(scene: CanvasScene) {
     cancel,
     leave,
     complete,
-    anchors(node: Node) {
-      const anchor = state.value?.anchor
-      return !!anchor && node.type === 'terminal' && node.data.terminalId === anchor.terminalId
+    nodeClass(node: Node) {
+      if (node.id === state.value?.anchor?.terminalId) return 'canvas-morph-anchor'
     },
   }
 }

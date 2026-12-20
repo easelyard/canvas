@@ -11,7 +11,6 @@ import {
   forgetHistory,
   forgetSession,
   promptAnswers,
-  showSession,
   useAutomation,
   useAutomationPlace,
   useAutomationSession,
@@ -25,7 +24,7 @@ import {
 import { confirmAction } from '../../composables/workspace/dialogs'
 import { useFeatureHeader } from '../../composables/workspace/feature-header'
 import { usePageSize } from '../../composables/paged-list'
-import { useWorkspaceStore } from '../../stores/workspace'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { rowsOf } from '../../utils/workspace/automation-entries'
 import FeatureEmpty from '../FeatureEmpty.vue'
 import FeatureFailure from '../FeatureFailure.vue'
@@ -43,15 +42,13 @@ import { sessionObjects } from '../../utils/workspace/automation-objects'
 import { objectTitle } from '../../composables/workspace/object-access'
 import AutomationTimeline from './AutomationTimeline.vue'
 
-// Automation in two levels. The page: requests waiting for a person, then every session as a card,
-// those that run first, a page at a time. A session (`focus`): its card, with what it holds and
-// may do, then its whole timeline, newest first.
-const props = defineProps<{ focus?: string }>()
+// List, session and object share the current page of sessions and its live updates.
+const props = defineProps<{ focus?: string; objectId?: string }>()
 const { t } = useI18n()
 const touch = useMobileLayout()
 const format = useTimeFormat()
 const automation = useAutomation()
-const workspace = useWorkspaceStore()
+const { workspace, route } = useCanvasScene()
 const place = useAutomationPlace()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 
@@ -91,7 +88,7 @@ const session = computed(() => {
 })
 // A session the page no longer keeps leaves its own page for the list.
 watch(sessionResult, (value) => {
-  if (props.focus && value === null) showSession()
+  if (props.focus && value === null) route.parent(undefined, true)
 })
 /** Forgetting history is a person's decision, made once it is confirmed; it cannot be undone. */
 async function forget(session: AutomationSessionView) {
@@ -103,7 +100,7 @@ async function forget(session: AutomationSessionView) {
     submit: () => forgetSession(session.id),
   })
   // Its own page has nothing left to stand on: back to the list.
-  if (done && session.id === props.focus) showSession()
+  if (done && session.id === props.focus) route.parent(undefined, true)
 }
 /** The whole history at once, with the count it is about to lose. */
 async function forgetAll() {
@@ -127,8 +124,10 @@ const objects = computed(() =>
       })
     : [],
 )
-const selected = ref('')
-const selectedObject = computed(() => objects.value.find((item) => item.id === selected.value))
+const selectedObject = computed(() => objects.value.find((item) => item.id === props.objectId))
+watch([() => props.objectId, selectedObject, sessionResult], ([id, item, result]) => {
+  if (id && result && !item) route.parent(props.focus, true)
+})
 const defaults = ref(false)
 const granting = ref(false)
 /** The one prompt whose menu is open, by the prompt it belongs to. */
@@ -150,7 +149,6 @@ const dots = computed(() => {
 watch(
   () => props.focus,
   () => {
-    selected.value = ''
     defaults.value = false
     granting.value = false
   },
@@ -179,7 +177,7 @@ useFeatureHeader(() => {
       hideCounts: true,
       back: {
         label: session.value?.name || t('automation.viewSessions'),
-        onClick: () => (selected.value = ''),
+        onClick: () => route.parent(props.focus),
       },
     }
   if (props.focus)
@@ -188,7 +186,7 @@ useFeatureHeader(() => {
       hideCounts: true,
       back: {
         label: t('automation.viewSessions'),
-        onClick: () => showSession(),
+        onClick: () => route.parent(),
       },
       ...(session.value && !session.value.ended
         ? {
@@ -252,7 +250,7 @@ useFeatureHeader(() => {
               :key="item.id"
               :session="session"
               :item="item"
-              @open="selected = item.id"
+              @open="route.feature('automation', focus, item.id)"
             />
           </div>
         </FeatureGroup>

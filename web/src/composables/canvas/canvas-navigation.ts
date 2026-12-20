@@ -30,6 +30,7 @@ export function useCanvasNavigation(options: {
   editing?(): boolean
   gestureCancelled?(): void
   onNavigate?(): void
+  onContentWheel?(event: WheelEvent): void
   paging?: {
     enabled(): boolean
     canMove(direction: PageDirection): boolean
@@ -406,7 +407,8 @@ export function useCanvasNavigation(options: {
     if (owner) {
       cancelFeedback()
       // Keep native scrolling within this body; never transfer its tail elsewhere.
-      if (owner !== body || !active) {
+      if (owner === body && active) options.onContentWheel?.(event)
+      else {
         event.preventDefault()
         event.stopPropagation()
       }

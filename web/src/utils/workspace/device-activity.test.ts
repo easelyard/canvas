@@ -29,8 +29,9 @@ test('activity windows measure idle time from the end of one row to the start of
   )
 })
 
-test('each canvas keeps its latest view per object, with canvas-only actions distinct', () => {
+test('each canvas keeps its latest view and counts only card visits as targets', () => {
   const rows = [
+    row(6, 6, 'B'),
     row(5, 5, 'A', 'note'),
     row(4, 4, 'A'),
     row(3, 3, 'B', 'note'),
@@ -38,17 +39,11 @@ test('each canvas keeps its latest view per object, with canvas-only actions dis
     row(1, 1, 'A', 'file'),
   ]
   const [dot] = activityWindows(rows)
-  assert.deepEqual(
-    Array.from(dot!.canvases.values(), ({ targets }) =>
-      Array.from(targets.values(), ({ view, count }) => [view.id, count]),
-    ),
-    [
-      [
-        [5, 2],
-        [4, 1],
-        [1, 1],
-      ],
-      [[3, 1]],
-    ],
-  )
+  const a = dot!.canvases.get('A')!
+  const b = dot!.canvases.get('B')!
+  assert.equal(a.latest.id, 5)
+  assert.equal(b.latest.id, 6)
+  assert.deepEqual([...a.targets.keys()], ['note', 'file'])
+  assert.deepEqual(a.targets.get('note'), { view: rows[1], count: 2 })
+  assert.deepEqual([...b.targets.keys()], ['note'])
 })

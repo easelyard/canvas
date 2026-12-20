@@ -2,20 +2,27 @@
 import { vCardControl } from '../../composables/canvas/card-control'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useI18n } from 'vue-i18n'
-import type { NodeProps } from '@vue-flow/core'
+import { computed } from 'vue'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 const { t } = useI18n()
 
-defineProps<
-  NodeProps<{
+const props = defineProps<{
+  id: string
+  data: {
     runtimeId: string
     nativeSpaceId?: string
     context: string
     available: boolean
-    pending(): boolean
-    create(): void
-  }>
->()
+  }
+}>()
+const { windows } = useCanvasScene()
+const pending = computed(() => windows.creating.has(props.id))
+function create() {
+  const { runtimeId, nativeSpaceId } = props.data
+  if (nativeSpaceId) windows.createWindow(runtimeId, nativeSpaceId)
+  else windows.createSpace(runtimeId)
+}
 </script>
 
 <template>
@@ -41,10 +48,10 @@ defineProps<
         context: data.context,
       })
     "
-    :loading="data.pending()"
-    :disabled="!data.available || data.pending()"
+    :loading="pending"
+    :disabled="!data.available || pending"
     :title="data.available ? undefined : t('panels.overview.unavailable')"
-    @click.stop="data.create()"
+    @click.stop="create()"
   >
     <template v-if="!data.nativeSpaceId" #trailing>
       <span

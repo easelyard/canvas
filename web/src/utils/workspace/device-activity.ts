@@ -12,8 +12,8 @@ interface ActivityWindow {
   canvases: Map<
     string,
     {
-      name: string
-      targets: Map<string | undefined, { view: DeviceActivity; count: number }>
+      latest: DeviceActivity
+      targets: Map<string, { view: DeviceActivity; count: number }>
     }
   >
 }
@@ -30,13 +30,13 @@ export function activityWindows(rows: DeviceActivity[]) {
     dot.from = view.startedAt
     let canvas = dot.canvases.get(view.canvas.id)
     if (!canvas) {
-      canvas = { name: view.canvas.name, targets: new Map() }
+      canvas = { latest: view, targets: new Map() }
       dot.canvases.set(view.canvas.id, canvas)
     }
-    // A repeated target opens its latest view. Panning on the canvas has its own entry.
-    const previous = canvas.targets.get(view.card?.id)
+    if (!view.card) continue
+    const previous = canvas.targets.get(view.card.id)
     if (previous) previous.count++
-    else canvas.targets.set(view.card?.id, { view, count: 1 })
+    else canvas.targets.set(view.card.id, { view, count: 1 })
   }
   return windows
 }

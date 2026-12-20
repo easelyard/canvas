@@ -31,11 +31,7 @@ const { workspace, edits, shell, view, menus } = scene
 /** A Feature's page covers the canvas; the bar names it and keeps only what still applies. */
 const arranging = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 const assetsOn = computed(() => view.features.includes('assets'))
-const page = computed(() =>
-  shell.featurePage && view.features.includes(shell.featurePage.feature)
-    ? shell.featurePage.feature
-    : undefined,
-)
+const page = computed(() => shell.featurePage)
 const featureHeader = computed(() => (page.value ? scene.featureHeader.current.value : undefined))
 const title = computed(
   () => featureHeader.value?.title ?? (page.value ? t(`${page.value}.title`) : scene.name.value),

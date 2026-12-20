@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { useElementSize } from '@vueuse/core'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch, watchPostEffect } from 'vue'
+import { useElementSize, useMutationObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { MiniMap } from '@vue-flow/minimap'
 import type { GraphNode } from '@vue-flow/core'
@@ -52,9 +52,45 @@ const peer = scene.presence.previewed
 const previewId = ref('')
 const selected = computed(() => (previewId.value ? undefined : peer.value))
 const preview = computed(() => {
-  const id = previewId.value || selected.value?.view.card?.id
+  const id = previewId.value || selected.value?.destination.frameId
   return id ? flow.findNode(id) : undefined
 })
+
+// Vue Flow owns the map scale. Observe it only while previewing a saved region.
+const region = computed(() => selected.value?.destination.region)
+const map = useTemplateRef<{ $el: HTMLElement }>('map')
+const svg = computed(() => region.value && map.value?.$el.querySelector('svg'))
+const edge = ref('')
+function updateEdge() {
+  const box = svg.value?.viewBox.baseVal
+  const area = region.value
+  if (!box || !area) {
+    edge.value = ''
+    return
+  }
+  // The SVG centers its viewBox, leaving extra space on the longer axis.
+  const scale = Math.max(box.width / width.value, box.height / height.value)
+  const w = width.value * scale,
+    h = height.value * scale
+  const bounds = {
+    x: box.x + (box.width - w) / 2,
+    y: box.y + (box.height - h) / 2,
+    width: w,
+    height: h,
+  }
+  if (flow.isNodeIntersecting(bounds, area)) {
+    edge.value = flow.isNodeIntersecting(bounds, area, false) ? 'linear-gradient(#0006, #0006)' : ''
+    return
+  }
+  // Project the direction onto the nearest edge. One gradient wraps both sides of a corner.
+  const dx = (area.x - bounds.x + area.width / 2) / w - 0.5
+  const dy = (area.y - bounds.y + area.height / 2) / h - 0.5
+  const k = 50 / Math.max(Math.abs(dx), Math.abs(dy))
+  edge.value = `radial-gradient(ellipse 28% 42% at ${50 + k * dx}% ${50 + k * dy}%, black, transparent)`
+}
+watchPostEffect(updateEdge)
+useMutationObserver(svg, updateEdge, { attributeFilter: ['viewBox'] })
+
 watch(expanded, () => (previewId.value = ''))
 function choose(node?: GraphNode) {
   if (!node) return
@@ -65,6 +101,8 @@ function choose(node?: GraphNode) {
 // The surface handles touch itself. Suppress the synthetic click after the map changes size.
 // During a slide, hit-test the painted tile under the finger, including overlapping cards.
 function point(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && event.buttons === 1 && !paging.active.value)
+    camera.manipulate()
   if (!expanded.value || !event.isPrimary) return
   const tile = document.elementFromPoint(event.clientX, event.clientY)?.closest('.minimap-card')
   previewId.value = tile?.id ?? ''
@@ -105,9 +143,7 @@ function release(event: PointerEvent) {
                   : assetLabel(preview.data.asset)
               }}
             </span>
-            <span v-else class="truncate">
-              {{ selected ? selected.view.card?.name : scene.name.value }}
-            </span>
+            <span v-else-if="!selected" class="truncate">{{ scene.name.value }}</span>
           </div>
           <time v-if="selected?.away" class="shrink-0 text-xs text-muted tabular-nums">
             {{ time.compact(selected.view.activeAt) }}
@@ -139,6 +175,7 @@ function release(event: PointerEvent) {
         ref="surface"
         class="minimap-surface"
         @touchstart.capture.prevent
+        @wheel.capture="!shell.mobile && !paging.active.value && camera.manipulate()"
         @pointerdown="press"
         @pointermove="point"
         @pointerup="release"
@@ -147,6 +184,7 @@ function release(event: PointerEvent) {
       >
         <MiniMap
           v-if="width && height"
+          ref="map"
           :aria-label="t('app.windowNavigation')"
           :width="width"
           :height="height"
@@ -179,16 +217,13 @@ function release(event: PointerEvent) {
                       paging.active.value &&
                       node.type === 'terminal' &&
                       paging.current.value?.id === node.id,
-                    'minimap-preview': preview?.id === node.id,
+                    'minimap-preview': previewId === node.id,
                   }"
                   :x="node.computedPosition.x"
                   :y="node.computedPosition.y"
                   v-bind="node.dimensions"
                   fill="currentColor"
-                  :style="{
-                    color: color(node),
-                    stroke: selected?.view.card?.id === node.id ? selected.color : undefined,
-                  }"
+                  :style="{ color: color(node) }"
                   @click.stop="choose(node)"
                 />
                 <MinimapProgress
@@ -199,19 +234,33 @@ function release(event: PointerEvent) {
                   v-bind="node.dimensions"
                 />
               </g>
-              <rect
-                v-if="selected?.destination.region"
-                v-bind="selected.destination.region"
-                :stroke="selected.color"
-                class="device-frame"
-                fill="none"
-                vector-effect="non-scaling-stroke"
-                stroke-width="2"
-                pointer-events="none"
-              />
+              <g v-if="selected" fill="none" stroke-width="2" pointer-events="none">
+                <rect
+                  v-if="region"
+                  v-bind="region"
+                  class="device-frame"
+                  :stroke="selected.color"
+                  vector-effect="non-scaling-stroke"
+                />
+                <rect
+                  v-if="preview"
+                  class="device-focus minimap-card"
+                  :data-id="preview.id"
+                  :x="preview.computedPosition.x"
+                  :y="preview.computedPosition.y"
+                  v-bind="preview.dimensions"
+                  :stroke="selected.color"
+                  vector-effect="non-scaling-stroke"
+                />
+              </g>
             </g>
           </template>
         </MiniMap>
+        <span
+          v-if="selected && edge"
+          class="minimap-edge"
+          :style="{ color: selected.color, maskImage: edge }"
+        />
       </div>
     </div>
   </div>
@@ -244,9 +293,19 @@ function release(event: PointerEvent) {
   user-select: none;
 }
 .minimap-surface {
+  position: relative;
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+.minimap-edge {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px,
+    inset 0 0 12px;
 }
 .minimap-surface :deep(.vue-flow__minimap) {
   margin: 0;

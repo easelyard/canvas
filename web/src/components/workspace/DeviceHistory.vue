@@ -71,20 +71,24 @@ const modes = computed(() => [
     </ol>
     <FeatureTimeline v-else v-slot="{ dot }" :dots="dots">
       <div
-        v-for="[id, canvas] in dot.canvases"
+        v-for="[id, { latest, targets }] in dot.canvases"
         :key="id"
         class="flex min-w-0 items-center gap-x-2 gap-y-1 flex-wrap"
       >
-        <span class="truncate" :title="canvas.name">{{ canvas.name }}</span>
+        <PlaceLink
+          icon="i-lucide-panels-top-left"
+          :label="latest.canvas.name"
+          :go="scene.presence.link(latest)"
+        />
         <span
-          v-for="{ view, count } in canvas.targets.values()"
-          :key="view.id"
+          v-for="[cardId, { view, count }] in targets"
+          :key="cardId"
           class="flex min-w-0 items-center gap-1"
         >
           <PlaceLink
-            :icon="view.card ? 'i-lucide-box' : 'i-lucide-scan'"
-            :label="view.card?.name || view.card?.id || t('devices.canvas')"
-            :go="scene.presence.link(view)"
+            icon="i-lucide-box"
+            :label="view.card?.name || cardId"
+            :go="scene.presence.link(view, true)"
           />
           <span v-if="count > 1" class="text-dimmed tabular-nums">×{{ count }}</span>
         </span>

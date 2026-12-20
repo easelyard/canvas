@@ -10,14 +10,10 @@ import {
 import { ringNeighbour } from '../../../utils/canvas/ring-layout.ts'
 import type { CanvasScene } from './scene.ts'
 
-const ease = (value: number) => 1 - (1 - value) ** 3
-/** Camera moves between whole windows share one short, decelerating motion. */
-export const pageMotion = (duration: number) => ({ duration, interpolate: 'linear', ease }) as const
-
 /** One window fills the view at a time: Overview's optional mode, and the working set always. */
 export function useCanvasPaging(scene: CanvasScene) {
   const { t } = useI18n()
-  const { nodes, getViewport, setViewport } = scene.flow
+  const { nodes, getViewport } = scene.flow
   /** Overview's own choice; the working set is always shown window by window. */
   const overviewPaged = ref(false)
   const active = computed(
@@ -91,7 +87,7 @@ export function useCanvasPaging(scene: CanvasScene) {
     return adjacentPage(pages.value, id, direction, preferredX.value)
   }
   /** Centre the current window, keeping it through sorting, moves and removal. */
-  async function fit(animate = false) {
+  async function fit(animate = false, record = animate) {
     scene.camera.resetGesture()
     const bounds = frame()
     if (!active.value || scene.focus.terminal.value || !bounds) return
@@ -108,12 +104,10 @@ export function useCanvasPaging(scene: CanvasScene) {
     if (page?.id !== current.value?.id || preferredX.value === undefined) select(page)
     else current.value = page
     if (!page) return
-    const duration = animate && !scene.reducedMotion.value ? 200 : 0
-    const transition = setViewport(pageViewport(page, bounds), pageMotion(duration))
-    // VueFlow does not resolve an interrupted animation. Only immediate camera
-    // writes can be awaited by mode/fullscreen lifecycle code.
-    if (!duration) await transition
-    scene.camera.save()
+    if (!(await scene.camera.panTo(pageViewport(page, bounds), animate))) return false
+    if (record) scene.camera.landed(page.id)
+    else if (!animate) void scene.camera.save()
+    return true
   }
   function move(direction: PageDirection) {
     if (!active.value || scene.focus.terminal.value) return
@@ -128,8 +122,6 @@ export function useCanvasPaging(scene: CanvasScene) {
       current.value = page
       pin()
     }
-    const target = nodes.value.find((n) => n.type === 'terminal' && n.id === page.id)
-    scene.presence.activity(target?.id)
     void fit(true)
   }
   /** Switch Overview between the free camera and window-by-window browsing. */
@@ -137,12 +129,11 @@ export function useCanvasPaging(scene: CanvasScene) {
     scene.focus.clearContent()
     scene.camera.resetGesture()
     preferredX.value = undefined
-    if (!overviewPaged.value) scene.camera.save()
+    if (!overviewPaged.value) await scene.camera.save()
     overviewPaged.value = !overviewPaged.value
     await nextTick()
     if (active.value) await fit(true)
-    else await scene.camera.restore()
-    scene.camera.save()
+    else await scene.camera.restore(true)
   }
   function showWindow(target: { id: string }) {
     select(pages.value.find((page) => page.id === target.id))

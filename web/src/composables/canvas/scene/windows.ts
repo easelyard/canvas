@@ -5,7 +5,6 @@ import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { focusWindow } from '../../terminal/terminals.ts'
 import { confirmAction } from '../../workspace/dialogs.ts'
-import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
 import type { OverviewInteraction } from '../../../utils/canvas/overview.ts'
 import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
@@ -30,7 +29,7 @@ const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
 export function useCanvasWindows(scene: CanvasScene) {
   const { workspace, shell, flow } = scene
   const { t } = useI18n()
-  const { nodes, setNodes, setViewport } = flow
+  const { nodes, setNodes } = flow
   /** Creations in flight, by `creationId`; their controls show progress and ignore repeats. */
   const creating = reactive(new Set<string>())
   /** The window just created here, until it has been shown and focused. */
@@ -108,16 +107,9 @@ export function useCanvasWindows(scene: CanvasScene) {
       if (destination?.focusedId && destination.created)
         scene.focus.terminal.value = destination.created
       await nextTick()
-      const page = scene.paging.pages.value.find((page) => page.id === terminalId)
-      const frame = scene.paging.frame()
-      if (!scene.focus.terminal.value && page && frame) {
-        if (!scene.custom.value) scene.paging.select(page)
-        if (scene.paging.active.value) await scene.paging.fit(true)
-        else
-          void setViewport(pageViewport(page, frame), {
-            duration: scene.reducedMotion.value ? 0 : 200,
-            interpolate: 'linear',
-          })
+      if (!scene.focus.terminal.value) {
+        const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
+        if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
       }
       cameraReady = true
       focusCreated()
@@ -232,8 +224,6 @@ export function useCanvasWindows(scene: CanvasScene) {
       const page = scene.paging.pages.value.find((page) => page.id === target.terminalId)
       if (!page || Math.abs(page.height - workspace.windowSize(target.terminalId).height) > 0.02)
         return retry()
-      const frame = scene.paging.frame()
-      if (!scene.paging.active.value && frame) void setViewport(pageViewport(page, frame))
     }
     const card = document.querySelector<HTMLElement>(
       `[data-terminal-id="${target.terminalId}"].terminal-card`,

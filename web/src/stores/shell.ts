@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { useRoute } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import { apiRevision } from '../api/api.ts'
@@ -13,15 +14,11 @@ import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard.ts'
 import { downloadPreview } from '../composables/files/downloads.ts'
 import { trustedPreviewRequest } from '../composables/files/trusted-preview.ts'
 import type { Canvas } from '../api/types.ts'
+import type { Feature } from './view.ts'
 import type { MembershipTarget } from '../composables/workspace/membership-actions.ts'
 
 /** The Features that have a page of their own over the workspace. */
-export interface FeaturePage {
-  feature: 'assets' | 'notes' | 'automation' | 'devices'
-  focus?: string
-  /** Moves on each explicit arrival so repeating the same focus still reveals it. */
-  seq?: number
-}
+export type FeaturePage = Exclude<Feature, 'working-set'>
 
 export interface ScanTarget {
   terminalId: string
@@ -49,8 +46,8 @@ export const useShellStore = defineStore('shell', () => {
   const scanTarget = shallowRef<ScanTarget | null>(null)
   /** The card whose canvases are being chosen; it opens in the scene's own tree, which it needs. */
   const membershipTarget = shallowRef<MembershipTarget | null>(null)
-  /** A Feature's page shown over the workspace; with an id, show the corresponding detail. */
-  const featurePage = shallowRef<FeaturePage | null>(null)
+  const route = useRoute()
+  const featurePage = computed(() => route.matched[1]?.name as FeaturePage | undefined)
   /** The canvas whose background is being edited. */
   const backgroundCanvas = shallowRef<Canvas | null>(null)
   /** Where Nuxt UI portals overlays: the mounted view's last child, so one layer stacks them. */
@@ -108,7 +105,6 @@ export const useShellStore = defineStore('shell', () => {
     accountOpen.value = false
     scanTarget.value = null
     membershipTarget.value = null
-    featurePage.value = null
     backgroundCanvas.value = null
     accountMenuOpen.value = false
     fullscreen.value = false

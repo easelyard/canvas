@@ -110,7 +110,7 @@ const empty = computed(() => {
 <template>
   <div
     :ref="(element) => (navigation.surface.value = element as HTMLElement)"
-    :inert="scene.menus.create.value || layout.busy.value || undefined"
+    :inert="!!shell.featurePage || scene.menus.create.value || layout.busy.value || undefined"
     class="graph-wrap"
     :class="{
       'has-background': background,
@@ -201,16 +201,19 @@ const empty = computed(() => {
         @node-drag-start="layout.dragStart"
         @node-drag="layout.snapDrag"
         @node-drag-stop="layout.dragStop"
-        @move-end="camera.save()"
-        @init="camera.restore"
+        @move-start="camera.halt()"
+        @move-end="camera.landed()"
+        @init="camera.restore()"
         @nodes-initialized="camera.nodesInitialized"
         @nodes-change="layout.change"
       >
-        <template #node-terminal="nodeProps"><TerminalNode v-bind="nodeProps" /></template>
-        <template #node-note="nodeProps"><NoteNode v-bind="nodeProps" /></template>
-        <template #node-asset="nodeProps"><AssetNode v-bind="nodeProps" /></template>
-        <template #node-group="nodeProps"><GroupNode v-bind="nodeProps" /></template>
-        <template #node-create="nodeProps"><OverviewCreateNode v-bind="nodeProps" /></template>
+        <template #node-terminal="{ id, data }"><TerminalNode :id="id" :data="data" /></template>
+        <template #node-note="{ id, data }"><NoteNode :id="id" :data="data" /></template>
+        <template #node-asset="{ id, data }"><AssetNode :id="id" :data="data" /></template>
+        <template #node-group="{ data }"><GroupNode :data="data" /></template>
+        <template #node-create="{ id, data }">
+          <OverviewCreateNode :id="id" :data="data" />
+        </template>
       </VueFlow>
       <div
         v-if="status"

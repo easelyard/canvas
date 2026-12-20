@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
-import type { Node, NodeChange, NodeDragEvent } from '@vue-flow/core'
+import type { Node, NodeChange, NodeDragEvent, NodePositionChange } from '@vue-flow/core'
 import { useI18n } from 'vue-i18n'
 import {
   apiContext,
@@ -202,7 +202,18 @@ export function useCanvasLayout(scene: CanvasScene) {
           const node = nodes.value.find((node) => node.id === change.id)
           if (node) Object.assign(node.data, change.dimensions)
         }
-    scene.graph.announceMove(changes)
+    // Arrow keys emit a final position without a pointer drag or drag-stop event.
+    if (gesture || !scene.custom.value || locked()) return
+    const moved = changes.filter(
+      (change): change is NodePositionChange =>
+        change.type === 'position' &&
+        change.dragging === false &&
+        !!change.position &&
+        !!change.from &&
+        (change.position.x !== change.from.x || change.position.y !== change.from.y),
+    )
+    for (const { id, position } of moved) store(id, position)
+    if (moved.length) scene.graph.announceMove(moved)
   }
 
   /** Touch: stage every move and resize until the whole layout is applied. */

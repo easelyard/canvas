@@ -33,7 +33,7 @@ const session = useSessionStore(),
 useScreenWakeLock(computed(() => session.authenticated))
 /** Signed in to the instance the address names, and that address is a canvas. */
 const working = computed(
-  () => session.authenticated && !session.unknownInstance && route.name === 'canvas',
+  () => session.authenticated && !session.unknownInstance && !!route.params.canvas,
 )
 useTitle(() =>
   working.value && workspace.state

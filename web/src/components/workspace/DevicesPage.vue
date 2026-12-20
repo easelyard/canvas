@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFeatureHeader } from '../../composables/workspace/feature-header'
-import { useShellStore } from '../../stores/shell'
-import { useWorkspaceStore } from '../../stores/workspace'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import FeatureEmpty from '../FeatureEmpty.vue'
 import FeaturePage from '../FeaturePage.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
@@ -12,24 +11,20 @@ import DeviceHistory from './DeviceHistory.vue'
 
 const props = defineProps<{ focus?: string }>()
 const { t } = useI18n()
-const workspace = useWorkspaceStore()
-const shell = useShellStore()
+const { route, workspace } = useCanvasScene()
 const selected = computed(() => workspace.devices.find((device) => device.id === props.focus))
-function show(focus?: string) {
-  shell.featurePage = { feature: 'devices', focus }
-}
 useFeatureHeader(() =>
   props.focus
     ? {
         title: selected.value?.name || t('devices.title'),
         hideCounts: true,
-        back: { label: t('devices.title'), onClick: () => show() },
+        back: { label: t('devices.title'), onClick: () => route.parent() },
       }
     : undefined,
 )
 // A device disappears when it has neither a page nor retained activity.
-watch([selected, () => workspace.pageKey], ([current, key]) => {
-  if (props.focus && key && !current) show()
+watchEffect(() => {
+  if (props.focus && workspace.pageKey && !selected.value) route.parent(undefined, true)
 })
 </script>
 
@@ -45,7 +40,7 @@ watch([selected, () => workspace.pageKey], ([current, key]) => {
         v-for="device in workspace.devices"
         :key="device.id"
         :device="device"
-        @open="show(device.id)"
+        @open="route.feature('devices', device.id)"
       />
     </div>
     <FeatureEmpty v-else icon="i-lucide-monitor-smartphone" :title="t('devices.noDevices')" />

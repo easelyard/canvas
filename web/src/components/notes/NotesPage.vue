@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, defineAsyncComponent } from 'vue'
+import { computed, ref, defineAsyncComponent, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
-import { noteOwner, type NoteInsertion } from '../../composables/notes/note-uploads'
+import { noteOwner } from '../../composables/notes/note-uploads'
 import { segment, write } from '../../api/api'
 import type { NoteCanvasNode } from '../../api/types'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -12,7 +12,7 @@ import { useFeatureHeader } from '../../composables/workspace/feature-header'
 import { useAutomationEdit } from '../../composables/workspace/automation'
 import { confirmAction } from '../../composables/workspace/dialogs'
 import { notify } from '../../composables/notify'
-import { insertNoteContent, noteText } from '../../utils/notes/note-document'
+import { noteText } from '../../utils/notes/note-document'
 import { noteColor } from '../../utils/status'
 import FeaturePage from '../FeaturePage.vue'
 import FeatureEmpty from '../FeatureEmpty.vue'
@@ -22,11 +22,11 @@ import EditorActions from './EditorActions.vue'
 
 const NoteEditor = defineAsyncComponent(() => import('./NoteEditor.vue'))
 const { t } = useI18n()
-const { edits, workspace, shell } = useCanvasScene()
+const { focus = '' } = defineProps<{ focus?: string }>()
+const { edits, workspace, shell, route } = useCanvasScene()
 const editor = ref<InstanceType<typeof NoteEditor>>()
 const query = ref('')
 const unplaced = ref(false)
-const selected = ref(shell.featurePage?.focus ?? '')
 const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
   return [...workspace.notes.values()].filter(
@@ -38,20 +38,17 @@ const filtered = computed(() => {
         )),
   )
 })
-const current = computed(() => workspace.noteById(selected.value))
-const insertAttachment = computed(() => {
-  const id = selected.value
-  return (value: NoteInsertion) => {
-    const note = workspace.noteById(id)
-    if (note) edits.editNote(id, { content: insertNoteContent(note.content, value) })
-  }
+const current = computed(() => workspace.noteById(focus))
+watchEffect(() => {
+  if (focus && workspace.state && !current.value) route.parent(undefined, true)
 })
-const agent = useAutomationEdit('note', () => selected.value)
+const insertAttachment = computed(() => edits.noteAttachment(focus))
+const agent = useAutomationEdit('note', () => focus)
 async function create() {
   try {
     const created = await write<NoteCanvasNode>('/api/notes', 'POST', {})
     await workspace.sync()
-    selected.value = created.id
+    if (shell.featurePage === 'notes' && !focus) await route.feature('notes', created.id)
   } catch (reason) {
     notify.error(reason)
   }
@@ -96,9 +93,7 @@ useFeatureHeader(() => {
     hideCounts: true,
     back: {
       label: t('panels.note.library'),
-      onClick: () => {
-        selected.value = ''
-      },
+      onClick: () => route.parent(),
     },
     primary: {
       kind: 'button',
@@ -174,7 +169,7 @@ useFeatureHeader(() => {
             color="neutral"
             variant="ghost"
             class="min-w-0 flex-1 justify-start text-start"
-            @click="selected = note.id"
+            @click="route.feature('notes', note.id)"
           >
             <span
               class="size-2 shrink-0 rounded-full"

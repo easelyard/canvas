@@ -36,9 +36,7 @@ const label = computed(() => {
   if (kind === 'canvas' && scene.workspace.canvases.some((c) => c.id === id))
     go = () => scene.visit(id)
   if (kind === 'note' && scene.view.features.includes('notes') && scene.workspace.noteById(id))
-    go = () => {
-      scene.shell.featurePage = { feature: 'notes', focus: id }
-    }
+    go = () => scene.route.feature('notes', id)
   if (kind === 'asset' && scene.view.features.includes('assets'))
     go = () => scene.reveal.openAssetPage(id)
   return { label: name, icon: objectIcons[kind], go }

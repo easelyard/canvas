@@ -9,7 +9,6 @@ export default {
   activity: '活动记录',
   historyOff: '已关闭活动记录',
   noActivity: '暂无近期活动',
-  canvas: '画布视野',
   older: '加载更早的活动',
   clear: '清空历史',
   clearTitle: '清空设备历史？',

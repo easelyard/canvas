@@ -9,7 +9,6 @@ export default {
   activity: 'Activity',
   historyOff: 'Activity history is off.',
   noActivity: 'No recent activity',
-  canvas: 'Canvas view',
   older: 'Load older activity',
   clear: 'Clear history',
   clearTitle: 'Clear device history?',

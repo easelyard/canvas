@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import type { NodeProps } from '@vue-flow/core'
 
 const { t, n } = useI18n()
-defineProps<
-  NodeProps<{
+defineProps<{
+  data: {
     name: string
     subtitle?: string
     kind: 'runtime' | 'space'
     count?: number
     width?: number
     height?: number
-  }>
->()
+  }
+}>()
 </script>
 <template>
   <div
