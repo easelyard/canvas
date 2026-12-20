@@ -7,7 +7,7 @@ import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content'
-import { api, ApiError, apiContext, requireCurrentApi, segment, uuid } from '../../api/api'
+import { api, ApiError, apiContext, requireCurrentApi, uuid } from '../../api/api'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { assetLabel, useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
@@ -15,6 +15,7 @@ import { confirmAssetReplace } from '../../composables/workspace/dialogs'
 import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
 import { shownScreen } from '../../composables/terminal/terminal-session'
+import { windowPath } from '../../composables/terminal/terminal-files'
 import { publicWebUrl } from '../../utils/terminal/terminal-links'
 import { copyText } from '../../utils/clipboard'
 import { presentDownload } from '../../composables/files/downloads'
@@ -59,23 +60,20 @@ const errorMessage = computed(() =>
 )
 const panes = computed(
   () =>
-    result.value?.scan.panes
-      .filter((pane) => pane.items.length)
-      .map((pane) => ({
-        ...pane,
-        items: pane.items.map((item) => ({
-          ...item,
-          previewable:
-            item.kind === 'file' && !!item.path && filePreview({ filename: item.path }) !== 'file',
-          displayLabel:
-            item.kind === 'file'
-              ? item.label.split('/').filter(Boolean).at(-1) || item.label
-              : item.label,
-          href: item.kind === 'link' ? publicWebUrl(item.url) : undefined,
-        })),
-      })) || [],
+    result.value?.scan.panes.map((pane) => ({
+      ...pane,
+      items: pane.items.map((item) => ({
+        ...item,
+        previewable:
+          item.kind === 'file' && !!item.path && filePreview({ filename: item.path }) !== 'file',
+        displayLabel:
+          item.kind === 'file'
+            ? item.label.split('/').filter(Boolean).at(-1) || item.label
+            : item.label,
+        href: item.kind === 'link' ? publicWebUrl(item.url) : undefined,
+      })),
+    })) || [],
 )
-const windowPath = (target: Target) => `/api/terminals/${segment(target.terminalId)}`
 let scanRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
 let retryItem: { item: FileItem; action: FileAction } | undefined
@@ -90,11 +88,13 @@ function cancelRequests() {
 }
 async function scan() {
   const target = props.target
-  if (!target) return
   cancelRequests()
   result.value = undefined
   error.value = ''
   retryItem = undefined
+  chosen.value = []
+  addOpen.value = false
+  if (!target) return
   const current = (scanRequest = new AbortController())
   loading.value = true
   try {
@@ -176,14 +176,15 @@ async function save(to?: AssetView, replace = false): Promise<void> {
         ...(replace ? { replace: true } : {}),
       }),
     })
-    chosen.value = []
+    if (result.value === snapshot) chosen.value = []
     notify.success(t('assets.saved'), { description: assetLabel(kept) })
   } catch (reason) {
+    if (result.value !== snapshot) return
     const paths =
       reason instanceof ApiError ? (reason.body as { paths?: string[] })?.paths : undefined
     if (to && paths) {
       saving.value = false
-      if (await confirmAssetReplace(paths)) await save(to, true)
+      if ((await confirmAssetReplace(paths)) && result.value === snapshot) await save(to, true)
     } else error.value = reason instanceof Error ? reason : 'panels.scan.openFailed'
   } finally {
     saving.value = false
@@ -231,21 +232,8 @@ const modalContent = {
   onCloseAutoFocus: (event: Event) => event.preventDefault(),
   onEscapeKeyDown: (event: Event) => event.stopPropagation(),
 }
-watch(
-  () => props.target,
-  (target) => {
-    cancelRequests()
-    result.value = undefined
-    error.value = ''
-    chosen.value = []
-    retryItem = undefined
-    if (target) void scan()
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => {
-  cancelRequests()
-})
+watch(() => props.target, scan, { immediate: true })
+onBeforeUnmount(cancelRequests)
 </script>
 
 <template>
@@ -271,7 +259,7 @@ onBeforeUnmount(() => {
         variant="ghost"
         square
         icon="i-lucide-refresh-cw"
-        :disabled="loading || !!opening"
+        :disabled="loading || !!opening || saving"
         :aria-label="t('panels.scan.refresh')"
         :title="t('panels.scan.refresh')"
         @click="scan"
@@ -296,15 +284,22 @@ onBeforeUnmount(() => {
         class="my-3 [overflow-wrap:anywhere]"
       />
       <div
-        v-if="loading"
-        class="flex min-h-32 items-center justify-center gap-2 text-sm text-muted"
+        v-if="loading || (result && !panes.length)"
+        class="flex min-h-32 items-center justify-center gap-2 text-center text-sm text-muted"
         role="status"
       >
         <UIcon
+          v-if="loading"
           name="i-lucide-loader-circle"
           class="spinner size-3.5 shrink-0 motion-safe:animate-spin"
         />
-        {{ t('common.loading') }}
+        {{
+          loading
+            ? t('common.loading')
+            : result?.scan.incomplete
+              ? t('panels.scan.incomplete')
+              : t('panels.scan.empty')
+        }}
       </div>
       <section
         v-for="pane in panes"
@@ -425,7 +420,10 @@ onBeforeUnmount(() => {
       <p v-if="result?.scan.truncated" class="m-0 border-t border-default py-2 text-xs text-muted">
         {{ t('panels.scan.truncated') }}
       </p>
-      <p v-if="result?.scan.incomplete" class="m-0 border-t border-default py-2 text-xs text-muted">
+      <p
+        v-if="panes.length && result?.scan.incomplete"
+        class="m-0 border-t border-default py-2 text-xs text-muted"
+      >
         {{ t('panels.scan.incomplete') }}
       </p>
       <span class="sr-only" role="status">{{ opening ? t('panels.scan.staging') : '' }}</span>

@@ -14,9 +14,11 @@ export interface PanePoint {
   rows: number
   layout: string
 }
-export interface PaneContext {
+export interface PaneRef {
   bootId: string
   paneId: string
+}
+export interface PaneContext extends PaneRef {
   name: string
 }
 /**

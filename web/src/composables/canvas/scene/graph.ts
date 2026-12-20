@@ -7,7 +7,6 @@ import { apiRevision } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
-import { windowIsClosed } from '../../../utils/workspace/live-topology.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
@@ -36,9 +35,6 @@ import type { CanvasScene } from './scene.ts'
 const cardTypes = ['terminal', 'note', 'asset'] as const
 export const isCard = (node: Pick<Node, 'type'>) =>
   (cardTypes as readonly string[]).includes(node.type || '')
-/** A window's card in the node list, whichever canvas reference or system layout drew it. */
-export const windowNode = (nodes: readonly Node[], target: OverviewInteraction) =>
-  nodes.find((node) => node.type === 'terminal' && node.id === target.terminalId)
 /** The cards of the current canvas as VueFlow nodes, kept in step with shared state. */
 export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell, flow } = scene
@@ -75,7 +71,7 @@ export function useCanvasGraph(scene: CanvasScene) {
         excluded: view.scope === 'unplaced' ? workspace.placedWindows : undefined,
       },
       view.order,
-      interaction.value,
+      view.filtered ? interaction.value : undefined,
     ),
   )
   const visibleOverviewCount = computed(() =>
@@ -90,7 +86,7 @@ export function useCanvasGraph(scene: CanvasScene) {
     const found = workspace.terminalFor(node.id)
     const runtimeId = found?.runtimeId ?? ''
     const visual = windowVisualState(found?.listing, found?.window, workspace.freshStatuses)
-    const closed = windowIsClosed(found?.listing, node.id, liveTerminalMetadata.value.get(node.id))
+    const closed = liveTerminalMetadata.value.get(node.id) === null
     return {
       runtimeId,
       width: node.width,
@@ -311,8 +307,7 @@ export function useCanvasGraph(scene: CanvasScene) {
   }
   /** Working set: recently used windows around a ring, most recent first. */
   function workingSetNodes(): Node[] {
-    const ids = new Set(workspace.workingSetEntries.map(({ terminalId }) => terminalId))
-    const cards = [...ids].map((id) => ({ id, ...workspace.windowSize(id) }))
+    const cards = Array.from(workspace.workingSetIds, (id) => ({ id, ...workspace.windowSize(id) }))
     // Reads re-order the ring, not the cards: moving a card's element in the page would take the
     // keyboard from its terminal, so the cards keep one order and paging follows the ring's.
     return ringLayout(cards, ringPin)
@@ -437,32 +432,31 @@ export function useCanvasGraph(scene: CanvasScene) {
       }
     }
   }
-  // Vue batches concurrent snapshot, discovery and read changes into one refresh.
+  // Batch manual filter changes with any resulting membership and focus changes.
+  const arrangement = computed(() =>
+    scene.kind.value === 'overview'
+      ? [view.statuses, view.scope, view.order, view.perRow]
+      : undefined,
+  )
   watch(
     [
+      scene.route.canvasId,
+      arrangement,
       () => workspace.topologyLoaded,
-      () => workspace.topology,
+      () => (scene.kind.value === 'overview' ? visibleOverview.value : workspace.topology),
       () => workspace.freshStatuses,
-      () => workspace.canvases,
-      () => workspace.windowSizes,
-      () => scene.kind.value === 'working-set' && workspace.workingSetEntries,
-      assetsShown,
+      () => (scene.custom.value ? scene.canvas.value?.nodes : workspace.windowSizes),
+      () => scene.custom.value && assetsShown(),
+      () => scene.kind.value === 'working-set' && workspace.workingSetIds,
     ],
-    () => {
-      if (!scene.layout.gesturing()) rebuild()
+    ([id, settings], [previous, prior]) => {
+      // Arrival rebuilds after clearing the old focus and gesture.
+      if (id === previous && !scene.layout.gesturing())
+        rebuild(settings !== prior ? 'manual' : 'auto')
     },
   )
   edits.onNoteChanged(({ id, patch }) => flow.updateNodeData(id, patch))
-  watch(interaction, (value) => {
-    scene.windows.remember(value)
-    if (scene.kind.value === 'overview') rebuild()
-  })
-  watch(
-    () => [view.statuses, view.scope, view.order, view.perRow],
-    () => {
-      if (scene.kind.value === 'overview') rebuild('manual')
-    },
-  )
+  watch(interaction, scene.windows.remember)
   watch(locale, () => {
     ariaLiveMessage.value = ''
     if (workspace.topologyLoaded) commit(layouts[scene.kind.value]())

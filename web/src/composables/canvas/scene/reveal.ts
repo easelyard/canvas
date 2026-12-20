@@ -19,7 +19,6 @@ import {
   type CanvasDirection,
 } from '../../../utils/canvas/canvas-jump.ts'
 import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types.ts'
-import { windowNode } from './graph.ts'
 import type { FeaturePage } from '../../../stores/shell.ts'
 import type { CanvasScene } from './scene.ts'
 
@@ -29,7 +28,7 @@ const FOCUS_ATTEMPTS = 30
 /** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
 export function useWindowReveal(scene: CanvasScene) {
   const { workspace, shell, flow } = scene
-  const { nodes, getViewport, getNodesInitialized } = flow
+  const { findNode, getViewport, getNodesInitialized } = flow
   /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
   const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
   /** A desktop terminal that takes keyboard focus as soon as it is connected and visible. */
@@ -89,8 +88,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
   const holds = (canvasId: string, target: WindowFocus) =>
     canvasId === 'overview' ||
-    (canvasId === 'working-set' &&
-      workspace.workingSetEntries.some((entry) => entry.terminalId === target.terminalId)) ||
+    (canvasId === 'working-set' && workspace.workingSetIds.has(target.terminalId)) ||
     !!workspace.canvases
       .find((canvas) => canvas.id === canvasId)
       ?.nodes.some((node) => isTerminalNode(node) && node.id === target.terminalId)
@@ -135,7 +133,7 @@ export function useWindowReveal(scene: CanvasScene) {
       scene.focus.maximized.value
     )
       return
-    const card = windowNode(nodes.value, request.target)
+    const card = findNode(request.target.terminalId)
     if (!card) {
       cancel()
       return
@@ -235,7 +233,7 @@ export function useWindowReveal(scene: CanvasScene) {
     const target = notice.terminalId ? { terminalId: notice.terminalId } : undefined
     const maximizedTerminal = scene.focus.terminal.value
     const canvasCard =
-      !scene.focus.maximized.value && target ? windowNode(nodes.value, target) : undefined
+      !scene.focus.maximized.value && target ? findNode(target.terminalId) : undefined
     const terminalClosed = maximizedTerminal
       ? !!scene.graph.terminalData(maximizedTerminal).closed
       : !!canvasCard?.data.closed
@@ -312,7 +310,7 @@ export function useWindowReveal(scene: CanvasScene) {
   /** Follow a window to the previous or next canvas that also shows it. */
   function jump(nodeId: string, direction: CanvasDirection, focusAfter: JumpFocus) {
     const node = scene.graph.terminalOf(nodeId),
-      card = nodes.value.find((item) => item.id === nodeId)
+      card = findNode(nodeId)
     if (!node || !card || scene.focus.maximized.value) return
     const next = adjacentCanvas(
       workspace.windowCanvases(node.id),

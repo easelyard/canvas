@@ -13,7 +13,7 @@ import type { CanvasScene } from './scene.ts'
 /** One window fills the view at a time: Overview's optional mode, and the working set always. */
 export function useCanvasPaging(scene: CanvasScene) {
   const { t } = useI18n()
-  const { nodes, getViewport } = scene.flow
+  const { nodes, getViewport, findNode } = scene.flow
   /** Overview's own choice; the working set is always shown window by window. */
   const overviewPaged = ref(false)
   const active = computed(
@@ -25,22 +25,21 @@ export function useCanvasPaging(scene: CanvasScene) {
   // Vertical navigation keeps its intended column even when a short row clamps it.
   const preferredX = ref<number>()
   const pages = computed<OverviewPage[]>(() => {
-    const found = nodes.value
-      .filter(
-        (node) => node.type === 'terminal' || (node.type === 'create' && node.data.nativeSpaceId),
-      )
-      .map((node) => ({
-        id: node.id,
-        // A space may wrap into several visual rows; cards in one row share their y.
-        row: scene.kind.value === 'working-set' ? 'ring' : String(node.position.y),
-        ...node.position,
-        width: node.data.width,
-        height: node.data.height,
-      }))
-    if (scene.kind.value !== 'working-set') return found
-    // The ring goes round most recent first, whatever order its cards are in.
-    const order = [...new Set(scene.workspace.workingSetEntries.map((entry) => entry.terminalId))]
-    return found.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+    // The ring follows read order, independent of the stable DOM order of its cards.
+    const ring = scene.kind.value === 'working-set'
+    const ordered = ring
+      ? Array.from(scene.workspace.workingSetIds, (id) => findNode(id)).filter((node) => !!node)
+      : nodes.value.filter(
+          (node) => node.type === 'terminal' || (node.type === 'create' && node.data.nativeSpaceId),
+        )
+    return ordered.map((node) => ({
+      id: node.id,
+      // A space may wrap into several visual rows; cards in one row share their y.
+      row: ring ? 'ring' : String(node.position.y),
+      ...node.position,
+      width: node.data.width,
+      height: node.data.height,
+    }))
   })
   const arrows = {
     left: { key: 'ArrowLeft', label: 'app.previousWindow', icon: 'i-lucide-chevron-left' },
@@ -75,8 +74,7 @@ export function useCanvasPaging(scene: CanvasScene) {
   /** The window on screen keeps its place when the ring around it re-forms. */
   function pin() {
     if (scene.kind.value !== 'working-set') return
-    const id = current.value?.id
-    scene.graph.pinRing(nodes.value.find((node) => node.id === id))
+    scene.graph.pinRing(findNode(current.value?.id))
   }
   function neighbor(direction: PageDirection) {
     const id = current.value?.id || ''

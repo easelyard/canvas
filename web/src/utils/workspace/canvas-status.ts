@@ -24,6 +24,8 @@ export interface StatusMask {
   canvas?: (canvasId: string) => boolean
 }
 
+export const displayStatus = (status: ProgramStatus) => (status === 'error' ? 'unknown' : status)
+
 /** Freshness gates attention animation; a background tab keeps its known status. */
 export function windowVisualState(
   runtime: RuntimeSnapshot | undefined,
@@ -33,7 +35,7 @@ export function windowVisualState(
 ): WindowVisualState {
   const available = !!window && runtime?.status === 'online' && !runtime.error
   const current = fresh && available && !masked
-  const status = available && !masked && window.status !== 'error' ? window.status : 'unknown'
+  const status = available && !masked ? displayStatus(window.status) : 'unknown'
   return { status, fresh: current }
 }
 

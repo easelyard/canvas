@@ -31,7 +31,7 @@ const actions = useWindowActions(
   () => ({
     available: terminal.value?.listing.status === 'online' && !terminal.value.listing.error,
     closed: !terminal.value,
-    scannable: hasLiveTerminal(props.window.terminalId),
+    scannable: open.value && hasLiveTerminal(props.window.terminalId),
   }),
   () => {
     settingsOpen.value = true

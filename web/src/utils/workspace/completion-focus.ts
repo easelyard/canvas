@@ -18,6 +18,7 @@ export interface PaneFocus extends WindowFocus {
 }
 export interface FocusedStatus extends PaneFocus {
   status: ProgramStatus
+  original: ProgramStatus
 }
 
 export function samePane(a?: PaneFocus, b?: PaneFocus): boolean {
@@ -31,50 +32,41 @@ export function focusedCompletionStatus(
   previous?: FocusedStatus,
 ): FocusedStatus | undefined {
   if (!focus) return
-  const pane = topology
-    .filter((runtime) => runtime.status === 'online' && !runtime.error)
-    .flatMap((runtime) => runtime.spaces)
-    .flatMap((space) => space.terminals)
-    .find((terminal) => terminal.id === focus.terminalId)
-    ?.panes.find((pane) => pane.id === focus.paneId)
-  if (!pane) return
-  let status = pane.status
-  if (status === 'done' && pane.completion) {
-    if (sameCompletion(pane.completion, focus.painted)) status = 'idle'
-    else if (samePane(focus, previous) && previous?.status !== 'done') status = previous!.status
+  for (const runtime of topology) {
+    if (runtime.status !== 'online' || runtime.error) continue
+    for (const space of runtime.spaces) {
+      const pane = space.terminals
+        .find((t) => t.id === focus.terminalId)
+        ?.panes.find((pane) => pane.id === focus.paneId)
+      if (!pane) continue
+      let status = pane.status
+      if (status === 'done' && pane.completion) {
+        if (sameCompletion(pane.completion, focus.painted)) status = 'idle'
+        else if (previous && samePane(focus, previous)) status = previous.status
+      }
+      return { ...focus, status, original: pane.status }
+    }
   }
-  return { ...focus, status }
 }
 
 /** Only the attended pane is projected; siblings retain their own unread state. */
 export function projectFocusedTopology(
-  topology: readonly RuntimeSnapshot[],
+  topology: RuntimeSnapshot[],
   focus?: FocusedStatus,
 ): RuntimeSnapshot[] {
-  if (!focus) return topology as RuntimeSnapshot[]
-  return topology.map((runtime) =>
-    !runtime.spaces.some((space) => space.terminals.some((t) => t.id === focus.terminalId))
-      ? runtime
-      : {
-          ...runtime,
-          spaces: runtime.spaces.map((space) => ({
-            ...space,
-            terminals: space.terminals.map((window) =>
-              window.id !== focus.terminalId || !window.panes.length
-                ? window
-                : {
-                    ...window,
-                    panes: window.panes.map((pane) =>
-                      pane.id === focus.paneId ? { ...pane, status: focus.status } : pane,
-                    ),
-                    status: aggregateStatus(
-                      window.panes.map((pane) =>
-                        pane.id === focus.paneId ? focus.status : pane.status,
-                      ),
-                    ),
-                  },
-            ),
-          })),
-        },
-  )
+  if (!focus || focus.status === focus.original) return topology
+  for (const [r, runtime] of topology.entries())
+    for (const [s, space] of runtime.spaces.entries()) {
+      const index = space.terminals.findIndex((t) => t.id === focus.terminalId)
+      if (index < 0) continue
+      const window = space.terminals[index]!
+      const panes = window.panes.map((pane) =>
+        pane.id === focus.paneId ? { ...pane, status: focus.status } : pane,
+      )
+      const status = aggregateStatus(panes.map((pane) => pane.status))
+      const terminals = space.terminals.with(index, { ...window, panes, status })
+      const spaces = runtime.spaces.with(s, { ...space, terminals })
+      return topology.with(r, { ...runtime, spaces })
+    }
+  return topology
 }

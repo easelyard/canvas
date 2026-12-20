@@ -28,14 +28,14 @@ export function usePresence(scene: CanvasScene) {
         ),
       ),
   )
-  const workingIds = computed(() => new Set(workspace.workingSetEntries.map((e) => e.terminalId)))
 
   // A missing target is activity only. Never substitute a different page or canvas.
   function destination(view: DeviceView, fitCard = false): CanvasTarget | undefined {
     const canvas = view.canvas.id,
       frameId = view.card?.id ?? ''
     if (isSystemCanvas(canvas)) {
-      if (!(canvas === 'overview' ? overviewIds : workingIds).value.has(frameId)) return
+      if (!(canvas === 'overview' ? overviewIds.value : workspace.workingSetIds).has(frameId))
+        return
       const paged =
         canvas === 'working-set' ||
         (canvas === route.canvasId.value
@@ -135,7 +135,7 @@ export function usePresence(scene: CanvasScene) {
       focus.terminal.value?.id ||
       focus.cardId.value ||
       (paging.active.value ? page : selected.value)
-    const node = graph.nodes.value.find((n) => n.id === id)
+    const node = scene.flow.findNode(id)
     const kind = node?.type ?? focus.terminal.value?.type
     const name =
       node?.data.title || node?.data.name || node?.data.asset?.name || node?.data.asset?.filename

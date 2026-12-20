@@ -7,6 +7,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import { notify } from '../../composables/notify'
+import { workingDirectoryAction } from '../../composables/workspace/window-actions'
 import UModal from '../CanvasModal.vue'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { apiContext, isCurrentApi } from '../../api/api'
@@ -14,6 +15,7 @@ import { transferError } from '../../api/transfer-error'
 import type { PaneAction, PaneContext } from '../../../../shared/pane-context'
 
 const props = defineProps<{
+  terminalId: string
   host?: HTMLElement
   enabled: boolean
   allowsMenu(): boolean
@@ -24,7 +26,6 @@ const { t } = useI18n(),
   form = useId()
 const open = ref(false),
   loading = ref(false),
-  failed = ref(false),
   busy = ref(false)
 const pane = shallowRef<PaneContext>(),
   menu = shallowRef<HTMLElement>()
@@ -42,14 +43,13 @@ async function locate() {
   const current = (request = new AbortController())
   pane.value = undefined
   loading.value = true
-  failed.value = false
   try {
     const target = await props.lookup(point.value.x, point.value.y, current.signal)
     if (current.signal.aborted) return
     if (target) pane.value = target
     else open.value = false
   } catch {
-    if (!current.signal.aborted) failed.value = true
+    // An open menu without a pane offers a retry.
   } finally {
     if (request === current) loading.value = false
   }
@@ -123,7 +123,7 @@ function submit() {
 const items = computed<ContextMenuItem[]>(() =>
   loading.value || busy.value
     ? [{ label: t('common.loading'), icon: 'i-lucide-loader-circle', disabled: true }]
-    : failed.value
+    : !pane.value
       ? [
           { label: t('terminal.paneMenu.unavailable'), disabled: true },
           {
@@ -136,6 +136,7 @@ const items = computed<ContextMenuItem[]>(() =>
           },
         ]
       : [
+          workingDirectoryAction(props.terminalId, pane.value),
           {
             label: t('terminal.paneMenu.rename'),
             icon: 'i-lucide-pencil',

@@ -1,4 +1,5 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
+import { displayStatus } from '../workspace/canvas-status.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 
 export const overviewStatuses = ['attention', 'done', 'working', 'idle', 'unknown'] as const
@@ -22,18 +23,29 @@ export function overviewTopology(
   filter: OverviewFilter,
   order: OverviewOrder,
   interacting?: OverviewInteraction,
-): RuntimeSnapshot[] {
+): readonly RuntimeSnapshot[] {
+  if (
+    order === 'native' &&
+    !filter.excluded &&
+    overviewStatuses.every((s) => filter.statuses.includes(s))
+  )
+    return topology
   const selected = new Set(filter.statuses)
   return topology.flatMap((connection) => {
     const spaces = connection.spaces.flatMap((space) => {
       const terminals = space.terminals.filter(
         (window) =>
-          ((connection.status !== 'online' || !!connection.error || selected.has(window.status)) &&
+          ((connection.status !== 'online' ||
+            !!connection.error ||
+            selected.has(displayStatus(window.status))) &&
             !filter.excluded?.has(window.id)) ||
           window.id === interacting?.terminalId,
       )
       if (order === 'status')
-        terminals.sort((a, b) => statusPriority[b.status] - statusPriority[a.status])
+        terminals.sort(
+          (a, b) =>
+            statusPriority[displayStatus(b.status)] - statusPriority[displayStatus(a.status)],
+        )
       return terminals.length ? [{ ...space, terminals }] : []
     })
     return spaces.length ? [{ ...connection, spaces }] : []

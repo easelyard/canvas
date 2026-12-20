@@ -4,6 +4,7 @@ import {
   clearDirectories,
   directoryRequest,
   dismissDirectory,
+  presentDirectory,
   receiveDirectory,
 } from './directories.ts'
 
@@ -28,7 +29,7 @@ test('structured directory delivery builds its browser link and acknowledges rec
   assert.equal(receiveDirectory(socket, message), true)
   assert.equal(directoryRequest.value?.path, '/project')
   assert.match(
-    directoryRequest.value!.uri,
+    directoryRequest.value!.uri!,
     /^vscode:\/\/vscode-remote\/ssh-remote\+[a-f\d]+\/project$/,
   )
   assert.deepEqual(replies, [{ type: 'directory-received', id: 'request-one' }])
@@ -40,6 +41,13 @@ test('structured directory delivery builds its browser link and acknowledges rec
     'Duplicate delivery does not queue another dialog',
   )
   assert.equal(replies.length, 2, 'A repeated delivery still receives its acknowledgement')
+})
+
+test('a working directory without an SSH endpoint offers only its path', (t) => {
+  t.after(clearDirectories)
+  presentDirectory('local', '/work/项目')
+  assert.equal(directoryRequest.value?.path, '/work/项目')
+  assert.equal(directoryRequest.value?.uri, undefined)
 })
 
 test('malformed directory targets neither appear nor acknowledge successful delivery', (t) => {

@@ -25,7 +25,7 @@ import {
   type CanvasLocation,
 } from '../../../utils/canvas/canvas-location.ts'
 import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
-import { isCard, windowNode } from './graph.ts'
+import { isCard } from './graph.ts'
 import type { CanvasScene } from './scene.ts'
 
 const FIT = { padding: 0.14, maxZoom: 1 }
@@ -34,7 +34,7 @@ const FIT = { padding: 0.14, maxZoom: 1 }
 export function useCanvasCamera(scene: CanvasScene) {
   const { workspace, shell, session, flow } = scene
   const { t } = useI18n()
-  const { nodes, fitView, zoomIn, zoomOut, setViewport, getViewport, getNodesInitialized } = flow
+  const { nodes, fitView, zoomIn, zoomOut, setViewport, getViewport, findNode } = flow
   const bounds = (node: Node) => ({
     ...node.position,
     width: node.data.width,
@@ -58,7 +58,8 @@ export function useCanvasCamera(scene: CanvasScene) {
     const body = active.closest('.card-content')
     if (!body || body.closest('[inert]') || active.closest('.card-content-activate')) return
     const id = body.closest<HTMLElement>('.vue-flow__node')?.dataset.id
-    return nodes.value.find((node) => node.id === id && isCard(node))
+    const node = findNode(id)
+    return node && isCard(node) ? node : undefined
   }
   function clearFit() {
     fittedCard.value = false
@@ -87,9 +88,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       (!scene.focus.windowFocused.value && !(active instanceof HTMLIFrameElement))
     )
       return
-    return toolbar.value?.contains(active)
-      ? nodes.value.find((node) => node.id === toolbarTarget.value)
-      : cardWithFocus(active)
+    return toolbar.value?.contains(active) ? findNode(toolbarTarget.value) : cardWithFocus(active)
   })
   const fitsCard = computed(
     () => !scene.paging.active.value && !!fitTarget.value && !fittedCard.value,
@@ -328,13 +327,12 @@ export function useCanvasCamera(scene: CanvasScene) {
     const area = scene.paging.frame()
     if (!area) return
     const anchor = request?.anchor
-    const anchored = anchor && windowNode(nodes.value, anchor)
+    const anchored = anchor && findNode(anchor.terminalId)
     // Node positions are known before measurement, so the jump never paints the
     // destination at another camera. Restoration completes once nodes are ready.
     if (anchored) await setViewport(anchoredViewport(anchor, anchored.position))
     else if (anchor) scene.reveal.cancelJump()
-    const initialized = new Set(getNodesInitialized.value.map((node) => node.id))
-    if (nodes.value.some((node) => !initialized.has(node.id))) return
+    if (nodes.value.length && !flow.areNodesInitialized.value) return
     if (anchored) {
       if (!current()) return
       settled(request)
@@ -347,7 +345,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (current()) settled(request)
       return
     }
-    if (revealed && windowNode(nodes.value, revealed)) {
+    if (revealed && findNode(revealed.terminalId)) {
       settled(request)
       void scene.reveal.show(animate)
       return

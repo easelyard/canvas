@@ -17,7 +17,7 @@ import {
 } from './terminal-metadata.ts'
 import { setTerminalFont } from './terminal-presentation.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
-import { interactive, sessions, setState, type Session } from './terminal-session.ts'
+import { interactive, online, sessions, setState, type Session } from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
@@ -33,11 +33,7 @@ export function retryTerminal(target: Session['target']) {
 
 export function hasLiveTerminal(terminalId: string): boolean {
   const session = sessions.get(terminalId)
-  return (
-    !!session?.host?.isConnected &&
-    session.state.status !== 'disconnected' &&
-    session.state.status !== 'closed'
-  )
+  return !!session?.host?.isConnected && online(session) && !session.appShowing
 }
 /** The window already has a painted terminal that a new card only adopts. */
 export function hasTerminalFrame(target: Session['target']): boolean {

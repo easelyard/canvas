@@ -22,13 +22,13 @@ import {
   type PaneSurfaceFrame,
   type ServerMessage,
 } from './wire.ts'
-import { surfacePaneMap } from '../pane-map.ts'
+import { paneDirectory, surfacePaneMap } from '../pane-map.ts'
 import type { PaneMap } from '../../shared/window-content.ts'
 import { windowMetadata } from './metadata.ts'
 import type { PaneTitleSource } from './pane-titles.ts'
 import type { WindowMetadata } from '../../shared/window-metadata.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
-import type { PaneAction, PaneContext, PanePoint } from '../../shared/pane-context.ts'
+import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../../shared/pane-context.ts'
 import { isTerminalHoverInput } from '../../shared/terminal-mouse.ts'
 import {
   CORE_CELL,
@@ -611,6 +611,11 @@ class HerdrClient implements WindowTransport {
       this.options.tabId,
       this.layout.token,
     )
+  }
+  workingDirectory(pane?: PaneRef) {
+    const surface = this.coherentSurface()
+    if (!this.closed && surface)
+      return paneDirectory(surface, this.snapshot!, this.options.tabId, pane)
   }
   paneContext(point: PanePoint): PaneContext | undefined {
     const rendered = this.renderedContent

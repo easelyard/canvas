@@ -40,6 +40,7 @@ function fakeWindow(connection: RuntimeConnection, terminalId: string, cols = 20
     completionSnapshot: () => undefined,
     completionFence: async () => undefined,
     paneMap: async () => undefined,
+    workingDirectory: () => undefined,
     paneContext: () => undefined,
     paneAction: async () => undefined,
     write() {},

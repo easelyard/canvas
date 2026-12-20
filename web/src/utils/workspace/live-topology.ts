@@ -3,22 +3,6 @@ import type { RuntimeSnapshot } from '../../api/types.ts'
 
 export type LiveWindowMetadata = WindowMetadata | null
 
-/** A failed or pending discovery cannot prove that a native window is closed. */
-export function windowIsClosed(
-  runtime: RuntimeSnapshot | undefined,
-  terminalId: string,
-  live?: LiveWindowMetadata,
-) {
-  return (
-    live === null ||
-    (!!runtime &&
-      !live &&
-      runtime.status === 'online' &&
-      !runtime.error &&
-      !runtime.spaces.some((space) => space.terminals.some((window) => window.id === terminalId)))
-  )
-}
-
 /** A listing may supersede only metadata published before its read began. */
 export function metadataAfterListing(
   current: ReadonlyMap<string, LiveWindowMetadata>,
@@ -48,9 +32,10 @@ export function newerListings(
 
 /** Live endpoint metadata wins over a listing read before it. */
 export function mergeLiveTopology(
-  runtimes: readonly RuntimeSnapshot[],
+  runtimes: RuntimeSnapshot[],
   metadata: ReadonlyMap<string, LiveWindowMetadata>,
 ): RuntimeSnapshot[] {
+  if (!metadata.size) return runtimes
   return runtimes.map((runtime) => ({
     ...runtime,
     spaces: runtime.spaces.map((space) => ({

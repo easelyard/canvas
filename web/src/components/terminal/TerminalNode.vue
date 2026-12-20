@@ -28,11 +28,7 @@ import PaneIndicators from './PaneIndicators.vue'
 import { useDnd } from '../../composables/workspace/dnd'
 import MobileKeyboard from './MobileKeyboard.vue'
 import { useHeld } from '../../composables/held'
-import {
-  immediateStart,
-  terminalStarts,
-  type TerminalStart,
-} from '../../utils/terminal/terminal-starts'
+import { terminalStarts, type TerminalStart } from '../../utils/terminal/terminal-starts'
 import { statusColor } from '../../utils/status'
 import {
   useComposer,
@@ -442,16 +438,6 @@ const composerPanel = ref<InstanceType<typeof TerminalComposer>>()
 // The window's Assets drop down over the terminal like the composer; only one of them is open.
 const assets = useAssets()
 const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
-/** Load what the card's buttons open before one is pressed, so a slow chunk never shows blank. */
-function prefetchSurfaces() {
-  if (showAssets.value) void loadTimeline()
-  void loadComposer()
-}
-onMounted(() => {
-  const idle = window.requestIdleCallback?.bind(window)
-  if (idle) idle(prefetchSurfaces, { timeout: 2000 })
-  else setTimeout(prefetchSurfaces, 1000)
-})
 const assetsOpen = ref(false)
 /** Asset pushed to this terminal and opened from its notice, scrolled into view and expanded. */
 const assetsFocus = ref<string>()
@@ -640,46 +626,47 @@ function inView() {
     box.left < window.innerWidth
   )
 }
-/** A maximized or already painted terminal starts at once; cards in view start before the rest. */
-const startRank = () =>
-  props.data.focus || hasTerminalFrame(props.data) ? immediateStart : inView() ? 1 : 2
 function mount() {
   start?.cancel()
   start = undefined
   if (!host.value || !keepTerminal.value) return
-  start = terminalStarts.request(startRank, (current) => {
-    if (!host.value) return current.done()
-    terminal = mountTerminal(
-      host.value,
-      props.data,
-      (state) => {
-        const superseded = ownedPresentation && state.presentation && !state.presentation.owned
-        ownedPresentation = props.data.focus && state.presentation?.owned === true
-        status.value = state
-        // The next terminal starts once this one has painted or failed. One outside the
-        // view receives no frame until it is scrolled to, and does not hold a place.
-        if (
-          state.screenReady ||
-          (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
-        )
-          current.done()
-        if (superseded) scene.cards.terminalAction('unfocus', props.id)
-      },
-      {
-        magnified: props.data.focus,
-        mobile: props.data.mobile,
-        zoom: zoom.value,
-        closed: !!props.data.closed,
-        settings: settings.value,
-      },
-    )
-    terminal.setAppShowing(showApp.value)
-    terminal.setEditing(editing.value)
-    if (mobileFocus.value && !showApp.value) {
-      if (status.value.touchMode === 'select') terminal.setTouchMode('scroll')
-      terminal.focus()
-    }
-  })
+  start = terminalStarts.request(
+    props.data.focus || hasTerminalFrame(props.data),
+    inView,
+    (current) => {
+      if (!host.value) return current.done()
+      terminal = mountTerminal(
+        host.value,
+        props.data,
+        (state) => {
+          const superseded = ownedPresentation && state.presentation && !state.presentation.owned
+          ownedPresentation = props.data.focus && state.presentation?.owned === true
+          status.value = state
+          // The next terminal starts once this one has painted or failed. One outside the
+          // view receives no frame until it is scrolled to, and does not hold a place.
+          if (
+            state.screenReady ||
+            (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
+          )
+            current.done()
+          if (superseded) scene.cards.terminalAction('unfocus', props.id)
+        },
+        {
+          magnified: props.data.focus,
+          mobile: props.data.mobile,
+          zoom: zoom.value,
+          closed: !!props.data.closed,
+          settings: settings.value,
+        },
+      )
+      terminal.setAppShowing(showApp.value)
+      terminal.setEditing(editing.value)
+      if (mobileFocus.value && !showApp.value) {
+        if (status.value.touchMode === 'select') terminal.setTouchMode('scroll')
+        terminal.focus()
+      }
+    },
+  )
 }
 onMounted(mount)
 watch(
@@ -737,8 +724,8 @@ const windowActions = useWindowActions(
   () => ({
     available: props.data.available,
     closed: closed.value,
-    // A scan reads the painted terminal, which a shown capture app covers.
-    scannable: keepTerminal.value && !showApp.value,
+    // Both reads use a live terminal, which a shown capture app covers.
+    scannable: keepTerminal.value && status.value.status === 'connected' && !showApp.value,
   }),
   () => {
     settingsOpen.value = true
@@ -986,8 +973,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-label="composerLabel"
               :active="composerOpen"
               :aria-pressed="composerOpen"
-              @pointerenter="prefetchSurfaces"
-              @focus="prefetchSurfaces"
+              @pointerenter="loadComposer"
+              @focus="loadComposer"
               @pointerdown.prevent
               @click="toggleComposer"
             />
@@ -1001,8 +988,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
               :aria-label="t('assets.title')"
               :active="assetsOpen"
               :aria-pressed="assetsOpen"
-              @pointerenter="prefetchSurfaces"
-              @focus="prefetchSurfaces"
+              @pointerenter="loadTimeline"
+              @focus="loadTimeline"
               @pointerdown.prevent
               @click="toggleAssets"
             />
@@ -1167,6 +1154,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
         />
       </Transition>
       <PaneContextMenu
+        :terminal-id="data.terminalId"
         :host="host"
         :enabled="
           !showApp &&

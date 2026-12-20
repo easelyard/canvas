@@ -9,6 +9,7 @@ export default {
     layoutChanged: 'The terminal changed while reading; try again',
     openFailed: 'Could not open this file',
     staging: 'Staging…',
+    empty: 'No files or links to open on the current screen.',
     incomplete: 'Some content could not be read',
     unresolved: 'Working directory unavailable',
     copyPath: 'Copy path',
@@ -26,7 +27,12 @@ export default {
     invalidType: 'Choose a PNG, JPEG or WebP image',
     unreadable: 'Unable to read this image',
   },
-  directory: { title: 'Continue locally', openVSCode: 'Open in VS Code' },
+  directory: {
+    title: 'Continue locally',
+    working: 'Working directory',
+    openWorking: 'Open working directory',
+    openVSCode: 'Open in VS Code',
+  },
   preview: {
     format: 'Format code',
     highlight: 'Syntax highlighting',

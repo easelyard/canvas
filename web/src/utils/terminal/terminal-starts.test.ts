@@ -1,17 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createTerminalStarts, immediateStart } from './terminal-starts.ts'
+import { createTerminalStarts } from './terminal-starts.ts'
 
 test('terminals start two at a time, the nearest first, and the maximized one at once', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const starts = createTerminalStarts(2),
     started: string[] = [],
-    ranks: Record<string, number> = { a: 2, b: 2, c: 2, d: 1, e: 2 }
+    visible = new Set(['d'])
   const handles = Object.fromEntries(
-    Object.keys(ranks).map((name) => [
+    ['a', 'b', 'c', 'd', 'e'].map((name) => [
       name,
       starts.request(
-        () => ranks[name]!,
+        false,
+        () => visible.has(name),
         () => started.push(name),
       ),
     ]),
@@ -20,14 +21,15 @@ test('terminals start two at a time, the nearest first, and the maximized one at
 
   // The maximized terminal does not wait for a place.
   starts.request(
-    () => immediateStart,
+    true,
+    () => true,
     () => started.push('max'),
   )
   assert.deepEqual(started, ['a', 'b', 'max'])
 
-  // A finished start lets the browser paint, then the lowest rank at that moment goes next.
-  ranks.e = 1
-  ranks.d = 2
+  // A finished start lets the browser paint, then a currently visible card goes next.
+  visible.add('e')
+  visible.delete('d')
   handles.a!.done()
   assert.deepEqual(started, ['a', 'b', 'max'])
   t.mock.timers.tick(0)
@@ -50,7 +52,8 @@ test('a terminal that is slow to answer does not keep the next one waiting', (t)
     started: string[] = []
   for (const name of ['a', 'b'])
     starts.request(
-      () => 1,
+      false,
+      () => true,
       () => started.push(name),
     )
   t.mock.timers.tick(299)

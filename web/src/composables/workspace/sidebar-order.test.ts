@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { orderedItems } from './sidebar-order.ts'
+import { effectScope, ref, nextTick } from 'vue'
+import { orderedItems, useSidebarOrder } from './sidebar-order.ts'
 
+const orderOf = (order: ReturnType<typeof useSidebarOrder>['order']) => ({
+  canvases: order.canvases.value,
+  connections: order.connections.value,
+})
 const ids = (items: { id: string }[]) => items.map((item) => item.id)
 const items = [
   { id: 'a', value: 1 },
@@ -34,8 +39,6 @@ test('a drag reconciles stable IDs rather than stale indices after a concurrent 
 })
 
 test('shared-order saves coalesce per category and do not lose another category', async () => {
-  const { effectScope, ref, nextTick } = await import('vue')
-  const { useSidebarOrder } = await import('./sidebar-order.ts')
   const scope = effectScope(),
     instance = ref('a'),
     shared = ref({ canvases: ['a', 'b', 'c'], connections: ['x', 'y'] })
@@ -59,11 +62,14 @@ test('shared-order saves coalesce per category and do not lose another category'
       (error) => failures.push(error),
     ),
   )!
+  const connections = manager.order.connections.value
+  shared.value = { canvases: ['b', 'a', 'c'], connections: ['x', 'y'] }
+  assert.equal(manager.order.connections.value, connections)
   manager.remember('canvases', ['b', 'a', 'c'])
   manager.remember('canvases', ['c', 'b', 'a'])
   manager.remember('connections', ['y', 'x'])
   assert.equal(calls.length, 2)
-  assert.deepEqual(manager.order.value, { canvases: ['c', 'b', 'a'], connections: ['y', 'x'] })
+  assert.deepEqual(orderOf(manager.order), { canvases: ['c', 'b', 'a'], connections: ['y', 'x'] })
   calls[0]!.resolve()
   await new Promise((resolve) => setImmediate(resolve))
   await nextTick()
@@ -72,14 +78,12 @@ test('shared-order saves coalesce per category and do not lose another category'
   calls[1]!.resolve()
   calls[2]!.resolve()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(manager.order.value, shared.value)
+  assert.deepEqual(orderOf(manager.order), shared.value)
   assert.deepEqual(failures, [])
   scope.stop()
 })
 
 test('instance change and failed saves release optimistic order without stale writes', async () => {
-  const { effectScope, ref } = await import('vue')
-  const { useSidebarOrder } = await import('./sidebar-order.ts')
   const scope = effectScope(),
     instance = ref('a'),
     shared = ref({ canvases: ['a', 'b'], connections: [] as string[] })
@@ -104,12 +108,12 @@ test('instance change and failed saves release optimistic order without stale wr
   waits[0]!.reject(new Error('old instance failure'))
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(waits.length, 1, 'old queued write never reaches the new instance')
-  assert.deepEqual(manager.order.value, shared.value)
+  assert.deepEqual(orderOf(manager.order), shared.value)
   assert.deepEqual(errors, [])
   manager.remember('canvases', ['new'])
   waits[1]!.reject(new Error('offline'))
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(manager.order.value, shared.value)
+  assert.deepEqual(orderOf(manager.order), shared.value)
   assert.equal(errors.length, 1)
   scope.stop()
 })

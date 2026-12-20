@@ -51,8 +51,10 @@ const listing = (status: ProgramStatus): RuntimeSnapshot[] => [
 ]
 
 test('an attended completion holds its previous painted color then becomes idle without a Done frame', () => {
-  const working = focusedCompletionStatus(listing('working'), focus)
+  const initial = listing('working')
+  const working = focusedCompletionStatus(initial, focus)
   assert.equal(working?.status, 'working')
+  assert.equal(projectFocusedTopology(initial, working), initial)
   const received = focusedCompletionStatus(listing('done'), focus, working)
   assert.equal(received?.status, 'working')
   const stale = focusedCompletionStatus(

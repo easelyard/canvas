@@ -9,6 +9,7 @@ export default {
     layoutChanged: '读取时终端有变化，请重试',
     openFailed: '无法打开文件',
     staging: '暂存中…',
+    empty: '当前画面未发现可打开的文件或链接。',
     incomplete: '部分内容未能读取',
     unresolved: '无法确定工作目录',
     copyPath: '复制路径',
@@ -26,7 +27,12 @@ export default {
     invalidType: '请选择 PNG、JPEG 或 WebP 图片',
     unreadable: '无法读取这张图片',
   },
-  directory: { title: '在本地继续', openVSCode: '在 VS Code 打开' },
+  directory: {
+    title: '在本地继续',
+    working: '工作目录',
+    openWorking: '打开工作目录',
+    openVSCode: '在 VS Code 打开',
+  },
   preview: {
     format: '格式化代码',
     highlight: '语法高亮',

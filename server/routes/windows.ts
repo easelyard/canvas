@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { Hono } from 'hono'
 import { requireFileBytes, requireSession, validateTerminalParams } from './access.ts'
 import { receiveFile } from '../canvas-files.ts'
+import { editorAuthority } from '../connection-command.ts'
+import { sanitizeEditorAuthority } from '../../shared/editor-target.ts'
 import { connectionKey, type Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshRuntime } from '../runtime-follow.ts'
@@ -68,6 +70,24 @@ export const windowsApi = new Hono<AppEnv>()
     const result = await terminals.paneMap(c.req.param('terminalId'))
     if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
+  })
+  .post(`${terminalPath}/working-directory`, validateTerminalParams, async (c) => {
+    const { store, terminals } = c.var.app
+    const { terminalId } = c.req.valid('param')
+    const { pane } = z
+      .object({ pane: paneContextSchema.optional() })
+      .strict()
+      .parse(await c.req.json())
+    const { connection } = store.requireRuntime(store.requireTerminal(terminalId).runtimeId)
+    const path = await terminals.workingDirectory(terminalId, pane)
+    if (!path) return c.json({ error: 'Working directory unavailable' }, 409)
+    // The path is still useful for copying when the machine has no SSH endpoint.
+    const authority = await editorAuthority(connection)
+      .then(sanitizeEditorAuthority)
+      .catch(() => undefined)
+    if (!store.hasSession(c.var.session)) return c.json({ error: 'Please sign in' }, 401)
+    if (!store.terminal(terminalId)) return c.json({ error: 'Terminal changed' }, 409)
+    return c.json({ path, authority })
   })
   .post(`${terminalPath}/pane-context`, async (c) => {
     const { store, terminals } = c.var.app

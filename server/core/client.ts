@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { sameCompletion, type CompletionToken } from '../../shared/completion.ts'
-import type { PaneAction, PaneContext, PanePoint } from '../../shared/pane-context.ts'
+import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../../shared/pane-context.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
 import type {
@@ -14,6 +14,7 @@ import { HerdrInputRouter } from '../herdr/input.ts'
 import { mouseAreas, paneAt, type ScreenSelection } from '../herdr/screen.ts'
 import type { PaneMap } from '../../shared/window-content.ts'
 import { Events, Latest } from '../channels.ts'
+import { paneDirectory } from '../pane-map.ts'
 import {
   isClipboardPayload,
   nextPaint,
@@ -923,6 +924,10 @@ class CoreWindowClient implements WindowTransport {
       rendered.layout,
       (paneId) => this.attached.get(paneId)?.engine,
     )
+  }
+  workingDirectory(pane?: PaneRef) {
+    if (!this.closed && this.surface && this.shell)
+      return paneDirectory(this.surface, this.shell, this.options.tabId, pane)
   }
   paneContext(point: PanePoint): PaneContext | undefined {
     if (

@@ -1761,6 +1761,7 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     completionSnapshot: () => undefined,
     completionFence: async () => undefined,
     paneMap: async () => undefined,
+    workingDirectory: () => undefined,
     paneContext: () => undefined,
     paneAction: async () => undefined,
     write: (data) => void writes.push(String(data)),

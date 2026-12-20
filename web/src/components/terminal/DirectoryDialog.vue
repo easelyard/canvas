@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import { directoryRequest, dismissDirectory } from '../../composables/terminal/directories'
+import { copyText } from '../../utils/clipboard'
 
 const { t } = useI18n()
 
@@ -16,11 +17,11 @@ function openChanged(open: boolean) {
     v-if="directoryRequest"
     :key="directoryRequest.id"
     :open="true"
-    :title="t('panels.directory.title')"
+    :title="t(directoryRequest.uri ? 'panels.directory.title' : 'panels.directory.working')"
     :ui="{
       content: 'directory-modal max-w-md',
       description: 'whitespace-pre-wrap break-all',
-      footer: 'justify-end',
+      footer: 'flex-wrap justify-end',
     }"
     @update:open="openChanged"
   >
@@ -28,7 +29,11 @@ function openChanged(open: boolean) {
       <span :data-directory-id="directoryRequest.id">{{ directoryRequest.path }}</span>
     </template>
     <template #footer>
+      <UButton color="neutral" variant="outline" @click="copyText(directoryRequest.path)">
+        {{ t('panels.scan.copyPath') }}
+      </UButton>
       <UButton
+        v-if="directoryRequest.uri"
         :href="directoryRequest.uri"
         external
         target="_self"

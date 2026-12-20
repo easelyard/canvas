@@ -102,6 +102,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const focusedStatus = computed<FocusedStatus | undefined>((previous) =>
     focusedCompletionStatus(rawTopology.value, terminalReadFocus.value, previous),
   )
+  const displayedTopology = computed(() =>
+    projectFocusedTopology(rawTopology.value, focusedStatus.value),
+  )
   const { order: sidebarOrder, remember: rememberSidebarOrder } = useSidebarOrder(
     () => state.value?.navigationOrder,
     apiRevision,
@@ -117,16 +120,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     notify.error,
   )
   const orderedConnections = computed(() =>
-    orderedItems(connections.value, sidebarOrder.value.connections),
+    orderedItems(connections.value, sidebarOrder.connections.value),
   )
-  const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.value.canvases))
+  const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.canvases.value))
   const connectionGroups = computed(() => {
-    const listings = new Map(
-      projectFocusedTopology(rawTopology.value, focusedStatus.value).map((listing) => [
-        listing.id,
-        listing,
-      ]),
-    )
+    const listings = new Map(displayedTopology.value.map((listing) => [listing.id, listing]))
     return orderedConnections.value.map((connection) => ({
       id: connection.id,
       name: connection.name,
@@ -156,22 +154,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const discovered = computed(() => topologyLoaded.value && !undiscoveredRuntimes.value.length)
 
   const allWindows = computed(() =>
-    topology.value.flatMap((listing) => {
-      const runtime = runtimes.value.find((item) => item.id === listing.id)
-      const connection = connections.value.find((item) => item.id === runtime?.connectionId)
-      if (!runtime || !connection) return []
-      return listing.spaces.flatMap((space) =>
-        space.terminals.map((window) => ({
-          connection,
-          runtime,
-          listing,
-          runtimeId: runtime.id,
-          space,
-          window,
-          key: window.id,
-        })),
-      )
-    }),
+    connectionGroups.value.flatMap(({ connection, runtimes }) =>
+      runtimes.flatMap(({ runtime, listing }) =>
+        !listing
+          ? []
+          : listing.spaces.flatMap((space) =>
+              space.terminals.map((window) => ({
+                connection,
+                runtime,
+                listing,
+                runtimeId: runtime.id,
+                space,
+                window,
+                key: window.id,
+              })),
+            ),
+      ),
+    ),
   )
   /** Canvases holding each window, in sidebar order; live windows are also in Overview. */
   const canvasesByWindow = computed(() => {
@@ -179,22 +178,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       overview = { id: 'overview', name: t('app.overview') }
     for (const { window } of allWindows.value) result.set(window.id, [overview])
     for (const canvas of orderedCanvases.value)
-      for (const key of new Set(canvas.nodes.filter(isTerminalNode).map((node) => node.id))) {
-        const list = result.get(key)
+      for (const node of canvas.nodes) {
+        if (!isTerminalNode(node)) continue
+        const list = result.get(node.id)
         if (list) list.push(canvas)
-        else result.set(key, [canvas])
+        else result.set(node.id, [canvas])
       }
     return result
   })
   /** Windows that some custom canvas already shows. */
-  const placedWindows = computed(
-    () =>
-      new Set(
-        canvases.value.flatMap((canvas) =>
-          canvas.nodes.filter(isTerminalNode).map((node) => node.id),
-        ),
-      ),
-  )
+  const placedWindows = computed<Set<string>>((previous) => {
+    const ids = new Set<string>()
+    for (const canvas of canvases.value)
+      for (const node of canvas.nodes) if (isTerminalNode(node)) ids.add(node.id)
+    return previous?.size === ids.size && [...ids].every((id) => previous.has(id)) ? previous : ids
+  })
   /** Quieted terminals and canvases report nothing in summaries, as their cards already do. */
   const dnd = useDnd()
   const indicators = computed(() => {
@@ -209,16 +207,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
   // Recent settled windows age out of the working set without any other change.
   const clock = useNow({ scheduler: (update) => useIntervalFn(update, 30_000) })
+  const windowReads = computed<SharedState['windowReads']>((previous) => {
+    const reads = state.value?.windowReads ?? {}
+    return previous && dequal(reads, previous) ? previous : reads
+  })
   const workingSetEntries = computed(() =>
     discovered.value
-      ? workingSet(
-          topology.value,
-          state.value?.windowReads || {},
-          clock.value.getTime(),
-          dnd.windowMuted,
-        )
+      ? workingSet(topology.value, windowReads.value, clock.value.getTime(), dnd.windowMuted)
       : [],
   )
+  // Each terminal may have several agent panes. Paging follows first occurrence, in read order.
+  const workingSetIds = computed<Set<string>>((previous) => {
+    const ids = new Set(workingSetEntries.value.map((entry) => entry.terminalId))
+    return previous?.size === ids.size && dequal([...previous], [...ids]) ? previous : ids
+  })
   const workingSetIndicator = computed(() =>
     agentIndicator(workingSetEntries.value, dnd.canvasMuted('working-set')),
   )
@@ -323,15 +325,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ...note,
       ...noteDrafts.get(note.id),
     }))
-    const nextCanvases = snapshot.canvases.map((canvas) => ({
-      ...canvas,
-      nodes: canvas.nodes.map((node) => ({
+    const held = toRaw(canvases.value)
+    const byId = new Map(held.map((canvas) => [canvas.id, canvas]))
+    const nextCanvases = snapshot.canvases.map((canvas) => {
+      const previous = byId.get(canvas.id)
+      const pending = edits.pendingLayouts.get(canvas.id)
+      const nodes = canvas.nodes.map((node) => ({
         ...node,
-        ...edits.pendingLayouts.get(canvas.id)?.get(node.id),
+        ...pending?.get(node.id),
         ...(node.type === 'note' ? noteDrafts.get(node.id) : {}),
-      })),
-    }))
-    if (!dequal(toRaw(canvases.value), nextCanvases)) canvases.value = nextCanvases
+        ...(isTerminalNode(node) ? sizes[node.id] : {}),
+      }))
+      const next = { ...canvas, nodes }
+      return previous && dequal(previous, next) ? previous : next
+    })
+    if (held.length !== nextCanvases.length || nextCanvases.some((c, i) => c !== held[i]))
+      canvases.value = nextCanvases
     edits.settle(canvases.value)
     if (topologyChanged) {
       topologyFresh.value = false
@@ -505,7 +514,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     topology,
     orderedConnections,
     orderedCanvases,
-    sidebarOrder,
     rememberSidebarOrder,
     topologyLoaded,
     loadFailure,
@@ -520,6 +528,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     connectionGroups,
     indicators,
     workingSetEntries,
+    workingSetIds,
     workingSetIndicator,
     windowSize,
     terminalFor,

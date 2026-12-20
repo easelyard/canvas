@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { dequal } from 'dequal/lite'
 import type { NavigationOrder, NavigationOrderKind } from '../../../../shared/navigation-order.ts'
 
 /** Apply known preferences, retaining new or unranked items in their supplied order. */
@@ -19,7 +20,12 @@ export function useSidebarOrder(
   const pending = shallowRef<Partial<NavigationOrder>>({}),
     running = new Map<NavigationOrderKind, Promise<void>>()
   let generation = 0
-  const order = computed(() => ({ ...toValue(shared), ...pending.value }))
+  const idsFor = (kind: NavigationOrderKind) =>
+    computed<string[]>((previous) => {
+      const ids = pending.value[kind] ?? toValue(shared)?.[kind] ?? []
+      return previous && dequal(ids, previous) ? previous : ids
+    })
+  const order = { connections: idsFor('connections'), canvases: idsFor('canvases') }
   const reset = () => {
     generation++
     pending.value = {}

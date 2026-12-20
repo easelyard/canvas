@@ -1000,6 +1000,9 @@ test('floating panes share paint order with mouse, context targets and connectio
       layout: frame.layout,
     })
     assert.equal(target?.paneId, 'floating')
+    assert.equal(client.workingDirectory(target), '/tmp/floating')
+    assert.equal(client.workingDirectory(), '/tmp/base', 'reading a pane leaves focus unchanged')
+    assert.equal(client.workingDirectory({ paneId: 'floating', bootId: 'stale' }), undefined)
     const content = await shownContent(client),
       base = content!.find((pane) => pane.id === 'pane')!,
       floating = content!.find((pane) => pane.id === 'floating')!

@@ -1,6 +1,7 @@
 // Where each pane's text lies in the window grid browsers mirror, for their own content reads.
 import type { ClientShellSnapshot, PaneSurfaceFrame, SurfaceRect } from './herdr/wire.ts'
 import { popupInnerRect } from './herdr/screen.ts'
+import type { PaneRef } from '../shared/pane-context.ts'
 import { validCwd, type PaneMap, type PaneMapPane } from '../shared/window-content.ts'
 
 const clean = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f]/gu, ' ')
@@ -20,6 +21,18 @@ export function paneDetails(
       : undefined
   const name = typeof metadata.label === 'string' ? clean(metadata.label).slice(0, 200) : ''
   return { name, ...(cwd ? { cwd } : {}) }
+}
+
+/** Read the clicked pane or the focused one without changing focus or scanning the grid. */
+export function paneDirectory(
+  surface: PaneSurfaceFrame,
+  snapshot: ClientShellSnapshot,
+  tabId: string,
+  target?: PaneRef,
+) {
+  if (surface.popup || (target && target.bootId !== snapshot.boot_id)) return
+  const pane = surface.panes.find((p) => (target ? p.pane_id === target.paneId : p.focused))
+  return pane && paneDetails(snapshot, tabId, pane.pane_id)?.cwd
 }
 
 /** The cells of `rect` that `other` overlaps, as pane-relative row runs. */

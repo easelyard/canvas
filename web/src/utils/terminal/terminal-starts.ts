@@ -9,14 +9,12 @@ export interface TerminalStart {
   cancel(): void
 }
 interface Entry {
-  rank(): number
+  visible(): boolean
   start(): void
   handle: TerminalStart
   timer?: ReturnType<typeof setTimeout>
 }
 
-/** A rank that starts at once, whatever is already starting: the terminal the user is looking at alone. */
-export const immediateStart = 0
 // A place is for the work of starting, not for waiting on the network: a terminal that has not
 // painted by then lets the next one start.
 const startLimit = 300
@@ -37,16 +35,20 @@ export function createTerminalStarts(concurrency = 2) {
   }
   function next() {
     while (running.size < concurrency && waiting.length) {
-      // The lowest rank now, not when it was queued: the view may have moved since.
-      const ranks = waiting.map((entry) => entry.rank())
-      run(waiting.splice(ranks.indexOf(Math.min(...ranks)), 1)[0]!)
+      // The view may have moved. Stop measuring at the first visible card.
+      const index = waiting.findIndex((entry) => entry.visible())
+      run(waiting.splice(Math.max(0, index), 1)[0]!)
     }
   }
   return {
     /** `start` may run before this returns, and receives the same handle. */
-    request(rank: () => number, start: (handle: TerminalStart) => void): TerminalStart {
+    request(
+      immediate: boolean,
+      visible: () => boolean,
+      start: (handle: TerminalStart) => void,
+    ): TerminalStart {
       const entry: Entry = {
-        rank,
+        visible,
         start: () => start(entry.handle),
         handle: {
           done: () => finish(entry),
@@ -57,7 +59,7 @@ export function createTerminalStarts(concurrency = 2) {
           },
         },
       }
-      if (rank() === immediateStart) run(entry)
+      if (immediate) run(entry)
       else {
         waiting.push(entry)
         next()

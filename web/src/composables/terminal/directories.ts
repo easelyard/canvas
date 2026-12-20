@@ -1,17 +1,24 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { computed, shallowRef } from 'vue'
 import { vscodeDirectoryUri } from '../../utils/terminal/editor-links.ts'
+import { validCwd } from '../../../../shared/window-content.ts'
 
 interface DirectoryRequest {
   id: string
   path: string
-  uri: string
+  uri?: string
 }
 const requests = shallowRef<DirectoryRequest[]>([])
 let received = new WeakMap<TerminalConnection, Set<string>>()
 export const directoryRequest = computed(() => requests.value[0])
 export function dismissDirectory() {
   requests.value = requests.value.slice(1)
+}
+
+export function presentDirectory(id: string, path: string, authority?: unknown) {
+  if (!validCwd(path)) throw new Error('Invalid directory path')
+  const uri = authority === undefined ? undefined : vscodeDirectoryUri(authority, path)
+  requests.value = [...requests.value, { id, path, uri }]
 }
 
 export function receiveDirectory(
@@ -23,18 +30,17 @@ export function receiveDirectory(
     typeof message.id !== 'string' ||
     !message.id ||
     message.id.length > 256 ||
-    typeof message.path !== 'string'
+    typeof message.path !== 'string' ||
+    !message.authority
   )
     return true
-  let uri: string
-  try {
-    uri = vscodeDirectoryUri(message.authority, message.path)
-  } catch {
-    return true
-  }
   const ids = received.get(connection) || new Set<string>()
   if (!ids.has(message.id)) {
-    requests.value = [...requests.value, { id: message.id, path: message.path, uri }]
+    try {
+      presentDirectory(message.id, message.path, message.authority)
+    } catch {
+      return true
+    }
     ids.add(message.id)
     if (ids.size > 256) ids.delete(ids.values().next().value!)
     received.set(connection, ids)

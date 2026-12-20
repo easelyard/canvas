@@ -1,6 +1,6 @@
 import type { CompletionToken } from '../shared/completion.ts'
 import type { NativeNotification } from '../shared/notification.ts'
-import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.ts'
+import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../shared/pane-context.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { Latest, type Subscribable } from './channels.ts'
@@ -51,6 +51,7 @@ export interface WindowTransport {
   acknowledgeCompletion?(paneId: string, completion: CompletionToken): Promise<void>
   /** Where each pane's text lies in the grid this window last painted. */
   paneMap(): Promise<PaneMap | undefined>
+  workingDirectory(pane?: PaneRef): string | undefined
   paneContext(point: PanePoint): PaneContext | undefined
   paneAction(context: PaneContext, action: PaneAction, authorized?: () => boolean): Promise<unknown>
   write(data: string | Buffer): void

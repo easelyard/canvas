@@ -62,7 +62,7 @@
 //
 // Uploads and downloads put their own JSON messages on this channel (uploads.ts, open-download.ts).
 import { CompletionReads } from './completion-reads.ts'
-import type { PaneAction, PaneContext, PanePoint } from '../shared/pane-context.ts'
+import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../shared/pane-context.ts'
 import { sameCompletion, type CompletionToken } from '../shared/completion.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
@@ -1108,6 +1108,9 @@ export class TerminalManager {
   }
   async paneMap(terminalId: string) {
     return (await this.paneClient(terminalId)).paneMap()
+  }
+  async workingDirectory(terminalId: string, pane?: PaneRef) {
+    return (await this.paneClient(terminalId)).workingDirectory(pane)
   }
   private async paneClient(terminalId: string) {
     const terminal = await this.entry(terminalId)

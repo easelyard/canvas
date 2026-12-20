@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
-import type { PanePoint } from '../shared/pane-context.ts'
+import type { PanePoint, PaneRef } from '../shared/pane-context.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
@@ -21,7 +21,7 @@ async function fixture(t: TestContext) {
     store.close()
     await rm(directory, { recursive: true, force: true })
   })
-  const connection = createTestConnection(store, { name: 'Connection' })
+  const connection = createTestConnection(store, { name: 'Connection', transport: 'connect' })
   const runtime = createTestRuntime(store, connection)
   const id = store.registerTerminal(runtime.id, 'space', 'window', 'Window')
   const asked: PanePoint[] = []
@@ -31,6 +31,9 @@ async function fixture(t: TestContext) {
       asked.push(point)
       return { bootId: 'boot', paneId: 'pane', name: '' }
     },
+    async workingDirectory(_id: string, pane?: PaneRef) {
+      return pane ? (pane.paneId === 'other' ? '/other' : undefined) : '/current'
+    },
   } as unknown as TerminalManager)
   store.addSession('fixture')
   const ask = (layout: unknown) =>
@@ -39,8 +42,23 @@ async function fixture(t: TestContext) {
       headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
       body: JSON.stringify({ column: 2, row: 1, cols: 80, rows: 24, layout }),
     })
-  return { ask, asked }
+  return { ask, asked, app, id }
 }
+
+test('the directory menu uses the current or clicked pane and works without SSH', async (t) => {
+  const { app, id } = await fixture(t)
+  const read = (pane?: PaneRef) =>
+    app.request(`http://localhost/api/terminals/${id}/working-directory`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pane }),
+    })
+  assert.deepEqual(await (await read()).json(), { path: '/current' })
+  assert.deepEqual(await (await read({ paneId: 'other', bootId: 'boot' })).json(), {
+    path: '/other',
+  })
+  assert.equal((await read({ paneId: 'gone', bootId: 'boot' })).status, 409)
+})
 
 test('a pane menu reaches the runtime with the layout token the runtime painted', async (t) => {
   const f = await fixture(t)

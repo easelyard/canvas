@@ -3,19 +3,45 @@
 // the same label, icon, state and effect. The card adds only what belongs to its view (keyboard,
 // zoom, composer, Assets, recording, a new tab beside it) around these.
 import { computed, type ComputedRef } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { t } from '../../plugins/i18n.ts'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { keepWindow, useAutomation } from './automation.ts'
 import { useDnd } from './dnd.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 import type { WindowRef } from '../../utils/workspace/canvas-membership.ts'
+import type { PaneRef } from '../../../../shared/pane-context.ts'
+import { api, apiContext, isCurrentApi, uuid } from '../../api/api.ts'
+import { notify } from '../notify.ts'
+import { presentDirectory } from '../terminal/directories.ts'
+import { windowPath } from '../terminal/terminal-files.ts'
+
+export function workingDirectoryAction(terminalId: string, target?: PaneRef) {
+  return {
+    label: t('panels.directory.openWorking'),
+    icon: 'i-lucide-folder-open',
+    async onSelect() {
+      const context = apiContext()
+      const pane = target && { bootId: target.bootId, paneId: target.paneId }
+      try {
+        const { path, authority } = await api<{ path: string; authority?: unknown }>(
+          `${windowPath({ terminalId })}/working-directory`,
+          { method: 'POST', body: JSON.stringify({ pane }) },
+          context,
+        )
+        if (isCurrentApi(context)) presentDirectory(uuid(), path, authority)
+      } catch {
+        if (isCurrentApi(context)) notify.error(t('panels.scan.unresolved'))
+      }
+    },
+  }
+}
 
 export interface WindowActionState {
   /** The window is on a connection that answers, so it can be renamed or closed. */
   available: boolean
   /** The window has closed; only what still makes sense of a closed window is offered. */
   closed: boolean
-  /** Scan reads the painted terminal; the card says when it has none to read. */
+  /** Scan and working directory both need a live terminal. */
   scannable: boolean
 }
 
@@ -32,7 +58,6 @@ export function useWindowActions(
   state: () => WindowActionState,
   openSettings: () => void,
 ): WindowActions {
-  const { t } = useI18n()
   const automation = useAutomation()
   const dnd = useDnd()
   const items = computed<DropdownMenuItem[]>(() => {
@@ -45,6 +70,7 @@ export function useWindowActions(
         disabled: !scannable || closed,
         onSelect: () => scene.cards.scan(ref),
       },
+      { ...workingDirectoryAction(ref.terminalId), disabled: !scannable || closed },
       {
         label: t('app.canvases'),
         icon: 'i-lucide-layout-grid',

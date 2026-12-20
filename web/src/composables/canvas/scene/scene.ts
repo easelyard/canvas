@@ -190,19 +190,16 @@ export function createCanvasScene(): CanvasScene {
   scene.camera = useCanvasCamera(scene)
   scene.graph = useCanvasGraph(scene)
   scene.presence = usePresence(scene)
-  scene.mica = useMica(scene.surface, () => {
-    const { x, y, zoom } = scene.flow.viewport.value
-    return [x, y, zoom]
-      .concat(
-        scene.flow.getNodes.value.flatMap((node) => [
-          node.computedPosition.x,
-          node.computedPosition.y,
-          node.dimensions.width,
-          node.dimensions.height,
-        ]),
-      )
-      .join()
-  })
+  // Panning changes only the camera. Reuse the measured node geometry across frames.
+  const geometry = computed(() =>
+    scene.flow.getNodes.value.map(({ computedPosition, dimensions }) => [
+      computedPosition.x,
+      computedPosition.y,
+      dimensions.width,
+      dimensions.height,
+    ]),
+  )
+  scene.mica = useMica(scene.surface, () => [scene.flow.viewport.value, geometry.value])
 
   scene.visit = async (canvasId, target) => {
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()

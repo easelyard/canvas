@@ -5,7 +5,6 @@ import {
   mergeLiveTopology,
   metadataAfterListing,
   newerListings,
-  windowIsClosed,
   type LiveWindowMetadata,
 } from './live-topology.ts'
 import { canvasIndicators, windowVisualState } from './canvas-status.ts'
@@ -43,43 +42,11 @@ const metadata = (status: WindowMetadata['status']): WindowMetadata => ({
   panes: [{ id: 'pane', name: '1', active: true, status, terminalTitle: 'Live title' }],
 })
 
-test('closed presentation requires native removal or a successful connection snapshot without that identity', () => {
-  assert.equal(windowIsClosed(connection(), 'window'), false)
-  assert.equal(windowIsClosed(connection(), 'missing'), true)
-  assert.equal(windowIsClosed(undefined, 'window'), false)
-  assert.equal(windowIsClosed({ ...connection(), status: 'offline' }, 'missing'), false)
-  assert.equal(windowIsClosed({ ...connection(), error: 'Connection lost' }, 'missing'), false)
-  assert.equal(
-    windowIsClosed(undefined, 'window', null),
-    true,
-    'confirmed removal remains closed during a later outage',
-  )
-  assert.equal(
-    windowIsClosed(connection(), 'missing', metadata('idle')),
-    false,
-    'newer live metadata wins over a stale missing snapshot',
-  )
-  const moved = connection()
-  moved.spaces.push({ id: 'elsewhere', name: 'Elsewhere', terminals: moved.spaces[0]!.terminals })
-  moved.spaces[0]!.terminals = []
-  assert.equal(
-    windowIsClosed(moved, 'window'),
-    false,
-    'moving spaces does not close the native identity',
-  )
-  const replacement = connection()
-  replacement.spaces[0]!.terminals[0]!.id = 'new-id'
-  assert.equal(
-    windowIsClosed(replacement, 'window'),
-    true,
-    'a same-name replacement does not adopt the closed reference',
-  )
-})
-
 test('live metadata updates every listing consumer while another connection holds an older poll', async () => {
   const polled = ref([connection()]),
     live = ref(new Map<string, WindowMetadata>())
   const topology = computed(() => mergeLiveTopology(polled.value, live.value))
+  assert.equal(topology.value, polled.value)
   const stale = [connection()]
   let finishSlowSource!: () => void
   const polling = Promise.all([
@@ -179,11 +146,6 @@ test('confirmed window removal wins over earlier and offline listings until a la
   const removed = new Map<string, LiveWindowMetadata>([['window', null]])
   const stale = metadataAfterListing(removed, at, [{ id: 'connection', readAt: 1 }])
   assert.equal(stale.get('window'), null)
-  assert.equal(
-    windowIsClosed(connection(), 'window', stale.get('window')),
-    true,
-    'a stale present snapshot cannot resume a window removed after it was read',
-  )
   assert.deepEqual(
     mergeLiveTopology([connection()], stale)[0]!.spaces[0]!.terminals,
     [],
@@ -205,11 +167,6 @@ test('confirmed window removal wins over earlier and offline listings until a la
     fresh.has('window'),
     false,
     'a new authoritative listing must be able to describe a replacement native window',
-  )
-  assert.equal(
-    windowIsClosed(connection(), 'window', fresh.get('window')),
-    false,
-    'only a poll begun after removal can confirm the identity is present again',
   )
   assert.equal(mergeLiveTopology([connection()], fresh)[0]!.spaces[0]!.terminals.length, 1)
   assert.equal(

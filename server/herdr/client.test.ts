@@ -92,6 +92,8 @@ async function fixture(
           workspace_id: 'space',
           focused: true,
           right_click_passthrough: false,
+          cwd: '/shell',
+          foreground_cwd: '/project',
         },
       ],
       agents: [],
@@ -355,6 +357,7 @@ test('the pane map follows the painted screen without native reads and ends with
   await delay(10)
   const before = [...f.tags]
   const first = await client.paneMap()
+  assert.equal(client.workingDirectory(), '/project')
   assert.deepEqual(
     first?.panes.map((pane) => pane.id),
     ['pane'],
@@ -367,6 +370,7 @@ test('the pane map follows the painted screen without native reads and ends with
   assert.deepEqual(f.tags, before, 'reading the map sends nothing to herdr')
   client.kill()
   assert.equal(await client.paneMap(), undefined)
+  assert.equal(client.workingDirectory(), undefined)
 })
 
 test('a late screen listener is given only the latest screen and cleanup reports one exit', async (t) => {
@@ -690,6 +694,7 @@ test('pane menu targets the rendered pane and maps only current native actions',
   const freshPoint = { ...point, layout: frames.at(-1)!.layout! }
   f.surface(2, 5, 'POPUP', 'boot', 'replacement', true)
   await until(() => client.paneContext(freshPoint) === undefined)
+  assert.equal(client.workingDirectory(), undefined)
   await assert.rejects(client.paneAction(fresh, { action: 'close' }), /Pane changed/u)
 })
 
