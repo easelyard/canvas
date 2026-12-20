@@ -13,13 +13,13 @@ import {
   type AutomationAnswer,
   type AutomationLogTarget,
   type AutomationPrompt,
+  type OperationPrompt,
   type AutomationReleaseReason,
   type AutomationTakeover,
   type AutomationPreset,
-  type AutomationWindow,
   type AutomationWindowState,
 } from '../shared/automation.ts'
-import { idPattern, parseId, isId } from '../shared/ids.ts'
+import { idPattern, parseId, isId, type TerminalRef } from '../shared/ids.ts'
 import { resolveCli } from '../shared/settings.ts'
 import {
   sessionName,
@@ -198,11 +198,11 @@ export interface AutomationOptions {
 interface InFlight {
   sessionId: string
   /** The window it reads, by the session's rights; none until those are checked. */
-  reads?: AutomationWindow
+  reads?: TerminalRef
   /** A person allowed this one read when asked: no later change of rights takes it back. */
   allowedOnce?: boolean
   /** The window its input goes to, which the session must hold until it is written. */
-  input?: AutomationWindow
+  input?: TerminalRef
   /** Its input went to the runtime: what follows may not stop it being typed. */
   sent?: boolean
   abort: AbortController
@@ -231,9 +231,8 @@ export class AutomationService implements Disposable {
     this.workspace = new WorkspaceAutomation(options)
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
-      [...this.inFlight].some((request) => request.sessionId === id) ||
-      this.pending.values().some((pending) => pending.prompt.sessionId === id) ||
-      this.records.edits.some((item) => item.sessionId === id && item.active)
+      this.inFlight.values().some((request) => request.sessionId === id) ||
+      this.pending.values().some((pending) => pending.prompt.sessionId === id)
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -294,14 +293,14 @@ export class AutomationService implements Disposable {
   forgetHistory(): number {
     return this.records.forgetHistory()
   }
-  revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess) {
+  revokeGrant(sessionId: string, window: TerminalRef, access: AutomationAccess) {
     return this.records.revokeGrant(sessionId, window, access)
   }
   /**
    * What a session may do on a window, set by a person from the session's page: nothing, reading
    * it, or taking it over. The session did not have to ask first; a take grant reads too.
    */
-  setGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess | 'deny' | null) {
+  setGrant(sessionId: string, window: TerminalRef, access: AutomationAccess | 'deny' | null) {
     const id = window.terminalId
     const target = this.targetNames(id)
     if (!target) return false
@@ -320,7 +319,7 @@ export class AutomationService implements Disposable {
     return !rules.length || this.records.setRules(sessionId, id, rules, target)
   }
   /** Keeps the window for people (收回 enters this too): a takeover of it ends at once. */
-  setExclusive(window: AutomationWindow, on: boolean) {
+  setExclusive(window: TerminalRef, on: boolean) {
     if (!this.store.terminal(window.terminalId)) return false
     this.records.setExclusive(window, on)
     return true
@@ -347,7 +346,7 @@ export class AutomationService implements Disposable {
         )
       this.records.log(session, pending.target, {
         event: 'operation',
-        operation: prompt.operation,
+        operation: prompt.action ?? prompt.operation,
         label: prompt.label,
         objectId: prompt.scope || undefined,
         result: answer,
@@ -508,7 +507,7 @@ export class AutomationService implements Disposable {
     released: ReadonlyMap<string, AutomationReleaseReason>,
   ) {
     const shown = new Map<string, AutomationWindowState>()
-    const entry = (terminal: AutomationWindow) =>
+    const entry = (terminal: TerminalRef) =>
       shown.getOrInsertComputed(terminal.terminalId, () => ({ ...nothingShown }))
     for (const item of takeovers)
       entry(item).takeover = { sessionId: item.sessionId, name: item.name }
@@ -650,7 +649,7 @@ export class AutomationService implements Disposable {
           sessions: running.map((item) => ({
             ...(item.pane === pane ? { id: item.id } : {}),
             name: item.name,
-            ...(item.terminalId ? { origin: named(item as AutomationWindow) } : {}),
+            ...(item.terminalId ? { origin: named(item as TerminalRef) } : {}),
           })),
         })
       }
@@ -681,7 +680,6 @@ export class AutomationService implements Disposable {
     // From here the request lasts as long as it must: it stops when its session ends.
     const inFlight: InFlight = { sessionId: session.id, abort: new AbortController() }
     this.inFlight.add(inFlight)
-    this.statesChanged()
     const stopped = AbortSignal.any([signal, inFlight.abort.signal])
     try {
       return await abortable(
@@ -709,7 +707,6 @@ export class AutomationService implements Disposable {
       this.inFlight.delete(inFlight)
       // Its last request ends now: a minute from now, with nothing else under way, it is idle.
       this.records.active(session)
-      this.statesChanged()
     }
   }
 
@@ -743,7 +740,12 @@ export class AutomationService implements Disposable {
           ask: (operation, target, label, window) =>
             this.ask(
               session,
-              { operation, scope: target, label: readableName(label) },
+              {
+                operation,
+                scope: target,
+                label: readableName(label),
+                action: operation === 'composer' ? request.operation : undefined,
+              },
               'take',
               socket,
               signal,
@@ -894,8 +896,9 @@ export class AutomationService implements Disposable {
     const window = resolved.target
     const held = this.records.takeover(window)
     const origin = this.records.sessions().some((item) => item.terminalId === window.terminalId)
-    const because =
-      this.records.exclusive(window) || origin
+    const because = origin
+      ? 'origin'
+      : this.records.exclusive(window)
         ? 'exclusive'
         : held && held.sessionId !== session.id
           ? 'taken'
@@ -904,23 +907,20 @@ export class AutomationService implements Disposable {
     this.records.log(session, resolved.target, { event: 'refused', access: 'take', because })
     this.records.touched()
     this.store.publish()
-    throw new Refused(
-      origin ? 'automation-origin' : `automation-${because}`,
-      this.holderFor(session, window, held),
-    )
+    throw new Refused(`automation-${because}`, this.holderFor(session, window, held))
   }
   /** Who holds a window, said only to a session that may read it. */
-  private holderFor(session: AutomationSession, window: AutomationWindow, held?: { name: string }) {
+  private holderFor(session: AutomationSession, window: TerminalRef, held?: { name: string }) {
     return held && this.mayRead(this.current(session), window) ? { by: held.name } : {}
   }
 
   /** Whether the session holds the window. */
-  private holds(session: AutomationSession, window: AutomationWindow) {
+  private holds(session: AutomationSession, window: TerminalRef) {
     return this.records.takeover(window)?.sessionId === session.id
   }
   private terminalDecision(
     session: AutomationSession,
-    window: AutomationWindow,
+    window: TerminalRef,
     access: AutomationAccess,
   ): Decision {
     const operation = access === 'read' ? 'terminals.read' : 'terminals.take'
@@ -932,7 +932,7 @@ export class AutomationService implements Disposable {
     if (access === 'read' && this.holds(session, window)) return 'allow'
     return defaultDecision(session.preset, operation)
   }
-  private mayRead(session: AutomationSession, window: AutomationWindow) {
+  private mayRead(session: AutomationSession, window: TerminalRef) {
     return this.terminalDecision(session, window, 'read') === 'allow'
   }
   /**
@@ -968,7 +968,7 @@ export class AutomationService implements Disposable {
    */
   private async ask(
     session: AutomationSession,
-    resolved: Resolved | { operation: Permission; scope: string; label: string },
+    resolved: Resolved | OperationPrompt,
     access: AutomationAccess,
     socket: Duplex,
     signal: AbortSignal,
@@ -1009,7 +1009,7 @@ export class AutomationService implements Disposable {
               created.prompt.operation
                 ? {
                     event: 'operation',
-                    operation: created.prompt.operation,
+                    operation: created.prompt.action ?? created.prompt.operation,
                     label: created.prompt.label,
                     objectId: created.prompt.scope || undefined,
                     result: 'expired',
@@ -1178,21 +1178,12 @@ export class AutomationService implements Disposable {
         ),
       ),
     )
-    return ({ terminalId }: AutomationWindow) => {
+    return ({ terminalId }: TerminalRef) => {
       const terminal = terminals.get(terminalId)
       if (!terminal) throw new Refused('automation-target-not-found')
       return terminal
     }
   }
-  /** Publishes when a session went to work or stopped, which only the shared state says. */
-  private statesKey = ''
-  private statesChanged() {
-    const key = JSON.stringify(this.records.states())
-    if (key === this.statesKey) return
-    this.statesKey = key
-    this.store.publish()
-  }
-
   private async status(session: AutomationSession) {
     const named = await this.windowNames()
     const current = this.current(session)
@@ -1202,7 +1193,7 @@ export class AutomationService implements Disposable {
       preset: current.preset,
       rules: this.records.rules(current.id),
       edits: this.records.edits.filter((item) => item.sessionId === current.id),
-      ...(current.terminalId ? { origin: named(current as AutomationWindow) } : {}),
+      ...(current.terminalId ? { origin: named(current as TerminalRef) } : {}),
       grants: this.records
         .grants(current.id)
         .map((grant) => ({ ...named(grant), access: grant.access })),

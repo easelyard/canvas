@@ -13,11 +13,7 @@ import { cachedTerminalView } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
 import { cardZoomKey } from '../../../utils/canvas/card-zoom.ts'
 import { useOrderTransition } from '../order-transition.ts'
-import {
-  overviewTopology,
-  overviewSpaceLayout,
-  type OverviewInteraction,
-} from '../../../utils/canvas/overview.ts'
+import { overviewTopology, overviewSpaceLayout } from '../../../utils/canvas/overview.ts'
 import { ringLayout, type RingPin } from '../../../utils/canvas/ring-layout.ts'
 import {
   isTerminalNode,
@@ -46,23 +42,16 @@ export function useCanvasGraph(scene: CanvasScene) {
   let presented = false
 
   /** The window Overview keeps listed although the filter would hide it. */
-  const interaction = computed<OverviewInteraction | undefined>(() => {
+  const interaction = computed(() => {
     if (scene.kind.value !== 'overview') return
     return (
-      scene.windows.pendingCreated.value ||
-      scene.focus.selected.value ||
-      scene.reveal.target('overview') ||
-      (scene.focus.terminal.value ? { terminalId: scene.focus.terminal.value.id } : undefined) ||
-      focusedWindow()
+      scene.windows.pendingCreated.value?.terminalId ??
+      scene.focus.selected.value?.terminalId ??
+      scene.reveal.target('overview')?.terminalId ??
+      scene.focus.terminal.value?.id ??
+      scene.focus.activeElement.value?.closest<HTMLElement>('.terminal-card')?.dataset.terminalId
     )
   })
-  function focusedWindow() {
-    const card = scene.focus.activeElement.value?.closest<HTMLElement>('.terminal-card')
-    if (card?.dataset.runtimeId && card.dataset.terminalId)
-      return {
-        terminalId: card.dataset.terminalId,
-      }
-  }
   const visibleOverview = computed(() =>
     overviewTopology(
       workspace.topology,

@@ -8,6 +8,8 @@ import { settingsField } from '../../utils/settings/settings-field'
 import UButton from '@nuxt/ui/components/Button.vue'
 import {
   permissions,
+  assetPermissions,
+  managementRights,
   defaultDecision,
   type Permission,
   type Decision,
@@ -34,29 +36,20 @@ const choices = computed(() => [
   })),
 ])
 const title = computed(() => t(props.item ? 'automation.morePermissions' : 'automation.defaults'))
+// Read and takeover grants for a terminal are set directly on its card.
+const details: Record<AutomationObject['kind'], readonly Permission[]> = {
+  terminal: permissions.filter(
+    (op) =>
+      ['composer', 'terminals.resize', 'terminals.rename', 'terminals.close'].includes(op) ||
+      (/^(recording|dashcam|live)\./.test(op) && op !== 'live.servers'),
+  ),
+  canvas: [...managementRights['canvases.create'], 'notes.manage'],
+  note: managementRights['notes.create'],
+  asset: assetPermissions,
+}
 const fields = computed(() => {
   const { session, item } = props
-  const available = permissions.filter((op) => {
-    if (!item) return true
-    switch (item.kind) {
-      case 'note':
-        return op.startsWith('notes.') && !['notes.ls', 'notes.create', 'notes.manage'].includes(op)
-      case 'asset':
-        return op.startsWith('assets.')
-      case 'canvas':
-        return (
-          op === 'notes.create' ||
-          op === 'notes.manage' ||
-          (op.startsWith('canvases.') &&
-            !['canvases.ls', 'canvases.create', 'canvases.manage'].includes(op))
-        )
-      case 'terminal':
-        return (
-          ['composer', 'terminals.resize', 'terminals.rename', 'terminals.close'].includes(op) ||
-          (/^(recording|dashcam|live)\./.test(op) && op !== 'live.servers')
-        )
-    }
-  })
+  const available = item ? permissions.filter((op) => details[item.kind].includes(op)) : permissions
   function field(operation: Permission, scope?: string, description?: string) {
     const base = defaultDecision(session.preset, operation)
     const disabled = base === 'deny'

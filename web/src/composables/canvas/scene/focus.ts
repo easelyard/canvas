@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../../shared/ids.ts'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
@@ -9,7 +10,6 @@ import {
   prepareTerminalReadFocus,
   setTerminalReadFocus,
 } from '../../terminal/terminal-read-focus.ts'
-import type { WindowFocus } from '../../../utils/workspace/completion-focus.ts'
 import type { AssetCanvasNode, NoteCanvasNode, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 
@@ -28,7 +28,7 @@ export function useCardFocus(scene: CanvasScene) {
   )
   const maximized = computed(() => !!terminal.value || !!cardId.value)
   /** The terminal chosen by pointer or keyboard; it keeps logical focus between inputs. */
-  const selected = shallowRef<WindowFocus>()
+  const selected = shallowRef<TerminalRef>()
   /** Focus requests that wait for a mount; cleared whenever content focus is given up. */
   const pending = { note: '' }
   const overlay = ref<HTMLElement>()
@@ -40,7 +40,7 @@ export function useCardFocus(scene: CanvasScene) {
   })
 
   /** Reading follows the terminal the user is actually looking at and able to type into. */
-  const logical = computed<WindowFocus | undefined>(() => {
+  const logical = computed<TerminalRef | undefined>(() => {
     if (
       !session.authenticated ||
       !workspace.pageVisible ||

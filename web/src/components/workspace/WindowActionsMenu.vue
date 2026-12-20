@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TerminalRef } from '../../../../shared/ids'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -10,12 +11,11 @@ import { hasLiveTerminal } from '../../composables/terminal/terminals'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import { terminalIdentityKey } from '../../utils/terminal/terminal-identity'
 import { activeInstance } from '../../composables/instances/instances'
-import type { WindowRef } from '../../utils/workspace/canvas-membership'
 import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
 
 // A window's row in Connections: the same actions its card's … menu offers, from one definition
 // (useWindowActions), so a window reads and behaves the same wherever it is listed.
-const props = defineProps<{ window: WindowRef }>()
+const props = defineProps<{ window: TerminalRef }>()
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace } = scene

@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../../shared/ids.ts'
 import { useI18n } from 'vue-i18n'
 import { api, apiContext, isCurrentApi, segment } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
@@ -7,14 +8,12 @@ import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 import { assetLabel } from '../../files/assets.ts'
 
-import type { WindowRef } from '../../../utils/workspace/canvas-membership.ts'
-
 /** What a card's controls do: maximize, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
   const { workspace, edits, shell } = scene
   const { t } = useI18n()
 
-  const scan = (node: WindowRef) => {
+  const scan = (node: TerminalRef) => {
     const window = workspace.terminalFor(node.terminalId)?.window
     shell.connectionsOpen = false
     scene.dialogs.scan({

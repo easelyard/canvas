@@ -10,7 +10,6 @@ import {
   TerminalSocket,
   type TerminalChannel,
 } from './terminal-channels.ts'
-import type { TerminalTarget } from './terminals.ts'
 
 /** Reads `count` unsigned LEB128 integers, then returns them with the bytes after. */
 function integers(bytes: Uint8Array, count: number) {
@@ -60,15 +59,15 @@ class FakeSocket extends EventEmitter {
 }
 function fixture() {
   const socket = new FakeSocket(),
-    opened: { channel: TerminalChannel; target: TerminalTarget; log: unknown[] }[] = []
+    opened: { channel: TerminalChannel; terminalId: string; log: unknown[] }[] = []
   // The fake socket is its own stream: `data` events are bytes arriving.
   serveTerminalChannels(
     new TerminalSocket(socket as unknown as WebSocket, socket),
-    (channel, target) => {
+    (channel, terminalId) => {
       const log: unknown[] = []
       channel.on('message', (message) => log.push(message.type))
       channel.once('close', () => log.push('close'))
-      opened.push({ channel, target, log })
+      opened.push({ channel, terminalId, log })
     },
   )
   return { socket, opened }
@@ -85,7 +84,7 @@ test('a channel carries one window: its messages in, and its JSON and cells out 
   f.socket.say({ type: 'open', channel: 0, ...target('a') })
   f.socket.say({ type: 'open', channel: 300, ...target('b') })
   assert.deepEqual(
-    f.opened.map(({ target }) => target.terminalId),
+    f.opened.map(({ terminalId }) => terminalId),
     [terminal('a'), terminal('b')],
   )
   f.socket.say({ type: 'input', channel: 300, seq: 1, data: 'x' })
@@ -127,7 +126,7 @@ test('an open needs a whole target and a number not in use; no socket holds more
   f.socket.say({ type: 'open', channel: 5, ...target('a') })
   f.socket.say({ type: 'open', channel: 5, ...target('b') })
   assert.deepEqual(
-    f.opened.map(({ target }) => target.terminalId),
+    f.opened.map(({ terminalId }) => terminalId),
     [terminal('a')],
   )
   for (let channel = 6; channel < 200; channel++)
@@ -174,7 +173,7 @@ test('one authentication serves every channel of the socket', async (t) => {
       (token) => token === 'valid',
       (token) => {
         accepted.push(token)
-        serveTerminalChannels(link, (channel, { terminalId }) => {
+        serveTerminalChannels(link, (channel, terminalId) => {
           targets.push(terminalId)
           channel.send({ type: 'status', status: 'connecting' })
           channel.send(Uint8Array.of(7))
@@ -224,7 +223,7 @@ test('channels opened before authentication are never attached', async (t) => {
     authenticateWebSocket(
       socket,
       (token) => token === 'valid',
-      () => serveTerminalChannels(link, (_, { terminalId }) => void targets.push(terminalId)),
+      () => serveTerminalChannels(link, (_, terminalId) => void targets.push(terminalId)),
     )
   })
   await once(server, 'listening')

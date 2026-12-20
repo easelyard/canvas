@@ -109,7 +109,7 @@ test('focus preset keeps attention, completed and working terminals', () => {
 
 test('the interacting native window remains visible after done is acknowledged as idle until interaction ends', () => {
   const topology = fixture(),
-    interaction = { terminalId: 'done-1' }
+    interaction = 'done-1'
   const before = overviewTopology(topology, { statuses: ['done'] }, 'native', interaction)
   topology[0]!.spaces[0]!.terminals.find((window) => window.id === 'done-1')!.status = 'idle'
   const during = overviewTopology(topology, { statuses: ['done'] }, 'native', interaction)
@@ -138,9 +138,7 @@ test('interaction exemption follows the terminal, preserving grouping, status or
     selected = ['done'] as const
   topology[1]!.spaces[0]!.terminals.push(window('other', 'working'))
   const original = structuredClone(topology)
-  const visible = overviewTopology(topology, { statuses: selected }, 'status', {
-    terminalId: 'working-1',
-  })
+  const visible = overviewTopology(topology, { statuses: selected }, 'status', 'working-1')
   assert.deepEqual(
     visible.map((connection) => connection.id),
     ['a'],
@@ -150,20 +148,13 @@ test('interaction exemption follows the terminal, preserving grouping, status or
     ['done-1', 'done-2', 'working-1'],
   )
   assert.deepEqual(
-    overviewTopology(topology, { statuses: [] }, 'native', {
-      terminalId: 'other',
-    }).map((connection) => [
+    overviewTopology(topology, { statuses: [] }, 'native', 'other').map((connection) => [
       connection.id,
       connection.spaces.map((space) => space.terminals.map((window) => window.id)),
     ]),
     [['b', [['other']]]],
   )
-  assert.deepEqual(
-    overviewTopology(topology, { statuses: [] }, 'native', {
-      terminalId: 'missing',
-    }),
-    [],
-  )
+  assert.deepEqual(overviewTopology(topology, { statuses: [] }, 'native', 'missing'), [])
   assert.deepEqual(topology, original)
   assert.deepEqual(selected, ['done'])
 })

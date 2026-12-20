@@ -1,4 +1,5 @@
-import type { Edit, Permission, Rule } from './operations.ts'
+import type { TerminalRef } from './ids.ts'
+import type { Edit, Operation, Permission, Rule } from './operations.ts'
 
 // Automation: a session a terminal starts with `canvas automation`, through which it reads and
 // drives other terminals. Every viewer of a window holds its automation on the window's channel,
@@ -11,11 +12,6 @@ export type AutomationPreset = (typeof automationPresets)[number]
 /** What a session asks for on one terminal: to read it, or to take it over and type into it. */
 export type AutomationAccess = 'read' | 'take'
 
-/** One terminal window, as the shared state names it. */
-export interface AutomationWindow {
-  terminalId: string
-}
-
 /**
  * What settles a prompt: a person's answer — the preset answers change the whole session — or
  * `expired`, which no answer before its deadline denies, as a person's deny does.
@@ -23,10 +19,18 @@ export interface AutomationWindow {
 export type AutomationAnswer =
   'deny' | 'once' | 'session' | 'preset-view' | 'preset-unsafe' | 'expired'
 
+export interface OperationPrompt {
+  operation: Permission
+  scope: string
+  label: string
+  /** The specific action when multiple actions share a permission. */
+  action?: Operation
+}
+
 /** A request waiting for a person, shown in every browser that has Automation on. */
 export type AutomationPrompt = (
-  | (AutomationWindow & { operation?: never; scope?: never; label?: never })
-  | { operation: Permission; scope: string; label: string; terminalId?: never }
+  | (TerminalRef & { operation?: never; scope?: never; label?: never })
+  | (OperationPrompt & { terminalId?: never })
 ) & {
   id: string
   sessionId: string
@@ -40,7 +44,7 @@ export type AutomationPrompt = (
 }
 
 /** A window a session has taken over: everyone else may only read it meanwhile. */
-export interface AutomationTakeover extends AutomationWindow {
+export interface AutomationTakeover extends TerminalRef {
   sessionId: string
   name: string
   takenAt: number
@@ -83,7 +87,7 @@ export interface AutomationWindowState {
 }
 
 /** A permission a person gave a session on one window for as long as the session lasts. */
-export interface AutomationGrant extends AutomationWindow {
+export interface AutomationGrant extends TerminalRef {
   access: AutomationAccess
 }
 
@@ -137,7 +141,7 @@ export interface AutomationDot {
 }
 
 /** A terminal named in the log as it was called then, kept after renames and removal. */
-export interface AutomationLogTarget extends AutomationWindow {
+export interface AutomationLogTarget extends TerminalRef {
   connection: string
   window: string
 }
@@ -177,7 +181,7 @@ export type AutomationEvent =
   | { event: 'grant-revoked'; access: AutomationAccess }
   | { event: 'take' }
   | { event: 'release'; reason: AutomationReleaseReason }
-  | { event: 'refused'; access: AutomationAccess; because: 'exclusive' | 'taken' }
+  | { event: 'refused'; access: AutomationAccess; because: 'origin' | 'exclusive' | 'taken' }
 
 interface LogRowBase {
   id: number

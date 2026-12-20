@@ -3,10 +3,8 @@ import type {
   AutomationTerminalView,
 } from '../../../../shared/automation.ts'
 import { isId } from '../../../../shared/ids.ts'
-import type { Edit } from '../../../../shared/operations.ts'
+import type { Edit, ObjectKind } from '../../../../shared/operations.ts'
 
-export const objectKinds = ['terminal', 'canvas', 'note', 'asset'] as const
-export type ObjectKind = (typeof objectKinds)[number]
 export interface AutomationObject {
   id: string
   kind: ObjectKind

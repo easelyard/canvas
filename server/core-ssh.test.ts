@@ -10,7 +10,7 @@ import { duplexPair } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
-import { snapshot, nativeSocketForRuntime, probeRuntime, runtimeSockets } from './runtimes.ts'
+import { snapshot, probeRuntime, runtimeSockets } from './runtimes.ts'
 import { releaseConnection } from './lifecycle.ts'
 import type { Connection } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
@@ -109,7 +109,6 @@ test('the Core adapter discovers, probes and lists through machine streams', asy
   machine.requests.length = 0
 
   assert.deepEqual(await runtimeSockets(runtime), [socket])
-  assert.equal(await nativeSocketForRuntime(runtime), socket)
   assert.deepEqual(await probeRuntime(runtime), { status: 'online', serverVersion: '0.1.23' })
   const listing = await snapshot(runtime)
   assert.deepEqual([listing.status, listing.spaces], ['online', []])

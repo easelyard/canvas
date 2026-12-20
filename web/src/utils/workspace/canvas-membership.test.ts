@@ -1,11 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  canvasesWithCard,
-  nodeForCard,
-  placeBelow,
-  placeTerminalNodes,
-} from './canvas-membership.ts'
+import { nodeForCard, placeBelow, placeTerminalNodes } from './canvas-membership.ts'
 import type { AssetCanvasNode, Canvas, CanvasNode, TerminalCanvasNode } from '../../api/types.ts'
 
 const terminal = (id: string, x = 0, y = 0, width = 400, height = 300): TerminalCanvasNode => ({
@@ -44,27 +39,6 @@ test('all cards use their object ID', () => {
   assert.equal(nodeForCard(target, 'asset-1')?.id, 'asset-1')
   assert.equal(nodeForCard(target, 'missing'), undefined)
   assert.equal(nodeForCard(target, 'asset-2'), undefined)
-})
-
-test('canvases are listed in the given order and only when they hold the window or card', () => {
-  const canvases = [
-    canvas('one', [terminal('w1')]),
-    canvas('two', [note('n')]),
-    canvas('three', [terminal('w1'), asset('asset-1')]),
-  ]
-  assert.deepEqual(
-    canvasesWithCard(canvases, 'w1').map((item) => item.id),
-    ['one', 'three'],
-  )
-  assert.deepEqual(
-    canvasesWithCard(canvases, 'n').map((item) => item.id),
-    ['two'],
-  )
-  assert.deepEqual(
-    canvasesWithCard(canvases, 'asset-1').map((item) => item.id),
-    ['three'],
-  )
-  assert.deepEqual(canvasesWithCard(canvases, 'absent'), [])
 })
 
 test('new terminals start below what the canvas holds, three to a row with the shared gap', () => {

@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../shared/ids.ts'
 import { useRoute } from 'vue-router'
 import { useLocalStorage } from '@vueuse/core'
 import type { Edit } from '../../../../shared/operations.ts'
@@ -12,7 +13,6 @@ import {
   type AutomationPrompt,
   type AutomationSessionView,
   type AutomationPreset,
-  type AutomationWindow,
 } from '../../../../shared/automation.ts'
 import { api, apiContext, isCurrentApi, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
@@ -96,7 +96,7 @@ const post = (path: string, body: object = {}) =>
   api(path, { method: 'POST', body: JSON.stringify(body) })
 
 /** Keeps the window for people, or stops; 收回 keeps it, which ends a takeover at once. */
-export const keepWindow = (window: AutomationWindow, exclusive: boolean) =>
+export const keepWindow = (window: TerminalRef, exclusive: boolean) =>
   post('/api/automation/exclusive', {
     terminalId: window.terminalId,
     exclusive,
@@ -264,7 +264,11 @@ export function promptAnswers(prompt: AutomationPrompt, more: boolean) {
         { label: t('automation.prompt.once'), value: 'once' as const },
         {
           label: t(
-            prompt.operation ? 'automation.prompt.actionSession' : 'automation.prompt.session',
+            prompt.operation === 'composer'
+              ? 'automation.prompt.composerSession'
+              : prompt.operation
+                ? 'automation.prompt.actionSession'
+                : 'automation.prompt.session',
           ),
           value: 'session' as const,
         },
@@ -295,7 +299,9 @@ export function usePromptTitle() {
     return t('automation.prompt.' + message, {
       name: sentenceName(prompt.name),
       origin: placeText(place(origin)),
-      action: operation ? t('automation.ops.' + operation.replace('.', '_')) : '',
+      action: operation
+        ? t('automation.ops.' + (prompt.action ?? operation).replace('.', '_'))
+        : '',
       target: operation ? sentenceName(label ?? '') : placeText(place(prompt)),
     })
   }

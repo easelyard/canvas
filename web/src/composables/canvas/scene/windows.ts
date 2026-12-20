@@ -5,7 +5,6 @@ import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { focusWindow } from '../../terminal/terminals.ts'
 import { confirmAction } from '../../workspace/dialogs.ts'
-import type { OverviewInteraction } from '../../../utils/canvas/overview.ts'
 import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 
@@ -37,7 +36,7 @@ export function useCanvasWindows(scene: CanvasScene) {
   let cameraReady = false
   let intent = 0
   /** The last window used in Overview; a new space is created beside its space. */
-  let lastInteraction: OverviewInteraction | undefined
+  let lastInteraction: string | undefined
 
   const creationId = (runtimeId: string, nativeSpaceId?: string) =>
     nativeSpaceId ? `create-window:${runtimeId}:${nativeSpaceId}` : `create-space:${runtimeId}`
@@ -45,7 +44,7 @@ export function useCanvasWindows(scene: CanvasScene) {
     intent++
     pendingCreated.value = undefined
   }
-  function remember(interaction: OverviewInteraction | undefined) {
+  function remember(interaction: string | undefined) {
     if (interaction) lastInteraction = interaction
   }
 
@@ -63,8 +62,8 @@ export function useCanvasWindows(scene: CanvasScene) {
     const started = intent
     const origin = destination?.canvasId || scene.route.canvasId.value,
       pageBefore = scene.paging.current.value?.id
-    const context = scene.graph.interaction.value || lastInteraction
-    const reference = destination?.anchor.id ?? context?.terminalId ?? pageBefore
+    const reference =
+      destination?.anchor.id ?? scene.graph.interaction.value ?? lastInteraction ?? pageBefore
     const referenceTerminalId =
       reference && workspace.terminalFor(reference)?.runtimeId === runtimeId ? reference : undefined
     try {

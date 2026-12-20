@@ -357,8 +357,6 @@ export const herdrRuntime: Runtime = {
     return serverVersion
   },
   list: (connection) => list(connection),
-  nativeSocket: async (connection) =>
-    (await rememberEndpoint(connection, () => discoverHerdrSockets(connection))).api,
   watch,
   async createSpace(connection, label, sourceSpaceId) {
     if (sourceSpaceId) await requireSpace(connection, sourceSpaceId)

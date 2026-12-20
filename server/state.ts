@@ -9,7 +9,7 @@ import { hash, randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { idPattern, newId } from '../shared/ids.ts'
+import { idPattern, newId, type TerminalRef } from '../shared/ids.ts'
 import { isRuntimeSession } from '../shared/runtime-settings.ts'
 import { isRuntimeSocket } from '../shared/socket-path.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
@@ -20,7 +20,7 @@ import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
 import { assetCardSize, type AssetSummary, type AssetView } from '../shared/assets.ts'
-import { layoutFields, type LayoutUpdate, type LayoutGeometry } from '../shared/layout.ts'
+import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
 import {
@@ -181,7 +181,7 @@ export type NoteNodeView = NoteNode & { attachments: Attachment[] }
  * A staged download's terminal, and how its file was read there: by `canvas open` (the CLI) or a
  * scan's open. An Asset made from it belongs to that terminal and records it as its provenance.
  */
-export interface StagedFrom extends ComposerTarget {
+export interface StagedFrom extends TerminalRef {
   runtimeId: string
   kind: 'cli' | 'scan'
   /** The connection's and window's names when the file was read. */
@@ -190,15 +190,12 @@ export interface StagedFrom extends ComposerTarget {
 }
 /** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
 export type AttachmentContext = { origin?: FileOrigin } & (
-  { noteId: string } | { composer: ComposerTarget } | { staged: StagedFrom }
+  { noteId: string } | { composer: TerminalRef } | { staged: StagedFrom }
 )
 /** Stored content under a filename, as a pasted file names it. */
 export interface StoredFile {
   hash: string
   filename: string
-}
-export interface ComposerTarget {
-  terminalId: string
 }
 interface DirectorySpace {
   id: string
@@ -210,7 +207,7 @@ interface Directory {
   spaces: DirectorySpace[]
 }
 /** A terminal's draft: a note owned by its terminal instead of a canvas. */
-export interface Composer extends ComposerTarget {
+export interface Composer extends TerminalRef {
   id: string
   content: string
   version: number
@@ -868,43 +865,30 @@ export class Store extends EventEmitter {
     let normalGeometryChanged = false
     using transaction = this.begin()
     const canvas = this.get<Canvas>('canvas', id)
-    if (!canvas) {
-      return
-    }
-    const byId = new Map(changes.map((change) => [change.id, change]))
-    if (byId.size !== changes.length) throw new Error('Duplicate layout node')
-    for (const change of changes) {
-      const node = canvas.nodes.find((node) => node.id === change.id)
-      if (!node) {
-        if (change.expected) throw new LayoutConflict()
-        else continue
-      }
-      const geometry = isTerminalNode(node) ? { ...node, ...this.windowSize(node.id) } : node
+    if (!canvas) return
+    const pending = new Map(changes.map((change) => [change.id, change]))
+    if (pending.size !== changes.length) throw new Error('Duplicate layout node')
+    for (const node of canvas.nodes) {
+      const change = pending.get(node.id)
+      if (!change) continue
+      pending.delete(node.id)
+      const terminal = isTerminalNode(node)
+      const geometry = terminal ? { ...node, ...this.windowSize(node.id) } : node
       for (const field of layoutFields) {
-        if (
-          change.expected?.[field] !== undefined &&
-          geometry[field] !== change.expected[field] &&
-          geometry[field] !== change[field]
-        )
+        const expected = change.expected?.[field],
+          value = change[field]
+        if (expected !== undefined && geometry[field] !== expected && geometry[field] !== value)
           throw new LayoutConflict()
+        if (value !== undefined) node[field] = value
       }
-      if (isTerminalNode(node)) {
-        if (change.width !== undefined || change.height !== undefined) {
-          const { width = geometry.width, height = geometry.height } = change
-          if (width !== geometry.width || height !== geometry.height) normalGeometryChanged = true
-          this.setWindowSize(node.id, { width, height })
-        }
+      if (terminal && (change.width !== undefined || change.height !== undefined)) {
+        const { width = geometry.width, height = geometry.height } = change
+        if (width !== geometry.width || height !== geometry.height) normalGeometryChanged = true
+        this.setWindowSize(node.id, { width, height })
       }
     }
-    const nodes = canvas.nodes.map((node) => {
-      const patch = byId.get(node.id)
-      if (!patch) return node
-      const geometry: Partial<LayoutGeometry> = {}
-      for (const field of layoutFields)
-        if (patch[field] !== undefined) geometry[field] = patch[field]
-      return { ...node, ...geometry }
-    })
-    const result: Canvas = { ...canvasSchema.parse({ ...canvas, nodes }), id }
+    if (pending.values().some((change) => change.expected)) throw new LayoutConflict()
+    const result: Canvas = { ...canvasSchema.parse(canvas), id }
     this.db
       .prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
       .run(JSON.stringify(result), id)
@@ -1084,7 +1068,7 @@ export class Store extends EventEmitter {
     return assets
   }
 
-  acceptsWindow({ terminalId }: ComposerTarget) {
+  acceptsWindow({ terminalId }: TerminalRef) {
     return this.terminals.has(terminalId)
   }
   markWindowRead(id: string) {
@@ -1093,11 +1077,11 @@ export class Store extends EventEmitter {
     this.upsert('window-read', id, { id, at })
     this.changed()
   }
-  composer(target: ComposerTarget): Composer | undefined {
+  composer(target: TerminalRef): Composer | undefined {
     return this.get<Composer>('composer', target.terminalId)
   }
   /** The stored draft, or the empty one of a window that has none. */
-  currentComposer(target: ComposerTarget): ComposerView {
+  currentComposer(target: TerminalRef): ComposerView {
     return this.composerView(
       this.composer(target) ?? { id: '', ...target, content: '', version: 0 },
     )
@@ -1106,7 +1090,7 @@ export class Store extends EventEmitter {
     return { ...composer, attachments: this.noteAttachments(composer.id) }
   }
   /** Callers own the transaction; the document is created only when content or files need an owner. */
-  private ensureComposer(target: ComposerTarget): Composer {
+  private ensureComposer(target: TerminalRef): Composer {
     const existing = this.composer(target)
     if (existing) return existing
     const composer: Composer = {
@@ -1143,7 +1127,7 @@ export class Store extends EventEmitter {
     }
     return removed
   }
-  updateComposer(target: ComposerTarget, content: string): ComposerView {
+  updateComposer(target: TerminalRef, content: string): ComposerView {
     using transaction = this.begin()
     let composer: Composer
     if (!this.acceptsWindow(target)) throw new Error('Window not found')
@@ -1163,7 +1147,7 @@ export class Store extends EventEmitter {
     return this.composerView(composer)
   }
   referenceComposerFiles(
-    target: ComposerTarget,
+    target: TerminalRef,
     files: readonly StoredFile[],
   ): Attachment[] | undefined {
     using transaction = this.begin()
@@ -1183,18 +1167,6 @@ export class Store extends EventEmitter {
       .map((row) => this.attachmentFromRow(row))
   }
 
-  private assetNoteIds(assetId: string): Set<string> {
-    return new Set(
-      this.db
-        .prepare('SELECT note_id FROM note_attachments WHERE attachment_id=?')
-        .all(assetId)
-        .map((row) => String(row.note_id)),
-    )
-  }
-  private nodeReferencesAsset(node: CanvasNode, noteIds: Set<string>): boolean {
-    return node.type === 'note' && noteIds.has(node.id)
-  }
-
   attachment(id: string): Attachment | undefined {
     const row = this.db
       .prepare(
@@ -1202,14 +1174,6 @@ export class Store extends EventEmitter {
       )
       .get(id)
     return row ? this.attachmentFromRow(row) : undefined
-  }
-
-  attachmentForCanvas(id: string, canvasId: string): Attachment | undefined {
-    const canvas = this.get<Canvas>('canvas', canvasId)
-    const owners = this.assetNoteIds(id)
-    return canvas?.nodes.some((node) => this.nodeReferencesAsset(node, owners))
-      ? this.attachment(id)
-      : undefined
   }
 
   private attachmentFromRow(row: Record<string, unknown>): Attachment {

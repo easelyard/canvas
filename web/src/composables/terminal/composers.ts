@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../shared/ids.ts'
 import { computed, shallowReactive, shallowRef, watch } from 'vue'
 import { apiContext, apiRevision, isCurrentApi, orderedWrite, segment } from '../../api/api.ts'
 import { insertNoteContent } from '../../utils/notes/note-document.ts'
@@ -9,10 +10,7 @@ import { t } from '../../plugins/i18n.ts'
 import { notify } from '../notify.ts'
 export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content.ts'
 
-export interface ComposerTarget {
-  terminalId: string
-}
-export const composerOwner = (target: ComposerTarget): NoteOwner => ({
+export const composerOwner = (target: TerminalRef): NoteOwner => ({
   key: `composer:${target.terminalId}`,
   path: `/api/terminals/${segment(target.terminalId)}/composer`,
 })
@@ -20,7 +18,7 @@ export const composerOwner = (target: ComposerTarget): NoteOwner => ({
 const remote = shallowRef<Record<string, ComposerView>>({})
 // Unsaved local text wins over peer snapshots until its own write settles.
 const drafts = shallowReactive(
-  new Map<string, { target: ComposerTarget; base: string; content: string }>(),
+  new Map<string, { target: TerminalRef; base: string; content: string }>(),
 )
 const timers = createAutosave()
 const saving = new Map<string, Promise<ComposerView | undefined>>()
@@ -43,18 +41,18 @@ export function applyComposers(value: Record<string, ComposerView>) {
 }
 
 /** A closed window's unsaved text has nowhere to go. */
-export function discardComposerDraft(target: ComposerTarget) {
+export function discardComposerDraft(target: TerminalRef) {
   const current = target.terminalId
   timers.cancel(current)
   drafts.delete(current)
   pendingWrites.discard(composerOwner(target).key)
 }
 /** Store the draft without waiting; failures stay visible on the composer until a retry stores it. */
-export function saveComposer(target: ComposerTarget, keepalive = false) {
+export function saveComposer(target: TerminalRef, keepalive = false) {
   void flushComposer(target, keepalive).catch(notify.error)
 }
 
-export function useComposer(target: () => ComposerTarget) {
+export function useComposer(target: () => TerminalRef) {
   return computed(() => {
     const current = target().terminalId,
       view = remote.value[current]
@@ -65,7 +63,7 @@ export function useComposer(target: () => ComposerTarget) {
   })
 }
 
-export function editComposer(target: ComposerTarget, content: string) {
+export function editComposer(target: TerminalRef, content: string) {
   const current = target.terminalId
   const base = drafts.get(current)?.base ?? remote.value[current]?.content ?? ''
   drafts.set(current, { target, base, content })
@@ -74,7 +72,7 @@ export function editComposer(target: ComposerTarget, content: string) {
 }
 
 /** A file finishing after its editor closed still lands at its recorded position. */
-export function insertComposerAttachment(target: ComposerTarget, value: NoteInsertion) {
+export function insertComposerAttachment(target: TerminalRef, value: NoteInsertion) {
   const current = target.terminalId
   editComposer(
     target,
@@ -84,7 +82,7 @@ export function insertComposerAttachment(target: ComposerTarget, value: NoteInse
 
 /** Save pending text and return the exact stored version it produced. */
 export async function flushComposer(
-  target: ComposerTarget,
+  target: TerminalRef,
   keepalive = false,
 ): Promise<ComposerView | undefined> {
   const current = target.terminalId,

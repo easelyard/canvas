@@ -121,11 +121,25 @@ test(
       [false, 'timeout'],
       'a wait that runs out checks in',
     )
-    await control.send(runtime, address, 'sleep 30', { caller }, input)
+    // Do not race the shell starting the foreground job or returning to its prompt.
+    const screen = () => control.read(runtime, address, undefined, signal)
+    await control.send(
+      runtime,
+      address,
+      "sh -c 'echo ready-$((1+1)); exec sleep 30'",
+      { caller },
+      input,
+    )
+    await until(screen, (read) => read.text.includes('ready-2'), 'the foreground job started')
     await control.keys(runtime, address, ['ctrl+c'], { caller, input })
+    await until(
+      screen,
+      (read) => read.text.trimEnd().endsWith('P>'),
+      'ctrl+c returned to the shell',
+    )
     await control.send(runtime, address, 'echo after-$((1+1))', { caller }, input)
     await until(
-      () => control.read(runtime, address, undefined, signal),
+      screen,
       (read) => read.text.includes('after-2'),
       'ctrl+c stopped the sleep and the shell took the next line',
     )

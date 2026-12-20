@@ -6,11 +6,11 @@ import { useI18n } from 'vue-i18n'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { keepWindow, stopEdit, useAutomation } from '../../composables/workspace/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
-import type { AutomationWindow } from '../../../../shared/automation'
+import type { TerminalRef } from '../../../../shared/ids'
 import type { Edit } from '../../../../shared/operations'
 
 const props = defineProps<{
-  terminal?: AutomationWindow
+  terminal?: TerminalRef
   edit?: Edit
   readOnly?: boolean
   compact?: boolean

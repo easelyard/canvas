@@ -2,13 +2,13 @@
 // connections panel. Both read this one list, so an action added to a window appears in both, with
 // the same label, icon, state and effect. The card adds only what belongs to its view (keyboard,
 // zoom, composer, Assets, recording, a new tab beside it) around these.
+import type { TerminalRef } from '../../../../shared/ids.ts'
 import { computed, type ComputedRef } from 'vue'
 import { t } from '../../plugins/i18n.ts'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { keepWindow, useAutomation } from './automation.ts'
 import { useDnd } from './dnd.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
-import type { WindowRef } from '../../utils/workspace/canvas-membership.ts'
 import type { PaneRef } from '../../../../shared/pane-context.ts'
 import { api, apiContext, isCurrentApi, uuid } from '../../api/api.ts'
 import { notify } from '../notify.ts'
@@ -54,7 +54,7 @@ export interface WindowActions {
 
 export function useWindowActions(
   scene: CanvasScene,
-  window: () => WindowRef,
+  window: () => TerminalRef,
   state: () => WindowActionState,
   openSettings: () => void,
 ): WindowActions {

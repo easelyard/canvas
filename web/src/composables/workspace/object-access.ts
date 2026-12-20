@@ -1,6 +1,12 @@
 import type { AutomationSessionView } from '../../../../shared/automation.ts'
-import { effectiveDecision, type Decision, type Permission } from '../../../../shared/operations.ts'
-import type { AutomationObject, ObjectKind } from '../../utils/workspace/automation-objects.ts'
+import {
+  effectiveDecision,
+  permissionLevels,
+  type Decision,
+  type Permission,
+  type ObjectKind,
+} from '../../../../shared/operations.ts'
+import type { AutomationObject } from '../../utils/workspace/automation-objects.ts'
 import { api, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 
@@ -12,32 +18,8 @@ export const objectIcons = {
 }
 export const objectTitle = (kind: ObjectKind) => t('automation.kind.' + kind)
 
-// One selection replaces the whole group. A lower level explicitly caps higher rights,
-// including when the preset is subsequently changed to Unsafe.
-const bundles: Record<ObjectKind, Record<string, Permission[]>> = {
-  terminal: { read: ['terminals.read'], take: ['terminals.take'] },
-  canvas: {
-    view: ['canvases.show'],
-    arrange: [
-      'canvases.take',
-      'canvases.layout',
-      'canvases.add',
-      'canvases.remove',
-      'canvases.rename',
-      'canvases.undo',
-      'notes.create',
-    ],
-  },
-  note: {
-    read: ['notes.read'],
-    edit: ['notes.edit', 'notes.append', 'notes.check', 'notes.undo'],
-    take: ['notes.take'],
-  },
-  asset: { read: ['assets.read'], manage: ['assets.push', 'assets.remove'] },
-}
-
 export function levels(session: AutomationSessionView, kind: ObjectKind) {
-  return ['default', 'block', ...Object.keys(bundles[kind])].map((value) => ({
+  return ['default', 'block', ...Object.keys(permissionLevels[kind])].map((value) => ({
     value,
     label:
       value === 'default' ? t('terminal.settings.inherit') : t('automation.' + value + 'Access'),
@@ -56,7 +38,7 @@ export function decisionFor(session: AutomationSessionView, operation: Permissio
 }
 export function selectedLevel(session: AutomationSessionView, item: AutomationObject) {
   const { kind, id, terminal } = item
-  const groups = Object.entries(bundles[kind])
+  const groups = Object.entries(permissionLevels[kind])
   const rules = session.rules?.filter((r) => r.scope === id) ?? []
   if (terminal) {
     if (rules.some((r) => r.operation === 'terminals.read' && r.decision === 'deny')) return 'block'
@@ -91,7 +73,7 @@ export function saveLevel(session: string, kind: ObjectKind, scope: string, leve
       body: JSON.stringify({ terminalId: scope, access }),
     })
   }
-  const groups = Object.entries(bundles[kind])
+  const groups = Object.entries(permissionLevels[kind])
   const index = groups.findIndex(([key]) => key === level)
   const rules = groups.flatMap(([, ops], i) => {
     const decision: Decision | null = level === 'default' ? null : i <= index ? 'allow' : 'deny'

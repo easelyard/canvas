@@ -12,7 +12,7 @@ import { terminalMode } from './transport.ts'
 import { createApp } from './app.ts'
 import { AccountStore } from './account.ts'
 import { CompletionReads } from './completion-reads.ts'
-import { TerminalManager, type TerminalTarget } from './terminals.ts'
+import { TerminalManager } from './terminals.ts'
 import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
@@ -415,7 +415,7 @@ const upgrade = (
         socketSessions.set(ws, token)
         serveTerminalChannels(
           link,
-          (channel, target) => openWindowChannel(channel, target, token, captureBase),
+          (channel, terminalId) => openWindowChannel(channel, terminalId, token, captureBase),
           logSocket(link, request),
         )
       },
@@ -438,7 +438,7 @@ function logSocket(link: TerminalSocket, request: IncomingMessage) {
 /** Attaches a window to a channel of an authenticated socket. */
 function openWindowChannel(
   channel: TerminalChannel,
-  { terminalId }: TerminalTarget,
+  terminalId: string,
   session: string,
   captureBase?: string,
 ) {

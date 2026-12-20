@@ -44,7 +44,6 @@ import type { WebSocket } from 'ws'
 import { log, logging } from './log.ts'
 import { inputKind, logIdentifier, logType, type LogWord } from '../shared/log-line.ts'
 import { isId } from '../shared/ids.ts'
-import type { TerminalTarget } from './terminals.ts'
 
 /** No tab shows more windows at once than the server keeps open. */
 const MAX_CHANNELS = 128
@@ -232,7 +231,7 @@ export class TerminalChannel extends EventEmitter<{
 /** Runs the channels of an authenticated socket; `open` attaches a window to a new one. */
 export function serveTerminalChannels(
   socket: TerminalSocket,
-  open: (channel: TerminalChannel, target: TerminalTarget) => void,
+  open: (channel: TerminalChannel, terminalId: string) => void,
   socketName = logIdentifier(''),
 ) {
   const channels = new Map<number, TerminalChannel>()
@@ -304,7 +303,7 @@ export function serveTerminalChannels(
           seq: opened.taken,
         })
       })
-      open(opened, { terminalId })
+      open(opened, terminalId)
     }
   })
   socket.ws.once('close', () => {

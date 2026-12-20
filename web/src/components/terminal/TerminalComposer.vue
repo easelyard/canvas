@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TerminalRef } from '../../../../shared/ids'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { sectionAt } from '../../../../shared/sections'
 import { useI18n } from 'vue-i18n'
@@ -15,12 +16,11 @@ import {
   insertComposerAttachment,
   saveComposer,
   useComposer,
-  type ComposerTarget,
 } from '../../composables/terminal/composers'
 import { notify } from '../../composables/notify'
 
 const props = defineProps<{
-  target: ComposerTarget
+  target: TerminalRef
   canSend: boolean
   mobile?: boolean
   keyboardOpen?: boolean

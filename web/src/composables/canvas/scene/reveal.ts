@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../../shared/ids.ts'
 import type { Node } from '@vue-flow/core'
 import { computed, nextTick, shallowRef, watch } from 'vue'
 import { apiContext, isCurrentApi } from '../../../api/api.ts'
@@ -10,7 +11,7 @@ import { focusPane, focusWindow } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
 import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
-import type { WindowFocus, WindowTarget } from '../../../utils/workspace/completion-focus.ts'
+import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
 import type { CanvasNotification } from '../../../../../shared/notification.ts'
 import {
   adjacentCanvas,
@@ -81,12 +82,12 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.dialogs.closeSettings()
     return true
   }
-  function online(target: WindowFocus) {
+  function online(target: TerminalRef) {
     const listing = workspace.terminalFor(target.terminalId)?.listing
     return listing?.status === 'online' && !listing.error
   }
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
-  const holds = (canvasId: string, target: WindowFocus) =>
+  const holds = (canvasId: string, target: TerminalRef) =>
     canvasId === 'overview' ||
     (canvasId === 'working-set' && workspace.workingSetIds.has(target.terminalId)) ||
     !!workspace.canvases
@@ -111,7 +112,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (isCurrentApi(context) && started === intent) void show()
   }
   /** The canvas where this browser last used the window; Overview if it never has. */
-  async function goToWindow(target: WindowFocus) {
+  async function goToWindow(target: TerminalRef) {
     if (!workspace.state) return
     await goTo(
       lastWindowCanvas(
@@ -396,7 +397,7 @@ export function useWindowReveal(scene: CanvasScene) {
       jumping.value = undefined
     },
     /** The window a canvas is asked to keep visible: a pending reveal or an arriving jump. */
-    target(canvasId: string, includeJump = true): WindowFocus | undefined {
+    target(canvasId: string, includeJump = true): TerminalRef | undefined {
       if (reveal.value?.canvasId === canvasId) return reveal.value.target
       if (includeJump && jumping.value?.canvasId === canvasId) return jumping.value.anchor
     },

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { readableName, type AutomationAnswer } from '../shared/automation.ts'
 import {
   effectiveDecision,
+  managementRights,
   permissions,
   operations,
   type Edit,
@@ -66,15 +67,24 @@ interface Change {
   note?: { before: string; after: string }
   rename?: { before: string; after: string }
 }
-const conflict = () => new Refused('automation-conflict')
+const conflict = (detail?: string) => new Refused('automation-conflict', { detail })
 const invalid = () => new Refused('automation-invalid')
 const missing = () => new Refused('automation-target-not-found')
 const identifier = z.string().min(1).max(300)
 const version = (text: string) => hash('sha256', text).slice(0, 16)
-const sameReference = (a: CanvasNode, b: CanvasNode) => a.id === b.id
-const geometryMatches = (a: CanvasNode, b: CanvasNode) =>
-  sameReference(a, b) && layoutFields.every((k) => a[k] === b[k])
+const geometryMatches = (a: CanvasNode, b: CanvasNode) => layoutFields.every((k) => a[k] === b[k])
+function changedCard(change: Change, node: CanvasNode) {
+  const prior = change.after.get(node.id)
+  return !prior || change.replaced.has(node.id) || !geometryMatches(prior, node)
+}
+function edited(change: Change, placed?: CanvasNode) {
+  if (placed) change.after.set(placed.id, placed)
+  change.edit.undo = true
+  change.at = Date.now()
+}
 const nodeMap = (nodes: CanvasNode[]) => new Map(nodes.map((node) => [node.id, node]))
+const belowCards = (canvas?: Canvas) =>
+  Math.max(80, ...(canvas?.nodes ?? []).map((node) => node.y + node.height + 24))
 const key = (kind: Edit['kind'], id: string) => kind + '/' + id
 
 function needsTerminal(op: Operation) {
@@ -89,26 +99,6 @@ function needsTerminal(op: Operation) {
   )
 }
 
-const managementRights: Record<'canvases.create' | 'notes.create', Permission[]> = {
-  'canvases.create': [
-    'canvases.take',
-    'canvases.show',
-    'canvases.layout',
-    'canvases.add',
-    'canvases.remove',
-    'canvases.rename',
-    'canvases.undo',
-    'notes.create',
-  ],
-  'notes.create': [
-    'notes.read',
-    'notes.edit',
-    'notes.append',
-    'notes.check',
-    'notes.take',
-    'notes.undo',
-  ],
-}
 const prerequisites: Partial<Record<Operation, Permission[]>> = {
   'composer.show': ['composer', 'terminals.read'],
   'composer.set': ['composer', 'terminals.take'],
@@ -196,6 +186,13 @@ export class WorkspaceAutomation {
     this.changes.set(key(kind, id), next)
     return next
   }
+  private held(session: AutomationSession, kind: Edit['kind'], id: string) {
+    const change = this.changes.get(key(kind, id))
+    if (!change?.edit.active) throw new Refused('automation-not-taken')
+    if (change.edit.sessionId !== session.id) throw new Refused('automation-taken')
+    return change
+  }
+
   private release(change: Change) {
     const { edit } = change
     edit.active = false
@@ -276,7 +273,6 @@ export class WorkspaceAutomation {
             } else {
               if (before) {
                 if (
-                  current.values().some((node) => sameReference(before, node)) ||
                   (before.type === 'terminal' && !this.store.terminal(before.id)) ||
                   (before.type === 'asset' && !this.store.assets.get(before.id)) ||
                   (before.type === 'note' && !this.store.note(before.id))
@@ -474,17 +470,15 @@ export class WorkspaceAutomation {
           rules: this.records.rules(session.id),
         }
       }
-      const kind = operation.startsWith('canvases.') ? 'canvas' : 'note'
+      const kind =
+        operation.startsWith('canvases.') || operation === 'notes.create' ? 'canvas' : 'note'
       const change = this.changes.get(key(kind, target))
-      if (
-        change?.edit.active &&
-        change.edit.sessionId !== session.id &&
-        operation.startsWith(kind === 'note' ? 'notes.' : 'canvases.') &&
-        !['notes.read', 'canvases.show', 'notes.create'].includes(operation)
-      )
-        throw new Refused('automation-taken')
-      const held = change?.edit.active && change.edit.sessionId === session.id
+      const undo = operation.endsWith('.undo')
+      const release = operation.endsWith('.release')
+      const mine = change?.edit.sessionId === session.id
+      const held = mine && change.edit.active
       const covered =
+        (mine && undo) ||
         (held &&
           [
             'canvases.layout',
@@ -493,34 +487,8 @@ export class WorkspaceAutomation {
             'notes.edit',
             'notes.append',
             'notes.check',
-          ].includes(operation)) ||
-        (change?.edit.sessionId === session.id && operation.endsWith('.undo'))
-      if (permission === 'composer' && terminal) {
-        if (this.decision(session, permission, target) === 'deny')
-          throw new Refused('automation-forbidden')
-        if (operation === 'composer.show') await ctx.read(terminal)
-        else if (this.records.takeover(terminal.target)?.sessionId !== session.id)
-          throw new Refused('automation-not-taken')
-      }
-      if (managed && this.decision(session, operation, target) === 'deny')
-        throw new Refused('automation-forbidden')
-      if (
-        operation === 'composer.attach' ||
-        (operation === 'canvases.add' && args.asset !== undefined)
-      ) {
-        const id = identifier.parse(args.asset)
-        await allow('assets.read', id, this.asset(session, id).name)
-      }
-      if (
-        (operation === 'notes.check' || operation === 'notes.edit') &&
-        this.decision(session, permission, target) !== 'deny'
-      ) {
-        const note = this.store.note(target)
-        if (!note) throw missing()
-        if (args.version !== version(note.content)) throw conflict()
-      }
+          ].includes(operation))
       const scope = permission === 'devices.history' ? '' : target
-      await allow(permission, scope, permission === 'devices.history' ? permission : label, covered)
       const current = ctx.current
       ctx = {
         ...ctx,
@@ -535,7 +503,60 @@ export class WorkspaceAutomation {
           return now
         },
       }
-      session = ctx.current()
+
+      // Reject impossible requests before prompting. A person can also revoke control while we wait.
+      const check = () => {
+        session = ctx.current()
+        const latest = this.changes.get(key(kind, target))
+        if (undo && (!mine || !change.edit.undo || latest !== change)) throw conflict('undo')
+        if (
+          !release &&
+          latest?.edit.active &&
+          latest.edit.sessionId !== session.id &&
+          !['notes.read', 'canvases.show'].includes(operation)
+        )
+          throw new Refused('automation-taken')
+        if (!release && !undo && held && (change !== latest || !change.edit.active))
+          throw new Refused('automation-not-taken')
+        if (prerequisites[operation]?.includes('terminals.take')) {
+          if (
+            operation === 'terminals.close' &&
+            this.records.sessions().some((s) => s.terminalId === target)
+          )
+            throw new Refused('automation-origin')
+          const holder = this.records.takeover({ terminalId: target })
+          if (!holder) throw new Refused('automation-not-taken')
+          if (holder.sessionId !== session.id) throw new Refused('automation-taken')
+        }
+        if (
+          prerequisites[operation]?.includes('canvases.take') ||
+          (operation === 'notes.create' && target)
+        )
+          this.held(session, 'canvas', target)
+        if (
+          operation === 'canvases.add' &&
+          this.store.get<Canvas>('canvas', target)?.nodes.some((node) => node.id === args.card)
+        )
+          throw conflict('duplicate')
+        if (operation === 'notes.edit' || operation === 'notes.check') {
+          const note = this.store.note(target)
+          if (!note) throw missing()
+          if (args.version !== version(note.content)) throw conflict()
+          if (operation === 'notes.edit' && (args.find === undefined || args.find === note.content))
+            this.held(session, 'note', target)
+        }
+      }
+      check()
+      if (operation === 'composer.show' && terminal) await ctx.read(terminal)
+      if (
+        operation === 'composer.attach' ||
+        (operation === 'canvases.add' && args.asset !== undefined)
+      ) {
+        const id = identifier.parse(args.asset)
+        await allow('assets.read', id, this.asset(session, id).name)
+      }
+      await allow(permission, scope, permission === 'devices.history' ? permission : label, covered)
+      check()
       const run = async () => {
         if (operation === 'topology') {
           const listings = await ctx.listings()
@@ -664,15 +685,14 @@ export class WorkspaceAutomation {
           const { id, name } = this.store.put('canvas', canvasSchema.parse({ name: args.name }))
           return { id, name }
         }
-        if (operation.endsWith('.release') || operation.endsWith('.undo')) {
+        if (release || undo) {
           const result = this.stop({
             kind,
             id: target,
             sessionId: session.id,
-            undo: operation.endsWith('.undo'),
+            undo,
           })
-          if (!result) throw new Refused('automation-not-taken')
-          return result
+          return result ?? { restored: 0, skipped: 0 }
         }
         if (operation.startsWith('canvases.'))
           return this.arrange(session, operation, target, args, ctx, allow)
@@ -714,8 +734,7 @@ export class WorkspaceAutomation {
       const change = this.changes.get(key('canvas', id))
       const cards = original.nodes.map((node) => {
         const { id, type, x, y, width, height } = node
-        const tracked = change?.after.get(id)
-        const changed = change?.edit.active && (!tracked || !geometryMatches(tracked, node))
+        const changed = change?.edit.active && changedCard(change, node)
         return {
           id,
           kind: type,
@@ -733,26 +752,16 @@ export class WorkspaceAutomation {
       this.change(session, 'canvas', id, true, original.nodes)
       return { id }
     }
-    const change = this.changes.get(key('canvas', id))
-    const check = () => {
-      ctx.current()
-      if (!change?.edit.active || change.edit.sessionId !== session.id)
-        throw new Refused('automation-not-taken')
-      return change
-    }
-    const taken = check()
+    const taken = this.held(session, 'canvas', id)
     const verify = (node: CanvasNode | undefined) => {
-      const prior = node && taken.after.get(node.id)
-      if (!node || !prior || taken.replaced.has(node.id) || !geometryMatches(node, prior))
-        throw conflict()
+      if (!node || changedCard(taken, node)) throw conflict('card')
       return node
     }
     if (op === 'canvases.rename') {
       const name = nameSchema.parse({ name: args.name }).name
-      if (taken.rename && taken.rename.after !== original.name) throw conflict()
+      if (taken.rename && taken.rename.after !== original.name) throw conflict('rename')
       taken.rename = { before: taken.rename?.before ?? original.name, after: name }
-      taken.edit.undo = true
-      taken.at = Date.now()
+      edited(taken)
       this.store.put('canvas', { ...original, name })
       return { id, name }
     }
@@ -768,7 +777,7 @@ export class WorkspaceAutomation {
           resizing.set(term, await allow('terminals.resize', term))
         }
       }
-      check()
+      if (!taken.edit.active) throw new Refused('automation-not-taken')
       // An earlier window's grant can change while a later one waits for approval.
       const rights = ctx.current()
       for (const [term, once] of resizing) {
@@ -782,8 +791,9 @@ export class WorkspaceAutomation {
         affected.push(patch.id)
       }
       this.store.applyLayout(id, nodes)
-      for (const node of this.canvas(id).nodes) {
-        if (!affected.includes(node.id)) continue
+      const updated = nodeMap(this.canvas(id).nodes)
+      for (const card of affected) {
+        const node = updated.get(card)!
         taken.after.set(node.id, node)
         const previous = current.get(node.id)
         if (
@@ -796,13 +806,7 @@ export class WorkspaceAutomation {
         taken.resized.set(node.id, { before: first?.before ?? previous, after: node })
       }
     } else if (op === 'canvases.add') {
-      check()
-      const canvas = this.canvas(id)
-      const coords = {
-        x: args.x ?? 80,
-        y: args.y ?? Math.max(80, ...canvas.nodes.map((node) => node.y + node.height + 24)),
-      }
-      if (canvas.nodes.some((item) => item.id === args.card)) throw conflict()
+      const coords = { x: args.x ?? 80, y: args.y ?? belowCards(original) }
       let node: CanvasNode
       if (args.terminal) {
         const id = identifier.parse(args.terminal)
@@ -824,12 +828,12 @@ export class WorkspaceAutomation {
         node = { id: note.id, ...defaultNoteLayout }
       }
       const next = canvasSchema.parse({
-        ...canvas,
-        nodes: [...canvas.nodes, { ...node, ...coords }],
+        ...original,
+        nodes: [...original.nodes, { ...node, ...coords }],
       })
       this.store.put('canvas', next)
-      taken.after.set(node.id, next.nodes.at(-1)!)
-      affected.push(node.id)
+      edited(taken, next.nodes.at(-1)!)
+      return { id, affected: [node.id] }
     } else if (op === 'canvases.remove') {
       const node = verify(original.nodes.find((item) => item.id === args.card))
       this.store.put('canvas', {
@@ -839,8 +843,7 @@ export class WorkspaceAutomation {
       taken.after.delete(node.id)
       affected.push(node.id)
     } else throw invalid()
-    taken.edit.undo = true
-    taken.at = Date.now()
+    edited(taken)
     return { id, affected }
   }
 
@@ -875,10 +878,6 @@ export class WorkspaceAutomation {
     const { nativeSpaceId, nativeTabId } = this.store.requireTerminal(id)
     const target = { terminalId: id }
     if (op === 'terminals.close') {
-      if (this.records.sessions().some((item) => item.terminalId === id))
-        throw new Refused('automation-origin')
-      if (this.records.takeover(target)?.sessionId !== session.id)
-        throw new Refused('automation-not-taken')
       await runtimes.closeWindow(connection, nativeSpaceId, nativeTabId)
       this.store.removeTerminal(id)
       return { closed: true }
@@ -904,8 +903,6 @@ export class WorkspaceAutomation {
             .map(({ id, filename, size }) => ({ id, filename, size })),
         }
       }
-      if (this.records.takeover(target)?.sessionId !== session.id)
-        throw new Refused('automation-not-taken')
       this.records.active(session, target)
       // A cleared draft can be recreated at version 1. Compare both parts of its identity.
       if (op !== 'composer.append' && (draft.version !== args.version || draft.id !== args.draft))
@@ -998,15 +995,12 @@ export class WorkspaceAutomation {
         ...defaultNoteLayout,
         title: args.name,
         content: args.text,
-        y: Math.max(80, ...(canvas?.nodes ?? []).map((node) => node.y + node.height + 24)),
+        y: belowCards(canvas),
       })
       if (canvas) {
-        const current = this.changes.get(key('canvas', id))
-        if (!current?.edit.active || current.edit.sessionId !== session.id)
-          throw new Refused('automation-not-taken')
+        const current = this.held(session, 'canvas', id)
         const result = this.store.createNoteCard(canvas, note)
-        current.after.set(note.id, result.nodes.at(-1)!)
-        current.edit.undo = true
+        edited(current, result.nodes.at(-1)!)
       } else this.store.put('note', note)
       return { id: note.id, name: note.title, version: version(note.content) }
     }
@@ -1032,46 +1026,36 @@ export class WorkspaceAutomation {
       after =
         (before && !before.endsWith('\n') ? before + '\n' : before) +
         z.string().min(1).parse(args.text)
-    } else {
-      if (args.version !== version(before)) throw conflict()
-      if (op === 'notes.check') {
-        const line = z.number().int().positive().parse(args.line) - 1
-        const checked = z.boolean().parse(args.checked)
-        const lines = before.split('\n')
-        const markdown = markdownLines()
-        if (
-          !/^- \[[ xX]\] /u.test(lines[line] ?? '') ||
-          !lines
-            .slice(0, line + 1)
-            .map(markdown)
-            .at(-1)
-        )
-          throw conflict()
-        lines[line] = (checked ? '- [x] ' : '- [ ] ') + lines[line]!.slice(6)
-        after = lines.join('\n')
-      } else if (op === 'notes.edit') {
-        const text = z.string().parse(args.text)
-        if (args.find !== undefined) {
-          const find = z.string().min(1).parse(args.find)
-          const index = before.indexOf(find)
-          if (index < 0 || before.lastIndexOf(find) !== index) throw conflict()
-          if (find === before && !this.changes.get(key('note', id))?.edit.active)
-            throw new Refused('automation-not-taken')
-          after = before.replace(find, () => text)
-        } else {
-          const current = this.changes.get(key('note', id))
-          if (!current?.edit.active || current.edit.sessionId !== session.id)
-            throw new Refused('automation-not-taken')
-          after = text
-        }
-      } else throw invalid()
-    }
+    } else if (op === 'notes.check') {
+      const line = z.number().int().positive().parse(args.line) - 1
+      const checked = z.boolean().parse(args.checked)
+      const lines = before.split('\n')
+      const markdown = markdownLines()
+      if (
+        !/^- \[[ xX]\] /u.test(lines[line] ?? '') ||
+        !lines
+          .slice(0, line + 1)
+          .map(markdown)
+          .at(-1)
+      )
+        throw conflict('todo')
+      lines[line] = (checked ? '- [x] ' : '- [ ] ') + lines[line]!.slice(6)
+      after = lines.join('\n')
+    } else if (op === 'notes.edit') {
+      const text = z.string().parse(args.text)
+      if (args.find !== undefined) {
+        const find = z.string().min(1).parse(args.find)
+        const index = before.indexOf(find)
+        if (index < 0) throw conflict('no-match')
+        if (before.lastIndexOf(find) !== index) throw conflict('ambiguous')
+        after = before.replace(find, () => text)
+      } else after = text
+    } else throw invalid()
     if (before !== after) {
       const change = this.change(session, 'note', id, false)
       this.writeNote(id, after)
       change.note = { before: change.note?.before ?? before, after }
-      change.edit.undo = true
-      change.at = Date.now()
+      edited(change)
     }
     return { id, version: version(after) }
   }

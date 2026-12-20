@@ -55,7 +55,6 @@ test('upload associates an asset with a shared note without replacing its curren
     const view = f.store.canvasView(canvas).nodes[0] as NoteNodeView
     assert.equal(view.content, 'Typing while uploading')
     assert.equal(view.attachments?.[0]?.id, asset.id)
-    assert.equal(f.store.attachmentForCanvas(asset.id, id)?.id, asset.id)
   }
   assert.equal(
     (

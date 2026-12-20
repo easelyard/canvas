@@ -15,6 +15,10 @@ export const idKinds = {
 } as const
 export type IdKind = keyof typeof idKinds
 
+export interface TerminalRef {
+  terminalId: string
+}
+
 /** Twelve digits: sixty bits, and every id the same width. */
 export const idDigits = 12
 const alphabet = '0123456789abcdefghjkmnpqrstvwxyz'

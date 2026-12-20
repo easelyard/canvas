@@ -177,7 +177,6 @@ export const coreRuntime: Runtime = {
   version: (connection, signal) =>
     withCore(connection, async ({ rpc }) => rpc.hello.version, signal),
   list: (connection) => withCore(connection, listingOf),
-  nativeSocket: (connection) => rememberEndpoint(connection, () => discoverCoreSocket(connection)),
   watch,
   createSpace: (connection, label, sourceSpaceId, referenceWindowId) =>
     withCore(connection, ({ layout }) =>

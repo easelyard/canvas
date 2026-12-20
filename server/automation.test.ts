@@ -1066,6 +1066,8 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   assert.equal(prompt!.operation, 'canvases.manage')
   f.automation.answer(prompt!.id, 'once')
   const { id } = await creating
+  const refused = await f.canvas(['automation', 'notes', 'create', '--canvas', id, '--manage'])
+  assert.match(refused.stderr, /canvases take/)
   await invoke('canvases', 'take', id)
   const [a, b] = await Promise.all(
     ['build', 'docs'].map(
@@ -1093,10 +1095,13 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   )
   await invoke('canvases', 'take', id)
   await invoke('canvases', 'layout', id, '--cards', JSON.stringify([{ id: a, x: 200 }]))
-  await invoke('canvases', 'release', id)
   f.store.addSession('browser')
   const removal = f.store.removeCard(id, a, 'browser')!
   f.store.restoreCard(id, removal.undo!.token, 'browser')
+  const { canvas: restored } = await invoke('canvases', 'show', id)
+  assert.equal(restored.cards.find((card: { id: string }) => card.id === a).changed, true)
+  await invoke('canvases', 'release', id)
+  await invoke('canvases', 'release', id)
   assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId: start, undo: true }), {
     restored: 0,
     skipped: 1,
@@ -1138,6 +1143,13 @@ test('workspace: managing a new note grants only that note and records its own n
   )
   assert.equal((await run('notes', 'append', id, '--text', 'Follow up')).code, 0)
   assert.equal(f.store.automation.rule(session, 'notes.append', canvas.id), undefined)
+  f.automation.setRule(session, 'notes.undo', id, 'ask')
+  const undo = run('notes', 'undo', id)
+  const [prompt] = await prompted(f)
+  assert.equal((await run('notes', 'append', id, '--text', 'Next')).code, 0)
+  f.automation.answer(prompt!.id, 'once')
+  assert.match((await undo).stderr, /no change is available/)
+  assert.ok(f.store.note(id)?.content.endsWith('Next'))
   f.automation.setRule(session, 'notes.check', id, 'ask')
   const stale = await run(
     'notes',

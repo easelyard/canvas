@@ -130,8 +130,6 @@ export interface Runtime {
   list(connection: RuntimeConnection): Promise<RuntimeListing>
   /** Reports what `list` would list, whenever it may have changed. */
   watch: StartWatch<RuntimeListing>
-  /** The command socket the canvas CLI on the connection talks to. */
-  nativeSocket(connection: RuntimeConnection): Promise<string>
   createSpace(
     connection: RuntimeConnection,
     label?: string,
@@ -316,10 +314,6 @@ export function terminalControl(connection: RuntimeConnection): TerminalControl 
 export const paneAddress = (connection: RuntimeConnection, pane: PaneSnapshot) =>
   connection.runtime === 'hc' ? pane.nativeTerminalAddress : pane.id
 
-export async function nativeSocketForRuntime(connection: RuntimeConnection): Promise<string> {
-  validateConnection(connection)
-  return runtimeOf(connection).nativeSocket(connection)
-}
 /** Follows what the connection lists, until disposed. */
 export const followTopology = (
   connection: RuntimeConnection,

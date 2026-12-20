@@ -200,7 +200,7 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .action((opts) => workspace('canvases.ls', opts))
   routed(canvases.command('show <canvas>'))
     .description('Show canvas geometry')
-    .option('--svg', 'render the layout as SVG instead of JSON')
+    .option('--svg', 'render a custom canvas layout as SVG')
     .action((id, opts) => workspace('canvases.show', opts, id))
   routed(canvases.command('create'))
     .description('Create a canvas')
@@ -212,7 +212,9 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .requiredOption('--name <name>')
     .action((id, opts) => workspace('canvases.rename', opts, id))
   routed(canvases.command('layout <canvas>'))
-    .description('Move or resize cards after taking the canvas')
+    .description(
+      'Move or resize cards after taking the canvas. Width 240–4000, height 160–3000. Terminal resizing requires terminals.resize',
+    )
     .requiredOption('--cards <json>', 'array of changes, e.g. [{"id":"…","x":0,"y":0}]', cards)
     .action((id, opts) => workspace('canvases.layout', opts, id))
   routed(canvases.command('add <canvas> <object>'))
@@ -220,8 +222,8 @@ Run canvas skills get automation for examples and handoff workflows.`,
     .option('--x <n>', 'left coordinate', number)
     .option('--y <n>', 'top coordinate', number)
     .action((id, card, opts) => workspace('canvases.add', { ...opts, card }, id))
-  routed(canvases.command('remove <canvas> <card>'))
-    .description('Remove a card from the canvas')
+  routed(canvases.command('remove <canvas> <object>'))
+    .description('Remove the card and keep the object')
     .action((id, card, opts) => workspace('canvases.remove', { ...opts, card }, id))
 
   const notes = group.command('notes').description('Read or edit notes and tasks')
@@ -345,7 +347,7 @@ interface Card {
 /** Geometry only. No browser, content capture or external resources. */
 function layoutSvg(reply: Record<string, unknown>) {
   const cards = ((reply.canvas ?? reply) as { cards: Card[] }).cards
-  if (!Array.isArray(cards)) throw new UsageError('Missing canvas geometry')
+  if (!Array.isArray(cards)) throw new UsageError('SVG is available only for custom canvases')
   const x = cards.length ? Math.min(...cards.map((c) => c.x)) : 0
   const y = cards.length ? Math.min(...cards.map((c) => c.y)) : 0
   const w = Math.max(x + 1, ...cards.map((c) => c.x + c.width)) - x

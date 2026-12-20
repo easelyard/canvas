@@ -11,7 +11,7 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   const session = c.var.session
   const encoder = new TextEncoder()
   let controller: ReadableStreamDefaultController<Uint8Array>
-  let pending: string | undefined
+  let statePending = false
   // A slow browser is sent each notice as last raised, not every state it passed through.
   const notificationQueue = new Map<string, string>()
   let heartbeat: ReturnType<typeof setInterval> | undefined
@@ -42,8 +42,11 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   }
   const flush = () => {
     if (!closed && (controller.desiredSize ?? 0) > 0) {
-      let event = pending
-      pending = undefined
+      let event: string | undefined
+      if (statePending) {
+        statePending = false
+        event = stateEvent()
+      }
       if (!event) {
         const raised = notificationQueue.entries().next().value
         if (raised) {
@@ -98,7 +101,7 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
   const publish = () => {
     if (closed || !checkSession()) return
     // Keep only the latest snapshot when a browser is temporarily slow.
-    pending = stateEvent()
+    statePending = true
     flush()
   }
   const stopped = () => close()

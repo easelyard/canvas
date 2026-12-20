@@ -1,13 +1,14 @@
+import type { TerminalRef } from '../../../../shared/ids.ts'
 import { shallowRef, watch } from 'vue'
 import { log } from '../../utils/diagnostics/log.ts'
 import { sameCompletion } from '../../../../shared/completion.ts'
-import type { PaneFocus, WindowFocus } from '../../utils/workspace/completion-focus.ts'
+import type { PaneFocus } from '../../utils/workspace/completion-focus.ts'
 import { interactive, online, paused, sessions, type Session } from './terminal-session.ts'
 
 // Which pane the user is reading: the focused pane of the window that has logical attention,
 // while its card is really on screen. A completion painted there is reported as read.
 
-let logicalFocus: WindowFocus | undefined
+let logicalFocus: TerminalRef | undefined
 let readObserver: IntersectionObserver | undefined,
   readHost: HTMLElement | undefined,
   readVisible = false
@@ -21,7 +22,7 @@ watch(
 )
 
 /** Logical attention is independent of the DOM keyboard/input controller. */
-export function prepareTerminalReadFocus(focus: WindowFocus) {
+export function prepareTerminalReadFocus(focus: TerminalRef) {
   const session = sessions.get(focus.terminalId)
   if (session && online(session)) {
     session.readGeneration = (session.readGeneration || 0) + 1
@@ -39,7 +40,7 @@ export function finishTerminalReadGesture() {
       session.connection?.send({ type: 'completion-fence', generation: session.readGeneration })
     }
 }
-export function setTerminalReadFocus(focus?: WindowFocus) {
+export function setTerminalReadFocus(focus?: TerminalRef) {
   logicalFocus = focus
   refreshReadFocus()
 }

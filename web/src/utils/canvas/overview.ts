@@ -9,7 +9,6 @@ export const overviewPerRowChoices = [0, 1, 2, 3, 4, 6, 8] as const
 export type OverviewOrder = 'native' | 'status'
 /** Every native window, or only those no custom canvas shows yet. */
 export type OverviewScope = 'all' | 'unplaced'
-export type OverviewInteraction = { terminalId: string }
 export interface OverviewFilter {
   statuses: readonly ProgramStatus[]
   /** Terminal IDs to leave out, such as terminals already placed on a canvas. */
@@ -22,7 +21,7 @@ export function overviewTopology(
   topology: readonly RuntimeSnapshot[],
   filter: OverviewFilter,
   order: OverviewOrder,
-  interacting?: OverviewInteraction,
+  interactingId?: string,
 ): readonly RuntimeSnapshot[] {
   if (
     order === 'native' &&
@@ -39,7 +38,7 @@ export function overviewTopology(
             !!connection.error ||
             selected.has(displayStatus(window.status))) &&
             !filter.excluded?.has(window.id)) ||
-          window.id === interacting?.terminalId,
+          window.id === interactingId,
       )
       if (order === 'status')
         terminals.sort(

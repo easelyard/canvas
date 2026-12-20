@@ -83,7 +83,6 @@ import type { CanvasNotification } from '../shared/notification.ts'
 import { bracketedPaste, type PasteSegment } from '../shared/paste.ts'
 import { defaultTerminalCell } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
-export type TerminalTarget = { terminalId: string }
 // Agents may read a pasted attachment path asynchronously and insert its
 // placeholder later. Following text waits until the screen has stayed quiet.
 export const PASTE_SETTLE_QUIET_MS = 500

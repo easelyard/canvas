@@ -36,6 +36,15 @@ const messages = {
   invalid: 'invalid Canvas response',
   tooLarge: 'Canvas response is too large',
 }
+const conflicts: Record<string, string> = {
+  card: 'card changed during this edit. Skip it or coordinate a new canvas takeover',
+  duplicate: 'this object is already on the canvas. Move its card with canvases layout',
+  todo: 'line is not a task. Use notes read and select a one-based task line',
+  'no-match': 'text not found. Use notes read to check the exact text',
+  ambiguous: 'text matches more than once. Include enough context to match exactly once',
+  undo: 'no change is available to undo for this session and object',
+  rename: 'canvas name changed during this edit. Coordinate before renaming it',
+}
 const reasons: Record<string, string> = {
   'automation-conflict': 'object changed; read its current version before retrying',
   'automation-origin': 'the originating terminal is protected',
@@ -199,6 +208,12 @@ export async function automationRequest(
       if (reply.reason === 'automation-limit') throw new CanvasError(limitMessage(reply))
       if (request.action === 'workspace') {
         const group = request.operation?.split('.')[0]
+        if (
+          reply.reason === 'automation-conflict' &&
+          typeof reply.detail === 'string' &&
+          Object.hasOwn(conflicts, reply.detail)
+        )
+          throw new CanvasError(conflicts[reply.detail]!)
         if (reply.reason === 'automation-target-not-found')
           throw new CanvasError('workspace object not found; check its ID and scope')
         if (reply.reason === 'automation-taken')
@@ -252,13 +267,13 @@ export async function automationRequest(
   }
 }
 
-interface TerminalRef {
+interface TerminalSummary {
   id: string
   name: string
   path: string
   offline?: boolean
 }
-function terminalName(terminal: TerminalRef) {
+function terminalName(terminal: TerminalSummary) {
   return `${quoted(terminal.path)} ${word(terminal.id)}${terminal.offline ? ' (offline)' : ''}`
 }
 
@@ -273,7 +288,7 @@ function limitMessage(reply: Record<string, unknown>) {
       [
         `  ${item.id ? word(item.id) : '(another terminal’s)'}`,
         quoted(String(item.name)),
-        ...(item.origin ? [`started in ${terminalName(item.origin as TerminalRef)}`] : []),
+        ...(item.origin ? [`started in ${terminalName(item.origin as TerminalSummary)}`] : []),
       ].join(' '),
     ),
   ].join('\n')
@@ -317,7 +332,7 @@ export function printResult(
               : item.taken
                 ? `taken by ${name(item.taken)}`
                 : '',
-            item.exclusive ? 'kept by a person' : '',
+            item.origin ? 'protected session origin' : item.exclusive ? 'kept by a person' : '',
           ]
             .filter(Boolean)
             .join('\t'),
@@ -331,18 +346,20 @@ export function printResult(
       [
         `session ${name(session.name)} ${word(session.id)}`,
         `preset ${word(session.preset)}`,
-        ...(session.origin ? [`started in ${terminalName(session.origin as TerminalRef)}`] : []),
-        ...((session.grants as Array<TerminalRef & { access: string }>) ?? []).map(
+        ...(session.origin
+          ? [`started in ${terminalName(session.origin as TerminalSummary)}`]
+          : []),
+        ...((session.grants as Array<TerminalSummary & { access: string }>) ?? []).map(
           (grant) => `may ${word(grant.access)} ${terminalName(grant)}`,
         ),
         ...((session.rules as Rule[]) ?? []).map(
           (rule) => `${rule.decision} ${rule.operation} ${word(rule.scope ?? '*')}`,
         ),
-        ...((session.edits as Edit[]) ?? [])
-          .filter((edit) => edit.active)
-          .map((edit) => `editing ${edit.kind} ${word(edit.id)}`),
+        ...((session.edits as Edit[]) ?? []).map(
+          (edit) => `${edit.active ? 'editing' : 'recent edit'} ${edit.kind} ${word(edit.id)}`,
+        ),
         // A takeover is a permission too, and a temporary one: it lasts while it is held.
-        ...((session.takeovers as TerminalRef[]) ?? []).map(
+        ...((session.takeovers as TerminalSummary[]) ?? []).map(
           (terminal) => `holds ${terminalName(terminal)} — read/write until released or taken back`,
         ),
       ].join('\n'),

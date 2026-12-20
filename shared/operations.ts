@@ -72,6 +72,39 @@ export interface Edit {
   undo: boolean
 }
 
+export const objectKinds = ['terminal', 'canvas', 'note', 'asset'] as const
+export type ObjectKind = (typeof objectKinds)[number]
+
+// One selection replaces the whole group. A lower level explicitly caps higher rights,
+// including when the preset is subsequently changed to Unsafe.
+export const permissionLevels: Record<ObjectKind, Record<string, Permission[]>> = {
+  terminal: { read: ['terminals.read'], take: ['terminals.take'] },
+  canvas: {
+    view: ['canvases.show'],
+    arrange: [
+      'canvases.take',
+      'canvases.layout',
+      'canvases.add',
+      'canvases.remove',
+      'canvases.rename',
+      'canvases.undo',
+      'notes.create',
+    ],
+  },
+  note: {
+    read: ['notes.read'],
+    edit: ['notes.edit', 'notes.append', 'notes.check', 'notes.undo'],
+    take: ['notes.take'],
+  },
+  asset: { read: ['assets.read'], manage: ['assets.push', 'assets.remove'] },
+}
+
+// Creating with --manage grants the highest level on the new object.
+export const managementRights = {
+  'canvases.create': Object.values(permissionLevels.canvas).flat(),
+  'notes.create': Object.values(permissionLevels.note).flat(),
+}
+
 export const permissions: Permission[] = [
   ...assetPermissions,
   'composer',

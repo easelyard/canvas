@@ -2,16 +2,8 @@
 // type and by the canvas picker, so adding a card and listing its canvases cannot disagree.
 import type { Canvas, CanvasNode, TerminalCanvasNode, WindowSize } from '../../api/types.ts'
 
-export interface WindowRef {
-  terminalId: string
-}
 export function nodeForCard(canvas: Pick<Canvas, 'nodes'>, nodeId: string): CanvasNode | undefined {
   return canvas.nodes.find((node) => node.id === nodeId)
-}
-
-/** Every canvas that shows a card, in the order given. */
-export function canvasesWithCard(canvases: readonly Canvas[], nodeId: string): Canvas[] {
-  return canvases.filter((canvas) => !!nodeForCard(canvas, nodeId))
 }
 
 /** The gap between cards that join a canvas, and between their rows. */

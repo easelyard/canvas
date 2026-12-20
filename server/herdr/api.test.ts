@@ -198,7 +198,6 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
     createSpace,
     createWindow,
     snapshot: readRuntime,
-    nativeSocketForRuntime,
     openTerminal,
     renameSpace,
     renameWindow,
@@ -284,7 +283,6 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
   const runtime = testRuntimeConnection(connection, { herdrSocket: paths.api })
   useLocalMachine(t)
   assert.deepEqual(await localHerdrSockets(runtime), paths)
-  assert.equal(await nativeSocketForRuntime(runtime), paths.api)
   const resources = await readRuntime(runtime)
   assert.equal(resources.status, 'online')
   assert.equal(

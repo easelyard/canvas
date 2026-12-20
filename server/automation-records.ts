@@ -22,9 +22,8 @@ import {
   type AutomationTerminalView,
   type AutomationTakeover,
   type AutomationPreset,
-  type AutomationWindow,
 } from '../shared/automation.ts'
-import { newId, isId } from '../shared/ids.ts'
+import { newId, isId, type TerminalRef } from '../shared/ids.ts'
 import type { Page } from '../shared/paging.ts'
 import type { AutomationSettings } from '../shared/settings.ts'
 import { continueSequence, nextSequence } from './sequence.ts'
@@ -78,7 +77,7 @@ const sessionOf = (row: Record<string, unknown>): SessionRow => ({
   activeAt: Number(row.active_at),
   seq: Number(row.seq),
 })
-const sameTarget = (a?: AutomationWindow, b?: AutomationWindow) => a?.terminalId === b?.terminalId
+const sameTarget = (a?: TerminalRef, b?: TerminalRef) => a?.terminalId === b?.terminalId
 
 /**
  * A session's name: one line of readable text, never empty. Controls, format characters (which
@@ -172,7 +171,7 @@ export class AutomationRecords {
    * busy, or made a request within the last minute. A session at work only by that minute is
    * looked at again when it passes, so that every browser hears it went idle.
    */
-  states(): AutomationSummary['sessions'] {
+  private states(): AutomationSummary['sessions'] {
     const now = this.now()
     const holding = new Set(this.takeovers().map((item) => item.sessionId))
     for (const edit of this.edits) if (edit.active) holding.add(edit.sessionId)
@@ -285,13 +284,17 @@ export class AutomationRecords {
     return session
   }
   /** A request used the session: it stays alive, as does any takeover of this window. */
-  active(session: SessionRow, window?: AutomationWindow) {
+  active(session: SessionRow, window?: TerminalRef) {
     const now = this.now()
     this.db.prepare('UPDATE automation_sessions SET active_at=? WHERE id=?').run(now, session.id)
     if (window)
       this.db
         .prepare('UPDATE automation_takeovers SET active_at=? WHERE terminal_id=? AND session_id=?')
         .run(now, window.terminalId, session.id)
+    // Wake a previously idle session and restart its idle timer after a long request.
+    const expired = now - session.activeAt >= AUTOMATION_ACTIVE_MS
+    session.activeAt = now
+    if (expired) this.store.publish()
   }
   rules(id: string): Rule[] {
     return this.db
@@ -381,10 +384,10 @@ export class AutomationRecords {
     matches: (session: SessionRow) => boolean,
     reason: AutomationEndReason,
     publish = true,
-  ): { ended: SessionRow[]; released: AutomationWindow[] } {
+  ): { ended: SessionRow[]; released: TerminalRef[] } {
     const ending = this.sessions().filter(matches)
     if (!ending.length) return { ended: [], released: [] }
-    const released: AutomationWindow[] = []
+    const released: TerminalRef[] = []
     for (const session of ending) {
       for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
         this.log(session, takeover, { event: 'release', reason: 'ended' })
@@ -451,7 +454,7 @@ export class AutomationRecords {
       .map((row) => ({ ...logTargetOf(row), access: row.access as AutomationAccess }))
   }
   /** A take grant also lets the session read the window. */
-  granted(sessionId: string, window: AutomationWindow, access: AutomationAccess): boolean {
+  granted(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
     return this.grants(sessionId).some(
       (grant) => sameTarget(grant, window) && (grant.access === access || grant.access === 'take'),
     )
@@ -479,7 +482,7 @@ export class AutomationRecords {
       this.grant(sessionId, target, access)
     return true
   }
-  revokeGrant(sessionId: string, window: AutomationWindow, access: AutomationAccess): boolean {
+  revokeGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
     const session = this.session(sessionId)
     const grant = this.grants(sessionId).find(
       (item) => sameTarget(item, window) && item.access === access,
@@ -508,7 +511,7 @@ export class AutomationRecords {
         once: !!row.once,
       }))
   }
-  takeover(window: AutomationWindow): HeldWindow | undefined {
+  takeover(window: TerminalRef): HeldWindow | undefined {
     return this.takeovers().find((item) => sameTarget(item, window))
   }
   /** Why takeovers ended since this was last asked, which the service follows on every change. */
@@ -550,12 +553,12 @@ export class AutomationRecords {
     return 'taken'
   }
   /** Releases the window; with a session, only that session's takeover. */
-  release(window: AutomationWindow, reason: AutomationReleaseReason, sessionId?: string): boolean {
+  release(window: TerminalRef, reason: AutomationReleaseReason, sessionId?: string): boolean {
     return this.releaseAll([window], reason, sessionId)
   }
   /** Releases these windows as one change. */
   releaseAll(
-    windows: readonly AutomationWindow[],
+    windows: readonly TerminalRef[],
     reason: AutomationReleaseReason,
     sessionId?: string,
   ): boolean {
@@ -599,7 +602,7 @@ export class AutomationRecords {
     return ids
   }
   private releaseRow(
-    window: AutomationWindow,
+    window: TerminalRef,
     reason: AutomationReleaseReason,
     sessionId?: string,
   ): boolean {
@@ -612,7 +615,7 @@ export class AutomationRecords {
     return true
   }
   /** Takeovers whose session has not used the window for this long, oldest first. */
-  idleTakeovers(idleMs: number): AutomationWindow[] {
+  idleTakeovers(idleMs: number): TerminalRef[] {
     return this.db
       .prepare('SELECT terminal_id FROM automation_takeovers WHERE active_at<=?')
       .all(this.now() - idleMs)
@@ -623,7 +626,7 @@ export class AutomationRecords {
 
   // Windows a person keeps to themselves.
   /** The windows people keep to themselves. */
-  exclusiveWindows(): AutomationWindow[] {
+  exclusiveWindows(): TerminalRef[] {
     return this.db
       .prepare('SELECT terminal_id FROM automation_exclusive ORDER BY since')
       .all()
@@ -631,7 +634,7 @@ export class AutomationRecords {
         terminalId: String(row.terminal_id),
       }))
   }
-  exclusive(window: AutomationWindow): boolean {
+  exclusive(window: TerminalRef): boolean {
     return !!this.db
       .prepare('SELECT 1 FROM automation_exclusive WHERE terminal_id=?')
       .get(window.terminalId)
@@ -640,7 +643,7 @@ export class AutomationRecords {
    * A person keeps the window: any takeover ends at once, and with it the taking session's
    * permission to take it again. Ending only clears the mark.
    */
-  setExclusive(window: AutomationWindow, on: boolean): boolean {
+  setExclusive(window: TerminalRef, on: boolean): boolean {
     if (!on) {
       const removed = this.db
         .prepare('DELETE FROM automation_exclusive WHERE terminal_id=?')
