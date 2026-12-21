@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, watch, type Ref } from 'vue'
+import { computed, watch, type Ref } from 'vue'
 import { useDocumentFocus } from '../document-focus.ts'
 
 // A card is active or not, nothing in between: active while focus is anywhere in it, as a window
@@ -20,20 +20,17 @@ const activators = new WeakMap<Element, () => void>()
 export function useCardActivation(root: Ref<HTMLElement | undefined>, activate: () => void) {
   watch(
     root,
-    (element, previous) => {
-      if (previous) {
-        activators.delete(previous)
-        delete previous.dataset.cardRoot
-      }
+    (element, _, cleanup) => {
       if (!element) return
       activators.set(element, activate)
       element.dataset.cardRoot = ''
+      cleanup(() => {
+        activators.delete(element)
+        delete element.dataset.cardRoot
+      })
     },
     { immediate: true, flush: 'post' },
   )
-  onBeforeUnmount(() => {
-    if (root.value) activators.delete(root.value)
-  })
 }
 
 /**

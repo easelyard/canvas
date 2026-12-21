@@ -14,6 +14,7 @@ import {
 import { instancePattern } from '../utils/instances/instance-id.ts'
 import {
   activeInstance,
+  activeInstanceKey,
   hasActiveInstance,
   hasSavedInstances,
   instances,
@@ -107,7 +108,7 @@ export function followInstance() {
     else if (wasUnknown) void session.activate()
   })
   watch(
-    () => `${activeInstance.value.id}:${activeInstance.value.base}`,
+    activeInstanceKey,
     () => {
       const id = activeInstance.value.id
       if (router.currentRoute.value.params.instance !== id)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { settingsField } from '../utils/settings/settings-field'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
@@ -16,7 +17,7 @@ import {
 } from '../plugins/pwa'
 
 // One Settings row: the app's install/update state, with its actions on the right.
-const props = defineProps<{ canReload?: boolean; field?: Record<string, string> }>()
+const props = defineProps<{ canReload?: boolean }>()
 const { t } = useI18n()
 const status = computed(() =>
   pwaFailure.value
@@ -39,7 +40,7 @@ const failed = computed(
     v-if="canInstall || canCheckUpdate || updateAvailable"
     :label="t('settings.app')"
     orientation="horizontal"
-    :ui="field"
+    :ui="settingsField"
     class="pwa-settings"
   >
     <template v-if="status" #description>

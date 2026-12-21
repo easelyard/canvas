@@ -34,8 +34,6 @@ export const useShellStore = defineStore('shell', () => {
   const { overlays, closeAll } = useOverlay()
   /** The canvas fills the browser window; set by the canvas view that owns the mode. */
   const fullscreen = ref(false)
-  /** A note or file card is maximized over the workspace. */
-  const cardMaximized = ref(false)
   const sidebarDrawer = computed(() => mobile.value || narrow.value)
   const sidebarOpen = ref(false)
   const connectionsOpen = ref(false)
@@ -108,7 +106,6 @@ export const useShellStore = defineStore('shell', () => {
     backgroundCanvas.value = null
     accountMenuOpen.value = false
     fullscreen.value = false
-    cardMaximized.value = false
   })
 
   return {
@@ -116,7 +113,6 @@ export const useShellStore = defineStore('shell', () => {
     viewport,
     viewportStyle,
     fullscreen,
-    cardMaximized,
     sidebarDrawer,
     sidebarOpen,
     connectionsOpen,

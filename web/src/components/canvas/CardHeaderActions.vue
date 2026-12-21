@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import type { HeaderOrder } from '../../utils/header-capacity'
 import { useHeaderCapacity } from '../../composables/header-capacity'
 import { useI18n } from 'vue-i18n'
@@ -97,9 +97,9 @@ const menu = computed<DropdownMenuItem[][]>(() =>
       }),
   ].filter((group) => group.length),
 )
-const triggerButton = ref<{ $el: HTMLElement }>()
+const triggerButton = useTemplateRef('triggerButton')
 const { open, surface } = useCardSurface({
-  trigger: computed(() => triggerButton.value?.$el),
+  trigger: triggerButton,
   mobile: () => !!props.mobile,
   items: () => menu.value,
   content: { side: 'bottom', align: 'end' },

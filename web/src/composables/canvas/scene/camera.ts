@@ -437,6 +437,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   watchDebounced(getViewport, () => save(), { debounce: 160 })
 
   const navigation = useCanvasNavigation({
+    surface: scene.surface,
     getCanvasId: () => `${activeInstance.value.id}/${scene.route.canvasId.value}`,
     getViewport,
     setViewport: (viewport) => panTo(viewport, false),
@@ -471,13 +472,6 @@ export function useCanvasCamera(scene: CanvasScene) {
     },
   })
   const resetGesture = navigation.resetPagingFeedback
-  watch(
-    navigation.surface,
-    (element) => {
-      scene.surface.value = element
-    },
-    { flush: 'sync' },
-  )
   watch(
     navigation.fullscreen,
     async (value) => {

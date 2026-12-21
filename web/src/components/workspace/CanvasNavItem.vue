@@ -26,13 +26,12 @@ const props = defineProps<{
   detail?: string
   unavailable?: string
   fresh?: boolean
-  agents(): CanvasAgent[]
+  agents?(): CanvasAgent[]
   actionsAvailable?: boolean
-  open?: boolean
 }>()
+const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
   select: []
-  'update:open': [open: boolean]
   go: [target: WindowTarget]
 }>()
 const { t, n } = useI18n()
@@ -50,11 +49,10 @@ const triggerButton = ref<{ $el: HTMLElement }>(),
   trigger = computed(() => triggerButton.value?.$el),
   panel = ref<HTMLElement>(),
   pinned = ref(false)
-const open = computed({ get: () => !!props.open, set: (value) => emit('update:open', value) })
 const panelId = useId()
 /** A row without windows shows the dot of a window that reports nothing. */
 const status = computed(() => props.indicator?.status ?? 'unknown')
-const currentAgents = computed(() => props.agents()),
+const currentAgents = computed(() => props.agents?.() ?? []),
   openedKeys = shallowRef<string[]>([])
 // Live labels/status remain reactive, but a row cannot move under an active
 // pointer or keyboard focus. Reopening adopts the latest requested sort order.
@@ -203,6 +201,7 @@ const content = computed(() => ({
       <StatusDot :status="status" :pulse="fresh && needsAttention(status)" decorative />
     </UButton>
     <UPopover
+      v-if="agents"
       v-model:open="open"
       :modal="false"
       :reference="trigger"

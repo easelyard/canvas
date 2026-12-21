@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watchEffect } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueFlow } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -11,7 +11,6 @@ import AssetNode from '../files/AssetNode.vue'
 import NoteNode from '../notes/NoteNode.vue'
 import { contentFontReady } from '../../composables/settings/content-font'
 import TerminalNode from '../terminal/TerminalNode.vue'
-import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
 import { editConnection } from '../../composables/workspace/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
 import GroupNode from './GroupNode.vue'
@@ -27,22 +26,7 @@ const navigation = camera.navigation
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 const fileDrop = useTemplateRef('fileDrop')
 
-/** Every canvas has its own background. */
-const background = computed(() =>
-  scene.kind.value === 'custom'
-    ? scene.canvas.value?.background
-    : workspace.systemBackgrounds[scene.kind.value],
-)
-const opacity = computed(() => (background.value?.opacity ?? 0) * view.micaStrength)
-const { url: backgroundUrl, material } = useBackgroundUrl(
-  () => background.value?.url,
-  () => opacity.value > 0,
-)
-watchEffect(() => {
-  scene.mica.wallpaper.value = material.value
-    ? { material: material.value, opacity: opacity.value }
-    : undefined
-})
+const { background, backgroundUrl } = scene
 defineExpose({ fileDrop })
 
 const status = computed(() =>
@@ -109,7 +93,7 @@ const empty = computed(() => {
 
 <template>
   <div
-    :ref="(element) => (navigation.surface.value = element as HTMLElement)"
+    :ref="(element) => (scene.surface.value = element as HTMLElement)"
     :inert="!!shell.featurePage || scene.menus.create.value || layout.busy.value || undefined"
     class="graph-wrap"
     :class="{

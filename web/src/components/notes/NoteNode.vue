@@ -6,7 +6,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, nextTick, ref, watch, useTemplateRef } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -83,10 +83,10 @@ useCardActivation(layoutRoot, () => {
 })
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
-const colorTrigger = ref<{ $el: HTMLElement }>()
+const colorTrigger = useTemplateRef('colorTrigger')
 // Below the header's start, so the open picker never covers the title.
 const { open: colorOpen, surface: colorSurface } = useCardSurface({
-  trigger: computed(() => colorTrigger.value?.$el),
+  trigger: colorTrigger,
   mobile: () => !!props.data.mobile,
   content: { side: 'bottom', align: 'start', sideOffset: 6 },
 })

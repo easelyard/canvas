@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UApp from '@nuxt/ui/components/App.vue'
@@ -42,9 +42,8 @@ const menu = useTextPreviewActions(
     preview: openOriginal,
   },
 )
-const documentTrigger = ref<{ $el: HTMLElement }>()
 const { open: documentOpen, surface: documentSurface } = useCardSurface({
-  trigger: computed(() => documentTrigger.value?.$el),
+  trigger: useTemplateRef('documentTrigger'),
   mobile: () => !!mobile.value,
   items: () => menu.value,
   ui: () => (mobile.value ? { item: 'min-h-[44px] items-center' } : undefined),
@@ -79,17 +78,7 @@ onBeforeUnmount(() => controller.abort())
           <FileIcon class="me-2" :name="filename" :size="16" />
           <span>{{ filename }}</span>
         </span>
-        <TextPreviewActions
-          v-if="!compact"
-          v-model:rendered="rendered"
-          v-model:wrap="wrap"
-          v-model:formatted="formatted"
-          v-model:highlighted="highlighted"
-          :filename="filename"
-          :origin-preview="/\.html?$/i.test(filename)"
-          :hide-site="!/\.html?$/i.test(filename)"
-          @preview="openOriginal"
-        />
+        <TextPreviewActions v-if="!compact" :items="menu" />
         <UDropdownMenu v-else v-bind="documentSurface" :items="menu">
           <UButton
             ref="documentTrigger"

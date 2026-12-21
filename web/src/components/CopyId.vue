@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed } from 'vue'
+import { useTimeout } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { copyText } from '../utils/clipboard'
 
@@ -8,15 +9,10 @@ import { copyText } from '../utils/clipboard'
 // copy landed before it fades back. The click never reaches a row that leads somewhere else.
 const props = defineProps<{ id: string; label?: string }>()
 const { t } = useI18n()
-const copied = ref(false)
-let timer: ReturnType<typeof setTimeout> | undefined
+const { isPending: copied, start } = useTimeout(1200, { controls: true, immediate: false })
 async function copy() {
-  if (!(await copyText(props.id, {}, { quiet: true }))) return
-  copied.value = true
-  clearTimeout(timer)
-  timer = setTimeout(() => (copied.value = false), 1200)
+  if (await copyText(props.id, {}, { quiet: true })) start()
 }
-onBeforeUnmount(() => clearTimeout(timer))
 const label = computed(() => props.label ?? t('common.copyId'))
 </script>
 

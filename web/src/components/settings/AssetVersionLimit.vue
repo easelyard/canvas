@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { settingsField } from '../../utils/settings/settings-field'
 import { useI18n } from 'vue-i18n'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
@@ -12,7 +13,6 @@ import { notify } from '../../composables/notify'
 import { formatBytes } from '../../utils/files/bytes'
 
 // How many versions each Asset file keeps, for the whole instance; off keeps every version.
-const props = defineProps<{ field: Record<string, string>; shown?: boolean }>()
 const { t, n } = useI18n()
 const workspace = useWorkspaceStore()
 const saved = computed(() => workspace.settings?.assetVersionLimit ?? 0)
@@ -25,14 +25,7 @@ const history = ref<number>()
 async function measure() {
   history.value = (await api<{ bytes: number }>('/api/settings/asset-prune?limit=1')).bytes
 }
-// Measured when its panel is first shown, not while it waits behind the other tab.
-watch(
-  () => props.shown,
-  (shown) => {
-    if (shown && history.value === undefined) void measure().catch(() => {})
-  },
-  { immediate: true },
-)
+void measure().catch(() => {})
 
 /** Enter saves, then the confirmation takes focus and blurs the input; one change asks once. */
 let saving = false
@@ -69,7 +62,7 @@ async function save(limit: number) {
 </script>
 
 <template>
-  <UFormField :label="t('settings.assetVersions')" orientation="horizontal" :ui="field">
+  <UFormField :label="t('settings.assetVersions')" orientation="horizontal" :ui="settingsField">
     <template v-if="history" #description>
       <span class="tabular-nums">
         {{ t('settings.oldVersions', { size: formatBytes(history, n) }) }}

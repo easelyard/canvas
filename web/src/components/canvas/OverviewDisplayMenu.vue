@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UChip from '@nuxt/ui/components/Chip.vue'
@@ -14,8 +14,8 @@ defineProps<{ items: DropdownMenuItem[][] }>()
 const { t } = useI18n()
 const view = useViewStore()
 const open = useCanvasScene().menus.display
-const trigger = ref<{ $el: HTMLElement }>()
-const dismiss = usePointerDismiss(open, () => trigger.value?.$el, {
+const trigger = useTemplateRef('trigger')
+const dismiss = usePointerDismiss(open, trigger, {
   // Reka owns the portalled submenu; only canvas gestures can stop its outside listener.
   outside: (event) =>
     event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),

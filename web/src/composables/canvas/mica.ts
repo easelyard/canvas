@@ -3,13 +3,11 @@ import {
   inject,
   onScopeDispose,
   provide,
-  ref,
-  shallowRef,
+  shallowReactive,
   watch,
   type ComputedRef,
   type InjectionKey,
   type Ref,
-  type ShallowRef,
 } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import {
@@ -53,8 +51,6 @@ export function coverBackground(material: Box, cover: Box, scale: number) {
 }
 
 export interface Mica {
-  /** The wallpaper the stage shows, with its opacity. The stage keeps it current. */
-  wallpaper: ShallowRef<{ material: WallpaperMaterial; opacity: number } | undefined>
   /** The shell shares one tinted image across its navigation and card covers. */
   style: ComputedRef<Record<string, string> | undefined>
   add(cover: HTMLElement): void
@@ -70,15 +66,17 @@ const micaKey: InjectionKey<Mica> = Symbol('mica')
  * is painted in: VueFlow writes a card's transform after its own store update, which an animation
  * frame follows.
  */
-export function useMica(surface: Ref<HTMLElement | undefined>, moved: () => unknown): Mica {
-  const wallpaper: Mica['wallpaper'] = shallowRef()
-  const covers = new Set<HTMLElement>()
-  const count = ref(0)
+export function useMica(
+  surface: Ref<HTMLElement | undefined>,
+  material: ComputedRef<WallpaperMaterial | undefined>,
+  opacity: ComputedRef<number>,
+  moved: () => unknown,
+): Mica {
+  const covers = shallowReactive(new Set<HTMLElement>())
   function place() {
-    const material = wallpaper.value?.material,
-      stage = surface.value
-    if (!material || !stage || !covers.size) return
-    const box = materialBox(stage.getBoundingClientRect(), material)
+    const stage = surface.value
+    if (!material.value || !stage || !covers.size) return
+    const box = materialBox(stage.getBoundingClientRect(), material.value)
     const measured = [...covers].map(
       (cover) => [cover, cover.getBoundingClientRect(), cover.offsetWidth] as const,
     )
@@ -104,27 +102,22 @@ export function useMica(surface: Ref<HTMLElement | undefined>, moved: () => unkn
     cancelAnimationFrame(frame)
   })
   useResizeObserver(surface, place)
-  watch(wallpaper, schedule, { flush: 'post' })
-  watch(() => count.value && moved(), schedule, { flush: 'post' })
+  watch(() => covers.size && material.value && moved(), schedule, { flush: 'post' })
   const mica: Mica = {
-    wallpaper,
     style: computed(() => {
-      const value = wallpaper.value
-      if (!value) return
+      if (!material.value) return
       return {
-        '--mica-image': `url("${value.material.url}")`,
-        '--mica-fade': `${(1 - value.opacity) * 100}%`,
+        '--mica-image': `url("${material.value.url}")`,
+        '--mica-fade': `${(1 - opacity.value) * 100}%`,
       }
     }),
     add(cover) {
       covers.add(cover)
-      count.value = covers.size
       observer.observe(cover)
       schedule()
     },
     delete(cover) {
       covers.delete(cover)
-      count.value = covers.size
       observer.unobserve(cover)
     },
   }
@@ -137,7 +130,7 @@ export function useMicaCover(cover: Ref<HTMLElement | undefined>, shown: () => b
   const mica = inject(micaKey, undefined)
   if (!mica) return
   watch(
-    () => (mica.wallpaper.value && shown() ? cover.value : undefined),
+    () => (mica.style.value && shown() ? cover.value : undefined),
     (element, _, onCleanup) => {
       if (!element) return
       mica.add(element)

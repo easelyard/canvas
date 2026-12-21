@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { useDocumentVisibility, useIntersectionObserver } from '@vueuse/core'
+import { useDocumentVisibility, useElementVisibility } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import PreviewStatus from './PreviewStatus.vue'
 
@@ -14,15 +14,12 @@ const emit = defineEmits<{ download: []; loaded: [width: number, height: number]
 const { t } = useI18n()
 const root = ref<HTMLElement>(),
   player = ref<HTMLMediaElement>()
-const failed = ref(false),
-  visible = ref(true)
+const failed = ref(false)
+const visible = useElementVisibility(root, { initialValue: true })
 const visibility = useDocumentVisibility()
 let position = 0,
   resume = false,
   disposed = false
-useIntersectionObserver(root, ([entry]) => {
-  visible.value = !!entry?.isIntersecting
-})
 watch([visible, visibility], ([onScreen, documentVisibility]) => {
   if (!onScreen || documentVisibility !== 'visible') {
     player.value?.pause()

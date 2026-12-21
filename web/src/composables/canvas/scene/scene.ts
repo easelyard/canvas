@@ -28,6 +28,8 @@ import { useSessionStore } from '../../../stores/session.ts'
 import { useShellStore, type ScanTarget } from '../../../stores/shell.ts'
 import { useViewStore } from '../../../stores/view.ts'
 import { useWorkspaceStore } from '../../../stores/workspace.ts'
+import type { Canvas } from '../../../api/types.ts'
+import { useBackgroundUrl } from '../../workspace/backgrounds.ts'
 import { useMica, type Mica } from '../mica.ts'
 import {
   createFeatureHeader,
@@ -103,6 +105,8 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   windows: CanvasWindows
   reveal: WindowReveal
   cards: CardActions
+  background: Readonly<Ref<Canvas['background']>>
+  backgroundUrl: Readonly<Ref<string>>
   mica: Mica
   /** Open a canvas, saving what the current one has pending first. */
   visit(canvasId: string, target?: CanvasTarget): Promise<void>
@@ -199,7 +203,21 @@ export function createCanvasScene(): CanvasScene {
       dimensions.height,
     ]),
   )
-  scene.mica = useMica(scene.surface, () => [scene.flow.viewport.value, geometry.value])
+  scene.background = computed(() =>
+    scene.kind.value === 'custom'
+      ? scene.canvas.value?.background
+      : workspace.systemBackgrounds[scene.kind.value],
+  )
+  const opacity = computed(() => (scene.background.value?.opacity ?? 0) * scene.view.micaStrength)
+  const { url, material } = useBackgroundUrl(
+    () => scene.background.value?.url,
+    () => opacity.value > 0,
+  )
+  scene.backgroundUrl = url
+  scene.mica = useMica(scene.surface, material, opacity, () => [
+    scene.flow.viewport.value,
+    geometry.value,
+  ])
 
   scene.visit = async (canvasId, target) => {
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()

@@ -82,7 +82,6 @@ const rendered = ref(true),
   highlighted = ref(true)
 const sitePreview = useOriginPreview()
 const assetsEnabled = computed(() => useViewStore().features.includes('assets'))
-const previewBusy = sitePreview.busy
 function previewSite() {
   const item = downloadPreview.value
   if (item?.originPreview) void sitePreview.open(item.url, item.filename)
@@ -135,7 +134,7 @@ const textActions = useTextPreviewActions(
   { rendered, wrap, formatted, highlighted },
   {
     originPreview: () => downloadPreview.value?.originPreview,
-    busy: previewBusy,
+    busy: sitePreview.busy,
     preview: previewSite,
     site: () => (sitePagePath.value !== undefined ? !!site.value : undefined),
     toggleSite,
@@ -423,20 +422,7 @@ onBeforeUnmount(() => request?.abort())
             >
               <ToolTransition :still="mobileHeader">
                 <template v-for="key in textShortcuts" :key="key">
-                  <TextPreviewActions
-                    v-if="showShortcut(key)"
-                    v-model:rendered="rendered"
-                    v-model:wrap="wrap"
-                    v-model:formatted="formatted"
-                    v-model:highlighted="highlighted"
-                    :only="key"
-                    :filename="downloadPreview.filename"
-                    :origin-preview="downloadPreview.originPreview"
-                    :preview-busy="previewBusy"
-                    :site="sitePagePath !== undefined ? !!site : undefined"
-                    @preview="previewSite"
-                    @site="toggleSite"
-                  />
+                  <TextPreviewActions v-if="showShortcut(key)" :items="textActions" :only="key" />
                 </template>
               </ToolTransition>
               <FileStepper

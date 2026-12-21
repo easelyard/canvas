@@ -3,7 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileDialog } from '@vueuse/core'
 import type {
@@ -29,11 +29,11 @@ import {
   deleteAsset,
   displayItem,
   downloadAsset,
+  readAsset,
   useAssetDisplay,
   useAssetOrder,
   useAssetPage,
   useAssetPageSize,
-  useAssetRead,
   useAssets,
 } from '../../composables/files/assets'
 import { useAssetFolders } from '../../composables/files/asset-folders'
@@ -78,8 +78,6 @@ const { t } = useI18n()
 const format = useTimeFormat()
 const touch = useMobileLayout()
 const assets = useAssets()
-// A click anywhere on a row reads its Asset, and so does opening or closing it from the keyboard.
-const read = useAssetRead()
 const workspace = useWorkspaceStore()
 const order = useAssetOrder()
 const display = useAssetDisplay()
@@ -143,7 +141,7 @@ async function revealFocused() {
   row.scrollIntoView({ block: 'center' })
   const root = roots.value.find((item) => item.asset === id)
   if (root) folders.setOpen(id, [[root.root, true]])
-  read(list.value.find((asset) => asset.id === id))
+  readAsset(list.value.find((asset) => asset.id === id))
 }
 watch(
   () => props.focus,
@@ -246,17 +244,15 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
     },
   })),
 ])
-const viewTrigger = ref<{ $el: HTMLElement }>()
 /** The order menu, and the one row's menu, open where they are: a list has no single one. */
 const orderOpen = ref(false)
 const rowOpenId = ref<string>()
 const { open: viewOpen, surface: viewSurface } = useCardSurface({
-  trigger: computed(() => viewTrigger.value?.$el),
+  trigger: useTemplateRef('viewTrigger'),
   items: () => viewItems.value,
 })
-const provenanceTrigger = ref<{ $el: HTMLElement }>()
 const { open: provenanceOpen, surface: provenanceSurface } = useCardSurface({
-  trigger: computed(() => provenanceTrigger.value?.$el),
+  trigger: useTemplateRef('provenanceTrigger'),
   items: () => provenanceItems.value,
 })
 
@@ -358,7 +354,10 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
       {
         label: t('assets.copyPull'),
         icon: 'i-lucide-terminal',
-        onSelect: () => copyAssetPull(asset),
+        onSelect: () => {
+          readAsset(asset)
+          copyAssetPull(asset)
+        },
       },
       {
         label: t('assets.editDetails'),
@@ -382,7 +381,6 @@ function actions(asset: AssetView): DropdownMenuItem[][] {
   ]
 }
 function preview(asset: AssetView, file: AssetFileView) {
-  read(asset)
   void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
 }
 const when = (asset: AssetView) =>
@@ -543,7 +541,7 @@ useFeatureHeader(() =>
         :data-asset="asset.id"
         class="feature-row"
         :class="{ 'asset-highlight': highlighted === asset.id, unread: asset.unread }"
-        @click.capture="read(asset)"
+        @click.capture="readAsset(asset)"
       >
         <div class="feature-row-line">
           <time class="feature-row-time">{{ when(asset) }}</time>
@@ -576,9 +574,9 @@ useFeatureHeader(() =>
           :files="asset.files"
           :name="asset.name"
           :description="asset.description"
-          :unread="asset.unread"
           :icons="display === 'icons'"
           :aria-label="assetLabel(asset)"
+          @read="readAsset(asset)"
           @open="(file) => preview(asset, file)"
         />
       </li>

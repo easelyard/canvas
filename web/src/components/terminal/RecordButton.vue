@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
-import { computed, ref } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import type { useRecordingControl } from '../../composables/terminal/recording-control'
 
@@ -15,10 +15,10 @@ const props = defineProps<{
 }>()
 const control = props.control
 const active = computed(() => control.kind.value !== 'idle')
-const trigger = ref<{ $el: HTMLElement }>()
+const trigger = useTemplateRef('trigger')
 // The card's own menu surface: one open at a time, dismissed on any card press.
 const { open, surface } = useCardSurface({
-  trigger: computed(() => trigger.value?.$el),
+  trigger,
   mobile: () => !!props.mobile,
   items: () => control.items.value,
 })

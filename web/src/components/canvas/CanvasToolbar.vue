@@ -38,11 +38,12 @@ async function toggleSnap() {
   }
 }
 /** Stock toolbar buttons; a switched-on mode is tinted, which a neutral fill on this bar is not. */
-const control = (pressed?: boolean) => ({
+const control = (title: string, pressed?: boolean) => ({
+  title,
+  'aria-label': title,
   color: pressed ? ('primary' as const) : ('neutral' as const),
   variant: pressed ? ('soft' as const) : ('ghost' as const),
   size: 'sm' as const,
-  square: true,
   'aria-pressed': pressed,
 })
 </script>
@@ -59,20 +60,16 @@ const control = (pressed?: boolean) => ({
       <UButton
         v-if="fullscreen && shell.sidebarDrawer"
         key="menu"
-        v-bind="control()"
+        v-bind="control(t('app.openCanvasList'))"
         icon="i-lucide-menu"
-        :title="t('app.openCanvasList')"
-        :aria-label="t('app.openCanvasList')"
         aria-controls="canvas-sidebar"
         :aria-expanded="shell.sidebarOpen"
         @click="shell.sidebarOpen = !shell.sidebarOpen"
       />
       <UButton
         key="fullscreen"
-        v-bind="control(fullscreen)"
+        v-bind="control(t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen'), fullscreen)"
         :icon="fullscreen ? 'i-lucide-shrink' : 'i-lucide-expand'"
-        :title="t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen')"
-        :aria-label="t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen')"
         @click="camera.navigation.toggleFullscreen"
       />
       <template v-if="!fullscreen || !shell.sidebarDrawer || view.navigation">
@@ -80,29 +77,23 @@ const control = (pressed?: boolean) => ({
           v-if="scene.kind.value === 'overview'"
           key="paged"
           class="canvas-paging"
-          v-bind="control(paging.overviewPaged.value)"
+          v-bind="control(t('app.pagedBrowsing'), paging.overviewPaged.value)"
           icon="i-lucide-gallery-horizontal"
-          :title="t('app.pagedBrowsing')"
-          :aria-label="t('app.pagedBrowsing')"
           @click="paging.toggle"
         />
         <UButton
           v-if="scene.custom.value"
           key="snap"
-          v-bind="control(!!scene.canvas.value?.snapToGrid)"
+          v-bind="control(t('app.snapToGrid'), !!scene.canvas.value?.snapToGrid)"
           icon="i-lucide-magnet"
-          :title="t('app.snapToGrid')"
-          :aria-label="t('app.snapToGrid')"
           @click="toggleSnap"
         />
         <template v-if="paging.active.value">
           <UButton
             v-for="item in paging.directions.value"
             :key="item.direction"
-            v-bind="control()"
+            v-bind="control(item.label)"
             :icon="item.icon"
-            :title="item.label"
-            :aria-label="item.label"
             :disabled="!paging.neighbor(item.direction)"
             @pointerdown.prevent
             @click="paging.move(item.direction)"
@@ -111,32 +102,26 @@ const control = (pressed?: boolean) => ({
         <UButton
           v-if="!paging.active.value"
           key="zoom-out"
-          v-bind="control()"
+          v-bind="control(t('app.zoomOut'))"
           icon="i-lucide-zoom-out"
-          :title="t('app.zoomOut')"
-          :aria-label="t('app.zoomOut')"
           @click="camera.zoomOut"
         />
         <UButton
           v-if="scene.kind.value !== 'working-set'"
           :key="paging.active.value ? 'center' : 'fit'"
-          v-bind="control()"
+          v-bind="control(fitLabel)"
           class="canvas-fit"
           :icon="fitIcon"
           :disabled="!scene.graph.nodes.value.length"
           data-preserve-content-focus
-          :title="fitLabel"
-          :aria-label="fitLabel"
           @pointerdown.prevent
           @click="camera.fit"
         />
         <UButton
           v-if="!paging.active.value"
           key="zoom-in"
-          v-bind="control()"
+          v-bind="control(t('app.zoomIn'))"
           icon="i-lucide-zoom-in"
-          :title="t('app.zoomIn')"
-          :aria-label="t('app.zoomIn')"
           @click="camera.zoomIn"
         />
       </template>

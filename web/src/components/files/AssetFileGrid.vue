@@ -69,7 +69,11 @@ function move(event: KeyboardEvent) {
         @click="activate(node)"
       >
         <span class="asset-tile-icon">
-          <AssetThumbnail v-if="node.file?.mime.startsWith('image/')" :file="node.file" />
+          <AssetThumbnail
+            v-if="node.file?.mime.startsWith('image/')"
+            :key="node.file.current.hash"
+            :file="node.file"
+          />
           <FileIcon v-else :name="nodeIcon(node)" :size="48" />
         </span>
         <span v-if="captions" class="asset-tile-name">{{ node.label }}</span>

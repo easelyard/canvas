@@ -11,7 +11,6 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
-import { contentFontReady } from '../../composables/settings/content-font'
 import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
@@ -55,7 +54,7 @@ const assetsIndicator = computed<CanvasIndicator | undefined>(() =>
 // for a person, at work, idle, or none.
 const automation = useAutomation()
 const prompts = computed(() => automation.summary.value?.prompts.length ?? 0)
-const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
+const { workspaceInert } = scene.focus
 
 /** One agent list is open at a time. */
 const openAgents = ref('')
@@ -153,7 +152,6 @@ async function newCanvas() {
             :indicator="assetsIndicator"
             :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
             :fresh="workspace.freshStatuses"
-            :agents="() => []"
             @select="openPage('assets')"
           />
           <CanvasNavItem
@@ -162,7 +160,6 @@ async function newCanvas() {
             icon="i-lucide-sticky-note"
             :name="t('panels.note.library')"
             :active="shell.featurePage === 'notes'"
-            :agents="() => []"
             @select="openPage('notes')"
           />
           <CanvasNavItem
@@ -174,7 +171,6 @@ async function newCanvas() {
             :indicator="automation.indicator.value"
             :detail="prompts ? t('automation.waiting', prompts) : undefined"
             :fresh="workspace.freshStatuses"
-            :agents="() => []"
             @select="openPage('automation')"
           />
           <CanvasNavItem
@@ -183,7 +179,6 @@ async function newCanvas() {
             icon="i-lucide-monitor-smartphone"
             :name="t('devices.title')"
             :active="shell.featurePage === 'devices'"
-            :agents="() => []"
             @select="openPage('devices')"
           />
         </nav>
@@ -340,7 +335,13 @@ async function newCanvas() {
       </aside>
     </template>
   </USlideover>
-  <aside v-else id="canvas-sidebar" class="sidebar" :inert="hidden" :aria-hidden="hidden">
+  <aside
+    v-else
+    id="canvas-sidebar"
+    class="sidebar"
+    :inert="workspaceInert"
+    :aria-hidden="workspaceInert"
+  >
     <!-- Keep the toolbar next in the tab order after the last card. -->
     <CanvasControls />
     <ReuseNavigation />

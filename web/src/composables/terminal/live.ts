@@ -73,9 +73,10 @@ export const liveResetServer = (id: string) =>
   api<{ url: string }>(`/api/live/servers/${segment(id)}/reset`, { method: 'POST' })
 export const liveAuthorization = (id: string) =>
   api<{ state: 'authorized' | 'pending' }>(`/api/live/servers/${segment(id)}/authorization`)
-export const liveStreamList = (id: string, prefix = '') =>
+export const liveStreamList = (id: string, prefix: string, signal: AbortSignal) =>
   api<{ streams: LiveStreamSummary[] }>(
     `/api/live/servers/${segment(id)}/streams?prefix=${encodeURIComponent(prefix)}`,
+    { signal },
   )
 /** Whether a server refused a call because it does not accept Canvas's credential. */
 export const liveUnauthorized = (reason: unknown) =>

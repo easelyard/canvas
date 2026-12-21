@@ -87,6 +87,7 @@ async function add() {
     :open="true"
     :title="t('automation.grantDialog.title')"
     :dismissible="!adding"
+    :close="{ disabled: adding }"
     :ui="{ content: '[--dialog-width:32rem]' }"
     @update:open="
       (v) => {

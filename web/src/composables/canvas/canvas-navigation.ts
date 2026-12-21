@@ -1,5 +1,5 @@
 import { t } from '../../plugins/i18n.ts'
-import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import type { PanModifier } from '../../stores/view.ts'
 import { touchViewport, type TouchPosition } from '../mobile-layout.ts'
@@ -16,6 +16,7 @@ import { cardKey, cardPressed } from './card-activation.ts'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {
+  surface: Ref<HTMLElement | undefined>
   getCanvasId(): string
   getViewport(): Viewport
   setViewport(viewport: Viewport): Promise<unknown>
@@ -38,7 +39,7 @@ export function useCanvasNavigation(options: {
     recenter(animate?: boolean): Promise<unknown>
   }
 }) {
-  const surface = ref<HTMLElement>()
+  const { surface } = options
   const fullscreen = ref(false)
   const panReady = ref(false)
   const panning = shallowRef<{ pointerId: number; x: number; y: number }>()
@@ -617,7 +618,6 @@ export function useCanvasNavigation(options: {
     void exitFullscreen()
   })
   return {
-    surface,
     fullscreen,
     panReady,
     panning,

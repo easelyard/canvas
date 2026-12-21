@@ -47,7 +47,6 @@ const formatted = defineModel<boolean>('formatted', { required: true })
 const highlighted = defineModel<boolean>('highlighted', { required: true })
 const emit = defineEmits<{
   reading: [value: ReadingPosition]
-  kind: [kind: FilePreview]
   step: [offset: -1 | 1]
 }>()
 const { t } = useI18n()
@@ -55,7 +54,6 @@ const binary = ref<'file' | 'video'>()
 const preview = computed<FilePreview>(
   () => binary.value ?? filePreview({ filename: props.filename }),
 )
-watch(preview, (kind) => emit('kind', kind), { immediate: true })
 watch(
   () => props.path,
   () => {
@@ -79,12 +77,10 @@ function previewFailed() {
 function download() {
   void downloadMedia(props.path, props.filename).catch(reportDownloadError)
 }
-defineExpose({ download, focus: () => content.value?.focus() })
+defineExpose({ preview, focus: () => content.value?.focus() })
 // The body follows the one card content rule (CardContent); a frame takes its first click on a layer.
 const content = ref<InstanceType<typeof CardContent>>()
 const body = computed(() => content.value?.element)
-// Whether the file holds focus; the card shows itself active while it does.
-const active = defineModel<boolean>('active', { default: false })
 const pdfHost = ref<HTMLElement>()
 useRetainedFrame(pdfHost, () =>
   preview.value === 'pdf' && pdfPreview && url.value
@@ -95,7 +91,7 @@ useRetainedFrame(pdfHost, () =>
           class: 'file-preview',
           title: props.filename,
           referrerpolicy: 'no-referrer',
-          tabindex: !props.mobile && !active.value ? '-1' : '0',
+          tabindex: !props.mobile && !content.value?.active ? '-1' : '0',
         },
       }
     : undefined,
@@ -166,7 +162,7 @@ onBeforeUnmount(() => {
 <template>
   <CardContent
     ref="content"
-    v-model:active="active"
+    v-slot="{ active }"
     class="file-body"
     :style="{ '--content-zoom': (zoom ?? 100) / 100 }"
     :data-preview-kind="preview"

@@ -50,6 +50,10 @@ export function useFolderView(nodes: () => readonly AssetTreeNode[], folder: Ref
   const trail = computed(() => folderTrail(nodes(), folder.value))
   const shown = computed(() => trail.value.at(-1)?.children ?? nodes())
   const go = (key: string) => (folder.value = key)
-  const up = () => go(trail.value.at(-2)?.key ?? '')
+  function up() {
+    if (!trail.value.length) return false
+    go(trail.value.at(-2)?.key ?? '')
+    return true
+  }
   return { trail, shown, go, up }
 }

@@ -2,7 +2,7 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { create, type Player } from 'asciinema-player'
 import 'asciinema-player/dist/bundle/asciinema-player.css'
@@ -56,9 +56,8 @@ const speedItems = computed(() => [
     onSelect: () => void setSpeed(value),
   })),
 ])
-const speedTrigger = ref<{ $el: HTMLElement }>()
 const { open: speedOpen, surface: speedSurface } = useCardSurface({
-  trigger: computed(() => speedTrigger.value?.$el),
+  trigger: useTemplateRef('speedTrigger'),
   items: () => speedItems.value,
 })
 

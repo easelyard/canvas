@@ -6,7 +6,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { NodeResizer } from '@vue-flow/node-resizer'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
@@ -50,9 +50,9 @@ import {
   deleteAsset,
   displayItem,
   downloadAsset,
+  readAsset,
   removeAssetFiles,
   restoreAssetVersion,
-  useAssetRead,
   useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
@@ -62,7 +62,6 @@ import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
 import { editAssetDetails, editAssetOwner } from '../../composables/workspace/dialogs'
 import { copyAssetPull } from '../../utils/files/asset-transfer'
-import type { FilePreview } from '../../utils/files/file-preview'
 import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
 
 const { t, n } = useI18n()
@@ -70,17 +69,13 @@ const format = useTimeFormat()
 const props = defineProps<{ id: string; data: AssetData }>()
 const { shell, graph, cards, layout } = useCanvasScene()
 const asset = computed(() => props.data.asset)
-// A click anywhere on the card reads its Asset, as a keyboard activation of one of its files does.
-const read = useAssetRead()
 const layoutRoot = ref<HTMLElement>()
 const { editing } = useLayoutCard(layoutRoot)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
 
 // Which file this browser shows of this card, and which of its versions; one file shows at once.
-/** A file of the Asset, shown in the card: the person opened it, so the Asset is read. */
 function open(path: string) {
-  read(asset.value)
   shown.value = path
   if (!mobilePreview.value) void nextTick(() => view.value?.focus())
 }
@@ -171,7 +166,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
 })
 
-const kind = ref<FilePreview>('file')
+const view = useTemplateRef('view')
+const kind = computed(() => view.value?.preview)
 const markup = computed(
   () =>
     kind.value === 'text' && (isMarkdownFile(filename.value) || /\.html?$/iu.test(filename.value)),
@@ -185,7 +181,6 @@ const { rendered, wrap, formatted, highlighted, reading, remember } = useFileVie
   () => graph.persists(props.data),
 )
 const sitePreview = useOriginPreview()
-const previewBusy = sitePreview.busy
 function previewSite() {
   if (version.value?.originPreview && file.value)
     sitePreview.open(`/api/assets/${encodeURIComponent(asset.value.id)}`, filename.value, {
@@ -206,7 +201,7 @@ const textActions = useTextPreviewActions(
   { rendered, wrap, formatted, highlighted },
   {
     originPreview: () => !!version.value?.originPreview,
-    busy: previewBusy,
+    busy: sitePreview.busy,
     // An Asset's own page previews as its site from the menu; only a file read from a connection
     // previews from its original directory.
     hideSite: () => !version.value?.originPreview,
@@ -235,7 +230,6 @@ const shortcuts = computed(() => [
   'copy',
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
-const view = ref<InstanceType<typeof FileView>>()
 const filesContent = ref<InstanceType<typeof CardContent>>()
 // Whether the file or the list holds focus: the card is active while either does.
 const cardActive = useCardActive(layoutRoot)
@@ -250,8 +244,16 @@ const menu = computed<DropdownMenuItem[]>(() => [
     ? [...contentZoomMenu(zoom), ...textActions.value]
     : []),
   ...(siteItem.value ? [siteItem.value] : []),
-  { slot: 'copy', label: t('fileTransfer.copy'), icon: 'i-lucide-copy', onSelect: copy },
-  ...(file.value && (single.value || showingFile.value)
+  {
+    slot: 'copy',
+    label: t('fileTransfer.copy'),
+    icon: 'i-lucide-copy',
+    onSelect: () => {
+      readAsset(asset.value)
+      copy()
+    },
+  },
+  ...(file.value
     ? [{ label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: downloadFile }]
     : []),
   ...(!single.value && !file.value ? [displayItem(display)] : []),
@@ -274,7 +276,10 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('assets.copyPull'),
     icon: 'i-lucide-terminal',
-    onSelect: () => copyAssetPull(asset.value),
+    onSelect: () => {
+      readAsset(asset.value)
+      copyAssetPull(asset.value)
+    },
   },
   {
     label: t('assets.editDetails'),
@@ -324,9 +329,8 @@ const versionItems = computed(() => [
       ]
     : []),
 ])
-const versionTrigger = ref<{ $el: HTMLElement }>()
 const { open: versionOpen, surface: versionSurface } = useCardSurface({
-  trigger: computed(() => versionTrigger.value?.$el),
+  trigger: useTemplateRef('versionTrigger'),
   mobile: () => !!props.data.mobile,
   items: () => versionItems.value,
 })
@@ -337,10 +341,9 @@ function downloadFile() {
   void downloadMedia(path.value, filename.value).catch(reportDownloadError)
 }
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */
-const copiesFile = computed(() => (showingFile.value || single.value) && !!version.value)
 function copy() {
-  if (copiesFile.value)
-    copyCanvasFile({ hash: version.value!.hash, filename: filename.value }, sourceInstance)
+  if (version.value)
+    copyCanvasFile({ hash: version.value.hash, filename: filename.value }, sourceInstance)
   else copyAssetPull(asset.value)
 }
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
@@ -385,7 +388,7 @@ const summary = computed(() =>
     }"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
-    @click.capture="read(asset)"
+    @click.capture="readAsset(asset)"
     @keydown="onStepKeydown"
   >
     <CardHeader
@@ -430,18 +433,7 @@ const summary = computed(() =>
           @remove="cards.remove(id)"
         >
           <template v-for="key in textShortcuts" :key="key" #[key]>
-            <TextPreviewActions
-              v-model:rendered="rendered"
-              v-model:wrap="wrap"
-              v-model:formatted="formatted"
-              v-model:highlighted="highlighted"
-              :only="key"
-              :filename="filename"
-              :origin-preview="!!version?.originPreview"
-              :preview-busy="previewBusy"
-              :hide-site="!version?.originPreview"
-              @preview="previewSite"
-            />
+            <TextPreviewActions :items="textActions" :only="key" />
           </template>
           <template #zoom>
             <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
@@ -495,7 +487,6 @@ const summary = computed(() =>
       :reading="reading"
       @reading="remember"
       @step="step($event, true)"
-      @kind="(value) => (kind = value)"
     />
     <!-- Every click in a list does something: its first click only picks it (CardContent's layer). -->
     <CardContent
@@ -527,7 +518,7 @@ const summary = computed(() =>
             :nodes="folderView.shown.value"
             @open="(item) => open(item.path)"
             @enter="folderView.go"
-            @up="folderView.up"
+            @up="folderView.up() && readAsset(asset)"
           />
         </template>
         <AssetFileTree
@@ -535,9 +526,9 @@ const summary = computed(() =>
           :id="asset.id"
           :files="asset.files"
           :name="asset.name"
-          :unread="asset.unread"
           card
           :aria-label="title"
+          @read="readAsset(asset)"
           @open="(item) => open(item.path)"
         />
       </div>

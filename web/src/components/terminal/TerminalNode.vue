@@ -204,8 +204,6 @@ const maximizedElsewhere = computed(
     !!status.value.presentation?.maximized &&
     (!status.value.presentation.owned || !props.data.focus),
 )
-// Whether the captured app holds focus, as its CardContent body reports it.
-const captureActive = ref(false)
 // A menu or popover the card opened keeps it active while it holds focus.
 const cardActive = useCardActive(layoutRoot)
 // A desktop header's actions are hidden until hovered or focused. Mount the
@@ -228,7 +226,7 @@ useRetainedFrame(captureHost, () =>
           title: app.value.title,
           sandbox: 'allow-scripts allow-forms allow-same-origin allow-downloads allow-popups',
           referrerpolicy: 'no-referrer',
-          tabindex: !props.data.mobile && !captureActive.value ? '-1' : '0',
+          tabindex: !props.data.mobile && !captureContent.value?.active ? '-1' : '0',
         },
       }
     : undefined,
@@ -453,18 +451,18 @@ function closeAssets(focusTerminal = false) {
   assetsFocus.value = undefined
   if (focusTerminal && !props.data.mobile) terminal?.focus()
 }
-function toggleAssets() {
-  if (assetsOpen.value) return closeAssets(true)
-  assetsFocus.value = undefined
-  assetsShownAt.value = Date.now()
-  assetsOpen.value = true
+function openAssets(request?: { assetId: string }) {
   closeComposer()
+  if (!assetsOpen.value) assetsShownAt.value = Date.now()
+  assetsFocus.value = request
+  assetsOpen.value = true
+}
+function toggleAssets() {
+  if (assetsOpen.value) closeAssets(true)
+  else openAssets()
 }
 watch(assetsDropDown, (dropDown) => {
   if (dropDown && !props.data.mobile) dropDown.focus()
-})
-watch(composerOpen, (open) => {
-  if (open) assetsOpen.value = false
 })
 // If the runtime and channel both went down, a released takeover cannot reach this card.
 watch(
@@ -523,6 +521,7 @@ const selecting = ref(false)
 watch(selecting, (value) => terminal?.suspendKeyboard(value))
 function openComposer() {
   if (composerOpen.value || !canCompose.value) return
+  closeAssets()
   composerOpen.value = true
 }
 // A late claim from a collapsing composer is ignored.
@@ -716,10 +715,7 @@ watch(scene.reveal.terminalAssets, (request) => {
     mobilePreview.value
   )
     return
-  if (!assetsOpen.value) assetsShownAt.value = Date.now()
-  assetsFocus.value = request
-  assetsOpen.value = true
-  closeComposer()
+  openAssets(request)
 })
 const windowActions = useWindowActions(
   scene,
@@ -1082,7 +1078,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
         v-if="app"
         v-show="showApp && trustedApp"
         ref="captureContent"
-        v-model:active="captureActive"
         class="capture-body"
         layer
         :label="app.title"

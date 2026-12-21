@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
@@ -11,12 +11,12 @@ import type { ZoomReset } from '../../composables/canvas/content-zoom-menu'
 const props = defineProps<{ label: string; mobile?: boolean; disabled?: boolean } & ZoomReset>()
 const zoom = defineModel<number>({ required: true })
 const { n } = useI18n()
-const trigger = ref<{ $el: HTMLElement }>(),
+const trigger = useTemplateRef('trigger'),
   pointer = ref(false)
 const percentage = computed(() => n(zoom.value / 100, { style: 'percent' }))
 // A zoom opened by pointer never moves focus: the terminal keeps it, and so does the IME.
 const { open, surface } = useCardSurface({
-  trigger: computed(() => trigger.value?.$el),
+  trigger,
   mobile: () => !!props.mobile,
   content: { side: 'bottom', align: 'end', sideOffset: 6, collisionPadding: 8 },
   keepFocus: () => pointer.value,

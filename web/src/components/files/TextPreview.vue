@@ -47,18 +47,14 @@ const props = withDefaults(
     resources?: MarkdownResources
     rendered?: boolean
     wrap?: boolean
-    formatted?: boolean
-    highlighted?: boolean
     reading?: ReadingPosition
     readOnly?: boolean
   }>(),
-  { rendered: true, wrap: false, formatted: false, highlighted: false, readOnly: false },
+  { rendered: true, wrap: false, readOnly: false },
 )
-const emit = defineEmits<{
-  reading: [position: ReadingPosition]
-  'update:formatted': [value: boolean]
-  'update:highlighted': [value: boolean]
-}>()
+const formatted = defineModel<boolean>('formatted', { required: true })
+const highlighted = defineModel<boolean>('highlighted', { required: true })
+const emit = defineEmits<{ reading: [position: ReadingPosition] }>()
 const { t } = useI18n()
 const markdown = computed(() => isMarkdownFile(props.filename))
 const renderHtml = computed(() => props.rendered && /\.html?$/iu.test(props.filename))
@@ -66,20 +62,13 @@ const renderMarkdown = computed(() => props.rendered && markdown.value)
 const code = shallowRef<CodePreviewResult>()
 const processing = ref(false)
 watch(
-  [
-    () => props.text,
-    () => props.filename,
-    () => props.formatted,
-    () => props.highlighted,
-    renderMarkdown,
-    renderHtml,
-  ],
+  [() => props.text, () => props.filename, formatted, highlighted, renderMarkdown, renderHtml],
   async (value, previous, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     processing.value = false
     if (value[0] !== previous?.[0] || value[1] !== previous?.[1]) code.value = undefined
-    if (renderMarkdown.value || renderHtml.value || (!props.formatted && !props.highlighted)) {
+    if (renderMarkdown.value || renderHtml.value || (!formatted.value && !highlighted.value)) {
       code.value = undefined
       return
     }
@@ -89,15 +78,15 @@ watch(
         {
           text: props.text,
           filename: props.filename,
-          format: props.formatted,
-          highlight: props.highlighted,
+          format: formatted.value,
+          highlight: highlighted.value,
         },
         controller.signal,
       )
       if (controller.signal.aborted) return
       code.value = result
-      if (result.formatError) emit('update:formatted', false)
-      if (result.highlightError) emit('update:highlighted', false)
+      if (result.formatError) formatted.value = false
+      if (result.highlightError) highlighted.value = false
       if (result.formatError || result.highlightError)
         notify.warning(
           t(result.formatError ? 'panels.preview.formatFailed' : 'panels.preview.highlightFailed'),
@@ -107,7 +96,7 @@ watch(
       if (controller.signal.aborted) return
       code.value = undefined
       notify.warning(
-        t(props.formatted ? 'panels.preview.formatFailed' : 'panels.preview.highlightFailed'),
+        t(formatted.value ? 'panels.preview.formatFailed' : 'panels.preview.highlightFailed'),
       )
     } finally {
       if (!controller.signal.aborted) processing.value = false

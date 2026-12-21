@@ -2,8 +2,8 @@
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useCardMenu } from '../../composables/canvas/card-menu'
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, ref, useId } from 'vue'
-import { useEventListener } from '@vueuse/core'
+import { computed, ref, useId } from 'vue'
+import { useEventListener, useTimeoutFn } from '@vueuse/core'
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
@@ -31,7 +31,6 @@ const panel = ref<HTMLElement>()
 const open = useCardMenu()
 const pinned = ref(false)
 const panelId = useId()
-let leaveTimer: ReturnType<typeof setTimeout> | undefined
 const summary = computed(() =>
   props.connection === 'closed'
     ? t('terminal.closed')
@@ -54,22 +53,23 @@ function contains(target: EventTarget | null) {
   )
 }
 function close() {
-  clearTimeout(leaveTimer)
+  stopLeave()
   open.value = false
   pinned.value = false
 }
 function enter() {
-  clearTimeout(leaveTimer)
+  stopLeave()
   open.value = true
 }
-function leave() {
-  clearTimeout(leaveTimer)
-  leaveTimer = setTimeout(() => {
+const { start: leave, stop: stopLeave } = useTimeoutFn(
+  () => {
     if (!pinned.value && !contains(document.activeElement)) open.value = false
-  }, 100)
-}
+  },
+  100,
+  { immediate: false },
+)
 function toggle() {
-  clearTimeout(leaveTimer)
+  stopLeave()
   pinned.value = !pinned.value
   open.value = pinned.value
 }
@@ -121,7 +121,6 @@ useEventListener(
   outside,
   { capture: true, passive: true },
 )
-onBeforeUnmount(() => clearTimeout(leaveTimer))
 </script>
 
 <template>

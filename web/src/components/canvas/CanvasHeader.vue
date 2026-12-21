@@ -10,7 +10,6 @@ import SaveStatus from '../SaveStatus.vue'
 import { apiRevision, segment, write } from '../../api/api'
 import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { contentFontReady } from '../../composables/settings/content-font'
 import { confirmAction, editCanvasName, editConnection } from '../../composables/workspace/dialogs'
 import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
@@ -95,8 +94,8 @@ const createItems = computed<DropdownMenuItem[]>(() => [
     : []),
 ])
 const overviewItems = useOverviewMenu()
-const menuTrigger = useTemplateRef<{ $el: HTMLElement }>('menuTrigger')
-const menuDismiss = usePointerDismiss(menus.canvas, () => menuTrigger.value?.$el, {
+const menuTrigger = useTemplateRef('menuTrigger')
+const menuDismiss = usePointerDismiss(menus.canvas, menuTrigger, {
   // Submenus are portalled. Only canvas gestures need dismissal during capture.
   outside: (event) =>
     event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),
@@ -264,7 +263,7 @@ function setFeatureMenu(key: string, open: boolean) {
   if (open) menus.featureMenu.value = key
   else if (menus.featureMenu.value === key) menus.featureMenu.value = ''
 }
-const hidden = computed(() => (contentFontReady.value && shell.cardMaximized) || undefined)
+const { workspaceInert } = scene.focus
 const labelled = { label: '@max-[620px]/header:hidden' }
 const menuUi = ref({
   content: 'canvas-menu min-w-[200px] w-max max-w-[calc(var(--ui-viewport-width)-16px)]',
@@ -277,8 +276,8 @@ const menuUi = ref({
   <header
     class="workspace-header"
     :class="{ '@container/header': !shell.fullscreen }"
-    :inert="hidden"
-    :aria-hidden="hidden"
+    :inert="workspaceInert"
+    :aria-hidden="workspaceInert"
   >
     <BrandMark v-if="!shell.sidebarDrawer" class="header-brand" :size="21" />
     <div v-if="!shell.fullscreen" class="flex min-w-0 flex-1 items-center gap-2">

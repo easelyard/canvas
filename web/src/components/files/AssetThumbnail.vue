@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useElementVisibility } from '@vueuse/core'
+import { computed, ref, useTemplateRef } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
 import { assetFileName, type AssetFileView } from '../../../../shared/assets'
 import FileIcon from './FileIcon.vue'
 import { thumbnailUrl } from '../../composables/files/thumbnails'
@@ -9,28 +9,17 @@ import { thumbnailUrl } from '../../composables/files/thumbnails'
 // come into view, has loaded; an image that does not load leaves the icon. It fills the tile's
 // icon box.
 const props = defineProps<{ file: AssetFileView }>()
-const root = ref<HTMLElement>()
-const seen = useElementVisibility(root, { once: true })
+const root = useTemplateRef('root')
 const filename = computed(() => assetFileName(props.file.path))
 const url = ref('')
 const loaded = ref(false)
-let asked = ''
-watch(
-  [seen, () => props.file.current.hash],
-  async ([visible, hash]) => {
-    if (!visible || asked === hash) return
-    asked = hash
-    url.value = ''
-    loaded.value = false
-    try {
-      const value = await thumbnailUrl({ hash, filename: filename.value })
-      if (asked === hash) url.value = value
-    } catch {
-      // The icon stays.
-    }
-  },
-  { immediate: true },
-)
+const { stop } = useIntersectionObserver(root, async (entries) => {
+  if (!entries.some((entry) => entry.isIntersecting)) return
+  stop()
+  url.value = await thumbnailUrl({ hash: props.file.current.hash, filename: filename.value }).catch(
+    () => '',
+  )
+})
 </script>
 
 <template>

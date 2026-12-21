@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useDocumentFocus } from '../../composables/document-focus'
@@ -24,7 +24,6 @@ const props = withDefaults(
   }>(),
   { tabindex: 0, tag: 'div' },
 )
-const active = defineModel<boolean>('active', { default: false })
 const { t } = useI18n()
 const body = ref<HTMLElement>()
 const touch = useMobileLayout()
@@ -41,7 +40,6 @@ const picked = computed(() => {
     !element.closest('.card-content-activate')
   )
 })
-watchEffect(() => (active.value = picked.value))
 function focus() {
   if (!props.readOnly) body.value?.focus({ preventScroll: true })
 }
@@ -58,7 +56,7 @@ function pointerDown(event: PointerEvent) {
     return
   if (!body.value?.contains(document.activeElement)) focus()
 }
-defineExpose({ focus, element: body })
+defineExpose({ focus, element: body, active: picked })
 </script>
 
 <template>

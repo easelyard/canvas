@@ -85,20 +85,10 @@ export function useAssets() {
  * it holds. An unread Asset is read on the server, which tells every list; no browser keeps a
  * read mark of its own, and what is on screen reads nothing by itself.
  */
-export function readAsset(asset: { id: string; unread: boolean }) {
-  if (!asset.unread) return
+export function readAsset(asset: Pick<AssetView, 'id' | 'unread'> | undefined) {
+  if (!asset?.unread) return
   // A failed mark leaves it unread: the next action says it again, and every list still shows it.
   void api(`/api/assets/${segment(asset.id)}/read`, { method: 'POST' }).catch(() => {})
-}
-
-/**
- * The one way a surface reads the Asset a person acts on: bind it to a captured click, or call it
- * from the keyboard path that opens a fold. A surface never decides read state from what it shows.
- */
-export function useAssetRead() {
-  return (asset: { id: string; unread: boolean } | undefined) => {
-    if (asset) readAsset(asset)
-  }
 }
 
 /**

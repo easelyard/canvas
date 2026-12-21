@@ -1,46 +1,13 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
 import { computed } from 'vue'
-import { useVModels } from '@vueuse/core'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import ToolTransition from '../ToolTransition.vue'
-import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 
-const props = withDefaults(
-  defineProps<{
-    filename: string
-    rendered: boolean
-    wrap: boolean
-    formatted: boolean
-    highlighted: boolean
-    originPreview?: boolean
-    previewBusy?: boolean
-    hideSite?: boolean
-    /** Whether the site this file is a page of shows; absent when it is no such page. */
-    site?: boolean
-    only?: string
-  }>(),
-  { site: undefined },
-)
-const emit = defineEmits<{
-  'update:rendered': [value: boolean]
-  'update:wrap': [value: boolean]
-  'update:formatted': [value: boolean]
-  'update:highlighted': [value: boolean]
-  preview: []
-  site: []
-}>()
-const models = useVModels(props, emit)
-const actions = useTextPreviewActions(() => props.filename, models, {
-  originPreview: () => props.originPreview,
-  busy: () => props.previewBusy || false,
-  hideSite: () => props.hideSite || false,
-  preview: () => emit('preview'),
-  site: () => props.site,
-  toggleSite: () => emit('site'),
-})
+const props = defineProps<{ items: DropdownMenuItem[]; only?: string }>()
 const shown = computed(() =>
-  actions.value.filter((item) => !props.only || item.slot === props.only),
+  props.only ? props.items.filter((item) => item.slot === props.only) : props.items,
 )
 </script>
 

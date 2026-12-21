@@ -10,6 +10,7 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import {
   activeInstance,
+  activeInstanceKey,
   importInstance,
   instances,
   removeInstance,
@@ -92,7 +93,7 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  () => `${activeInstance.value.id}:${activeInstance.value.base}`,
+  activeInstanceKey,
   () => {
     open.value = false
   },

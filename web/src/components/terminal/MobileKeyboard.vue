@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { vCardControl } from '../../composables/canvas/card-control'
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRafFn } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useEventListener, useRafFn } from '@vueuse/core'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 import type { TouchpadControl } from '../../utils/touchpad-gesture'
@@ -541,17 +541,13 @@ watch(
     if (!props.keyboardOpen) closeSheet()
   },
 )
-onMounted(() => {
-  window.addEventListener('blur', cancelPress)
-  document.addEventListener('visibilitychange', visibilityChanged)
-})
+useEventListener(window, 'blur', cancelPress)
+useEventListener(document, 'visibilitychange', visibilityChanged)
 onBeforeUnmount(() => {
   textRequest?.abort()
   pendingFiles?.dispose()
   pendingFiles = undefined
   cancelPress()
-  window.removeEventListener('blur', cancelPress)
-  document.removeEventListener('visibilitychange', visibilityChanged)
 })
 </script>
 

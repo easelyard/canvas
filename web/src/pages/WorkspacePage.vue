@@ -113,8 +113,8 @@ watch(
     <CanvasHeader v-if="!drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
     <main
       class="workspace"
-      :inert="(contentFontReady && shell.cardMaximized) || undefined"
-      :aria-hidden="(contentFontReady && shell.cardMaximized) || undefined"
+      :inert="focus.workspaceInert.value"
+      :aria-hidden="focus.workspaceInert.value"
     >
       <CanvasStage ref="stage" />
       <CanvasControls v-if="shell.sidebarDrawer" />

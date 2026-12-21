@@ -1,6 +1,6 @@
 import { ref, watch } from 'vue'
 import { t } from '../plugins/i18n.ts'
-import { activeInstance } from '../composables/instances/instances.ts'
+import { activeInstance, activeInstanceKey } from '../composables/instances/instances.ts'
 import { resolveApiUrl } from '../utils/instances/instance-url.ts'
 import { sessionToken, storeSessionToken, tokenKey } from '../utils/instances/instance-session.ts'
 import { keepaliveFetch, pendingWrites } from '../composables/pending-writes.ts'
@@ -32,9 +32,7 @@ export function resetApiRequests() {
   apiRevision.value++
   pendingWrites.reset()
 }
-watch(() => `${activeInstance.value.id}:${activeInstance.value.base}`, resetApiRequests, {
-  flush: 'sync',
-})
+watch(activeInstanceKey, resetApiRequests, { flush: 'sync' })
 window.addEventListener('storage', (event) => {
   if (
     event.storageArea !== localStorage ||

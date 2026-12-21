@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
@@ -7,9 +7,8 @@ import UAlert from '@nuxt/ui/components/Alert.vue'
 import UModal from '../CanvasModal.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 import type { AssetView } from '../../../../shared/assets'
-import { assetLabel } from '../../composables/files/assets'
+import { assetLabel, updateAsset } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { updateAsset } from '../../composables/files/assets'
 import { useSubmit } from '../../composables/use-submit'
 
 // Which Runtime or window an Asset belongs to, chosen in the shared window tree.
@@ -18,16 +17,10 @@ const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
-const choice = ref(props.asset.terminalId ?? props.asset.runtimeId ?? '')
-const selected = computed({
-  get: () => [choice.value],
-  set: (value: string[]) => {
-    choice.value = value[0] ?? ''
-  },
-})
+const selected = ref([props.asset.terminalId ?? props.asset.runtimeId ?? ''])
 const { busy, error, run } = useSubmit()
 async function submit() {
-  const target = choice.value
+  const [target] = selected.value
   const owner = workspace.terminalFor(target)
   const association = owner
     ? { runtimeId: owner.runtimeId, terminalId: target }

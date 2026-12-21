@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -55,9 +55,8 @@ const searchTerm = ref('')
 const searching = ref(false)
 const streamsFailed = ref(false)
 const adding = ref(false)
-const serverTrigger = ref<{ $el: HTMLElement }>()
 const { open: serverMenu, surface: serverSurface } = useCardSurface({
-  trigger: computed(() => serverTrigger.value?.$el),
+  trigger: useTemplateRef('serverTrigger'),
   items: () => serverItems.value,
 })
 const serverUrl = ref('')
@@ -116,29 +115,43 @@ const streamItems = computed<StreamItem[]>(() => [
     ...(stream.live ? { disabled: true } : {}),
   })),
 ])
-// The field says what the list said: the chosen stream draws with the same dot, id and title.
-const chosen = computed(() => streamItems.value.find((item) => item.value === streamId.value))
+// A search can hide the selected stream without changing the destination.
+const chosen = computed<StreamItem | undefined>(
+  (previous) =>
+    streamItems.value.find((item) => item.value === streamId.value) ??
+    (previous?.value === streamId.value ? previous : undefined),
+)
 const ready = computed(() => phase.value === 'ready' && !control.busy.value)
 
-/** The account's streams whose id or title begins with what was typed, newest first. */
-async function loadStreams(term = '') {
-  const server = serverId.value
+// Only edits wait. A server becoming ready and retries load the current query immediately.
+const retry = ref(0)
+const searchServer = computed(() => (phase.value === 'ready' ? serverId.value : ''))
+watch([searchServer, searchTerm, retry], ([server, term], [previous, lastTerm], cleanup) => {
+  streamsFailed.value = false
+  searching.value = !!server
   if (!server) return
-  searching.value = true
-  try {
-    const { streams: list } = await liveStreamList(server, term)
-    if (server !== serverId.value) return
-    streams.value = list
-    streamsFailed.value = false
-  } catch (reason) {
-    if (server !== serverId.value) return
-    // A credential the server no longer accepts is forgotten, and its owner claims another.
-    if (liveUnauthorized(reason)) return void reset()
-    streamsFailed.value = true
-  } finally {
-    searching.value = false
+
+  const request = new AbortController()
+  const { signal } = request
+  async function load() {
+    try {
+      const result = await liveStreamList(server, term, signal)
+      if (!signal.aborted) streams.value = result.streams
+    } catch (reason) {
+      if (signal.aborted) return
+      if (liveUnauthorized(reason)) return void reset()
+      streamsFailed.value = true
+    } finally {
+      if (!signal.aborted) searching.value = false
+    }
   }
-}
+  const timer = server === previous && term !== lastTerm ? setTimeout(load, 250) : undefined
+  if (!timer) void load()
+  cleanup(() => {
+    clearTimeout(timer)
+    request.abort()
+  })
+})
 
 /** Checks whether the server accepts Canvas's credential: one ask, then its streams or a claim. */
 async function check() {
@@ -149,12 +162,11 @@ async function check() {
   try {
     const { state } = await liveAuthorization(server)
     if (server !== serverId.value) return
-    if (state === 'authorized') {
-      phase.value = 'ready'
-      await loadStreams()
-    } else {
-      connectUrl.value = (await liveAuthorize(server)).url
+    if (state === 'authorized') phase.value = 'ready'
+    else {
+      const { url } = await liveAuthorize(server)
       if (server !== serverId.value) return
+      connectUrl.value = url
       phase.value = 'unclaimed'
     }
   } catch (reason) {
@@ -162,7 +174,7 @@ async function check() {
     failure.value = errorMessage(reason)
     phase.value = 'error'
   } finally {
-    checking.value = false
+    if (server === serverId.value) checking.value = false
   }
 }
 
@@ -191,7 +203,6 @@ async function choose(id: string) {
   streamId.value = 'new'
   searchTerm.value = ''
   connectUrl.value = ''
-  streamsFailed.value = false
   failure.value = ''
   adding.value = false
   phase.value = 'checking'
@@ -207,9 +218,10 @@ async function refresh() {
 
 // Opening shows the last server again; a stream that ends under the dialog gives way to it.
 watch(
-  [() => control.dialog.value, () => control.state.value],
-  ([open, state]) => {
-    if (!open || state) return
+  () => !!control.state.value,
+  (live) => {
+    phase.value = 'checking'
+    if (live) return
     void refresh().catch((reason) => {
       failure.value = errorMessage(reason)
       phase.value = 'error'
@@ -217,15 +229,6 @@ watch(
   },
   { immediate: true },
 )
-
-let search: ReturnType<typeof setTimeout> | undefined
-/** Typing narrows the list on the server, which is where a stream's account lives. */
-watch(searchTerm, (term) => {
-  clearTimeout(search)
-  if (phase.value !== 'ready') return
-  search = setTimeout(() => void loadStreams(term), 250)
-})
-onBeforeUnmount(() => clearTimeout(search))
 
 async function add() {
   working.value = true
@@ -405,6 +408,7 @@ async function copy(value: string) {
             :items="streamItems"
             :search-input="{ placeholder: t('terminal.live.search') }"
             :ignore-filter="true"
+            :reset-search-term-on-blur="!streamsFailed"
             :loading="searching"
             value-key="value"
             color="neutral"
@@ -422,13 +426,13 @@ async function copy(value: string) {
                 :live="chosen.live"
               />
               <span v-else class="truncate">
-                {{ chosen?.label ?? t('terminal.live.newStream') }}
+                {{ t('terminal.live.newStream') }}
               </span>
             </template>
           </USelectMenu>
           <div v-if="streamsFailed" class="live-stream-failed">
             <span>{{ t('terminal.live.streamFailed') }}</span>
-            <UButton color="neutral" variant="link" size="xs" class="p-0" @click="loadStreams()">
+            <UButton color="neutral" variant="link" size="xs" class="p-0" @click="retry++">
               {{ t('terminal.live.retry') }}
             </UButton>
           </div>

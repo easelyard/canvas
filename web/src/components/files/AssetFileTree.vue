@@ -18,7 +18,7 @@ import {
   type AssetTreeNode,
 } from '../../utils/files/asset-tree'
 import { useAssetFolders, useFolderView } from '../../composables/files/asset-folders'
-import { assetHolding, useAssetRead } from '../../composables/files/assets'
+import { assetHolding } from '../../composables/files/assets'
 import { useMobileLayout } from '../../composables/mobile-layout'
 
 // An Asset's files as VSCode's explorer shows a folder: chevron and folder open together, a guide
@@ -34,19 +34,15 @@ const props = defineProps<{
   name?: string
   /** Said under that row in a list, as its own words about the Asset. */
   description?: string
-  /** Whether the Asset is unread: acting on this tree opens it, and the server marks it read. */
-  unread?: boolean
   /** Under a card's header, which names the Asset: no root row of its own. */
   card?: boolean
   /** Icons instead of the tree: the Asset's row over the tiles of the folder it stands in. */
   icons?: boolean
 }>()
-const emit = defineEmits<{ open: [file: AssetFileView] }>()
+const emit = defineEmits<{ open: [file: AssetFileView]; read: [] }>()
 const { t, n } = useI18n()
 const touch = useMobileLayout()
 const folders = useAssetFolders()
-// The Asset is read when a person acts on this tree: a click, or a fold toggled from the keyboard.
-const read = useAssetRead()
 const asset = computed(() => ({ name: props.name ?? '', files: props.files }))
 const root = computed(() => iconRoot(props.files, props.name ?? ''))
 /** The Asset's own row: the first of a list, or the one row a single file or folder takes. */
@@ -70,7 +66,6 @@ const expanded = computed({
       props.id,
       keys.value.map((key) => [key, open.includes(key)]),
     )
-    read({ id: props.id, unread: !!props.unread })
   },
 })
 const open = computed(() => folders.isOpen(props.id, root.value.key))
@@ -101,10 +96,13 @@ function summary(row: AssetTreeNode) {
   if (props.card || !row.children || items.value[0]?.key !== row.key) return ''
   return !props.icons && props.files.length === 1 ? '' : assetHolding(asset.value)
 }
-// No selection mark: a file opens; Enter opens or closes a folder, as a click already does.
+// The parent captures clicks. Enter and Space select, while arrow keys only toggle.
+function readOnKey(event: CustomEvent<{ originalEvent: Event }>) {
+  if (event.detail.originalEvent.type === 'keydown') emit('read')
+}
 function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode) {
   event.preventDefault()
-  read({ id: props.id, unread: !!props.unread })
+  readOnKey(event)
   if (row.file) emit('open', row.file)
   else if (event.detail.originalEvent.type !== 'click')
     folders.setOpen(props.id, [[row.key, !folders.isOpen(props.id, row.key)]])
@@ -112,7 +110,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
 </script>
 
 <template>
-  <div class="asset-file-tree" @click.capture="read({ id, unread: !!unread })">
+  <div class="asset-file-tree">
     <UTree
       v-bind="$attrs"
       v-model:expanded="expanded"
@@ -131,6 +129,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
         listWithChildren: 'asset-tree-group border-scene',
       }"
       @select="select"
+      @toggle="readOnKey"
     >
       <template #item-leading="{ item, expanded: isOpen, ui }">
         <span v-if="keys.length" class="asset-twistie flex h-[1lh] flex-none items-center">
@@ -215,7 +214,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
         :captions="!root.icon"
         @open="emit('open', $event)"
         @enter="go"
-        @up="view.up"
+        @up="view.up() && emit('read')"
       />
     </div>
   </div>

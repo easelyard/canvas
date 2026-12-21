@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFieldGroup from '@nuxt/ui/components/FieldGroup.vue'
@@ -77,18 +78,11 @@ function hideBounds() {
   if (boundsVisible.value) bounds.value?.hidePopover()
   boundsVisible.value = false
 }
-function visibilityChanged() {
+useEventListener(document, 'fullscreenchange', hideBounds)
+useEventListener(document, 'visibilitychange', () => {
   if (document.hidden) hideBounds()
-}
-onMounted(() => {
-  document.addEventListener('fullscreenchange', hideBounds)
-  document.addEventListener('visibilitychange', visibilityChanged)
 })
-onBeforeUnmount(() => {
-  hideBounds()
-  document.removeEventListener('fullscreenchange', hideBounds)
-  document.removeEventListener('visibilitychange', visibilityChanged)
-})
+onBeforeUnmount(hideBounds)
 </script>
 
 <template>

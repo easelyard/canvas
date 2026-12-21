@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import UBadge from '@nuxt/ui/components/Badge.vue'
@@ -40,8 +40,6 @@ interface PickerItem {
 }
 const props = defineProps<{
   query: string
-  /** Many windows, by key; or, with `single`, the one chosen row's value. */
-  selected: string[]
   existing?: Set<string>
   /**
    * One choice instead of many: a Runtime or window row, with `none` as an optional first row.
@@ -49,7 +47,8 @@ const props = defineProps<{
    */
   single?: { none?: string }
 }>()
-const emit = defineEmits<{ 'update:selected': [value: string[]] }>()
+/** Many windows, by key; or, with `single`, the one chosen row's value. */
+const selected = defineModel<string[]>('selected', { required: true })
 const { t, n } = useI18n()
 const touch = useMobileLayout()
 const workspace = useWorkspaceStore()
@@ -114,7 +113,7 @@ const items = computed<PickerItem[]>(() => {
       ]
     : rows
 })
-const selected = computed(() => new Set(props.selected))
+const selectedKeys = computed(() => new Set(selected.value))
 const groups = computed(() =>
   items.value.flatMap((runtime) => [
     runtime.key,
@@ -123,19 +122,11 @@ const groups = computed(() =>
 )
 const collapsed = ref(new Set<string>())
 // One choice opens on its own row: every other runtime starts folded.
-watch(
-  () => !!props.single,
-  (single) => {
-    if (!single) return
-    const chosen = props.selected[0]
-    collapsed.value = new Set(
-      items.value
-        .filter((item) => item.key !== chosen && !(chosen && item.eligible.includes(chosen)))
-        .map((item) => item.key),
-    )
-  },
-  { immediate: true },
-)
+if (props.single) {
+  const [chosen] = selected.value
+  for (const item of items.value)
+    if (item.key !== chosen && !item.eligible.includes(chosen)) collapsed.value.add(item.key)
+}
 // A search shows every match; otherwise groups stay as the user left them.
 const expanded = computed({
   get: () =>
@@ -145,24 +136,20 @@ const expanded = computed({
       collapsed.value = new Set(groups.value.filter((key) => !keys.includes(key)))
   },
 })
-function toggle(item: PickerItem, checked = pickerChecked(item.eligible, selected.value) !== true) {
-  if (props.single) {
-    if (item.choice !== undefined) emit('update:selected', [item.choice])
-    return
-  }
+function toggle(
+  item: PickerItem,
+  checked = pickerChecked(item.eligible, selectedKeys.value) !== true,
+) {
   if (item.eligible.length)
-    emit('update:selected', updatePickerSelection(props.selected, item.eligible, checked))
+    selected.value = updatePickerSelection(selected.value, item.eligible, checked)
 }
 // The checkboxes own selection: a row click opens a group or checks a window, the keyboard checks
 // either. A single choice is the row itself: clicking a runtime or a terminal chooses it.
 function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
   event.preventDefault()
-  if (
-    props.single
-      ? row.choice !== undefined
-      : row.window || event.detail.originalEvent.type !== 'click'
-  )
-    toggle(row)
+  if (props.single) {
+    if (row.choice !== undefined) selected.value = [row.choice]
+  } else if (row.window || event.detail.originalEvent.type !== 'click') toggle(row)
 }
 </script>
 
@@ -189,14 +176,14 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
             v-if="item.choice !== undefined"
             class="picker-radio"
             role="radio"
-            :aria-checked="props.selected[0] === item.choice"
+            :aria-checked="selected[0] === item.choice"
             :aria-label="item.label"
           />
           <span v-else class="w-4 flex-none" />
         </template>
         <UCheckbox
           v-else-if="item.window"
-          :model-value="selected.has(item.key) && !item.disabled"
+          :model-value="selectedKeys.has(item.key) && !item.disabled"
           :disabled="item.disabled"
           :aria-label="item.label"
           tabindex="-1"
@@ -204,7 +191,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
         />
         <span v-else class="flex" @click.stop @keydown.stop>
           <UCheckbox
-            :model-value="pickerChecked(item.eligible, selected)"
+            :model-value="pickerChecked(item.eligible, selectedKeys)"
             :disabled="!item.eligible.length"
             :aria-label="t('windowPicker.selectGroup', { name: item.label })"
             tabindex="-1"

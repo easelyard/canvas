@@ -28,12 +28,6 @@ function pin(element: Element) {
     width: `${box.width}px`,
   })
 }
-function unpin(element: Element) {
-  const item = element as HTMLElement
-  item.style.removeProperty(anchor)
-  item.style.removeProperty('top')
-  item.style.removeProperty('width')
-}
 </script>
 
 <template>
@@ -41,7 +35,6 @@ function unpin(element: Element) {
     :name="reduced || still ? '' : 'tool'"
     :css="!reduced && !still"
     @before-leave="pin"
-    @leave-cancelled="unpin"
   >
     <slot />
   </TransitionGroup>

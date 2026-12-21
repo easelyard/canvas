@@ -3,6 +3,7 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import { useI18n } from 'vue-i18n'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useEventListener, useResizeObserver, useTimeoutFn } from '@vueuse/core'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTheme from '@nuxt/ui/components/Theme.vue'
 
@@ -80,21 +81,17 @@ type Point = { x: number; y: number }
 const pointers = new Map<number, Point>()
 let gesture:
   { center: Point; distance: number; scale: number; pan: Point; count: number } | undefined
-let observer: ResizeObserver | undefined
 let disposed = false
 let suppressDoubleClickUntil = 0
 let lastTouchTap: { at: number; point: Point } | undefined
-let hiding: ReturnType<typeof setTimeout> | undefined
 /** A short rest before the bar goes, as a player waits before hiding its controls. */
-const HIDE_AFTER = 1500
+const hideControls = useTimeoutFn(() => (controlsShown.value = false), 1500, { immediate: false })
 function showControls() {
-  clearTimeout(hiding)
+  hideControls.stop()
   controlsShown.value = true
 }
 function hideControlsSoon() {
-  if (touch.value) return
-  clearTimeout(hiding)
-  hiding = setTimeout(() => (controlsShown.value = false), HIDE_AFTER)
+  if (!touch.value) hideControls.start()
 }
 let touchStart: { id: number; at: number; point: Point; moved: boolean } | undefined
 
@@ -287,23 +284,15 @@ function doubleClick(event: MouseEvent) {
   if (performance.now() >= suppressDoubleClickUntil)
     toggleZoom(localPoint(event.clientX, event.clientY))
 }
-function hidden() {
+useResizeObserver(viewport, resize)
+onMounted(resize)
+useEventListener(window, 'blur', clearPointers)
+useEventListener(document, 'visibilitychange', () => {
   if (document.hidden) clearPointers()
-}
-onMounted(() => {
-  observer = new ResizeObserver(resize)
-  if (viewport.value) observer.observe(viewport.value)
-  resize()
-  window.addEventListener('blur', clearPointers)
-  document.addEventListener('visibilitychange', hidden)
 })
 onBeforeUnmount(() => {
   disposed = true
-  clearTimeout(hiding)
   clearPointers()
-  observer?.disconnect()
-  window.removeEventListener('blur', clearPointers)
-  document.removeEventListener('visibilitychange', hidden)
 })
 </script>
 

@@ -22,7 +22,10 @@ import { useViewStore } from '../../stores/view'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
-import { settingsField, settingsSeparator } from '../../utils/settings/settings-field'
+import {
+  settingsField as field,
+  settingsSeparator as separator,
+} from '../../utils/settings/settings-field'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import USeparator from '@nuxt/ui/components/Separator.vue'
 import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
@@ -214,20 +217,24 @@ const canReload = computed(() => fontEditor.canReload)
 function reloadPage() {
   if (canReload.value) window.location.reload()
 }
-const subdialog = ref<
-  | 'terminal'
-  | 'terminalTheme'
-  | 'font'
-  | 'features'
-  | 'recording'
-  | 'cli'
-  | 'automation'
-  | 'assets'
-  | 'devices'
->()
-// One row layout for every setting; status text sits under the label.
-const field = settingsField
 const view = useViewStore()
+const globalGroups = [
+  { key: 'font', label: 'settings.contentFont' },
+  { key: 'terminalTheme', label: 'settings.terminal' },
+  { key: 'assets', label: 'assets.title' },
+  { key: 'recording', label: 'settings.recording' },
+  { key: 'cli', label: 'settings.cli' },
+  { key: 'automation', label: 'automation.title' },
+  { key: 'devices', label: 'devices.title' },
+] as const
+const visibleGroups = computed(() =>
+  globalGroups.filter(
+    ({ key }) =>
+      (key !== 'terminalTheme' || props.settings.terminalTheme) &&
+      (key !== 'automation' || view.features.includes('automation')),
+  ),
+)
+const subdialog = ref<'terminal' | 'features' | (typeof globalGroups)[number]['key']>()
 // What every connection's CLI may do unless it says otherwise. Only the field changed is sent, so
 // devices changing different ones never undo each other; the shared state brings it back.
 function saveCli(cli: Partial<CliSettings>) {
@@ -253,7 +260,6 @@ function saveTerminalTheme(terminalTheme: GlobalSettings['terminalTheme']) {
       notify.error,
     )
 }
-const separator = settingsSeparator
 // The switch shows on, off and waiting; text says only why the screen is not kept awake.
 const wakeStatus = computed(
   () =>
@@ -547,7 +553,7 @@ defineExpose({ close })
                   />
                 </div>
               </UFormField>
-              <PwaControls :can-reload="canReload" :field="field" />
+              <PwaControls :can-reload="canReload" />
             </section>
             <USeparator :ui="separator" />
             <section class="settings-section">
@@ -637,65 +643,14 @@ defineExpose({ close })
           </template>
           <template #global>
             <section class="settings-section">
-              <UFormField :label="t('settings.contentFont')" orientation="horizontal" :ui="field">
-                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'font'">
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
               <UFormField
-                v-if="settings.terminalTheme"
-                :label="t('settings.terminal')"
+                v-for="group in visibleGroups"
+                :key="group.key"
+                :label="t(group.label)"
                 orientation="horizontal"
                 :ui="field"
               >
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  @click="subdialog = 'terminalTheme'"
-                >
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
-              <UFormField :label="t('assets.title')" orientation="horizontal" :ui="field">
-                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'assets'">
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
-              <!-- Each group opens as a dialog of its own, as terminal defaults, features and the
-                 content font do. -->
-              <UFormField :label="t('settings.recording')" orientation="horizontal" :ui="field">
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  @click="subdialog = 'recording'"
-                >
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
-              <UFormField :label="t('settings.cli')" orientation="horizontal" :ui="field">
-                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'cli'">
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
-              <UFormField
-                v-if="view.features.includes('automation')"
-                :label="t('automation.title')"
-                orientation="horizontal"
-                :ui="field"
-              >
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  @click="subdialog = 'automation'"
-                >
-                  {{ t('common.open') }}
-                </UButton>
-              </UFormField>
-              <UFormField :label="t('devices.title')" orientation="horizontal" :ui="field">
-                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = 'devices'">
+                <UButton color="neutral" variant="outline" size="sm" @click="subdialog = group.key">
                   {{ t('common.open') }}
                 </UButton>
               </UFormField>
@@ -770,7 +725,7 @@ defineExpose({ close })
     :title="t('settings.recording')"
     @close="subdialog = undefined"
   >
-    <RecordingLimits :field="field" />
+    <RecordingLimits :settings="settings.recording" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'cli'"
@@ -785,21 +740,21 @@ defineExpose({ close })
     :title="t('automation.title')"
     @close="subdialog = undefined"
   >
-    <AutomationSettings :field="field" :settings="settings.automation" />
+    <AutomationSettings :settings="settings.automation" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'devices'"
     :title="t('devices.title')"
     @close="subdialog = undefined"
   >
-    <DeviceHistorySettings :field="field" :settings="settings.devices" />
+    <DeviceHistorySettings :settings="settings.devices" />
   </SettingsGroupDialog>
   <SettingsGroupDialog
     :open="open && subdialog === 'assets'"
     :title="t('assets.title')"
     @close="subdialog = undefined"
   >
-    <AssetVersionLimit :field="field" :shown="scope === 'global'" />
+    <AssetVersionLimit />
   </SettingsGroupDialog>
 </template>
 
