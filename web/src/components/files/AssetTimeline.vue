@@ -66,10 +66,8 @@ import { placeBelow } from '../../utils/workspace/canvas-membership'
 const props = defineProps<{
   /** Only this terminal's Assets; uploads here belong to it. */
   window?: Required<AssetAssociation>
-  /** Scrolled into view and outlined once shown. */
-  focus?: string
-  /** Moves on each explicit arrival so repeating the same Asset still scrolls and expands it. */
-  focusSeq?: number
+  /** Each request reveals the row, including another visit to the same Asset. */
+  focus?: { assetId: string }
   compact?: boolean
   /** When the surface showing this list appeared, so its skeleton shares that moment's budget. */
   since?: number
@@ -100,40 +98,20 @@ const provenance = ref<ProvenanceKind>()
 const unreadOnly = ref(false)
 // A focus asks once for the page that holds it, then the timeline pages freely. An Asset asked
 // for is shown whatever the filter, which it clears.
-const seeking = ref(props.focus)
-const highlighted = ref(props.focus)
-/** How long an arrival says "here": long enough to find, short enough to stop being a mark. */
-const ARRIVAL_MS = 2000
-// The arrival mark says "here", then leaves: a list is not a set of bookmarks.
-let arrival: ReturnType<typeof setTimeout> | undefined
-let revealSeq = 0
-function markArrival(id?: string) {
-  highlighted.value = id
-  clearTimeout(arrival)
-  if (id) arrival = setTimeout(() => (highlighted.value = undefined), ARRIVAL_MS)
+const seeking = ref(props.focus?.assetId)
+const highlighted = ref<string>()
+function clearFocus() {
+  seeking.value = undefined
+  highlighted.value = undefined
 }
-onBeforeUnmount(() => {
-  revealSeq++
-  clearTimeout(arrival)
-})
-/** Brings an arrived Asset into view first, then opens its fold and marks it read. */
-async function revealFocused(id: string, items: readonly AssetView[]) {
-  const current = ++revealSeq
-  await nextTick()
-  if (current !== revealSeq) return
-  markArrival(id)
-  frame.value?.scroller
-    ?.querySelector(`[data-asset="${CSS.escape(id)}"]`)
-    ?.scrollIntoView({ block: 'center' })
-  const root = roots.value.find((row) => row.asset === id)
-  if (root) folders.setOpen(id, [[root.root, true]])
-  // Arriving at an Asset from elsewhere — a push notice's Open, a reveal — opens it: it is read,
-  // as a click on its row reads it. Only the arrival reads it; later changes wait for a person.
-  const focused = items.find((asset) => asset.id === id)
-  if (focused) read(focused)
-}
-if (props.focus) markArrival(props.focus)
-watch([order, size, provenance, unreadOnly], () => (page.value = 1))
+watch(
+  [order, size, provenance, unreadOnly],
+  () => {
+    clearFocus()
+    page.value = 1
+  },
+  { flush: 'sync' },
+)
 const {
   result,
   pending: pagePending,
@@ -151,37 +129,53 @@ const {
 const list = computed(() => result.value?.items ?? [])
 const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
 const total = computed(() => result.value?.total ?? 0)
-watch([() => props.focus, () => props.focusSeq], ([id]) => {
-  if (!id) {
-    seeking.value = undefined
-    markArrival(undefined)
-    return
-  }
-  const filtered = !!provenance.value || unreadOnly.value
-  provenance.value = undefined
-  unreadOnly.value = false
-  if (!filtered && !pagePending.value && result.value?.items.some((asset) => asset.id === id)) {
-    seeking.value = undefined
-    void revealFocused(id, result.value.items)
-  } else {
+
+// Only an explicit visit opens and reads an Asset. Live updates leave the user's place alone.
+async function revealFocused() {
+  const request = props.focus
+  seeking.value = undefined
+  await nextTick()
+  if (!request || request !== props.focus) return
+  const id = request.assetId
+  const row = frame.value?.scroller?.querySelector(`[data-asset="${CSS.escape(id)}"]`)
+  if (!row) return
+  highlighted.value = id
+  row.scrollIntoView({ block: 'center' })
+  const root = roots.value.find((item) => item.asset === id)
+  if (root) folders.setOpen(id, [[root.root, true]])
+  read(list.value.find((asset) => asset.id === id))
+}
+watch(
+  () => props.focus,
+  (request) => {
+    if (!request) return clearFocus()
+    const id = request.assetId
     const retry = seeking.value === id && !!pageFailure.value
+    const filtered = !!provenance.value || unreadOnly.value
+    provenance.value = undefined
+    unreadOnly.value = false
+    highlighted.value = undefined
     seeking.value = id
-    if (retry) refreshPage()
-  }
-})
+    if (!filtered && !pagePending.value && list.value.some((asset) => asset.id === id))
+      void revealFocused()
+    else if (retry) refreshPage()
+  },
+)
 watch(
   result,
   (value) => {
     if (!value) return
     page.value = value.page
-    const id = seeking.value
-    if (!id) return
-    seeking.value = undefined
-    void revealFocused(id, value.items)
+    if (seeking.value) void revealFocused()
+    else if (highlighted.value && !value.items.some((asset) => asset.id === highlighted.value))
+      highlighted.value = undefined
   },
   { flush: 'post' },
 )
-watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))
+watch(page, () => {
+  highlighted.value = undefined
+  frame.value?.scroller?.scrollTo({ top: 0 })
+})
 
 // The rows that fold, as the view in use draws them; the trees are the ones the rows are drawn from.
 const roots = computed(() =>
@@ -537,13 +531,18 @@ useFeatureHeader(() =>
       :title="provenance || unreadOnly ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
       :description="provenance || unreadOnly ? undefined : t('assets.emptyDescription')"
     />
-    <ol v-if="result && list.length" class="feature-list">
+    <ol
+      v-if="result && list.length"
+      class="feature-list"
+      @click.capture="clearFocus"
+      @focusin="clearFocus"
+    >
       <li
         v-for="asset in list"
         :key="asset.id"
         :data-asset="asset.id"
         class="feature-row"
-        :class="{ highlighted: highlighted === asset.id, unread: asset.unread }"
+        :class="{ 'asset-highlight': highlighted === asset.id, unread: asset.unread }"
         @click.capture="read(asset)"
       >
         <div class="feature-row-line">
@@ -598,10 +597,10 @@ useFeatureHeader(() =>
 </template>
 
 <style scoped>
-/* An Asset a person has not opened since its last change: a short bar beside its time, in every
-   list of Assets. It is as tall as that line however much the row shows, so two unread rows read
-   as two, and it stands a step in from the list's edge, apart from the card's own border. A row
-   being revealed is marked by FeaturePage's outline, never by this bar. */
+.asset-highlight {
+  background: var(--asset-highlight);
+}
+/* The unread bar stays beside the time, independent of the navigation highlight. */
 .feature-row :deep(.feature-row-line) {
   position: relative;
 }

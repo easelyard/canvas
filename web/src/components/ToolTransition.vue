@@ -1,29 +1,36 @@
 <script setup lang="ts">
 import { useReducedMotion } from '../composables/reduced-motion'
 
-// A row of tools whose members come and go: one that leaves fades where it stands while the rest
-// slide to their new places, and one that comes fades in. Rows of tools that change with what they
-// act on (a header's shortcuts, a file's text tools, the touch keyboard's) use this one motion. The
-// row is its parent's: this adds no element, so its children are the row's items. A leaving tool
-// keeps its painted box (absolute, so the others can take its place), which needs a positioned
-// row. It keeps its distance from the row's end: a header's tools sit at its end, and their row
-// narrows from the start as one leaves. A row whose tools fold away for lack of room (a touch
-// header) is `still`: a folding tool goes at once, never lingering over the camera's place.
-defineProps<{ still?: boolean }>()
+// Pin leaving tools to the stationary edge while the remaining tools slide into place.
+// Header actions align right and the floating canvas toolbar aligns left.
+const { still, anchor = 'right' } = defineProps<{ still?: boolean; anchor?: 'left' | 'right' }>()
 const reduced = useReducedMotion()
 
+// Vue removes siblings in sequence. Measure them together before the first one leaves flex layout.
+const boxes = new Map<Element, { x: number; top: number; width: number }>()
 function pin(element: Element) {
-  const item = element as HTMLElement
-  const row = item.offsetParent as HTMLElement | null
-  Object.assign(item.style, {
-    right: `${(row?.clientWidth ?? 0) - item.offsetLeft - item.offsetWidth}px`,
-    top: `${item.offsetTop}px`,
-    width: `${item.offsetWidth}px`,
+  if (still || reduced.value || !element.parentElement) return
+  if (!boxes.size) {
+    const row = element.parentElement
+    for (const item of row.children) {
+      if (!(item instanceof HTMLElement)) continue
+      const x =
+        anchor === 'left' ? item.offsetLeft : row.clientWidth - item.offsetLeft - item.offsetWidth
+      boxes.set(item, { x, top: item.offsetTop, width: item.offsetWidth })
+    }
+    queueMicrotask(() => boxes.clear())
+  }
+  const box = boxes.get(element)
+  if (!box) return
+  Object.assign((element as HTMLElement).style, {
+    [anchor]: `${box.x}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
   })
 }
 function unpin(element: Element) {
   const item = element as HTMLElement
-  item.style.removeProperty('right')
+  item.style.removeProperty(anchor)
   item.style.removeProperty('top')
   item.style.removeProperty('width')
 }

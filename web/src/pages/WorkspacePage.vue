@@ -121,7 +121,9 @@ watch(
       <RouterView
         v-if="shell.featurePage && scene.view.features.includes(shell.featurePage)"
         class="workspace-page"
-        v-bind="shell.featurePage === 'assets' ? scene.reveal.assetFocus.value : undefined"
+        v-bind="
+          shell.featurePage === 'assets' ? { focus: scene.reveal.assetFocus.value } : undefined
+        "
       />
     </main>
     <WorkspaceSidebar>

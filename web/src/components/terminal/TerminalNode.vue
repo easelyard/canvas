@@ -441,8 +441,7 @@ const assets = useAssets()
 const showAssets = computed(() => assets.enabled.value && !showApp.value && !closed.value)
 const assetsOpen = ref(false)
 /** Asset pushed to this terminal and opened from its notice, scrolled into view and expanded. */
-const assetsFocus = ref<string>()
-const assetsFocusSeq = ref(0)
+const assetsFocus = ref<{ assetId: string }>()
 /** When the list opened: its skeleton counts its wait from here, not from when it mounted. */
 const assetsShownAt = ref(0)
 const assetsUnseen = computed(() => !assetsOpen.value && assets.unseen(props.data.terminalId))
@@ -718,8 +717,7 @@ watch(scene.reveal.terminalAssets, (request) => {
   )
     return
   if (!assetsOpen.value) assetsShownAt.value = Date.now()
-  assetsFocus.value = request.assetId
-  assetsFocusSeq.value = request.seq
+  assetsFocus.value = request
   assetsOpen.value = true
   closeComposer()
 })
@@ -1135,7 +1133,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
             compact
             raised
             :focus="assetsFocus"
-            :focus-seq="assetsFocusSeq"
             :since="assetsShownAt"
             :window="{ runtimeId: data.runtimeId, terminalId: data.terminalId }"
           />

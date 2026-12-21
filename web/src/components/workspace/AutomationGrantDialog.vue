@@ -109,10 +109,6 @@ async function add() {
         <WindowPickerTree
           v-if="kind === 'terminal'"
           v-model:selected="selected"
-          :fresh="workspace.freshStatuses"
-          :connections="workspace.connections"
-          :runtimes="workspace.runtimes"
-          :topology="workspace.topology"
           :query="search"
           :existing="existing"
         />

@@ -160,8 +160,6 @@ html {
    heading up with the names. */
 :root {
   --asset-row-pad: 0.625rem;
-  --asset-row-gap: 0.375rem;
-  --asset-twistie: 1rem;
 }
 /* A Feature's page lies over the canvas, which stays mounted and keeps its place. */
 .workspace-page {

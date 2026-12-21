@@ -48,6 +48,8 @@
 :root {
   font-size: 13px;
   --terminal-bg: #111317;
+  /* Resolve the app accent here, before cards apply their own status colours. */
+  --asset-highlight: color-mix(in srgb, var(--ui-primary) 10%, transparent);
 }
 :root,
 .light {

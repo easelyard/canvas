@@ -48,16 +48,14 @@ export function useWindowReveal(scene: CanvasScene) {
     mode: 'maximized' | 'canvas'
     terminalId: string
     assetId: string
-    seq: number
   }>()
-  const assetFocus = shallowRef<{ focus: string; focusSeq: number }>()
+  const assetFocus = shallowRef<{ assetId: string }>()
   watch(
     () => shell.featurePage,
     () => {
       assetFocus.value = undefined
     },
   )
-  let assetRevealSeq = 0
   let intent = 0
 
   function cancel() {
@@ -211,7 +209,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!isCurrentApi(context)) return
     await scene.route.feature(feature, feature === 'assets' ? undefined : focusId)
     if (feature === 'assets' && shell.featurePage === 'assets' && isCurrentApi(context))
-      assetFocus.value = focusId ? { focus: focusId, focusSeq: ++assetRevealSeq } : undefined
+      assetFocus.value = focusId ? { assetId: focusId } : undefined
   }
   /** Opens the global Assets page on `assetId`, closing any maximized overlay first. */
   async function openAssetPage(assetId: string) {
@@ -260,12 +258,7 @@ export function useWindowReveal(scene: CanvasScene) {
         )
           return
       }
-      terminalAssets.value = {
-        mode: action.mode,
-        terminalId: action.terminalId,
-        assetId: action.assetId,
-        seq: ++assetRevealSeq,
-      }
+      terminalAssets.value = action
       return
     }
     await openFeaturePage('assets', action.assetId, { fromNotice: true })

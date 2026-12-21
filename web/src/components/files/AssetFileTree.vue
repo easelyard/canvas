@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import UTree, { type TreeItem } from '@nuxt/ui/components/Tree.vue'
+import UTree from '@nuxt/ui/components/Tree.vue'
 import type { AssetFileView } from '../../../../shared/assets'
 import FileIcon from './FileIcon.vue'
 import AssetFileGrid from './AssetFileGrid.vue'
@@ -101,13 +101,10 @@ function summary(row: AssetTreeNode) {
   if (props.card || !row.children || items.value[0]?.key !== row.key) return ''
   return !props.icons && props.files.length === 1 ? '' : assetHolding(asset.value)
 }
-// Slot items arrive as the stock TreeItem type.
-const node = (item: unknown) => item as AssetTreeNode
 // No selection mark: a file opens; Enter opens or closes a folder, as a click already does.
-function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
+function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode) {
   event.preventDefault()
   read({ id: props.id, unread: !!props.unread })
-  const row = node(item)
   if (row.file) emit('open', row.file)
   else if (event.detail.originalEvent.type !== 'click')
     folders.setOpen(props.id, [[row.key, !folders.isOpen(props.id, row.key)]])
@@ -121,50 +118,44 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
       v-model:expanded="expanded"
       :items="items"
       :as="{ link: 'div' }"
-      :get-key="(item) => node(item).key"
+      :get-key="(item) => item.key"
       color="neutral"
       :size="touch ? 'md' : 'sm'"
       :ui="{
-        link: ['asset-row-link items-start px-(--asset-row-pad) gap-(--asset-row-gap)'],
+        link: 'asset-row-link min-w-0 items-start',
         linkLabel:
           'asset-row-label relative block min-w-0 flex-1 overflow-visible whitespace-normal',
         // The details live in the label (below); Nuxt UI's own chevron stays out of sight.
         linkTrailing: 'hidden',
         // Children arrive with a short fade, as an explorer's do; closing is immediate.
-        listWithChildren: 'asset-tree-group',
+        listWithChildren: 'asset-tree-group border-scene',
       }"
       @select="select"
     >
-      <template #item-leading="{ item, expanded: isOpen }">
-        <template v-if="keys.length">
+      <template #item-leading="{ item, expanded: isOpen, ui }">
+        <span v-if="keys.length" class="asset-twistie flex h-[1lh] flex-none items-center">
           <UIcon
             v-if="item.children"
             name="i-lucide-chevron-right"
-            class="asset-twistie"
-            :class="{ open: isOpen }"
+            :class="[ui.linkLeadingIcon(), { 'rotate-90': isOpen }]"
+            class="text-dimmed motion-safe:transition-transform"
           />
-          <span v-else class="asset-twistie" />
-        </template>
+          <span v-else :class="ui.linkLeadingIcon()" />
+        </span>
         <!-- Every leading icon is FileIcon's 16px, the Asset's own too, so labels line up. -->
         <UIcon
-          v-if="node(item).key === ASSET_ROOT && !node(item).icon"
+          v-if="item.key === ASSET_ROOT && !item.icon"
           name="i-lucide-package"
           class="asset-row-icon size-[16px] shrink-0 text-dimmed"
         />
-        <FileIcon
-          v-else
-          class="asset-row-icon"
-          :name="nodeIcon(node(item))"
-          :open="isOpen"
-          :size="16"
-        />
+        <FileIcon v-else class="asset-row-icon" :name="nodeIcon(item)" :open="isOpen" />
       </template>
       <!-- The details end the name's last line, as a chat message's time does: an unseen copy holds
            their room after the name, and they stand at the end of the line the copy lands on. -->
       <template #item-label="{ item }">
         <span class="asset-row-head">
           <span
-            v-if="icons && view.trail.value.length && node(item).key === root.key"
+            v-if="icons && view.trail.value.length && item.key === root.key"
             class="asset-crumbs"
           >
             <button
@@ -197,21 +188,19 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
             v-else
             class="asset-row-name"
             :title="
-              node(item).file?.path ??
-              (node(item).key === ASSET_ROOT
-                ? name?.trim() || item.label
-                : folderPath(node(item).key))
+              item.file?.path ??
+              (item.key === ASSET_ROOT ? name?.trim() || item.label : folderPath(item.key))
             "
           >
             {{ item.label }}
           </span>
-          <span v-if="details(node(item))" class="asset-row-room" aria-hidden="true">
-            {{ details(node(item)) }}
+          <span v-if="details(item)" class="asset-row-room" aria-hidden="true">
+            {{ details(item) }}
           </span>
-          <span v-if="details(node(item))" class="asset-row-detail">{{ details(node(item)) }}</span>
+          <span v-if="details(item)" class="asset-row-detail">{{ details(item) }}</span>
         </span>
         <span
-          v-if="!icons && described && node(item).key === rootKey"
+          v-if="!icons && described && item.key === rootKey"
           class="asset-row-description"
           :title="described"
         >
@@ -219,30 +208,21 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
         </span>
       </template>
     </UTree>
-    <AssetFileGrid
-      v-if="icons && open"
-      class="asset-icons-grid"
-      :nodes="view.shown.value"
-      :captions="!root.icon"
-      @open="emit('open', $event)"
-      @enter="go"
-      @up="view.up"
-    />
+    <!-- Start the tiles under the root icon, past the tree's arrow and gap. -->
+    <div v-if="icons && open" class="pt-[4px] pb-[6px]" :class="touch ? 'ps-9' : 'ps-8'">
+      <AssetFileGrid
+        :nodes="view.shown.value"
+        :captions="!root.icon"
+        @open="emit('open', $event)"
+        @enter="go"
+        @up="view.up"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* One row for every list and layout: a phone reads it at its own text size with the desktop's
-   padding and indent, so a list is as dense there as on the desktop. The row geometry is shared
-   (style.css): rows pad their content by --asset-row-pad, so the tiles below and a list's own lines
-   start where a row's content does. */
 .asset-file-tree {
-  min-width: 0;
-}
-/* A name is shown whole: a long one wraps, never past the row or out of sight. Its count and size
-   end its last line, at the row's end, as a chat message's time ends its text: a name that fits
-   beside them keeps one line, sizes read down one column, and a wrapped name reads on to them. */
-.asset-file-tree :deep(.asset-row-link) {
   min-width: 0;
 }
 /* The name's line: the name, the room its details take after it, and the details at that line's
@@ -306,6 +286,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
    so nothing chases it, and the eye follows the twistie's turn. Closing is immediate, as folding
    away needs nothing. */
 .asset-file-tree :deep(.asset-tree-group) {
+  /* UTree places the start of its 1px border on the icon's centre. */
+  position: relative;
+  inset-inline-start: -0.5px;
   animation: asset-tree-in var(--duration) ease-out;
 }
 @keyframes asset-tree-in {
@@ -317,23 +300,6 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
 @media (prefers-reduced-motion: reduce) {
   .asset-file-tree :deep(.asset-tree-group) {
     animation: none;
-  }
-}
-/* VSCode's twistie: a chevron that turns down as its folder opens; files keep its column. */
-.asset-twistie {
-  flex: none;
-  width: var(--asset-twistie);
-  height: var(--asset-twistie);
-  margin-block: calc((1lh - var(--asset-twistie)) / 2);
-  color: var(--ui-text-dimmed);
-  transition: transform var(--duration) ease-out;
-}
-.asset-twistie.open {
-  transform: rotate(90deg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .asset-twistie {
-    transition: none;
   }
 }
 /* The breadcrumb in an icon view's row: earlier folders go back there, the last is where it stands. */
@@ -354,8 +320,5 @@ function select(event: CustomEvent<{ originalEvent: Event }>, item: TreeItem) {
   height: 0.875rem;
   margin-inline: 2px;
   color: var(--ui-text-dimmed);
-}
-.asset-icons-grid {
-  padding: 4px 0 6px calc(var(--asset-row-pad) + var(--asset-twistie) + var(--asset-row-gap));
 }
 </style>

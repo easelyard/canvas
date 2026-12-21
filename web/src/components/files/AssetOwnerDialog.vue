@@ -59,11 +59,7 @@ async function submit() {
         />
         <WindowPickerTree
           v-model:selected="selected"
-          :connections="workspace.connections"
-          :runtimes="workspace.runtimes"
-          :topology="workspace.topology"
           :query="search"
-          :fresh="workspace.freshStatuses"
           :single="{ none: t('assets.unlinked') }"
         />
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />

@@ -93,10 +93,6 @@ function keepSearching(event: KeyboardEvent) {
         <WindowPickerTree
           v-if="workspace.topologyLoaded"
           v-model:selected="selected"
-          :fresh="workspace.freshStatuses"
-          :connections="workspace.connections"
-          :runtimes="workspace.runtimes"
-          :topology="workspace.topology"
           :query="search"
           :existing="existing"
         />
