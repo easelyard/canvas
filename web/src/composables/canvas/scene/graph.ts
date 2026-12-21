@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch } from 'vue'
+import { computed, toRaw, watch } from 'vue'
 import { dequal } from 'dequal/lite'
 import type { Node, NodePositionChange } from '@vue-flow/core'
 import { useEventListener, useMousePressed, useTimeoutFn } from '@vueuse/core'
@@ -36,11 +36,6 @@ export function useCanvasGraph(scene: CanvasScene) {
   const { workspace, edits, view, shell, flow } = scene
   const { t, n, locale } = useI18n()
   const { nodes, setNodes, findNode, ariaLiveMessage } = flow
-  /** Bumped to remount VueFlow after a maximized card returns to the canvas. */
-  const key = ref(0)
-  /** The first camera for this canvas has been applied; reorders may animate from here. */
-  let presented = false
-
   /** The window Overview keeps listed although the filter would hide it. */
   const interaction = computed(() => {
     if (scene.kind.value !== 'overview') return
@@ -381,8 +376,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       scene.kind.value === 'overview' &&
       workspace.pageVisible &&
       !scene.focus.maximized.value &&
-      !scene.route.request.value &&
-      presented,
+      !scene.route.request.value,
     blocked: () =>
       scene.menus.minimap.value ||
       pointerDown.value ||
@@ -458,7 +452,6 @@ export function useCanvasGraph(scene: CanvasScene) {
   )
 
   return {
-    key,
     nodes,
     interaction,
     visibleOverview,
@@ -470,12 +463,6 @@ export function useCanvasGraph(scene: CanvasScene) {
     rebuild,
     announceMove,
     pinRing,
-    remount: () => key.value++,
-    /** Reorders animate only once this canvas has been shown at its first camera. */
-    setPresented(value: boolean) {
-      presented = value
-    },
-    presented: () => presented,
     /** A terminal card as the plain canvas node it stands for. */
     terminalOf(id: string): TerminalCanvasNode | undefined {
       const node = findNode(id)

@@ -3,7 +3,7 @@ import type { Node } from '@vue-flow/core'
 import type { CanvasScene } from './scene.ts'
 
 interface Morph {
-  phase: 'leave' | 'wait' | 'enter'
+  phase: 'leave' | 'enter'
   /** Vertical travel in pixels; its sign follows the canvases' sidebar order. */
   shift: number
   /** A window that jumps between canvases stays still while the rest moves. */
@@ -30,7 +30,7 @@ export function useCanvasMorph(scene: CanvasScene) {
       .filter((animation) => {
         // An anchored window may be the only card. Its jump buttons still fade out.
         if (animation instanceof CSSAnimation)
-          return animation.animationName === 'canvas-morph-fade-out'
+          return ['canvas-morph-in', 'canvas-morph-fade-out'].includes(animation.animationName)
         if (!(animation instanceof CSSTransition) || !(animation.effect instanceof KeyframeEffect))
           return false
         const target = animation.effect.target
@@ -46,7 +46,7 @@ export function useCanvasMorph(scene: CanvasScene) {
   }
   const presentable = () =>
     !scene.shell.featurePage &&
-    scene.graph.presented() &&
+    !scene.route.request.value &&
     scene.workspace.topologyLoaded &&
     scene.workspace.pageVisible &&
     !scene.reducedMotion.value
@@ -69,21 +69,16 @@ export function useCanvasMorph(scene: CanvasScene) {
     }
     state.value = morph
     await finished()
-    if (state.value !== morph) return false
-    state.value = { ...morph, phase: 'wait' }
-    return true
+    return state.value === morph
   }
-  /** The destination has its camera: let it enter. */
-  function complete() {
-    scene.graph.setPresented(true)
+  /** Reveal the destination as soon as the route changes, independently of measurement. */
+  function enter() {
     const morph = state.value
-    if (!morph || morph.phase !== 'wait') return
+    if (morph?.phase !== 'leave') return
     if (scene.reducedMotion.value || !scene.workspace.pageVisible) {
       cancel()
       return
     }
-    // Commit the hidden starting position even if the new camera was ready in the same frame.
-    scene.surface.value?.getAnimations()
     const entering = (state.value = { ...morph, phase: 'enter' })
     void finished().then(() => {
       if (state.value === entering) state.value = undefined
@@ -99,7 +94,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     state,
     cancel,
     leave,
-    complete,
+    enter,
     nodeClass(node: Node) {
       if (node.id === state.value?.anchor?.terminalId) return 'canvas-morph-anchor'
     },

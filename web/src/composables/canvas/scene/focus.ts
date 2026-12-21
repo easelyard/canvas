@@ -76,7 +76,6 @@ export function useCardFocus(scene: CanvasScene) {
   async function restore() {
     const context = apiContext(),
       canvasId = scene.route.canvasId.value
-    scene.graph.remount()
     await nextTick()
     if (!isCurrentApi(context) || scene.route.canvasId.value !== canvasId || maximized.value) return
     await scene.camera.restore()

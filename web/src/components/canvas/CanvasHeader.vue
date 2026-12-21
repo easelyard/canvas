@@ -307,7 +307,7 @@ const menuUi = ref({
       />
       <div
         class="canvas-heading flex min-w-0 items-center gap-2"
-        :inert="scene.morph.state.value && scene.morph.state.value.phase !== 'enter'"
+        :inert="scene.morph.state.value?.phase === 'leave'"
       >
         <h1 v-if="workspace.state" class="truncate text-sm font-medium" :title="title">
           {{ title }}

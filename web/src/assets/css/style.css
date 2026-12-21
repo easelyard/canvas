@@ -576,7 +576,7 @@ html {
 .canvas-morph-leave {
   --canvas-motion: 140ms cubic-bezier(0.4, 0, 1, 1);
 }
-:is(.canvas-morph-leave, .canvas-morph-wait, .has-feature-page) {
+:is(.canvas-morph-leave, .has-feature-page) {
   --mica-mask: 100%;
 }
 /* Fade the same wallpaper into each surface's own base color. */
@@ -1033,16 +1033,16 @@ html {
   overscroll-behavior: contain;
 }
 
-/* The destination starts on the other side of the stage while its camera settles.
-   Transitions continue from the current frame when another switch interrupts entry. */
-.canvas-morph-wait :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
-  opacity: 0;
-  translate: 0 var(--canvas-morph-shift);
-}
-:is(.canvas-morph-leave, .canvas-morph-wait) :is(.canvas-background, .canvas-heading) {
-  opacity: 0;
+@keyframes canvas-morph-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--canvas-morph-shift);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .canvas-morph-leave :is(.canvas-background, .canvas-heading) {
+    opacity: 0;
+  }
   .canvas-morph-leave :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state),
   .canvas-morph-leave .focus-overlay > article {
     opacity: 0;
@@ -1050,7 +1050,7 @@ html {
     transition: opacity var(--canvas-motion), translate var(--canvas-motion);
   }
   .canvas-morph-enter :is(.vue-flow__node:not(.canvas-morph-anchor), .empty-state) {
-    transition: opacity var(--canvas-motion), translate var(--canvas-motion);
+    animation: canvas-morph-in var(--canvas-motion);
   }
   .canvas-heading,
   .canvas-background {
@@ -1062,12 +1062,12 @@ html {
     }
   }
   /* Jump buttons hide while their window moves, so a fast double click cannot skip a canvas. */
-  :is(.canvas-morph-leave, .canvas-morph-wait, .canvas-morph-enter)
+  :is(.canvas-morph-leave, .canvas-morph-enter)
     :is(.card-previous-canvas, .card-next-canvas) {
     animation: canvas-morph-fade-out 100ms ease-in forwards;
     pointer-events: none;
   }
-  .app-shell:not(.canvas-morph-leave, .canvas-morph-wait, .canvas-morph-enter)
+  .app-shell:not(.canvas-morph-leave, .canvas-morph-enter)
     :is(.card-previous-canvas, .card-next-canvas) {
     animation: canvas-morph-fade-in 180ms ease-out both;
   }

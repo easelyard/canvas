@@ -21,7 +21,7 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 // The graph itself: cards on a pannable surface, with its editor and empty states.
 const { t } = useI18n()
 const scene = useCanvasScene()
-const { workspace, shell, view, camera, graph, layout, paging, focus } = scene
+const { workspace, shell, view, camera, layout, paging, focus } = scene
 const { nodes, getViewport } = scene.flow
 const navigation = camera.navigation
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
@@ -179,7 +179,6 @@ const empty = computed(() => {
       <!-- A maximized card takes the terminal views with it, so the graph steps aside. -->
       <VueFlow
         v-if="contentFontReady && nodes.length && !focus.maximized.value"
-        :key="graph.key.value"
         :style="{ '--card-resize-hit': `${8 / Math.min(getViewport().zoom, 1)}px` }"
         :snap-to-grid="false"
         :apply-default="false"
@@ -203,7 +202,6 @@ const empty = computed(() => {
         @node-drag-stop="layout.dragStop"
         @move-start="camera.halt()"
         @move-end="camera.landed()"
-        @init="camera.restore()"
         @nodes-initialized="camera.nodesInitialized"
         @nodes-change="layout.change"
       >

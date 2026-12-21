@@ -1,7 +1,7 @@
 import { inputKind, logIdentifier, logType } from '../../../../shared/log-line.ts'
 import type { LogId } from '../../../../shared/log-line.ts'
 import { log, logging, sawServer } from '../diagnostics/log.ts'
-import { LinkWatch, Outbox, type Stamp, type StallReason } from './link-watch.ts'
+import { LinkWatch, Outbox, type Stamp } from './link-watch.ts'
 import type { TerminalView } from './terminal-view.ts'
 
 /**
@@ -64,7 +64,7 @@ const stampOf = (message: Record<string, unknown>): Stamp | undefined => {
 }
 
 /** Where the browser's network changes: another kind of link, or back online. */
-export function followNetwork(changed: () => void): () => void {
+function followNetwork(changed: () => void): () => void {
   const connection = (
     navigator as Navigator & {
       connection?: EventTarget & { type?: string }
@@ -117,6 +117,7 @@ export class TerminalChannels {
     this.socket = socket
     this.idle = idle
     this.page = page
+    const probe = () => this.write({ type: 'ping' })
     this.watch = new LinkWatch(
       {
         oldest: () => this.outbox?.oldest,
@@ -124,13 +125,15 @@ export class TerminalChannels {
         visible: () => page.visible(),
         watching: () =>
           [...this.channels.values()].some(({ resumed, events }) => resumed && events.watching?.()),
-        probe: () => this.write({ type: 'ping' }),
+        probe,
         doubt: (on) => this.doubt(on),
-        stalled: (reason) => this.abandon(reason),
+        stalled: () => this.abandon(),
       },
       () => page.now(),
     )
-    this.unfollow = page.onNetwork?.(() => this.watch.network())
+    this.unfollow = page.onNetwork?.(() => {
+      if (socket.readyState === socket.OPEN && !this.outbox?.oldest) probe()
+    })
     socket.binaryType = 'arraybuffer'
     // The server expects the token first.
     socket.onopen = () => {
@@ -205,14 +208,13 @@ export class TerminalChannels {
     for (const { events } of this.channels.values()) events.doubted?.(on)
   }
   /** Gives the stuck socket up. What still arrives on it is nobody's. */
-  private abandon(reason: StallReason) {
+  private abandon() {
     const open = [...this.channels.values()]
     if (!open.length) return
     const oldest = this.outbox?.oldest
     log('stall', {
       socket: this.name,
       state: 'stalled',
-      reason,
       waited: oldest ? this.page.now() - oldest.at : undefined,
       windows: open.length,
     })

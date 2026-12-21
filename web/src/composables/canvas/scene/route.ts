@@ -110,10 +110,9 @@ export function useCanvasRoute() {
     },
     /** The request reached its camera: the address now names where the view actually is. */
     restored(applied: CanvasRequest | undefined, actual: CanvasLocation) {
-      if (request.value !== applied || actual.instance !== instanceId.value) return false
+      if (request.value !== applied || actual.instance !== instanceId.value) return
       request.value = undefined
       void write(actual)
-      return true
     },
   }
 }

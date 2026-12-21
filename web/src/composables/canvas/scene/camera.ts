@@ -2,6 +2,7 @@ import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { dequal } from 'dequal/lite'
 import {
   getNodesInside,
+  useNodesInitialized,
   type Node,
   type TransitionOptions,
   type ViewportTransform,
@@ -40,9 +41,11 @@ export function useCanvasCamera(scene: CanvasScene) {
     width: node.data.width,
     height: node.data.height,
   })
-  /** The canvas whose first camera is still being applied; nothing is saved meanwhile. */
-  let pending = ''
-  let restoration = 0
+  const measured = useNodesInitialized()
+  const ready = computed(
+    () => !nodes.value.length || (flow.viewportHelper.value.viewportInitialized && measured.value),
+  )
+  let pending: { animate: boolean; waiting: boolean } | undefined
   let frame: CanvasFrame | undefined
   let resizeFrame = 0
 
@@ -304,10 +307,9 @@ export function useCanvasCamera(scene: CanvasScene) {
     return scene.route.save(location(), remember)
   }
   function settled(request: typeof scene.route.request.value) {
-    pending = ''
+    pending = undefined
     frame = canvasFrame(scene.surface.value)
-    if (!scene.route.restored(request, location())) return
-    scene.morph.complete()
+    scene.route.restored(request, location())
   }
   /** Apply the open request, or this canvas's remembered view, once its nodes are measured. */
   async function restore(animate = false) {
@@ -316,25 +318,29 @@ export function useCanvasCamera(scene: CanvasScene) {
     if (!session.authenticated || !workspace.topologyLoaded) return
     const id = scene.route.canvasId.value,
       instance = activeInstance.value.id
-    const attempt = ++restoration
+    const attempt = { animate, waiting: false }
+    pending = attempt
     const current = () =>
-      attempt === restoration &&
+      pending === attempt &&
+      request === scene.route.request.value &&
       id === scene.route.canvasId.value &&
       instance === activeInstance.value.id
-    pending = id
     await nextTick()
-    if (!current() || request !== scene.route.request.value) return
+    if (!current()) return
     const area = scene.paging.frame()
-    if (!area) return
     const anchor = request?.anchor
     const anchored = anchor && findNode(anchor.terminalId)
-    // Node positions are known before measurement, so the jump never paints the
-    // destination at another camera. Restoration completes once nodes are ready.
-    if (anchored) await setViewport(anchoredViewport(anchor, anchored.position))
-    else if (anchor) scene.reveal.cancelJump()
-    if (nodes.value.length && !flow.areNodesInitialized.value) return
-    if (anchored) {
+    // A shared terminal already has a position. Align it before the first paint.
+    if (anchored && area && flow.viewportHelper.value.viewportInitialized) {
+      await setViewport(anchoredViewport(anchor, anchored.position))
       if (!current()) return
+    } else if (anchor && !anchored) scene.reveal.cancelJump()
+    if (!nodes.value.length) return settled(request)
+    if (!area || !ready.value) {
+      attempt.waiting = true
+      return
+    }
+    if (anchored) {
       settled(request)
       scene.reveal.finishJump(anchored)
       return
@@ -369,17 +375,27 @@ export function useCanvasCamera(scene: CanvasScene) {
     } else {
       const viewport = saved?.camera && viewportFromCamera(saved.camera, area)
       if (viewport) await panTo(viewport, animate)
-      else if (nodes.value.length) await fitAll(animate ? 200 : 0)
-      else await panTo({ x: area.width / 2, y: area.height / 2, zoom: 1 }, false)
+      else await fitAll(animate ? 200 : 0)
     }
     if (!current()) return
     settled(request)
     if (animate && !interrupt) scene.presence.activity('', true)
     void scene.reveal.show()
   }
-  /** VueFlow measured new nodes: finish a waiting restoration, then pending focus requests. */
+  // Both a newly measurable surface and an empty graph can end the wait.
+  function resume() {
+    if (pending?.waiting && ready.value) void restore(pending.animate)
+  }
+  watch(ready, resume, { flush: 'post' })
+  // The first card mounts the viewport even when the route has not changed.
+  watch(
+    flow.vueFlowRef,
+    (element) => {
+      if (element && !pending) void restore()
+    },
+    { flush: 'post' },
+  )
   function nodesInitialized() {
-    if (pending === scene.route.canvasId.value) void restore()
     // VueFlow mounts new node components after its own node-store update.
     // Waiting for that mount keeps focus from falling back to the document body.
     void nextTick().then(() => {
@@ -393,7 +409,7 @@ export function useCanvasCamera(scene: CanvasScene) {
   function queueResize() {
     cancelAnimationFrame(resizeFrame)
     resizeFrame = requestAnimationFrame(() => {
-      if (pending) return
+      if (pending) return resume()
       if (scene.paging.active.value) {
         void scene.paging.fit()
         return

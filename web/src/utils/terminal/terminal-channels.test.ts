@@ -102,6 +102,7 @@ test('the socket authenticates once, then opens the channels asked for before an
     a = f.channels.open(node('a'), view('view-000a'), listener().events)
   assert.equal(a.open, false)
   assert.equal(a.send({ type: 'focus' }), false, 'nothing is sent before the socket opens')
+  f.network()
   f.socket.accept()
   const b = f.channels.open(node('b'), view('view-000b'), listener().events)
   assert.deepEqual(f.socket.sent, [
@@ -446,10 +447,15 @@ test('a hidden page judges nothing; shown again, it asks afresh', () => {
   assert.deepEqual(f.a.log, [], 'the wait starts on return')
 })
 
-test('another network gives the socket up at once', () => {
+test('a network change probes an idle socket once and keeps it if it answers', () => {
   const f = linked()
   f.network()
-  assert.deepEqual(f.a.log, ['stalled'])
+  f.network()
+  assert.deepEqual(f.socket.sent, [{ type: 'ping' }])
+  f.socket.json({ type: 'ack' })
+  f.pass(8 * TIMEOUT)
+  assert.deepEqual(f.a.log, [])
+  assert.equal(f.connection.open, true)
 })
 
 test('silence is questioned only under a working agent', () => {

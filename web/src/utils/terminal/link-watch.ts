@@ -15,11 +15,10 @@
  *   second, and the server's ack delay (RFC 9002). It doubles with each one that passes without
  *   progress.
  * - After one timeout the socket is probed; after the second the link is in doubt, and the
- *   terminal says so and takes no input; after the third (RFC 1122's first threshold), or a
- *   change of network, the socket is given up for a new one.
- * - With nothing owed, the socket is asked only while a visible window shows a working agent,
- *   whose silence is itself suspicious. While another transfer shares the way up, such as an
- *   upload, nothing is judged.
+ *   terminal says so and takes no input; after the third (RFC 1122's first threshold), the socket
+ *   is given up for a new one.
+ * - An idle socket is probed on network changes or when a visible window shows a working agent
+ *   that falls silent. While another transfer shares the way up, such as an upload, nothing is judged.
  */
 
 /** RFC 6298 §2.4: a timeout shorter than a second is rounded up to one. */
@@ -105,7 +104,6 @@ export class Outbox {
   }
 }
 
-export type StallReason = 'silent' | 'network'
 interface Link {
   oldest(): { at: number } | undefined
   /** Something else shares the way up and may hold it, such as an upload. */
@@ -117,7 +115,7 @@ interface Link {
   /** Sends a message only to have it acknowledged. */
   probe(): void
   doubt(on: boolean): void
-  stalled(reason: StallReason): void
+  stalled(): void
 }
 
 /** Judges one socket by the progress of what was sent on it. */
@@ -172,10 +170,6 @@ export class LinkWatch {
     if (this.link.oldest()) this.link.probe()
     else this.schedule()
   }
-  /** The browser moved to another network, where the socket's path is gone. */
-  network() {
-    if (!this.ended) this.link.stalled('network')
-  }
   stop() {
     this.ended = true
     clearTimeout(this.timer)
@@ -213,7 +207,7 @@ export class LinkWatch {
     if (!this.link.oldest()) return this.link.probe()
     this.failures++
     this.waitFrom = now
-    if (this.failures >= ATTEMPTS) return this.link.stalled('silent')
+    if (this.failures >= ATTEMPTS) return this.link.stalled()
     if (this.failures === 1) this.link.probe()
     else if (!this.doubted) {
       this.doubted = true
