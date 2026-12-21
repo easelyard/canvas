@@ -108,7 +108,6 @@ export default {
     unavailable: 'Pane unavailable',
   },
   status: {
-    error: 'Error',
     attention: 'Needs attention',
     working: 'Running',
     done: 'Completed',

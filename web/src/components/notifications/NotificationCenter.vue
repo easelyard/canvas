@@ -42,7 +42,6 @@ const props = defineProps<{
   instanceId: string
   serverInstanceId: string
   topology: RuntimeSnapshot[]
-  displayTopology: RuntimeSnapshot[]
   focus?: PaneFocus
   actionsAvailable: boolean
   refresh(): Promise<void>
@@ -86,12 +85,11 @@ const pending = new Map<
 >()
 let timer: ReturnType<typeof setTimeout> | undefined,
   disposed = false
-const summary = computed(() => attentionSummary(props.displayTopology, agentMuted))
+const summary = computed(() => attentionSummary(props.topology, agentMuted))
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
 const originalIcon = `${import.meta.env.BASE_URL}icons/canvas.svg`
 // The favicon is a standalone SVG on a permanently dark tile.
 const badgeColors = {
-  error: '#f38ba8',
   attention: '#f38ba8',
   working: '#f9e2af',
   done: '#94e2d5',
@@ -99,7 +97,7 @@ const badgeColors = {
   unknown: '#6c7086',
 }
 const favicon = computed(() => {
-  const status = faviconStatus(props.displayTopology, agentMuted)
+  const status = faviconStatus(props.topology, agentMuted)
   return status
     ? `data:image/svg+xml,${encodeURIComponent(
         canvasIcon.replace(
@@ -342,12 +340,6 @@ function reconcile() {
         item.expires = now + 3000
       }
       if (now < item.notBefore) continue
-      if (
-        item.focus &&
-        item.event.completion &&
-        !sameCompletion(item.event.completion, props.focus?.painted)
-      )
-        continue
       pending.delete(key)
       show({ ...item.event, terminalId: target.window.id }, item.focus)
     } else if (item.notBefore !== undefined || !online(item.event.runtimeId)) pending.delete(key)

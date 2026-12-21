@@ -5,6 +5,8 @@ import { apiContext, isCurrentApi } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { notificationSurface } from '../../notifications/notification-surface.ts'
 import { notificationTarget } from '../../../utils/notifications/notification-model.ts'
+import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
+import { windowAutomation } from '../../terminal/window-automation.ts'
 import { terminalReadFocus } from '../../terminal/terminal-read-focus.ts'
 import { capturedApp } from '../../terminal/capture.ts'
 import { focusPane, focusWindow } from '../../terminal/terminals.ts'
@@ -32,11 +34,8 @@ export function useWindowReveal(scene: CanvasScene) {
   const { findNode, getViewport, getNodesInitialized } = flow
   /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
   const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
-  /** A desktop terminal that takes keyboard focus as soon as it is connected and visible. */
-  const focus = shallowRef<{
-    canvasId: string
-    terminalId: string
-  }>()
+  /** A named pane can belong to a terminal that is still mounting. */
+  const focus = shallowRef<{ target: WindowTarget; requested?: boolean }>()
   /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
   const jumping = shallowRef<{
     canvasId: string
@@ -64,6 +63,8 @@ export function useWindowReveal(scene: CanvasScene) {
   function cancel() {
     intent++
     reveal.value = undefined
+    if (focus.value && focus.value.target === scene.focus.selected.value)
+      scene.focus.selected.value = undefined
     focus.value = undefined
     terminalAssets.value = undefined
   }
@@ -112,7 +113,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (isCurrentApi(context) && started === intent) void show()
   }
   /** The canvas where this browser last used the window; Overview if it never has. */
-  async function goToWindow(target: TerminalRef) {
+  async function goToWindow(target: WindowTarget) {
     if (!workspace.state) return
     await goTo(
       lastWindowCanvas(
@@ -144,15 +145,9 @@ export function useWindowReveal(scene: CanvasScene) {
     // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
     if (!(await scene.camera.show(card, animate && !shell.mobile)) || reveal.value !== settled)
       return
-    const { paneId, ...window } = request.target
-    scene.focus.selected.value = window
-    // A pane named by the place the user came from (an agent in a list) becomes the window's
-    // focused pane first, as a press on it would: reading follows the focused pane.
-    if (paneId) await focusPane({ ...window, runtimeId: card.data.runtimeId }, paneId)
-    if (reveal.value !== settled) return
-    // A touch terminal is used maximized, and takes focus itself when that view opens.
+    if (windowAutomation(card.id)?.takeover || capturedApp(card.id)?.visible) return
+    requestFocus(request.target)
     if (shell.mobile) scene.cards.terminalAction('focus', card.id)
-    else focus.value = { canvasId: request.canvasId, ...window }
   }
   /** Open the notification's window maximized where the user is, without changing canvas. */
   async function open(event: CanvasNotification) {
@@ -164,9 +159,7 @@ export function useWindowReveal(scene: CanvasScene) {
       started = intent
     await scene.focus.close()
     if (!isCurrentApi(context) || started !== intent) return
-    const window = {
-      terminalId: found.window.id,
-    }
+    const window = { terminalId: found.window.id, paneId: found.pane?.id }
     const placed = scene.canvas.value?.nodes.find(
       (node): node is TerminalCanvasNode => isTerminalNode(node) && node.id === window.terminalId,
     )
@@ -177,15 +170,12 @@ export function useWindowReveal(scene: CanvasScene) {
       y: 0,
       ...workspace.windowSize(window.terminalId),
     }
+    requestFocus(window)
     scene.focus.maximizeTerminal(node)
-    focus.value = { canvasId: scene.route.canvasId.value, ...window }
   }
   async function goToNotification(event: CanvasNotification) {
     const found = notificationTarget(event, workspace.topology)
-    if (found)
-      await goToWindow({
-        terminalId: found.window.id,
-      })
+    if (found) await goToWindow({ terminalId: found.window.id, paneId: found.pane?.id })
   }
   /** Whether a canvas card sits wholly inside the visible stage, so it needs no camera move. */
   function cardInView(nodeId: string) {
@@ -292,18 +282,34 @@ export function useWindowReveal(scene: CanvasScene) {
     }
     await open(notice)
   }
-  // Logical focus already accounts for connection and visibility. Reuse its
-  // readiness for delayed mounts; automatic reads still wait for painted output.
+  function requestFocus(target: WindowTarget) {
+    focus.value = { target }
+    scene.focus.selected.value = target
+  }
+  // A terminal may mount after navigation. Ask once and wait for its native focus.
   watch(
-    [focus, terminalReadFocus],
-    ([target, ready]) => {
-      if (
-        target &&
-        target.canvasId === scene.route.canvasId.value &&
-        ready?.terminalId === target.terminalId &&
-        focusWindow(target.terminalId)
-      )
+    [
+      focus,
+      terminalReadFocus,
+      () => focus.value && liveTerminalMetadata.value.get(focus.value.target.terminalId)?.bootId,
+    ],
+    async ([request, ready]) => {
+      if (!request || request.target !== scene.focus.selected.value) return
+      const { terminalId, paneId } = request.target
+      if (windowAutomation(terminalId)?.takeover) return cancel()
+      if (ready?.terminalId === terminalId && focusWindow(terminalId)) {
         focus.value = undefined
+        scene.focus.selected.value = { terminalId }
+      } else if (paneId && !request.requested) {
+        const action = focusPane(terminalId, paneId)
+        if (!action) return
+        request.requested = true
+        try {
+          await action
+        } catch {
+          if (focus.value === request) cancel()
+        }
+      }
     },
     { flush: 'post' },
   )

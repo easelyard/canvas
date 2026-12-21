@@ -91,7 +91,6 @@ export function disconnect(session: Session) {
   session.reportedVisible = undefined
   session.reportedFocused = undefined
   session.completion = undefined
-  session.readCompletion = undefined
   session.readGeneration = 0
   session.readGesture = false
   session.connectionRevision++
@@ -221,7 +220,6 @@ function cells(session: Session, bytes: Uint8Array) {
   // The window's default background also fills the card around the grid.
   if (session.host) session.host.style.backgroundColor = session.painter.background
   session.completion = undefined
-  session.readCompletion = undefined
   refreshReadFocus()
   if (session.resuming) afterPaint(session, () => resumed(session))
 }
@@ -260,26 +258,12 @@ export function painted(session: Session, revision: number) {
 }
 
 function completionFrame(message: Record<string, unknown>): CompletionFrame | undefined {
-  if (
-    !Number.isSafeInteger(message.generation) ||
-    !Array.isArray(message.panes) ||
-    !message.panes.every(
-      (pane: unknown) =>
-        pane &&
-        typeof pane === 'object' &&
-        'id' in pane &&
-        typeof pane.id === 'string' &&
-        (!('completion' in pane) ||
-          pane.completion === undefined ||
-          isCompletionToken(pane.completion)),
-    )
-  )
-    return
+  if (!Number.isSafeInteger(message.generation)) return
   return {
     generation: message.generation as number,
     layout: isLayoutToken(message.layout) ? message.layout : undefined,
     focusedPaneId: typeof message.focusedPaneId === 'string' ? message.focusedPaneId : undefined,
-    panes: message.panes,
+    completion: isCompletionToken(message.completion) ? message.completion : undefined,
   }
 }
 /** A JSON message; `probe` marks a connection that replaced a lost one. */

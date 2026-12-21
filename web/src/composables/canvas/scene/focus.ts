@@ -1,4 +1,4 @@
-import type { TerminalRef } from '../../../../../shared/ids.ts'
+import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { apiContext, apiRevision, isCurrentApi } from '../../../api/api.ts'
@@ -28,7 +28,7 @@ export function useCardFocus(scene: CanvasScene) {
   )
   const maximized = computed(() => !!terminal.value || !!cardId.value)
   /** The terminal chosen by pointer or keyboard; it keeps logical focus between inputs. */
-  const selected = shallowRef<TerminalRef>()
+  const selected = shallowRef<WindowTarget>()
   /** Focus requests that wait for a mount; cleared whenever content focus is given up. */
   const pending = { note: '' }
   const overlay = ref<HTMLElement>()
@@ -40,7 +40,7 @@ export function useCardFocus(scene: CanvasScene) {
   })
 
   /** Reading follows the terminal the user is actually looking at and able to type into. */
-  const logical = computed<TerminalRef | undefined>(() => {
+  const logical = computed<WindowTarget | undefined>(() => {
     if (
       !session.authenticated ||
       !workspace.pageVisible ||
@@ -55,7 +55,9 @@ export function useCardFocus(scene: CanvasScene) {
       cardId.value
     )
       return
-    return terminal.value ? { terminalId: terminal.value.id } : selected.value
+    return terminal.value && selected.value && terminal.value.id !== selected.value.terminalId
+      ? { terminalId: terminal.value.id }
+      : selected.value
   })
   watch(logical, (value) => setTerminalReadFocus(value), { flush: 'sync', immediate: true })
 
@@ -100,7 +102,7 @@ export function useCardFocus(scene: CanvasScene) {
   function maximizeTerminal(node: TerminalCanvasNode) {
     shell.closePanels()
     scene.camera.save()
-    selected.value = { terminalId: node.id }
+    if (selected.value?.terminalId !== node.id) selected.value = { terminalId: node.id }
     terminal.value = node
   }
   function maximizeCard(id: string) {

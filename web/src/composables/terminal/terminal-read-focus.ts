@@ -1,22 +1,32 @@
 import type { TerminalRef } from '../../../../shared/ids.ts'
 import { shallowRef, watch } from 'vue'
 import { log } from '../../utils/diagnostics/log.ts'
-import { sameCompletion } from '../../../../shared/completion.ts'
-import type { PaneFocus } from '../../utils/workspace/completion-focus.ts'
+import { sameCompletion, type CompletionToken } from '../../../../shared/completion.ts'
+import {
+  samePane,
+  type PaneFocus,
+  type WindowTarget,
+} from '../../utils/workspace/completion-focus.ts'
 import { interactive, online, paused, sessions, type Session } from './terminal-session.ts'
 
 // Which pane the user is reading: the focused pane of the window that has logical attention,
 // while its card is really on screen. A completion painted there is reported as read.
 
-let logicalFocus: TerminalRef | undefined
+let logicalFocus: WindowTarget | undefined
+let reported: CompletionToken | undefined
 let readObserver: IntersectionObserver | undefined,
   readHost: HTMLElement | undefined,
   readVisible = false
 export const terminalReadFocus = shallowRef<PaneFocus>()
 watch(
   terminalReadFocus,
-  () => {
-    for (const session of sessions.values()) reportViewState(session)
+  (current, previous) => {
+    reported = undefined
+    if (previous?.terminalId === current?.terminalId) return
+    for (const id of [previous?.terminalId, current?.terminalId]) {
+      const session = id && sessions.get(id)
+      if (session) reportViewState(session)
+    }
   },
   { flush: 'sync' },
 )
@@ -28,7 +38,6 @@ export function prepareTerminalReadFocus(focus: TerminalRef) {
     session.readGeneration = (session.readGeneration || 0) + 1
     session.readGesture = true
     session.completion = undefined
-    session.readCompletion = undefined
   }
   refreshReadFocus()
 }
@@ -40,7 +49,7 @@ export function finishTerminalReadGesture() {
       session.connection?.send({ type: 'completion-fence', generation: session.readGeneration })
     }
 }
-export function setTerminalReadFocus(focus?: TerminalRef) {
+export function setTerminalReadFocus(focus?: WindowTarget) {
   logicalFocus = focus
   refreshReadFocus()
 }
@@ -66,6 +75,7 @@ export function refreshReadFocus() {
   if (
     !session ||
     !paneId ||
+    (logicalFocus?.paneId && logicalFocus.paneId !== paneId) ||
     !readVisible ||
     document.hidden ||
     !document.hasFocus() ||
@@ -77,35 +87,25 @@ export function refreshReadFocus() {
     terminalReadFocus.value = undefined
     return
   }
-  const painted =
-    !session.state.transitioning && session.completion?.focusedPaneId === paneId
-      ? session.completion.panes.find((pane) => pane.id === paneId)?.completion
-      : undefined
-  const next: PaneFocus = { ...logicalFocus!, paneId, ...(painted ? { painted } : {}) }
-  const previous = terminalReadFocus.value
+  const next = { terminalId: session.target.terminalId, paneId }
+  if (!samePane(terminalReadFocus.value, next)) terminalReadFocus.value = next
+  const frame = session.completion
   if (
-    !previous ||
-    previous.terminalId !== next.terminalId ||
-    previous.paneId !== next.paneId ||
-    !sameCompletion(previous.painted, next.painted)
-  )
-    terminalReadFocus.value = next
-  const current = session.metadata?.panes.find((pane) => pane.id === paneId)
-  if (
-    current?.status !== 'done' ||
-    !painted ||
-    !sameCompletion(current.completion, painted) ||
-    (session.readCompletion?.paneId === paneId &&
-      sameCompletion(session.readCompletion.completion, painted))
+    session.state.transitioning ||
+    frame?.focusedPaneId !== paneId ||
+    !frame.completion ||
+    sameCompletion(reported, frame.completion)
   )
     return
-  session.readCompletion = { paneId, completion: painted }
-  session.connection!.send({
-    type: 'completion-read',
-    generation: session.readGeneration || 0,
-    paneId,
-    ...painted,
-  })
+  if (
+    session.connection!.send({
+      type: 'completion-read',
+      generation: frame.generation,
+      paneId,
+      ...frame.completion,
+    })
+  )
+    reported = frame.completion
 }
 export function clearReadFocus() {
   logicalFocus = undefined

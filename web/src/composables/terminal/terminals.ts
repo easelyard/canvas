@@ -17,7 +17,14 @@ import {
 } from './terminal-metadata.ts'
 import { setTerminalFont } from './terminal-presentation.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
-import { interactive, online, sessions, setState, type Session } from './terminal-session.ts'
+import {
+  interactive,
+  online,
+  paused,
+  sessions,
+  setState,
+  type Session,
+} from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
@@ -50,24 +57,20 @@ export function focusWindow(terminalId: string, keyboard = false): boolean {
   focusTerminal(session, keyboard)
   return session.surface.contains(document.activeElement)
 }
-/**
- * Makes `paneId` its window's focused pane, as a press on that pane does, so that reading follows
- * it: a completion is read only in the window's focused pane. Going to an agent from elsewhere (the
- * sidebar's lists) names the pane the agent runs in, which need not be the one focused now.
- */
-export async function focusPane(target: Session['target'], paneId: string) {
-  const session = sessions.get(target.terminalId)
+/** Request native focus. Only the terminal stream confirms the new pane. */
+export function focusPane(terminalId: string, paneId: string) {
+  const session = sessions.get(terminalId)
   const bootId = session?.metadata?.bootId
-  if (!session || !bootId || session.state.focusedPaneId === paneId) return
+  if (!session || !bootId || session.state.focusedPaneId === paneId || paused(session)) return
   if (!session.metadata?.panes.some((pane) => pane.id === paneId)) return
-  await api(
-    `${windowPath(target)}/pane-action`,
+  return api(
+    `${windowPath(session.target)}/pane-action`,
     {
       method: 'POST',
       body: JSON.stringify({ pane: { paneId, bootId }, command: { action: 'focus' } }),
     },
     apiContext(),
-  ).catch(() => {})
+  )
 }
 /** The authenticated app loads bundled fonts before applying this presentation. */
 export function setContentFont(settings: ContentFontSettings, presentation: FontPresentation) {

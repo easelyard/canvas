@@ -120,10 +120,6 @@ test('retained offline snapshots cannot announce attention', () => {
   }
   assert.deepEqual(windowVisualState(source, undefined, true), { status: 'unknown', fresh: false })
   assert.deepEqual(windowVisualState(undefined, window, true), { status: 'unknown', fresh: false })
-  assert.deepEqual(windowVisualState(source, { ...window, status: 'error' }, true), {
-    status: 'unknown',
-    fresh: true,
-  })
 })
 
 test('an offline runtime cannot override live work in another runtime or leak status by window id', () => {

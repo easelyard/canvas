@@ -24,7 +24,7 @@ test('every pane contributes to window status independently of pane order', () =
 })
 
 test('sorting priority and pane aggregation share one complete ordering', () => {
-  const order: ProgramStatus[] = ['error', 'attention', 'done', 'working', 'idle', 'unknown']
+  const order: ProgramStatus[] = ['attention', 'done', 'working', 'idle', 'unknown']
   assert.deepEqual(
     order.toReversed().sort((a, b) => statusPriority[b] - statusPriority[a]),
     order,

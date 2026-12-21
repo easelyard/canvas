@@ -13,6 +13,19 @@ export interface CanvasAgent {
   available: boolean
 }
 
+/** For navigation, prefer a ready agent over a busy one. Ties keep the layout order. */
+const navigationPriority = {
+  ...statusPriority,
+  idle: statusPriority.working,
+  working: statusPriority.idle,
+}
+export function preferredPane(panes: readonly PaneSnapshot[]) {
+  let best: PaneSnapshot | undefined
+  for (const pane of panes)
+    if (!best || navigationPriority[pane.status] > navigationPriority[best.status]) best = pane
+  return best
+}
+
 /** Use the same displayed topology as the canvas dot; filtering never hides agents here. */
 export function canvasAgents(
   canvas: Canvas | undefined,

@@ -55,7 +55,6 @@ const fixture = (): RuntimeSnapshot[] => [
 
 test('overview status order stays within each space and retains native order for ties', () => {
   const topology = fixture()
-  topology[0]!.spaces[0]!.terminals.push(window('hc-error', 'error'))
   const original = structuredClone(topology)
   assert.equal(overviewTopology(topology, { statuses: overviewStatuses }, 'native'), topology)
   const sorted = overviewTopology(topology, { statuses: overviewStatuses }, 'status')
@@ -65,7 +64,7 @@ test('overview status order stays within each space and retains native order for
   )
   assert.deepEqual(
     sorted[0]!.spaces[0]!.terminals.map((window) => window.id),
-    ['attention', 'done-1', 'done-2', 'working-1', 'working-2', 'idle', 'unknown', 'hc-error'],
+    ['attention', 'done-1', 'done-2', 'working-1', 'working-2', 'idle', 'unknown'],
   )
   assert.deepEqual(
     sorted[0]!.spaces[1]!.terminals.map((window) => window.id),

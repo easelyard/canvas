@@ -12,6 +12,7 @@ import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
 import { assetLabel } from '../../composables/files/assets'
 import { noteColor, statusColor } from '../../utils/status'
+import { preferredPane } from '../../utils/workspace/canvas-agents'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import WindowTitle from '../workspace/WindowTitle.vue'
 import MinimapProgress from './MinimapProgress.vue'
@@ -94,7 +95,19 @@ useMutationObserver(svg, updateEdge, { attributeFilter: ['viewBox'] })
 watch(expanded, () => (previewId.value = ''))
 function choose(node?: GraphNode) {
   if (!node) return
-  void camera.show(node)
+  // Closing a preview must not briefly resume reading the previous terminal.
+  if (expanded.value) scene.focus.clearContent()
+  if (
+    node.type === 'terminal' &&
+    node.data.available &&
+    !node.data.closed &&
+    !scene.layout.editing.value
+  )
+    void scene.reveal.goTo(scene.route.canvasId.value, {
+      terminalId: node.id,
+      paneId: preferredPane(node.data.panes)?.id,
+    })
+  else void camera.show(node)
   expanded.value = false
 }
 

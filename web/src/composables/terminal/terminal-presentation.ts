@@ -10,7 +10,7 @@ import {
 } from '../../utils/terminal/terminal-geometry.ts'
 import { normalizeContentZoom } from '../canvas/content-zoom.ts'
 import type { CellFontOptions } from './cell-font.ts'
-import { claimFocus, online, paused, sessions, setState, type Session } from './terminal-session.ts'
+import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
 
 // A view is a scaled projection of the shared native window, not its size owner. Only a
 // maximized view asks for a size of its own, and gives it back when it ends.
@@ -111,7 +111,6 @@ export function updateFocusSize(session: Session) {
     // The server renames a lease passed to this connection rather than taking the window again.
     session.handedLease = undefined
     session.focusResize = { token: uuid(), suspended: false, requested: proposed }
-    claimFocus(session)
     session.connection!.send({
       type: 'focus-resize-begin',
       token: session.focusResize.token,

@@ -21,8 +21,6 @@ export interface GhosttyEvents {
   graphicsReply?(bytes: Buffer): void
   /** A program set the clipboard (OSC 52 or OSC 5522) to this text, as herdr accepts it. */
   clipboard?(text: Uint8Array): void
-  /** A program status report (OSC 7501) for the record `id`; the root record has no id. */
-  status?(id: string, state: string): void
   /** The program rang the bell (BEL). */
   bell?(): void
   /** The program reported its working directory (OSC 7), as herdr reads it. */
@@ -115,7 +113,6 @@ const BLANK: CellData = Object.freeze({
   skip: false,
   hyperlink: null,
 })
-const STATUS_STATES = ['idle', 'working', 'done', 'blocked', 'error', 'clear']
 const MAX_CLUSTER = 32
 const MAX_LINK = 8192
 /** A program may set at most this much clipboard text at once: herdr's limit. */
@@ -151,7 +148,6 @@ interface Kit {
   pointers: Map<number, PointerShape | undefined>
   callbacks: {
     reply: number
-    status: number
     clipboard: number
     bell: number
     pwd: number
@@ -252,16 +248,6 @@ function kit(): Kit {
             .get(terminal)
             ?.events.progress?.(
               state ? { state, value: value >= 0 && value <= 100 ? value : null } : undefined,
-            )
-      }),
-      status: g.callback(3, (terminal, _userdata, report) => {
-        const state = STATUS_STATES[g.view.getUint32(report, true)]
-        if (state)
-          terminals
-            .get(terminal)
-            ?.events.status?.(
-              g.string(report + g.offset('GhosttyTerminalProgramStatus', 'id')),
-              state,
             )
       }),
       clipboard: g.callback(3, (terminal, _userdata, write) => {
@@ -369,7 +355,6 @@ export class GhosttyTerminal {
       this.k.palette + 768,
     )
     if (events.graphicsReply) this.set('WRITE_PTY', callbacks.reply)
-    this.set('PROGRAM_STATUS', callbacks.status)
     this.set('CLIPBOARD_WRITE', callbacks.clipboard)
     this.set('BELL', callbacks.bell)
     this.set('PWD_CHANGED', callbacks.pwd)

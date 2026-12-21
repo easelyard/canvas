@@ -1,7 +1,6 @@
-export type ProgramStatus = 'error' | 'attention' | 'done' | 'working' | 'idle' | 'unknown'
+export type ProgramStatus = 'attention' | 'done' | 'working' | 'idle' | 'unknown'
 
 export const statusPriority: Readonly<Record<ProgramStatus, number>> = {
-  error: 5,
   attention: 4,
   done: 3,
   working: 2,

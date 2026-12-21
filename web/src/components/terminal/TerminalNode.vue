@@ -667,7 +667,8 @@ function mount() {
       terminal.setEditing(editing.value)
       if (mobileFocus.value && !showApp.value) {
         if (status.value.touchMode === 'select') terminal.setTouchMode('scroll')
-        terminal.focus()
+        // A named pane takes focus through reveal once the runtime confirms it.
+        if (!scene.focus.selected.value?.paneId) terminal.focus()
       }
     },
   )

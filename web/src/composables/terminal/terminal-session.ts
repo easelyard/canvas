@@ -50,12 +50,12 @@ export type TerminalStatus = {
   /** The link may be stuck: the card says so and takes no input until it is clear. */
   linkDoubt?: boolean
 }
-/** The panes of a painted screen, with what each has completed. */
+/** The layout and the focused pane's readable turn. */
 export interface CompletionFrame {
   generation: number
   layout?: string
   focusedPaneId?: string
-  panes: Array<{ id: string; completion?: CompletionToken }>
+  completion?: CompletionToken
 }
 
 /**
@@ -122,9 +122,7 @@ export interface Session {
 
   readGeneration?: number
   readGesture?: boolean
-  /** What the screen shows of each pane's completion. */
   completion?: CompletionFrame
-  readCompletion?: { paneId: string; completion: CompletionToken }
 
   modifiers: TerminalModifiers
   touchMode: TerminalTouchMode

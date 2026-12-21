@@ -15,11 +15,6 @@ import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import { agentIndicator, canvasIndicators } from '../utils/workspace/canvas-status.ts'
-import {
-  focusedCompletionStatus,
-  projectFocusedTopology,
-  type FocusedStatus,
-} from '../utils/workspace/completion-focus.ts'
 import { mergeLiveTopology, newerListings } from '../utils/workspace/live-topology.ts'
 import { RetryDelay } from '../utils/workspace/retry-delay.ts'
 import { orderedItems, useSidebarOrder } from '../composables/workspace/sidebar-order.ts'
@@ -30,7 +25,6 @@ import { applyComposers } from '../composables/terminal/composers.ts'
 import { clearCaptureTrust } from '../composables/terminal/capture-trust.ts'
 import { hideMobileKeyboard } from '../composables/terminal/mobile-keyboard.ts'
 import { liveTerminalMetadata } from '../composables/terminal/terminal-metadata.ts'
-import { terminalReadFocus } from '../composables/terminal/terminal-read-focus.ts'
 import {
   acknowledgeTerminalMetadata,
   clearTerminals,
@@ -96,15 +90,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }))
 
   const listedTopology = ref<RuntimeSnapshot[]>([])
-  const rawTopology = computed(() =>
-    mergeLiveTopology(listedTopology.value, liveTerminalMetadata.value),
-  )
-  const focusedStatus = computed<FocusedStatus | undefined>((previous) =>
-    focusedCompletionStatus(rawTopology.value, terminalReadFocus.value, previous),
-  )
-  const displayedTopology = computed(() =>
-    projectFocusedTopology(rawTopology.value, focusedStatus.value),
-  )
   const { order: sidebarOrder, remember: rememberSidebarOrder } = useSidebarOrder(
     () => state.value?.navigationOrder,
     apiRevision,
@@ -124,7 +109,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   )
   const orderedCanvases = computed(() => orderedItems(canvases.value, sidebarOrder.canvases.value))
   const connectionGroups = computed(() => {
-    const listings = new Map(displayedTopology.value.map((listing) => [listing.id, listing]))
+    const current = mergeLiveTopology(listedTopology.value, liveTerminalMetadata.value)
+    const listings = new Map(current.map((listing) => [listing.id, listing]))
     return orderedConnections.value.map((connection) => ({
       id: connection.id,
       name: connection.name,
@@ -510,7 +496,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     settings,
     systemBackgrounds,
     listedTopology,
-    rawTopology,
     topology,
     orderedConnections,
     orderedCanvases,

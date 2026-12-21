@@ -58,7 +58,7 @@ export function useCanvasRoute() {
     if (remember) rememberCanvasLocation(localStorage, location)
     const next = { query: locationQuery(location) }
     const path = router.resolve(next).fullPath
-    if (path === route.fullPath) return
+    if (path === route.fullPath || path === written) return
     written = path
     await router.replace(next)
     if (written === path) written = undefined

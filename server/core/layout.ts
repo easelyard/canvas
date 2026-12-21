@@ -230,16 +230,18 @@ export function projectCoreSnapshot(snapshot: Omit<CoreSnapshot, 'spaces'>): Cor
   return { ...snapshot, spaces }
 }
 
+/** An agent started outside Canvas can have no shared seen turn yet. */
+export function seenTurn(terminal: CoreTerminal) {
+  const value = terminal.labels['herdr.seen']
+  return value !== undefined && /^\d+$/u.test(value) ? Number(value) : undefined
+}
+
 export function coreStatus(terminal?: CoreTerminal): ProgramStatus {
-  const word = terminal?.status?.state
-  if (!word) return 'unknown'
-  if (word === 'blocked') return 'attention'
-  if (word === 'error') return 'error'
+  if (!terminal?.status?.state) return 'unknown'
+  const word = terminal.status.state
+  if (word === 'blocked' || word === 'error') return 'attention'
   if (word === 'working') return 'working'
-  const seen = terminal?.labels['herdr.seen']
-  if (seen !== undefined && /^\d+$/u.test(seen))
-    return terminal!.turn > Number(seen) ? 'done' : 'idle'
-  return word === 'done' || terminal!.turn > 0 ? 'done' : 'idle'
+  return terminal.turn > (seenTurn(terminal) ?? 0) ? 'done' : 'idle'
 }
 
 export function coreWindowMetadata(
@@ -943,11 +945,6 @@ export class CoreLayout {
   }
 
   async markSeen(address: string, turn: number): Promise<void> {
-    if (!Number.isSafeInteger(turn) || turn < 0) throw new Error('Invalid core turn')
-    const terminal = await this.rpc.call('terminal.get', { terminal: address })
-    if (terminal.turn !== turn) return
-    const seen = object(terminal.labels) ? terminal.labels['herdr.seen'] : undefined
-    if (typeof seen === 'string' && /^\d+$/u.test(seen) && Number(seen) >= turn) return
     await this.rpc.call('terminal.label', {
       terminal: address,
       labels: { 'herdr.seen': String(turn) },

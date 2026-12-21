@@ -189,11 +189,10 @@ test('the viewport scrolls through history and the cursor leaves with its row', 
   assert.deepEqual([t.alternateScreen, t.scroll], [true, { top: 0, max: 0 }])
 })
 
-test('modes, clipboard writes and status reports are observed, queries are not answered', () => {
-  const seen: unknown[] = []
+test('modes and clipboard writes are observed, queries are not answered', () => {
+  const seen: string[] = []
   using t = terminal(20, 2, {
     clipboard: (data) => seen.push(Buffer.from(data).toString()),
-    status: (id, state) => seen.push([id, state]),
   })
   assert.deepEqual(
     [t.mouseReporting, t.mode(2004), t.mode(1016), t.kittyKeyboard],
@@ -205,12 +204,9 @@ test('modes, clipboard writes and status reports are observed, queries are not a
     [true, true, true, 5],
   )
   t.write('\x07\x1b]52;c;aGVsbG8g8J+mig==\x07\x1b]52;c;?\x07')
-  t.write(
-    '\x1b]7501;state=working\x1b\\\x1b]7501;state=nonsense\x07\x1b]7501;id=job:state=done\x07',
-  )
   // Device attributes, cursor position and a colour query: the core answers these, not a viewer.
   t.write('\x1b[c\x1b[6n\x1b]11;?\x07')
-  assert.deepEqual(seen, ['hello 🦊', ['', 'working'], ['job', 'done']])
+  assert.deepEqual(seen, ['hello 🦊'])
 })
 
 test('only standard clipboard writes within herdr limits are taken, as herdr takes them', () => {

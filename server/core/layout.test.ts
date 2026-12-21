@@ -184,11 +184,11 @@ test('projection preserves n-ary order, selected stack, unknown blocks and bound
   assert.match(remote.unsupported!, /separate Canvas SSH connection/u)
 })
 
-test('native status uses report and shared seen turns, preserving error and unknown without screen guessing', async () => {
+test('native status distinguishes attention from shared unread turns', async () => {
   assert.equal(coreStatus(terminal()), 'unknown')
   for (const [state, expected] of [
     ['blocked', 'attention'],
-    ['error', 'error'],
+    ['error', 'attention'],
     ['working', 'working'],
   ] as const)
     assert.equal(
@@ -221,12 +221,6 @@ test('native status uses report and shared seen turns, preserving error and unkn
   assert.equal(metadata.name, '1')
   assert.deepEqual(metadata.panes[0]!.completion, { bootId: 'fixture-core', sequence: 2 })
   assert.equal(layout.list(snapshot)[0]!.name, 'fixture')
-  await layout.markSeen('t1', 1)
-  assert(!api.calls.some((call) => call.method === 'terminal.label'))
-  await layout.markSeen('t1', 2)
-  assert.equal(api.terminals[0]!.labels['herdr.seen'], '2')
-  await layout.markSeen('t1', 2)
-  assert.equal(api.calls.filter((call) => call.method === 'terminal.label').length, 1)
 })
 
 test('CAS retries preserve concurrent unrelated edits and reject destructive changes to the targeted tab', async () => {

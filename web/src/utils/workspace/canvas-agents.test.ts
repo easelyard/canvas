@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canvasAgents } from './canvas-agents.ts'
+import { canvasAgents, preferredPane } from './canvas-agents.ts'
 import type { Canvas, PaneSnapshot, RuntimeSnapshot } from '../../api/types.ts'
 
 const pane = (id: string, status: PaneSnapshot['status'], agent?: string): PaneSnapshot => ({
@@ -10,6 +10,24 @@ const pane = (id: string, status: PaneSnapshot['status'], agent?: string): PaneS
   status,
   ...(agent ? { agent } : {}),
 })
+test('a minimap click picks the first pane at the highest navigation priority', () => {
+  const panes = [
+    pane('shell', 'unknown'),
+    pane('running', 'working'),
+    pane('ready', 'idle'),
+    pane('first', 'done'),
+    pane('second', 'done'),
+    pane('waiting', 'attention'),
+  ]
+  for (const id of ['waiting', 'first', 'second', 'ready', 'running', 'shell']) {
+    const target = preferredPane(panes)
+    assert(target)
+    assert.equal(target.id, id)
+    panes.splice(panes.indexOf(target), 1)
+  }
+  assert.equal(preferredPane(panes), undefined)
+})
+
 const topology: RuntimeSnapshot[] = [
   {
     id: 'a',

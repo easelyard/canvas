@@ -327,15 +327,12 @@ test(
       'idle',
       'native shared seen label controls displayed read state',
     )
-    for (const [state, expected] of [
-      ['blocked', 'attention'],
-      ['error', 'error'],
-    ] as const) {
+    for (const state of ['blocked', 'error']) {
       await writeFile(control, state)
       await until(
         async () =>
           (await readRuntime(runtime)).spaces.find((item) => item.id === created.spaceId)!
-            .terminals[0]!.status === expected,
+            .terminals[0]!.status === 'attention',
         `OSC 7501 ${state} was not projected`,
       )
     }

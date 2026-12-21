@@ -560,7 +560,8 @@ test('native agent metadata reaches both viewers and late joiners without resour
         (message) =>
           message.type === 'completion-frame' &&
           message.generation === 1 &&
-          message.panes.some((pane: { completion?: unknown }) => !!pane.completion),
+          message.focusedPaneId === paneId &&
+          !!message.completion,
       ),
     'completion frame before read',
   )
@@ -1571,16 +1572,15 @@ test('shared completion reads follow native frame fences and persist without con
       messages(peer).some(
         (message) =>
           message.type === 'completion-frame' &&
-          message.panes.some(
-            (pane: { id: string; completion?: unknown }) => pane.id === paneId && pane.completion,
-          ),
+          message.focusedPaneId === paneId &&
+          !!message.completion,
       ),
     'native completion fence arrives',
   )
   const frame = messages(peer)
     .filter((message) => message.type === 'completion-frame')
     .at(-1)
-  const token = frame.panes.find((pane: { id: string }) => pane.id === paneId).completion
+  const token = frame.completion
   assert(token)
   assert.equal(
     messages(peer)
@@ -1676,17 +1676,15 @@ test('input leaves the painted completion frame available for acknowledgement', 
           messages(client).some(
             (message) =>
               message.type === 'completion-frame' &&
-              message.panes.some(
-                (pane: { id: string; completion?: unknown }) =>
-                  pane.id === paneId && pane.completion,
-              ),
+              message.focusedPaneId === paneId &&
+              !!message.completion,
           ),
         'native completion frame arrives',
       )
       const frame = messages(client)
         .filter((message) => message.type === 'completion-frame')
         .at(-1)
-      const token = frame.panes.find((pane: { id: string }) => pane.id === paneId).completion
+      const token = frame.completion
       client.command({ type: 'input', data: input })
       assert.equal(
         f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[

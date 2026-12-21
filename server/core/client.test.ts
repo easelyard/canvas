@@ -12,8 +12,6 @@ import type { NativeNotification } from '../../shared/notification.ts'
 import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import { shownContent } from '../test-grid.ts'
 
-const report = (state: string) => `\x1b]7501;state=${state}:app=fixture\x1b\\`
-
 function fixture(split = false, subscriptionSeq = 0) {
   const terminal = {
     address: 't1',
@@ -212,7 +210,7 @@ test('an initial completed snapshot is state, not a new completion notification'
   const f = fixture(false, 20)
   f.terminal.turn = 3
   f.terminal.status.state = 'idle'
-  const client = await open(f, report('idle') + '\x1b[?9001l')
+  const client = await open(f)
   try {
     const notifications: unknown[] = []
     client.notifications.subscribe((value) => notifications.push(value))
@@ -759,7 +757,7 @@ test('a delayed seen-label write cannot replace newer event state with its respo
   const f = fixture(false, 20)
   f.terminal.turn = 1
   f.terminal.status.state = 'idle'
-  const client = await open(f, report('idle') + '\x1b[?9001l')
+  const client = await open(f)
   try {
     await tick()
     await client.completionFence()
@@ -929,29 +927,6 @@ test('failed resize attachments close the view without an unhandled asynchronous
   assert(f.sent.some((frame) => frame.channel === 1 && frame.kind === 2))
 })
 
-test('unrecognized OSC status words cannot shift native turn accounting', async () => {
-  const f = fixture()
-  const client = await open(f, 'Working\x1b[?9001l' + report('working'))
-  try {
-    f.terminal.status.state = 'idle'
-    f.terminal.turn = 1
-    await f.event('status', { status: { state: 'idle' }, records: {}, reported: true })
-    await f.event('turn', { turn: 1, state: 'idle' })
-    f.stream.receive({
-      kind: 'data',
-      data: Buffer.from(report('unknown-state') + report('working') + 'RESULT' + report('idle')),
-    })
-    await tick()
-    await tick()
-    const frame = await client.completionFence()
-    assert.equal(frame?.panes[0]?.completion?.sequence, 1)
-    await client.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 1 })
-    assert.equal(f.terminal.labels['herdr.seen'], '1')
-  } finally {
-    client.kill()
-  }
-})
-
 test('floating panes share paint order with mouse, context targets and connection-local visible scans', async () => {
   const f = fixture(true),
     root = f.document.spaces[0]!.tabs[0]!.root
@@ -1080,7 +1055,7 @@ test('a fully covered pane cannot be read and unsupported floating blocks absorb
   await tick()
   f.streams[0]!.receive({
     kind: 'data',
-    data: Buffer.from('UNSEEN RESULT\x1b[?9001l' + report('idle')),
+    data: Buffer.from('UNSEEN RESULT\x1b[?9001l'),
   })
   f.streams[1]!.receive({ kind: 'data', data: Buffer.from('FLOAT\x1b[?9001l') })
   const client = await opening
@@ -1224,7 +1199,7 @@ test("a core pane keeps its last column for herdr's scrollbar, drawn while there
     rows: 6,
   })
   await tick()
-  f.stream.receive({ kind: 'data', data: Buffer.from('\x1b[?9001l' + report('working')) })
+  f.stream.receive({ kind: 'data', data: Buffer.from('\x1b[?9001l') })
   const client = await opening
   try {
     const seen = watch(client),
@@ -1308,7 +1283,7 @@ test('core first paint waits for its trailing native marker and preserves the na
   await tick()
   await tick()
   assert.equal(ready, false, 'a partial DATA chunk cannot expose an incomplete initial screen')
-  f.stream.receive({ kind: 'data', data: Buffer.from('\x1b[?9001l' + report('working')) })
+  f.stream.receive({ kind: 'data', data: Buffer.from('\x1b[?9001l') })
   const client = await opening
   try {
     const seen = watch(client)
@@ -1327,43 +1302,34 @@ test('core first paint waits for its trailing native marker and preserves the na
   }
 })
 
-test('completion events cannot acknowledge result bytes which have not reached the pane parser', async () => {
+test('Core turns drive seen labels even when output lags or skips status reports', async () => {
   const f = fixture()
-  const opening = createCoreClient({
-    rpc: f.rpc,
-    layout: f.layout,
-    spaceId: 'space',
-    tabId: 'tab',
-    cols: 20,
-    rows: 6,
-  })
-  await tick()
-  f.stream.receive({ kind: 'data', data: Buffer.from('Working\x1b[?9001l' + report('working')) })
-  const client = await opening
+  const client = await open(f)
   try {
-    const frames: WindowMetadata[] = []
-    client.painted.subscribe((frame) => frames.push(frame))
-    await tick()
-    f.terminal.status.state = 'idle'
-    f.terminal.turn = 1
-    await f.event('status', { status: { state: 'idle' }, records: {}, reported: true })
-    await f.event('turn', { turn: 1, state: 'idle' })
-    const pending = await client.completionFence()
-    assert.equal(pending?.panes[0]?.completion, undefined)
-    await client.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 1 })
-    assert.equal(
-      f.terminal.labels['herdr.seen'],
-      undefined,
-      'an early event cannot mark invisible output read',
-    )
-    f.stream.receive({ kind: 'data', data: Buffer.from('\r\nRESULT' + report('idle')) })
-    await tick()
-    await shownContent(client)
-    await client.completionFence()
-    assert.equal(frames.at(-1)?.panes[0]?.completion?.sequence, 1)
-    await client.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 1 })
+    const turn = async () => (await client.completionFence())?.panes[0]?.completion
+    assert.equal((await turn())?.sequence, 0)
+    await f.event('status', { status: { state: 'blocked' } })
+    await f.event('turn', { turn: 1 })
+    assert.equal(client.completionSnapshot()?.windows[0]?.panes[0]?.completion, undefined)
+    await client.acknowledgeCompletion!('pane', (await turn())!)
     assert.equal(f.terminal.labels['herdr.seen'], '1')
-    assert.equal(f.failures.length, 0)
+    await f.event('labels', { labels: { 'herdr.seen': '1' } })
+    assert.equal(await turn(), undefined)
+    assert.equal(client.completionSnapshot()?.windows[0]?.status, 'attention')
+    await f.event('status', { status: { state: 'idle' } })
+    assert.equal(client.completionSnapshot()?.windows[0]?.status, 'idle')
+    const statuses: string[] = []
+    client.metadata.subscribe(({ status }) => statuses.push(status))
+    await f.event('status', { status: { state: 'working' } })
+    await f.event('status', { status: { state: 'idle' } })
+    await f.event('turn', { turn: 3 })
+    assert.deepEqual(statuses.slice(-2), ['working', 'done'])
+    await client.acknowledgeCompletion!('pane', { bootId: 'core', sequence: 2 })
+    assert.equal(f.terminal.labels['herdr.seen'], '1')
+    await client.acknowledgeCompletion!('pane', (await turn())!)
+    assert.equal(f.terminal.labels['herdr.seen'], '3')
+    await f.event('labels', { labels: { 'herdr.seen': '3' } })
+    assert.equal(client.completionSnapshot()?.windows[0]?.status, 'idle')
   } finally {
     client.kill()
   }
@@ -1392,64 +1358,6 @@ test('core live OSC 8 retains Unicode file paths and concealed cells remain mask
     assert.equal(coreHyperlink('file:///tmp/a\nb'), undefined)
   } finally {
     client.kill()
-  }
-})
-
-test('coalesced native repaint never marks an unverified turn read and a fresh attach restores read continuity', async () => {
-  const f = fixture()
-  const client = await open(f, 'Working\x1b[?9001l' + report('working'))
-  try {
-    // A slow native viewer can receive every semantic event while its byte
-    // backlog is replaced by one latest paint, omitting intermediate reports.
-    f.terminal.status.state = 'idle'
-    f.terminal.turn = 2
-    await f.event('status', { status: { state: 'idle' }, records: {}, reported: true })
-    await f.event('turn', { turn: 2, state: 'idle' })
-    f.stream.receive({
-      kind: 'data',
-      data: Buffer.from('\x18\x1b[2J\x1b[HLATEST RESULT\x1b[?9001l' + report('idle')),
-    })
-    await tick()
-    await shownContent(client)
-    const frame = await client.completionFence()
-    assert.equal(
-      frame?.panes[0]?.completion,
-      undefined,
-      'an event sequence cannot stand in for missing program reports',
-    )
-    await client.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 2 })
-    assert.equal(f.terminal.labels['herdr.seen'], undefined)
-  } finally {
-    client.kill()
-  }
-
-  const reconnected = fixture()
-  reconnected.terminal.turn = 2
-  reconnected.terminal.status.state = 'idle'
-  const attaching = createCoreClient({
-    rpc: reconnected.rpc,
-    layout: reconnected.layout,
-    spaceId: 'space',
-    tabId: 'tab',
-    cols: 20,
-    rows: 6,
-  })
-  await tick()
-  reconnected.stream.receive({
-    kind: 'data',
-    data: Buffer.from('LATEST RESULT\x1b[?9001l' + report('idle')),
-  })
-  const fresh = await attaching
-  try {
-    await tick()
-    await fresh.acknowledgeCompletion?.('pane', { bootId: 'core', sequence: 2 })
-    assert.equal(
-      reconnected.terminal.labels['herdr.seen'],
-      '2',
-      'fresh native attach and complete paint establish the new baseline',
-    )
-  } finally {
-    fresh.kill()
   }
 })
 

@@ -108,7 +108,6 @@ export default {
     unavailable: '窗格不可用',
   },
   status: {
-    error: '错误',
     attention: '待处理',
     working: '运行中',
     done: '已完成',

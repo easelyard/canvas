@@ -41,7 +41,7 @@
 //   metadata          { window, at }, `at` when it was published on the server's clock
 //   mouse-areas       { areas }, where the window's programs take the mouse (MouseArea[]);
 //                     sent when it changes, and on joining when any program takes it
-//   completion-frame  { generation, focusedPaneId, layout, panes }; follows the cell message
+//   completion-frame  { generation, focusedPaneId, layout, completion? }; follows the cell message
 //                     that painted it, when it differs from the one the browser holds
 //   graphics          { graphics: { images, placements } }; follows cells, and is resent on join
 //   capture           { capture }
@@ -63,7 +63,7 @@
 // Uploads and downloads put their own JSON messages on this channel (uploads.ts, open-download.ts).
 import { CompletionReads } from './completion-reads.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../shared/pane-context.ts'
-import { sameCompletion, type CompletionToken } from '../shared/completion.ts'
+import type { CompletionToken } from '../shared/completion.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { connectionKey, type RuntimeConnection, type Store } from './state.ts'
@@ -121,7 +121,7 @@ interface View {
   presentationDue: boolean
   sentGraphics?: TerminalGraphics
   /** The completion frame its reads refer to, cleared while the browser cannot be showing it. */
-  sentFrame?: WindowMetadata
+  sentFrame?: { focusedPaneId?: string; completion?: CompletionToken }
   /** The completion frame message the browser holds, which a FRAME makes it drop. */
   heldFrame?: string
   /** Its last completion fence, and the one still waiting for its frame. */
@@ -325,7 +325,8 @@ export class LiveTerminal {
   }
   private publishMetadata() {
     if (this.closed || !this.rawMetadata) return
-    const current = this.reads?.project(this.runtime, this.rawMetadata) ?? this.rawMetadata
+    // This window can learn of a completion before the connection-wide snapshot.
+    const current = this.reads?.observe(this.runtime, this.rawMetadata) ?? this.rawMetadata
     this.metadata = {
       ...current,
       id: this.terminalId,
@@ -356,19 +357,15 @@ export class LiveTerminal {
   }
   private publishFrame(ws: TerminalChannel, view: View) {
     if (!this.frame || view.pendingFence !== undefined) return
-    const frame = this.reads?.project(this.runtime, this.frame) || this.frame
+    const pane = this.frame.panes.find((pane) => pane.active)
     const message = {
       type: 'completion-frame',
       generation: view.readGeneration,
-      focusedPaneId: frame.panes.find((pane) => pane.active)?.id,
-      layout: frame.layout,
-      panes: frame.panes.map((pane) => ({
-        id: pane.id,
-        ...(pane.completion ? { completion: pane.completion } : {}),
-      })),
+      layout: this.frame.layout,
+      focusedPaneId: pane?.id,
+      completion: pane?.completion,
     }
-    // Each paint publishes a frame; one the browser already holds is not sent again.
-    view.sentFrame = frame
+    view.sentFrame = message
     const text = JSON.stringify(message)
     if (text === view.heldFrame) return
     view.heldFrame = text
@@ -746,21 +743,20 @@ export class LiveTerminal {
   /** The browser showed a completion in the focused pane, in the frame it was last sent. */
   private completionRead(ws: TerminalChannel, view: View, msg: Record<string, unknown>) {
     const frame = view.sentFrame
-    const pane = frame?.panes.find((pane) => pane.id === msg.paneId && pane.active)
-    const completion = { bootId: msg.bootId, sequence: msg.sequence } as CompletionToken
+    const paneId = frame?.focusedPaneId
     if (
-      !frame ||
-      !pane?.completion ||
+      !paneId ||
+      !frame.completion ||
+      paneId !== msg.paneId ||
       msg.generation !== view.readGeneration ||
-      view.pendingFence !== undefined ||
       !this.canRender(ws) ||
-      pane.id !== this.focusedPaneId ||
-      !sameCompletion(pane.completion, completion)
+      frame.completion.bootId !== msg.bootId ||
+      frame.completion.sequence !== msg.sequence
     )
       return
     if (this.proc.acknowledgeCompletion)
-      void this.proc.acknowledgeCompletion(pane.id, completion).catch(() => {})
-    else this.reads?.acknowledge(this.runtime, frame.id, pane.id, completion)
+      void this.proc.acknowledgeCompletion(paneId, frame.completion).catch(() => {})
+    else this.reads?.acknowledge(this.runtime, this.options.nativeTabId, paneId, frame.completion)
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
     const handed = this.maximized

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { sameCompletion, type CompletionToken } from '../../shared/completion.ts'
+import type { CompletionToken } from '../../shared/completion.ts'
 import type { PaneAction, PaneContext, PanePoint, PaneRef } from '../../shared/pane-context.ts'
 import type { NativeNotification } from '../../shared/notification.ts'
 import type { WindowProgress } from '../../shared/window-metadata.ts'
@@ -36,10 +36,12 @@ import {
 } from './compose.ts'
 import {
   CoreLayout,
+  coreStatus,
   coreWindowMetadata,
   panes,
   projectCoreSnapshot,
   projectTab,
+  seenTurn,
   type CoreSnapshot,
   type CoreTab,
   type CoreTerminal,
@@ -72,9 +74,6 @@ interface CorePane {
   /** The pane's place in the window, and the grid last asked of its terminal for it. */
   place: { width: number; height: number }
   wanted: { cols: number; rows: number }
-  parsedTurn: number
-  parsedState?: string
-  rootReport: boolean
   /** The working directory the program last reported (OSC 7). */
   reportedCwd?: string
   /** The program's last progress report (OSC 9;4), until it removes it. */
@@ -99,7 +98,6 @@ class CoreWindowClient implements WindowTransport {
   private tab?: CoreTab
   private surface?: PaneSurfaceFrame
   private shell?: ClientShellSnapshot
-  private renderedMetadata?: WindowMetadata
   private renderedContent?: {
     surface: PaneSurfaceFrame
     shell: ClientShellSnapshot
@@ -354,11 +352,6 @@ class CoreWindowClient implements WindowTransport {
         nativeRows = Number(attached.terminal.rows)
       validateViewport(nativeCols, nativeRows, 'core')
       pane.engine.resize(nativeCols, nativeRows)
-      pane.parsedTurn = Number.isSafeInteger(attached.terminal.turn)
-        ? Number(attached.terminal.turn)
-        : 0
-      const initialStatus = attached.terminal.status as { state?: unknown } | null | undefined
-      pane.parsedState = typeof initialStatus?.state === 'string' ? initialStatus.state : undefined
       this.followStream(pane, attached.stream)
     } catch (error) {
       this.disposePane(pane)
@@ -449,15 +442,6 @@ class CoreWindowClient implements WindowTransport {
         pane.progress = progress
         this.scheduleMetadata()
       },
-      status: (record, state) => {
-        if (record) return
-        // The attach reply seeds its turn. Its first report is a replay of that
-        // snapshot, not another transition; subsequent reports are live bytes.
-        if (pane.rootReport && pane.parsedState === 'working' && state !== 'working')
-          pane.parsedTurn++
-        pane.rootReport = true
-        pane.parsedState = state === 'clear' ? undefined : state
-      },
     })
     const pane: CorePane = {
       id,
@@ -474,8 +458,6 @@ class CoreWindowClient implements WindowTransport {
       resources: new DisposableStack(),
       place: { width, height: rows },
       wanted: { cols, rows },
-      parsedTurn: 0,
-      rootReport: false,
     }
     pane.resources.defer(() => engine.free())
     return pane
@@ -546,13 +528,15 @@ class CoreWindowClient implements WindowTransport {
   private recordChange(type: string, address: string, data: unknown) {
     const terminal = this.state?.terminals.find((terminal) => terminal.address === address)
     if (!terminal) return
-    const before = terminal.status?.state,
+    const before = coreStatus(terminal),
       priorTurn = terminal.turn
     const update = data && typeof data === 'object' ? (data as Record<string, unknown>) : {}
     if (type === 'status') {
       terminal.status = update.status as CoreTerminal['status']
       terminal.records = update.records
       terminal.reported = update.reported
+      // Core sends the final status just before its turn. Publish them together.
+      if (before === 'working' && ['idle', 'done'].includes(terminal.status?.state || '')) return
     } else if (type === 'turn' && Number.isSafeInteger(update.turn))
       terminal.turn = Number(update.turn)
     else if (type === 'labels' && update.labels && typeof update.labels === 'object')
@@ -576,22 +560,10 @@ class CoreWindowClient implements WindowTransport {
     this.updateMetadata()
     this.render()
     this.snapshots.set()
-    if (
-      this.initialized &&
-      type === 'status' &&
-      before !== terminal.status?.state &&
-      ['blocked', 'error'].includes(terminal.status?.state || '')
-    )
+    if (!this.initialized) return
+    if (type === 'status' && before !== 'attention' && coreStatus(terminal) === 'attention')
       this.notify(terminal, 'attention')
-    // A turn with no status is an agent that has left its shell: herdr-app treats an empty
-    // status as "not an agent" and never lets it ring, so Canvas does not invent a completion.
-    if (
-      this.initialized &&
-      type === 'turn' &&
-      terminal.turn > priorTurn &&
-      !!terminal.status?.state &&
-      !['working', 'blocked', 'error'].includes(terminal.status.state)
-    )
+    if (type === 'turn' && terminal.turn > priorTurn && coreStatus(terminal) === 'done')
       this.notify(terminal, 'done')
   }
 
@@ -687,7 +659,7 @@ class CoreWindowClient implements WindowTransport {
         this.cols,
         this.rows,
       )
-      const { frame, panes: surfacePanes, splits, owners, layers } = composition
+      const { frame, panes: surfacePanes, splits } = composition
       const signature = JSON.stringify([
         this.state.coreId,
         this.options.tabId,
@@ -711,7 +683,7 @@ class CoreWindowClient implements WindowTransport {
       this.surface = surface
       this.input.refresh()
       this.renderedContent = { surface, shell, composition, layout: this.layoutToken.token }
-      const painted = (this.renderedMetadata = this.paintedMetadata(layers, new Set(owners)))
+      const painted = this.paintedMetadata(composition)
       if (!painted) this.painted.clear()
       const graphics = this.graphics(composition)
       this.screen.set({
@@ -788,29 +760,26 @@ class CoreWindowClient implements WindowTransport {
       agents: [],
     }
   }
-  /**
-   * The metadata as painted: a pane's completion is announced only once the frame that shows
-   * it is on screen, in a layer that is visible.
-   */
-  private paintedMetadata(layers: readonly string[], visible: ReadonlySet<number>) {
+  /** Core reports the turn independently of output, including when an agent blocks. */
+  private unseenAgent(paneId: string, { layers, owners }: Composition) {
+    const pane = this.attached.get(paneId)
+    if (!pane?.stream || !pane.ready) return
+    const agent = this.state?.terminals.find((item) => item.address === pane.address)
+    if (!agent?.status?.state || (seenTurn(agent) ?? -1) >= agent.turn) return
+    const owner = layers.indexOf(paneId) + 1
+    if (owner && owners.includes(owner)) return agent
+  }
+  private paintedMetadata(composition: Composition) {
     const current = this.metadata.current
     if (!current) return
     return {
       ...current,
       layout: this.layoutToken.token,
-      panes: current.panes.map((metadata) => {
-        const pane = this.attached.get(metadata.id),
-          owner = layers.indexOf(metadata.id) + 1
-        if (
-          !metadata.completion ||
-          (pane &&
-            owner > 0 &&
-            visible.has(owner) &&
-            this.completionPainted(pane, metadata.completion))
-        )
-          return metadata
-        const { completion: _completion, ...pending } = metadata
-        return pending
+      panes: current.panes.map((pane) => {
+        if (!pane.active) return pane
+        const agent = this.unseenAgent(pane.id, composition)
+        const completion = agent ? { bootId: this.state!.coreId, sequence: agent.turn } : undefined
+        return { ...pane, completion }
       }),
     }
   }
@@ -989,30 +958,10 @@ class CoreWindowClient implements WindowTransport {
     return {}
   }
   async acknowledgeCompletion(paneId: string, completion: CompletionToken): Promise<void> {
-    if (this.closed || completion.bootId !== this.state?.coreId || !this.tab) return
-    const address = panes(this.tab).find((pane) => pane.id === paneId)?.terminal
-    const terminal = this.state.terminals.find((terminal) => terminal.address === address)
-    const pane = this.attached.get(paneId)
-    if (
-      !address ||
-      terminal?.turn !== completion.sequence ||
-      !pane ||
-      !this.completionPainted(pane, completion) ||
-      !sameCompletion(
-        this.renderedMetadata?.panes.find((value) => value.id === paneId)?.completion,
-        completion,
-      )
-    )
-      return
-    await this.options.layout.markSeen(address, completion.sequence)
-    await this.refresh()
-  }
-  private completionPainted(pane: CorePane, completion: CompletionToken): boolean {
-    return (
-      pane.ready &&
-      pane.parsedTurn === completion.sequence &&
-      !['working', 'blocked', 'error'].includes(pane.parsedState || '')
-    )
+    if (this.closed || completion.bootId !== this.state?.coreId || !this.renderedContent) return
+    const agent = this.unseenAgent(paneId, this.renderedContent.composition)
+    if (agent?.turn === completion.sequence)
+      await this.options.layout.markSeen(agent.address, agent.turn)
   }
   completionSnapshot() {
     if (this.closed || !this.state) return
@@ -1033,8 +982,6 @@ class CoreWindowClient implements WindowTransport {
     await this.input.settled()
     await this.parseQueue
     if (this.closed) return
-    // Core events and terminal bytes are independent channels. This fences the
-    // bytes already received and parsed, not unseen future remote output.
     const paint = nextPaint(this.painted, this.exit)
     this.render()
     return paint
