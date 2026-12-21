@@ -266,7 +266,6 @@ export function createCanvasScene(): CanvasScene {
         scene.menus.featureMenu.value = ''
         shell.scanTarget = null
         scene.graph.rebuild()
-        scene.morph.enter()
       } else scene.morph.cancel()
       void scene.camera.restore(!switched)
     },

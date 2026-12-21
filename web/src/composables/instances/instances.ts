@@ -11,7 +11,7 @@ import {
   clearInstancePreferences,
   pruneInstancePreferences,
 } from '../../utils/local-preferences.ts'
-import { newBrowserInstance } from '../../utils/instances/instance-id.ts'
+import { isBrowserInstance, newBrowserInstance } from '../../utils/instances/instance-id.ts'
 import { forgetInstanceBuild } from './instance-builds.ts'
 
 export type { CanvasInstance } from '../../utils/instances/instance-config.ts'
@@ -26,7 +26,8 @@ const builtinServer = import.meta.env.VITE_CANVAS_BUILTIN_SERVER !== 'false'
 const sameOriginInstance: CanvasInstance | undefined = builtinServer
   ? { id: identity(), name: new URL(sameOriginBase).host, base: sameOriginBase, builtin: true }
   : undefined
-const savedInstances = useLocalStorage<CanvasInstance[]>('canvas:instances', [])
+const stored = useLocalStorage<CanvasInstance[]>('canvas:instances', [])
+const savedInstances = computed(() => stored.value.filter(({ id }) => isBrowserInstance(id)))
 export const activeInstanceId = useLocalStorage(
   'canvas:active-instance',
   instanceConfiguration(savedInstances.value, '', sameOriginInstance).active.id,
@@ -38,7 +39,7 @@ const configuration = computed(() =>
 export const instances = computed({
   get: () => configuration.value.instances,
   set: (value: CanvasInstance[]) => {
-    savedInstances.value = value
+    stored.value = value
   },
 })
 watch(
@@ -66,7 +67,7 @@ export function selectInstance(id: string) {
   if (instances.value.some((instance) => instance.id === id)) activeInstanceId.value = id
 }
 export function rememberInstance() {
-  if (hasActiveInstance.value) savedInstances.value = instances.value
+  if (hasActiveInstance.value) stored.value = instances.value
 }
 export function rememberInstanceUsername(username: string) {
   const instance = activeInstance.value

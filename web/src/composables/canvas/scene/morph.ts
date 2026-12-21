@@ -3,7 +3,7 @@ import type { Node } from '@vue-flow/core'
 import type { CanvasScene } from './scene.ts'
 
 interface Morph {
-  phase: 'leave' | 'enter'
+  phase: 'leave' | 'start' | 'enter'
   /** Vertical travel in pixels; its sign follows the canvases' sidebar order. */
   shift: number
   /** A window that jumps between canvases stays still while the rest moves. */
@@ -30,7 +30,7 @@ export function useCanvasMorph(scene: CanvasScene) {
       .filter((animation) => {
         // An anchored window may be the only card. Its jump buttons still fade out.
         if (animation instanceof CSSAnimation)
-          return ['canvas-morph-in', 'canvas-morph-fade-out'].includes(animation.animationName)
+          return animation.animationName === 'canvas-morph-fade-out'
         if (!(animation instanceof CSSTransition) || !(animation.effect instanceof KeyframeEffect))
           return false
         const target = animation.effect.target
@@ -71,19 +71,19 @@ export function useCanvasMorph(scene: CanvasScene) {
     await finished()
     return state.value === morph
   }
-  /** Reveal the destination as soon as the route changes, independently of measurement. */
-  function enter() {
+  // Stage the destination for one DOM update. Camera measurement never gates visibility.
+  watch(scene.route.canvasId, async () => {
     const morph = state.value
     if (morph?.phase !== 'leave') return
-    if (scene.reducedMotion.value || !scene.workspace.pageVisible) {
-      cancel()
-      return
-    }
+    if (scene.reducedMotion.value || !scene.workspace.pageVisible) return cancel()
+    const start = (state.value = { ...morph, phase: 'start' })
+    await nextTick()
+    if (state.value !== start) return
+    scene.surface.value?.getAnimations()
     const entering = (state.value = { ...morph, phase: 'enter' })
-    void finished().then(() => {
-      if (state.value === entering) state.value = undefined
-    })
-  }
+    await finished()
+    if (state.value === entering) cancel()
+  })
   watch([scene.reducedMotion, () => scene.workspace.pageVisible], ([reduced, visible]) => {
     if (reduced || !visible) {
       for (const animation of animations) animation.finish()
@@ -94,7 +94,6 @@ export function useCanvasMorph(scene: CanvasScene) {
     state,
     cancel,
     leave,
-    enter,
     nodeClass(node: Node) {
       if (node.id === state.value?.anchor?.terminalId) return 'canvas-morph-anchor'
     },
