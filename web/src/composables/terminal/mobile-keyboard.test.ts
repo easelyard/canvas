@@ -158,8 +158,12 @@ test('the built-in keys stay until the ime that replaces them arrives, or is ref
   keyboard.focus(true)
   keyboard.switchMode()
   assert.equal(keyboard.state.mode, 'system')
-  assert.equal(keyboard.state.deck, true)
   assert.equal(input.isContentEditable, true)
+  const blurs = input.blurs
+  keyboard.focus()
+  assert.equal(input.blurs, blurs)
+  ime(0)
+  assert.equal(keyboard.state.deck, true)
   ime(300)
   assert.equal(keyboard.state.deck, false)
 
@@ -243,6 +247,10 @@ test('the composer editor owns native input and returns the prior keyboard', asy
   await tick()
   assert.equal(document.activeElement, input)
   assert.equal(keyboard.state.composer, false)
+  // The closing tap can focus the terminal again before the IME finishes leaving.
+  keyboard.focus()
+  assert.equal(keyboard.state.deck, false)
+  ime(220)
   assert.equal(keyboard.state.deck, false)
   ime(0)
   assert.equal(keyboard.state.deck, true)

@@ -47,11 +47,17 @@ function viewportChanged() {
   const visual = window.visualViewport
   const width = window.innerWidth,
     height = visual ? visual.height * visual.scale : window.innerHeight
-  // Without an editor in focus there is no IME: the viewport is then at its full height.
-  if (width !== tallest.width || height > tallest.height || !editing(document.activeElement))
+  // The IME can still occupy space after its editor loses focus.
+  if (
+    width !== tallest.width ||
+    height > tallest.height ||
+    (!systemKeyboardVisible.value && !editing(document.activeElement))
+  )
     tallest = { width, height }
-  systemKeyboardVisible.value = tallest.height - height > imeMinimum
-  owner?.viewportChanged()
+  const visible = tallest.height - height > imeMinimum
+  if (visible === systemKeyboardVisible.value) return
+  systemKeyboardVisible.value = visible
+  owner?.imeChanged()
 }
 export function hideMobileKeyboard() {
   owner?.blur()
@@ -67,14 +73,8 @@ export function modalOverKeyboard(open: boolean) {
 /**
  * The keyboard of one terminal: the system IME or the built-in keys.
  *
- * The browser owns the IME and resizes the page around it. This controller only decides whether
- * the terminal input is editable and focused: an editable focused input brings the IME, a
- * read-only one takes hardware keys under the built-in keys, and blur closes the IME. Nothing
- * is predicted or measured, so the keyboard cannot disagree with what is on screen. An IME the
- * user dismisses stays away until the terminal is tapped again.
- *
- * When the two keyboards change places, the built-in keys wait for the page's own resize, so
- * the terminal moves once.
+ * The browser owns the IME. An editable input requests it, a read-only input takes
+ * hardware keys under the built-in keys. A dismissed IME stays away until the next tap.
  */
 export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions) {
   let open = false,
@@ -92,23 +92,22 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
   let published: string | undefined
 
   const state = (): MobileKeyboardState => ({ open, mode, deck, composer: !!composer })
-  function publish() {
+  /** Keep the current keys until the IME changes visibility or the browser declines it. */
+  function layout(expired = false) {
+    const system = mode === 'system' || !!composer
+    const wanted = open && !system
+    if (open && wanted !== deck && system !== systemKeyboardVisible.value && !expired) {
+      swap ??= setTimeout(() => layout(true), swapLimit)
+    } else {
+      clearTimeout(swap)
+      swap = undefined
+      deck = wanted
+    }
     const next = state(),
       signature = JSON.stringify(next)
     if (signature === published) return
     published = signature
     options.changed(next)
-  }
-  /** Paint the keys the mode calls for; `wait` holds that until the IME has resized the page. */
-  function layout(wait = false) {
-    clearTimeout(swap)
-    swap = undefined
-    const wanted = open && mode === 'builtin' && !composer
-    if (wanted !== deck) {
-      if (wait) swap = setTimeout(layout, swapLimit)
-      else deck = wanted
-    }
-    publish()
   }
   /**
    * Put the terminal input in the state the keyboard calls for. With `hold` it keeps focus;
@@ -157,21 +156,18 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     get state() {
       return state()
     },
-    viewportChanged() {
+    imeChanged() {
       if (swap) layout()
     },
     switchMode() {
       if (!options.active() || composer) return
       claim()
       if (!open) mode = preferredMode()
-      const next = mode === 'system' ? 'builtin' : 'system'
-      // The built-in keys follow an IME that is leaving, and stay until one has arrived.
-      const wait = next === 'builtin' ? systemKeyboardVisible.value : deck
-      saveMode(next)
+      mode = mode === 'system' ? 'builtin' : 'system'
+      saveMode(mode)
       open = true
-      mode = next
       void attach(true, true)
-      layout(wait)
+      layout()
     },
     /** Lend native input to the composer editor, or return the keyboard to the terminal. */
     composer(element?: HTMLElement, lost?: () => void) {
@@ -183,7 +179,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
         const typing = open && mode === 'system'
         if (!typing && document.activeElement === editor) editor.blur()
         void attach(open, true)
-        layout(systemKeyboardVisible.value && !typing)
+        layout()
         return
       }
       if (!options.active()) return
@@ -192,7 +188,7 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
       open = true
       void attach(false)
       element.focus({ preventScroll: true })
-      layout(deck)
+      layout()
     },
     /** A dialog over the terminal borrows focus, not the open keyboard. */
     suspend(value: boolean) {
@@ -225,9 +221,11 @@ export function bindMobileKeyboard(input: HTMLElement, options: KeyboardOptions)
     focus(show = false) {
       if (!options.active()) return
       claim()
-      if (show) open = true
-      void attach(true, open && !systemKeyboardVisible.value)
-      layout()
+      if (show && !open) {
+        open = true
+        layout()
+      }
+      void attach(true, !swap && !systemKeyboardVisible.value)
     },
     dismiss() {
       if (!paused) controller.blur()
