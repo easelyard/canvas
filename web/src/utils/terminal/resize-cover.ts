@@ -15,11 +15,10 @@ export const showsCover = (view: {
 }) => view.painted && !view.appShowing && (view.dragging || view.mismatch)
 
 /**
- * Whether `shown` can stand in for `target` without rewrapping or leaving empty space: the same
- * column count keeps line breaks intact, and at least as many rows fills the target from the
- * bottom with any extra top rows clipped.
+ * Matching columns preserve line breaks. Frames align at the bottom, so a gap of up to
+ * two rows at the top is less disruptive than covering the whole terminal.
  */
 export const frameFits = (
   shown: { cols: number; rows: number },
   target: { cols: number; rows: number },
-) => shown.cols === target.cols && shown.rows >= target.rows
+) => shown.cols === target.cols && shown.rows + 2 >= target.rows
