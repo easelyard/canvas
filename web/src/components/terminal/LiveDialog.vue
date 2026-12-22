@@ -82,7 +82,7 @@ const serverItems = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('terminal.live.resetKey'),
       icon: 'i-lucide-rotate-ccw',
-      disabled: streaming.value,
+      disabled: streaming.value || checking.value,
       onSelect: () => void reset(),
     },
     {
@@ -121,7 +121,7 @@ const chosen = computed<StreamItem | undefined>(
     streamItems.value.find((item) => item.value === streamId.value) ??
     (previous?.value === streamId.value ? previous : undefined),
 )
-const ready = computed(() => phase.value === 'ready' && !control.busy.value)
+const ready = computed(() => phase.value === 'ready' && !working.value && !control.busy.value)
 
 // Only edits wait. A server becoming ready and retries load the current query immediately.
 const retry = ref(0)
@@ -139,6 +139,7 @@ watch([searchServer, searchTerm, retry], ([server, term], [previous, lastTerm], 
       if (!signal.aborted) streams.value = result.streams
     } catch (reason) {
       if (signal.aborted) return
+      streams.value = []
       if (liveUnauthorized(reason)) return void reset()
       streamsFailed.value = true
     } finally {
@@ -182,13 +183,11 @@ async function check() {
 async function reset() {
   if (working.value) return
   working.value = true
+  serverMenu.value = false
   try {
-    connectUrl.value = (await liveResetServer(serverId.value)).url
-    phase.value = 'unclaimed'
-    streams.value = []
-    streamId.value = 'new'
-    failure.value = ''
-    await refresh()
+    const server = serverId.value
+    const { url } = await liveResetServer(server)
+    await choose(server, url)
   } catch (reason) {
     notify.error(reason)
   } finally {
@@ -196,17 +195,17 @@ async function reset() {
   }
 }
 
-async function choose(id: string) {
+async function choose(id: string, claimUrl = '') {
   serverId.value = id
   preferLiveServer(id)
   streams.value = []
   streamId.value = 'new'
   searchTerm.value = ''
-  connectUrl.value = ''
+  connectUrl.value = claimUrl
   failure.value = ''
   adding.value = false
-  phase.value = 'checking'
-  if (id) await check()
+  phase.value = claimUrl ? 'unclaimed' : 'checking'
+  if (id && !claimUrl) await check()
 }
 
 async function refresh() {
@@ -304,7 +303,7 @@ async function copy(value: string) {
           @click="copy(control.state.value.url)"
         />
       </div>
-      <div v-else class="live-setup">
+      <div v-else class="live-setup" :inert="working || undefined">
         <UDropdownMenu v-bind="serverSurface" :items="serverItems">
           <UButton
             ref="serverTrigger"
@@ -381,6 +380,7 @@ async function copy(value: string) {
               :aria-label="t('terminal.live.resetKey')"
               :title="t('terminal.live.resetKey')"
               :loading="working"
+              :disabled="checking"
               @click="reset"
             />
           </div>

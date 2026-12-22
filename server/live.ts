@@ -73,8 +73,6 @@ export interface LiveServerRecord {
   url: string
   /** The credential the server accepts, once its owner claimed one there. */
   installId?: string
-  /** When the server last accepted it. */
-  authorizedAt?: number
 }
 
 /** The part of a socket this service uses, so a test may stand in for one. */
@@ -375,12 +373,8 @@ export class LiveService {
   async verify(id: string): Promise<{ state: 'authorized' | 'pending' }> {
     const server = this.known(id)
     if (!server.installId) return { state: 'pending' }
-    if (await liveAuthorized(server.url, server.installId, this.options.fetch)) {
-      this.save({ ...server, authorizedAt: Date.now() })
-      return { state: 'authorized' }
-    }
-    this.save({ ...server, authorizedAt: undefined })
-    return { state: 'pending' }
+    const authorized = await liveAuthorized(server.url, server.installId, this.options.fetch)
+    return { state: authorized ? 'authorized' : 'pending' }
   }
 
   /** The account's streams on a server, for choosing one to stream to. */
