@@ -125,12 +125,14 @@ const path = computed(() =>
 // them, as a preview's do.
 const order = computed(() => (file.value ? levelFiles(asset.value.files, file.value.path) : []))
 const position = computed(() => order.value.findIndex((item) => item.path === file.value?.path))
-const step = (offset: -1 | 1, keepFocus = false) => {
+function step(offset: -1 | 1, keyboard = false) {
   const next = order.value[position.value + offset]
   if (!next) return
-  shown.value = next.path
-  // Keep focus on the persistent CardContent host when stepping replaces the inner preview child.
-  if (keepFocus && !mobilePreview.value) void nextTick(() => view.value?.focus())
+  // A stepper click already reads the card. Keyboard navigation also restores file focus.
+  if (keyboard) {
+    readAsset(asset.value)
+    open(next.path)
+  } else shown.value = next.path
 }
 function onStepKeydown(event: KeyboardEvent) {
   const activeInside =
@@ -160,7 +162,7 @@ function onStepKeydown(event: KeyboardEvent) {
   event.stopPropagation()
   if (!order.value[position.value + offset]) return
   event.preventDefault()
-  step(offset, activeInside || !!props.data.focus)
+  step(offset, true)
 }
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
@@ -338,6 +340,7 @@ function downloadAll() {
   void downloadAsset(asset.value).catch(reportDownloadError)
 }
 function downloadFile() {
+  readAsset(asset.value)
   void downloadMedia(path.value, filename.value).catch(reportDownloadError)
 }
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */

@@ -123,6 +123,8 @@ export interface AssetSummary {
   count: number
   /** Assets that came or changed since a person last opened them. */
   unread: number
+  /** Most recent read on the server when this list was fetched. */
+  lastReadAt: number
   /** Terminals, by terminal ID, holding an unread Asset. */
   unseen: string[]
 }

@@ -648,6 +648,7 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     revision: before.revision,
     count: 0,
     unread: 0,
+    lastReadAt: 0,
     unseen: [],
   })
   // Reads and changes are compared by the millisecond.

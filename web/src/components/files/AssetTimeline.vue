@@ -89,11 +89,8 @@ const frame = ref<InstanceType<typeof FeaturePage>>()
 const skeletonDelay = Math.max(0, 150 - (props.since ? Date.now() - props.since : 0))
 
 const page = ref(1)
-// Which kind of write's Assets the list shows; every kind unless one is picked. A filter is the
-// question of one look at the list, so it is not kept for the next.
-const provenance = ref<ProvenanceKind>()
-// Only the Assets a person has not opened since their last change.
-const unreadOnly = ref(false)
+// Keep the same unread cutoff until the user filters again so reads never shift pages.
+const filter = ref<{ provenance?: ProvenanceKind; unreadSince?: number }>()
 // A focus asks once for the page that holds it, then the timeline pages freely. An Asset asked
 // for is shown whatever the filter, which it clears.
 const seeking = ref(props.focus?.assetId)
@@ -103,7 +100,7 @@ function clearFocus() {
   highlighted.value = undefined
 }
 watch(
-  [order, size, provenance, unreadOnly],
+  [order, size, filter],
   () => {
     clearFocus()
     page.value = 1
@@ -121,8 +118,7 @@ const {
   page: page.value,
   ...(seeking.value ? { focus: seeking.value } : {}),
   ...(props.window ? { window: props.window } : {}),
-  ...(provenance.value ? { provenance: provenance.value } : {}),
-  ...(unreadOnly.value ? { unread: true } : {}),
+  ...filter.value,
 }))
 const list = computed(() => result.value?.items ?? [])
 const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
@@ -149,9 +145,8 @@ watch(
     if (!request) return clearFocus()
     const id = request.assetId
     const retry = seeking.value === id && !!pageFailure.value
-    const filtered = !!provenance.value || unreadOnly.value
-    provenance.value = undefined
-    unreadOnly.value = false
+    const filtered = filter.value
+    filter.value = undefined
     highlighted.value = undefined
     seeking.value = id
     if (!filtered && !pagePending.value && list.value.some((asset) => asset.id === id))
@@ -212,24 +207,22 @@ const orderItems = computed<DropdownMenuItem[]>(() =>
     onUpdateChecked: () => (order.value = value),
   })),
 )
-const provenanceItems = computed<DropdownMenuItem[][]>(() => [
+const filterItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: t('assets.filter.all'),
       type: 'checkbox' as const,
-      checked: !provenance.value && !unreadOnly.value,
+      checked: !filter.value,
       onUpdateChecked: () => {
-        provenance.value = undefined
-        unreadOnly.value = false
+        filter.value = undefined
       },
     },
     {
       label: t('assets.filter.unread'),
       type: 'checkbox' as const,
-      checked: unreadOnly.value,
+      checked: filter.value?.unreadSince !== undefined,
       onUpdateChecked: () => {
-        provenance.value = undefined
-        unreadOnly.value = true
+        filter.value = { unreadSince: workspace.state!.assets.lastReadAt }
       },
     },
   ],
@@ -237,10 +230,9 @@ const provenanceItems = computed<DropdownMenuItem[][]>(() => [
     label: t(`assets.provenance.${kind}`),
     icon: provenanceIcons[kind],
     type: 'checkbox' as const,
-    checked: provenance.value === kind,
+    checked: filter.value?.provenance === kind,
     onUpdateChecked: () => {
-      provenance.value = kind
-      unreadOnly.value = false
+      filter.value = { provenance: kind }
     },
   })),
 ])
@@ -251,9 +243,9 @@ const { open: viewOpen, surface: viewSurface } = useCardSurface({
   trigger: useTemplateRef('viewTrigger'),
   items: () => viewItems.value,
 })
-const { open: provenanceOpen, surface: provenanceSurface } = useCardSurface({
-  trigger: useTemplateRef('provenanceTrigger'),
-  items: () => provenanceItems.value,
+const { open: filterOpen, surface: filterSurface } = useCardSurface({
+  trigger: useTemplateRef('filterTrigger'),
+  items: () => filterItems.value,
 })
 
 const progress = ref<{ name: string; transferred: number; total: number }>()
@@ -394,8 +386,8 @@ useFeatureHeader(() =>
             key: 'filter',
             icon: 'i-lucide-list-filter',
             label: t('assets.filter.title'),
-            active: !!provenance.value || unreadOnly.value,
-            items: provenanceItems.value,
+            active: !!filter.value,
+            items: filterItems.value,
           },
           {
             key: 'order',
@@ -448,15 +440,15 @@ useFeatureHeader(() =>
           :title="t('common.more')"
         />
       </UDropdownMenu>
-      <UDropdownMenu v-bind="provenanceSurface" :items="provenanceItems">
+      <UDropdownMenu v-bind="filterSurface" :items="filterItems">
         <UButton
-          ref="provenanceTrigger"
+          ref="filterTrigger"
           icon="i-lucide-list-filter"
           color="neutral"
           variant="ghost"
           active-color="primary"
           active-variant="soft"
-          :active="provenanceOpen || !!provenance || unreadOnly"
+          :active="filterOpen || !!filter"
           size="sm"
           :aria-label="t('assets.filter.title')"
           :title="t('assets.filter.title')"
@@ -526,8 +518,8 @@ useFeatureHeader(() =>
     <FeatureEmpty
       v-if="result && !list.length"
       icon="i-lucide-package"
-      :title="provenance || unreadOnly ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
-      :description="provenance || unreadOnly ? undefined : t('assets.emptyDescription')"
+      :title="filter ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
+      :description="filter ? undefined : t('assets.emptyDescription')"
     />
     <ol
       v-if="result && list.length"
@@ -559,6 +551,7 @@ useFeatureHeader(() =>
           >
             <UButton
               class="feature-row-menu"
+              @keydown.enter.space.down="readAsset(asset)"
               :active="rowOpenId === asset.id"
               icon="i-lucide-ellipsis"
               color="neutral"
@@ -596,6 +589,7 @@ useFeatureHeader(() =>
 
 <style scoped>
 .asset-highlight {
+  --ui-bg-elevated: var(--asset-highlight);
   background: var(--asset-highlight);
 }
 /* The unread bar stays beside the time, independent of the navigation highlight. */

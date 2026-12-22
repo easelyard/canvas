@@ -11,8 +11,8 @@ export interface AssetPageQuery {
   window?: { terminalId: string }
   /** Only Assets that one kind of write created. */
   provenance?: ProvenanceKind
-  /** Only Assets a person has not opened since their last change. */
-  unread?: boolean
+  /** Include Assets read after this server timestamp. */
+  unreadSince?: number
 }
 
 /** The query as the server reads it; two queries ask the same exactly when these are equal. */
@@ -24,5 +24,5 @@ export const assetPageParams = (query: AssetPageQuery) =>
     ...(query.focus ? { focus: query.focus } : {}),
     ...(query.window ? { terminalId: query.window.terminalId } : {}),
     ...(query.provenance ? { provenance: query.provenance } : {}),
-    ...(query.unread ? { unread: '1' } : {}),
+    ...(query.unreadSince !== undefined ? { unreadSince: String(query.unreadSince) } : {}),
   })

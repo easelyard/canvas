@@ -177,8 +177,8 @@ export class AssetRecords {
     terminalId?: string
     /** Only Assets a write of this kind created. */
     provenance?: ProvenanceKind
-    /** Only Assets a person has not opened since their last change. */
-    unread?: boolean
+    /** Reads after this point clear the badge without removing the row. */
+    unreadSince?: number
   }): AssetPage {
     const column = query.order === 'updated' ? 'updated_at' : 'created_at'
     const filters = [
@@ -186,12 +186,13 @@ export class AssetRecords {
       ['terminal_id', query.terminalId],
       ['provenance_kind', query.provenance],
     ].filter((filter): filter is [string, string] => !!filter[1])
-    const clause = [
-        'deleted_at IS NULL',
-        ...filters.map(([name]) => `${name}=?`),
-        ...(query.unread ? ['updated_at > seen_at'] : []),
-      ].join(' AND '),
-      args = filters.map(([, value]) => value)
+    const args: (string | number)[] = filters.map(([, value]) => value)
+    const conditions = ['deleted_at IS NULL', ...filters.map(([name]) => `${name}=?`)]
+    if (query.unreadSince !== undefined) {
+      conditions.push('(updated_at > seen_at OR seen_at > ?)')
+      args.push(query.unreadSince)
+    }
+    const clause = conditions.join(' AND ')
     const total = Number(
       this.db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${clause}`).get(...args)!.n,
     )
@@ -226,18 +227,20 @@ export class AssetRecords {
   private count(): AssetSummary {
     // An Asset is read once a person opens it, in any way, after its last change.
     let count = 0,
-      unread = 0
+      unread = 0,
+      lastReadAt = 0
     const unseen: string[] = []
     for (const row of this.db
       .prepare(
-        'SELECT a.runtime_id, a.terminal_id, COUNT(*) AS total, SUM(a.updated_at > a.seen_at) AS unread FROM assets a WHERE a.deleted_at IS NULL GROUP BY a.runtime_id, a.terminal_id',
+        'SELECT a.runtime_id, a.terminal_id, COUNT(*) AS total, MAX(a.seen_at) AS last_read, SUM(a.updated_at > a.seen_at) AS unread FROM assets a WHERE a.deleted_at IS NULL GROUP BY a.runtime_id, a.terminal_id',
       )
       .all()) {
       count += Number(row.total)
       unread += Number(row.unread)
+      lastReadAt = Math.max(lastReadAt, Number(row.last_read))
       if (row.terminal_id !== null && Number(row.unread)) unseen.push(String(row.terminal_id))
     }
-    return { revision: this.revision, count, unread, unseen }
+    return { revision: this.revision, count, unread, lastReadAt, unseen }
   }
 
   private load(ids?: readonly string[]): AssetView[] {

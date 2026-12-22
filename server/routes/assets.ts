@@ -58,14 +58,13 @@ const pageSchema = associationSchema.partial().extend({
   page: z.coerce.number().int().min(1).optional(),
   focus: z.string().min(1).max(100).optional(),
   provenance: z.enum(provenanceKinds).optional(),
-  /** Only unread Assets: `1`, absent for every Asset. */
-  unread: z.literal('1').optional(),
+  unreadSince: z.coerce.number().int().nonnegative().optional(),
 })
 
 export const assetsApi = new Hono<AppEnv>()
   .get('/api/assets', (c) => {
     const query = pageSchema.parse(c.req.query())
-    return c.json(c.var.app.store.assets.page({ ...query, unread: query.unread !== undefined }))
+    return c.json(c.var.app.store.assets.page(query))
   })
   .post('/api/assets', async (c) => {
     const { store } = c.var.app
