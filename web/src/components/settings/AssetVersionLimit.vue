@@ -16,7 +16,7 @@ import { formatBytes } from '../../utils/files/bytes'
 const { t, n } = useI18n()
 const workspace = useWorkspaceStore()
 const saved = computed(() => workspace.settings?.assetVersionLimit ?? 0)
-const draft = ref(saved.value || DEFAULT_ASSET_VERSION_LIMIT)
+const draft = ref<number | undefined>(saved.value || DEFAULT_ASSET_VERSION_LIMIT)
 watch(saved, (value) => {
   if (value) draft.value = value
 })
@@ -27,9 +27,12 @@ async function measure() {
 }
 void measure().catch(() => {})
 
-/** Enter saves, then the confirmation takes focus and blurs the input; one change asks once. */
 let saving = false
-async function save(limit: number) {
+async function save(limit: number | undefined) {
+  if (limit === undefined) {
+    draft.value = saved.value || DEFAULT_ASSET_VERSION_LIMIT
+    return
+  }
   if (saving || limit === saved.value) return
   saving = true
   const lowering = limit > 0 && (saved.value === 0 || limit < saved.value)
@@ -76,7 +79,6 @@ async function save(limit: number) {
         :max="1000"
         :label="t('settings.assetVersions')"
         @blur="save(draft)"
-        @enter="save(draft)"
       />
       <USwitch
         :model-value="saved > 0"

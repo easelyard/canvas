@@ -1,22 +1,24 @@
 <script setup lang="ts">
 import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 
-// A limit is typed, not stepped: one field as wide as its longest value, the dialog's own type
-// scale (a phone's text-entry size would make it twice the height of every other row control),
-// and its unit beside it. Enter and leaving the field are the field's own events, which the row
-// turns into its save.
-const props = defineProps<{ label: string; min?: number; max?: number; step?: number }>()
-const value = defineModel<number>({ required: true })
-const emit = defineEmits<{ blur: []; enter: [] }>()
+// Enter ends the edit. Only blur commits, including after stepping with the arrow keys.
+defineProps<{ label: string; min: number; max: number }>()
+const value = defineModel<number | undefined>({ required: true })
+const emit = defineEmits<{ blur: [] }>()
+function finish(event: KeyboardEvent) {
+  if (event.isComposing || !(event.target instanceof HTMLInputElement)) return
+  event.stopPropagation()
+  event.target.blur()
+}
 </script>
 
 <template>
-  <div class="setting-number">
+  <div class="setting-number" @keydown.enter.capture="finish">
     <UInputNumber
-      v-model="value"
-      :min="props.min"
-      :max="props.max"
-      :step="props.step"
+      v-model.optional="value"
+      :min="min"
+      :max="max"
+      disable-wheel-change
       :increment="false"
       :decrement="false"
       size="sm"
@@ -24,7 +26,6 @@ const emit = defineEmits<{ blur: []; enter: [] }>()
       :ui="{ base: 'text-center text-sm/4 tabular-nums' }"
       :aria-label="label"
       @blur="emit('blur')"
-      @keydown.enter="emit('enter')"
     />
     <span v-if="$slots.default" class="setting-number-unit"><slot /></span>
   </div>

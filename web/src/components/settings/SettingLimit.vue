@@ -24,19 +24,20 @@ const {
   unit?: string
 }>()
 const shown = () => Math.round(value / scale)
-const draft = ref(shown())
+const draft = ref<number | undefined>(shown())
 watch(
   () => value,
   () => (draft.value = shown()),
 )
 
 async function save() {
-  const requested = draft.value * scale
-  if (!Number.isInteger(requested) || requested === value) return
+  draft.value ??= shown()
+  const requested = draft.value
+  if (requested === shown()) return
   try {
-    await write('/api/settings', 'PATCH', { [group]: { [name]: requested } })
+    await write('/api/settings', 'PATCH', { [group]: { [name]: requested * scale } })
   } catch (error) {
-    if (requested === draft.value * scale) draft.value = shown()
+    if (draft.value === requested) draft.value = shown()
     notify.error(error)
   }
 }
@@ -49,7 +50,7 @@ async function save() {
     orientation="horizontal"
     :ui="settingsField"
   >
-    <SettingNumber v-model="draft" :min="min" :max="max" :label="label" @blur="save" @enter="save">
+    <SettingNumber v-model="draft" :min="min" :max="max" :label="label" @blur="save">
       <template v-if="unit" #default>{{ unit }}</template>
     </SettingNumber>
   </UFormField>
