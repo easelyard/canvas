@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
   background: var(--ui-bg);
 }
 .media-preview audio {
-  width: min(100%, 560px);
+  width: min(100%, 35rem);
   max-width: 100%;
 }
 </style>

@@ -236,7 +236,7 @@ const empty = computed(() => {
         !view.navigation &&
         !focus.terminal.value
       "
-      class="absolute left-[max(10px,var(--ui-safe-left))] top-[max(10px,var(--ui-safe-top))] z-[5]"
+      class="absolute left-[max(0.75rem,var(--ui-safe-left))] top-[max(0.75rem,var(--ui-safe-top))] z-[5]"
       icon="i-lucide-minimize"
       color="neutral"
       variant="subtle"
@@ -258,13 +258,13 @@ const empty = computed(() => {
 }
 .layout-edit-bar {
   position: absolute;
-  inset: auto 12px 12px;
+  inset: auto 0.75rem 0.75rem;
   z-index: 40;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);

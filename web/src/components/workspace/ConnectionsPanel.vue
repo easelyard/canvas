@@ -168,7 +168,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
     :content="content"
     :ui="{
       content:
-        'connections-panel top-[var(--window-controls-height)] w-[min(380px,var(--ui-viewport-width))]',
+        'connections-panel top-[var(--window-controls-height)] w-[min(23.75rem,var(--ui-viewport-width))]',
       body: 'flex flex-col gap-3',
     }"
   >

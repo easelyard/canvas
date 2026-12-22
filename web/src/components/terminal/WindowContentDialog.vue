@@ -245,7 +245,7 @@ onBeforeUnmount(cancelRequests)
     :description="target.name"
     :content="modalContent"
     :ui="{
-      content: 'content-scan-modal [--dialog-width:620px]',
+      content: 'content-scan-modal [--dialog-width:38.75rem]',
       wrapper: 'min-w-0 flex-1',
       description: 'truncate',
       close: 'static',

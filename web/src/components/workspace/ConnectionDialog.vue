@@ -535,7 +535,7 @@ provideSegmentedFit()
           >
             <div class="flex items-center gap-2">
               <div class="flex min-w-0 flex-1 items-center gap-2 text-left">
-                <UIcon name="i-lucide-server" class="size-[16px] shrink-0 text-dimmed" />
+                <UIcon name="i-lucide-server" class="size-4 shrink-0 text-dimmed" />
                 <span class="flex min-w-0 flex-col">
                   <span
                     class="truncate text-sm font-medium"
@@ -543,16 +543,13 @@ provideSegmentedFit()
                   >
                     {{ runtime.name.trim() || t('app.runtimeName') }}
                   </span>
-                  <span class="truncate text-2xs text-dimmed" :title="meta">{{ meta }}</span>
+                  <span class="truncate text-xs text-dimmed" :title="meta">{{ meta }}</span>
                 </span>
               </div>
               <span
                 v-if="health"
-                class="max-w-[40%] truncate"
-                :class="[
-                  health.state === 'online' ? 'text-xs' : 'text-2xs',
-                  health.state === 'failed' ? 'text-error' : 'text-muted',
-                ]"
+                class="max-w-[40%] truncate text-xs"
+                :class="health.state === 'failed' ? 'text-error' : 'text-muted'"
                 :title="health.title || health.text"
               >
                 {{ health.text }}
@@ -701,14 +698,14 @@ provideSegmentedFit()
 .runtime-draft {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
 }
 .runtime-fields {
   display: grid;
-  gap: 8px;
+  gap: 0.5rem;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
 }
 </style>

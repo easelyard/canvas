@@ -264,9 +264,9 @@ function setFeatureMenu(key: string, open: boolean) {
   else if (menus.featureMenu.value === key) menus.featureMenu.value = ''
 }
 const { workspaceInert } = scene.focus
-const labelled = { label: '@max-[620px]/header:hidden' }
+const labelled = { label: '@max-[38.75rem]/header:hidden' }
 const menuUi = ref({
-  content: 'canvas-menu min-w-[200px] w-max max-w-[calc(var(--ui-viewport-width)-16px)]',
+  content: 'canvas-menu min-w-50 w-max max-w-[calc(var(--ui-viewport-width)-1rem)]',
   group: 'space-y-0.5',
   itemLabel: 'whitespace-nowrap',
 })

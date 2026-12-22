@@ -27,7 +27,7 @@ const title = computed(() =>
   grid-auto-flow: column;
   justify-content: start;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

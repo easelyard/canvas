@@ -34,6 +34,6 @@ const attachment = computed<Pick<Attachment, 'id' | 'filename'> | undefined>(() 
   display: inline-block;
   max-width: 100%;
   vertical-align: baseline;
-  margin: 0 2px;
+  margin: 0 0.25rem;
 }
 </style>

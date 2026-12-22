@@ -131,7 +131,7 @@ const origin = computed(() => place(props.session))
 
 <style scoped>
 .automation-card {
-  gap: 8px;
+  gap: 0.5rem;
 }
 .automation-card-name {
   min-width: 0;
@@ -153,7 +153,7 @@ const origin = computed(() => place(props.session))
 .automation-card-when {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
   margin: 0;
   color: var(--ui-text-muted);
@@ -165,14 +165,14 @@ const origin = computed(() => place(props.session))
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 6px;
+  gap: 0.25rem 0.5rem;
   min-width: 0;
 }
 /* A card's log is a well of its own, a step from the card's ground either way: darker on a card
    that runs, lighter on an ended card that stands on the page itself. Tight: one line a row. */
 .automation-card-log {
-  margin-top: 2px;
-  padding: 6px 8px;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.5rem;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
 }

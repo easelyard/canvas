@@ -619,7 +619,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="pickFiles"
           >
-            <UIcon name="i-lucide-file" class="size-[18px]" />
+            <UIcon name="i-lucide-file" class="size-5" />
           </button>
           <button
             key="composer"
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="emit('composer')"
           >
-            <UIcon name="i-lucide-square-pen" class="size-[18px]" />
+            <UIcon name="i-lucide-square-pen" class="size-5" />
           </button>
           <button
             key="copy"
@@ -641,7 +641,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="openSelection"
           >
-            <UIcon name="i-lucide-copy" class="size-[18px]" />
+            <UIcon name="i-lucide-copy" class="size-5" />
           </button>
           <button
             v-if="touchMode === 'touchpad'"
@@ -662,7 +662,7 @@ onBeforeUnmount(() => {
               }
             "
           >
-            <UIcon name="i-lucide-mouse-left" class="size-[18px]" />
+            <UIcon name="i-lucide-mouse-left" class="size-5" />
           </button>
           <button
             v-if="touchMode === 'touchpad'"
@@ -696,7 +696,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="emit('pointer', { type: 'click', button: 'right' })"
           >
-            <UIcon name="i-lucide-mouse-right" class="size-[18px]" />
+            <UIcon name="i-lucide-mouse-right" class="size-5" />
           </button>
           <button
             key="scroll"
@@ -707,7 +707,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="chooseMode('scroll')"
           >
-            <UIcon name="i-lucide-move-vertical" class="size-[18px]" />
+            <UIcon name="i-lucide-move-vertical" class="size-5" />
           </button>
           <button
             key="mouse"
@@ -719,7 +719,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="chooseMode('mouse')"
           >
-            <UIcon name="i-lucide-mouse-pointer-2" class="size-[18px]" />
+            <UIcon name="i-lucide-mouse-pointer-2" class="size-5" />
           </button>
           <button
             key="touchpad"
@@ -731,7 +731,7 @@ onBeforeUnmount(() => {
             @pointerdown.prevent
             @click="chooseMode('touchpad')"
           >
-            <UIcon name="i-lucide-touchpad" class="size-[18px]" />
+            <UIcon name="i-lucide-touchpad" class="size-5" />
           </button>
         </ToolTransition>
       </div>
@@ -800,7 +800,7 @@ onBeforeUnmount(() => {
         title: 'text-sm font-medium',
         body: 'flex flex-1 min-h-0 p-0 sm:p-0',
         footer: 'shrink-0 justify-end gap-2 p-2',
-        close: 'min-w-[44px] min-h-[44px]',
+        close: 'min-w-11 min-h-11',
       }"
       @update:open="
         (value) => {
@@ -827,7 +827,7 @@ onBeforeUnmount(() => {
               type="button"
               color="neutral"
               variant="ghost"
-              class="min-h-[44px]"
+              class="min-h-11"
               @click="loadText"
             >
               {{ t('common.retry') }}
@@ -852,7 +852,7 @@ onBeforeUnmount(() => {
           type="button"
           color="neutral"
           variant="outline"
-          class="min-h-[44px]"
+          class="min-h-11"
           :disabled="!selected"
           @pointerdown.prevent
           @click="copy(false)"
@@ -863,7 +863,7 @@ onBeforeUnmount(() => {
           type="button"
           color="neutral"
           variant="outline"
-          class="min-h-[44px]"
+          class="min-h-11"
           :disabled="!snapshot"
           @pointerdown.prevent
           @click="copy(true)"
@@ -879,7 +879,7 @@ onBeforeUnmount(() => {
 .mobile-keyboard {
   --key-on: color-mix(in srgb, var(--ui-primary) 55%, var(--surface));
   --key-on-fg: color-mix(in srgb, var(--ui-primary) 30%, var(--ui-text-highlighted));
-  --key-gap: 5px;
+  --key-gap: 0.25rem;
   position: relative;
   flex: 0 0 auto;
   min-width: 0;
@@ -899,12 +899,12 @@ onBeforeUnmount(() => {
   z-index: 3;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 3px;
+  gap: 0.25rem;
 }
 .mobile-keyboard button {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 6px;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 0.5rem;
   border: 1px solid var(--ui-border-accented);
   border-bottom-color: var(--control-edge);
   border-radius: calc(var(--ui-radius) * 1.5);
@@ -923,9 +923,9 @@ onBeforeUnmount(() => {
 }
 .mobile-key-row > button {
   min-width: 0;
-  min-height: 40px;
+  min-height: 2.5rem;
   padding: 0;
-  height: 44px;
+  height: 2.75rem;
 }
 .mobile-keyboard button:active {
   background: var(--ui-bg-accented);
@@ -940,14 +940,14 @@ onBeforeUnmount(() => {
 }
 .mobile-keyboard button:focus-visible {
   outline: 2px solid var(--key-on-fg);
-  outline-offset: -3px;
+  outline-offset: -0.25rem;
 }
 .mobile-keyboard button:disabled {
   opacity: 0.4;
   cursor: default;
 }
 .mobile-keyboard .arrow-key {
-  font-size: var(--text-display);
+  font-size: var(--text-xl);
   font-family: system-ui, sans-serif;
 }
 .mobile-key-dock {
@@ -964,8 +964,8 @@ onBeforeUnmount(() => {
   flex: 0 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: max(88px, calc(var(--mobile-height, var(--ui-viewport-height)) - 300px));
+  gap: 0.25rem;
+  max-height: max(5.5rem, calc(var(--mobile-height, var(--ui-viewport-height)) - 18.75rem));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -976,21 +976,21 @@ onBeforeUnmount(() => {
 .mobile-key-deck-row {
   flex: none;
   display: grid;
-  gap: 2px;
+  gap: 0.25rem;
   min-width: 0;
-  height: clamp(36px, 10.5cqw, 48px);
+  height: clamp(2.25rem, 10.5cqw, 3rem);
 }
 .mobile-key-deck button {
   min-width: 0;
   min-height: 0;
   height: auto;
-  padding: 0 1px;
+  padding: 0 0.125rem;
   touch-action: pan-y;
-  font-size: clamp(10px, 3cqw, 13px);
+  font-size: clamp(0.625rem, 3cqw, 0.75rem);
   border-radius: calc(var(--ui-radius) * 1.5);
 }
 .mobile-key-deck .letter-key {
-  font-size: clamp(14px, 4.3cqw, 18px);
+  font-size: clamp(0.875rem, 4.3cqw, 1.125rem);
 }
 .mobile-key-standard {
   grid-template-columns: repeat(14, minmax(0, 1fr));
@@ -1000,16 +1000,16 @@ onBeforeUnmount(() => {
 }
 .mobile-key-bottom button {
   padding: 0;
-  font-size: clamp(8px, 2.4cqw, 11px);
-  letter-spacing: -0.25px;
+  font-size: clamp(0.5rem, 2.4cqw, 0.75rem);
+  letter-spacing: -0.02em;
 }
 .mobile-key-bottom .symbol-key {
-  font-size: clamp(12px, 3.6cqw, 18px);
+  font-size: clamp(0.75rem, 3.6cqw, 1.125rem);
   font-family: system-ui, sans-serif;
   letter-spacing: 0;
 }
 .mobile-key-deck :is(.shift-key, .backspace-key, .enter-key) {
-  font-size: clamp(14px, 4cqw, 20px);
+  font-size: clamp(0.875rem, 4cqw, 1.25rem);
 }
 .mobile-key-deck :is(.shift-key, .backspace-key, .enter-key):not([aria-pressed='true']) {
   background: var(--ui-bg-elevated);
@@ -1018,7 +1018,7 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 0 0 auto;
   display: flex;
-  gap: 3px;
+  gap: 0.25rem;
 }
 .mobile-key-actions button:not([aria-pressed='true']) {
   background: var(--ui-bg-elevated);
@@ -1031,7 +1031,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   flex: 1 1 0;
   min-width: 0;
-  min-height: 44px;
+  min-height: 2.75rem;
   padding: 0;
 }
 .mobile-key-actions .mobile-mouse-button {
@@ -1064,15 +1064,15 @@ onBeforeUnmount(() => {
     var(--dialog-top) + (var(--dialog-height) + var(--text-safe-top) - var(--text-safe-bottom)) / 2
   );
   width: min(
-    600px,
+    37.5rem,
     calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 24px - var(--ui-safe-left) -
+      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
         var(--ui-safe-right)
     )
   );
   height: min(
-    520px,
-    calc(var(--dialog-height) - 24px - var(--text-safe-top) - var(--text-safe-bottom))
+    32.5rem,
+    calc(var(--dialog-height) - 1.5rem - var(--text-safe-top) - var(--text-safe-bottom))
   );
   max-width: none;
   max-height: none;
@@ -1085,8 +1085,8 @@ onBeforeUnmount(() => {
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px;
+  gap: 0.5rem;
+  padding: 0.75rem;
   color: var(--ui-text-muted);
   font-size: var(--text-base);
 }
@@ -1096,7 +1096,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   resize: none;
   width: 100%;
-  padding: 12px;
+  padding: 0.75rem;
   margin: 0;
   color: var(--ui-text);
   border: 0;
@@ -1106,7 +1106,7 @@ onBeforeUnmount(() => {
   background: var(--ui-bg-muted);
   font-family: var(--content-font-family, monospace);
   font-feature-settings: var(--content-font-features, normal);
-  font-size: var(--text-touch);
+  font-size: var(--text-base);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow: auto;

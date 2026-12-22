@@ -767,8 +767,8 @@ defineExpose({ close })
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding-block: 14px;
+  gap: 0.75rem;
+  padding-block: 1rem;
 }
 .settings-section:first-child {
   padding-top: 0;
@@ -779,15 +779,15 @@ defineExpose({ close })
 .settings-controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .settings-version {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
-  gap: 5px;
+  gap: 0.25rem;
   padding: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 400;
   white-space: nowrap;
 }

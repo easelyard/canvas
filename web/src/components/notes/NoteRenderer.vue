@@ -72,8 +72,8 @@ defineExpose({ editor: computed(() => input.value?.editor) })
 }
 .note-editor :deep(.note-current-section),
 .note-editor :deep(.note-current-section + .note-section) {
-  margin-inline-start: -10px;
-  padding-inline-start: 8px;
+  margin-inline-start: -0.625rem;
+  padding-inline-start: 0.5rem;
   border-inline-start: 2px solid var(--ui-primary);
 }
 .note-editor :deep(.note-task-marker) {

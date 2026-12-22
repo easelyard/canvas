@@ -163,7 +163,7 @@ const content = computed(() => ({
       v-bind="$attrs"
       @click="emit('select')"
     >
-      <UIcon :name="icon" class="size-[16px] shrink-0" />
+      <UIcon :name="icon" class="size-4 shrink-0" />
       <span class="canvas-nav-name">
         <span>{{ name }}</span>
         <small v-if="indicator && indicator.count > 0" class="canvas-nav-count">
@@ -186,7 +186,7 @@ const content = computed(() => ({
       ref="triggerButton"
       color="neutral"
       variant="ghost"
-      class="canvas-nav-status canvas-agent-trigger absolute inset-y-0 right-0 w-(--sidebar-rail) justify-center p-0 aria-expanded:bg-accented/75"
+      class="canvas-nav-status canvas-agent-trigger absolute inset-y-0 right-0 w-(--sidebar-rail) justify-center p-0 aria-expanded:bg-inverted/10"
       :active="open"
       aria-haspopup="dialog"
       data-no-reorder
@@ -208,7 +208,7 @@ const content = computed(() => ({
       :content="content"
       :ui="{
         content:
-          'canvas-agent-popover w-[320px] max-w-[calc(var(--ui-viewport-width)-16px)] max-h-[min(420px,var(--reka-popover-content-available-height))] overflow-y-auto',
+          'canvas-agent-popover w-80 max-w-[calc(var(--ui-viewport-width)-1rem)] max-h-[min(26.25rem,var(--reka-popover-content-available-height))] overflow-y-auto',
       }"
     >
       <template #content>

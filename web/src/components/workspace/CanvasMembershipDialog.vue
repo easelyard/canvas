@@ -53,6 +53,6 @@ const membership = useMembership(scene)
 <style scoped>
 .membership-list {
   display: grid;
-  gap: 10px;
+  gap: 0.75rem;
 }
 </style>

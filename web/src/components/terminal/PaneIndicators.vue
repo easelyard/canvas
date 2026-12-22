@@ -160,7 +160,7 @@ useEventListener(
     :content="content"
     :ui="{
       content:
-        'w-[264px] max-w-[calc(var(--ui-viewport-width)-16px)] max-h-(--reka-popover-content-available-height) overflow-y-auto text-xs',
+        'w-66 max-w-[calc(var(--ui-viewport-width)-1rem)] max-h-(--reka-popover-content-available-height) overflow-y-auto text-xs',
     }"
     @update:open="
       (value) => {

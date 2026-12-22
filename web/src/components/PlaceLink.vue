@@ -29,7 +29,7 @@ defineProps<{ icon: string; label: string; title?: string; go?: () => void }>()
 .place-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 0.25rem;
   min-width: 0;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);

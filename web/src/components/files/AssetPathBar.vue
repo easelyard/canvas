@@ -25,7 +25,7 @@ const emit = defineEmits<{ go: [key: string] }>()
       @click="emit('go', '')"
     >
       <FileIcon v-if="folder" name="folder/" :open="trail.length > 0" :size="16" />
-      <UIcon v-else name="i-lucide-package" class="size-[16px] shrink-0 text-dimmed" />
+      <UIcon v-else name="i-lucide-package" class="size-4 shrink-0 text-dimmed" />
       <span class="truncate">{{ name }}</span>
     </button>
     <template v-for="(segment, index) in trail" :key="segment.key">
@@ -47,15 +47,15 @@ const emit = defineEmits<{ go: [key: string] }>()
 .asset-path {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0.25rem;
   min-width: 0;
 }
 .asset-path-segment {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
-  padding: 2px 6px;
+  padding: 0.25rem 0.5rem;
   border-radius: var(--ui-radius);
   color: var(--ui-text-muted);
 }

@@ -430,13 +430,13 @@ onBeforeUnmount(() => {
 .image-preview-tools {
   position: absolute;
   left: 50%;
-  bottom: 8px;
+  bottom: 0.5rem;
   z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 0.25rem;
+  padding: 0.25rem;
   translate: -50% 0;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
 }
 .image-preview-tools.hidden {
   opacity: 0;
-  translate: -50% 4px;
+  translate: -50% 0.25rem;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {

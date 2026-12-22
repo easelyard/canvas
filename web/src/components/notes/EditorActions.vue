@@ -72,13 +72,13 @@ const { t } = useI18n()
   align-items: center;
   justify-content: space-between;
   flex: none;
-  gap: 2px;
-  padding: 0 6px 2px;
+  gap: 0.25rem;
+  padding: 0 0.5rem 0.25rem;
 }
 .editor-tools {
   display: flex;
   min-width: 0;
-  gap: 2px;
+  gap: 0.25rem;
   overflow-x: auto;
   scrollbar-width: thin;
 }

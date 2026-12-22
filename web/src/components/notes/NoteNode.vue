@@ -237,7 +237,7 @@ function setColor(value: (typeof colors)[number]) {
         :ui="{
           base: [
             'px-0 text-xs font-medium selection:bg-primary/30',
-            data.mobile && 'px-1.5 text-touch/5',
+            data.mobile && 'px-1.5 text-base/5',
           ],
         }"
         :aria-label="t('panels.note.title')"

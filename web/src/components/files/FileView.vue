@@ -291,9 +291,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0.5rem;
   flex: 0 0 auto;
-  padding: 7px 10px;
+  padding: 0.5rem 0.75rem;
   border-top: 1px solid var(--ui-border);
   font-size: var(--text-xs);
   color: var(--ui-text-muted);

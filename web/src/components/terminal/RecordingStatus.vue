@@ -50,7 +50,7 @@ const control = props.control
 .recording-cap {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 3px 3px 8px;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
 }
 </style>

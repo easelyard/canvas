@@ -230,24 +230,24 @@ const content = computed(() => ({
 
 <style>
 .pane-context-menu {
-  width: 192px;
-  max-width: calc(var(--ui-viewport-width) - 16px);
+  width: 12rem;
+  max-width: calc(var(--ui-viewport-width) - 1rem);
 }
 .pane-dialog {
-  width: min(380px, calc(var(--ui-viewport-width) - 28px));
-  max-height: calc(var(--mobile-height, var(--ui-viewport-height)) - 32px);
+  width: min(23.75rem, calc(var(--ui-viewport-width) - 1.75rem));
+  max-height: calc(var(--mobile-height, var(--ui-viewport-height)) - 2rem);
 }
 .pane-dialog p {
   font-size: var(--text-base);
 }
 .pane-action-error {
   color: var(--ui-error);
-  margin-top: 12px;
+  margin-top: 0.75rem;
 }
 .pane-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 0.5rem;
   width: 100%;
 }
 </style>

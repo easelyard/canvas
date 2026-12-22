@@ -51,7 +51,7 @@ watchEffect(() => {
 .device-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: 12px;
+  gap: 0.75rem;
   padding-inline: var(--feature-page-gutter);
 }
 </style>

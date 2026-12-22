@@ -33,7 +33,7 @@ function span(dot: T) {
    centre to the next one's, across the row gap, so it starts and ends at a dot and passes
    neither. A list of one row has no rail. */
 .feature-timeline {
-  --timeline-gap: 10px;
+  --timeline-gap: 0.75rem;
   min-width: 0;
   display: grid;
   gap: var(--timeline-gap);
@@ -42,15 +42,15 @@ function span(dot: T) {
   list-style: none;
 }
 .feature-timeline.compact {
-  --timeline-gap: 4px;
+  --timeline-gap: 0.25rem;
 }
 /* The row carries the time's own type, so its first line box is the row's first line box: the dot
    centres on that line, not on a strut its parent's type would add above it. */
 .feature-entry {
   position: relative;
   display: grid;
-  grid-template-columns: 7px minmax(0, 1fr);
-  column-gap: 8px;
+  grid-template-columns: 0.5rem minmax(0, 1fr);
+  column-gap: 0.5rem;
   min-width: 0;
   font-size: var(--text-xs);
   line-height: 1.2;
@@ -59,7 +59,7 @@ function span(dot: T) {
 .feature-entry:not(.last)::before {
   content: '';
   position: absolute;
-  left: 3px;
+  left: calc(0.25rem - 0.5px);
   /* The line box's middle, and the same point in the row below. */
   top: calc(1lh / 2);
   bottom: calc(-1 * var(--timeline-gap) - 1lh / 2);
@@ -71,10 +71,10 @@ function span(dot: T) {
   position: relative;
   grid-column: 1;
   grid-row: 1;
-  width: 7px;
-  height: 7px;
+  width: 0.5rem;
+  height: 0.5rem;
   /* One line box, less the dot: half of what is left above it centres the dot on the line. */
-  margin-top: calc((1lh - 7px) / 2);
+  margin-top: calc((1lh - 0.5rem) / 2);
   border-radius: 50%;
   background: var(--ui-border-accented);
 }
@@ -83,7 +83,7 @@ function span(dot: T) {
 }
 .feature-entry-line {
   display: grid;
-  gap: 2px;
+  gap: 0.25rem;
   min-width: 0;
 }
 /* A card's row: time first, then the window's actions on one line that never wraps. Only the
@@ -93,7 +93,7 @@ function span(dot: T) {
   display: flex;
   flex-wrap: nowrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .feature-entry-time {
   flex: none;

@@ -135,18 +135,18 @@ const control = (title: string, pressed?: boolean) => ({
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 0.25rem;
 }
 .sidebar .canvas-toolbar {
   border-top: 1px solid var(--scene-line);
-  padding: 7px 8px;
+  padding: 0.5rem 0.5rem;
 }
 /* Reserve the wider set of tools so both modes share one stable row. */
 .sidebar-drawer .canvas-toolbar:has(.canvas-paging) {
-  min-width: min(16rem, calc(var(--ui-viewport-width) - 8px));
+  min-width: min(16rem, calc(var(--ui-viewport-width) - 0.5rem));
 }
 .mobile-layout .canvas-toolbar:has(.canvas-paging) {
-  min-width: min(22rem, 100% - 20px);
+  min-width: min(22rem, 100% - 1.25rem);
 }
 .canvas-toolbar > button {
   flex: 1 1 0;
@@ -158,11 +158,11 @@ const control = (title: string, pressed?: boolean) => ({
 }
 .mobile-layout .canvas-toolbar {
   position: absolute;
-  left: max(10px, var(--ui-safe-left));
-  bottom: max(10px, var(--ui-safe-bottom));
+  left: max(0.75rem, var(--ui-safe-left));
+  bottom: max(0.75rem, var(--ui-safe-bottom));
   z-index: 5;
-  max-width: calc(100% - 20px);
-  padding: 4px;
+  max-width: calc(100% - 1.25rem);
+  padding: 0.25rem;
   border: 1px solid var(--scene-line);
   border-radius: calc(var(--ui-radius) * 2);
   --mica-base: var(--ui-bg-elevated);

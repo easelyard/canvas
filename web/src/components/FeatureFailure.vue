@@ -50,9 +50,9 @@ const detail = computed(() => {
 
 <style scoped>
 .feature-failure {
-  padding: 12px var(--feature-page-gutter, 16px);
+  padding: 0.75rem var(--feature-page-gutter, 1rem);
 }
 .feature-failure.compact {
-  padding-block: 6px;
+  padding-block: 0.5rem;
 }
 </style>

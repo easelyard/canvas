@@ -22,6 +22,6 @@ defineProps<{ icon?: string; title: string; description?: string }>()
   display: grid;
   place-items: center;
   min-height: 100%;
-  padding: 24px var(--feature-page-gutter);
+  padding: 1.5rem var(--feature-page-gutter);
 }
 </style>

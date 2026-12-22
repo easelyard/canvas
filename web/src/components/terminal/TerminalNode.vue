@@ -1013,7 +1013,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           aria-hidden="true"
           class="shrink-0"
           :style="{
-            width: `calc((2rem + 2px) * ${shortcuts.length + (data.overview ? 2 : 3)} - 2px)`,
+            width: `calc((2rem + 0.25rem) * ${shortcuts.length + (data.overview ? 2 : 3)} - 0.25rem)`,
           }"
         />
       </template>
@@ -1430,7 +1430,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 4px;
+  gap: 0.25rem;
   min-width: 0;
   max-width: 50%;
 }
@@ -1479,7 +1479,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   inset: 0;
   z-index: 5;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.75rem;
 }
 .terminal-drop-target {
   outline: 1px solid var(--ui-primary);
@@ -1500,9 +1500,9 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .terminal-upload {
   position: absolute;
   z-index: 8;
-  top: 6px;
-  left: 8px;
-  right: 8px;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
 }
 .terminal-preview-button {
   position: absolute;
@@ -1523,15 +1523,15 @@ async function resized(event: { params: { width: number; height: number; x: numb
   box-shadow: none;
 }
 .terminal-mobile.focused .terminal-name {
-  height: 44px;
+  height: 2.75rem;
   font-size: var(--text-base);
 }
 .terminal-mobile.focused {
   container-type: inline-size;
 }
 .terminal-mobile.focused :deep(.terminal-status-trigger) {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
 }
 .terminal-mobile.focused .terminal-host {
   min-height: 0;
@@ -1561,7 +1561,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 1rem;
   color: var(--ui-text-muted);
 }
 .capture-toolbar {
@@ -1569,8 +1569,8 @@ async function resized(event: { params: { width: number; height: number; x: numb
   flex: 0 0 var(--capture-toolbar-height);
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
   background: var(--ui-bg-elevated);
   color: var(--ui-text);
   font-size: var(--text-sm);
@@ -1603,19 +1603,19 @@ async function resized(event: { params: { width: number; height: number; x: numb
   border: 0;
 }
 .terminal-mobile.focused .capture-toolbar {
-  flex-basis: 44px;
+  flex-basis: 2.75rem;
 }
 .terminal-mobile.focused .capture-toolbar :deep(.capture-action) {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   justify-content: center;
 }
-@container capture-toolbar (width > 420px) {
+@container capture-toolbar (width > 26.25rem) {
   .capture-toolbar :deep(.capture-action-icon:not(.animate-spin)) {
     display: none;
   }
 }
-@container capture-toolbar (width <= 420px) {
+@container capture-toolbar (width <= 26.25rem) {
   .capture-toolbar :deep(.capture-action-label) {
     display: none;
   }

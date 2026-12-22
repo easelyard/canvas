@@ -59,8 +59,8 @@ const { t } = useI18n()
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px;
+  gap: 0.5rem;
+  padding: 0.75rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   text-align: center;
@@ -79,7 +79,7 @@ const { t } = useI18n()
 .preview-status-words {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.25rem;
   min-width: 0;
 }
 .preview-status-reason {

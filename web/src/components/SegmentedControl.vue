@@ -104,8 +104,8 @@ function choose(value: T) {
    (a card's elevated ground, a dialog's panel), so the group reads as one control wherever it
    is used; the chosen one stands on it, as a player's mode switch does. */
 .segmented-control :deep([role='tablist']) {
-  gap: 2px;
-  padding: 2px;
+  gap: 0.25rem;
+  padding: 0.25rem;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
 }

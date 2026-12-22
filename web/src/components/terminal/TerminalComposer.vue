@@ -164,7 +164,7 @@ defineExpose({ claimKeyboard, menu: computed(() => editor.value?.menu ?? []) })
 }
 .terminal-composer-error {
   margin: 0;
-  padding: 0 12px 4px;
+  padding: 0 0.75rem 0.25rem;
   color: var(--ui-error);
   font-size: var(--text-sm);
 }

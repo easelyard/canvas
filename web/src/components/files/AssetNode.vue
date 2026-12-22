@@ -413,8 +413,8 @@ const summary = computed(() =>
         @click="shown = null"
       />
       <span v-else class="file-icon">
-        <FileIcon v-if="single || folderNamed" :name="single ? filename : 'folder/'" :size="13" />
-        <UIcon v-else name="i-lucide-package" class="size-[13px] text-dimmed" />
+        <FileIcon v-if="single || folderNamed" :name="single ? filename : 'folder/'" :size="14" />
+        <UIcon v-else name="i-lucide-package" class="size-3.5 text-dimmed" />
       </span>
       <span class="file-title" :title="`${title} · ${summary}`">
         <span>{{ title }}</span>
@@ -576,10 +576,10 @@ const summary = computed(() =>
 .file-header {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 30px;
-  flex: 0 0 30px;
-  padding: 0 7px 0 10px;
+  gap: 0.5rem;
+  height: var(--card-header-height);
+  flex: 0 0 var(--card-header-height);
+  padding: 0 0.5rem 0 0.75rem;
   color: var(--ui-text-toned);
   cursor: grab;
   border-bottom: 1px solid var(--ui-border-accented);
@@ -594,7 +594,7 @@ const summary = computed(() =>
   color: var(--ui-text);
 }
 .file-meta {
-  margin-inline-start: 8px;
+  margin-inline-start: 0.5rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }
@@ -612,15 +612,15 @@ const summary = computed(() =>
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 4px;
+  padding: 0.25rem;
 }
 /* GNOME Files' path bar, kept in view while the tiles scroll. */
 .asset-card-path {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin-bottom: 4px;
-  padding: 2px;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem;
   border-radius: var(--ui-radius);
   background: var(--ui-bg-elevated);
   font-size: var(--text-xs);
@@ -630,10 +630,10 @@ const summary = computed(() =>
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0.5rem;
   flex: 0 0 auto;
-  min-height: 28px;
-  padding: 0 8px;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
   border-top: 1px solid var(--ui-border);
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
@@ -645,7 +645,7 @@ const summary = computed(() =>
 .asset-description {
   overflow: hidden;
   margin: 0;
-  padding: 3px 10px 0;
+  padding: 0.25rem 0.75rem 0;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -656,11 +656,11 @@ const summary = computed(() =>
 }
 .mobile-layout .card-focused .file-title {
   font-size: var(--text-base);
-  margin-inline: 6px;
+  margin-inline: 0.5rem;
 }
 .mobile-layout .card-focused .file-icon {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   justify-content: center;
 }
 </style>

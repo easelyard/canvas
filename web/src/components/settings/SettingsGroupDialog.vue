@@ -38,6 +38,6 @@ const { t } = useI18n()
 .settings-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 0.75rem;
 }
 </style>

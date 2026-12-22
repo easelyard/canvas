@@ -310,7 +310,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
     v-if="open"
     v-model:open="open"
     :title="t(draft.id ? 'instances.edit' : 'instances.add')"
-    :ui="{ content: 'instance-dialog [--dialog-width:420px]' }"
+    :ui="{ content: 'instance-dialog [--dialog-width:26.25rem]' }"
   >
     <template #body>
       <form id="instance-form" class="flex flex-col gap-4" @submit.prevent="submit">
@@ -400,7 +400,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
 
 <style>
 .instance-menu {
-  min-width: min(200px, calc(var(--mobile-width, var(--ui-viewport-width)) - 24px));
-  max-width: min(320px, calc(var(--mobile-width, var(--ui-viewport-width)) - 24px));
+  min-width: min(12.5rem, calc(var(--mobile-width, var(--ui-viewport-width)) - 1.5rem));
+  max-width: min(20rem, calc(var(--mobile-width, var(--ui-viewport-width)) - 1.5rem));
 }
 </style>

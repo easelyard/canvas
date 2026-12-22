@@ -386,9 +386,9 @@ useFeatureHeader(() => {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
-  padding: 12px;
+  padding: 0.75rem;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);
@@ -402,13 +402,13 @@ useFeatureHeader(() => {
 .automation-card.detail {
   border: 0;
   border-radius: 0;
-  padding: 0 var(--feature-page-gutter) 12px;
+  padding: 0 var(--feature-page-gutter) 0.75rem;
   background: transparent;
 }
 .automation-card > header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   min-width: 0;
 }
 /* The card opens its details. Links and controls keep their own actions. */
@@ -427,7 +427,7 @@ useFeatureHeader(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
 }
 .automation-card
   :is(.automation-card-actions, .automation-card-remove, .place-link-action, .copy-id) {
@@ -440,7 +440,7 @@ useFeatureHeader(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: stretch;
-  gap: 12px;
+  gap: 0.75rem;
 }
 .automation-request {
   margin: 0;
@@ -450,7 +450,7 @@ useFeatureHeader(() => {
 .automation-answers {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 0.5rem;
   padding-inline: var(--asset-row-pad);
 }
 </style>

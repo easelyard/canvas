@@ -61,7 +61,7 @@ const label = computed(() => t(props.inline ? 'panels.note.copySection' : 'commo
   @keyframes reveal {
     from {
       opacity: 0;
-      transform: translateY(3px);
+      transform: translateY(0.25rem);
     }
   }
 }

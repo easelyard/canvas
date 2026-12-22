@@ -589,7 +589,6 @@ useFeatureHeader(() =>
 
 <style scoped>
 .asset-highlight {
-  --ui-bg-elevated: var(--asset-highlight);
   background: var(--asset-highlight);
 }
 /* The unread bar stays beside the time, independent of the navigation highlight. */
@@ -599,8 +598,8 @@ useFeatureHeader(() =>
 .feature-row :deep(.feature-row-line)::before {
   content: '';
   position: absolute;
-  inset-block: 3px;
-  inset-inline-start: calc(4px - (var(--feature-page-gutter) - var(--asset-row-pad)));
+  inset-block: 0.25rem;
+  inset-inline-start: calc(0.25rem - (var(--feature-page-gutter) - var(--asset-row-pad)));
   width: 2px;
   border-radius: 999px;
   background: var(--ui-primary);

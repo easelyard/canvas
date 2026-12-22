@@ -53,7 +53,7 @@ function pin(element: Element) {
 .tool-enter-from,
 .tool-leave-to {
   opacity: 0;
-  transform: translateY(3px);
+  transform: translateY(0.25rem);
 }
 .tool-leave-active {
   position: absolute;

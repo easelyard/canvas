@@ -157,14 +157,16 @@ const content = {
   );
   translate: -50% -50%;
   width: min(
-    640px,
+    40rem,
     calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 24px - var(--ui-safe-left) -
+      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
         var(--ui-safe-right)
     )
   );
   max-width: none;
-  max-height: calc(var(--dialog-height) - 24px - var(--paste-safe-top) - var(--paste-safe-bottom));
+  max-height: calc(
+    var(--dialog-height) - 1.5rem - var(--paste-safe-top) - var(--paste-safe-bottom)
+  );
   overflow: hidden;
 }
 .rich-paste-body {
@@ -173,11 +175,11 @@ const content = {
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 1rem;
 }
 .rich-paste-preview {
   margin: 0;
-  min-height: 120px;
+  min-height: 7.5rem;
   max-height: 45dvh;
   flex-shrink: 0;
   overflow: auto;
@@ -187,7 +189,7 @@ const content = {
   tab-size: 4;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
-  padding: 14px;
+  padding: 1rem;
   background: var(--ui-bg-muted);
   font-family: var(--content-font-family);
   font-feature-settings: var(--content-font-features);

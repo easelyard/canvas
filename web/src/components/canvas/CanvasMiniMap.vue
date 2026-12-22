@@ -289,7 +289,7 @@ function release(event: PointerEvent) {
   flex: none;
 }
 .sidebar .minimap-anchor {
-  height: 105px;
+  height: 6.5rem;
   border-top: 1px solid var(--scene-line);
 }
 .sidebar .minimap-anchor:not(.expanded) .minimap-panel {
@@ -335,28 +335,28 @@ function release(event: PointerEvent) {
 .minimap-anchor:not(.expanded) .minimap-expand {
   position: absolute;
   z-index: 1;
-  top: 2px;
-  right: 2px;
+  top: 0.25rem;
+  right: 0.25rem;
   background: color-mix(in oklab, var(--surface) 85%, transparent);
 }
 .mobile-layout .minimap-anchor {
   position: absolute;
-  top: 8px;
-  right: max(8px, env(safe-area-inset-right));
-  width: 98px;
-  height: 66px;
+  top: 0.5rem;
+  right: max(0.5rem, env(safe-area-inset-right));
+  width: 6.25rem;
+  height: 4.25rem;
   z-index: 5;
   zoom: calc(1 / var(--ui-zoom));
 }
 .canvas-fullscreen.mobile-layout .minimap-anchor {
-  top: max(8px, env(safe-area-inset-top));
+  top: max(0.5rem, env(safe-area-inset-top));
 }
 .mobile-layout .minimap-panel {
   box-shadow: var(--float-shadow);
 }
 .compact {
-  width: 28px;
-  height: 28px;
+  width: 1.75rem;
+  height: 1.75rem;
 }
 .compact:not(.expanded) .minimap-panel {
   background: transparent;
@@ -365,11 +365,11 @@ function release(event: PointerEvent) {
 }
 .compact:not(.expanded) .minimap-surface {
   position: absolute;
-  bottom: 32px;
+  bottom: 2rem;
   left: 50%;
   translate: -50% 0;
-  width: 160px;
-  height: 105px;
+  width: 10rem;
+  height: 6.5rem;
   pointer-events: none;
 }
 .compact:not(.expanded) .minimap-expand {
@@ -385,29 +385,29 @@ function release(event: PointerEvent) {
   box-shadow: var(--float-shadow);
 }
 .expanded .minimap-surface {
-  width: min(590px, calc(var(--ui-viewport-width) - 24px));
+  width: min(37rem, calc(var(--ui-viewport-width) - 1.5rem));
   height: auto;
   aspect-ratio: 1.5;
-  max-height: max(98px, calc(var(--ui-viewport-height) - var(--app-header-height) - 164px));
+  max-height: max(6.25rem, calc(var(--ui-viewport-height) - var(--app-header-height) - 10.25rem));
 }
 .compact.expanded .minimap-panel {
   position: fixed;
-  inset: auto auto 42px 50%;
+  inset: auto auto 2.75rem 50%;
   transform: translateX(-50%);
 }
 .compact.expanded .minimap-surface {
-  max-height: calc(var(--ui-viewport-height) - var(--app-header-height) - 90px);
+  max-height: calc(var(--ui-viewport-height) - var(--app-header-height) - 5.75rem);
 }
 .mobile-layout .expanded .minimap-surface {
-  width: min(590px, calc(100dvw - 22px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-  max-height: calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  width: min(37rem, calc(100dvw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100dvh - 8.25rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 .expanded .minimap-heading {
   contain: inline-size;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 5px 5px 12px;
+  gap: 0.25rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
   font-size: var(--text-sm);
 }
 </style>

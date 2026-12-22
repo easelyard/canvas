@@ -22,7 +22,7 @@ const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
       variant="ghost"
       color="neutral"
       class="group rounded-full p-0"
-      :class="{ 'size-[40px]': scene.shell.mobile }"
+      :class="{ 'size-10': scene.shell.mobile }"
       :data-peer="peer.id"
       :aria-expanded="scene.shell.mobile ? preview === peer.id : undefined"
       :title="peer.label"

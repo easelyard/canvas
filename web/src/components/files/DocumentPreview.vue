@@ -22,7 +22,7 @@ const document = documentLocation(location.href),
   filename = document?.filename || ''
 const resources = document?.resources
 const mobile = useDocumentInputMode(useMobileLayout()),
-  narrow = useMediaQuery('(max-width: 600px)')
+  narrow = useMediaQuery('(max-width: 37.5rem)')
 const compact = computed(() => mobile.value || narrow.value)
 const rendered = ref(true),
   wrap = ref(false),
@@ -46,7 +46,7 @@ const { open: documentOpen, surface: documentSurface } = useCardSurface({
   trigger: useTemplateRef('documentTrigger'),
   mobile: () => !!mobile.value,
   items: () => menu.value,
-  ui: () => (mobile.value ? { item: 'min-h-[44px] items-center' } : undefined),
+  ui: () => (mobile.value ? { item: 'min-h-11 items-center' } : undefined),
 })
 async function load() {
   try {
@@ -159,11 +159,11 @@ body,
 }
 .document-preview > header {
   flex: none;
-  min-height: 44px;
+  min-height: 2.75rem;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
   border-bottom: 1px solid var(--ui-border-accented);
 }
 .document-name {
@@ -175,12 +175,12 @@ body,
   font-size: var(--text-base);
 }
 .document-preview > p {
-  padding: 12px;
+  padding: 0.75rem;
   font-size: var(--text-base);
 }
 .document-touch .document-action {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   justify-content: center;
   flex: none;
 }

@@ -145,7 +145,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
         <UIcon
           v-if="item.key === ASSET_ROOT && !item.icon"
           name="i-lucide-package"
-          class="asset-row-icon size-[16px] shrink-0 text-dimmed"
+          class="asset-row-icon size-4 shrink-0 text-dimmed"
         />
         <FileIcon v-else class="asset-row-icon" :name="nodeIcon(item)" :open="isOpen" />
       </template>
@@ -208,7 +208,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
       </template>
     </UTree>
     <!-- Start the tiles under the root icon, past the tree's arrow and gap. -->
-    <div v-if="icons && open" class="pt-[4px] pb-[6px]" :class="touch ? 'ps-9' : 'ps-8'">
+    <div v-if="icons && open" class="pt-1 pb-1.5" :class="touch ? 'ps-9' : 'ps-8'">
       <AssetFileGrid
         :nodes="view.shown.value"
         :captions="!root.icon"
@@ -279,7 +279,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
 }
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {
-  margin-block: calc((1lh - 16px) / 2);
+  margin-block: calc((1lh - 1rem) / 2);
 }
 /* An opened folder's children fade in from just above their place: the height is theirs at once,
    so nothing chases it, and the eye follows the twistie's turn. Closing is immediate, as folding
@@ -293,7 +293,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
 @keyframes asset-tree-in {
   from {
     opacity: 0;
-    transform: translateY(-2px);
+    transform: translateY(-0.125rem);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -317,7 +317,7 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
   flex: none;
   width: 0.875rem;
   height: 0.875rem;
-  margin-inline: 2px;
+  margin-inline: 0.25rem;
   color: var(--ui-text-dimmed);
 }
 </style>

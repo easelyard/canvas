@@ -2,6 +2,7 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --window-controls-height: 0px;
+  --card-header-height: 2.25rem;
   --window-controls-color: var(--ui-bg-muted);
   --ui-viewport-width: calc(100dvw / var(--ui-zoom));
   --ui-viewport-height: calc(var(--canvas-viewport-height) / var(--ui-zoom));
@@ -26,7 +27,7 @@
   font-feature-settings: var(--content-font-features);
 }
 .mobile-layout.cutout-preview-active {
-  --dialog-safe-top: max(44px, var(--mobile-safe-top, 0px));
+  --dialog-safe-top: max(2.75rem, var(--mobile-safe-top, 0px));
 }
 html,
 body,
@@ -40,10 +41,10 @@ body,
   user-select: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: var(--text-display-lg);
+  gap: 0.75rem;
+  font-size: var(--text-3xl);
   font-weight: 600;
-  letter-spacing: -1.5px;
+  letter-spacing: -0.05em;
   color: var(--ui-text-highlighted);
 }
 .brand-symbol {
@@ -60,7 +61,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 0.75rem;
   color: var(--ui-text-muted);
 }
 .login-screen {
@@ -70,11 +71,11 @@ body,
   align-items: safe center;
   overflow: auto;
   background: var(--ui-bg-muted);
-  padding: 24px;
+  padding: 1.5rem;
 }
 .login-content {
   position: relative;
-  width: 330px;
+  width: 20.75rem;
   z-index: 2;
 }
 .login-header {
@@ -82,15 +83,15 @@ body,
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 30px;
+  gap: 0.75rem;
+  margin-bottom: 2rem;
 }
 .login-form {
   display: grid;
-  gap: 16px;
+  gap: 1rem;
 }
 .login-address {
-  margin: 2px 3px 4px;
+  margin: 0.25rem 0.25rem 0.25rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
@@ -98,16 +99,16 @@ body,
 .instance-checking {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 80px;
+  gap: 0.5rem;
+  min-height: 5rem;
   color: var(--ui-text-muted);
   font-size: var(--text-sm);
 }
 .app-shell {
-  --app-header-height: 46px;
+  --app-header-height: 3rem;
   height: 100%;
   display: grid;
-  grid-template-columns: var(--sidebar-width, 168px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 10.5rem) minmax(0, 1fr);
   grid-template-rows: var(--app-header-height) minmax(0, 1fr);
   grid-template-areas: 'header header' 'sidebar workspace';
 }
@@ -179,16 +180,16 @@ html {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  gap: 12px;
+  padding: 0 1rem;
+  gap: 0.75rem;
   z-index: 8;
 }
 .header-brand {
   flex: none;
-  gap: 8px;
-  margin-right: 12px;
-  font-size: var(--text-display);
-  letter-spacing: -1px;
+  gap: 0.5rem;
+  margin-right: 0.75rem;
+  font-size: var(--text-xl);
+  letter-spacing: -0.05em;
 }
 .graph-wrap {
   zoom: calc(1 / var(--ui-zoom));
@@ -225,11 +226,11 @@ html {
   overflow: hidden;
 }
 .runtime-group > header {
-  height: 51px;
+  height: 3.25rem;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 24px;
+  gap: 0.75rem;
+  padding: 0 1.5rem;
   border-bottom: 1px solid var(--scene-line);
 }
 .runtime-group strong {
@@ -242,40 +243,40 @@ html {
   display: flex;
 }
 .runtime-count {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--ui-text-dimmed);
-  margin-left: 5px;
+  margin-left: 0.25rem;
 }
 .runtime-type {
   font-family: monospace;
-  font-size: var(--text-2xs);
-  letter-spacing: 1px;
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
   color: var(--ui-text-dimmed);
   margin-left: auto;
   border: 1px solid var(--scene-line);
   border-radius: var(--ui-radius);
-  padding: 3px 5px;
+  padding: 0.25rem 0.25rem;
 }
 .space-label {
-  height: 24px;
+  height: 1.5rem;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   color: var(--ui-text-dimmed);
 }
 .space-label strong {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--ui-text-toned);
 }
 .space-label > span {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--ui-text-dimmed);
 }
 .space-label i {
   flex: 1;
   border-top: 1px solid var(--scene-line);
-  margin: 0 3px;
+  margin: 0 0.25rem;
 }
 .terminal-card {
   position: relative;
@@ -291,12 +292,12 @@ html {
   position: relative;
   color: var(--ui-text);
   --ui-primary: var(--program-color);
-  height: 30px;
-  min-height: 30px;
+  height: var(--card-header-height);
+  min-height: var(--card-header-height);
   display: flex;
   align-items: center;
-  padding: 0 7px;
-  gap: 5px;
+  padding: 0 0.5rem;
+  gap: 0.25rem;
   background: var(--ui-bg-elevated);
   border-bottom: 1px solid var(--ui-border-accented);
   user-select: none;
@@ -393,9 +394,9 @@ html {
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 12px;
+  gap: 0.75rem;
   color: var(--ui-text-dimmed);
-  padding: 20px;
+  padding: 1.25rem;
   text-align: center;
 }
 .terminal-unavailable strong {
@@ -421,9 +422,9 @@ html {
 .terminal-notice {
   position: absolute;
   z-index: 8;
-  top: 8px;
-  right: 9px;
-  padding: 4px 7px;
+  top: 0.5rem;
+  right: 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: 1px solid var(--ui-border-accented);
   border-radius: var(--ui-radius);
   background: var(--ui-bg-elevated);
@@ -437,9 +438,9 @@ html {
   right: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100% - 18px);
-  padding: 3px 3px 3px 9px;
+  gap: 0.5rem;
+  max-width: calc(100% - 1.25rem);
+  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
   transform: translateX(-50%);
   white-space: nowrap;
 }
@@ -465,13 +466,13 @@ html {
   right: 0;
   background: color-mix(in oklab, var(--ui-error) 10%, var(--ui-bg-elevated));
   border-top: 1px solid color-mix(in oklab, var(--ui-error) 25%, transparent);
-  padding: 7px 10px;
+  padding: 0.5rem 0.75rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   color: var(--ui-error);
   font-size: var(--text-xs);
-  gap: 9px;
+  gap: 0.5rem;
 }
 .terminal-disconnected > span {
   overflow: hidden;
@@ -480,12 +481,12 @@ html {
 }
 .terminal-loading {
   position: absolute;
-  inset: 30px 0 0;
+  inset: var(--card-header-height) 0 0;
   background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 0.75rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }
@@ -494,7 +495,7 @@ html {
   inset: var(--window-controls-height) 0 0;
   background: var(--ui-bg-muted);
   z-index: 30;
-  padding: 16px;
+  padding: 1rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -503,8 +504,8 @@ html {
   font-size: var(--text-sm);
 }
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 0.25rem;
+  height: 0.25rem;
 }
 ::-webkit-scrollbar-thumb {
   background: var(--control-edge);
@@ -514,27 +515,27 @@ html {
   background: transparent;
 }
 /* Header density follows its available logical width, including UI zoom. */
-@media (max-width: 850px) {
+@media (max-width: 53.125rem) {
   .workspace-header {
-    padding: 0 12px;
-    gap: 8px;
+    padding: 0 0.75rem;
+    gap: 0.5rem;
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 38.75rem) {
   .workspace-header {
-    padding: 0 9px;
-    gap: 6px;
+    padding: 0 0.5rem;
+    gap: 0.5rem;
   }
   .focus-overlay {
-    padding: 16px;
+    padding: 1rem;
   }
 }
 
 .program-dot {
   display: inline-block;
   flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
   background: var(--program-color, var(--control-edge));
 }
@@ -669,7 +670,7 @@ html {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  min-height: 30px;
+  min-height: var(--card-header-height);
   border: 1px solid color-mix(in srgb, var(--note-color) 45%, var(--ui-border-accented));
   border-radius: calc(var(--ui-radius) * 2);
   overflow: visible;
@@ -680,12 +681,12 @@ html {
 .note-header {
   position: relative;
   isolation: isolate;
-  height: 30px;
-  min-height: 30px;
+  height: var(--card-header-height);
+  min-height: var(--card-header-height);
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 7px;
+  gap: 0.5rem;
+  padding: 0 0.5rem;
   background: color-mix(in srgb, var(--note-color) 14%, var(--ui-bg-elevated));
   border-bottom: 1px solid color-mix(in srgb, var(--note-color) 20%, var(--ui-border-accented));
   border-radius: calc(var(--ui-radius) * 2 - 1px) calc(var(--ui-radius) * 2 - 1px) 0 0;
@@ -698,7 +699,7 @@ html {
   user-select: none;
   flex: 1;
   min-width: 0;
-  height: 23px;
+  height: 1.5rem;
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--ui-text);
@@ -719,7 +720,7 @@ html {
 
 .note-title {
   display: block;
-  line-height: 23px;
+  line-height: 1.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -739,7 +740,7 @@ html {
   height: auto;
 }
 .canvas-fullscreen > .workspace-header {
-  padding-right: 10px;
+  padding-right: 0.75rem;
   background-color: var(--surface);
   border-right: 1px solid var(--scene-line);
   gap: 0;
@@ -748,13 +749,13 @@ html {
   margin-right: 0;
 }
 .canvas-fullscreen > .workspace-header .canvas-menu-trigger {
-  width: 27px;
-  height: 27px;
+  width: 1.75rem;
+  height: 1.75rem;
   justify-content: center;
 }
 .canvas-fullscreen > .workspace-header .canvas-menu-trigger svg {
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
 }
 .canvas-fullscreen .graph-wrap {
   width: 100%;
@@ -767,7 +768,7 @@ html {
 }
 .terminal-maximized {
   position: absolute;
-  inset: 30px 0 0;
+  inset: var(--card-header-height) 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -797,11 +798,11 @@ html {
   overflow: hidden;
 }
 .app-shell:where(.mobile-layout) {
-  --app-header-height: calc(44px + var(--ui-safe-top));
+  --app-header-height: calc(2.75rem + var(--ui-safe-top));
 }
 .mobile-layout .workspace-header {
-  padding: var(--ui-safe-top) max(8px, var(--ui-safe-right)) 0 max(4px, var(--ui-safe-left));
-  gap: 4px;
+  padding: var(--ui-safe-top) max(0.5rem, var(--ui-safe-right)) 0 max(0.25rem, var(--ui-safe-left));
+  gap: 0.25rem;
 }
 /* A toolbar icon fills half its touch target. */
 .mobile-layout :is(.workspace-header, .canvas-toolbar, .feature-page-bar) button {
@@ -850,10 +851,10 @@ html {
 }
 
 .mobile-layout .note-title {
-  font-size: var(--text-touch);
+  font-size: var(--text-base);
 }
 .mobile-layout .note-content {
-  font-size: calc(var(--text-touch) * var(--content-zoom, 1));
+  font-size: calc(var(--text-base) * var(--content-zoom, 1));
 }
 .note-card {
   position: relative;
@@ -895,15 +896,15 @@ html {
 }
 .mobile-layout .card-focused .note-title {
   font-size: var(--text-base);
-  height: 44px;
-  line-height: 44px;
+  height: 2.75rem;
+  line-height: 2.75rem;
 }
 .card-focused .note-header {
   cursor: default;
 }
 .card-focused .note-content {
   border-radius: 0;
-  padding-bottom: max(12px, var(--mobile-safe-bottom, 0px));
+  padding-bottom: max(0.75rem, var(--mobile-safe-bottom, 0px));
   overscroll-behavior: contain;
 }
 
@@ -987,7 +988,7 @@ html {
 .login-endpoint {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 0.75rem;
   min-width: 0;
 }
 .login-endpoint > .login-address {
@@ -1004,7 +1005,7 @@ html {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--ui-text-dimmed);
 }
 
@@ -1116,13 +1117,13 @@ html {
   :root {
     --window-controls-color: var(--chrome);
     --window-controls-height: max(
-      46px,
+      3rem,
       calc((env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px)) / var(--ui-zoom))
     );
   }
   .app-shell,
   .login-screen {
-    --desktop-titlebar-height: max(46px, var(--window-controls-height));
+    --desktop-titlebar-height: max(3rem, var(--window-controls-height));
     --desktop-titlebar-left: calc(env(titlebar-area-x, 0px) / var(--ui-zoom));
     --desktop-titlebar-right: calc(
       (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) / var(--ui-zoom)
@@ -1133,8 +1134,8 @@ html {
   }
   .app-shell:not(.canvas-fullscreen) > .workspace-header {
     position: relative;
-    padding-left: max(16px, calc(var(--desktop-titlebar-left) + 8px));
-    padding-right: max(16px, calc(var(--desktop-titlebar-right) + 8px));
+    padding-left: max(1rem, calc(var(--desktop-titlebar-left) + 0.5rem));
+    padding-right: max(1rem, calc(var(--desktop-titlebar-right) + 0.5rem));
     -webkit-app-region: drag;
     app-region: drag;
   }
@@ -1153,7 +1154,7 @@ html {
       linear-gradient(to left, var(--chrome) var(--right), transparent calc(var(--right) + min(var(--right), var(--fade))));
   }
   .login-screen {
-    padding-top: max(24px, calc(var(--window-controls-height) + 16px));
+    padding-top: max(1.5rem, calc(var(--window-controls-height) + 1rem));
   }
   .login-screen::before {
     content: '';

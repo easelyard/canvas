@@ -109,9 +109,9 @@ const single = computed(() => props.asset.files.length === 1)
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
-  height: 34px;
-  padding: 0 6px;
+  gap: 0.25rem;
+  height: 2.25rem;
+  padding: 0 0.5rem;
   border-bottom: 1px solid var(--ui-border);
   background: var(--surface);
 }
@@ -119,7 +119,7 @@ const single = computed(() => props.asset.files.length === 1)
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  padding: 0 6px;
+  padding: 0 0.5rem;
   font-size: var(--text-xs);
   color: var(--ui-text-muted);
   direction: ltr;

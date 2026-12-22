@@ -86,7 +86,7 @@ function move(event: KeyboardEvent) {
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, 6.5rem);
-  gap: 4px;
+  gap: 0.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -95,9 +95,9 @@ function move(event: KeyboardEvent) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 0.25rem;
   width: 100%;
-  padding: 8px 4px;
+  padding: 0.5rem 0.25rem;
   border-radius: calc(var(--ui-radius) * 1.5);
   color: var(--ui-text);
   text-align: center;

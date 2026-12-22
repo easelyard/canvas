@@ -38,7 +38,7 @@ const actions = useWindowActions(
   },
 )
 const items = computed<DropdownMenuItem[][]>(() => [actions.items.value, [actions.close.value]])
-const ui = computed(() => menuUiFor({ content: 'min-w-[180px]' }, items.value))
+const ui = computed(() => menuUiFor({ content: 'min-w-45' }, items.value))
 </script>
 
 <template>

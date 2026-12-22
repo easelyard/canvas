@@ -138,10 +138,10 @@ useEventListener(document, 'fullscreenchange', () => {
 .canvas-notification-host {
   position: fixed;
   --top-gap: calc(
-    12px + max(var(--mobile-safe-top, var(--ui-safe-top)), var(--app-header-height, 0px))
+    0.75rem + max(var(--mobile-safe-top, var(--ui-safe-top)), var(--app-header-height, 0px))
   );
-  --bottom-gap: max(12px, var(--mobile-safe-bottom, var(--ui-safe-bottom)));
-  inset: calc(var(--mobile-top, 0px) + var(--top-gap)) max(12px, var(--ui-safe-right)) auto auto;
+  --bottom-gap: max(0.75rem, var(--mobile-safe-bottom, var(--ui-safe-bottom)));
+  inset: calc(var(--mobile-top, 0px) + var(--top-gap)) max(0.75rem, var(--ui-safe-right)) auto auto;
   height: calc(
     var(--mobile-height, var(--ui-viewport-height)) - var(--top-gap) - var(--bottom-gap)
   );
@@ -149,7 +149,7 @@ useEventListener(document, 'fullscreenchange', () => {
   padding: 0;
   border: 0;
   background: transparent;
-  width: min(384px, calc(var(--mobile-width, var(--ui-viewport-width)) - 24px));
+  width: min(24rem, calc(var(--mobile-width, var(--ui-viewport-width)) - 1.5rem));
   overflow: visible;
   color: inherit;
 }

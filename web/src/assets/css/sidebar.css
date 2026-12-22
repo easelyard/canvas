@@ -1,12 +1,12 @@
 .sidebar {
   user-select: none;
   -webkit-user-select: none;
-  --sidebar-rail: 27px;
-  --sidebar-row: 32px;
-  --sidebar-icon: 16px;
-  --sidebar-gap: 2px;
-  width: var(--sidebar-width, 168px);
-  min-width: var(--sidebar-width, 168px);
+  --sidebar-rail: 1.75rem;
+  --sidebar-row: 2rem;
+  --sidebar-icon: 1rem;
+  --sidebar-gap: 0.25rem;
+  width: var(--sidebar-width, 10.5rem);
+  min-width: var(--sidebar-width, 10.5rem);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -18,16 +18,16 @@
   grid-area: sidebar;
 }
 .sidebar > .brand {
-  height: 52px;
-  min-height: 52px;
+  height: 3.25rem;
+  min-height: 3.25rem;
   padding: 0;
   margin-bottom: 0;
-  font-size: var(--text-display);
-  letter-spacing: -1px;
+  font-size: var(--text-xl);
+  letter-spacing: -0.05em;
 }
 .sidebar > .brand svg {
-  width: 21px;
-  height: 21px;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 /* Fixed rows reserve the same native gutter as the navigation scrollport. */
 .sidebar > .brand,
@@ -50,7 +50,7 @@
 }
 .sidebar:not(.sidebar-open) > .sidebar-navigation {
   order: -1;
-  padding-inline: 4px;
+  padding-inline: 0.25rem;
   @media (hover: hover) and (forced-colors: none) {
     @media (prefers-reduced-motion: no-preference) {
       transition: --sidebar-thumb var(--thumb-fade, calc(var(--duration) * 5)) linear;
@@ -79,7 +79,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 8px;
+  padding-bottom: 0.5rem;
 }
 .sidebar :is(.brand, .nav-item, .nav-section-label) {
   display: grid;
@@ -93,7 +93,7 @@
   container-type: inline-size;
 }
 /* Keep the mark and both actions when the wordmark no longer fits. */
-@container (width < 190px) {
+@container (width < 11.875rem) {
   .canvas-fullscreen .sidebar > .brand .brand-name {
     visibility: hidden;
   }
@@ -106,7 +106,7 @@
 .nav-section-label,
 .connection-subsection-label {
   height: var(--sidebar-row);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--ui-text-dimmed);
 }
@@ -137,7 +137,7 @@
   text-align: left;
 }
 .nav-item:hover {
-  background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);
+  background: color-mix(in oklab, var(--ui-bg-inverted) 10%, transparent);
   color: var(--ui-text-toned);
 }
 .nav-item.active {
@@ -150,7 +150,7 @@
 .canvas-nav-name {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0.25rem;
   min-width: 0;
   line-height: 1.4;
 }
@@ -162,7 +162,7 @@
 .canvas-nav-count {
   flex: none;
   color: var(--ui-text-dimmed);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.4;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -184,8 +184,8 @@
   padding-block: 0.35em 0.25em;
 }
 .canvas-nav-status .program-dot {
-  width: 6px;
-  height: 6px;
+  width: 0.5rem;
+  height: 0.5rem;
 }
 .sidebar-divider {
   height: 1px;
@@ -198,8 +198,8 @@
   grid-template-columns: minmax(0, 1fr) var(--sidebar-rail);
   align-items: center;
   border-top: 1px solid var(--scene-line);
-  min-height: 55px;
-  padding: 10px 4px;
+  min-height: 3.5rem;
+  padding: 0.75rem 0.25rem;
   gap: var(--sidebar-gap);
 }
 .sidebar-account {
@@ -207,15 +207,15 @@
   grid-template-columns: var(--sidebar-rail) minmax(0, 1fr);
   align-items: center;
   text-align: left;
-  gap: 8px;
+  gap: 0.5rem;
   min-width: 0;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   padding: 0;
   border-radius: calc(var(--ui-radius) * 1.5);
 }
 .sidebar-account:hover,
 .sidebar-account[aria-expanded='true'] {
-  background: color-mix(in oklab, var(--ui-bg-elevated) 50%, transparent);
+  background: color-mix(in oklab, var(--ui-bg-inverted) 10%, transparent);
 }
 .sidebar-account > span:nth-child(2) {
   overflow: hidden;
@@ -226,20 +226,20 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--ui-text-dimmed);
-  margin-top: 3px;
+  margin-top: 0.25rem;
 }
 /* As a drawer the sidebar fills its slideover, with touch-sized rows. */
 .sidebar.sidebar-open {
-  --sidebar-rail: 40px;
-  --sidebar-row: 42px;
+  --sidebar-rail: 2.5rem;
+  --sidebar-row: 2.75rem;
   width: 100%;
   min-width: 0;
   height: 100%;
   border-right: 0;
-  padding: var(--ui-safe-top) max(6px, var(--ui-safe-right)) var(--ui-safe-bottom)
-    max(6px, var(--ui-safe-left));
+  padding: var(--ui-safe-top) max(0.5rem, var(--ui-safe-right)) var(--ui-safe-bottom)
+    max(0.5rem, var(--ui-safe-left));
 }
 .sidebar-open .connection-subsection-label,
 .sidebar-open .nav-section-label {
@@ -252,22 +252,22 @@
   font-size: var(--text-xs);
 }
 .sidebar-open .sidebar-footer {
-  padding: 8px 0;
-  min-height: 58px;
+  padding: 0.5rem 0;
+  min-height: 3.75rem;
 }
 .sidebar-open .sidebar-account {
-  min-height: 40px;
+  min-height: 2.5rem;
   font-size: var(--text-sm);
 }
 .sidebar-open .sidebar-account small {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 /* The footer's settings button sits on the same rail as the section buttons and status dots. */
 .sidebar-settings {
   justify-self: center;
 }
 .sidebar-open .sidebar-settings {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
   justify-content: center;
 }

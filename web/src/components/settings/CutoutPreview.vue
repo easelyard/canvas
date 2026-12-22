@@ -66,14 +66,14 @@ const icons: Record<string, string> = {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
   color: var(--ui-text-muted);
 }
 .cutout-preview-control > i {
-  width: 6px;
-  height: 6px;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 50%;
   background: var(--ui-success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-success) 8%, transparent);
@@ -93,8 +93,8 @@ const icons: Record<string, string> = {
   width: var(--cutout-left, var(--cutout-center, var(--cutout-right, 0px)));
   background: repeating-linear-gradient(
     135deg,
-    color-mix(in srgb, var(--ui-primary) 14%, transparent) 0 4px,
-    color-mix(in srgb, var(--ui-primary) 3%, transparent) 4px 8px
+    color-mix(in srgb, var(--ui-primary) 14%, transparent) 0 0.25rem,
+    color-mix(in srgb, var(--ui-primary) 3%, transparent) 0.25rem 0.5rem
   );
   border-inline: 1px solid color-mix(in srgb, var(--ui-primary) 40%, transparent);
 }

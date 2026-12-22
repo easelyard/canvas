@@ -12,6 +12,6 @@ defineProps<{ files: readonly string[] }>()
 
 <style scoped>
 .note-file-chip {
-  margin: 0 2px;
+  margin: 0 0.25rem;
 }
 </style>

@@ -126,10 +126,10 @@ const icons = {
   top: 0;
   left: 0;
   right: 0;
-  height: 30px;
-  line-height: 30px;
+  height: var(--card-header-height);
+  line-height: var(--card-header-height);
   display: block;
-  padding: 0 10px;
+  padding: 0 0.75rem;
   background: var(--ui-bg-elevated);
   color: var(--ui-text);
   font-size: var(--text-sm);

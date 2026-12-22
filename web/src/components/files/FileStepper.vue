@@ -57,7 +57,7 @@ const button = computed(() => ({
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 0.25rem;
 }
 .file-stepper-count {
   min-width: 3.5em;

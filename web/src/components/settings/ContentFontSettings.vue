@@ -134,8 +134,8 @@ const field = settingsField
 <style scoped>
 .font-preview {
   margin: 0;
-  padding: 12px;
-  min-height: 108px;
+  padding: 0.75rem;
+  min-height: 6.75rem;
   overflow: auto;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 1.5);

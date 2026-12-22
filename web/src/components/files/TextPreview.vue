@@ -320,7 +320,7 @@ watch(
   min-height: 0;
   overflow: auto;
   margin: 0;
-  padding: 12px;
+  padding: 0.75rem;
   user-select: text;
   -webkit-user-select: text;
   touch-action: pan-x pan-y;
@@ -362,7 +362,7 @@ watch(
 .text-preview-markdown :deep(p) {
   font-size: inherit;
   line-height: inherit;
-  margin-block: 10px;
+  margin-block: 0.75rem;
 }
 .text-preview-markdown :deep(pre) {
   font-size: var(--text-sm);
@@ -388,8 +388,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 80px;
+  gap: 0.5rem;
+  min-height: 5rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }

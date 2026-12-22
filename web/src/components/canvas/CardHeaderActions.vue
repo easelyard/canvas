@@ -103,7 +103,7 @@ const { open, surface } = useCardSurface({
   mobile: () => !!props.mobile,
   items: () => menu.value,
   content: { side: 'bottom', align: 'end' },
-  ui: { content: 'card-action-menu min-w-[160px]' },
+  ui: { content: 'card-action-menu min-w-40' },
 })
 </script>
 
@@ -193,7 +193,7 @@ const { open, surface } = useCardSurface({
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 0.25rem;
   margin-left: auto;
   opacity: 0;
   pointer-events: none;
@@ -232,28 +232,28 @@ const { open, surface } = useCardSurface({
 }
 .card-on-dot {
   position: absolute;
-  top: calc(50% + var(--dot-icon) / 2 - 3px);
-  left: calc(50% + var(--dot-icon) / 2 - 3px);
-  width: 5px;
-  height: 5px;
+  top: calc(50% + var(--dot-icon) / 2 - 0.25rem);
+  left: calc(50% + var(--dot-icon) / 2 - 0.25rem);
+  width: 0.375rem;
+  height: 0.375rem;
   border-radius: 50%;
   background: var(--ui-error);
 }
 .card-header-actions .has-draft::after {
   content: '';
   position: absolute;
-  top: calc(50% - var(--dot-icon) / 2 - 2px);
-  left: calc(50% + var(--dot-icon) / 2 - 3px);
-  width: 5px;
-  height: 5px;
+  top: calc(50% - var(--dot-icon) / 2 - 0.125rem);
+  left: calc(50% + var(--dot-icon) / 2 - 0.25rem);
+  width: 0.375rem;
+  height: 0.375rem;
   border-radius: 50%;
   background: var(--ui-primary);
 }
 .card-action-menu .has-draft::after {
   content: '';
   flex: none;
-  width: 5px;
-  height: 5px;
+  width: 0.375rem;
+  height: 0.375rem;
   margin-inline-start: auto;
   border-radius: 50%;
   background: var(--ui-primary);
@@ -261,8 +261,8 @@ const { open, surface } = useCardSurface({
 .card-action-menu .has-on::after {
   content: '';
   flex: none;
-  width: 5px;
-  height: 5px;
+  width: 0.375rem;
+  height: 0.375rem;
   margin-inline-start: auto;
   border-radius: 50%;
   background: var(--ui-error);

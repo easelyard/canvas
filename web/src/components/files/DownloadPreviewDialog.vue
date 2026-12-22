@@ -445,7 +445,7 @@ onBeforeUnmount(() => request?.abort())
                 :modal="false"
                 :items="menu"
                 :content="{ align: 'end', ...menuDismiss }"
-                :ui="{ content: 'card-action-menu download-preview-menu min-w-[160px]' }"
+                :ui="{ content: 'card-action-menu download-preview-menu min-w-40' }"
               >
                 <UButton
                   ref="menuTrigger"
@@ -615,12 +615,14 @@ onBeforeUnmount(() => request?.abort())
   translate: -50% -50%;
   width: min(
     var(--preview-width),
-    calc(var(--preview-frame-width) - 12px - var(--ui-safe-left) - var(--ui-safe-right))
+    calc(var(--preview-frame-width) - 0.75rem - var(--ui-safe-left) - var(--ui-safe-right))
   );
   max-width: none;
   height: min(
     var(--preview-height),
-    calc(var(--preview-frame-height) - 24px - var(--preview-safe-top) - var(--preview-safe-bottom))
+    calc(
+      var(--preview-frame-height) - 1.5rem - var(--preview-safe-top) - var(--preview-safe-bottom)
+    )
   );
   max-height: none;
   overflow: auto;
@@ -633,7 +635,7 @@ onBeforeUnmount(() => request?.abort())
 .download-preview-modal.download-preview-preparing {
   width: auto;
   height: auto;
-  min-width: 160px;
+  min-width: 10rem;
   overflow: visible;
   background: transparent;
   border-color: transparent;
@@ -641,7 +643,7 @@ onBeforeUnmount(() => request?.abort())
 }
 .download-preview-preparing .download-preview-header {
   border: 0;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .download-preview-preparing .download-preview-body {
   position: absolute;
@@ -652,7 +654,7 @@ onBeforeUnmount(() => request?.abort())
 .download-preview-pending {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   flex: 1;
   font-size: var(--text-base);
   color: var(--ui-text);
@@ -680,10 +682,10 @@ onBeforeUnmount(() => request?.abort())
   display: flex;
   min-width: 0;
   align-items: center;
-  height: 44px;
-  min-height: 44px;
-  padding: 0 8px 0 12px;
-  gap: 8px;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem 0 0.75rem;
+  gap: 0.5rem;
   border-bottom: 1px solid var(--ui-border);
 }
 .download-preview-title {
@@ -707,14 +709,14 @@ onBeforeUnmount(() => request?.abort())
   position: relative;
   display: flex;
   flex: none;
-  gap: 2px;
+  gap: 0.25rem;
   align-items: center;
 }
 .download-preview-mobile .download-preview-header {
   padding: 0;
 }
 .download-preview-mobile .download-preview-title {
-  padding-inline: 12px 8px;
+  padding-inline: 0.75rem 0.5rem;
 }
 /* A touch header's actions fill its trailing half, which decides how many commands show. */
 .download-preview-mobile .download-preview-actions {
@@ -758,7 +760,7 @@ onBeforeUnmount(() => request?.abort())
   width: 100%;
   min-width: 0;
   min-height: 0;
-  padding: 8px;
+  padding: 0.5rem;
   background: var(--ui-bg);
 }
 .download-preview-content:is(
@@ -788,7 +790,7 @@ onBeforeUnmount(() => request?.abort())
 }
 
 .download-preview-truncated {
-  padding: 7px 12px;
+  padding: 0.5rem 0.75rem;
   border-top: 1px solid var(--ui-border);
   flex: none;
   font-size: var(--text-xs);

@@ -61,18 +61,18 @@ const percentage = computed(() =>
 
 <style scoped>
 .file-transfer-progress {
-  padding: 4px 7px;
+  padding: 0.25rem 0.5rem;
   border: 1px solid var(--ui-border-accented);
   border-radius: var(--ui-radius);
   background: var(--ui-bg-elevated);
   color: var(--ui-text-toned);
   box-shadow: var(--float-shadow);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .file-transfer-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .file-transfer-name {
   min-width: 0;
@@ -95,7 +95,7 @@ const percentage = computed(() =>
 }
 .file-transfer-row > small {
   color: var(--ui-text-dimmed);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 .upload-failed .file-transfer-status {
   color: var(--ui-error);

@@ -41,8 +41,8 @@ useTitle(() =>
     : 'Canvas',
 )
 const touchTheme = {
-  dropdownMenu: { item: 'min-h-[44px] items-center' },
-  contextMenu: { item: 'min-h-[44px] items-center' },
+  dropdownMenu: { item: 'min-h-11 items-center' },
+  contextMenu: { item: 'min-h-11 items-center' },
 }
 </script>
 

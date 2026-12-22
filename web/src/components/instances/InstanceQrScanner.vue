@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
     v-if="open"
     :open="true"
     :title="t('instances.scanQr')"
-    :ui="{ content: 'instance-qr-dialog [--dialog-width:420px]' }"
+    :ui="{ content: 'instance-qr-dialog [--dialog-width:26.25rem]' }"
     @update:open="
       (value) => {
         if (!value) emit('close')

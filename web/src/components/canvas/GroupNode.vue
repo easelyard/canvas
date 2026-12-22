@@ -21,7 +21,7 @@ defineProps<{
     :style="{ width: `${data.width}px`, height: `${data.height}px` }"
   >
     <header>
-      <span class="runtime-symbol"><UIcon name="i-lucide-server" class="size-[17px]" /></span>
+      <span class="runtime-symbol"><UIcon name="i-lucide-server" class="size-4" /></span>
       <strong class="min-w-0 truncate">{{ data.name }}</strong>
       <span class="runtime-count shrink-0">
         {{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}
@@ -30,7 +30,7 @@ defineProps<{
     </header>
   </div>
   <div v-else class="space-label">
-    <UIcon name="i-lucide-layers" class="size-[15px]" />
+    <UIcon name="i-lucide-layers" class="size-4" />
     <strong class="min-w-0 truncate">{{ data.name }}</strong>
     <i />
     <span>{{ t('panels.windows', { count: n(data.count ?? 0) }, data.count ?? 0) }}</span>

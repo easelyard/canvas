@@ -55,7 +55,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 <style scoped>
 .feature-skeleton {
   display: grid;
-  padding: 8px var(--feature-page-gutter, 16px) 20px;
+  padding: 0.5rem var(--feature-page-gutter, 1rem) 1.25rem;
 }
 .feature-skeleton.row {
   gap: 0;
@@ -64,19 +64,19 @@ onBeforeUnmount(() => clearTimeout(timer))
   display: grid;
   grid-template-columns: 5rem minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
-  padding: 9px 0;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
   border-bottom: 1px solid var(--ui-border);
 }
 .feature-skeleton.card {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: stretch;
-  gap: 12px;
+  gap: 0.75rem;
 }
 .feature-skeleton.card .feature-skeleton-item {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: 0.5rem;
+  padding: 0.75rem;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);

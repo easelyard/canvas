@@ -35,7 +35,7 @@ function finish(event: KeyboardEvent) {
 .setting-number {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
 }
 .setting-number-unit {
   color: var(--ui-text-muted);

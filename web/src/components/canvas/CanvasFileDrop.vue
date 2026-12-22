@@ -263,11 +263,11 @@ onBeforeUnmount(cancel)
 }
 .canvas-file-drop-mask {
   position: absolute;
-  inset: 12px;
+  inset: 0.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 0.75rem;
   border: 1px solid color-mix(in oklab, var(--ui-primary) 60%, transparent);
   border-radius: calc(var(--ui-radius) * 3);
   background: var(--scene-tint);
@@ -277,14 +277,14 @@ onBeforeUnmount(cancel)
 .canvas-file-transfer {
   position: absolute;
   left: 50%;
-  bottom: 56px;
+  bottom: 3.5rem;
   translate: -50% 0;
-  width: min(340px, calc(100% - 32px));
+  width: min(21.25rem, calc(100% - 2rem));
   pointer-events: auto;
 }
 .canvas-file-transfer small {
   display: block;
   color: var(--ui-text-muted);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 </style>

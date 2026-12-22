@@ -62,10 +62,10 @@ const showBar = computed(
   grid-template-columns: minmax(0, var(--track));
 }
 .sidebar-drawer:not(.mobile-layout) .control > * {
-  margin: 5px 3px 4px;
+  margin: 0.25rem 0.25rem 0.25rem;
 }
 .sidebar-drawer:not(.mobile-layout) .control > .canvas-toolbar {
   width: max-content;
-  max-width: calc(var(--ui-viewport-width) - 8px);
+  max-width: calc(var(--ui-viewport-width) - 0.5rem);
 }
 </style>

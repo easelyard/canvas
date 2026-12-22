@@ -204,8 +204,8 @@ onBeforeUnmount(() => {
 .cast-speed {
   position: absolute;
   z-index: 2;
-  top: 8px;
-  inset-inline-end: 8px;
+  top: 0.5rem;
+  inset-inline-end: 0.5rem;
   background: color-mix(in oklab, var(--ui-bg) 90%, transparent);
   backdrop-filter: blur(8px);
   font-variant-numeric: tabular-nums;
@@ -231,8 +231,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px;
+  gap: 0.5rem;
+  padding: 0.75rem;
   color: var(--ui-text-muted);
   font-size: var(--text-xs);
 }

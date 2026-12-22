@@ -111,8 +111,8 @@ function clearHistory() {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 8px;
-  padding: 12px;
+  gap: 0.5rem;
+  padding: 0.75rem;
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);
@@ -122,11 +122,11 @@ function clearHistory() {
 }
 .device-card.detail {
   border: 0;
-  padding: 0 var(--feature-page-gutter) 12px;
+  padding: 0 var(--feature-page-gutter) 0.75rem;
   background: transparent;
 }
 .device-recent {
-  padding: 6px 8px;
+  padding: 0.5rem 0.5rem;
   border-radius: calc(var(--ui-radius) * 1.5);
   background: var(--ui-bg-muted);
 }

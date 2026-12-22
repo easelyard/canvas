@@ -101,7 +101,7 @@ onBeforeUnmount(hideBounds)
       :content="popoverContent"
       :ui="{
         content:
-          'debug-settings-popover w-[264px] max-w-[calc(var(--mobile-width,var(--ui-viewport-width))-16px)] max-h-(--reka-popover-content-available-height) overflow-auto overscroll-contain',
+          'debug-settings-popover w-66 max-w-[calc(var(--mobile-width,var(--ui-viewport-width))-1rem)] max-h-(--reka-popover-content-available-height) overflow-auto overscroll-contain',
       }"
     >
       <UButton
@@ -199,10 +199,10 @@ onBeforeUnmount(hideBounds)
 <style scoped>
 .debug-toolbar {
   position: fixed;
-  top: calc(max(8px, var(--mobile-safe-top, var(--ui-safe-top))) + 44px);
+  top: calc(max(0.5rem, var(--mobile-safe-top, var(--ui-safe-top))) + 2.75rem);
   left: 50%;
   transform: translateX(-50%);
-  max-width: calc(var(--mobile-width, var(--ui-viewport-width)) - 16px);
+  max-width: calc(var(--mobile-width, var(--ui-viewport-width)) - 1rem);
 }
 /* Native top layer escapes ancestor clipping. Eight pixels inside the CSS
    viewport are the positive control; the remaining stripe tests its boundary. */

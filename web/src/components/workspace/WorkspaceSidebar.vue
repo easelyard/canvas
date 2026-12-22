@@ -312,7 +312,7 @@ async function newCanvas() {
     :ui="{
       overlay: 'top-[var(--window-controls-height)]',
       content:
-        'top-[var(--window-controls-height)] w-[min(280px,calc(var(--ui-viewport-width)*0.85))]',
+        'top-[var(--window-controls-height)] w-[min(17.5rem,calc(var(--ui-viewport-width)*0.85))]',
     }"
   >
     <template #content>

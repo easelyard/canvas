@@ -70,15 +70,110 @@ export default defineConfig({
       dts: false,
       icon: { clientBundle: { scan: { globInclude: ['src/**/*.{vue,ts}'] } } },
       ui: {
-        // tailwind-merge must read the app's own type sizes as sizes, not as text colours.
-        tv: {
-          twMergeConfig: { extend: { theme: { text: ['2xs', 'touch', 'display', 'display-lg'] } } },
-        },
         colors: { primary: 'peach', neutral: 'canvas' },
-        // A trigger says that what it opens is open: `active` changes nothing without a colour and
-        // variant, so every bare `:active` in the app gets these; a card header's UTheme overrides
-        // them with the card's own colour.
-        button: { defaultVariants: { activeColor: 'neutral', activeVariant: 'soft' } },
+        // Neutral hover states share one inverted overlay (black in light, white in dark); coloured
+        // variants keep their colour tint. Component themes stay upstream's.
+        button: {
+          // A trigger says that what it opens is open: `active` changes nothing without a colour and
+          // variant, so every bare `:active` in the app gets these; a card header's UTheme overrides
+          // them with the card's own colour.
+          defaultVariants: { activeColor: 'neutral', activeVariant: 'soft' },
+          compoundVariants: [
+            ...(['outline', 'soft', 'subtle', 'ghost'] as const).map((variant) => ({
+              color: 'neutral',
+              variant,
+              class: 'hover:bg-inverted/10 active:bg-inverted/10',
+            })),
+            // An open trigger keeps the same neutral overlay instead of an opaque elevated surface.
+            { active: true, color: 'neutral', variant: 'soft', class: 'bg-inverted/10' },
+          ],
+        },
+        input: {
+          variants: {
+            variant: {
+              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+            },
+          },
+        },
+        textarea: {
+          variants: {
+            variant: {
+              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+            },
+          },
+        },
+        select: {
+          variants: {
+            variant: {
+              outline: 'hover:bg-inverted/10',
+              subtle: 'hover:bg-inverted/10',
+              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+            },
+          },
+          compoundVariants: [
+            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
+          ],
+        },
+        selectMenu: {
+          variants: {
+            variant: {
+              outline: 'hover:bg-inverted/10',
+              subtle: 'hover:bg-inverted/10',
+              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+            },
+          },
+          compoundVariants: [
+            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
+          ],
+        },
+        inputMenu: {
+          variants: {
+            variant: {
+              outline: 'hover:bg-inverted/10',
+              subtle: 'hover:bg-inverted/10',
+              soft: 'hover:bg-inverted/10 focus:bg-inverted/10',
+              ghost: 'hover:bg-inverted/10 focus:bg-inverted/10',
+            },
+          },
+          compoundVariants: [
+            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
+          ],
+        },
+        listbox: {
+          compoundVariants: [
+            { class: { item: 'data-highlighted:not-data-disabled:before:bg-inverted/10' } },
+          ],
+        },
+        dropdownMenu: {
+          variants: {
+            active: {
+              false: {
+                item: 'data-highlighted:before:bg-inverted/10 data-[state=open]:before:bg-inverted/10',
+              },
+            },
+          },
+          compoundVariants: [{ active: true, class: { item: 'before:bg-inverted/10' } }],
+        },
+        contextMenu: {
+          variants: {
+            active: {
+              false: {
+                item: 'data-highlighted:before:bg-inverted/10 data-[state=open]:before:bg-inverted/10',
+              },
+            },
+          },
+          compoundVariants: [{ active: true, class: { item: 'before:bg-inverted/10' } }],
+        },
+        tree: {
+          compoundVariants: [
+            { selected: false, disabled: false, class: { link: 'hover:before:bg-inverted/10' } },
+            { selected: true, class: { link: 'before:bg-inverted/10' } },
+          ],
+        },
         // One modal geometry: centred in the unobstructed frame (window controls, visual
         // viewport, safe areas); dialogs choose only --dialog-width.
         modal: {

@@ -62,14 +62,14 @@ function openChanged(open: boolean) {
   );
   translate: -50% -50%;
   width: min(
-    448px,
+    28rem,
     calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 24px - var(--ui-safe-left) -
+      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
         var(--ui-safe-right)
     )
   );
   max-height: calc(
-    var(--dialog-height) - 24px - var(--directory-safe-top) - var(--directory-safe-bottom)
+    var(--dialog-height) - 1.5rem - var(--directory-safe-top) - var(--directory-safe-bottom)
   );
   overflow: auto;
   overscroll-behavior: contain;

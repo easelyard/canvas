@@ -32,7 +32,7 @@ defineExpose({ scroller })
 
 <style scoped>
 .feature-page {
-  --feature-page-gutter: 16px;
+  --feature-page-gutter: 1rem;
   container: feature-page / inline-size;
   display: flex;
   flex-direction: column;
@@ -40,13 +40,13 @@ defineExpose({ scroller })
   height: 100%;
 }
 .feature-page.compact {
-  --feature-page-gutter: 12px;
+  --feature-page-gutter: 0.75rem;
 }
 .feature-page-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 6px var(--feature-page-gutter);
+  gap: 0.25rem;
+  padding: 0.5rem var(--feature-page-gutter);
   border-bottom: 1px solid var(--ui-border);
 }
 /* A narrow bar keeps the heading whole: its buttons drop their words, keeping their names. */
@@ -68,21 +68,21 @@ defineExpose({ scroller })
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 20px 0 24px;
+  padding: 1.25rem 0 1.5rem;
 }
 .feature-page:not(.compact) .feature-page-scroll {
   scrollbar-gutter: stable both-edges;
 }
 .compact .feature-page-scroll {
-  padding: 4px 0;
+  padding: 0.25rem 0;
 }
 .feature-page-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px 16px;
-  padding: 8px var(--feature-page-gutter);
+  gap: 0.5rem 1rem;
+  padding: 0.5rem var(--feature-page-gutter);
   border-top: 1px solid var(--ui-border);
 }
 /* Its pager hides itself under a short list (FeaturePager), and a footer with nothing in it would
@@ -91,7 +91,7 @@ defineExpose({ scroller })
   display: none;
 }
 .compact .feature-page-footer {
-  padding-block: 6px;
+  padding-block: 0.5rem;
 }
 /* A global page reads as one centred column; a terminal's list keeps its width. */
 .feature-page:not(.compact) .feature-page-scroll > :deep(*) {
@@ -108,11 +108,11 @@ defineExpose({ scroller })
 .feature-page-scroll :deep(.feature-row) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding: 6px calc(var(--feature-page-gutter) - var(--asset-row-pad));
+  gap: 0.25rem;
+  padding: 0.5rem calc(var(--feature-page-gutter) - var(--asset-row-pad));
 }
 .compact .feature-page-scroll :deep(.feature-row) {
-  padding-block: 4px;
+  padding-block: 0.25rem;
 }
 .feature-page-scroll :deep(.feature-row.highlighted) {
   background: var(--ui-bg-elevated);
@@ -122,7 +122,7 @@ defineExpose({ scroller })
 .feature-page-scroll :deep(.feature-row-line) {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
   padding-inline: var(--asset-row-pad);
   color: var(--ui-text-muted);
@@ -132,7 +132,7 @@ defineExpose({ scroller })
   flex: none;
 }
 .feature-page-scroll :deep(.feature-row-menu) {
-  margin-block: -4px;
-  margin-inline: auto -4px;
+  margin-block: -0.25rem;
+  margin-inline: auto -0.25rem;
 }
 </style>

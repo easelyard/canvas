@@ -163,11 +163,17 @@ function animateSection({ editor, transaction: tr }: EditorEvents['beforeTransac
   source.after(ghost)
   ghost.scrollTop = source.scrollTop
   ghost.animate(
-    [{ opacity: 1 }, { opacity: 0, transform: growing ? 'translateY(4px)' : 'translateY(-4px)' }],
+    [
+      { opacity: 1 },
+      { opacity: 0, transform: growing ? 'translateY(0.25rem)' : 'translateY(-0.25rem)' },
+    ],
     { duration: 140, easing: 'ease-out' },
   ).onfinish = () => ghost.remove()
   source.animate(
-    [{ opacity: 0, transform: growing ? 'translateY(-4px)' : 'translateY(4px)' }, { opacity: 1 }],
+    [
+      { opacity: 0, transform: growing ? 'translateY(-0.25rem)' : 'translateY(0.25rem)' },
+      { opacity: 1 },
+    ],
     { duration: 160, easing: 'ease-out' },
   )
 }
@@ -718,7 +724,7 @@ defineExpose({
   min-height: 0;
 }
 .note-editor :deep(.note-editor-content) {
-  padding: 11px 12px;
+  padding: 0.75rem 0.75rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -746,8 +752,8 @@ defineExpose({
 }
 .note-upload-status {
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 6px;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
 }
 </style>

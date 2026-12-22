@@ -28,7 +28,7 @@ const cutout = computed(() =>
 const style = computed(() =>
   cutout.value
     ? {
-        [`--cutout-${cutout.value}`]: `min(calc(${cutoutWidth.value}px / var(--ui-zoom)), max(0px, calc(100% - 176px)))`,
+        [`--cutout-${cutout.value}`]: `min(calc(${cutoutWidth.value}px / var(--ui-zoom)), max(0px, calc(100% - 11rem)))`,
       }
     : undefined,
 )
@@ -73,9 +73,9 @@ header.card-header.split {
     var(--camera-left, 0px) minmax(0, 1fr) var(--camera-center, 0px) minmax(0, 1fr)
     var(--camera-right, 0px);
   align-items: stretch;
-  height: calc(44px + var(--edge-top));
-  min-height: calc(44px + var(--edge-top));
-  flex: 0 0 calc(44px + var(--edge-top));
+  height: calc(2.75rem + var(--edge-top));
+  min-height: calc(2.75rem + var(--edge-top));
+  flex: 0 0 calc(2.75rem + var(--edge-top));
   padding: var(--edge-top) 0 0;
   gap: 0;
   border-radius: 0;

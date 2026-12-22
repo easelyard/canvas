@@ -16,7 +16,7 @@ const status = computed(() => pendingWrites.status(props.owner))
   <!-- A fixed slot: the header row never reflows when the status appears or fades. -->
   <span
     class="save-status-slot inline-flex shrink-0 items-center justify-center"
-    :class="size === 'lg' ? 'size-[44px]' : 'size-[24px]'"
+    :class="size === 'lg' ? 'size-11' : 'size-6'"
   >
     <UButton
       v-if="status === 'failed'"

@@ -162,9 +162,9 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: PickerItem) {
       :get-key="(item) => item.key"
       color="neutral"
       size="sm"
-      class="window-picker-tree max-h-[min(420px,calc(var(--mobile-height,var(--ui-viewport-height))/2))] overflow-auto overscroll-contain rounded-md p-1 ring ring-default"
+      class="window-picker-tree max-h-[min(26.25rem,calc(var(--mobile-height,var(--ui-viewport-height))/2))] overflow-auto overscroll-contain rounded-md p-1 ring ring-default"
       :ui="{
-        link: touch ? 'min-h-[44px]' : undefined,
+        link: touch ? 'min-h-11' : undefined,
         linkLabel: 'flex min-w-0 items-center gap-1.5',
       }"
       :role="single ? 'radiogroup' : undefined"

@@ -64,7 +64,7 @@ picker.onChange(async (files) => {
 </script>
 
 <template>
-  <UModal :title="t('settings.deviceSettings')" :ui="{ content: '[--dialog-width:360px]' }">
+  <UModal :title="t('settings.deviceSettings')" :ui="{ content: '[--dialog-width:22.5rem]' }">
     <template #body>
       <form :id="form" class="flex flex-col gap-4" @submit.prevent="save">
         <UButton
@@ -77,7 +77,7 @@ picker.onChange(async (files) => {
         >
           <UAvatar :src="previews[draft.preset]" :alt="draft.name" class="size-24" />
           <span
-            class="absolute end-0 bottom-0 flex size-[22px] items-center justify-center rounded-full bg-default ring ring-default"
+            class="absolute end-0 bottom-0 flex size-5 items-center justify-center rounded-full bg-default ring ring-default"
           >
             <UIcon name="i-lucide-upload" class="size-3.5" />
           </span>

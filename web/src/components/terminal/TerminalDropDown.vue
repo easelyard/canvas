@@ -132,7 +132,7 @@ defineExpose({
   outline-offset: -2px;
 }
 .terminal-drop-down-handle {
-  flex: 0 0 12px;
+  flex: 0 0 0.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -140,12 +140,12 @@ defineExpose({
   touch-action: none;
 }
 .terminal-drop-down-handle span {
-  width: 36px;
-  height: 4px;
+  width: 2.25rem;
+  height: 0.25rem;
   border-radius: 999px;
   background: var(--control-edge);
 }
 .mobile .terminal-drop-down-handle {
-  flex-basis: 20px;
+  flex-basis: 1.25rem;
 }
 </style>

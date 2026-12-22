@@ -20,13 +20,13 @@ defineProps<{
 
 <style scoped>
 .feature-group {
-  padding: 0 var(--feature-page-gutter, 16px) 20px;
+  padding: 0 var(--feature-page-gutter, 1rem) 1.25rem;
 }
 .feature-group-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 .feature-group-title {
   margin: 0;
@@ -36,13 +36,13 @@ defineProps<{
 }
 .feature-group-empty {
   margin: 0;
-  padding: 2px 0;
+  padding: 0.25rem 0;
   color: var(--ui-text-dimmed);
   font-size: var(--text-xs);
 }
 .rule > .feature-group-head {
-  margin-top: 12px;
+  margin-top: 0.75rem;
   border-top: 1px solid var(--ui-border);
-  padding-top: 11px;
+  padding-top: 0.75rem;
 }
 </style>

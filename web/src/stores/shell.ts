@@ -30,7 +30,7 @@ export const useShellStore = defineStore('shell', () => {
   const mobile = useMobileLayout()
   /** The part of the window the app may draw in, and the CSS variables that follow it. */
   const { viewport, style: viewportStyle } = useMobileViewport(mobile)
-  const narrow = useMediaQuery('(max-width: 620px)')
+  const narrow = useMediaQuery('(max-width: 38.75rem)')
   const { overlays, closeAll } = useOverlay()
   /** The canvas fills the browser window; set by the canvas view that owns the mode. */
   const fullscreen = ref(false)

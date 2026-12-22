@@ -67,7 +67,7 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 /* The raw form keeps every row: time first, then its own words, wrapping as a sentence does. */
 .automation-raw {
   display: grid;
-  gap: 4px;
+  gap: 0.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -77,7 +77,7 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 8px;
+  gap: 0.25rem 0.5rem;
   min-width: 0;
   color: var(--ui-text-muted);
 }
@@ -99,7 +99,7 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
 }
 .automation-entry-body {
   display: grid;
-  gap: 2px;
+  gap: 0.25rem;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -110,7 +110,7 @@ const raw = computed(() => rawEntriesOf(props.dots.flatMap((dot) => dot.rows)))
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0.5rem;
   min-width: 0;
 }
 .automation-entry-body > li > :first-child {

@@ -13,7 +13,7 @@ defineProps<{ name: string; muted?: boolean }>()
     variant="soft"
     :label="name"
     class="note-file-chip"
-    :class="muted ? 'text-muted' : 'cursor-pointer transition-colors hover:bg-accented/75'"
+    :class="muted ? 'text-muted' : 'cursor-pointer transition-colors hover:bg-inverted/10'"
   >
     <template #leading>
       <FileIcon :name="name" size="1.25em" :class="{ 'opacity-50': muted }" />

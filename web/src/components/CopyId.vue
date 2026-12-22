@@ -34,7 +34,7 @@ const label = computed(() => props.label ?? t('common.copyId'))
 <style scoped>
 .copy-id {
   min-width: 0;
-  padding-inline: 4px;
+  padding-inline: 0.25rem;
   color: var(--ui-text-dimmed);
   font-weight: 400;
 }

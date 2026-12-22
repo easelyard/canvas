@@ -215,13 +215,13 @@ async function save() {
 
 <style>
 .account-dialog {
-  width: min(420px, calc(var(--mobile-width, var(--ui-viewport-width)) - 28px));
-  max-height: calc(var(--dialog-height) - 32px);
+  width: min(26.25rem, calc(var(--mobile-width, var(--ui-viewport-width)) - 1.75rem));
+  max-height: calc(var(--dialog-height) - 2rem);
 }
 .account-form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 1rem;
 }
 .account-form input {
   font-size: var(--text-base);
@@ -230,13 +230,13 @@ async function save() {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 0.5rem;
   width: 100%;
 }
 .account-share-button {
   margin-right: auto;
   align-self: stretch;
-  min-width: 32px;
+  min-width: 2rem;
   justify-content: center;
 }
 .account-session-hint {
