@@ -88,7 +88,6 @@ test('pending aggregates every owner and forgets discarded or reset ones', () =>
   writes.discard('moved')
   assert.equal(writes.status('moved'), 'saving', 'discarding unsaved text keeps a running upload')
   writes.stop('moved', 'upload')
-  writes.failed('terminal-upload:1', () => {}, 'upload')
   assert.equal(writes.pending, true)
   writes.reset()
   assert.equal(writes.pending, false)
@@ -116,9 +115,8 @@ test('closing prompts only while something is unsaved and sends it immediately',
   const writes = createPendingWrites(),
     { view, document, unload } = page(),
     flush = mock.fn()
-  let layoutDraft = false
   writes.onFlush(flush)
-  guardPageExit(writes, () => layoutDraft, view, document)
+  guardPageExit(writes, view, document)
   assert.equal(unload().defaultPrevented, false, 'idle pages close without a prompt')
   assert.equal(flush.mock.callCount(), 0)
   writes.start('composer')
@@ -132,9 +130,6 @@ test('closing prompts only while something is unsaved and sends it immediately',
   assert.equal(unload().defaultPrevented, false, 'a stored change no longer blocks closing')
   writes.failed('composer', () => {})
   assert.equal(unload().defaultPrevented, true, 'a failed write still holds unsaved data')
-  writes.reset()
-  layoutDraft = true
-  assert.equal(unload().defaultPrevented, true, 'unapplied layout edits also prompt')
 })
 
 test('hiding or leaving the page sends pending writes as keepalive requests', async () => {
@@ -151,7 +146,7 @@ test('hiding or leaving the page sends pending writes as keepalive requests', as
         keepalive,
       })
   })
-  const stop = guardPageExit(writes, () => false, view, document)
+  const stop = guardPageExit(writes, view, document)
   document.dispatchEvent(new Event('visibilitychange'))
   assert.equal(fetch.mock.callCount(), 0, 'becoming visible sends nothing')
   hide()

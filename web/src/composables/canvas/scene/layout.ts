@@ -1,5 +1,6 @@
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { Node, NodeChange, NodeDragEvent, NodePositionChange } from '@vue-flow/core'
+import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import {
   apiContext,
@@ -55,7 +56,12 @@ export function useCanvasLayout(scene: CanvasScene) {
   const locked = () => shell.mobile && !editing.value
   const snaps = () => !!scene.canvas.value?.snapToGrid
 
-  onScopeDispose(edits.guardDraft(() => !!draft.value?.changes.size))
+  // Closing the page would lose a draft with changes.
+  useEventListener(window, 'beforeunload', (event) => {
+    if (!draft.value?.changes.size) return
+    event.preventDefault()
+    event.returnValue = ''
+  })
 
   function endGesture() {
     before = undefined

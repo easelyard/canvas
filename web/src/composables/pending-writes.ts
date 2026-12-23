@@ -48,15 +48,15 @@ export function createPendingWrites() {
       update(key, ({ work: active, retry }) => ({ work: new Set(active).add(work), retry }))
     },
     /** The owner's latest change is stored. */
-    saved(key: string, work = 'write') {
-      update(key, ({ work: active }) => ({ work: without(active, work), saved: true }))
+    saved(key: string) {
+      update(key, ({ work }) => ({ work: without(work, 'write'), saved: true }))
     },
     /** The change stays local until `retry` stores it. */
-    failed(key: string, retry: () => void, work = 'write') {
-      update(key, ({ work: active }) => ({ work: without(active, work), retry }))
+    failed(key: string, retry: () => void) {
+      update(key, ({ work }) => ({ work: without(work, 'write'), retry }))
     },
     /** Work ended without storing anything, such as a cancelled upload. */
-    stop(key: string, work = 'write') {
+    stop(key: string, work: string) {
       update(key, (entry) => ({ ...entry, work: without(entry.work, work) }))
     },
     retry(key: string) {
@@ -64,7 +64,7 @@ export function createPendingWrites() {
     },
     /** The owner's unsaved changes are gone; its running transfers still count. */
     discard(key: string) {
-      update(key, ({ work: active }) => ({ work: without(active, 'write') }))
+      update(key, ({ work }) => ({ work: without(work, 'write') }))
     },
     reset() {
       for (const timer of timers.values()) clearTimeout(timer)
@@ -95,7 +95,6 @@ export const pendingWrites = createPendingWrites()
  */
 export function guardPageExit(
   writes: PendingWrites,
-  unsaved: () => boolean,
   view: EventTarget = window,
   page: EventTarget & { readonly visibilityState: DocumentVisibilityState } = document,
 ) {
@@ -106,7 +105,7 @@ export function guardPageExit(
     writes.flush(true)
   }
   const prompt = (event: Event) => {
-    if (!writes.pending && !unsaved()) return
+    if (!writes.pending) return
     writes.flush(true)
     event.preventDefault()
     ;(event as BeforeUnloadEvent).returnValue = ''

@@ -34,8 +34,6 @@ export const useEditsStore = defineStore('edits', () => {
   const stored = createPendingEdits(sessionStorage)
   /** The endpoint whose stored drafts are loaded; empty until its first snapshot. */
   let draftBase = ''
-  /** A staged layout draft counts as unsaved work when the page is closed. */
-  let unsavedDraft = () => false
   const noteChanged = createEventHook<{ id: string; patch: NotePatch }>()
 
   const unsavedNotes = () => [...savingNotes.values(), ...pendingNotes.values()]
@@ -286,21 +284,13 @@ export const useEditsStore = defineStore('edits', () => {
     noteTimers.clear()
     noteSave = undefined
     noteCopies.forget()
-    unsavedDraft = () => false
   }
 
-  guardPageExit(pendingWrites, () => unsavedDraft())
+  guardPageExit(pendingWrites)
   pendingWrites.onFlush(saveAll)
 
   return {
     pendingLayouts,
-    /** The canvas view reports a layout draft that closing the page would lose. */
-    guardDraft(unsaved: () => boolean) {
-      unsavedDraft = unsaved
-      return () => {
-        if (unsavedDraft === unsaved) unsavedDraft = () => false
-      }
-    },
     onNoteChanged: noteChanged.on,
     adopt,
     noteDrafts,
