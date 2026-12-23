@@ -7,6 +7,7 @@ import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { readWindowText } from '../../utils/terminal/content-scan.ts'
+import type { TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { bindFileInput } from '../../utils/terminal/uploads.ts'
 import type { TouchpadControl } from '../../utils/touchpad-gesture.ts'
 import { createSession } from './terminal-create.ts'
@@ -58,12 +59,14 @@ export function mountTerminal(
   target: Session['target'],
   listener: (state: TerminalStatus) => void,
   options: {
+    /** The grid of the window's card (normalTerminalGrid). */
+    cardGrid: TerminalGrid
     magnified?: boolean
     mobile?: boolean
     zoom?: number
     closed?: boolean
     settings?: TerminalSettings
-  } = {},
+  },
 ) {
   installTerminalEvents()
   const context = apiContext()
@@ -89,6 +92,7 @@ export function mountTerminal(
   session.mobile = options.mobile === true
   session.magnified = options.magnified === true
   session.resizing = false
+  session.cardGrid = options.cardGrid
   session.settings = settings
   session.nativeKey = undefined
   if (!interactive(session)) {
@@ -332,6 +336,11 @@ export function mountTerminal(
     },
     touchpadControl(action: TouchpadControl) {
       if (mine()) session.touchpad.control(action)
+    },
+    setCardGrid(grid: TerminalGrid) {
+      if (!mine()) return
+      session.cardGrid = grid
+      present(session)
     },
     setResizing(value: boolean) {
       session.resizing = value

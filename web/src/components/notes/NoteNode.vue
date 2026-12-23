@@ -8,24 +8,18 @@ import UPopover from '@nuxt/ui/components/Popover.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, nextTick, ref, watch, useTemplateRef } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { NodeResizer } from '@vue-flow/node-resizer'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { NoteData, NotePatch } from '../../api/types'
-import CardLayoutControls from '../canvas/CardLayoutControls.vue'
-import { useLayoutCard } from '../../composables/canvas/layout-editing'
+import CanvasCard from '../canvas/CanvasCard.vue'
 import { noteProgress } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
-import CardHeader from '../canvas/CardHeader.vue'
-import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
-import CardPreview from '../canvas/CardPreview.vue'
 import SaveStatus from '../SaveStatus.vue'
 import EditorActions from './EditorActions.vue'
 import { noteColor } from '../../utils/status'
 import { useCardSurface } from '../../composables/canvas/card-surface'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { noteOwner } from '../../composables/notes/note-uploads'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import { lazySurface } from '../../utils/lazy-surface'
@@ -43,18 +37,14 @@ const NoteEditor = lazySurface(
 const { t } = useI18n()
 
 const props = defineProps<{ id: string; data: NoteData }>()
-const { edits, graph, cards, layout, focus } = useCanvasScene()
+const { edits, graph, dialogs } = useCanvasScene()
 const agentEdit = useAutomationEdit('note', () => props.id)
 const held = computed(() => !!agentEdit.value?.active)
-const layoutRoot = ref<HTMLElement>()
-const { editing } = useLayoutCard(layoutRoot)
 const zoom = useContentZoom(() => props.data.zoomKey)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const noteEditor = ref<InstanceType<typeof NoteEditor>>()
 const owner = computed(() => noteOwner(props.id))
 const insertAttachment = computed(() => edits.noteAttachment(props.id))
-// Whether the note's content holds focus, as its CardContent body reports it.
-const cardActive = useCardActive(layoutRoot)
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(props.data.focus ? contentZoomMenu(zoom) : []),
   ...(noteEditor.value?.menu ?? []),
@@ -69,7 +59,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('common.settings'),
     icon: 'i-lucide-settings',
-    onSelect: () => cards.cardAction('settings', props.id),
+    onSelect: dialogs.settings,
   },
 ])
 const colors = ['yellow', 'blue', 'green', 'pink', 'neutral'] as const
@@ -77,19 +67,6 @@ const title = ref(props.data.title)
 const content = ref(props.data.content)
 const progress = computed(() => noteProgress(content.value))
 const editingTitle = ref(false)
-const noteReady = computed(
-  () => !mobilePreview.value && !editing.value && !editingTitle.value && !!noteEditor.value?.ready,
-)
-// A press anywhere on the note makes it active: its editor takes focus where it last was.
-useCardActivation(layoutRoot, {
-  card: { kind: 'note', id: props.id },
-  surface: () => (props.data.focus ? 'maximized' : 'canvas'),
-  ready: noteReady,
-  requests: focus.requests,
-  activate: () => {
-    if (noteReady.value) noteEditor.value?.resume()
-  },
-})
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
 const colorTrigger = useTemplateRef('colorTrigger')
@@ -145,44 +122,28 @@ function setColor(value: (typeof colors)[number]) {
 </script>
 
 <template>
-  <NodeResizer
-    v-if="!data.mobile && !data.focus"
-    :node-id="id"
-    :min-width="240"
-    :min-height="160"
-    :max-width="4000"
-    :max-height="3000"
-    @resize-start="(event) => layout.resizeStart(id, event.params)"
-    @resize-end="
-      (event) =>
-        layout.resizeEnd(
-          id,
-          event.params.width,
-          event.params.height,
-          event.params.x,
-          event.params.y,
-        )
-    "
-  />
-  <article
-    ref="layoutRoot"
+  <CanvasCard
+    :id="id"
+    kind="note"
+    :data="data"
+    :label="title || t('panels.note.name')"
     class="note-card"
-    :class="{
-      'mobile-card-preview': mobilePreview,
-      'card-focused': data.focus,
-      'card-active': cardActive,
+    header-class="note-header"
+    :actions="{
+      items: menu,
+      shortcuts: data.focus ? ['zoom'] : [],
+      canvases: true,
+      removable: true,
+      removeLabel: t('panels.note.remove'),
     }"
+    :progress="progress"
+    :preview="mobilePreview"
+    :ready="!editingTitle && !held && !!noteEditor?.ready"
+    :focus-content="() => noteEditor?.resume()"
     :data-note-id="id"
     :style="{ '--note-color': noteColor(color), '--content-zoom': data.focus ? zoom / 100 : 1 }"
   >
-    <CardHeader
-      class="note-header drag-handle"
-      :progress="progress"
-      :split="!!data.focus && !!data.mobile"
-      :edge="!!data.focus && !!data.mobile"
-      :inert="mobilePreview || undefined"
-      :aria-hidden="mobilePreview || undefined"
-    >
+    <template #header>
       <UPopover v-bind="colorSurface" :ui="{ content: 'p-1' }">
         <UButton
           ref="colorTrigger"
@@ -260,26 +221,10 @@ function setColor(value: (typeof colors)[number]) {
         {{ title || t('panels.note.name') }}
       </span>
       <SaveStatus v-if="!data.mobile" :owner="owner.key" size="xs" />
-      <template #actions>
-        <CardHeaderActions
-          class="note-actions"
-          :items="menu"
-          :expanded="!!data.focus"
-          removable
-          :mobile="!!data.mobile && !!data.focus"
-          :shortcuts="data.focus ? ['zoom'] : []"
-          canvases
-          :remove-label="t('panels.note.remove')"
-          @canvases="cards.cardAction('canvases', id)"
-          @toggle="cards.cardAction(data.focus ? 'unfocus' : 'focus', id)"
-          @remove="cards.cardAction('remove', id)"
-        >
-          <template #zoom>
-            <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
-          </template>
-        </CardHeaderActions>
-      </template>
-    </CardHeader>
+    </template>
+    <template #zoom>
+      <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
+    </template>
     <!-- The editor holds focus itself, so the body needs no tab stop of its own. -->
     <CardContent class="note-content" :tabindex="null" :read-only="mobilePreview">
       <AutomationBanner v-if="agentEdit" :edit="agentEdit" :read-only="mobilePreview" />
@@ -310,19 +255,7 @@ function setColor(value: (typeof colors)[number]) {
     >
       <SaveStatus v-if="data.mobile" :owner="owner.key" size="lg" />
     </EditorActions>
-    <CardPreview
-      v-if="mobilePreview && !editing"
-      :label="t('common.openCard', { name: title || t('panels.note.name') })"
-      @open="cards.cardAction('focus', id)"
-    />
-  </article>
-  <CardLayoutControls
-    :id="id"
-    :label="title || t('panels.note.name')"
-    :kind="'note'"
-    :width="data.width"
-    :height="data.height"
-  />
+  </CanvasCard>
 </template>
 
 <style scoped>

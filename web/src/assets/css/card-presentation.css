@@ -1,4 +1,4 @@
-:is(.terminal-card, .note-card, .file-card) {
+.canvas-card {
   /* Nuxt UI semantic color: every primary control inside a card follows the card. */
   --ui-primary: var(--program-color, var(--note-color, var(--ui-text-muted)));
 }
@@ -58,8 +58,8 @@
   }
 }
 
-/* The outer frame can receive focus from keyboard navigation or device handoff. */
-.graph-wrap .vue-flow__node.selectable:focus {
+/* The outer frame takes focus from Tab and from a device handoff; a press focuses the content. */
+.graph-wrap .vue-flow__node.selectable:focus-visible {
   outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
   border-radius: calc(var(--ui-radius) * 2);
@@ -70,9 +70,7 @@
   background: transparent;
   box-shadow: none;
 }
-.terminal-card,
-.note-card,
-.file-card {
+.canvas-card {
   cursor: auto;
 }
 .card-content[data-content-active='false'] {
@@ -85,7 +83,7 @@
    through color-mix, so changing the variable is enough. The sidebar's current row and the
    minimap's hover brightening stay immediate: they answer the pointer. */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.terminal-card, .note-card, .file-card),
+  .canvas-card,
   :is(.terminal-header, .note-header, .file-header),
   :is(.terminal-name, .note-title, .file-title, .terminal-live-title) {
     transition-property: border-color, background-color, color;

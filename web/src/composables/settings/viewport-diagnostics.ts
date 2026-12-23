@@ -196,7 +196,7 @@ export function collectViewportDiagnostics(settings?: GlobalSettings | null) {
       : null,
     keyboard: {
       requested:
-        query('.focus-overlay .terminal-actions button[aria-pressed]')?.getAttribute(
+        query('.focus-overlay .card-header-actions button[aria-pressed]')?.getAttribute(
           'aria-pressed',
         ) === 'true',
       visible: systemKeyboardVisible.value,

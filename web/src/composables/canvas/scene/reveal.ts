@@ -5,11 +5,8 @@ import { apiContext, isCurrentApi } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { notificationSurface } from '../../notifications/notification-surface.ts'
 import { notificationTarget } from '../../../utils/notifications/notification-model.ts'
-import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { windowAutomation } from '../../terminal/window-automation.ts'
-import { terminalReadFocus } from '../../terminal/terminal-read-focus.ts'
 import { capturedApp } from '../../terminal/capture.ts'
-import { focusPane, focusWindow } from '../../terminal/terminals.ts'
 import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.ts'
 import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
@@ -25,7 +22,8 @@ import { isTerminalNode, type TerminalCanvasNode } from '../../../api/types.ts'
 import type { FeaturePage } from '../../../stores/shell.ts'
 import type { CanvasScene } from './scene.ts'
 
-type JumpFocus = 'terminal' | 'button' | undefined
+/** What takes focus after a jump: a pointer's returns to the card, a keyboard's stays on the button. */
+type JumpFocus = 'content' | 'button'
 
 /** Going to a particular window: from a notification, the sidebar, or a card's canvas jump. */
 export function useWindowReveal(scene: CanvasScene) {
@@ -33,8 +31,6 @@ export function useWindowReveal(scene: CanvasScene) {
   const { findNode, getViewport, getNodesInitialized } = flow
   /** A window to bring into view on a canvas, once that canvas and its nodes are there. */
   const reveal = shallowRef<{ canvasId: string; target: WindowTarget; pending: boolean }>()
-  /** A named pane can belong to a terminal that is still mounting. */
-  const focus = shallowRef<{ target: WindowTarget; requested?: boolean }>()
   /** A card's jump to its neighbouring canvas keeps that window fixed on screen. */
   const jumping = shallowRef<{
     canvasId: string
@@ -61,9 +57,6 @@ export function useWindowReveal(scene: CanvasScene) {
     intent++
     if (reveal.value) scene.camera.halt()
     reveal.value = undefined
-    if (focus.value && focus.value.target === scene.focus.selected.value)
-      scene.focus.selected.value = undefined
-    focus.value = undefined
     terminalAssets.value = undefined
   }
   /** Whether a notification may take the user elsewhere right now. */
@@ -146,8 +139,9 @@ export function useWindowReveal(scene: CanvasScene) {
     reveal.value = undefined
     if (!shown) return
     if (windowAutomation(card.id)?.takeover || capturedApp(card.id)?.visible) return
-    requestFocus(request.target)
-    if (shell.mobile) scene.cards.terminalAction('focus', card.id)
+    const { terminalId, paneId } = request.target
+    if (shell.mobile) scene.cards.maximize(terminalId, paneId)
+    else scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas', { paneId })
   }
   /** Open the notification's window maximized where the user is, without changing canvas. */
   async function open(event: CanvasNotification) {
@@ -159,19 +153,14 @@ export function useWindowReveal(scene: CanvasScene) {
       started = intent
     await scene.focus.dismiss()
     if (!isCurrentApi(context) || started !== intent) return
-    const window = { terminalId: found.window.id, paneId: found.pane?.id }
+    const { id } = found.window
     const placed = scene.canvas.value?.nodes.find(
-      (node): node is TerminalCanvasNode => isTerminalNode(node) && node.id === window.terminalId,
+      (node): node is TerminalCanvasNode => isTerminalNode(node) && node.id === id,
     )
-    const node: TerminalCanvasNode = placed || {
-      type: 'terminal',
-      id: found.window.id,
-      x: 0,
-      y: 0,
-      ...workspace.windowSize(window.terminalId),
-    }
-    requestFocus(window)
-    scene.focus.maximizeTerminal(node)
+    scene.focus.maximizeTerminal(
+      placed || { type: 'terminal', id, x: 0, y: 0, ...workspace.windowSize(id) },
+      found.pane?.id,
+    )
   }
   async function goToNotification(event: CanvasNotification) {
     const found = notificationTarget(event, workspace.topology)
@@ -277,38 +266,6 @@ export function useWindowReveal(scene: CanvasScene) {
     }
     await open(notice)
   }
-  function requestFocus(target: WindowTarget) {
-    focus.value = { target }
-    scene.focus.selected.value = target
-  }
-  // A terminal may mount after navigation. Ask once and wait for its native focus.
-  watch(
-    [
-      focus,
-      terminalReadFocus,
-      () => focus.value && liveTerminalMetadata.value.get(focus.value.target.terminalId)?.bootId,
-    ],
-    async ([request, ready]) => {
-      if (!request || request.target !== scene.focus.selected.value) return
-      const { terminalId, paneId } = request.target
-      if (windowAutomation(terminalId)?.takeover) return cancel()
-      if (ready?.terminalId === terminalId && focusWindow(terminalId)) {
-        focus.value = undefined
-        scene.focus.selected.value = { terminalId }
-      } else if (paneId && !request.requested) {
-        const action = focusPane(terminalId, paneId)
-        if (!action) return
-        request.requested = true
-        try {
-          await action
-        } catch {
-          if (focus.value === request) cancel()
-        }
-      }
-    },
-    { flush: 'post' },
-  )
-
   /** Follow a window to the previous or next canvas that also shows it. */
   function jump(nodeId: string, direction: CanvasDirection, focusAfter: JumpFocus) {
     const node = scene.graph.terminalOf(nodeId),
@@ -329,13 +286,11 @@ export function useWindowReveal(scene: CanvasScene) {
     jumping.value = undefined
     if (!done || done.canvasId !== scene.route.canvasId.value) return
     scene.presence.activity(card.id)
-    const { terminalId } = done.anchor
-    scene.focus.selected.value = { terminalId }
-    if (!done.focus || scene.focus.maximized.value) return
+    if (scene.focus.maximized.value) return
     // The cached terminal moves into the destination card; keep keyboard context there.
-    const cardRef = { kind: 'terminal' as const, id: card.id }
-    if (done.focus === 'terminal') scene.focus.requestFocus(cardRef, 'canvas')
-    else scene.focus.requestFocus(cardRef, 'canvas', `.card-${done.direction}-canvas`)
+    scene.focus.requestFocus({ kind: 'terminal', id: card.id }, 'canvas', {
+      control: done.focus === 'button' ? `.card-${done.direction}-canvas` : undefined,
+    })
   }
 
   // Remember which canvas each native window was last used on.

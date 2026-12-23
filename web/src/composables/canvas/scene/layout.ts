@@ -28,8 +28,8 @@ const cardBounds = (node: Node): CardBounds => ({
   width: node.data.width,
   height: node.data.height,
 })
-const minimumSize = (node?: Node) =>
-  node?.type === 'terminal' ? { width: 360, height: 220 } : { width: 240, height: 160 }
+export const minimumCardSize = (kind?: string) =>
+  kind === 'terminal' ? { width: 360, height: 220 } : { width: 240, height: 160 }
 
 /**
  * Moving and resizing cards on a custom canvas. With a pointer each gesture saves by
@@ -177,7 +177,7 @@ export function useCanvasLayout(scene: CanvasScene) {
               current,
               nodes.value.map(cardBounds),
               getViewport().zoom,
-              minimumSize(nodes.value.find((node) => node.id === origin.id)),
+              minimumCardSize(nodes.value.find((node) => node.id === origin.id)?.type),
             )
           : current)
         changes = changes

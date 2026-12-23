@@ -8,7 +8,7 @@ import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 import { assetLabel } from '../../files/assets.ts'
 
-/** What a card's controls do: maximize, remove, its canvases and a window's scan. */
+/** What a card's controls do: maximize, restore, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
   const { workspace, edits, shell } = scene
   const { t } = useI18n()
@@ -61,41 +61,28 @@ export function useCardActions(scene: CanvasScene) {
     }
   }
 
-  function terminalAction(action: string, id: string) {
-    const node = scene.graph.terminalOf(id) || scene.focus.terminal.value
-    if (!node) return
-    // A window's own actions (scan, canvases, rename, close) run from useWindowActions.
-    if (action === 'remove') void remove(id)
-    else if (action === 'unfocus') void scene.focus.restoreTerminal()
-    else if (action === 'focus') {
-      if (scene.paging.active.value) scene.paging.showWindow(node)
+  /** Show a card over the canvas; a terminal may be asked to show one of its panes. */
+  function maximize(id: string, paneId?: string) {
+    const terminal = scene.graph.terminalOf(id)
+    if (terminal) {
+      if (scene.paging.active.value) scene.paging.showWindow(terminal)
       scene.camera.queueResize()
-      scene.focus.maximizeTerminal(node)
-      scene.presence.activity(id)
-    }
-  }
-  function cardAction(action: string, id: string) {
-    if (action === 'settings') scene.dialogs.settings()
-    else if (action === 'remove') void remove(id)
-    else if (action === 'unfocus') void scene.focus.restoreCard()
-    else if (action === 'focus') {
+      scene.focus.maximizeTerminal(terminal, paneId)
+    } else {
       scene.menus.canvas.value = false
       scene.focus.maximizeCard(id)
-      scene.presence.activity(id)
-    } else if (action === 'canvases') {
-      const canvas = scene.canvas.value,
-        node = canvas?.nodes.find((item) => item.id === id)
-      if (canvas && node && node.type !== 'terminal')
-        scene.dialogs.canvasMembership({
-          target: {
-            kind: 'card',
-            canvasId: canvas.id,
-            nodeId: node.id,
-          },
-        })
     }
+    scene.presence.activity(id)
+  }
+  /** Return the maximized card to the canvas. */
+  const restore = () =>
+    scene.focus.terminal.value ? scene.focus.restoreTerminal() : scene.focus.restoreCard()
+  /** Offer the canvases a note or a file is on; a window's own are among its actions. */
+  function chooseCanvases(nodeId: string) {
+    const canvasId = scene.canvas.value?.id
+    if (canvasId) scene.dialogs.canvasMembership({ target: { kind: 'card', canvasId, nodeId } })
   }
 
-  return { terminalAction, cardAction, remove, scan }
+  return { maximize, restore, chooseCanvases, remove, scan }
 }
 export type CardActions = ReturnType<typeof useCardActions>

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { idPattern, isId } from './ids.ts'
+import { canvasZoomLimits } from './canvas-zoom.ts'
 import { systemCanvases } from './system-canvases.ts'
 
 export { DEVICE_QUIET_MS } from './device-activity.ts'
@@ -18,7 +19,13 @@ const view = z.object({
     id: z.union([z.enum(systemCanvases), z.string().regex(idPattern('canvas'))]),
     name: z.string().max(200),
   }),
-  camera: z.object({ x: z.number(), y: z.number(), zoom: z.number().min(0.08).max(2) }).optional(),
+  camera: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      zoom: z.number().min(canvasZoomLimits.min).max(canvasZoomLimits.max),
+    })
+    .optional(),
   card: z
     .object({
       id: z.string(),

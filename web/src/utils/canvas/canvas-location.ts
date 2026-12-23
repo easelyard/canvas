@@ -1,6 +1,8 @@
 import type { CanvasViewport } from '../../composables/mobile-layout.ts'
 import { idSource, isId } from '../../../../shared/ids.ts'
 import { isBrowserInstance } from '../instances/instance-id.ts'
+import { canvasZoomLimits } from '../../../../shared/canvas-zoom.ts'
+import { clampZoom } from '../zoom/zoom-steps.ts'
 import { retainPage, type OverviewPage } from './overview-paging.ts'
 import { isSystemCanvas, systemCanvases } from '../../../../shared/system-canvases.ts'
 
@@ -37,8 +39,8 @@ const validCamera = (camera: CanvasCamera) =>
   coordinate(camera.x) &&
   coordinate(camera.y) &&
   Number.isFinite(camera.zoom) &&
-  camera.zoom >= 0.08 &&
-  camera.zoom <= 2
+  camera.zoom >= canvasZoomLimits.min &&
+  camera.zoom <= canvasZoomLimits.max
 const pages = (canvas: string, view?: string) =>
   canvas === 'working-set' || (canvas === 'overview' && view === 'paged')
 
@@ -100,17 +102,12 @@ export function cameraFromViewport(
   viewport: CanvasViewport,
   frame: CameraFrame,
 ): CanvasCamera | undefined {
-  if (
-    !validFrame(frame) ||
-    !Number.isFinite(viewport.zoom) ||
-    viewport.zoom < 0.08 ||
-    viewport.zoom > 2
-  )
-    return
+  if (!validFrame(frame)) return
   const camera = {
     x: (frame.width / 2 - viewport.x) / viewport.zoom,
     y: (frame.height / 2 - viewport.y) / viewport.zoom,
-    zoom: viewport.zoom,
+    // Scaling to and from screen pixels can leave a limit by a rounding error.
+    zoom: clampZoom(viewport.zoom, canvasZoomLimits),
   }
   return validCamera(camera) ? camera : undefined
 }

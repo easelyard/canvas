@@ -1,3 +1,4 @@
+import type { TerminalRef } from '../../../../../shared/ids.ts'
 import { nextTick, reactive, shallowRef } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -16,10 +17,6 @@ export interface WindowDestination {
   /** The native result, kept so retrying a failed canvas write cannot create another window. */
   created?: TerminalCanvasNode
 }
-type CreatedWindow = {
-  canvasId: string
-  terminalId: string
-}
 const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
 
 /** Native spaces and windows: creating them, and bringing a new one into view. */
@@ -29,8 +26,8 @@ export function useCanvasWindows(scene: CanvasScene) {
   const { nodes, setNodes } = flow
   /** Creations in flight, by `creationId`; their controls show progress and ignore repeats. */
   const creating = reactive(new Set<string>())
-  /** The window just created here, until it has been shown and focused. */
-  const pendingCreated = shallowRef<CreatedWindow>()
+  /** The window just created here, until it is shown and its focus is requested. */
+  const pendingCreated = shallowRef<TerminalRef>()
   let intent = 0
   /** The last window used in Overview; a new space is created beside its space. */
   let lastInteraction: string | undefined
@@ -84,7 +81,7 @@ export function useCanvasWindows(scene: CanvasScene) {
         })
         await workspace.sync()
       }
-      const target = { canvasId: origin, terminalId }
+      const target = { terminalId }
       const wanted = () =>
         started === intent &&
         origin === scene.route.canvasId.value &&
@@ -99,22 +96,14 @@ export function useCanvasWindows(scene: CanvasScene) {
       scene.graph.rebuild()
       if (destination?.focusedId && destination.created) {
         scene.focus.maximizeTerminal(destination.created)
+        pendingCreated.value = undefined
       } else {
         await nextTick()
         if (!scene.focus.terminal.value) {
           const point = scene.paging.active.value ? { page: terminalId } : { fitNodeId: terminalId }
           if (!(await scene.camera.locate(point)) || pendingCreated.value !== target) return
-          const request = scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas')
-          void request.then((taken) => {
-            if (pendingCreated.value !== target) return
-            const current = scene.focus.requests.request.value
-            const surface = scene.focus.terminal.value?.id === terminalId ? 'maximized' : 'canvas'
-            const waiting =
-              current?.card.kind === 'terminal' &&
-              current.card.id === terminalId &&
-              current.surface === surface
-            if (taken || !waiting) pendingCreated.value = undefined
-          })
+          scene.focus.requestFocus({ kind: 'terminal', id: terminalId }, 'canvas')
+          pendingCreated.value = undefined
         }
       }
     } finally {
@@ -216,7 +205,7 @@ export function useCanvasWindows(scene: CanvasScene) {
     const canvas = scene.canvas.value
     if (!canvas || creating.has('note')) return
     creating.add('note')
-    const viewport = flow.getViewport(),
+    const viewport = scene.camera.view(),
       frame = scene.paging.frame() || { width: 800, height: 600 }
     try {
       const previous = new Set(canvas.nodes.map((node) => node.id))

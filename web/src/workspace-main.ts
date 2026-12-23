@@ -10,6 +10,7 @@ import { initializePwa } from './plugins/pwa.ts'
 import { i18n, watchDocumentLocale } from './plugins/i18n.ts'
 import { initializeStatusPulse } from './utils/status-pulse.ts'
 import { initializeUiScale } from './composables/ui-scale.ts'
+import { cardHeaderHeight } from '../../shared/window-size.ts'
 import './assets/css/ui.css'
 import 'virtual:canvas-fonts.css'
 import '@vue-flow/core/dist/style.css'
@@ -19,6 +20,7 @@ import '@vue-flow/node-resizer/dist/style.css'
 import './assets/css/style.css'
 import './assets/css/card-presentation.css'
 
+document.documentElement.style.setProperty('--card-header-height', `${cardHeaderHeight / 16}rem`)
 initializeViewportPolicy()
 initializeUiScale()
 initializePwa((path) => void router.push(path))

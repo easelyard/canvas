@@ -107,15 +107,12 @@ export function canStepAssetCard(state: {
   mobilePreview: boolean
   editing: boolean
   blocked: boolean
-  maximized: boolean
-  activeInside: boolean
 }): boolean {
   return (
     state.showingFile &&
     state.siblings > 1 &&
     !state.mobilePreview &&
     !state.editing &&
-    !state.blocked &&
-    (state.maximized || state.activeInside)
+    !state.blocked
   )
 }

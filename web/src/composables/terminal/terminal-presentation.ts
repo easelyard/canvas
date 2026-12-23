@@ -1,6 +1,6 @@
 import { cssColour, terminalThemes, type TerminalMode } from '../../../../shared/terminal-theme.ts'
 import { uuid } from '../../api/api.ts'
-import { frameFits, showsCover } from '../../utils/terminal/resize-cover.ts'
+import { showsCover, tallEnough } from '../../utils/terminal/resize-cover.ts'
 import { log, logging } from '../../utils/diagnostics/log.ts'
 import {
   fitTerminalGrid,
@@ -23,9 +23,9 @@ function proposedSize(session: Session): TerminalGrid | undefined {
   return fitTerminalGrid(available, session.painter.metrics)
 }
 
-/** The grid this view expects: its own maximized size, or the window's shared normal grid. */
+/** The grid this view expects: its own maximized size, or its card's. */
 function targetGrid(session: Session): TerminalGrid | undefined {
-  if (!session.magnified) return session.normalSize
+  if (!session.magnified) return session.cardGrid
   if (session.focusResize?.suspended) return
   return proposedSize(session)
 }
@@ -38,7 +38,10 @@ export function present(session: Session) {
   const asking = session.magnified && !session.focusResize?.suspended
   const target = targetGrid(session)
   const mismatch = !!(
-    painted && (target ? !frameFits(painted, target) : asking && !session.editing)
+    painted &&
+    (target
+      ? !(session.magnified ? tallEnough(painted, target) : sameGrid(painted, target))
+      : asking && !session.editing)
   )
   const transitioning = showsCover({
     painted: !!session.state.screenReady,

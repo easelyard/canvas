@@ -163,11 +163,11 @@ const empty = computed(() => {
       <!-- A maximized card takes the terminal views with it, so the graph steps aside. -->
       <VueFlow
         v-if="contentFontReady && nodes.length && !focus.maximized.value"
-        :style="{ '--card-resize-hit': `${8 / Math.min(getViewport().zoom, 1)}px` }"
+        :style="{ '--card-resize-hit': `${8 / Math.min(camera.view().zoom, 1)}px` }"
         :snap-to-grid="false"
         :apply-default="false"
-        :min-zoom="0.08"
-        :max-zoom="2"
+        :min-zoom="camera.zoomLimits.value.min"
+        :max-zoom="camera.zoomLimits.value.max"
         :nodes-connectable="false"
         :nodes-draggable="scene.custom.value && (!shell.mobile || layout.editing.value)"
         :elements-selectable="!shell.mobile"
@@ -268,6 +268,5 @@ const empty = computed(() => {
   border: 1px solid var(--ui-border);
   border-radius: calc(var(--ui-radius) * 2);
   background: var(--ui-bg-elevated);
-  zoom: var(--ui-zoom);
 }
 </style>

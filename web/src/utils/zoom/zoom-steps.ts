@@ -6,6 +6,9 @@ export interface ZoomRange {
   readonly max: number
 }
 
+export const clampZoom = (value: number, range: ZoomRange) =>
+  Math.max(range.min, Math.min(range.max, value))
+
 /** The next level up within the range; a value between levels goes to the next one. */
 export function zoomIn(value: number, range: ZoomRange): number {
   return zoomSteps.find((step) => step > value && step <= range.max) ?? value

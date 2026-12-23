@@ -9,7 +9,7 @@ import path from 'node:path'
 const connection = path.resolve(import.meta.dirname, '../..')
 const owner = 'assets/css/card-presentation.css'
 const eased =
-  /\.(?:terminal-card|note-card|file-card|terminal-header|note-header|file-header|terminal-name|note-title|file-title|terminal-live-title|program-dot)\b|\.vue-flow__minimap-node\b/
+  /\.(?:canvas-card|terminal-card|note-card|file-card|terminal-header|note-header|file-header|terminal-name|note-title|file-title|terminal-live-title|program-dot)\b|\.vue-flow__minimap-node\b/
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -50,7 +50,7 @@ test('the shared rule eases the frame, header, title, dots and minimap in one du
   const easing = (pattern: RegExp) =>
     shared.find(({ selector, body }) => pattern.test(selector) && /\btransition/.test(body))?.body
   for (const pattern of [
-    /\.terminal-card\b/,
+    /\.canvas-card\b/,
     /\.note-header\b/,
     /\.file-title\b/,
     /\.program-dot\b/,

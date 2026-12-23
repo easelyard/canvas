@@ -3,46 +3,28 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-// A card is active while focus is anywhere in it, popups it opened included: one rule, kept in
-// useCardActive. Each card once listed the parts whose focus counted (its terminal's input, its
-// editor, its file), and every part added later (a composer, an Assets panel, a header button a
-// closed menu gave focus back to) left the card looking inactive while the user worked in it.
-// These tests read every component and stylesheet for a card active state of another making.
+// A card is active while focus is anywhere in it, popups it opened included, and a press makes it
+// active: two rules kept in one place each (card-focus.ts), reached through one shell (CanvasCard).
+// Cards and controls that listed the parts whose focus or press counts were wrong for every part
+// added later, so these tests read every component and stylesheet for a rule of another making.
 const root = path.resolve(import.meta.dirname, '../..')
-const connections = readdirSync(root, { recursive: true, encoding: 'utf8' })
-  .filter((name) => /\.(vue|css)$/.test(name))
-  .map((name) => ({ name, connection: readFileSync(path.join(root, name), 'utf8') }))
+const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+  .filter((name) => /\.(vue|css|ts)$/.test(name) && !name.endsWith('.test.ts'))
+  .map((name) => ({ name, text: readFileSync(path.join(root, name), 'utf8') }))
+const using = (pattern: RegExp) =>
+  sources.filter(({ text }) => pattern.test(text)).map(({ name }) => path.basename(name))
 
-test('every card is active by useCardActive alone', () => {
-  const cards = connections.filter(({ connection }) => /'card-active'\s*:/.test(connection))
-  assert.ok(cards.length >= 3, 'the terminal, note and Asset cards mark it')
-  for (const { name, connection } of cards) {
-    const bound = [...connection.matchAll(/'card-active'\s*:\s*([^,\n}]+)/g)].map((m) =>
-      m[1]!.trim(),
-    )
-    for (const expression of bound) {
-      assert.match(expression, /^\w+$/, `${name}: 'card-active' is one value, not a list of parts`)
-      assert.match(
-        connection,
-        new RegExp(`const ${expression} = useCardActive\\(`),
-        `${name}: 'card-active' comes from useCardActive`,
-      )
-    }
-  }
+test('the shell alone marks a card as active, by useCardActive', () => {
+  assert.deepEqual(using(/'card-active'\s*:/), ['CanvasCard.vue'])
+  assert.deepEqual(using(/= useCardActive\(/), ['CanvasCard.vue'])
+  assert.deepEqual(using(/<CanvasCard\b/).sort(), [
+    'AssetNode.vue',
+    'NoteNode.vue',
+    'TerminalNode.vue',
+  ])
 })
 
 test('nothing shows a card as active by a rule of its own', () => {
-  for (const { name, connection } of connections) {
-    // The class a card's activity once had, and focus-within on a card, which misses its popups.
-    assert.doesNotMatch(
-      connection,
-      /\.input-focused\b|'input-focused'/,
-      `${name}: use .card-active`,
-    )
-    assert.doesNotMatch(
-      connection,
-      /(terminal|note|file)-card[^{]*:focus-within/,
-      `${name}: a card's focus is .card-active, which counts its popups`,
-    )
-  }
+  // focus-within on a card misses its popups.
+  assert.deepEqual(using(/(canvas|terminal|note|file)-card[^{]*:focus-within/), [])
 })

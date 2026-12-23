@@ -11,8 +11,8 @@ import {
   PAGE_GESTURE_IDLE_MS,
   type PageDirection,
 } from '../../utils/canvas/overview-paging.ts'
+import { clampZoom, type ZoomRange } from '../../utils/zoom/zoom-steps.ts'
 import { WheelOwner } from '../../utils/wheel-owner.ts'
-import { cardKey, cardPressed } from './card-activation.ts'
 
 type Viewport = { x: number; y: number; zoom: number }
 export function useCanvasNavigation(options: {
@@ -20,8 +20,9 @@ export function useCanvasNavigation(options: {
   getCanvasId(): string
   getViewport(): Viewport
   setViewport(viewport: Viewport): Promise<unknown>
+  zoomLimits(): ZoomRange
   panBy(delta: { x: number; y: number }): void
-  select(event: PointerEvent): void
+  press(event: PointerEvent): void
   panModifier(): PanModifier
   saveViewport(): void
   blocked(): boolean
@@ -183,7 +184,7 @@ export function useCanvasNavigation(options: {
     if (!gesture && event.touches.length === 1) suppressClickUntil = 0
     if (
       !gesture &&
-      !target?.closest('.terminal-preview-button, .overview-create') &&
+      !target?.closest('.card-preview-button, .overview-create') &&
       target?.closest('button, a, input, select, .file-preview-host')
     )
       return
@@ -283,6 +284,7 @@ export function useCanvasNavigation(options: {
         current.point,
         gesture.distance,
         current.distance,
+        options.zoomLimits(),
       ),
     )
   }
@@ -331,7 +333,7 @@ export function useCanvasNavigation(options: {
   function click(event: MouseEvent) {
     const target = event.target instanceof Element ? event.target : undefined
     if (
-      !target?.closest('.terminal-preview-button, .overview-create') &&
+      !target?.closest('.card-preview-button, .overview-create') &&
       target?.closest('button, a, input, select')
     )
       return
@@ -454,7 +456,10 @@ export function useCanvasNavigation(options: {
     options.onNavigate?.()
     if (zooming) {
       const current = options.getViewport()
-      const zoom = Math.max(0.08, Math.min(2, current.zoom * 2 ** (-event.deltaY * unit * 0.002)))
+      const zoom = clampZoom(
+        current.zoom * 2 ** (-event.deltaY * unit * 0.002),
+        options.zoomLimits(),
+      )
       const scale = zoom / current.zoom
       const x = event.clientX - box.left,
         y = event.clientY - box.top
@@ -583,23 +588,7 @@ export function useCanvasNavigation(options: {
       options.onNavigate?.()
       return
     }
-    options.select(event)
-    const active = document.activeElement
-    const body = active instanceof HTMLElement ? active.closest('.card-content') : null
-    // The card's whole canvas frame counts as the card, its resize edges included.
-    const root = body?.closest('[data-card-root]'),
-      card = root?.closest('.vue-flow__node') ?? root
-    if (
-      !options.mobile() &&
-      body &&
-      active instanceof HTMLElement &&
-      target &&
-      !body.contains(target) &&
-      !target.closest('[data-preserve-content-focus]') &&
-      !(card && card.contains(target))
-    )
-      active.blur()
-    cardPressed(event, options.mobile())
+    options.press(event)
   }
   function blur() {
     endPan()
@@ -609,7 +598,6 @@ export function useCanvasNavigation(options: {
   }
   useEventListener(document, 'fullscreenchange', fullscreenChanged)
   useEventListener(document, 'pointerdown', pointerDown, true)
-  useEventListener(document, 'keydown', cardKey, true)
   useEventListener(document, ['focusin', 'keydown'], interacted, true)
   useEventListener(window, 'keydown', escape, true)
   useEventListener(window, 'blur', blur)

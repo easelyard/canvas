@@ -5,6 +5,8 @@ import { NodeResizeControl } from '@vue-flow/node-resizer'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { layoutEditingKey } from '../../composables/canvas/layout-editing'
+import { minimumCardSize } from '../../composables/canvas/scene/layout'
+import { uiZoom } from '../../composables/ui-scale'
 import { useMicaCover } from '../../composables/canvas/mica'
 
 const props = defineProps<{
@@ -18,7 +20,7 @@ const props = defineProps<{
 const layout = inject(layoutEditingKey, undefined)
 const { viewport } = useVueFlow()
 const { t } = useI18n()
-const zoom = computed(() => viewport.value.zoom)
+const zoom = computed(() => viewport.value.zoom / uiZoom.value)
 const mask = ref<HTMLElement>()
 useMicaCover(mask, () => true)
 const selected = computed(() => layout?.selected.value === props.id)
@@ -27,6 +29,7 @@ const handles = computed(() =>
     ? (['right', 'bottom', 'bottom-right'] as const)
     : (['bottom-right'] as const),
 )
+const minimum = computed(() => minimumCardSize(props.kind === 'app' ? 'terminal' : props.kind))
 const icons = {
   terminal: 'i-lucide-square-terminal',
   note: 'i-lucide-sticky-note',
@@ -60,8 +63,8 @@ const icons = {
         :node-id="id"
         :position="position"
         :auto-scale="false"
-        :min-width="kind === 'terminal' || kind === 'app' ? 360 : 240"
-        :min-height="kind === 'terminal' || kind === 'app' ? 220 : 160"
+        :min-width="minimum.width"
+        :min-height="minimum.height"
         :max-width="4000"
         :max-height="3000"
         class="layout-resize-control"
@@ -138,7 +141,6 @@ const icons = {
   text-overflow: ellipsis;
   border-bottom: 1px solid var(--ui-border-accented);
   pointer-events: none;
-  zoom: var(--ui-zoom);
 }
 .layout-kind {
   width: calc(32 * var(--layout-pixel));

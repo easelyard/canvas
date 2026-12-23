@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import { clampZoom, type ZoomRange } from '../utils/zoom/zoom-steps.ts'
 import { createSharedComposable, useMediaQuery, useLocalStorage } from '@vueuse/core'
 
 export type InputMode = 'auto' | 'touch' | 'keyboard'
@@ -88,10 +89,11 @@ export function touchViewport(
   current: TouchPosition,
   startDistance: number,
   currentDistance: number,
+  limits: ZoomRange,
 ): CanvasViewport {
   const zoom =
     startDistance > 0
-      ? Math.max(0.08, Math.min(2, (viewport.zoom * currentDistance) / startDistance))
+      ? clampZoom((viewport.zoom * currentDistance) / startDistance, limits)
       : viewport.zoom
   const scale = zoom / viewport.zoom
   return {

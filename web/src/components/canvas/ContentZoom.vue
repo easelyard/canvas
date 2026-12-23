@@ -31,7 +31,6 @@ const { open, surface } = useCardSurface({
       :icon="mobile ? 'i-lucide-zoom-in' : undefined"
       :label="mobile ? undefined : percentage"
       :active="open"
-      data-preserve-content-focus
       :title="label"
       :aria-label="label"
       :aria-expanded="open"
@@ -42,7 +41,6 @@ const { open, surface } = useCardSurface({
       <ZoomStepper
         v-model="zoom"
         class="content-zoom-controls"
-        data-preserve-content-focus
         :range="contentZoomLimits"
         :label="label"
         :reset-label="resetLabel"

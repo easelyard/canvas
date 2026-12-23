@@ -1,4 +1,6 @@
+import { clampZoom } from '../zoom/zoom-steps.ts'
 import type { CanvasViewport } from '../../composables/mobile-layout.ts'
+import { canvasZoomLimits } from '../../../../shared/canvas-zoom.ts'
 
 export type PageDirection = 'left' | 'right' | 'up' | 'down'
 export interface OverviewPage {
@@ -18,13 +20,9 @@ const MAX_FIT_ZOOM = 1
 
 /** The native window keeps its dimensions; only the canvas camera moves. */
 export function pageViewport(page: Bounds, frame: Frame, padding = 16): CanvasViewport {
-  const zoom = Math.max(
-    0.08,
-    Math.min(
-      MAX_FIT_ZOOM,
-      (frame.width - padding * 2) / page.width,
-      (frame.height - padding * 2) / page.height,
-    ),
+  const zoom = clampZoom(
+    Math.min((frame.width - padding * 2) / page.width, (frame.height - padding * 2) / page.height),
+    { min: canvasZoomLimits.min, max: MAX_FIT_ZOOM },
   )
   const point = center(page)
   return { zoom, x: frame.width / 2 - point.x * zoom, y: frame.height / 2 - point.y * zoom }

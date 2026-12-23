@@ -8,12 +8,13 @@ import {
   type PageDirection,
 } from '../../../utils/canvas/overview-paging.ts'
 import { ringNeighbour } from '../../../utils/canvas/ring-layout.ts'
+import { uiZoom } from '../../ui-scale.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** One window fills the view at a time: Overview's optional mode, and the working set always. */
 export function useCanvasPaging(scene: CanvasScene) {
   const { t } = useI18n()
-  const { nodes, getViewport, findNode } = scene.flow
+  const { nodes, findNode } = scene.flow
   /** Overview's own choice; the working set is always shown window by window. */
   const overviewPaged = ref(false)
   const active = computed(
@@ -60,10 +61,11 @@ export function useCanvasPaging(scene: CanvasScene) {
     })),
   )
 
+  /** The canvas's size in interface pixels, as the camera counts (useCanvasCamera). */
   function frame() {
     const element = scene.surface.value
     return element?.clientWidth && element.clientHeight
-      ? { width: element.clientWidth, height: element.clientHeight }
+      ? { width: element.clientWidth / uiZoom.value, height: element.clientHeight / uiZoom.value }
       : undefined
   }
   function select(page: OverviewPage | undefined) {
@@ -96,7 +98,7 @@ export function useCanvasPaging(scene: CanvasScene) {
       initial.length ? initial : pages.value,
       current.value?.id || '',
       current.value,
-      getViewport(),
+      scene.camera.view(),
       bounds,
     )
     if (page?.id !== current.value?.id || preferredX.value === undefined) select(page)

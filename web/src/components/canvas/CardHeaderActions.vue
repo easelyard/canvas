@@ -16,18 +16,8 @@ import { useCardSurface } from '../../composables/canvas/card-surface'
  */
 export type HeaderAttention = 'unseen' | 'live' | 'on'
 
-// A card's actions: its shortcuts, the menu with everything else (including the canvases it is on),
-// maximize or restore, and, on a card that is not maximized, remove. A maximized card is all of the
-// screen, where a cross reads as closing the view: there it is the menu's Remove. On a touch header
-// (mobile) shortcuts show by the one capacity rule (useHeaderCapacity); a shortcut that marks
-// something (attention) marks its menu and its menu item while it is there: something unseen with
-// the card's dot at the top, something going on, such as a recording, with a red dot at the bottom,
-// which breathes while it is live.
-const props = defineProps<{
+export interface CardActions {
   items: DropdownMenuItem[]
-  expanded: boolean
-  removable?: boolean
-  mobile?: boolean
   shortcuts?: string[]
   /** The order shortcuts take a touch header's places in; an array is a group. */
   priority?: HeaderOrder
@@ -40,12 +30,24 @@ const props = defineProps<{
    * rest of its window's actions (useWindowActions), so only a note or an Asset asks for it here.
    */
   canvases?: boolean
+  removable?: boolean
+  disabled?: boolean
   removeLabel?: string
   maximizeLabel?: string
   restoreLabel?: string
   moreLabel?: string
-  disabled?: boolean
-}>()
+  /** Mount them on the card's first use (CanvasCard). */
+  lazy?: boolean
+}
+
+// A card's actions: its shortcuts, the menu with everything else (including the canvases it is on),
+// maximize or restore, and, on a card that is not maximized, remove. A maximized card is all of the
+// screen, where a cross reads as closing the view: there it is the menu's Remove. On a touch header
+// (mobile) shortcuts show by the one capacity rule (useHeaderCapacity); a shortcut that marks
+// something (attention) marks its menu and its menu item while it is there: something unseen with
+// a dot at the top, something going on, such as a recording, with a red dot at the bottom,
+// which breathes while it is live.
+const props = defineProps<CardActions & { expanded: boolean; mobile?: boolean }>()
 const emit = defineEmits<{ canvases: []; toggle: []; remove: [] }>()
 const { t } = useI18n()
 const root = ref<HTMLElement>()
@@ -64,7 +66,7 @@ const menuAttention = (...tones: HeaderAttention[]) =>
     ([key, value]) => !!value && tones.includes(value) && folded(key),
   )
 // A menu item marks it with its dot alone: only the dot of a live one breathes.
-const attentionClass = { unseen: 'has-draft', live: 'has-on has-live', on: 'has-on' } as const
+const attentionClass = { unseen: 'has-unseen', live: 'has-on has-live', on: 'has-on' } as const
 const menu = computed<DropdownMenuItem[][]>(() =>
   [
     [
@@ -144,7 +146,7 @@ const { open, surface } = useCardSurface({
         <UButton
           ref="triggerButton"
           class="card-more"
-          :class="{ 'has-draft': menuAttention('unseen') }"
+          :class="{ 'has-unseen': menuAttention('unseen') }"
           icon="i-lucide-ellipsis"
           :active="open"
           :aria-label="moreLabel || t('common.more')"
@@ -202,17 +204,22 @@ const { open, surface } = useCardSurface({
 /* A card shows its actions while it is active (useCardActive), maximized, under the pointer, or on
    a touch layout; one card is not active in one way and selected in another. A recorded window's
    card shows them always: its record button says so to everyone who sees it. */
-:is(.terminal-card, .note-card, .file-card).card-active .card-header-actions,
-.terminal-card:is(.focused, .recorded) .card-header-actions,
+.canvas-card:is(.card-active, .recorded, .closed) .card-header-actions,
 .card-focused .card-header-actions,
 .mobile-layout .card-header-actions {
   opacity: 1;
   pointer-events: auto;
 }
 @media (hover: hover) {
-  :is(.terminal-card, .note-card, .file-card):hover .card-header-actions {
+  .canvas-card:hover .card-header-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+/* Actions mounted on a card's first use fade in as the others do. */
+@starting-style {
+  .canvas-card:not(.card-focused, .recorded, .closed) .card-header-actions {
+    opacity: 0;
   }
 }
 /* A touch header's actions fill its trailing half, which decides how many shortcuts show. */
@@ -222,50 +229,42 @@ const { open, surface } = useCardSurface({
   justify-content: flex-end;
   min-width: 0;
 }
-/* One dot marks something unseen (a draft, new Assets): on its shortcut, on the menu while the
-   shortcut is in it, and on its item there. Something live (a recording) has its own: red and
-   breathing, at the bottom corner, so the two can show at once. */
+/* Two dots, each in a colour of its own that no card's colour changes. One marks something unseen (a
+   draft, new Assets): on its shortcut, on the menu while the shortcut is in it, and on its item
+   there. The other marks a recording, red, at the bottom corner so the two can show at once; it
+   breathes while live. */
+.card-header-actions .has-unseen::after,
+.card-action-menu :is(.has-unseen, .has-on)::after,
+.card-on-dot {
+  content: '';
+  flex: none;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--unseen);
+}
+.card-action-menu .has-on::after,
+.card-on-dot {
+  background: var(--ui-error);
+}
+.card-action-menu :is(.has-unseen, .has-on)::after {
+  margin-inline-start: auto;
+}
 /* At the icon's corner, whatever the button's size: a touch target is wider than its icon. */
-.card-header-actions :is(.has-draft, .card-more) {
+.card-header-actions :is(.has-unseen, .card-more) {
   position: relative;
   --dot-icon: 1.25rem; /* Nuxt UI's md icon (size-5). */
 }
+.card-header-actions .has-unseen::after,
 .card-on-dot {
   position: absolute;
-  top: calc(50% + var(--dot-icon) / 2 - 0.25rem);
   left: calc(50% + var(--dot-icon) / 2 - 0.25rem);
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--ui-error);
 }
-.card-header-actions .has-draft::after {
-  content: '';
-  position: absolute;
+.card-header-actions .has-unseen::after {
   top: calc(50% - var(--dot-icon) / 2 - 0.125rem);
-  left: calc(50% + var(--dot-icon) / 2 - 0.25rem);
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: 50%;
-  background: var(--ui-primary);
 }
-.card-action-menu .has-draft::after {
-  content: '';
-  flex: none;
-  width: 0.375rem;
-  height: 0.375rem;
-  margin-inline-start: auto;
-  border-radius: 50%;
-  background: var(--ui-primary);
-}
-.card-action-menu .has-on::after {
-  content: '';
-  flex: none;
-  width: 0.375rem;
-  height: 0.375rem;
-  margin-inline-start: auto;
-  border-radius: 50%;
-  background: var(--ui-error);
+.card-on-dot {
+  top: calc(50% + var(--dot-icon) / 2 - 0.25rem);
 }
 @media (prefers-reduced-motion: reduce) {
   .card-header-actions {

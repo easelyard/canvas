@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { apiRevision } from '../../../api/api.ts'
 import { activeInstance, activeInstanceId } from '../../instances/instances.ts'
 import { notify } from '../../notify.ts'
+import { canvasZoomLimits } from '../../../../../shared/canvas-zoom.ts'
 import { uiZoom } from '../../ui-scale.ts'
 import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../../viewport.ts'
 import { useCanvasNavigation } from '../canvas-navigation.ts'
@@ -29,13 +30,31 @@ import { pageViewport } from '../../../utils/canvas/overview-paging.ts'
 import { isCard } from './graph.ts'
 import type { CanvasScene } from './scene.ts'
 
-const FIT = { padding: 0.14, maxZoom: 1 }
-
-/** Where the canvas is looking: restoring a view, following the user, and fitting cards. */
+/**
+ * Where the canvas is looking: restoring a view, following the user, and fitting cards.
+ *
+ * The interface scale enlarges everything, the canvas with it: a canvas at 100 % shows its cards at
+ * the size the rest of the interface has. The camera and every address therefore count in interface
+ * pixels, while Vue Flow draws and reports pointers in screen pixels. The two meet in `view` and
+ * `setView` alone.
+ */
 export function useCanvasCamera(scene: CanvasScene) {
   const { workspace, shell, session, flow } = scene
   const { t } = useI18n()
   const { nodes, fitView, zoomIn, zoomOut, setViewport, getViewport, findNode } = flow
+  const scaled = ({ x, y, zoom }: ViewportTransform, by: number) => ({
+    x: x * by,
+    y: y * by,
+    zoom: zoom * by,
+  })
+  const view = () => scaled(getViewport(), 1 / uiZoom.value)
+  const setView = (value: ViewportTransform, options?: TransitionOptions) =>
+    setViewport(scaled(value, uiZoom.value), options)
+  /** What Vue Flow may zoom between, in its screen pixels. */
+  const zoomLimits = computed(() => ({
+    min: canvasZoomLimits.min * uiZoom.value,
+    max: canvasZoomLimits.max * uiZoom.value,
+  }))
   const bounds = (node: Node) => ({
     ...node.position,
     width: node.data.width,
@@ -136,14 +155,17 @@ export function useCanvasCamera(scene: CanvasScene) {
     return done
   }
   function panTo(viewport: ViewportTransform, animate = true) {
-    const { x, y, zoom } = getViewport()
+    const { x, y, zoom } = view()
     const same =
       Math.abs(x - viewport.x) < 0.01 &&
       Math.abs(y - viewport.y) < 0.01 &&
       Math.abs(zoom - viewport.zoom) < 0.00001
-    return move((options) => setViewport(viewport, options), animate && !same ? 200 : 0)
+    return move((options) => setView(viewport, options), animate && !same ? 200 : 0)
   }
-  const fitAll = (ms = 200) => move((options) => fitView({ ...FIT, ...options }), ms)
+  /** A gesture's own view, already in the screen pixels of its events. */
+  const setScreenView = (viewport: ViewportTransform) => move(() => setViewport(viewport), 0)
+  const fitAll = (ms = 200) =>
+    move((options) => fitView({ padding: 0.14, maxZoom: uiZoom.value, ...options }), ms)
   async function centre(node: Node, animate = false) {
     const area = scene.paging.frame()
     const rect = bounds(node)
@@ -179,7 +201,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (current.width !== prior.width || current.height !== prior.height) {
         void centre(target)
       } else if (current.x !== prior.x || current.y !== prior.y) {
-        const { x, y, zoom } = getViewport()
+        const { x, y, zoom } = view()
         void panTo(
           {
             x: x + (prior.x - current.x) * zoom,
@@ -209,7 +231,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     clearFit()
     const area = scene.paging.frame()
     if (!area) return
-    const viewport = getViewport()
+    const viewport = view()
     const x = (area.width / 2 - viewport.x) / viewport.zoom
     const y = (area.height / 2 - viewport.y) / viewport.zoom
     if (await panTo({ x: area.width / 2 - x, y: area.height / 2 - y, zoom: 1 }, true)) landed()
@@ -243,12 +265,13 @@ export function useCanvasCamera(scene: CanvasScene) {
       if (!(await panTo(pageViewport(target.region, area, 0), animate))) return false
     } else return false
     const card = target.frameId && flow.findNode(target.frameId)
-    const visible = card && getNodesInside([card], { x: 0, y: 0, ...area }, getViewport(), true)[0]
+    const visible = card && getNodesInside([card], { x: 0, y: 0, ...area }, view(), true)[0]
     landed(visible ? visible.id : node && isCard(node) ? node.id : '')
     if (visible && !shell.mobile)
       scene.surface.value
         ?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(visible.id)}"]`)
-        ?.focus({ preventScroll: true })
+        // Marked as keyboard focus is, however the user asked to follow the device here.
+        ?.focus({ preventScroll: true, focusVisible: true })
     return true
   }
   async function show(node: Node, animate = true) {
@@ -284,8 +307,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     if (scene.custom.value && !scene.canvas.value?.nodes.length) return { instance, canvas }
     const area = scene.paging.frame(),
       page = scene.paging.current.value
-    const viewport =
-      area && scene.paging.active.value && page ? pageViewport(page, area) : getViewport()
+    const viewport = area && scene.paging.active.value && page ? pageViewport(page, area) : view()
     // A maximized card hides the canvas; the address keeps the camera it had.
     const camera =
       area && !scene.focus.maximized.value
@@ -430,7 +452,7 @@ export function useCanvasCamera(scene: CanvasScene) {
       const centred = preserveCanvasCenter(viewport, previous, next)
       if (centred === viewport) return
       const id = scene.route.canvasId.value
-      void panTo(centred, false).then(() => {
+      void setScreenView(centred).then(() => {
         if (id === scene.route.canvasId.value && !scene.focus.maximized.value) save()
       })
     })
@@ -440,16 +462,29 @@ export function useCanvasCamera(scene: CanvasScene) {
   useEventListener(window, 'beforeunload', () => save())
   // The view at the moment the tab is hidden is the one to come back to.
   useEventListener(document, 'visibilitychange', () => save(document.hidden || undefined))
-  watch([() => shell.viewport, uiZoom], () => void nextTick(queueResize))
+  watch(
+    () => shell.viewport,
+    () => void nextTick(queueResize),
+  )
+  // An address means the same view at every interface scale, so it says what to show at a new one.
+  watch(uiZoom, async () => {
+    const camera = scene.route.current()?.camera
+    await nextTick()
+    if (scene.paging.active.value) return queueResize()
+    const area = scene.paging.frame()
+    const viewport = camera && area && viewportFromCamera(camera, area)
+    if (viewport) void panTo(viewport, false)
+  })
   watchDebounced(getViewport, () => save(), { debounce: 160 })
 
   const navigation = useCanvasNavigation({
     surface: scene.surface,
     getCanvasId: () => `${activeInstance.value.id}/${scene.route.canvasId.value}`,
     getViewport,
-    setViewport: (viewport) => panTo(viewport, false),
+    setViewport: setScreenView,
+    zoomLimits: () => zoomLimits.value,
     panBy: flow.panBy,
-    select: scene.focus.select,
+    press: scene.focus.press,
     panModifier: () => scene.view.panModifier,
     saveViewport: () => save(),
     onError: notify.error,
@@ -497,6 +532,8 @@ export function useCanvasCamera(scene: CanvasScene) {
   )
 
   return {
+    view,
+    zoomLimits,
     navigation,
     toolbar,
     fitsCard,

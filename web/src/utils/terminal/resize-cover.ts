@@ -15,10 +15,11 @@ export const showsCover = (view: {
 }) => view.painted && !view.appShowing && (view.dragging || view.mismatch)
 
 /**
- * Matching columns preserve line breaks. Frames align at the bottom, so a gap of up to
- * two rows at the top is less disruptive than covering the whole terminal.
+ * Whether a frame may stand in for `target` in a maximized view, whose height follows the on-screen
+ * keyboard: matching columns preserve line breaks, and frames align at the bottom, so extra rows
+ * clip and a gap of up to two at the top is less disruptive than covering the whole terminal.
  */
-export const frameFits = (
+export const tallEnough = (
   shown: { cols: number; rows: number },
   target: { cols: number; rows: number },
 ) => shown.cols === target.cols && shown.rows + 2 >= target.rows

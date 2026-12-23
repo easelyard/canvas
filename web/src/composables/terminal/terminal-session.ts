@@ -98,8 +98,8 @@ export interface Session {
   editing?: boolean
   appShowing?: boolean
   resizing?: boolean
-  /** The window's shared normal grid, as last reported by the server. */
-  normalSize?: TerminalGrid
+  /** The grid the window has in a card of its size. */
+  cardGrid?: TerminalGrid
   focusResize?: { token: string; suspended: boolean; requested?: TerminalGrid }
   /**
    * The lease the server passed to this connection from the view's last one, while the view has

@@ -248,16 +248,17 @@ test('canvas camera geometry uses its actual surface without visual viewport com
 
 test('touch navigation pans in screen pixels and pinches around the moving two-finger midpoint', () => {
   const view = { x: 20, y: -30, zoom: 0.5 }
-  assert.deepEqual(touchViewport(view, { x: 100, y: 120 }, { x: 130, y: 145 }, 0, 0), {
+  const limits = { min: 0.08, max: 2 }
+  assert.deepEqual(touchViewport(view, { x: 100, y: 120 }, { x: 130, y: 145 }, 0, 0, limits), {
     x: 50,
     y: -5,
     zoom: 0.5,
   })
-  const zoomed = touchViewport(view, { x: 100, y: 120 }, { x: 110, y: 140 }, 80, 160)
+  const zoomed = touchViewport(view, { x: 100, y: 120 }, { x: 110, y: 140 }, 80, 160, limits)
   assert.deepEqual(zoomed, { x: -50, y: -160, zoom: 1 })
   assert.equal((110 - zoomed.x) / zoomed.zoom, (100 - view.x) / view.zoom)
   assert.equal((140 - zoomed.y) / zoomed.zoom, (120 - view.y) / view.zoom)
-  assert.equal(touchViewport(view, { x: 0, y: 0 }, { x: 0, y: 0 }, 1, 1000).zoom, 2)
+  assert.equal(touchViewport(view, { x: 0, y: 0 }, { x: 0, y: 0 }, 1, 1000, limits).zoom, 2)
 })
 
 test('layout rotation preserves the world center for visible and restored canvas cameras', () => {

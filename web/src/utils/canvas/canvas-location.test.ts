@@ -95,7 +95,6 @@ test('a world-coordinate camera keeps its center on a differently sized screen',
   const viewport = viewportFromCamera(camera, phone)!
   assert.equal(viewport.zoom, 0.5)
   assert.deepEqual(cameraFromViewport(viewport, phone), camera)
-  assert.equal(cameraFromViewport({ x: 0, y: 0, zoom: 5 }, desktop), undefined)
   assert.equal(viewportFromCamera(camera, { width: 0, height: 10 }), undefined)
 })
 

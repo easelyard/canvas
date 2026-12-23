@@ -16,7 +16,7 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div v-card-control data-preserve-content-focus class="editor-actions" @pointerdown.prevent>
+  <div v-card-control class="editor-actions" @pointerdown.prevent>
     <UTheme
       v-if="!readOnly"
       :props="{

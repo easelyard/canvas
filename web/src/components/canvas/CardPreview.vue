@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { PreviewTap } from '../../utils/preview-tap'
 
 defineProps<{ label: string }>()
 const emit = defineEmits<{ open: [] }>()
+const button = ref<HTMLElement>()
+defineExpose({ focus: () => button.value?.focus({ preventScroll: true }) })
 const tap = new PreviewTap()
 let pointer: number | undefined
 function cancel() {
@@ -32,6 +34,7 @@ onBeforeUnmount(cancel)
 
 <template>
   <div
+    ref="button"
     class="card-preview-button"
     role="button"
     tabindex="0"

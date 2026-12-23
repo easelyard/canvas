@@ -1,15 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { frameFits, showsCover } from './resize-cover.ts'
+import { tallEnough, showsCover } from './resize-cover.ts'
 
 test('a frame fits matching columns with at most two rows missing at the top', () => {
   const target = { cols: 150, rows: 40 }
-  assert.equal(frameFits(target, target), true)
-  assert.equal(frameFits({ cols: 150, rows: 48 }, target), true)
-  assert.equal(frameFits({ cols: 150, rows: 38 }, target), true)
-  assert.equal(frameFits({ cols: 150, rows: 37 }, target), false)
-  assert.equal(frameFits({ cols: 149, rows: 40 }, target), false)
-  assert.equal(frameFits({ cols: 151, rows: 40 }, target), false)
+  assert.equal(tallEnough(target, target), true)
+  assert.equal(tallEnough({ cols: 150, rows: 48 }, target), true)
+  assert.equal(tallEnough({ cols: 150, rows: 38 }, target), true)
+  assert.equal(tallEnough({ cols: 150, rows: 37 }, target), false)
+  assert.equal(tallEnough({ cols: 149, rows: 40 }, target), false)
+  assert.equal(tallEnough({ cols: 151, rows: 40 }, target), false)
 })
 
 test('the cover is over any painted terminal whose frame does not fit or while dragging', () => {

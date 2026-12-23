@@ -8,7 +8,6 @@ import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import { NodeResizer } from '@vue-flow/node-resizer'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
 import type { AssetData } from '../../api/types'
 import { assetFileName, assetFolder, type AssetFileView } from '../../../../shared/assets'
@@ -20,16 +19,11 @@ import AssetPathBar from './AssetPathBar.vue'
 import FileView from './FileView.vue'
 import AssetPlace from './AssetPlace.vue'
 import AssetProvenance from './AssetProvenance.vue'
-import CardLayoutControls from '../canvas/CardLayoutControls.vue'
-import CardPreview from '../canvas/CardPreview.vue'
-import CardHeader from '../canvas/CardHeader.vue'
-import CardHeaderActions from '../canvas/CardHeaderActions.vue'
+import CanvasCard from '../canvas/CanvasCard.vue'
 import TextPreviewActions from './TextPreviewActions.vue'
 import FileStepper from './FileStepper.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
-import { useLayoutCard } from '../../composables/canvas/layout-editing'
 import CardContent from '../canvas/CardContent.vue'
-import { useCardActivation, useCardActive } from '../../composables/canvas/card-activation'
 import { cardMenuOpen } from '../../composables/canvas/card-menu'
 import { useTextPreviewActions } from '../../composables/files/text-preview-actions'
 import { useOriginPreview } from '../../composables/files/origin-preview'
@@ -67,10 +61,8 @@ import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
 const { t, n } = useI18n()
 const format = useTimeFormat()
 const props = defineProps<{ id: string; data: AssetData }>()
-const { shell, graph, cards, layout, focus } = useCanvasScene()
+const { shell, graph, layout, dialogs } = useCanvasScene()
 const asset = computed(() => props.data.asset)
-const layoutRoot = ref<HTMLElement>()
-const { editing } = useLayoutCard(layoutRoot)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
 
@@ -136,24 +128,18 @@ function step(offset: -1 | 1, keyboard = false) {
   } else shown.value = next.path
 }
 function onStepKeydown(event: KeyboardEvent) {
-  const activeInside =
-    !!layoutRoot.value &&
-    document.activeElement instanceof Node &&
-    layoutRoot.value.contains(document.activeElement)
   if (
     !canStepAssetCard({
       showingFile: showingFile.value,
       siblings: order.value.length,
       mobilePreview: mobilePreview.value,
-      editing: editing.value,
+      editing: layout.editing.value,
       blocked:
         shell.modalOpen ||
         shell.sidebarOpen ||
         shell.connectionsOpen ||
         !!shell.featurePage ||
         cardMenuOpen.value,
-      maximized: !!props.data.focus,
-      activeInside,
     })
   )
     return
@@ -165,11 +151,12 @@ function onStepKeydown(event: KeyboardEvent) {
   event.preventDefault()
   step(offset, true)
 }
+// Maximized, the card steps from wherever focus is.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (props.data.focus) onStepKeydown(event)
 })
 
-const view = useTemplateRef('view')
+const view = ref<InstanceType<typeof FileView>>()
 const kind = computed(() => view.value?.preview)
 const markup = computed(
   () =>
@@ -234,24 +221,6 @@ const shortcuts = computed(() => [
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const filesContent = ref<InstanceType<typeof CardContent>>()
-// Whether the file or the list holds focus: the card is active while either does.
-const cardActive = useCardActive(layoutRoot)
-const assetReady = computed(() => {
-  if (mobilePreview.value || editing.value) return false
-  return file.value && version.value ? !!view.value : !!filesContent.value
-})
-// A press anywhere on the card makes it active: the file shown, or the list of files.
-useCardActivation(layoutRoot, {
-  card: { kind: 'asset', id: props.id },
-  surface: () => (props.data.focus ? 'maximized' : 'canvas'),
-  ready: assetReady,
-  requests: focus.requests,
-  activate: () => {
-    if (!assetReady.value) return
-    if (file.value && version.value) view.value?.focus()
-    else filesContent.value?.focus()
-  },
-})
 const menu = computed<DropdownMenuItem[]>(() => [
   ...(showingFile.value && kind.value === 'text'
     ? [...contentZoomMenu(zoom), ...textActions.value]
@@ -307,7 +276,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('common.settings'),
     icon: 'i-lucide-settings',
-    onSelect: () => cards.cardAction('settings', props.id),
+    onSelect: dialogs.settings,
   },
   {
     label: t('assets.delete'),
@@ -373,45 +342,30 @@ const summary = computed(() =>
 </script>
 
 <template>
-  <NodeResizer
-    v-if="!data.mobile && !data.focus"
-    :node-id="id"
-    :min-width="240"
-    :min-height="160"
-    :max-width="4000"
-    :max-height="3000"
-    @resize-start="(event) => layout.resizeStart(id, event.params)"
-    @resize-end="
-      (event) =>
-        layout.resizeEnd(
-          id,
-          event.params.width,
-          event.params.height,
-          event.params.x,
-          event.params.y,
-        )
-    "
-  />
-  <article
-    ref="layoutRoot"
+  <CanvasCard
+    :id="id"
+    kind="asset"
+    :data="data"
+    :label="title"
     class="file-card"
-    :class="{
-      'mobile-card-preview': mobilePreview,
-      'card-focused': data.focus,
-      'card-active': cardActive,
+    header-class="file-header"
+    :actions="{
+      items: menu,
+      shortcuts,
+      priority: ['copy', 'versions', 'zoom'],
+      canvases: true,
+      removable: true,
+      removeLabel: t('panels.file.remove'),
     }"
+    :preview="mobilePreview"
+    :ready="!!(view ?? filesContent)"
+    :focus-content="() => (view ?? filesContent)?.focus()"
     :data-asset-id="asset.id"
     :data-preview-kind="file ? kind : undefined"
     @click.capture="readAsset(asset)"
     @keydown="onStepKeydown"
   >
-    <CardHeader
-      class="file-header drag-handle"
-      :split="!!data.focus && !!data.mobile"
-      :edge="!!data.focus && !!data.mobile"
-      :inert="mobilePreview || undefined"
-      :aria-hidden="mobilePreview || undefined"
-    >
+    <template #header>
       <UButton
         v-if="showingFile && !single"
         v-card-control
@@ -431,59 +385,42 @@ const summary = computed(() =>
         <span>{{ title }}</span>
         <span class="file-meta">{{ summary }}</span>
       </span>
-      <template #actions>
-        <CardHeaderActions
-          class="file-actions"
-          :items="menu"
-          :expanded="!!data.focus"
-          removable
-          :mobile="!!data.mobile && !!data.focus"
-          :shortcuts="shortcuts"
-          :priority="['copy', 'versions', 'zoom']"
-          canvases
-          :remove-label="t('panels.file.remove')"
-          @canvases="cards.cardAction('canvases', id)"
-          @toggle="cards.cardAction(data.focus ? 'unfocus' : 'focus', id)"
-          @remove="cards.remove(id)"
-        >
-          <template v-for="key in textShortcuts" :key="key" #[key]>
-            <TextPreviewActions :items="textActions" :only="key" />
-          </template>
-          <template #zoom>
-            <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
-          </template>
-          <template #versions>
-            <UDropdownMenu v-bind="versionSurface" :items="versionItems">
-              <UButton
-                ref="versionTrigger"
-                :active="versionOpen"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :label="t('assets.version', { version: version?.version ?? 0 })"
-                :title="t('assets.versions')"
-              />
-              <template #version-description="{ item }">
-                <span class="inline-flex items-center gap-1.5">
-                  <span>{{ item.description }}</span>
-                  <span aria-hidden="true">·</span>
-                  <AssetProvenance :provenance="item.provenance" :place="place" />
-                </span>
-              </template>
-            </UDropdownMenu>
-          </template>
-          <template #copy>
-            <UButton
-              class="file-copy"
-              icon="i-lucide-copy"
-              :title="t('fileTransfer.copy')"
-              :aria-label="t('fileTransfer.copy')"
-              @click="copy"
-            />
-          </template>
-        </CardHeaderActions>
-      </template>
-    </CardHeader>
+    </template>
+    <template v-for="key in textShortcuts" :key="key" #[key]>
+      <TextPreviewActions :items="textActions" :only="key" />
+    </template>
+    <template #zoom>
+      <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
+    </template>
+    <template #versions>
+      <UDropdownMenu v-bind="versionSurface" :items="versionItems">
+        <UButton
+          ref="versionTrigger"
+          :active="versionOpen"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :label="t('assets.version', { version: version?.version ?? 0 })"
+          :title="t('assets.versions')"
+        />
+        <template #version-description="{ item }">
+          <span class="inline-flex items-center gap-1.5">
+            <span>{{ item.description }}</span>
+            <span aria-hidden="true">·</span>
+            <AssetProvenance :provenance="item.provenance" :place="place" />
+          </span>
+        </template>
+      </UDropdownMenu>
+    </template>
+    <template #copy>
+      <UButton
+        class="file-copy"
+        icon="i-lucide-copy"
+        :title="t('fileTransfer.copy')"
+        :aria-label="t('fileTransfer.copy')"
+        @click="copy"
+      />
+    </template>
     <FileView
       v-if="file && version"
       :key="path"
@@ -558,44 +495,10 @@ const summary = computed(() =>
       </template>
       <AssetProvenance :provenance="asset.provenance" :place="place" />
     </footer>
-    <CardPreview
-      v-if="mobilePreview && !editing"
-      :label="t('common.openCard', { name: title })"
-      @open="cards.cardAction('focus', id)"
-    />
-  </article>
-  <CardLayoutControls
-    :id="id"
-    :label="title"
-    kind="asset"
-    :width="data.width"
-    :height="data.height"
-  />
+  </CanvasCard>
 </template>
 
 <style scoped>
-.file-card {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: calc(var(--ui-radius) * 2);
-  background: var(--surface);
-  box-shadow: var(--card-shadow);
-}
-.file-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: var(--card-header-height);
-  flex: 0 0 var(--card-header-height);
-  padding: 0 0.5rem 0 0.75rem;
-  color: var(--ui-text-toned);
-  cursor: grab;
-  border-bottom: 1px solid var(--ui-border-accented);
-}
 .file-title {
   min-width: 0;
   flex: 1;
@@ -662,9 +565,6 @@ const summary = computed(() =>
   font-size: var(--text-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.card-focused .file-header {
-  cursor: default;
 }
 .mobile-layout .card-focused .file-title {
   font-size: var(--text-base);

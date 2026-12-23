@@ -8,7 +8,6 @@ import { clearDownloads } from '../files/downloads.ts'
 import { clearWindowStates, removeWindowStates } from './window-states.ts'
 import { clearDirectories } from './directories.ts'
 import { disposeSession } from './terminal-create.ts'
-import { focusTerminal } from './terminal-keys.ts'
 import {
   liveTerminalMetadata,
   metadataPublishedAt,
@@ -17,14 +16,7 @@ import {
 } from './terminal-metadata.ts'
 import { setTerminalFont } from './terminal-presentation.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
-import {
-  interactive,
-  online,
-  paused,
-  sessions,
-  setState,
-  type Session,
-} from './terminal-session.ts'
+import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
@@ -50,12 +42,6 @@ export function hasTerminalFrame(target: Session['target']): boolean {
 export function cachedTerminalView(terminalId: string) {
   const session = sessions.get(terminalId)
   return session ? { name: session.lastName } : undefined
-}
-export function focusWindow(terminalId: string, keyboard = false): boolean {
-  const session = sessions.get(terminalId)
-  if (!session?.host?.isConnected || !interactive(session)) return false
-  focusTerminal(session, keyboard)
-  return session.surface.contains(document.activeElement)
 }
 /** Request native focus. Only the terminal stream confirms the new pane. */
 export function focusPane(terminalId: string, paneId: string) {

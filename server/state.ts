@@ -900,12 +900,8 @@ export class Store extends EventEmitter {
     const stored = this.get<WindowSize>('window-size', id)
     return stored ? { width: stored.width, height: stored.height } : { ...defaultWindowSize }
   }
-  normalTerminalSize(id: string, reservedHeight = 0) {
-    const size = this.windowSize(id)
-    return normalTerminalGrid(
-      { ...size, height: size.height - reservedHeight },
-      this.settings().terminalCell,
-    )
+  normalTerminalSize(id: string, reserved = 0) {
+    return normalTerminalGrid(this.windowSize(id), this.settings().terminalCell, reserved)
   }
   setWindowSize(id: string, patch: Partial<WindowSize>) {
     const value = { id, ...this.windowSize(id), ...patch }

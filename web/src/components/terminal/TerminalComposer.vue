@@ -107,7 +107,11 @@ onMounted(() => {
   })
 })
 onBeforeUnmount(() => saveComposer(props.target))
-defineExpose({ claimKeyboard, menu: computed(() => editor.value?.menu ?? []) })
+defineExpose({
+  claimKeyboard,
+  focus: () => editor.value?.resume(),
+  menu: computed(() => editor.value?.menu ?? []),
+})
 </script>
 
 <template>

@@ -35,6 +35,8 @@
   --terminal-bg: #111317;
   /* Resolve the app accent here, before cards apply their own status colours. */
   --asset-highlight: color-mix(in srgb, var(--ui-primary) 10%, transparent);
+  /* What marks something not seen yet, wherever it is: resolved here, no card's colour changes it. */
+  --unseen: var(--ui-primary);
 }
 :root,
 .light {

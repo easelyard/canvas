@@ -7,7 +7,6 @@ import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEff
 import { adjacentCanvas } from '../../utils/canvas/canvas-jump'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { NodeResizer } from '@vue-flow/node-resizer'
 import { logIdentifier } from '../../../../shared/log-line'
 import { log } from '../../utils/diagnostics/log'
 import UploadProgress from '../UploadProgress.vue'
@@ -15,8 +14,7 @@ import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 import FeatureSkeleton from '../FeatureSkeleton.vue'
 import TerminalDropDown from './TerminalDropDown.vue'
 import { lazySurface } from '../../utils/lazy-surface'
-import CardLayoutControls from '../canvas/CardLayoutControls.vue'
-import { useLayoutCard } from '../../composables/canvas/layout-editing'
+import CanvasCard from '../canvas/CanvasCard.vue'
 import { useMicaCover } from '../../composables/canvas/mica'
 import { requestTrustedPreview } from '../../composables/files/trusted-preview'
 import { captureTrusted, trustCapture } from '../../composables/terminal/capture-trust'
@@ -39,16 +37,17 @@ import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'
 import CardContent from '../canvas/CardContent.vue'
-import {
-  cardFocusRequest,
-  useCardActivation,
-  useCardActive,
-} from '../../composables/canvas/card-activation'
 import { captureToolbarHeight } from '../../../../shared/capture'
+import { normalTerminalGrid } from '../../../../shared/window-size'
+import { defaultTerminalCell } from '../../../../shared/settings'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
 import type { TerminalStatus } from '../../composables/terminal/terminal-session'
-import { cachedTerminalView, hasTerminalFrame } from '../../composables/terminal/terminals'
+import {
+  cachedTerminalView,
+  focusPane,
+  hasTerminalFrame,
+} from '../../composables/terminal/terminals'
 import '../../assets/css/terminal-grid.css'
 import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
@@ -57,8 +56,6 @@ import { useDocumentFocus } from '../../composables/document-focus'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import TerminalSettingsDialog from './TerminalSettingsDialog.vue'
 import ContentZoom from '../canvas/ContentZoom.vue'
-import CardHeader from '../canvas/CardHeader.vue'
-import CardHeaderActions from '../canvas/CardHeaderActions.vue'
 import { terminalHeaderOrder, terminalHeaderTrailing } from './terminal-header'
 import PaneContextMenu from './PaneContextMenu.vue'
 import AutomationBanner from '../workspace/AutomationBanner.vue'
@@ -99,8 +96,7 @@ const TerminalComposer = lazySurface(loadComposer, () =>
 const { t } = useI18n()
 const props = defineProps<{ id: string; data: TerminalData }>()
 const scene = useCanvasScene()
-const layoutRoot = ref<HTMLElement>()
-const { editing } = useLayoutCard(layoutRoot)
+const { editing } = scene.layout
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
 const app = computed(() => capturedApp(props.data.terminalId))
@@ -214,46 +210,42 @@ const maximizedElsewhere = computed(
     !!status.value.presentation?.maximized &&
     (!status.value.presentation.owned || !props.data.focus),
 )
-// A menu or popover the card opened keeps it active while it holds focus.
-const cardActive = useCardActive(layoutRoot)
-// A desktop header's actions are hidden until hovered or focused. Mount the
-// menu and its shortcuts on first use and keep them for the life of the card.
-const actionsShown = ref(false)
-const surface = computed(() => (props.data.focus ? 'maximized' : 'canvas'))
-const focusRequest = computed(() =>
-  cardFocusRequest(
-    scene.focus.requests.request.value,
-    { kind: 'terminal', id: props.id },
-    surface.value,
-  ),
-)
-const actionsReady = computed(() => actionsShown.value || !!focusRequest.value?.control)
 const captureContent = ref<InstanceType<typeof CardContent>>()
 const terminalMounted = ref(false)
-const terminalReady = computed(
+// A request may name a pane: the window is asked to focus it once, and the terminal takes the
+// keyboard when the window says that pane has it, so no key reaches the one before.
+const wantedPane = computed(() => {
+  const request = scene.focus.request.value
+  return request?.card.id === props.id ? request.paneId : undefined
+})
+const paneShown = computed(
+  () => !wantedPane.value || wantedPane.value === status.value.focusedPaneId,
+)
+watch(
+  () => (terminalMounted.value && status.value.focusedPaneId ? wantedPane.value : undefined),
+  async (paneId) => {
+    if (!paneId || paneShown.value) return
+    try {
+      await focusPane(props.data.terminalId, paneId)
+    } catch {
+      if (wantedPane.value === paneId) scene.focus.request.value = undefined
+    }
+  },
+)
+const contentReady = computed(
   () =>
     terminalMounted.value &&
-    !editing.value &&
     !closed.value &&
+    paneShown.value &&
     (!showApp.value || !!captureContent.value),
 )
-// A press anywhere on the card makes it active: the app's body while it shows, else the terminal.
-useCardActivation(layoutRoot, {
-  card: { kind: 'terminal', id: props.id },
-  surface,
-  ready: terminalReady,
-  requests: scene.focus.requests,
-  activate: () => {
-    if (editing.value || closed.value) return
-    // A touch preview is read-only: its card frame holds focus, not its content.
-    if (mobilePreview.value) {
-      layoutRoot.value?.focus({ preventScroll: true })
-      return
-    }
-    if (showApp.value) captureContent.value?.focus()
-    else terminal?.focus()
-  },
-})
+// The content is what the card shows: the app, a panel dropped over the terminal, or the terminal.
+function focusContent() {
+  if (showApp.value) captureContent.value?.focus()
+  else if (composerOpen.value) composerPanel.value?.focus()
+  else if (assetsOpen.value) assetsDropDown.value?.focus()
+  else terminal?.focus()
+}
 useRetainedFrame(captureHost, () =>
   app.value && trustedApp.value
     ? {
@@ -396,58 +388,24 @@ const canvasJumps = computed(() => {
   })
 })
 const showCanvasJumps = computed(() => canvasJumps.value.some((jump) => jump.target))
-// The button preserves terminal focus for pointers; keyboard use keeps button focus.
+// A press has made the card active, so the jump keeps it so; keyboard use keeps button focus.
 function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
-  scene.reveal.jump(
-    props.id,
-    direction,
-    event.detail === 0 ? 'button' : inputFocused.value ? 'terminal' : undefined,
-  )
+  scene.reveal.jump(props.id, direction, event.detail === 0 ? 'button' : 'content')
 }
 let terminal: ReturnType<typeof mountTerminal> | undefined
 watch(showApp, (value) => terminal?.setAppShowing(value))
+// A new card size is known here at once: the frame of the old one is covered until the window has
+// taken it, with nothing uncovered between the end of a drag and the new frame.
+const cardGrid = computed(() =>
+  normalTerminalGrid(
+    scene.workspace.windowSize(props.data.terminalId),
+    scene.workspace.settings?.terminalCell ?? defaultTerminalCell(),
+    app.value ? captureToolbarHeight : 0,
+  ),
+)
+watch(cardGrid, (value) => terminal?.setCardGrid(value), { flush: 'sync' })
 watch(editing, (value) => terminal?.setEditing(value), { flush: 'sync' })
 let ownedPresentation = false
-let previewTap: { id: number; x: number; y: number; at: number } | undefined
-let previewEligible = false
-function clearPreviewTap() {
-  previewTap = undefined
-  previewEligible = false
-  document.removeEventListener('pointerdown', cancelMultiTap, true)
-}
-function cancelMultiTap(event: PointerEvent) {
-  if (previewTap && event.pointerId !== previewTap.id) clearPreviewTap()
-}
-function previewStart(event: PointerEvent) {
-  previewEligible = false
-  if (!event.isPrimary || event.button !== 0) {
-    clearPreviewTap()
-    return
-  }
-  previewTap = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() }
-  document.addEventListener('pointerdown', cancelMultiTap, true)
-}
-function previewMove(event: PointerEvent) {
-  if (
-    previewTap &&
-    (event.pointerId !== previewTap.id ||
-      Math.hypot(event.clientX - previewTap.x, event.clientY - previewTap.y) > 6)
-  )
-    clearPreviewTap()
-}
-function previewEnd(event: PointerEvent) {
-  const tap = previewTap
-  clearPreviewTap()
-  previewEligible =
-    tap?.id === event.pointerId &&
-    performance.now() - tap.at < 600 &&
-    Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 6
-}
-function previewClick(event: MouseEvent) {
-  const eligible = !editing.value && (previewEligible || event.detail === 0)
-  clearPreviewTap()
-  if (eligible) action('focus')
-}
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
   if (composerOpen.value) {
@@ -457,9 +415,8 @@ function contentPointerDown(event: PointerEvent) {
     return
   }
   closeAssets()
-  if (event.button === 2) return
-  if (!props.data.mobile) terminal?.focus()
-  else if (event.pointerType !== 'touch') terminal?.focus()
+  if (event.button === 2 || (props.data.mobile && event.pointerType === 'touch')) return
+  terminal?.focus()
 }
 // The composer is a window-owned note shown over the terminal; it never resizes the grid.
 const composerTarget = () => ({ terminalId: props.data.terminalId })
@@ -684,9 +641,10 @@ function mount() {
             (state.status !== 'connecting' && (state.status !== 'connected' || !inView()))
           )
             current.done()
-          if (superseded) scene.cards.terminalAction('unfocus', props.id)
+          if (superseded) void scene.cards.restore()
         },
         {
+          cardGrid: cardGrid.value,
           magnified: props.data.focus,
           mobile: props.data.mobile,
           zoom: zoom.value,
@@ -697,11 +655,8 @@ function mount() {
       terminal.setAppShowing(showApp.value)
       terminal.setEditing(editing.value)
       terminalMounted.value = true
-      if (mobileFocus.value && !showApp.value) {
-        if (status.value.touchMode === 'select') terminal.setTouchMode('scroll')
-        // A named pane takes focus through reveal once the runtime confirms it.
-        if (!scene.focus.selected.value?.paneId) terminal.focus()
-      }
+      if (mobileFocus.value && !showApp.value && status.value.touchMode === 'select')
+        terminal.setTouchMode('scroll')
     },
   )
 }
@@ -723,20 +678,14 @@ watch([keepTerminal, () => props.data.mobile, () => props.data.focus], async () 
   terminal = undefined
   await nextTick()
   mount()
+  // A touch terminal is all there is to use on its screen, so it takes focus back with its view.
+  if (mobileFocus.value) scene.focus.requestFocus({ kind: 'terminal', id: props.id }, 'maximized')
 })
 onBeforeUnmount(() => {
-  clearPreviewTap()
   start?.cancel()
   terminalMounted.value = false
   terminal?.dispose()
 })
-function action(name: string) {
-  if (name === 'reconnect') terminal?.reconnect()
-  else {
-    if (name === 'unfocus' && props.data.mobile) terminal?.blur()
-    scene.cards.terminalAction(name, props.id)
-  }
-}
 // The window's own actions are the ones its row in Connections offers (useWindowActions); the card
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
@@ -850,50 +799,50 @@ const menu = computed<DropdownMenuItem[]>(() => [
 ])
 // A card whose terminal is not connected keeps its size: the terminal could not follow it.
 const resizable = computed(() => status.value.status === 'connected' || closed.value)
-function resizeStarted(event: { params: { x: number; y: number; width: number; height: number } }) {
-  if (!resizable.value) return
-  if (!editing.value) terminal?.setResizing(true)
-  scene.layout.resizeStart(props.id, event.params)
-}
-async function resized(event: { params: { width: number; height: number; x: number; y: number } }) {
-  if (props.data.overview || props.data.focus) return
-  await nextTick()
-  terminal?.setResizing(false)
-  if (!resizable.value) return
-  const { width, height, x, y } = event.params
-  scene.layout.resizeEnd(props.id, width, height, x, y)
+// A touch on a header toggle leaves the on-screen keyboard as it is.
+function keepKeyboard(event: PointerEvent) {
+  if (props.data.mobile) event.preventDefault()
 }
 </script>
 <template>
-  <NodeResizer
-    v-if="!data.mobile && !data.overview && !data.focus && !maximizedElsewhere"
-    :should-resize="() => resizable"
-    :handle-class-name="resizable ? undefined : 'resize-refused'"
-    :line-class-name="resizable ? undefined : 'resize-refused'"
-    :min-width="360"
-    :min-height="220"
-    :max-width="4000"
-    :max-height="3000"
-    @resize-start="resizeStarted"
-    @resize-end="resized"
-  />
-  <article
-    ref="layoutRoot"
-    tabindex="-1"
-    class="terminal-card size-full"
+  <CanvasCard
+    :id="id"
+    kind="terminal"
+    :data="data"
+    :label="label"
+    :layout-kind="app && 'app'"
+    class="terminal-card"
     :class="[
       {
         'terminal-transition': covered,
         unavailable: !closed && !keepTerminal,
         recorded: canRecord && recording.kind.value !== 'idle',
-        focused: data.focus,
-        'card-active': cardActive,
         'terminal-mobile': data.mobile,
-        'terminal-mobile-preview': mobilePreview,
         closed,
       },
       `program-${frameStatus}`,
     ]"
+    :header-class="`terminal-header ${terminalMode}`"
+    :actions="{
+      items: menu,
+      shortcuts,
+      priority: terminalHeaderOrder,
+      trailing: terminalHeaderTrailing,
+      attention,
+      removable: !data.overview,
+      disabled: closed && !data.focus,
+      removeLabel: t('terminal.action.removeFromCanvas'),
+      maximizeLabel: t('terminal.action.focus'),
+      restoreLabel: t('terminal.action.restore'),
+      moreLabel: t('terminal.action.windowActions'),
+      lazy: !closed && recording.kind.value === 'idle',
+    }"
+    :progress="data.progress"
+    :preview="mobilePreview"
+    :ready="contentReady"
+    :focus-content="focusContent"
+    :fixed="data.overview || maximizedElsewhere"
+    :unresizable="!resizable"
     :data-terminal-theme="terminalMode"
     :data-runtime-id="data.runtimeId"
     :data-terminal-id="data.terminalId"
@@ -908,18 +857,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
       '--capture-toolbar-height': `${captureToolbarHeight}px`,
     }"
     :aria-label="`${label} · ${data.subtitle}`"
-    @pointerenter.once="actionsShown = true"
-    @focusin.once="actionsShown = true"
+    @resize-start="terminal?.setResizing(true)"
+    @resize-end="terminal?.setResizing(false)"
   >
-    <CardHeader
-      class="terminal-header drag-handle"
-      :progress="data.progress"
-      :class="terminalMode"
-      :split="mobileFocus"
-      :edge="mobileFocus"
-      :inert="mobilePreview || undefined"
-      :aria-hidden="mobilePreview || undefined"
-    >
+    <template #header>
       <PaneIndicators
         :panes="data.panes"
         :status="data.status"
@@ -945,115 +886,79 @@ async function resized(event: { params: { width: number; height: number; x: numb
           :compact="data.mobile"
         />
       </span>
-      <template #actions>
-        <CardHeaderActions
-          v-if="
-            !mobilePreview &&
-            (actionsReady || data.focus || closed || cardActive || recording.kind.value !== 'idle')
-          "
-          class="terminal-actions"
-          :items="menu"
-          :expanded="data.focus"
-          :removable="!data.overview"
-          :mobile="mobileFocus"
-          :shortcuts="shortcuts"
-          :priority="terminalHeaderOrder"
-          :trailing="terminalHeaderTrailing"
-          :attention="attention"
-          :disabled="closed && !data.focus"
-          :remove-label="t('terminal.action.removeFromCanvas')"
-          :maximize-label="t('terminal.action.focus')"
-          :restore-label="t('terminal.action.restore')"
-          :more-label="t('terminal.action.windowActions')"
-          @toggle="action(data.focus ? 'unfocus' : 'focus')"
-          @remove="action('remove')"
-        >
-          <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]>
-            <UButton
-              :class="`card-${jump.direction}-canvas`"
-              :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
-              data-preserve-content-focus
-              :disabled="!jump.target"
-              :title="jump.label"
-              :aria-label="jump.label"
-              @pointerdown.prevent
-              @click="jumpCanvas(jump.direction, $event)"
-            />
-          </template>
-          <template #keyboard>
-            <UButton
-              class="terminal-keyboard"
-              :disabled="takenOver"
-              icon="i-lucide-keyboard"
-              :title="
-                status.keyboardRequested
-                  ? t('terminal.action.hideKeyboard')
-                  : t('terminal.action.showKeyboard')
-              "
-              :aria-label="
-                status.keyboardRequested
-                  ? t('terminal.action.hideKeyboard')
-                  : t('terminal.action.showKeyboard')
-              "
-              :active="!!status.keyboardRequested"
-              :aria-pressed="!!status.keyboardRequested"
-              @pointerdown.prevent
-              @click="toggleKeyboard"
-            />
-          </template>
-          <template #composer>
-            <UButton
-              class="terminal-composer-toggle"
-              icon="i-lucide-square-pen"
-              :class="{ 'has-draft': composerDraft }"
-              :title="composerLabel"
-              :aria-label="composerLabel"
-              :active="composerOpen"
-              :aria-pressed="composerOpen"
-              @pointerenter="loadComposer"
-              @focus="loadComposer"
-              @pointerdown.prevent
-              @click="toggleComposer"
-            />
-          </template>
-          <template #assets>
-            <UButton
-              class="terminal-assets-toggle"
-              icon="i-lucide-package"
-              :class="{ 'has-draft': assetsUnseen }"
-              :title="t('assets.title')"
-              :aria-label="t('assets.title')"
-              :active="assetsOpen"
-              :aria-pressed="assetsOpen"
-              @pointerenter="loadTimeline"
-              @focus="loadTimeline"
-              @pointerdown.prevent
-              @click="toggleAssets"
-            />
-          </template>
-          <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
-          <template #zoom>
-            <ContentZoom
-              v-model="zoom"
-              :mobile="data.mobile"
-              :disabled="!data.available"
-              :label="t('terminal.zoom.title')"
-              :reset="resetZoom"
-              :reset-label="t('terminal.settings.restoreDefault')"
-            />
-          </template>
-        </CardHeaderActions>
-        <!-- Reserve the same md buttons and gaps before the first hover. -->
-        <span
-          v-else-if="!mobilePreview"
-          aria-hidden="true"
-          class="shrink-0"
-          :style="{
-            width: `calc((2rem + 0.25rem) * ${shortcuts.length + (data.overview ? 2 : 3)} - 0.25rem)`,
-          }"
-        />
-      </template>
-    </CardHeader>
+    </template>
+    <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]>
+      <UButton
+        :class="`card-${jump.direction}-canvas`"
+        :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
+        :disabled="!jump.target"
+        :title="jump.label"
+        :aria-label="jump.label"
+        @click="jumpCanvas(jump.direction, $event)"
+      />
+    </template>
+    <template #keyboard>
+      <UButton
+        class="terminal-keyboard"
+        :disabled="takenOver"
+        icon="i-lucide-keyboard"
+        :title="
+          status.keyboardRequested
+            ? t('terminal.action.hideKeyboard')
+            : t('terminal.action.showKeyboard')
+        "
+        :aria-label="
+          status.keyboardRequested
+            ? t('terminal.action.hideKeyboard')
+            : t('terminal.action.showKeyboard')
+        "
+        :active="!!status.keyboardRequested"
+        :aria-pressed="!!status.keyboardRequested"
+        @pointerdown.prevent
+        @click="toggleKeyboard"
+      />
+    </template>
+    <template #composer>
+      <UButton
+        class="terminal-composer-toggle"
+        icon="i-lucide-square-pen"
+        :class="{ 'has-unseen': composerDraft }"
+        :title="composerLabel"
+        :aria-label="composerLabel"
+        :active="composerOpen"
+        :aria-pressed="composerOpen"
+        @pointerenter="loadComposer"
+        @focus="loadComposer"
+        @pointerdown="keepKeyboard"
+        @click="toggleComposer"
+      />
+    </template>
+    <template #assets>
+      <UButton
+        class="terminal-assets-toggle"
+        icon="i-lucide-package"
+        :class="{ 'has-unseen': assetsUnseen }"
+        :title="t('assets.title')"
+        :aria-label="t('assets.title')"
+        :active="assetsOpen"
+        :aria-pressed="assetsOpen"
+        @pointerenter="loadTimeline"
+        @focus="loadTimeline"
+        @pointerdown="keepKeyboard"
+        @click="toggleAssets"
+      />
+    </template>
+    <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
+    <template #zoom>
+      <ContentZoom
+        v-model="zoom"
+        :mobile="data.mobile"
+        :disabled="!data.available"
+        :label="t('terminal.zoom.title')"
+        :reset="resetZoom"
+        :reset-label="t('terminal.settings.restoreDefault')"
+      />
+    </template>
     <div
       v-if="app"
       v-card-control
@@ -1289,7 +1194,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
           size="xs"
           icon="i-lucide-refresh-cw"
           class="terminal-reconnect shrink-0"
-          @click.stop="action('reconnect')"
+          @click.stop="terminal?.reconnect()"
         >
           {{ t('terminal.connection.reconnect') }}
         </UButton>
@@ -1319,20 +1224,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
         </div>
       </Transition>
     </div>
-    <div
-      v-if="mobilePreview && !closed && !editing"
-      class="terminal-preview-button outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-      role="button"
-      tabindex="0"
-      :aria-label="t('terminal.action.openWindow', { name: label })"
-      @pointerdown="previewStart"
-      @pointermove="previewMove"
-      @pointerup="previewEnd"
-      @pointercancel="clearPreviewTap"
-      @click.stop.prevent="previewClick"
-      @keydown.enter.stop.prevent="action('focus')"
-      @keydown.space.stop.prevent="action('focus')"
-    />
     <MobileKeyboard
       v-if="mobileFocus && !showApp"
       :session-key="data.terminalId"
@@ -1356,14 +1247,7 @@ async function resized(event: { params: { width: number; height: number; x: numb
       @composer="openComposer"
       @reading="reading"
     />
-  </article>
-  <CardLayoutControls
-    :id="id"
-    :label="label"
-    :kind="app ? 'app' : 'terminal'"
-    :width="data.width"
-    :height="data.height"
-  />
+  </CanvasCard>
 </template>
 
 <style scoped>
@@ -1389,16 +1273,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
 .closed .terminal-host {
   opacity: 0.45;
 }
-@starting-style {
-  .terminal-card:not(.focused, .closed, .recorded) .terminal-actions {
-    opacity: 0;
-  }
-}
-.closed .terminal-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .terminal-host {
   position: relative;
   isolation: isolate;
@@ -1445,21 +1319,12 @@ async function resized(event: { params: { width: number; height: number; x: numb
     transition: none;
   }
 }
-.terminal-transition :deep(.terminal-grid) {
+.terminal-transition .terminal-host :deep(.terminal-grid) {
   opacity: 0;
   pointer-events: none;
 }
 .terminal-card:not(.card-active) .terminal-host :deep(.terminal-grid) {
   cursor: inherit;
-}
-.terminal-card.card-active {
-  --frame-rest: color-mix(in srgb, var(--program-color) 60%, var(--frame-contrast));
-}
-.terminal-card.card-active.program-unknown {
-  --frame-rest: var(--ui-text-toned);
-}
-.terminal-card.card-active .terminal-header {
-  --terminal-tint: var(--terminal-active-tint);
 }
 /* The chips give way before the title does, and neither reaches the actions beside them. */
 .terminal-chips {
@@ -1540,36 +1405,11 @@ async function resized(event: { params: { width: number; height: number; x: numb
   left: 0.5rem;
   right: 0.5rem;
 }
-.terminal-preview-button {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-radius: inherit;
-  pointer-events: auto;
-  cursor: pointer;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.terminal-mobile-preview .terminal-host {
-  pointer-events: none;
-}
-.terminal-mobile.focused {
-  min-height: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-.terminal-mobile.focused .terminal-name {
+.terminal-mobile.card-focused .terminal-name {
   height: 2.75rem;
   font-size: var(--text-base);
 }
-.terminal-mobile.focused {
-  container-type: inline-size;
-}
-.terminal-mobile.focused :deep(.terminal-status-trigger) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-}
-.terminal-mobile.focused .terminal-host {
+.terminal-mobile.card-focused .terminal-host {
   min-height: 0;
   flex: 1;
   touch-action: none;
@@ -1580,13 +1420,6 @@ async function resized(event: { params: { width: number; height: number; x: numb
 /* The library sets a resize cursor on each handle and line by its side. */
 :global(.vue-flow__resize-control.resize-refused) {
   cursor: not-allowed !important;
-}
-.terminal-mobile-preview .capture-body,
-.terminal-mobile-preview .capture-toolbar {
-  pointer-events: none;
-}
-.terminal-mobile-preview .terminal-preview-button {
-  z-index: 10;
 }
 .capture-trust-prompt {
   position: absolute;
@@ -1638,10 +1471,10 @@ async function resized(event: { params: { width: number; height: number; x: numb
   height: 100%;
   border: 0;
 }
-.terminal-mobile.focused .capture-toolbar {
+.terminal-mobile.card-focused .capture-toolbar {
   flex-basis: 2.75rem;
 }
-.terminal-mobile.focused .capture-toolbar :deep(.capture-action) {
+.terminal-mobile.card-focused .capture-toolbar :deep(.capture-action) {
   min-width: 2.75rem;
   min-height: 2.75rem;
   justify-content: center;

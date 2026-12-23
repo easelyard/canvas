@@ -309,7 +309,9 @@ function fail(key: string) {
 function editor() {
   return input.value?.editor
 }
-const ready = computed(() => !!editor())
+/** Whether it can take focus: Tiptap makes the editor first and puts it in the page by `create`. */
+const ready = ref(false)
+watch(editor, (current) => current?.on('create', () => (ready.value = true)))
 // Tiptap reads `editable` only when it is created.
 watch(
   () => props.readOnly,
@@ -650,7 +652,8 @@ defineExpose({
       current.commands.focus(at === undefined ? 'end' : notePosition(current.state.doc, at))
   },
   /** Takes focus where the caret last was, as returning to a window does. */
-  resume: () => editor()?.commands.focus(null, { scrollIntoView: false }),
+  // At once: Tiptap's own command waits a frame, and would take focus back from a menu opened since.
+  resume: () => editor()?.view.focus(),
   element: () => editor()?.view.dom,
   canUndo,
   canRedo,

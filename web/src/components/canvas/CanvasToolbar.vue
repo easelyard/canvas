@@ -98,7 +98,6 @@ const control = (title: string, pressed?: boolean) => ({
         class="canvas-fit"
         :icon="fitIcon"
         :disabled="!scene.graph.nodes.value.length"
-        data-preserve-content-focus
         @pointerdown.prevent
         @click="camera.fit"
       />

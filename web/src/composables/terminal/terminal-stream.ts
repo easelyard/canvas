@@ -4,7 +4,6 @@ import { isMouseAreas } from '../../../../shared/terminal-mouse.ts'
 import { isWindowMetadata } from '../../../../shared/window-metadata.ts'
 import { apiContext, isCurrentApi, uuid } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
-import { sameTerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect.ts'
 import { disconnectDownloads, receiveDownload } from '../files/downloads.ts'
 import { receiveWindowState, removeWindowStates } from './window-states.ts'
@@ -367,21 +366,6 @@ function receive(
         terminalInputHasFocus(inputElement(session))
       )
         claimFocus(session)
-    }
-  } else if (message.type === 'normal-size') {
-    if (
-      typeof message.cols === 'number' &&
-      Number.isSafeInteger(message.cols) &&
-      message.cols > 0 &&
-      typeof message.rows === 'number' &&
-      Number.isSafeInteger(message.rows) &&
-      message.rows > 0
-    ) {
-      const next = { cols: message.cols, rows: message.rows }
-      if (!sameTerminalGrid(session.normalSize, next)) {
-        session.normalSize = next
-        present(session)
-      }
     }
   } else if (message.type === 'focus-resize') {
     const request = session.focusResize
