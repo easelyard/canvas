@@ -1,7 +1,8 @@
 import { computed, onScopeDispose, ref, shallowReactive } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { modifierKeys, repeats, type Keycap } from '../../utils/terminal/key-deck.ts'
-import { shifted, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
+import { shifted } from '../../utils/terminal/terminal-encoder.ts'
+import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 
 interface HeldModifier {
   target: HTMLElement

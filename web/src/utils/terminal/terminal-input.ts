@@ -1,3 +1,5 @@
+import { encodeKey, functionKey, modifierParameter, shifted } from './terminal-encoder.ts'
+
 export interface TerminalModifiers {
   shift: boolean
   ctrl: boolean
@@ -79,48 +81,13 @@ export function terminalShortcut(
       : modifiers.ctrl && !modifiers.shift && /^[A-Z]$/.test(event.key)
         ? event.key.toLowerCase()
         : event.key
-  const modifier =
-    1 +
-    Number(modifiers.shift) +
-    2 * Number(modifiers.alt) +
-    4 * Number(modifiers.ctrl) +
-    8 * Number(modifiers.meta)
+  const modifier = modifierParameter(modifiers)
   if (printable) return `\x1b[${key.codePointAt(0)};${modifier}u`
   if (key === 'Tab' && modifiers.shift && !modifiers.ctrl && !modifiers.alt && !modifiers.meta)
     return '\x1b[Z'
   const basic: Record<string, number> = { Tab: 9, Enter: 13, Backspace: 127, Escape: 27 }
   if (basic[key] && modifier > 1) return `\x1b[${basic[key]};${modifier}u`
-  return terminalKey(key, modifiers)
-}
-
-const shiftedSymbols: Record<string, string> = {
-  '`': '~',
-  '1': '!',
-  '2': '@',
-  '3': '#',
-  '4': '$',
-  '5': '%',
-  '6': '^',
-  '7': '&',
-  '8': '*',
-  '9': '(',
-  '0': ')',
-  '-': '_',
-  '=': '+',
-  '[': '{',
-  ']': '}',
-  '\\': '|',
-  ';': ':',
-  "'": '"',
-  ',': '<',
-  '.': '>',
-  '/': '?',
-}
-/** The character Shift makes of a key on a US layout; Shift swaps a letter Caps Lock raised. */
-export function shifted(text: string) {
-  if (/^[a-z]$/.test(text)) return text.toUpperCase()
-  if (/^[A-Z]$/.test(text)) return text.toLowerCase()
-  return shiftedSymbols[text] ?? text
+  return functionKey(key, modifier) ?? ''
 }
 
 /**
@@ -137,49 +104,5 @@ export function pressedKey(key: string, modifiers: Partial<TerminalModifiers> = 
     altKey: !!modifiers.alt,
     metaKey: !!modifiers.meta,
   }
-  return terminalShortcut(event) || (printable ? event.key : terminalKey(key))
-}
-
-/** A named key as the window's fixed modes take it; cursor keys are in application mode. */
-function terminalKey(key: string, modifiers: Partial<TerminalModifiers> = {}): string {
-  const modifier =
-    1 +
-    (modifiers.shift ? 1 : 0) +
-    (modifiers.alt ? 2 : 0) +
-    (modifiers.ctrl ? 4 : 0) +
-    (modifiers.meta ? 8 : 0)
-  const cursor: Record<string, string> = {
-    ArrowUp: 'A',
-    ArrowDown: 'B',
-    ArrowRight: 'C',
-    ArrowLeft: 'D',
-    Home: 'H',
-    End: 'F',
-  }
-  if (cursor[key]) return modifier > 1 ? `\x1b[1;${modifier}${cursor[key]}` : `\x1bO${cursor[key]}`
-  const tilde: Record<string, number> = {
-    Insert: 2,
-    Delete: 3,
-    PageUp: 5,
-    PageDown: 6,
-    F5: 15,
-    F6: 17,
-    F7: 18,
-    F8: 19,
-    F9: 20,
-    F10: 21,
-    F11: 23,
-    F12: 24,
-  }
-  if (tilde[key]) return `\x1b[${tilde[key]}${modifier > 1 ? `;${modifier}` : ''}~`
-  const fn: Record<string, string> = { F1: 'P', F2: 'Q', F3: 'R', F4: 'S' }
-  if (fn[key]) return modifier > 1 ? `\x1b[1;${modifier}${fn[key]}` : `\x1bO${fn[key]}`
-  // A chord on one of these is sent whole above; here they are pressed alone.
-  const basic: Record<string, string> = {
-    Escape: '\x1b',
-    Tab: '\t',
-    Enter: '\r',
-    Backspace: '\x7f',
-  }
-  return basic[key] ?? ''
+  return terminalShortcut(event) || encodeKey({ ...event, code: '' }) || ''
 }

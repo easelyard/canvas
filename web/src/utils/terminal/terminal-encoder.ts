@@ -27,19 +27,22 @@ const PUNCTUATION: Record<string, [number, string, string]> = {
   Quote: [222, "'", '"'],
 }
 const SHIFTED_DIGITS = ')!@#$%^&*('
-const CURSOR: Record<string, string> = {
+/** A letter is the final byte of an SS3 or CSI sequence, a number the parameter of a `~` one. */
+const FUNCTION_KEYS: Record<string, string | number> = {
   ArrowUp: 'A',
   ArrowDown: 'B',
   ArrowRight: 'C',
   ArrowLeft: 'D',
   Home: 'H',
   End: 'F',
-}
-const FUNCTION: Record<string, string | number> = {
   F1: 'P',
   F2: 'Q',
   F3: 'R',
   F4: 'S',
+  Insert: 2,
+  Delete: 3,
+  PageUp: 5,
+  PageDown: 6,
   F5: 15,
   F6: 17,
   F7: 18,
@@ -48,6 +51,25 @@ const FUNCTION: Record<string, string | number> = {
   F10: 21,
   F11: 23,
   F12: 24,
+}
+/** The CSI parameter for held modifiers; 1 for none. */
+export const modifierParameter = (held: Record<'shift' | 'alt' | 'ctrl' | 'meta', boolean>) =>
+  1 + (held.shift ? 1 : 0) + (held.alt ? 2 : 0) + (held.ctrl ? 4 : 0) + (held.meta ? 8 : 0)
+
+/** A cursor, editing or function key with its modifiers; undefined for any other key. */
+export function functionKey(key: string, modifier = 1): string | undefined {
+  const code = FUNCTION_KEYS[key]
+  if (code === undefined) return undefined
+  if (typeof code === 'string')
+    return modifier > 1 ? `${ESC}[1;${modifier}${code}` : `${ESC}O${code}`
+  return modifier > 1 ? `${ESC}[${code};${modifier}~` : `${ESC}[${code}~`
+}
+/** The character Shift makes of a key on a US layout; Shift swaps a letter Caps Lock raised. */
+export function shifted(text: string) {
+  if (/^[a-z]$/.test(text)) return text.toUpperCase()
+  if (/^[A-Z]$/.test(text)) return text.toLowerCase()
+  if (/^\d$/.test(text)) return SHIFTED_DIGITS[+text]!
+  return Object.values(PUNCTUATION).find(([, plain]) => plain === text)?.[2] ?? text
 }
 
 /**
@@ -75,9 +97,7 @@ function keyCode(event: EncodedKey): number {
  */
 export function encodeKey(event: EncodedKey, mac = false): string | undefined {
   const { key, ctrlKey: ctrl, altKey: alt, shiftKey: shift, metaKey: meta } = event
-  const modifiers = (shift ? 1 : 0) | (alt ? 2 : 0) | (ctrl ? 4 : 0) | (meta ? 8 : 0)
-  const csi = (body: string | number, final: string) =>
-    `${ESC}[${body}${modifiers ? `;${modifiers + 1}` : ''}${final}`
+  const modifier = modifierParameter({ shift, alt, ctrl, meta })
 
   switch (key) {
     case 'Backspace':
@@ -90,25 +110,15 @@ export function encodeKey(event: EncodedKey, mac = false): string | undefined {
       return alt ? ESC + ESC : ESC
     case 'Insert':
       // Shift+Insert and Ctrl+Insert are the browser's paste and copy.
-      return shift || ctrl ? undefined : `${ESC}[2~`
-    case 'Delete':
-      return csi(3, '~')
+      return shift || ctrl ? undefined : functionKey(key)
     case 'PageUp':
-    case 'PageDown': {
+    case 'PageDown':
       // Shift scrolls xterm.js's own buffer, which the surface does not have.
-      if (shift) return ''
-      const page = key === 'PageUp' ? 5 : 6
-      return ctrl ? csi(page, '~') : `${ESC}[${page}~`
-    }
+      return shift ? '' : functionKey(key, ctrl ? modifier : 1)
   }
-  const cursor = CURSOR[key]
-  if (cursor) {
-    if (meta && key.startsWith('Arrow')) return undefined
-    return modifiers ? csi(1, cursor) : `${ESC}O${cursor}`
-  }
-  const fn = FUNCTION[key]
-  if (typeof fn === 'number') return csi(fn, '~')
-  if (fn) return modifiers ? csi(1, fn) : `${ESC}O${fn}`
+  if (meta && key.startsWith('Arrow')) return undefined
+  const sequence = functionKey(key, modifier)
+  if (sequence) return sequence
 
   const code = keyCode(event)
   if (ctrl && !shift && !alt && !meta) {
