@@ -11,7 +11,6 @@ import {
 } from '@tiptap/pm/state'
 import { closeHistory, history, undo } from '@tiptap/pm/history'
 import {
-  NoteSelectionEnter,
   mapNoteRange,
   noteRange,
   replaceNoteDocument,
@@ -19,6 +18,7 @@ import {
   selectedAttachment,
   uploadPlaceholder,
 } from './note-editing.ts'
+import { NoteSelectionEnter } from './note-extensions.ts'
 import {
   attachmentToken,
   noteDocument,

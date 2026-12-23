@@ -1,25 +1,13 @@
 <script setup lang="ts">
 import { blobUrl } from '../../../../shared/blob-url'
-import {
-  computed,
-  onBeforeUnmount,
-  ref,
-  shallowRef,
-  watch,
-  getCurrentInstance,
-  h,
-  render,
-  type VNode,
-} from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch, getCurrentInstance, h } from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import NoteRenderer from './NoteRenderer.vue'
-import { Extension, type Editor, type EditorEvents } from '@tiptap/core'
-import { dropCursor } from '@tiptap/pm/dropcursor'
+import type { Editor, EditorEvents } from '@tiptap/core'
 import { Decoration, type EditorView } from '@tiptap/pm/view'
-import { Plugin } from '@tiptap/pm/state'
-import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history'
+import { closeHistory, redoDepth, undoDepth } from '@tiptap/pm/history'
 import { useReducedMotion } from '../../composables/reduced-motion'
 import { Slice } from '@tiptap/pm/model'
 import {
@@ -46,15 +34,21 @@ import {
 } from '../../utils/notes/note-document'
 import { type LineOptions, insertDivider, insertTask } from '../../utils/notes/note-lines'
 import {
-  NoteSelectionEnter,
   mapNoteRange,
   noteRange,
   replaceNoteDocument,
   replaceNoteRange,
   selectedAttachment,
-  uploadPlaceholder,
   type NoteRange,
 } from '../../utils/notes/note-editing'
+import {
+  NoteSelectionEnter,
+  fileDropCursor,
+  noteSizeLimit,
+  uploadPlaceholders,
+} from '../../utils/notes/note-extensions'
+import { animateSection, sectionSent } from '../../utils/notes/section-motion'
+import { destroyWidget, mountWidget } from '../../utils/vue-widget'
 import {
   noteUpload,
   uploadNoteAttachment,
@@ -142,112 +136,33 @@ function previewSelected(view: EditorView, event: KeyboardEvent) {
   return !!id && preview(id)
 }
 const reducedMotion = useReducedMotion()
-// The editor commits synchronously. Fade out a noninteractive snapshot so undo and
-// further typing always see the committed document, even during the transition.
-function animateSection({ editor, transaction: tr }: EditorEvents['beforeTransaction']) {
-  if (!props.send || reducedMotion.value) return
-  const sent = tr.getMeta('composerSent')
-  if (!sent && !isHistoryTransaction(tr)) return
-  if (
-    !sent &&
-    tr.before.childCount === tr.doc.childCount &&
-    tr.before.textContent &&
-    tr.doc.textContent
-  )
-    return
-  const source = editor.view.dom
-  const growing = tr.doc.content.size > tr.before.content.size
-  const ghost = source.cloneNode(true) as HTMLElement
-  ghost.inert = true
-  ghost.removeAttribute('role')
-  ghost.removeAttribute('contenteditable')
-  ghost.classList.add('note-fading')
-  source.after(ghost)
-  ghost.scrollTop = source.scrollTop
-  ghost.animate(
-    [
-      { opacity: 1 },
-      { opacity: 0, transform: growing ? 'translateY(0.25rem)' : 'translateY(-0.25rem)' },
-    ],
-    { duration: 140, easing: 'ease-out' },
-  ).onfinish = () => ghost.remove()
-  source.animate(
-    [
-      { opacity: 0, transform: growing ? 'translateY(-0.25rem)' : 'translateY(0.25rem)' },
-      { opacity: 1 },
-    ],
-    { duration: 160, easing: 'ease-out' },
-  )
+/** Whether it can take focus: Tiptap makes the editor first and puts it in the page by `create`. */
+const ready = ref(false)
+function listen({ editor }: EditorEvents['beforeCreate']) {
+  editor.on('create', () => {
+    ready.value = true
+  })
+  // Pending ranges map before the view renders a transaction, so placeholders stay current.
+  editor.on('beforeTransaction', (event) => {
+    const { transaction, nextState } = event
+    // A filtered transaction leaves the document, and the ranges, unchanged.
+    if (!transaction.docChanged || nextState.doc === transaction.before) return
+    if (props.send && !reducedMotion.value) animateSection(event)
+    if (task.value && isUploadTarget()) mapNoteRange(task.value, transaction)
+    if (selection) mapNoteRange(selection.range, transaction)
+  })
 }
-// Pending ranges map before the view renders a transaction, so placeholders stay
-// current. A filtered transaction leaves the state, and the ranges, unchanged.
-function track(event: EditorEvents['beforeTransaction']) {
-  const { transaction, nextState } = event
-  if (!transaction.docChanged || nextState.doc === transaction.before) return
-  animateSection(event)
-  if (task.value && isUploadTarget()) mapNoteRange(task.value, transaction)
-  if (selection) mapNoteRange(selection.range, transaction)
-}
-// A plain plugin, not Tiptap's addDecorations: that builds in state.apply, before the ranges map.
-const appContext = getCurrentInstance()!.appContext
-function widget(node: VNode) {
-  const host = document.createElement('div')
-  node.appContext = appContext
-  render(node, host)
-  const dom = host.firstElementChild as HTMLElement
-  disposals.set(dom, () => render(null, host))
-  return dom
-}
-const disposals = new WeakMap<globalThis.Node, () => void>()
-function destroy(dom: globalThis.Node) {
-  disposals.get(dom)?.()
-  disposals.delete(dom)
-}
-const uploadPlaceholders = Extension.create({
-  name: 'noteUploadPlaceholders',
-  onBeforeCreate() {
-    this.editor.on('beforeTransaction', track)
-  },
-  addProseMirrorPlugins() {
-    const placeholder = (files: readonly string[]) => widget(h(NoteUploadPlaceholder, { files }))
-    return [
-      new Plugin({
-        props: {
-          decorations: (state) =>
-            uploadPlaceholder(
-              state.doc,
-              task.value?.uploading ? task.value : undefined,
-              placeholder,
-              destroy,
-            ),
-        },
-      }),
-    ]
-  },
-})
-const sizeLimit = Extension.create({
-  name: 'noteSizeLimit',
-  addProseMirrorPlugins: () => [
-    new Plugin({
-      filterTransaction(transaction) {
-        if (!transaction.docChanged || serializeNote(transaction.doc.toJSON()).length <= NOTE_LIMIT)
-          return true
-        queueMicrotask(() => fail('panels.note.tooLong'))
-        return false
-      },
-    }),
-  ],
-})
-const fileDropCursor = Extension.create({
-  name: 'noteFileDropCursor',
-  addProseMirrorPlugins: () => [
-    dropCursor({ color: 'var(--ui-primary)', width: 2, class: 'note-file-dropcursor' }),
-  ],
-  extendNodeSchema: () => ({
-    disableDropCursor: (_view: EditorView, _position: unknown, event: DragEvent) =>
-      props.readOnly || pending.value || !hasFileTransfer(event.dataTransfer),
-  }),
-})
+const { appContext } = getCurrentInstance()!
+const extensions = [
+  NoteSelectionEnter,
+  noteSizeLimit(() => fail('panels.note.tooLong')),
+  fileDropCursor(() => !props.readOnly && !pending.value),
+  uploadPlaceholders(
+    () => (task.value?.uploading ? task.value : undefined),
+    (files) => mountWidget(h(NoteUploadPlaceholder, { files }), appContext),
+    destroyWidget,
+  ),
+]
 // Contents this editor produced recently; a delayed copy of one is an echo, not a peer edit.
 const produced: string[] = []
 // The last content both the editor and its owner agreed on.
@@ -289,7 +204,7 @@ function synchronize() {
   if (!sent && produced.includes(content)) return
   const tr = replaceNoteDocument(current.state, content).setMeta('preventUpdate', true)
   if (sent) {
-    current.view.dispatch(closeHistory(tr).setMeta('composerSent', true))
+    current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
     current.view.dispatch(closeHistory(current.state.tr))
   } else current.view.dispatch(tr.setMeta('addToHistory', false))
   synced = content
@@ -312,9 +227,6 @@ function fail(key: string) {
 function editor() {
   return input.value?.editor
 }
-/** Whether it can take focus: Tiptap makes the editor first and puts it in the page by `create`. */
-const ready = ref(false)
-watch(editor, (current) => current?.on('create', () => (ready.value = true)))
 // Tiptap reads `editable` only when it is created.
 watch(
   () => props.readOnly,
@@ -565,10 +477,9 @@ watch(
 onBeforeUnmount(() => {
   dismissPreview?.()
 })
-// The editor is not reactive. Each transaction refreshes the toolbar history controls.
-const revision = ref(0)
-const canUndo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().undo())
-const canRedo = computed(() => !props.readOnly && revision.value >= 0 && !!editor()?.can().redo())
+const history = computed(() => (props.readOnly ? undefined : editor()?.state))
+const canUndo = computed(() => !!history.value && undoDepth(history.value) > 0)
+const canRedo = computed(() => !!history.value && redoDepth(history.value) > 0)
 async function pasteClipboard() {
   if (props.readOnly) return
   try {
@@ -581,9 +492,6 @@ async function pasteClipboard() {
 function offset() {
   const state = editor()?.state
   return state ? noteOffset(state.doc, state.selection.head) : 0
-}
-function onTransaction() {
-  revision.value++
 }
 function actions(empty: boolean, offset?: () => number) {
   return {
@@ -600,13 +508,14 @@ const section: LineOptions['section'] = (position, empty) =>
   Decoration.widget(
     position,
     (view, getPos) =>
-      widget(
+      mountWidget(
         h(
           NoteSection,
           actions(empty, () => noteOffset(view.state.doc, getPos() ?? position)),
         ),
+        appContext,
       ),
-    { key: 'section:' + empty, side: -1, stopEvent: () => true, destroy },
+    { key: 'section:' + empty, side: -1, stopEvent: () => true, destroy: destroyWidget },
   )
 function editLine(command: (current: Editor) => boolean) {
   const current = editor()
@@ -667,7 +576,7 @@ defineExpose({
       :content="initial"
       :attachments="allAttachments"
       :section="section"
-      :extensions="[uploadPlaceholders, sizeLimit, NoteSelectionEnter, fileDropCursor]"
+      :extensions="extensions"
       :editable="!readOnly"
       :placeholder="placeholder ?? t('panels.note.placeholder')"
       :ui="{
@@ -702,8 +611,8 @@ defineExpose({
         handleDrop: (_view, event) => drop(event),
         handlePaste: (_view, event) => paste(event),
       }"
+      :on-before-create="listen"
       :on-blur="() => emit('flush')"
-      :on-transaction="onTransaction"
       @update:model-value="changed"
     />
   </div>

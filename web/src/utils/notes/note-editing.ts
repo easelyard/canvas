@@ -1,21 +1,7 @@
-import { Extension } from '@tiptap/core'
 import { Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { noteDocument, noteOffset, notePosition, serializeNote } from './note-document.ts'
-
-// Tiptap's splitBlock can reject a selection ending at a paragraph boundary.
-// Delete first so its native split command resolves the resulting caret.
-export const NoteSelectionEnter = Extension.create({
-  name: 'noteSelectionEnter',
-  addKeyboardShortcuts() {
-    return {
-      Enter: () =>
-        !this.editor.state.selection.empty &&
-        this.editor.chain().deleteSelection().splitBlock().run(),
-    }
-  },
-})
 
 export interface NoteRange {
   offset: number
