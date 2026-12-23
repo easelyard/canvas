@@ -326,7 +326,7 @@ test('capture WebSocket input uses app cookies and closes on account or connecti
     401,
     'revoked application auth never carries into a new capture',
   )
-  f.store.put('connection', {
+  f.store.saveConnection({
     ...f.connection,
     transport: 'ssh',
     target: 'replacement.invalid',
@@ -637,7 +637,7 @@ test('capture failures preserve their specific public category', async (t) => {
   assert.throws(() => f.prepare({ terminalId: f.id('overflow') }), reason('capture-limit'))
   f.store.access.removeSession('first')
   await assert.rejects(lease.ready(), reason('capture-expired'))
-  f.store.put('connection', {
+  f.store.saveConnection({
     ...f.connection,
     transport: 'ssh',
     target: 'changed.invalid',
@@ -651,7 +651,7 @@ test('capture failures preserve their specific public category', async (t) => {
   } as unknown as Machines)
   const failing = new CaptureService(f.store, {})
   t.after(() => failing.close())
-  f.store.put('connection', f.connection)
+  f.store.saveConnection(f.connection)
   const options = {
     publicBase: f.base,
     terminalId: f.id('window'),

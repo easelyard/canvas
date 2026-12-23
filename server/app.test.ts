@@ -88,7 +88,7 @@ test('canvases are created and renamed, and cards change through their own route
   assert.equal(created.status, 201)
   const path = `/canvases/${(await created.json()).id}`
   assert.equal((await f.call(path, 'PATCH', { name: 'Renamed' })).status, 200)
-  assert.equal(f.store.list<{ name: string }>('canvas')[0]!.name, 'Renamed')
+  assert.equal(f.store.canvases.list()[0]!.name, 'Renamed')
   assert.equal((await f.call(path, 'PATCH', { nodes: [] })).status, 400)
 })
 

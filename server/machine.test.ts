@@ -63,7 +63,7 @@ exec /bin/sh -c "$arg"
     transport: 'ssh',
     target: 'fixture',
   }
-  store.put('connection', connection)
+  store.saveConnection(connection)
   const directory = join(home, '.local/state/canvas')
   const socket = join(directory, 'connect.sock')
   await mkdir(directory, { recursive: true })

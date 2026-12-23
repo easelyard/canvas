@@ -202,7 +202,16 @@ export class ContentRecords {
     )
   }
 
-  composerView(composer: Composer): ComposerView {
+  /** Every stored draft, by its window. */
+  composers(): Record<string, ComposerView> {
+    return Object.fromEntries(
+      this.store
+        .list<Composer>('composer')
+        .map((composer) => [composer.terminalId, this.composerView(composer)]),
+    )
+  }
+
+  private composerView(composer: Composer): ComposerView {
     return { ...composer, attachments: this.attachments(composer.id) }
   }
 

@@ -40,8 +40,8 @@ test('terminal presentation dimensions are shared across canvases while position
   const connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
     windowId = 'generation:@1'
-  store.put('connection', { id: connectionId, name: 'Connection', transport: 'local' })
-  store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+  store.saveConnection({ id: connectionId, name: 'Connection', transport: 'local' })
+  store.saveRuntime({ id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
   const terminalId = store.directory.register(runtimeId, 'space', windowId, 'Build')
   const key = terminalId
   const node = (_id: string, width = 900) => ({
@@ -113,8 +113,8 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
     runtimeId = testRuntimeId(),
     windowId = 'tab'
   try {
-    store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
-    store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+    store.saveConnection({ id: connectionId, name: 'Fixture', transport: 'local' })
+    store.saveRuntime({ id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
     const key = store.directory.register(runtimeId, 'space', windowId, 'Build')
     assert.deepEqual(store.canvases.windowSize(key), { width: 1082, height: 678 })
     for (const [index, width] of [640, 800].entries()) {
@@ -152,8 +152,8 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
     store.close()
     store = new Store(path)
     assert.deepEqual(store.snapshot().windowSizes[key], { width: 700, height: 420 })
-    store.remove('runtime', runtimeId)
-    store.remove('connection', connectionId)
+    store.removeRuntime(runtimeId)
+    store.removeConnection(connectionId)
     store.close()
     store = new Store(path)
     assert.equal(
@@ -226,8 +226,8 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     connectionId = testConnectionId(),
     runtimeId = testRuntimeId(),
     windowId = 'tab'
-  store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
-  store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
+  store.saveConnection({ id: connectionId, name: 'Fixture', transport: 'local' })
+  store.saveRuntime({ id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
   const note = createTestNote(store, { title: 'Note', color: 'blue' })
   const terminalId = store.directory.register(runtimeId, 'space', windowId, 'Build')
   store.canvases.save({

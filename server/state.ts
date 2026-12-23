@@ -1,47 +1,53 @@
-import { DEVICE_SCHEMA, Presence } from './presence.ts'
-import { runtimeIdentity } from '../shared/connection-endpoint.ts'
-import { systemCanvases } from '../shared/system-canvases.ts'
-import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+// The database, and the documents and records in it. Each group of records has a module of its own,
+// reached through a field here; this one keeps what they share: transactions, documents, settings,
+// connections and runtimes, and the state every browser holds.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
+import { runtimeIdentity } from '../shared/connection-endpoint.ts'
 import { newId } from '../shared/ids.ts'
-import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
-import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
-import { TerminalDirectory } from './terminal-directory.ts'
-import { AccessRecords, ACCESS_SCHEMA } from './access-records.ts'
-import { ContentRecords, CONTENT_SCHEMA } from './content-records.ts'
-import { CanvasRecords } from './canvas-records.ts'
-import { AssetRecords, ASSET_SCHEMA } from './asset-records.ts'
-import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import {
   orderedIds,
   type NavigationOrder,
   type NavigationOrderKind,
 } from '../shared/navigation-order.ts'
+import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
+import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
+import { ACCESS_SCHEMA, AccessRecords } from './access-records.ts'
+import { ASSET_SCHEMA, AssetRecords } from './asset-records.ts'
+import { AUTOMATION_SCHEMA, AutomationRecords } from './automation-records.ts'
+import { CanvasRecords } from './canvas-records.ts'
+import { CONTENT_SCHEMA, ContentRecords } from './content-records.ts'
 import {
-  type Connection,
-  type Runtime,
-  connectionRuntime,
-  type ResolvedRuntime,
   connectionKey,
-  type Composer,
+  connectionRuntime,
+  type Connection,
+  type ResolvedRuntime,
+  type Runtime,
   type SharedState,
 } from './model.ts'
+import { DEVICE_SCHEMA, Presence } from './presence.ts'
+import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
+import { TerminalDirectory } from './terminal-directory.ts'
+
+/** Documents that belong to one service, and that no other record refers to. */
+type ServiceDocument = 'live-server' | 'completion-read'
 
 export class Store extends EventEmitter {
-  db: DatabaseSync
-  readonly presence: Presence
+  readonly db: DatabaseSync
   readonly instanceId = randomUUID()
   revision = 0
-  readonly access: AccessRecords
   readonly directory: TerminalDirectory
+  readonly access: AccessRecords
   readonly canvases: CanvasRecords
   readonly contents: ContentRecords
   readonly assets: AssetRecords
   readonly automation: AutomationRecords
+  readonly presence: Presence
+
   constructor(path: string) {
     super()
     this.setMaxListeners(0)
@@ -72,6 +78,7 @@ export class Store extends EventEmitter {
     this.automation = new AutomationRecords(this)
     this.presence = new Presence(this)
   }
+
   /**
    * A write transaction: rolled back when its scope ends, unless committed first. Inside another
    * it is a savepoint, whose commit takes effect only with the outer one's.
@@ -90,7 +97,27 @@ export class Store extends EventEmitter {
       },
     }
   }
-  /** Writes a document in the caller's transaction, which also publishes the change. */
+
+  /** Tells every viewer that shared state changed. */
+  publish(normalGeometryChanged = false) {
+    this.revision++
+    this.emit('change', normalGeometryChanged)
+  }
+
+  // Documents.
+  get<T>(kind: string, id: string): T | undefined {
+    const row = this.db.prepare('SELECT body FROM documents WHERE kind=? AND id=?').get(kind, id)
+    return row ? JSON.parse(String(row.body)) : undefined
+  }
+
+  list<T>(kind: string): T[] {
+    return this.db
+      .prepare('SELECT body FROM documents WHERE kind=? ORDER BY rowid')
+      .all(kind)
+      .map((row) => JSON.parse(String(row.body)))
+  }
+
+  /** Writes a document in the caller's transaction; the caller publishes the change. */
   upsert(kind: string, id: string, value: unknown) {
     this.db
       .prepare(
@@ -98,22 +125,25 @@ export class Store extends EventEmitter {
       )
       .run(kind, id, JSON.stringify(value))
   }
+
   /** Deletes a document as `upsert` writes one. */
   erase(kind: string, id: string) {
     this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run(kind, id)
   }
-  list<T>(kind: string): T[] {
-    return this.db
-      .prepare(
-        "SELECT body FROM documents WHERE kind=? AND NOT(kind='canvas' AND id IN ('overview','working-set')) ORDER BY rowid",
-      )
-      .all(kind)
-      .map((r) => JSON.parse(String(r.body)))
+
+  /** Writes a service's own document, and publishes the change. */
+  put<T extends { id: string }>(kind: ServiceDocument, value: T): T {
+    this.upsert(kind, value.id, value)
+    this.publish()
+    return value
   }
-  get<T>(kind: string, id: string): T | undefined {
-    const r = this.db.prepare('SELECT body FROM documents WHERE kind=? AND id=?').get(kind, id)
-    return r ? JSON.parse(String(r.body)) : undefined
+
+  remove(kind: ServiceDocument, id: string) {
+    this.erase(kind, id)
+    this.publish()
   }
+
+  // Connections and runtimes.
   /** Finds the owning connection for a globally unique Runtime ID. */
   resolveRuntime(runtimeId: string): ResolvedRuntime | undefined {
     const runtime = this.get<Runtime>('runtime', runtimeId)
@@ -122,138 +152,76 @@ export class Store extends EventEmitter {
       ? { connection, runtime: connectionRuntime(connection, runtime) }
       : undefined
   }
+
   requireRuntime(runtimeId: string): ResolvedRuntime {
     const resolved = this.resolveRuntime(runtimeId)
     if (!resolved) throw new Error('Runtime not found')
     return resolved
   }
-  put<T extends { id?: string }>(kind: string, obj: T): T & { id: string } {
-    const resultId =
-      obj.id ??
-      (kind === 'canvas' || kind === 'connection' || kind === 'runtime' || kind === 'note'
-        ? newId(kind, randomBytes(12))
-        : randomUUID())
-    const result = { ...obj, id: resultId }
-    if (kind === 'runtime' && !this.get('connection', (result as unknown as Runtime).connectionId))
-      throw new Error('Connection not found')
-    const previous =
-      kind === 'connection' ? this.get<Connection>('connection', result.id) : undefined
-    if (previous && connectionKey(previous) !== connectionKey(result as unknown as Connection)) {
-      const runtimes = this.list<Runtime>('runtime').filter((r) => r.connectionId === result.id)
-      this.directory.retire(
-        runtimes.map((r) => r.id),
-        () => {
-          this.access.revokeConnection(result.id)
-          this.automation.removeConnection(result.id, 'changed')
-          this.upsert(kind, result.id, result)
-        },
-      )
-    } else this.upsert(kind, result.id, result)
-    this.changed()
-    return result
+
+  private runtimeIdsOf(connectionId: string): string[] {
+    return this.list<Runtime>('runtime')
+      .filter((runtime) => runtime.connectionId === connectionId)
+      .map((runtime) => runtime.id)
   }
-  update<T extends { id: string }>(kind: string, obj: T): T {
-    if (!this.get(kind, obj.id)) throw new Error(`${kind} not found`)
-    this.upsert(kind, obj.id, obj)
-    this.changed()
-    return obj
-  }
-  createRuntime(runtime: Omit<Runtime, 'id'> & { id?: string }): Runtime {
-    if (!this.get('connection', runtime.connectionId)) throw new Error('Connection not found')
-    const id = runtime.id ?? newId('runtime', randomBytes(12))
-    const created = { ...runtime, id } as Runtime
-    this.upsert('runtime', id, created)
-    this.changed()
-    return created
-  }
-  updateRuntime(runtime: Runtime) {
-    const previous = this.get<Runtime>('runtime', runtime.id)
-    if (!previous) throw new Error('Runtime not found')
-    if (runtimeIdentity(previous) !== runtimeIdentity(runtime)) {
-      this.directory.retire([runtime.id], () => {
-        this.automation.removeRuntime(runtime.id, 'runtime-changed')
-        this.upsert('runtime', runtime.id, runtime)
+
+  /** Saves a connection; one that now reaches another machine keeps nothing of the last one. */
+  saveConnection(input: Omit<Connection, 'id'> & { id?: string }): Connection {
+    const connection = { ...input, id: input.id ?? newId('connection', randomBytes(12)) }
+    const { id } = connection
+    const previous = this.get<Connection>('connection', id)
+    if (previous && connectionKey(previous) !== connectionKey(connection))
+      this.directory.retire(this.runtimeIdsOf(id), () => {
+        this.access.revokeConnection(id)
+        this.automation.removeConnection(id, 'changed')
+        this.upsert('connection', id, connection)
       })
-    } else this.upsert('runtime', runtime.id, runtime)
-    this.changed()
+    else this.upsert('connection', id, connection)
+    this.publish()
+    return connection
+  }
+
+  removeConnection(id: string) {
+    const runtimeIds = this.runtimeIdsOf(id)
+    this.directory.retire(runtimeIds, () => {
+      this.access.revokeConnection(id)
+      this.automation.removeConnection(id)
+      this.erase('connection', id)
+      for (const runtimeId of runtimeIds) this.erase('runtime', runtimeId)
+    })
+    this.publish()
+  }
+
+  /** Saves a runtime; one that now names another server keeps nothing of the last one. */
+  saveRuntime(input: Omit<Runtime, 'id'> & { id?: string }): Runtime {
+    if (!this.get('connection', input.connectionId)) throw new Error('Connection not found')
+    const runtime = { ...input, id: input.id ?? newId('runtime', randomBytes(12)) }
+    const { id } = runtime
+    const previous = this.get<Runtime>('runtime', id)
+    if (previous && runtimeIdentity(previous) !== runtimeIdentity(runtime))
+      this.directory.retire([id], () => {
+        this.automation.removeRuntime(id, 'runtime-changed')
+        this.upsert('runtime', id, runtime)
+      })
+    else this.upsert('runtime', id, runtime)
+    this.publish()
     return runtime
   }
-  remove(kind: string, id: string) {
-    if (kind === 'runtime' || kind === 'connection') {
-      const ids =
-        kind === 'runtime'
-          ? [id]
-          : this.list<Runtime>('runtime')
-              .filter((r) => r.connectionId === id)
-              .map((r) => r.id)
-      this.directory.retire(ids, () => {
-        if (kind === 'connection') {
-          this.access.revokeConnection(id)
-          this.automation.removeConnection(id)
-          this.erase(kind, id)
-        } else this.automation.removeRuntime(id)
-        for (const runtimeId of ids) this.erase('runtime', runtimeId)
-      })
-    } else this.erase(kind, id)
-    this.changed()
+
+  removeRuntime(id: string) {
+    this.directory.retire([id], () => {
+      this.automation.removeRuntime(id)
+      this.erase('runtime', id)
+    })
+    this.publish()
   }
-  private changed(normalGeometryChanged = false) {
-    this.revision++
-    this.emit('change', normalGeometryChanged)
-  }
-  /** Tells every viewer that shared state changed. */
-  publish(normalGeometryChanged = false) {
-    this.changed(normalGeometryChanged)
-  }
-  snapshot(): SharedState {
-    return {
-      navigationOrder: this.navigationOrder(),
-      settings: this.settings(),
-      instanceId: this.instanceId,
-      revision: this.revision,
-      connections: this.list<Connection>('connection'),
-      runtimes: this.list<Runtime>('runtime'),
-      ...this.canvases.views(),
-      overviewBackground: this.contents.canvasBackground('overview'),
-      workingSetBackground: this.contents.canvasBackground('working-set'),
-      windowSizes: this.canvases.windowSizes(),
-      composers: Object.fromEntries(
-        this.list<Composer>('composer').map((composer) => [
-          composer.terminalId,
-          this.contents.composerView(composer),
-        ]),
-      ),
-      windowReads: Object.fromEntries(this.canvases.windowReads().map(({ id, at }) => [id, at])),
-      assets: this.assets.summary(),
-      automation: this.automation.summary(),
-    }
-  }
+
+  // Settings.
   settings(): GlobalSettings {
     const stored = this.get<unknown>('settings', 'global')
     return stored === undefined ? defaultSettings() : settingsSchema.parse(stored)
   }
-  navigationOrder(): NavigationOrder {
-    const saved = this.get<NavigationOrder>('navigation', 'order')
-    const ids = (kind: string) =>
-      this.db
-        .prepare(
-          "SELECT id FROM documents WHERE kind=? AND NOT(kind='canvas' AND id IN ('overview','working-set')) ORDER BY rowid",
-        )
-        .all(kind)
-        .map((row) => String(row.id))
-    return {
-      canvases: orderedIds(ids('canvas'), saved?.canvases || []),
-      connections: orderedIds(ids('connection'), saved?.connections || []),
-    }
-  }
-  updateNavigationOrder(kind: NavigationOrderKind, ids: string[]): NavigationOrder {
-    const current = this.navigationOrder()
-    const next = { ...current, [kind]: orderedIds(current[kind], ids) }
-    if (isDeepStrictEqual(current, next)) return current
-    this.upsert('navigation', 'order', next)
-    this.changed()
-    return next
-  }
+
   /** Applies only the given settings; lowering the version cap removes the excess at once. */
   updateSettings(patch: SettingsPatch): GlobalSettings {
     const previous = this.settings()
@@ -277,9 +245,53 @@ export class Store extends EventEmitter {
     transaction.commit()
     if (settings.terminalTheme !== previous.terminalTheme)
       this.emit('terminal-theme', settings.terminalTheme)
-    this.changed(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
+    this.publish(!isDeepStrictEqual(settings.terminalCell, previous.terminalCell))
     return settings
   }
+
+  navigationOrder(): NavigationOrder {
+    const saved = this.get<NavigationOrder>('navigation', 'order')
+    const ids = (kind: string) =>
+      this.db
+        .prepare('SELECT id FROM documents WHERE kind=? ORDER BY rowid')
+        .all(kind)
+        .map((row) => String(row.id))
+        .filter((id) => !isSystemCanvas(id))
+    return {
+      canvases: orderedIds(ids('canvas'), saved?.canvases || []),
+      connections: orderedIds(ids('connection'), saved?.connections || []),
+    }
+  }
+
+  updateNavigationOrder(kind: NavigationOrderKind, ids: string[]): NavigationOrder {
+    const current = this.navigationOrder()
+    const next = { ...current, [kind]: orderedIds(current[kind], ids) }
+    if (isDeepStrictEqual(current, next)) return current
+    this.upsert('navigation', 'order', next)
+    this.publish()
+    return next
+  }
+
+  /** What every browser holds. */
+  snapshot(): SharedState {
+    return {
+      navigationOrder: this.navigationOrder(),
+      settings: this.settings(),
+      instanceId: this.instanceId,
+      revision: this.revision,
+      connections: this.list<Connection>('connection'),
+      runtimes: this.list<Runtime>('runtime'),
+      ...this.canvases.views(),
+      overviewBackground: this.contents.canvasBackground('overview'),
+      workingSetBackground: this.contents.canvasBackground('working-set'),
+      windowSizes: this.canvases.windowSizes(),
+      composers: this.contents.composers(),
+      windowReads: Object.fromEntries(this.canvases.windowReads().map(({ id, at }) => [id, at])),
+      assets: this.assets.summary(),
+      automation: this.automation.summary(),
+    }
+  }
+
   close() {
     this.emit('close')
     this.presence.close()

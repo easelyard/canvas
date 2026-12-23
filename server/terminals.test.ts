@@ -150,7 +150,7 @@ async function fixture(
   }
   const server = spawn(binary, ['--session', session, 'server'], { env, stdio: 'ignore' })
   const store = new Store(join(root, 'canvas.db'))
-  store.put('connection', machineConnection)
+  store.saveConnection(machineConnection)
   const runtime = createTestRuntime(store, machineConnection, {
     name: 'Fixture herdr',
     herdrSession: session,
@@ -591,7 +591,7 @@ test('native removal from a replaced endpoint and unconfirmed transport closure 
       client.command({ type: 'view-visible', visible: true, focused: true })
       const terminal = (await f.manager.entries.get(f.target.terminalId))!
       if (mode === 'replacement')
-        f.store.updateRuntime({ ...f.connection, herdrSocket: '/replacement/herdr.sock' })
+        f.store.saveRuntime({ ...f.connection, herdrSocket: '/replacement/herdr.sock' })
       const before = f.store.snapshot()
       if (mode === 'replacement')
         await herdrApiRequest(() => dial(f.connection.herdrSocket!), 'tab.close', {

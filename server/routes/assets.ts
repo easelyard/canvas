@@ -83,7 +83,7 @@ export const assetsApi = new Hono<AppEnv>()
       .parse(await c.req.json())
     if (
       input.canvas &&
-      (isSystemCanvas(input.canvas.canvasId) || !store.get('canvas', input.canvas.canvasId))
+      (isSystemCanvas(input.canvas.canvasId) || !store.canvases.get(input.canvas.canvasId))
     )
       return c.json({ error: 'Canvas not found' }, 404)
     try {

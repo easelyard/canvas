@@ -4,7 +4,7 @@ import { connectionRuntime } from './model.ts'
 import { testRuntimeId, testConnectionId } from './test-ids.ts'
 
 export function createTestConnection(store: Store, options: Partial<Connection> = {}): Connection {
-  return store.put<Connection>('connection', {
+  return store.saveConnection({
     id: options.id ?? testConnectionId(),
     name: 'Fixture',
     transport: 'local',
@@ -17,7 +17,7 @@ export function createTestRuntime(
   connection: Connection,
   options: Partial<Runtime> = {},
 ): RuntimeConnection {
-  const created = store.createRuntime({
+  const created = store.saveRuntime({
     id: options.id ?? testRuntimeId(),
     connectionId: options.connectionId ?? connection.id,
     ...options,

@@ -96,7 +96,7 @@ export class Presence {
         .run(encoded, device.id, encoded)
       if (result.changes) this.saved = undefined
     }
-    if (view && !this.store.get('canvas', view.canvas.id)) return true
+    if (view && !this.store.canvases.get(view.canvas.id)) return true
     const activeAt = interaction
       ? Date.now()
       : stream.view?.canvas.id === view?.canvas.id

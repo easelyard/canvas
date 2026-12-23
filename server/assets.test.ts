@@ -217,7 +217,7 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   f.store.canvases.removeNote(f.note.id)
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
   assert.deepEqual(f.store.contents.attachmentIds(), [])
-  assert.equal(f.store.get('canvas', f.canvas.id), undefined)
+  assert.equal(f.store.canvases.get(f.canvas.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [staged.hash], 'only the staged copy owns these bytes')
   f.assets.discardTemporary(staged.id)

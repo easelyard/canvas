@@ -65,8 +65,8 @@ function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'canvas-completion-')),
     path = join(root, 'state.db')
   const store = new Store(path)
-  store.put('connection', connection)
-  store.put('runtime', runtime)
+  store.saveConnection(connection)
+  store.saveRuntime(runtime)
   t.after(() => {
     store.close()
     rmSync(root, { recursive: true, force: true })
@@ -112,7 +112,7 @@ test('read state survives Canvas restart but not a herdr reboot or a replaced en
       'done',
     )
     const replacementRuntime = { ...originalRuntime, herdrSession: 'another' }
-    reopened.updateRuntime({ ...runtime, herdrSession: 'another' })
+    reopened.saveRuntime({ ...runtime, herdrSession: 'another' })
     assert(
       !afterRestart.acknowledge(originalRuntime, 'window', 'left', window.panes[0]!.completion),
     )
@@ -165,7 +165,7 @@ test('only the full connection snapshot prunes pane reads; window updates and re
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
   reads.acknowledge(runtime, 'window', 'right', window.panes[1]!.completion)
   const renamed = { ...runtime, connectionName: 'Renamed' }
-  store.put('connection', { ...connection, name: 'Renamed' })
+  store.saveConnection({ ...connection, name: 'Renamed' })
   assert.equal(reads.project(renamed, window).status, 'idle')
   const remaining = { ...window, panes: window.panes.slice(1) }
   reads.observe(renamed, remaining)
@@ -185,7 +185,7 @@ test('only the full connection snapshot prunes pane reads; window updates and re
   assert.deepEqual(watermarks(), { right: 9 }, 'the pane may have moved to a different window')
   reads.observeSnapshot(renamed, [], { bootId: 'boot', revision: 3 }, owner)
   assert.deepEqual(watermarks(), {})
-  store.remove('runtime', runtime.id)
+  store.removeRuntime(runtime.id)
   assert.equal(store.get('completion-read', runtime.id), undefined)
 })
 
@@ -322,8 +322,8 @@ test('native read labels remain authoritative through reads, unread changes and 
     nativeConnection: Connection = { ...connection, name: 'Core' },
     nativeRuntime: Runtime = { ...runtime, name: 'Core', runtime: 'hc' },
     nativeSource = connectionRuntime(nativeConnection, nativeRuntime)
-  store.put('connection', nativeConnection)
-  store.updateRuntime(nativeRuntime)
+  store.saveConnection(nativeConnection)
+  store.saveRuntime(nativeRuntime)
   const unread: WindowMetadata = { ...completed(), readAuthority: 'native' }
   assert.equal(reads.observe(nativeSource, unread), unread)
   assert.equal(reads.completion(nativeSource, 'left')?.completion.sequence, 3)

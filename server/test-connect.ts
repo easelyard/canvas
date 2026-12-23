@@ -79,8 +79,8 @@ export async function connectFixture(t: TestContext) {
   await listening(herdrClientSocket, join(config, 'herdr', 'herdr-client.sock'))
   const connection: Connection = { id: testConnectionId(), name: 'Alpha', transport: 'local' }
   const store = new Store(join(root, 'canvas.db'))
-  store.put('connection', connection)
-  const runtime = store.createRuntime({
+  store.saveConnection(connection)
+  const runtime = store.saveRuntime({
     id: testRuntimeId(),
     connectionId: connection.id,
     name: 'herdr',
@@ -388,7 +388,7 @@ export async function connectFixture(t: TestContext) {
     },
     /** Edits the connection's own CLI answers. */
     setCli(cli: Connection['cli']) {
-      store.put('connection', { ...store.get<Connection>('connection', connection.id)!, cli })
+      store.saveConnection({ ...store.get<Connection>('connection', connection.id)!, cli })
     },
   }
 }

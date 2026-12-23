@@ -50,7 +50,7 @@ test('window read times are ordered, survive restarts and leave with their windo
     },
     'closing through Canvas removes the read and late focus reports cannot recreate it',
   )
-  store.remove('runtime', runtime.id)
+  store.removeRuntime(runtime.id)
   assert.deepEqual(store.snapshot().windowReads, {
     [otherOne]: reads[otherOne],
   })

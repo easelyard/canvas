@@ -61,8 +61,9 @@ export class CanvasRecords {
     return this.store.get<Canvas>('canvas', id)
   }
 
+  /** Every canvas people made; a system canvas is only its background. */
   list(): Canvas[] {
-    return this.store.list<Canvas>('canvas')
+    return this.store.list<Canvas>('canvas').filter((canvas) => !isSystemCanvas(canvas.id))
   }
 
   /** Saves a whole canvas as its caller composed it; a new one is given an id. */

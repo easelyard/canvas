@@ -32,7 +32,7 @@ async function fixture(t: TestContext, prepare: Prepare = passedThrough, now?: (
     name: 'Fixture',
     transport: 'local',
   }
-  store.put('connection', connection)
+  store.saveConnection(connection)
   store.access.addSession('first')
   store.access.addSession('second')
   const service = new UrlForwardService(store, now)
@@ -270,7 +270,7 @@ test("each request opens its own machine stream, and revocation closes the ownin
   assert((await pending) instanceof Error)
   await until(() => closed === 1)
   await (await fetch(f.base + second.url)).text()
-  f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
+  f.store.saveConnection({ ...f.connection, transport: 'ssh', target: 'changed.invalid' })
   assert.equal((await fetch(f.base + second.url)).status, 404)
   await f.service.close()
 })

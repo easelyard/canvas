@@ -99,8 +99,8 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   const receiver = new FakeWebSocket()
   let resourceState = topology
   const store = new Store(join(root, 'canvas.db'))
-  store.put('connection', connection)
-  store.put('runtime', {
+  store.saveConnection(connection)
+  store.saveRuntime({
     id: runtime.id,
     connectionId: runtime.connectionId,
     name: runtime.name,

@@ -16,8 +16,8 @@ const connection: Connection = {
 }
 const runtime = testRuntimeConnection(connection, { herdrSocket: '/fixture/a.sock' })
 function setup(store: Store) {
-  store.put('connection', connection)
-  store.put('runtime', runtime)
+  store.saveConnection(connection)
+  store.saveRuntime(runtime)
   return store.directory.register(runtime.id, 'space', 'window', 'Window')
 }
 const socket = () => ({ readyState: 1 }) as unknown as TerminalChannel
@@ -149,7 +149,7 @@ test('a failed endpoint change preserves the original terminal and draft', (t) =
     "CREATE TRIGGER stop_cleanup BEFORE DELETE ON documents WHEN OLD.kind='composer' BEGIN SELECT RAISE(ABORT,'failed cleanup'); END",
   )
   assert.throws(
-    () => store.updateRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' }),
+    () => store.saveRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' }),
     /failed cleanup/,
   )
   assert.equal(store.requireRuntime(runtime.id).runtime.herdrSocket, runtime.herdrSocket)
@@ -166,10 +166,10 @@ test('existing transport identity must match the requested endpoint', async (t) 
     await manager.closeAll()
     store.close()
   })
-  store.put('connection', { ...connection, name: 'Renamed' })
+  store.saveConnection({ ...connection, name: 'Renamed' })
   await manager.connect(key, socket())
   assert.equal(terminal.clients.size, 1)
-  store.updateRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' })
+  store.saveRuntime({ ...runtime, herdrSocket: '/fixture/b.sock' })
   await assert.rejects(manager.connect(key, socket()), /Terminal not found/)
   assert.equal(terminal.clients.size, 1)
 })

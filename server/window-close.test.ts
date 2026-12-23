@@ -109,13 +109,13 @@ async function fixture(t: TestContext) {
     new Promise<void>((resolve) => client.listen(clientPath, resolve)),
   ])
   localMachine(apiPath, clientPath)
-  const connection = store.put<Connection>('connection', {
+  const connection = store.saveConnection({
     id: testConnectionId(),
     name: 'Connection',
     transport: 'local',
   })
   const runtime = createTestRuntime(store, connection, { herdrSocket: apiPath })
-  const otherSource = store.put<Connection>('connection', {
+  const otherSource = store.saveConnection({
     ...connection,
     id: testConnectionId(),
     name: 'Another connection',
@@ -366,7 +366,7 @@ test('an endpoint edit during pane closure cannot remove replacement references'
     gate = f.hold(),
     pending = f.closePane()
   await gate.started
-  f.store.updateRuntime({ ...f.runtime, herdrSocket: join('/replacement', 'herdr.sock') })
+  f.store.saveRuntime({ ...f.runtime, herdrSocket: join('/replacement', 'herdr.sock') })
   const before = f.store.snapshot()
   gate.release()
   assert.equal((await pending).status, 200)
@@ -378,7 +378,7 @@ test('an endpoint edit during native close cannot remove references for its repl
     gate = f.hold(),
     pending = f.close()
   await gate.started
-  f.store.updateRuntime({ ...f.runtime, herdrSocket: join('/replacement', 'herdr.sock') })
+  f.store.saveRuntime({ ...f.runtime, herdrSocket: join('/replacement', 'herdr.sock') })
   const before = f.store.snapshot()
   gate.release()
   assert.equal((await pending).status, 200)
@@ -394,7 +394,7 @@ test('a display-name edit during native close still clears the same endpoint ref
     gate = f.hold(),
     pending = f.close()
   await gate.started
-  f.store.put('connection', { ...f.connection, name: 'Renamed' })
+  f.store.saveConnection({ ...f.connection, name: 'Renamed' })
   gate.release()
   assert.equal((await pending).status, 200)
   assert(

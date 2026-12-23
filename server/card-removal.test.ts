@@ -181,11 +181,11 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
         f.store.canvases.save({ ...f.canvas, nodes: [] })
       }
       if (mutation === 'connection') {
-        f.store.remove('connection', f.connection.id)
-        f.store.put('connection', f.connection)
+        f.store.removeConnection(f.connection.id)
+        f.store.saveConnection(f.connection)
       }
       if (mutation === 'endpoint')
-        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'other-host' })
+        f.store.saveConnection({ ...f.connection, transport: 'ssh', target: 'other-host' })
       if (mutation === 'native-close') f.store.directory.remove(f.terminal.id)
       if (mutation === 'session') {
         f.store.access.removeSession('first')

@@ -14,8 +14,8 @@ function fixture(t: TestContext) {
   t.after(() => store.close())
   const connection = createTestConnection(store, { name: 'One' })
   const runtimes = [
-    store.createRuntime({ connectionId: connection.id, name: 'Herdr', runtime: 'herdr' }),
-    store.createRuntime({ connectionId: connection.id, name: 'Core', runtime: 'hc' }),
+    store.saveRuntime({ connectionId: connection.id, name: 'Herdr', runtime: 'herdr' }),
+    store.saveRuntime({ connectionId: connection.id, name: 'Core', runtime: 'hc' }),
   ]
   const follows: {
     connection: RuntimeConnection
@@ -101,7 +101,7 @@ test('a runtime failure and a disconnected machine each publish once', (t) => {
 test('connection edits refresh its runtimes; runtime edits replace only that runtime', (t) => {
   const f = fixture(t)
   f.watchers.view()
-  f.store.put('connection', { ...f.connection, name: 'Two' })
+  f.store.saveConnection({ ...f.connection, name: 'Two' })
   f.watchers.sync()
   assert.equal(f.follows.length, 2)
   assert.deepEqual(
@@ -109,12 +109,12 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
     [1, 1],
   )
 
-  f.store.updateRuntime({ ...f.runtimes[0]!, name: 'Renamed' })
+  f.store.saveRuntime({ ...f.runtimes[0]!, name: 'Renamed' })
   f.watchers.sync()
   assert.equal(f.follows.length, 2, 'a rename keeps both watches')
   assert.equal(f.follows[0]!.refreshed, 2)
 
-  f.store.updateRuntime({ ...f.runtimes[0]!, runtime: 'hc' })
+  f.store.saveRuntime({ ...f.runtimes[0]!, runtime: 'hc' })
   f.watchers.sync()
   assert.equal(f.follows[0]!.ended, true)
   assert.equal(f.follows[1]!.ended, false)
@@ -122,7 +122,7 @@ test('connection edits refresh its runtimes; runtime edits replace only that run
   f.follows[0]!.listener.snapshot(listing('late'), { at: 6, sequence: 6 })
   assert.equal(f.pushed.length, 0, 'a replaced runtime says nothing more')
 
-  f.store.remove('runtime', f.runtimes[1]!.id)
+  f.store.removeRuntime(f.runtimes[1]!.id)
   f.watchers.sync()
   assert.equal(f.follows[1]!.ended, true)
 })
@@ -170,7 +170,7 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   publish(now + 5)
   const reopened = f.store.directory.idOf(connection.id, 'tab')
   assert(reopened && reopened !== id)
-  f.store.updateRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })
+  f.store.saveRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })
   f.watchers.sync()
   publish(now + 6)
   assert.equal(f.store.directory.idOf(connection.id, 'tab'), undefined)

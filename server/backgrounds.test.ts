@@ -139,7 +139,7 @@ test('concurrent layout edits preserve renames and cannot recreate deleted canva
   assert.equal((await f.request(route, 'PATCH', '{"name":"Concurrent rename"}')).status, 200)
   snapping.finish()
   assert.equal((await snapping.response).status, 200)
-  const edited = f.store.canvases.view(f.store.get('canvas', f.canvas.id)!)
+  const edited = f.store.canvases.view(f.store.canvases.get(f.canvas.id)!)
   assert.deepEqual([edited.name, edited.snapToGrid], ['Concurrent rename', true])
 
   const upload = await beginRequest(`${route}/background`, 'PUT', png(), 'image/png')
@@ -149,7 +149,7 @@ test('concurrent layout edits preserve renames and cannot recreate deleted canva
   upload.finish()
   assert.equal((await pendingEdit.response).status, 404)
   assert.equal((await upload.response).status, 404)
-  assert.equal(f.store.get('canvas', f.canvas.id), undefined)
+  assert.equal(f.store.canvases.get(f.canvas.id), undefined)
   assert.equal(
     f.store.db.prepare('SELECT count(*) AS count FROM canvas_backgrounds').get()!.count,
     0,

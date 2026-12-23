@@ -339,8 +339,8 @@ test('the HTTP API creates herdr resources without a name, but renames only to o
   const { connection, runtime, requests } = await herdrRuntime(t, 'native-http', accept)
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.put('connection', connection)
-  const { id } = store.put('runtime', { ...runtime, connectionId: connection.id })
+  store.saveConnection(connection)
+  const { id } = store.saveRuntime({ ...runtime, connectionId: connection.id })
   store.access.addSession('creation-fixture')
   const app = createApp(
     store,

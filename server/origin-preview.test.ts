@@ -78,11 +78,11 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     name: 'Preview fixture',
     transport: 'local',
   }
-  store.put('connection', connection)
+  store.saveConnection(connection)
   const machine = previewMachine()
   const captures = new CaptureService(store)
   const previews = new OriginPreviewService(store, captures, idleTtlMs)
-  const runtime = store.createRuntime({
+  const runtime = store.saveRuntime({
     connectionId: connection.id,
     name: 'Herdr',
     runtime: 'herdr',
@@ -307,7 +307,7 @@ test('preview requires server-side provenance, connection identity and an authen
   const started = await f.request(temporary.endpoint)
   assert.equal(started.status, 200)
   const preview = (await started.json()) as { url: string }
-  f.store.put('connection', {
+  f.store.saveConnection({
     ...f.connection,
     transport: 'ssh',
     target: 'changed.invalid',

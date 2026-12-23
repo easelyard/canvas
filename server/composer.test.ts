@@ -297,7 +297,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
     },
     kept = f.store.contents.updateComposer(other, 'draft')
   assert(kept.id)
-  f.store.remove('runtime', f.connection.id)
+  f.store.removeRuntime(f.connection.id)
   assert.equal(f.store.contents.composer(other), undefined)
 })
 

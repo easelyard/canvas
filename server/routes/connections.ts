@@ -54,7 +54,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const input = connectionSchema.parse(await c.req.json())
     if (input.id) return c.json({ error: 'ID is assigned by the server' }, 400)
     validateConnection({ ...input, id: 'new' } as Connection)
-    const saved = store.put('connection', input)
+    const saved = store.saveConnection(input)
     return c.json(
       saved.transport === 'connect'
         ? { ...saved, code: store.access.issuePairingCode(saved.id) }
@@ -66,7 +66,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const { store, options, getConnection } = c.var.app
     const connection = getConnection(c.req.param('id'))
     const input = runtimeInputSchema.parse(await c.req.json())
-    const runtime = store.createRuntime({ ...input, connectionId: connection.id })
+    const runtime = store.saveRuntime({ ...input, connectionId: connection.id })
     options.watchers?.sync()
     return c.json(runtime, 201)
   })
@@ -109,10 +109,11 @@ export const connectionsApi = new Hono<AppEnv>()
       await terminals.closeRuntime(id, () => {
         // A rename can complete while the previous endpoint is closing.
         const latest = store.get<Runtime>('runtime', id)
-        if (latest && updated.name === current.name) updated.name = latest.name
-        store.updateRuntime(updated)
+        if (!latest) throw new Error('Runtime not found')
+        if (updated.name === current.name) updated.name = latest.name
+        store.saveRuntime(updated)
       })
-    } else if (updated.name !== current.name) store.updateRuntime(updated)
+    } else if (updated.name !== current.name) store.saveRuntime(updated)
     options.watchers?.sync()
     return c.json(updated)
   })
@@ -121,7 +122,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const id = c.req.param('id')
     if (!store.get<Runtime>('runtime', id)) return c.json({ error: 'Runtime not found' }, 404)
     await terminals.closeRuntime(id, async () => {
-      store.remove('runtime', id)
+      store.removeRuntime(id)
     })
     options.watchers?.sync()
     return c.json({ ok: true })
@@ -141,8 +142,7 @@ export const connectionsApi = new Hono<AppEnv>()
       })
     }
     // Saved once the old connection released, so a name-only edit racing the close still wins.
-    const updated = store.put(
-      'connection',
+    const updated = store.saveConnection(
       connectionSchema.parse({ ...getConnection(id), ...patch, id }),
     )
     options.watchers?.sync()
@@ -157,7 +157,7 @@ export const connectionsApi = new Hono<AppEnv>()
     await terminals.closeConnection(id, async () => {
       store.automation.end((session) => session.connectionId === id, 'connection')
       await options.closeOpenCommands?.(id)
-      store.remove('connection', id)
+      store.removeConnection(id)
     })
     return c.json({ ok: true })
   })

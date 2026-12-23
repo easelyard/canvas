@@ -531,7 +531,7 @@ test("a recording saved after its connection is removed keeps the connection's n
   await f.request({ action: 'start', mode: 'normal', input: false })
   f.window().show('before removal')
   await wait(50)
-  f.store.remove('connection', f.connection.id)
+  f.store.removeConnection(f.connection.id)
   f.window().exit()
   await until(() => f.store.assets.views().length === 1, 'saved')
   assert.deepEqual(f.store.assets.views()[0]!.provenance, {

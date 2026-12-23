@@ -366,8 +366,7 @@ test('a pending pane map is refused after logout or a changed connection', async
       })
       await sleep(10)
       if (cause === 'logout') f.store.access.removeSession('first-session')
-      else
-        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
+      else f.store.saveConnection({ ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       release()
       assert.equal((await response).status, cause === 'logout' ? 401 : 409)
     })
@@ -543,8 +542,7 @@ test('a request, session or connection that ends aborts its file transfer and le
       await ready
       if (cause === 'request') controller.abort()
       else if (cause === 'logout') f.store.access.removeSession('first-session')
-      else
-        f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
+      else f.store.saveConnection({ ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       await assert.rejects(pending)
       assert.deepEqual(await partials(f.root), [])
     })

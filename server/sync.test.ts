@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createApp } from './app.ts'
-import type { SharedState, Canvas, Connection } from './model.ts'
+import type { SharedState, Canvas } from './model.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
@@ -133,7 +133,7 @@ test('slow readers receive the latest state without an unbounded mutation queue'
 test('live notifications reach authenticated subscribers, coalesce by pane and retire with their sessions', async (t) => {
   const f = fixture(t),
     connectionId = testConnectionId()
-  const connection = f.store.put<Connection>('connection', {
+  const connection = f.store.saveConnection({
     id: connectionId,
     name: 'Synthetic connection',
     transport: 'local',
@@ -219,7 +219,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
 
 test('concurrent layout, membership and name edits merge against the latest canvas', async (t) => {
   const f = fixture(t)
-  const connection = f.store.put<Connection>('connection', {
+  const connection = f.store.saveConnection({
     id: testConnectionId(),
     name: 'Shared runtime machine',
     transport: 'local',

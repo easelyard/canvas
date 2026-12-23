@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Connection } from './model.ts'
 import { Store } from './state.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -18,7 +17,7 @@ test('instance navigation order is durable, category scoped, and published only 
   })
   for (const id of ['a', 'b', 'c']) {
     store.canvases.save({ id, name: id, nodes: [] })
-    store.put<Connection>('connection', { id, name: id, transport: 'local' })
+    store.saveConnection({ id, name: id, transport: 'local' })
   }
   assert.deepEqual(store.navigationOrder(), {
     canvases: ['a', 'b', 'c'],
@@ -42,8 +41,8 @@ test('instance navigation order is durable, category scoped, and published only 
     canvases: ['c', 'a', 'b'],
     connections: ['b', 'a', 'c'],
   })
-  store.remove('connection', 'a')
-  store.put<Connection>('connection', {
+  store.removeConnection('a')
+  store.saveConnection({
     id: 'new',
     name: 'new',
     transport: 'local',
