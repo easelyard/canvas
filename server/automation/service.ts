@@ -39,6 +39,7 @@ import {
   type Decision,
   type Edit,
 } from '../../shared/operations.ts'
+import { Edits } from './edits.ts'
 import { Prompts } from './prompts.ts'
 import { Refused, invalid, missing } from './refused.ts'
 import { Targets, terminalRef, type Resolved } from './targets.ts'
@@ -191,6 +192,7 @@ export class AutomationService implements Disposable {
   private readonly options
   private readonly prompts: Prompts
   private readonly targets: Targets
+  private readonly edits: Edits
   private readonly workspace: WorkspaceAutomation
 
   constructor(options: AutomationOptions) {
@@ -199,7 +201,8 @@ export class AutomationService implements Disposable {
     this.records = options.store.automation
     this.prompts = new Prompts(options.store)
     this.targets = new Targets(options.store, options.snapshot)
-    this.workspace = new WorkspaceAutomation(options, this.targets)
+    this.edits = new Edits(options.store)
+    this.workspace = new WorkspaceAutomation(options, this.targets, this.edits)
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
       this.inFlight.values().some((request) => request.sessionId === id) || this.prompts.waiting(id)
@@ -246,7 +249,7 @@ export class AutomationService implements Disposable {
     return !!terminal && this.records.setRules(id, target, rules, terminal)
   }
   stopEdit(edit: Pick<Edit, 'kind' | 'id' | 'sessionId' | 'undo'>) {
-    return this.workspace.stop(edit, true)
+    return this.edits.stop(edit, true)
   }
   /** Ends a session at once; its takeovers end with it. */
   revoke(sessionId: string): boolean {
@@ -308,11 +311,11 @@ export class AutomationService implements Disposable {
     this.records.end((session) => session.activeAt <= idleBefore, 'idle')
     for (const window of this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000))
       this.records.release(window, 'idle')
-    this.workspace.sweep()
+    this.edits.sweep()
     this.records.log.prune()
   }
 
-  private readonly unplaced = (canvas: string, id: string) => this.workspace.unplaced(canvas, id)
+  private readonly unplaced = (canvas: string, id: string) => this.edits.unplaced(canvas, id)
 
   /**
    * After every change, the one place that follows it: a session whose connection may no longer
@@ -341,7 +344,7 @@ export class AutomationService implements Disposable {
     }
     // What grants power fails closed: a takeover the session's rights no longer cover goes,
     // unless a person allowed that one take.
-    this.workspace.reconcile(sessions)
+    this.edits.reconcile(sessions)
     const takeovers = this.records.takeovers()
     const uncovered = takeovers.filter((item) => {
       const session = sessions.get(item.sessionId)
@@ -357,7 +360,7 @@ export class AutomationService implements Disposable {
         !session ||
         (!!target && !this.store.directory.find(target.terminalId)) ||
         (prompt.operation
-          ? this.workspace.decision(session, prompt.operation, prompt.scope)
+          ? this.records.decision(session, prompt.operation, prompt.scope)
           : this.terminalDecision(session, prompt, prompt.access)) === 'deny'
       )
     }, 'deny')
@@ -477,7 +480,7 @@ export class AutomationService implements Disposable {
       !resolveCli(connection.cli, this.store.settings().cli).automation
     )
       return
-    const policy = this.workspace.decision(session, operation, target)
+    const policy = this.records.decision(session, operation, target)
     const abort = new AbortController()
     socket.once('close', () => abort.abort())
     const answer =
@@ -497,7 +500,7 @@ export class AutomationService implements Disposable {
     const allowed = (assetId = target) => {
       const current = this.records.session(id)
       if (!current || socket.destroyed) return false
-      const decision = this.workspace.decision(current, operation, assetId)
+      const decision = this.records.decision(current, operation, assetId)
       if (assetId !== target && this.records.rule(id, operation, assetId) === 'ask') return false
       return decision === 'allow' || (decision === 'ask' && answer === 'once')
     }

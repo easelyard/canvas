@@ -913,6 +913,20 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   })
 })
 
+test('workspace: undoing an edit of a deleted canvas restores nothing and forgets the edit', async (t) => {
+  const f = await fixture(t)
+  const sessionId = await f.start({ preset: 'unsafe' })
+  const { id } = f.store.canvases.save({ name: 'Review', nodes: [] })
+  for (const args of [['take'], ['add', f.terminalId('docs')], ['rename', '--name', 'Renamed']])
+    assert.equal((await f.run(['canvases', args[0]!, id, ...args.slice(1)])).code, 0)
+  f.store.canvases.remove(id)
+  assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId, undo: true }), {
+    restored: 0,
+    skipped: 2,
+  })
+  assert.deepEqual(f.store.automation.edits, [])
+})
+
 test('workspace: managing a new note grants only that note and records its own name', async (t) => {
   const f = await fixture(t)
   const run = (...args: string[]) => f.run(args)

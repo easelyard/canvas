@@ -18,7 +18,13 @@ import {
 } from '../../shared/automation.ts'
 import { newId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { continueSequence, nextSequence } from '../sequence.ts'
-import type { Decision, Edit, Permission, Rule } from '../../shared/operations.ts'
+import {
+  effectiveDecision,
+  type Decision,
+  type Edit,
+  type Permission,
+  type Rule,
+} from '../../shared/operations.ts'
 import { AutomationLog, LOG_SCHEMA } from './log.ts'
 import { Refused } from './refused.ts'
 import type { Store } from '../state.ts'
@@ -324,8 +330,13 @@ export class AutomationRecords {
       .get(id, operation, target)
     return match?.decision as Decision | undefined
   }
+  /** What the session's preset and rules say of an operation on an object ('' for any). */
+  decision(session: AutomationSession, operation: Permission, target: string): Decision {
+    if (isId('terminal', target) && this.terminalBlocked(session.id, target)) return 'deny'
+    return effectiveDecision(session.preset, operation, this.rule(session.id, operation, target))
+  }
   /** An explicit block on this window also covers operations outside its input channel. */
-  terminalBlocked(session: string, terminal: string) {
+  private terminalBlocked(session: string, terminal: string) {
     return !!this.db
       .prepare(
         "SELECT 1 FROM automation_rules WHERE session_id=? AND scope=? AND operation='terminals.read' AND decision='deny'",
