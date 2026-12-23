@@ -109,12 +109,12 @@ async function fixture(t: TestContext) {
     (
       await request('', {
         method: 'PATCH',
-        body: JSON.stringify({ base: store.composer(target)?.content ?? '', content }),
+        body: JSON.stringify({ base: store.contents.composer(target)?.content ?? '', content }),
       })
     ).json()
   const send = async (id = 'send', offset = 0) => {
     const socket = new FakeSocket(),
-      composer = store.composer(target)!
+      composer = store.contents.composer(target)!
     await sendComposer(store, assets, uploads, target.terminalId, socket as never, 'fixture', {
       id,
       offset,
@@ -171,15 +171,18 @@ test('composer attachments survive garbage collection, link into notes without c
     asset = await f.upload()
   await f.edit(`see ${token(asset.id)}`)
   assert(
-    f.store.attachmentReferenced(asset.id),
+    f.store.contents.attachmentReferenced(asset.id),
     'a composer owns its attachment without any canvas',
   )
   await f.edit('cut away')
-  assert(f.store.attachmentReferenced(asset.id), 'a cut attachment stays available for pasting')
+  assert(
+    f.store.contents.attachmentReferenced(asset.id),
+    'a cut attachment stays available for pasting',
+  )
   const note = createTestNote(f.store)
   const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
-  const stored = f.store.attachment(asset.id)!
-  const [inNote] = f.store.referenceNoteFiles(note.id, [stored])!
+  const stored = f.store.contents.attachment(asset.id)!
+  const [inNote] = f.store.contents.referenceNoteFiles(note.id, [stored])!
   assert.equal(inNote!.hash, stored.hash, 'pasting into a note links the same bytes')
   const linked = await (
     await f.request('/file-references', {
@@ -189,12 +192,12 @@ test('composer attachments survive garbage collection, link into notes without c
   ).json()
   assert.equal(linked[0].hash, stored.hash)
   f.store.removeTerminal(f.target.terminalId)
-  assert.equal(f.store.composer(f.target), undefined)
-  assert(f.store.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
+  assert.equal(f.store.contents.composer(f.target), undefined)
+  assert(f.store.contents.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
   f.store.remove('canvas', canvas.id)
-  assert(f.store.attachmentReferenced(inNote!.id))
+  assert(f.store.contents.attachmentReferenced(inNote!.id))
   f.store.remove('note', note.id)
-  assert(!f.store.attachmentReferenced(inNote!.id))
+  assert(!f.store.contents.attachmentReferenced(inNote!.id))
 })
 
 test('sending keeps file references for editor undo until the window closes', async (t) => {
@@ -208,17 +211,17 @@ test('sending keeps file references for editor undo until the window closes', as
     ['check ', "'/inbox/0_error.log'", ' and ', "'/inbox/0_error.log'", '\nnow'],
   ])
   assert.deepEqual([...f.written.values()].map(String), ['boom'])
-  const after = f.store.composer(f.target)!
+  const after = f.store.contents.composer(f.target)!
   assert.equal(after.content, '')
   await f.assets.collect()
   assert.deepEqual(
-    f.store.noteAttachments(after.id).map((file) => file.id),
+    f.store.contents.attachments(after.id).map((file) => file.id),
     [log.id, kept.id],
   )
   await f.edit(`check ${token(log.id)}`)
   assert.equal(f.pasted.length, 1)
   f.store.removeTerminal(f.target.terminalId)
-  assert(!f.store.attachmentReferenced(log.id))
+  assert(!f.store.contents.attachmentReferenced(log.id))
 })
 
 test('only the current section is pasted and its shared attachment survives a restore', async (t) => {
@@ -229,8 +232,8 @@ test('only the current section is pasted and its shared attachment survives a re
   await f.edit(source)
   await f.send('middle', source.indexOf(text))
   assert.deepEqual(f.pasted, [["'/inbox/0_log.txt'"]])
-  assert.equal(f.store.composer(f.target)?.content, ['private', divider, text].join('\n'))
-  assert.equal(f.store.currentComposer(f.target).attachments.length, 1)
+  assert.equal(f.store.contents.composer(f.target)?.content, ['private', divider, text].join('\n'))
+  assert.equal(f.store.contents.currentComposer(f.target).attachments.length, 1)
   await f.edit(source)
   assert.equal(f.pasted.length, 1)
 })
@@ -238,7 +241,7 @@ test('only the current section is pasted and its shared attachment survives a re
 test('a draft changed on another device or emptied is never sent', async (t) => {
   const f = await fixture(t)
   await f.edit('first')
-  const composer = f.store.composer(f.target)!
+  const composer = f.store.contents.composer(f.target)!
   await f.edit('second')
   const socket = new FakeSocket()
   await sendComposer(
@@ -252,7 +255,7 @@ test('a draft changed on another device or emptied is never sent', async (t) => 
   )
   assert.equal(socket.messages.at(-1)?.state, 'failed')
   assert.deepEqual(f.pasted, [])
-  assert.equal(f.store.composer(f.target)?.content, 'second')
+  assert.equal(f.store.contents.composer(f.target)?.content, 'second')
   await f.edit('  ')
   assert.equal((await f.send('blank')).at(-1)?.error, 'draftEmpty')
 })
@@ -264,7 +267,7 @@ test('attachment-only drafts paste as separate paths like a native drop', async 
   await f.edit(`${token(a.id)}\n${token(b.id)}`)
   assert.equal((await f.send()).at(-1)?.state, 'completed')
   assert.deepEqual(f.pasted, [["'/inbox/0_a.txt'", ' ', "'/inbox/1_b.txt'"]])
-  assert.equal(f.store.currentComposer(f.target).content, '')
+  assert.equal(f.store.contents.currentComposer(f.target).content, '')
 })
 
 test('a closed window rejects late draft writes and uploads, and connection removal releases composer files', async (t) => {
@@ -288,24 +291,24 @@ test('a closed window rejects late draft writes and uploads, and connection remo
     404,
   )
   assert.deepEqual(f.store.snapshot().composers, {})
-  assert(!f.store.attachmentReferenced(asset.id))
+  assert(!f.store.contents.attachmentReferenced(asset.id))
   const other = { terminalId: f.store.registerTerminal(f.connection.id, 'space', 'window-b', 'b') },
-    kept = f.store.updateComposer(other, 'draft')
+    kept = f.store.contents.updateComposer(other, 'draft')
   assert(kept.id)
   f.store.remove('runtime', f.connection.id)
-  assert.equal(f.store.composer(other), undefined)
+  assert.equal(f.store.contents.composer(other), undefined)
 })
 
 test('a draft edited during delivery is pasted once but not cleared, and missing bytes stop before pasting', async (t) => {
   const f = await fixture(t),
     asset = await f.upload('a.txt', 'a')
   await f.edit(`send ${token(asset.id)}`)
-  const composer = f.store.composer(f.target)!,
+  const composer = f.store.contents.composer(f.target)!,
     socket = new FakeSocket()
   const uploads = new UploadService(
     {
       captureFilePaste: async () => async (segments: readonly PasteSegment[]) => {
-        f.store.updateComposer(f.target, 'typed during delivery')
+        f.store.contents.updateComposer(f.target, 'typed during delivery')
         f.pasted.push(segments.map((segment) => segment.text))
       },
     } as unknown as TerminalManager,
@@ -325,11 +328,11 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
   })
   assert.equal(socket.messages.at(-1)?.state, 'completed')
   assert.equal(f.pasted.length, 1)
-  assert.equal(f.store.composer(f.target)?.content, 'typed during delivery')
-  assert(f.store.attachmentReferenced(asset.id), 'files stay with the newer draft')
+  assert.equal(f.store.contents.composer(f.target)?.content, 'typed during delivery')
+  assert(f.store.contents.attachmentReferenced(asset.id), 'files stay with the newer draft')
   const missing = await f.upload('gone.txt', 'g')
   await f.edit(token(missing.id))
-  await rm(blobFile(f.root, f.store.attachment(missing.id)!.hash))
+  await rm(blobFile(f.root, f.store.contents.attachment(missing.id)!.hash))
   const failed = await f.send('missing')
   assert.equal(failed.at(-1)?.state, 'failed')
   assert.equal(f.pasted.length, 1, 'nothing is pasted without every file')

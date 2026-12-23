@@ -325,7 +325,8 @@ export class AssetRecords {
 
   private requireBlobs(files: NewFile[]) {
     for (const file of files)
-      if (!this.store.hasBlob(file.hash)) throw new Error('File content is no longer available')
+      if (!this.store.contents.hasBlob(file.hash))
+        throw new Error('File content is no longer available')
   }
 
   private checkFiles(files: NewFile[]) {

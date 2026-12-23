@@ -20,14 +20,17 @@ test('a nested transaction rolls back alone, and is undone with the outer one', 
     }
     outer.commit()
   }
-  assert.deepEqual([store.hasBlob('outer'), store.hasBlob('abandoned')], [true, false])
-  assert.equal(store.hasBlob('inner'), true)
+  assert.deepEqual(
+    [store.contents.hasBlob('outer'), store.contents.hasBlob('abandoned')],
+    [true, false],
+  )
+  assert.equal(store.contents.hasBlob('inner'), true)
   {
     using _outer = store.begin()
     using inner = store.begin()
     add('undone')
     inner.commit()
   }
-  assert.equal(store.hasBlob('undone'), false)
+  assert.equal(store.contents.hasBlob('undone'), false)
   assert.equal(store.db.isTransaction, false)
 })

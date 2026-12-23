@@ -63,7 +63,8 @@ export const canvasesApi = new Hono<AppEnv>()
     const { store } = c.var.app,
       id = c.req.param('node')
     if (!store.note(id)) return c.json({ error: 'Note not found' }, 404)
-    if (store.noteHeld(id)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    if (store.automation.noteHeld(id))
+      return c.json({ error: 'Note is being edited by automation' }, 409)
     store.remove('note', id)
     return c.json({ ok: true })
   })
@@ -147,7 +148,8 @@ export const canvasesApi = new Hono<AppEnv>()
       mark = parseWriteMark(c.req.header('canvas-write')),
       subject = `note/${nodeId}`
     const { base, ...patch } = noteWriteSchema.parse(await c.req.json())
-    if (store.noteHeld(nodeId)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    if (store.automation.noteHeld(nodeId))
+      return c.json({ error: 'Note is being edited by automation' }, 409)
     const note = store.note(nodeId)
     if (!note) return c.json({ error: 'Note not found' }, 404)
     const fresh = order.fresh(mark, subject, Object.keys(patch) as (keyof typeof patch)[])
@@ -228,7 +230,7 @@ export const canvasesApi = new Hono<AppEnv>()
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     const { opacity } = backgroundOpacitySchema.parse(await c.req.json())
     if (!store.canvasView(canvas).background) return c.json({ error: 'Background not found' }, 404)
-    store.setCanvasBackgroundOpacity(id, opacity)
+    store.contents.setCanvasBackgroundOpacity(id, opacity)
     return c.json(store.canvasView(canvas))
   })
   .delete('/api/canvases/:id/background', (c) => {
@@ -236,12 +238,12 @@ export const canvasesApi = new Hono<AppEnv>()
     const id = c.req.param('id')
     const canvas = store.get<Canvas>('canvas', id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-    store.removeCanvasBackground(id)
+    store.contents.removeCanvasBackground(id)
     return c.json(store.canvasView(canvas))
   })
   .get('/api/backgrounds/:id', async (c) => {
     const { store, options } = c.var.app
-    const image = store.getBackground(c.req.param('id'))
+    const image = store.contents.backgroundImage(c.req.param('id'))
     const body = image && (await options.assets?.readBlob(image.hash, image.size))
     if (!image || !body) return c.json({ error: 'Background not found' }, 404)
     const bytes = Buffer.concat(await body.toArray())
@@ -273,7 +275,7 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
     const canvas = await options.assets.storeBytes(image, (hash) => {
       const current = store.get<Canvas>('canvas', id)
       if (!current) return
-      store.setCanvasBackground(
+      store.contents.setCanvasBackground(
         id,
         hash,
         opacity ?? store.canvasView(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,

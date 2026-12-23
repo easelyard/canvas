@@ -146,7 +146,7 @@ test('the terminal directory survives disconnects and ignores late or replaced s
     )
   publish(1)
   const id = f.store.terminalId(connection.id, 'tab')
-  f.store.updateComposer({ terminalId: id }, 'draft')
+  f.store.contents.updateComposer({ terminalId: id }, 'draft')
   f.store.put<Canvas>('canvas', {
     id: 'work',
     name: 'Work',
@@ -161,11 +161,11 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   assert.equal(f.store.registerTerminal(connection.id, 'previous', 'tab', 'Late'), id)
   assert.equal(f.store.directory(connection.id).length, 1)
   assert.equal(f.store.terminalId(connection.id, 'tab'), id)
-  assert.equal(f.store.currentComposer({ terminalId: id }).content, 'draft')
+  assert.equal(f.store.contents.currentComposer({ terminalId: id }).content, 'draft')
   publish(now + 4, false)
   publish(now + 3)
   assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
-  assert.equal(f.store.composer({ terminalId: id }), undefined)
+  assert.equal(f.store.contents.composer({ terminalId: id }), undefined)
   assert.deepEqual(f.store.get<Canvas>('canvas', 'work')!.nodes, [])
   publish(now + 5)
   assert.notEqual(f.store.terminalId(connection.id, 'tab'), id)

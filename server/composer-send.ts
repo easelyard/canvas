@@ -47,7 +47,7 @@ export async function sendComposer(
     return
   }
   const target = { terminalId },
-    composer = store.composer(target)
+    composer = store.contents.composer(target)
   if (
     !composer ||
     composer.id !== parsed.data.composer ||
@@ -63,7 +63,7 @@ export async function sendComposer(
     fail('draftEmpty')
     return
   }
-  const owned = new Map(store.noteAttachments(composer.id).map((asset) => [asset.id, asset]))
+  const owned = new Map(store.contents.attachments(composer.id).map((asset) => [asset.id, asset]))
   const stored = []
   for (const assetId of files) {
     const asset = owned.get(assetId)
@@ -79,7 +79,7 @@ export async function sendComposer(
   }
   const { connection, runtime } = store.requireRuntime(store.requireTerminal(terminalId).runtimeId)
   const current = () => {
-    const draft = store.composer(target)
+    const draft = store.contents.composer(target)
     return draft?.id === composer.id && draft.version === composer.version
   }
   return uploads.sendStored(connection, runtime, terminalId, socket, session, {
@@ -91,7 +91,8 @@ export async function sendComposer(
       // Delivery already happened; a newer draft or storage failure only leaves the draft in place.
       try {
         // Keep file ownership through undo/redo, exactly like cutting a capsule.
-        if (current()) store.updateComposer(target, withoutSection(composer.content, section))
+        if (current())
+          store.contents.updateComposer(target, withoutSection(composer.content, section))
       } catch (error) {
         console.error('Composer delivered but could not be cleared', error)
       }

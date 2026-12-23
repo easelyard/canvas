@@ -159,6 +159,11 @@ export class AutomationRecords {
     this.revision++
   }
 
+  /** Whether a session is editing the note, which keeps people's writes out. */
+  noteHeld(id: string) {
+    return this.edits.some((item) => item.kind === 'note' && item.id === id && item.active)
+  }
+
   summary(): AutomationSummary {
     return {
       revision: this.revision,

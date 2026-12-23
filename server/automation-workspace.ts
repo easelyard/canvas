@@ -889,7 +889,7 @@ export class WorkspaceAutomation {
     }
     if (op.startsWith('composer.')) {
       const owner = target
-      const draft = this.store.currentComposer(owner)
+      const draft = this.store.contents.currentComposer(owner)
       if (op === 'composer.show') {
         // Attachments kept only for the browser's undo history aren't part of this draft.
         const present = new Set(draft.content.matchAll(attachmentTokens).map(([, id]) => id))
@@ -923,7 +923,7 @@ export class WorkspaceAutomation {
         if (!file) throw missing()
         if (draft.content.length + 38 > 200000) throw invalid()
         const [attachment] =
-          this.store.referenceComposerFiles(owner, [
+          this.store.contents.referenceComposerFiles(owner, [
             { hash: file.current.hash, filename: file.path.split('/').at(-1)! },
           ]) ?? []
         if (!attachment) throw missing()
@@ -931,7 +931,7 @@ export class WorkspaceAutomation {
           draft.content.slice(0, section.end) +
           attachmentToken(attachment.id) +
           draft.content.slice(section.end)
-        const view = this.store.updateComposer(owner, content)
+        const view = this.store.contents.updateComposer(owner, content)
         return { draft: view.id, version: view.version, section: index }
       }
       const text = z.string().parse(args.text)
@@ -939,7 +939,10 @@ export class WorkspaceAutomation {
         op === 'composer.append' && draft.content
           ? draft.content + '\n' + divider + '\n' + text
           : text
-      const view = this.store.updateComposer(owner, composerSchema.parse({ content }).content)
+      const view = this.store.contents.updateComposer(
+        owner,
+        composerSchema.parse({ content }).content,
+      )
       return { draft: view.id, version: view.version }
     }
     const recording = recordings?.current?.(id)
@@ -1013,8 +1016,8 @@ export class WorkspaceAutomation {
         name: note.title,
         content: before,
         version: version(before),
-        attachments: this.store
-          .noteAttachments(id)
+        attachments: this.store.contents
+          .attachments(id)
           .map(({ id, filename, size }) => ({ id, filename, size })),
       }
     if (op === 'notes.take') {

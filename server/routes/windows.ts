@@ -43,13 +43,18 @@ export const windowsApi = new Hono<AppEnv>()
     const target = { terminalId: c.req.param('terminalId') }
     const mark = parseWriteMark(c.req.header('canvas-write'))
     const subject = `composer/${target.terminalId}`
-    if (!store.acceptsWindow(target)) return c.json({ error: 'Window not found' }, 404)
+    if (!store.terminal(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
     const { base, content } = composerWriteSchema.parse(await c.req.json())
     if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!order.fresh(mark, subject, ['content']).length)
-      return c.json(store.currentComposer(target))
-    const merged = reconcileText('composer', base, content, store.composer(target)?.content ?? '')
-    const view = store.updateComposer(target, composerSchema.shape.content.parse(merged))
+      return c.json(store.contents.currentComposer(target))
+    const merged = reconcileText(
+      'composer',
+      base,
+      content,
+      store.contents.composer(target)?.content ?? '',
+    )
+    const view = store.contents.updateComposer(target, composerSchema.shape.content.parse(merged))
     order.record(mark, subject, ['content'])
     return c.json(view)
   })
@@ -61,7 +66,7 @@ export const windowsApi = new Hono<AppEnv>()
       .parse(await c.req.json())
     const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
-    const assets = store.referenceComposerFiles(target, files)
+    const assets = store.contents.referenceComposerFiles(target, files)
     return assets ? c.json(assets) : c.json({ error: 'Window or file not found' }, 404)
   })
   .get(`${terminalPath}/pane-map`, async (c) => {
@@ -273,7 +278,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
     const { store, options } = c.var.app
     const target = { terminalId: c.req.param('terminalId') }
     if (store.automation.takeover(target)) return c.json(taken, 409)
-    if (!store.acceptsWindow(target) || !options.assets)
+    if (!store.terminal(target.terminalId) || !options.assets)
       return c.json({ error: 'Window not found' }, 404)
     const input = z
       .object({
@@ -288,7 +293,7 @@ export const windowsUploadApi = new Hono<AppEnv>().post(
         options.assets,
         input,
         { composer: target },
-        () => store.acceptsWindow(target) && !store.automation.takeover(target),
+        () => !!store.terminal(target.terminalId) && !store.automation.takeover(target),
         c.req.raw,
         c.var.session,
       ),

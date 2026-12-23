@@ -747,7 +747,7 @@ test('staging creation, write and commit failures fail the CLI and clean partial
         await waitFor(() => f.observations.aborted === 1, 'failed staging upload was not aborted')
         assert.deepEqual(await partials(f.root), [])
       }
-      assert.deepEqual(f.store.attachmentIds(), [])
+      assert.deepEqual(f.store.contents.attachmentIds(), [])
     })
   }
 })

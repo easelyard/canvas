@@ -144,7 +144,7 @@ test('a failed endpoint change preserves the original terminal and draft', (t) =
   const store = new Store(':memory:')
   t.after(() => store.close())
   const terminalId = setup(store)
-  store.updateComposer({ terminalId }, 'draft')
+  store.contents.updateComposer({ terminalId }, 'draft')
   store.db.exec(
     "CREATE TRIGGER stop_cleanup BEFORE DELETE ON documents WHEN OLD.kind='composer' BEGIN SELECT RAISE(ABORT,'failed cleanup'); END",
   )
@@ -154,7 +154,7 @@ test('a failed endpoint change preserves the original terminal and draft', (t) =
   )
   assert.equal(store.requireRuntime(runtime.id).runtime.herdrSocket, runtime.herdrSocket)
   assert.equal(store.terminalId(runtime.id, 'window'), terminalId)
-  assert.equal(store.currentComposer({ terminalId }).content, 'draft')
+  assert.equal(store.contents.currentComposer({ terminalId }).content, 'draft')
 })
 
 test('existing transport identity must match the requested endpoint', async (t) => {

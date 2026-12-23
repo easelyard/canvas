@@ -974,7 +974,7 @@ test('workspace: drafts append a private section and note rewrites need takeover
   const f = await fixture(t)
   const session = await f.start({ preset: 'unsafe' })
   const terminal = f.terminalId('build')
-  f.store.updateComposer(target(f, 'build'), 'private')
+  f.store.contents.updateComposer(target(f, 'build'), 'private')
   const show = ['composer', 'show', terminal]
   const edit = ['composer', 'append', terminal, '--text', 'draft']
   assert.equal((await f.run(edit)).code, 1)
@@ -991,12 +991,15 @@ test('workspace: drafts append a private section and note rewrites need takeover
   const append = await f.run(edit)
   assert.equal(append.code, 0, append.stderr)
   assert.doesNotMatch(append.stdout, /private/u)
-  assert.equal(f.store.composer(target(f, 'build'))?.content, 'private\n\uFFFC---\uFFFC\ndraft')
+  assert.equal(
+    f.store.contents.composer(target(f, 'build'))?.content,
+    'private\n\uFFFC---\uFFFC\ndraft',
+  )
   const seen = JSON.parse((await f.run(show)).stdout)
-  assert.equal(seen.content, f.store.composer(target(f, 'build'))?.content)
-  f.store.updateComposer(target(f, 'build'), '')
-  f.store.updateComposer(target(f, 'build'), 'new')
-  const current = f.store.updateComposer(target(f, 'build'), 'newer')
+  assert.equal(seen.content, f.store.contents.composer(target(f, 'build'))?.content)
+  f.store.contents.updateComposer(target(f, 'build'), '')
+  f.store.contents.updateComposer(target(f, 'build'), 'new')
+  const current = f.store.contents.updateComposer(target(f, 'build'), 'newer')
   assert.equal(seen.version, current.version)
   const stale = await f.run([
     'composer',
@@ -1010,7 +1013,7 @@ test('workspace: drafts append a private section and note rewrites need takeover
     'old',
   ])
   assert.equal(stale.code, 1)
-  assert.equal(f.store.composer(target(f, 'build'))?.content, 'newer')
+  assert.equal(f.store.contents.composer(target(f, 'build'))?.content, 'newer')
   assert.equal((await f.run(['terminals', 'take', f.terminalId('origin')])).code, 1)
   assert(await f.automation.setGrant(session, target(f, 'build'), 'deny'))
   assert.equal((await f.run(['recording', 'status', terminal])).code, 1)

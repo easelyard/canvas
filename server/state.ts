@@ -8,17 +8,16 @@ import { dirname } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
-import { newId, type TerminalRef } from '../shared/ids.ts'
+import { newId } from '../shared/ids.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
 import { AccessRecords, ACCESS_SCHEMA } from './access-records.ts'
-import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
+import { ContentRecords, CONTENT_SCHEMA } from './content-records.ts'
+import { AssetRecords, ASSET_SCHEMA } from './asset-records.ts'
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
-import { safeFilename } from './assets.ts'
 import { assetCardSize } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
-import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
 import {
   orderedIds,
@@ -39,11 +38,7 @@ import {
   defaultNoteLayout,
   type NoteNode,
   type CanvasNode,
-  type Attachment,
-  type AttachmentContext,
-  type StoredFile,
   type Composer,
-  type ComposerView,
   isTerminalNode,
   canvasSchema,
   type Canvas,
@@ -77,6 +72,7 @@ export class Store extends EventEmitter {
   revision = 0
   private removals = new Map<string, RemovedCard>()
   readonly access: AccessRecords
+  readonly contents: ContentRecords
   readonly assets: AssetRecords
   readonly automation: AutomationRecords
   private readonly directories = new Map<string, DirectorySpace[]>()
@@ -96,13 +92,7 @@ export class Store extends EventEmitter {
         'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON',
         'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
         ...ACCESS_SCHEMA,
-        // Every stored byte is a content-addressed blob; owners reference its hash.
-        'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
-        "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
-        'CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, filename TEXT NOT NULL, blob_hash TEXT NOT NULL REFERENCES blobs(hash), created_at INTEGER NOT NULL)',
-        'CREATE INDEX IF NOT EXISTS attachments_blob ON attachments(blob_hash)',
-        'CREATE TABLE IF NOT EXISTS note_attachments (note_id TEXT NOT NULL, attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, PRIMARY KEY(note_id,attachment_id))',
-        'CREATE INDEX IF NOT EXISTS note_attachments_attachment ON note_attachments(attachment_id)',
+        ...CONTENT_SCHEMA,
         ...ASSET_SCHEMA,
         ...AUTOMATION_SCHEMA,
         ...DEVICE_SCHEMA,
@@ -116,6 +106,7 @@ export class Store extends EventEmitter {
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
     for (const { id, spaces } of this.list<Directory>('directory')) this.indexDirectory(id, spaces)
     this.access = new AccessRecords(this)
+    this.contents = new ContentRecords(this)
     this.assets = new AssetRecords(this)
     this.automation = new AutomationRecords(this)
     this.presence = new Presence(this)
@@ -149,12 +140,17 @@ export class Store extends EventEmitter {
       },
     }
   }
-  private upsert(kind: string, id: string, value: unknown) {
+  /** Writes a document in the caller's transaction, which also publishes the change. */
+  upsert(kind: string, id: string, value: unknown) {
     this.db
       .prepare(
         'INSERT INTO documents(kind,id,body) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body',
       )
       .run(kind, id, JSON.stringify(value))
+  }
+  /** Deletes a document as `upsert` writes one. */
+  erase(kind: string, id: string) {
+    this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?').run(kind, id)
   }
   list<T>(kind: string): T[] {
     return this.db
@@ -372,7 +368,6 @@ export class Store extends EventEmitter {
   }
   remove(kind: string, id: string) {
     if (kind === 'note') return this.removeNote(id)
-    const erase = this.db.prepare('DELETE FROM documents WHERE kind=? AND id=?')
     if (kind === 'runtime' || kind === 'connection') {
       const ids =
         kind === 'runtime'
@@ -384,11 +379,11 @@ export class Store extends EventEmitter {
         if (kind === 'connection') {
           this.access.revokeConnection(id)
           this.automation.removeConnection(id)
-          erase.run(kind, id)
+          this.erase(kind, id)
         } else this.automation.removeRuntime(id)
-        for (const runtimeId of ids) erase.run('runtime', runtimeId)
+        for (const runtimeId of ids) this.erase('runtime', runtimeId)
       })
-    } else erase.run(kind, id)
+    } else this.erase(kind, id)
     if (kind === 'canvas') {
       this.forgetRemovals((item) => item.canvasId === id)
       this.presence.forgetCanvas(id)
@@ -424,18 +419,16 @@ export class Store extends EventEmitter {
   }
   private writeDirectory(runtimeId: string, spaces: DirectorySpace[], closed: Set<string>) {
     if (spaces.length) this.upsert('directory', runtimeId, { id: runtimeId, spaces })
-    else this.db.prepare("DELETE FROM documents WHERE kind='directory' AND id=?").run(runtimeId)
+    else this.erase('directory', runtimeId)
     if (closed.size) {
       for (const canvas of this.list<Canvas>('canvas')) {
         const nodes = canvas.nodes.filter((n) => !closed.has(n.id))
         if (nodes.length !== canvas.nodes.length)
           this.upsert('canvas', canvas.id, { ...canvas, nodes })
       }
-      const remove = this.db.prepare(
-        "DELETE FROM documents WHERE kind IN ('window-size','window-read') AND id=?",
-      )
-      for (const id of closed) remove.run(id)
-      this.removeComposers((c) => closed.has(c.terminalId))
+      for (const id of closed)
+        for (const kind of ['window-size', 'window-read']) this.erase(kind, id)
+      this.contents.removeComposers(closed)
       this.automation.removeWindows(runtimeId, [...closed])
     }
   }
@@ -548,10 +541,10 @@ export class Store extends EventEmitter {
         .map((note) => ({
           ...defaultNoteLayout,
           ...note,
-          attachments: this.noteAttachments(note.id),
+          attachments: this.contents.attachments(note.id),
         })),
-      overviewBackground: this.canvasView(this.get<Canvas>('canvas', 'overview')!).background,
-      workingSetBackground: this.canvasView(this.get<Canvas>('canvas', 'working-set')!).background,
+      overviewBackground: this.contents.canvasBackground('overview'),
+      workingSetBackground: this.contents.canvasBackground('working-set'),
       windowSizes: Object.fromEntries(
         this.list<WindowSize & { id: string }>('window-size').map(({ id, width, height }) => [
           id,
@@ -561,7 +554,7 @@ export class Store extends EventEmitter {
       composers: Object.fromEntries(
         this.list<Composer>('composer').map((composer) => [
           composer.terminalId,
-          this.composerView(composer),
+          this.contents.composerView(composer),
         ]),
       ),
       windowReads: Object.fromEntries(
@@ -628,9 +621,6 @@ export class Store extends EventEmitter {
     assets = this.cardAssets([canvas]),
     notes?: Map<string, Note>,
   ): CanvasView {
-    const background = this.db
-      .prepare('SELECT image_id, opacity FROM canvas_backgrounds WHERE canvas_id=?')
-      .get(canvas.id)
     return {
       ...canvas,
       nodes: canvas.nodes.flatMap((node): CanvasView['nodes'] => {
@@ -640,16 +630,11 @@ export class Store extends EventEmitter {
         }
         if (node.type === 'note') {
           const note = notes ? notes.get(node.id) : this.note(node.id)
-          return note ? [{ ...node, ...note, attachments: this.noteAttachments(node.id) }] : []
+          return note ? [{ ...node, ...note, attachments: this.contents.attachments(node.id) }] : []
         }
         return [{ ...node, ...this.windowSize(node.id) }]
       }),
-      background: background
-        ? {
-            url: `/api/backgrounds/${String(background.image_id)}`,
-            opacity: Number(background.opacity),
-          }
-        : null,
+      background: this.contents.canvasBackground(canvas.id),
     }
   }
   /** Compare only edited geometry, then publish one committed layout snapshot. */
@@ -726,8 +711,8 @@ export class Store extends EventEmitter {
 
   private removeNote(id: string) {
     using transaction = this.begin()
-    this.db.prepare("DELETE FROM documents WHERE kind='note' AND id=?").run(id)
-    this.db.prepare('DELETE FROM note_attachments WHERE note_id=?').run(id)
+    this.erase('note', id)
+    this.contents.releaseAttachments(id)
     for (const canvas of this.list<Canvas>('canvas')) {
       const nodes = canvas.nodes.filter((node) => node.type !== 'note' || node.id !== id)
       if (nodes.length !== canvas.nodes.length)
@@ -769,29 +754,6 @@ export class Store extends EventEmitter {
     return { canvas, added }
   }
 
-  /** Records an attachment with its owning note or composer; false once that owner is gone. */
-  commitAttachment(attachment: Attachment, context: AttachmentContext): boolean {
-    if ('staged' in context) return false
-    using transaction = this.begin()
-    let owner: string
-    if ('composer' in context) {
-      if (!this.acceptsWindow(context.composer)) return false
-      owner = this.ensureComposer(context.composer).id
-    } else {
-      if (this.noteHeld(context.noteId) || !this.hasNote(context.noteId)) return false
-      owner = context.noteId
-    }
-    this.db
-      .prepare('INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)')
-      .run(attachment.id, attachment.filename, attachment.hash, attachment.createdAt)
-    this.db
-      .prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
-      .run(owner, attachment.id)
-    transaction.commit()
-    this.changed()
-    return true
-  }
-
   /** Shows an Asset on a custom canvas, once; a second request keeps the existing card. */
   addAssetCard(canvasId: string, assetId: string, position: { x: number; y: number }): Canvas {
     using transaction = this.begin()
@@ -821,236 +783,15 @@ export class Store extends EventEmitter {
       .run(JSON.stringify(canvas), canvas.id)
   }
 
-  noteHeld(id: string) {
-    return this.automation.edits.some(
-      (item) => item.kind === 'note' && item.id === id && item.active,
-    )
-  }
   hasNote(noteId: string): boolean {
     return !!this.db.prepare("SELECT 1 FROM documents WHERE kind='note' AND id=?").get(noteId)
   }
 
-  /** New attachments of stored content, without copying bytes; undefined if some content is gone. */
-  private referenceFiles(owner: string, files: readonly StoredFile[]): Attachment[] | undefined {
-    if (files.some((file) => !this.hasBlob(file.hash))) return
-    const insert = this.db.prepare(
-      'INSERT INTO attachments(id,filename,blob_hash,created_at) VALUES(?,?,?,?)',
-    )
-    const link = this.db.prepare('INSERT INTO note_attachments(note_id,attachment_id) VALUES(?,?)')
-    return files.map((file) => {
-      const id = randomUUID()
-      insert.run(id, safeFilename(file.filename), file.hash, Date.now())
-      link.run(owner, id)
-      return this.attachment(id)!
-    })
-  }
-
-  referenceNoteFiles(noteId: string, files: readonly StoredFile[]): Attachment[] | undefined {
-    using transaction = this.begin()
-    if (!this.hasNote(noteId)) return
-    const assets = this.referenceFiles(noteId, files)
-    if (!assets) return
-    transaction.commit()
-    this.changed()
-    return assets
-  }
-
-  acceptsWindow({ terminalId }: TerminalRef) {
-    return this.terminals.has(terminalId)
-  }
   markWindowRead(id: string) {
     if (!this.terminal(id)) return
     const at = (this.lastRead = Math.max(Date.now(), this.lastRead + 1))
     this.upsert('window-read', id, { id, at })
     this.changed()
-  }
-  composer(target: TerminalRef): Composer | undefined {
-    return this.get<Composer>('composer', target.terminalId)
-  }
-  /** The stored draft, or the empty one of a window that has none. */
-  currentComposer(target: TerminalRef): ComposerView {
-    return this.composerView(
-      this.composer(target) ?? { id: '', ...target, content: '', version: 0 },
-    )
-  }
-  composerView(composer: Composer): ComposerView {
-    return { ...composer, attachments: this.noteAttachments(composer.id) }
-  }
-  /** Callers own the transaction; the document is created only when content or files need an owner. */
-  private ensureComposer(target: TerminalRef): Composer {
-    const existing = this.composer(target)
-    if (existing) return existing
-    const composer: Composer = {
-      id: randomUUID(),
-      terminalId: target.terminalId,
-      content: '',
-      version: 0,
-    }
-    this.writeComposer(composer)
-    return composer
-  }
-  private writeComposer(composer: Composer) {
-    this.upsert('composer', composer.terminalId, composer)
-  }
-  /** An empty draft without retained files has nothing left to own. */
-  private releaseEmptyComposer(composer: Composer): boolean {
-    if (
-      composer.content ||
-      this.db.prepare('SELECT 1 FROM note_attachments WHERE note_id=?').get(composer.id)
-    )
-      return false
-    this.db.prepare("DELETE FROM documents WHERE kind='composer' AND id=?").run(composer.terminalId)
-    return true
-  }
-  private removeComposers(matches: (composer: Composer) => boolean): boolean {
-    let removed = false
-    for (const composer of this.list<Composer>('composer')) {
-      if (!matches(composer)) continue
-      this.db.prepare('DELETE FROM note_attachments WHERE note_id=?').run(composer.id)
-      this.db
-        .prepare("DELETE FROM documents WHERE kind='composer' AND id=?")
-        .run(composer.terminalId)
-      removed = true
-    }
-    return removed
-  }
-  updateComposer(target: TerminalRef, content: string): ComposerView {
-    using transaction = this.begin()
-    let composer: Composer
-    if (!this.acceptsWindow(target)) throw new Error('Window not found')
-    const current = this.composer(target)
-    if (current?.content === content || (!current && !content)) {
-      return this.currentComposer(target)
-    }
-    composer = {
-      ...(current ?? { id: randomUUID(), ...target, version: 0 }),
-      content,
-      version: (current?.version ?? 0) + 1,
-    }
-    this.writeComposer(composer)
-    if (this.releaseEmptyComposer(composer)) composer = { ...composer, id: '' }
-    transaction.commit()
-    this.changed()
-    return this.composerView(composer)
-  }
-  referenceComposerFiles(
-    target: TerminalRef,
-    files: readonly StoredFile[],
-  ): Attachment[] | undefined {
-    using transaction = this.begin()
-    if (!this.acceptsWindow(target)) return
-    const assets = this.referenceFiles(this.ensureComposer(target).id, files)
-    if (!assets) return
-    transaction.commit()
-    this.changed()
-    return assets
-  }
-  noteAttachments(noteId: string): Attachment[] {
-    return this.db
-      .prepare(
-        'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash JOIN note_attachments n ON n.attachment_id=f.id WHERE n.note_id=? ORDER BY f.rowid',
-      )
-      .all(noteId)
-      .map((row) => this.attachmentFromRow(row))
-  }
-
-  attachment(id: string): Attachment | undefined {
-    const row = this.db
-      .prepare(
-        'SELECT f.*, b.size FROM attachments f JOIN blobs b ON b.hash=f.blob_hash WHERE f.id=?',
-      )
-      .get(id)
-    return row ? this.attachmentFromRow(row) : undefined
-  }
-
-  private attachmentFromRow(row: Record<string, unknown>): Attachment {
-    return {
-      id: String(row.id),
-      filename: String(row.filename),
-      size: Number(row.size),
-      hash: String(row.blob_hash),
-      mime: getMimeType(String(row.filename)) || 'application/octet-stream',
-      createdAt: Number(row.created_at),
-    }
-  }
-
-  attachmentIds(): string[] {
-    return this.db
-      .prepare('SELECT id FROM attachments')
-      .all()
-      .map((row) => String(row.id))
-  }
-
-  attachmentReferenced(id: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM note_attachments WHERE attachment_id=?').get(id)
-  }
-
-  removeAttachmentIfUnreferenced(id: string): boolean {
-    if (this.attachmentReferenced(id)) return false
-    return this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
-  }
-
-  setCanvasBackground(canvasId: string, hash: string, opacity: number) {
-    this.db
-      .prepare(
-        'INSERT INTO canvas_backgrounds(canvas_id,image_id,opacity,blob_hash) VALUES(?,?,?,?) ON CONFLICT(canvas_id) DO UPDATE SET image_id=excluded.image_id, opacity=excluded.opacity, blob_hash=excluded.blob_hash',
-      )
-      .run(canvasId, randomUUID(), opacity, hash)
-    this.changed()
-  }
-  setCanvasBackgroundOpacity(canvasId: string, opacity: number) {
-    this.db
-      .prepare('UPDATE canvas_backgrounds SET opacity=? WHERE canvas_id=?')
-      .run(opacity, canvasId)
-    this.changed()
-  }
-  removeCanvasBackground(canvasId: string) {
-    this.db.prepare('DELETE FROM canvas_backgrounds WHERE canvas_id=?').run(canvasId)
-    this.changed()
-  }
-  getBackground(imageId: string): { hash: string; size: number } | undefined {
-    const row = this.db
-      .prepare(
-        'SELECT b.hash, b.size FROM canvas_backgrounds c JOIN blobs b ON b.hash=c.blob_hash WHERE c.image_id=?',
-      )
-      .get(imageId)
-    return row ? { hash: String(row.hash), size: Number(row.size) } : undefined
-  }
-  /** Records stored content; its owner is recorded next, under the same blob lock. */
-  recordBlob(hash: string, size: number) {
-    this.db
-      .prepare('INSERT OR IGNORE INTO blobs(hash,size,created_at) VALUES(?,?,?)')
-      .run(hash, size, Date.now())
-  }
-  blobSize(hash: string): number | undefined {
-    const row = this.db.prepare('SELECT size FROM blobs WHERE hash=?').get(hash)
-    return row ? Number(row.size) : undefined
-  }
-  hasBlob(hash: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM blobs WHERE hash=?').get(hash)
-  }
-  private static readonly blobOwners = [
-    'SELECT 1 FROM attachments WHERE blob_hash=b.hash',
-    'SELECT 1 FROM canvas_backgrounds WHERE blob_hash=b.hash',
-    ASSET_BLOB_OWNER,
-  ]
-  /** Stored content no owner references; staged downloads are the store's own references. */
-  unreferencedBlobs(): string[] {
-    return this.db
-      .prepare(
-        `SELECT hash FROM blobs b WHERE ${Store.blobOwners.map((owner) => `NOT EXISTS (${owner})`).join(' AND ')}`,
-      )
-      .all()
-      .map((row) => String(row.hash))
-  }
-  removeBlobIfUnreferenced(hash: string): boolean {
-    return (
-      this.db
-        .prepare(
-          `DELETE FROM blobs AS b WHERE hash=? AND ${Store.blobOwners.map((owner) => `NOT EXISTS (${owner})`).join(' AND ')}`,
-        )
-        .run(hash).changes > 0
-    )
   }
   close() {
     this.emit('close')

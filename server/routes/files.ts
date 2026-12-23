@@ -19,7 +19,7 @@ import type { AppEnv, RouteContext } from './context.ts'
 function mediaReaders(store: RouteContext['store'], options: RouteContext['options']) {
   async function blob(hash: string, filename: string, download: boolean) {
     if (!isBlobHash(hash) || !options.assets) return
-    const size = store.blobSize(hash)
+    const size = store.contents.blobSize(hash)
     const body = size === undefined ? undefined : await options.assets.readBlob(hash, size)
     if (!body || size === undefined) return
     const mime = getMimeType(filename) || 'application/octet-stream'
@@ -66,7 +66,7 @@ function mediaReaders(store: RouteContext['store'], options: RouteContext['optio
     }
     const backgroundMatch = /^\/api\/backgrounds\/([A-Za-z0-9_-]{1,150})$/u.exec(path)
     if (backgroundMatch) {
-      const image = store.getBackground(backgroundMatch[1]!)
+      const image = store.contents.backgroundImage(backgroundMatch[1]!)
       const body = image && (await options.assets?.readBlob(image.hash, image.size))
       if (!image || !body) return
       const bytes = Buffer.concat(await body.toArray())
@@ -147,8 +147,9 @@ export const filesApi = new Hono<AppEnv>()
       .strict()
       .parse(await c.req.json())
     const noteId = c.req.param('note')
-    if (store.noteHeld(noteId)) return c.json({ error: 'Note is being edited by automation' }, 409)
-    const assets = store.referenceNoteFiles(noteId, input.files)
+    if (store.automation.noteHeld(noteId))
+      return c.json({ error: 'Note is being edited by automation' }, 409)
+    const assets = store.contents.referenceNoteFiles(noteId, input.files)
     return assets ? c.json(assets) : c.json({ error: 'Note or file not found' }, 404)
   })
   .get('/api/downloads/:ticket', async (c) => {
@@ -227,7 +228,8 @@ export const filesUploadApi = new Hono<AppEnv>()
   .post('/api/notes/:note/files', requireSession, requireFileBytes, async (c) => {
     const { store, options } = c.var.app
     const noteId = c.req.param('note')
-    if (store.noteHeld(noteId)) return c.json({ error: 'Note is being edited by automation' }, 409)
+    if (store.automation.noteHeld(noteId))
+      return c.json({ error: 'Note is being edited by automation' }, 409)
     if (!store.hasNote(noteId) || !options.assets) return c.json({ error: 'Note not found' }, 404)
     const input = z
       .object({
@@ -242,7 +244,7 @@ export const filesUploadApi = new Hono<AppEnv>()
         options.assets,
         input,
         { noteId },
-        () => store.hasNote(noteId) && !store.noteHeld(noteId),
+        () => store.hasNote(noteId) && !store.automation.noteHeld(noteId),
         c.req.raw,
         c.var.session,
       ),

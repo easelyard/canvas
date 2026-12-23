@@ -7,7 +7,7 @@ import { getMimeType } from 'hono/utils/mime'
 import type { Attachment, AttachmentContext, FileOrigin, StagedFrom } from './model.ts'
 import type { Store } from './state.ts'
 
-function safeFilename(value: string): string {
+export function safeFilename(value: string): string {
   if (
     !value ||
     Buffer.byteLength(value, 'utf8') > 255 ||
@@ -171,7 +171,7 @@ export class AssetStore {
               await rename(partial, path)
               await syncDirectory(join(this.blobs, hash.slice(0, 2)))
             }
-            this.store.recordBlob(hash, size)
+            this.store.contents.recordBlob(hash, size)
             try {
               return await reference(hash, size)
             } catch (error) {
@@ -276,7 +276,7 @@ export class AssetStore {
               ...(context.origin ? { originPreview: true } : {}),
             }
             if (temporary) this.stage(attachment, context.origin, context.staged)
-            else if (!this.store.commitAttachment(attachment, context))
+            else if (!this.store.contents.commitAttachment(attachment, context))
               throw new Error('File destination no longer exists')
             return { ...attachment, temporary }
           })
@@ -338,7 +338,7 @@ export class AssetStore {
   ): Promise<{ body: Readable; attachment: Attachment } | undefined> {
     if (this.closed) return undefined
     await this.initialize()
-    const attachment = this.store.attachment(id)
+    const attachment = this.store.contents.attachment(id)
     const body = attachment && (await this.readBlob(attachment.hash, attachment.size, range))
     return body ? { body, attachment } : undefined
   }
@@ -386,11 +386,11 @@ export class AssetStore {
 
   /** Removes attachments nothing owns, then blobs nothing references, each under its lock. */
   async collect() {
-    for (const id of this.store.attachmentIds()) {
+    for (const id of this.store.contents.attachmentIds()) {
       if (this.closed) return
-      this.store.removeAttachmentIfUnreferenced(id)
+      this.store.contents.removeAttachmentIfUnreferenced(id)
     }
-    for (const hash of this.store.unreferencedBlobs()) {
+    for (const hash of this.store.contents.unreferencedBlobs()) {
       if (this.closed) return
       // A reference written since the query keeps the blob.
       await this.locked(hash, () => this.releaseIfUnowned(hash))
@@ -401,7 +401,8 @@ export class AssetStore {
   private async releaseIfUnowned(hash: string) {
     if (this.holds.has(hash)) return
     if (this.stagedFiles.values().some((staged) => staged.attachment.hash === hash)) return
-    if (this.store.removeBlobIfUnreferenced(hash)) await rm(this.blobPath(hash), { force: true })
+    if (this.store.contents.removeBlobIfUnreferenced(hash))
+      await rm(this.blobPath(hash), { force: true })
   }
 
   private initialize(): Promise<void> {
@@ -416,7 +417,7 @@ export class AssetStore {
       for (const prefix of await readdir(this.blobs))
         if (/^[0-9a-f]{2}$/u.test(prefix))
           for (const hash of await readdir(join(this.blobs, prefix)))
-            if (isBlobHash(hash) && hash.startsWith(prefix) && !this.store.hasBlob(hash))
+            if (isBlobHash(hash) && hash.startsWith(prefix) && !this.store.contents.hasBlob(hash))
               await this.locked(hash, () => rm(join(this.blobs, prefix, hash), { force: true }))
       await this.collect()
     })()
@@ -446,5 +447,3 @@ async function privateDirectory(path: string) {
   )
     throw new Error('File storage directory is not private')
 }
-
-export { safeFilename }
