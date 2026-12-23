@@ -2,7 +2,10 @@ import type { FilePreview } from './file-preview.ts'
 import type { Size } from './image-zoom.ts'
 import { castControlBar } from './cast.ts'
 
-const header = 46 // with the dialog's border
+const border = 2
+const header = 45 // with its divider, as the stepper's bar
+/** What is round a picture: the padding of its stage, and the frame of its viewer. */
+const stage = 18
 const stepperBar = 45
 
 /**
@@ -31,15 +34,16 @@ export function previewSize(shown: {
   if (!natural) return { width, height }
   // A picture's zoom bar floats over it; a recording's controls lie under it and do not scale.
   const controls = kind === 'cast' ? castControlBar : 0
-  const chrome = header + (shown.stepper ? stepperBar : 0) + controls
+  const sides = border + stage
+  const chrome = sides + header + (shown.stepper ? stepperBar : 0) + controls
   const picture = { width: natural.width, height: Math.max(1, natural.height - controls) }
   const scale = Math.min(
     1,
-    Math.max(1, width - 2) / picture.width,
+    Math.max(1, width - sides) / picture.width,
     Math.max(1, height - chrome) / picture.height,
   )
   return within({
-    width: Math.max(300, picture.width * scale + 2),
+    width: Math.max(300, picture.width * scale + sides),
     height: Math.max(126, picture.height * scale + chrome),
   })
 }

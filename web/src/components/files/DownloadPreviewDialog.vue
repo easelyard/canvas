@@ -132,7 +132,7 @@ async function keep() {
     keeping.value = false
   }
 }
-const menu = computed<DropdownMenuItem[]>(() =>
+const more = computed<DropdownMenuItem[]>(() =>
   staged.value && assetsEnabled.value
     ? [{ label: t('assets.saveAsAsset'), icon: 'i-lucide-package-plus', onSelect: keep }]
     : [],
@@ -210,7 +210,7 @@ onUnmounted(() => discardFrames('pdf:dialog:'))
         v-model:expanded="expanded"
         :preview="preview"
         :tools="tools"
-        :menu="menu"
+        :more="more"
         :position="position"
         :count="count"
         :compact="compact"

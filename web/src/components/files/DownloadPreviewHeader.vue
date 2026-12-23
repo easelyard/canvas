@@ -22,8 +22,8 @@ const props = defineProps<{
   preview: DownloadPreview
   /** Shortcuts for the text shown, each named by its `slot`. */
   tools: DropdownMenuItem[]
-  /** What only the menu offers. */
-  menu: DropdownMenuItem[]
+  /** What else can be done: buttons, or items of a compact header's menu. */
+  more: DropdownMenuItem[]
   /** Where the file stands among the `count` beside it. */
   position: number
   count: number
@@ -54,7 +54,7 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
           onSelect: () => emit('download'),
         },
       ]),
-  ...props.menu,
+  ...props.more,
   {
     label: t(expanded.value ? 'panels.preview.exitFullscreen' : 'panels.preview.fullscreen'),
     icon: expanded.value ? 'i-lucide-minimize' : 'i-lucide-maximize',
@@ -115,6 +115,16 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
               <TextPreviewActions v-if="showShortcut(slot!)" :items="tools" :only="slot" />
             </template>
           </ToolTransition>
+          <template v-if="!compact && !preparing">
+            <UButton
+              v-for="item in more"
+              :key="item.label"
+              :icon="item.icon"
+              :aria-label="item.label"
+              :title="item.label"
+              @click="item.onSelect"
+            />
+          </template>
           <FileStepper
             v-if="!compact && count > 1 && !preparing"
             :position="position"
