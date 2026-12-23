@@ -32,7 +32,7 @@ export const noteOwner = (noteId: string): NoteOwner => ({
   key: noteId,
   path: `/api/notes/${segment(noteId)}`,
 })
-interface NoteUpload extends NoteRange {
+export interface NoteUpload extends NoteRange {
   controller: AbortController
   uploading: boolean
   name: string

@@ -1,24 +1,17 @@
-import { copyText } from '../clipboard.ts'
-import {
-  clipboardText,
-  noteClipboard,
-  NOTE_CLIPBOARD_TYPE,
-} from '../../utils/notes/note-clipboard.ts'
+import { sectionAt } from '../../../../shared/sections.ts'
 import { apiContext } from '../../api/api.ts'
-import { reportDownloadError } from '../files/downloads.ts'
 import type { Attachment } from '../../api/types.ts'
-import { divider, sectionAt } from '../../../../shared/sections.ts'
+import { copiedNote } from '../../utils/notes/note-clipboard.ts'
+import { copyText } from '../clipboard.ts'
+import { reportDownloadError } from '../files/downloads.ts'
 
-export function copyNote(content: string, attachments: Attachment[] = [], offset?: number) {
+/** Copy a whole note, or its section at `offset`. */
+export function copyNote(content: string, attachments: Attachment[], offset?: number) {
   const value = offset === undefined ? content : sectionAt(content, offset).text
   if (!value) return
   try {
-    const note = noteClipboard(value, attachments, apiContext())
-    const formats =
-      value.includes(divider) || note.parts.some((part) => typeof part !== 'string')
-        ? { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) }
-        : undefined
-    void copyText(clipboardText(note), formats)
+    const { text, formats } = copiedNote(value, attachments, apiContext())
+    void copyText(text, formats)
   } catch (error) {
     reportDownloadError(error)
   }

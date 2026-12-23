@@ -1,4 +1,4 @@
-import { sectionText } from '../../../../shared/sections.ts'
+import { divider, sectionText } from '../../../../shared/sections.ts'
 import { parseFileReference, type CanvasFileReference } from '../files/file-reference.ts'
 import type { Attachment } from '../../api/types.ts'
 import type { PastePart } from '../../../../shared/paste.ts'
@@ -45,6 +45,18 @@ export function clipboardText(note: NoteClipboard): string {
   return sectionText(
     note.parts.map((part) => (typeof part === 'string' ? part : part.filename)).join(''),
   )
+}
+/**
+ * What a copy puts on the clipboard: its text, and the note itself when text alone would lose a
+ * file or a section.
+ */
+export function copiedNote(...source: Parameters<typeof noteClipboard>) {
+  const note = noteClipboard(...source)
+  const plain = !source[0].includes(divider) && note.parts.every((part) => typeof part === 'string')
+  return {
+    text: clipboardText(note),
+    formats: plain ? undefined : { [NOTE_CLIPBOARD_TYPE]: JSON.stringify(note) },
+  }
 }
 export function parseNoteClipboard(value: string): NoteClipboard | undefined {
   if (value.length > 1024 * 1024) return
