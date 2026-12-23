@@ -17,7 +17,9 @@ const emit = defineEmits<{ close: [saved?: boolean] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
-const selected = ref([props.asset.terminalId ?? props.asset.runtimeId ?? ''])
+// An Asset still names a terminal that closed, which is no longer a choice.
+const { terminalId = '', runtimeId = '' } = props.asset
+const selected = ref([workspace.terminalFor(terminalId) ? terminalId : runtimeId])
 const { busy, error, run } = useSubmit()
 async function submit() {
   const [target] = selected.value
