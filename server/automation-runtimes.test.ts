@@ -14,6 +14,7 @@ import { snapshot, terminalControl } from './runtimes.ts'
 import type { Connection, RuntimeConnection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
+import { dial } from './test-dial.ts'
 
 /** The machine layer each runtime's control asks; it reaches the fixture's own native sockets. */
 const machine = stubMachines()
@@ -79,14 +80,16 @@ test(
       releaseConnection(runtime.connectionId)
       // Core keeps its terminals in a holder of their own, which outlives `serve` unless Core is
       // told to stop, as the Core fixture does.
-      const owner = await CoreRpc.connect(socket, { timeoutMs: 1000 }).catch(() => undefined)
+      const owner = await dial(socket)
+        .then((client) => CoreRpc.connect(client, { timeoutMs: 1000 }))
+        .catch(() => undefined)
       await owner?.call('server.stop', {}, { timeoutMs: 1000 }).catch(() => {})
       owner?.close()
       await stop(core)
       await rm(root, { recursive: true, force: true })
     })
     const rpc = await until(
-      () => CoreRpc.connect(socket),
+      async () => CoreRpc.connect(await dial(socket)),
       (value) => !!value,
       'isolated core did not start',
     )
@@ -213,7 +216,7 @@ test(
       await rm(root, { recursive: true, force: true })
     })
     const api = (method: string, params: Record<string, unknown> = {}) =>
-      herdrApiRequest(socket, method, params)
+      herdrApiRequest(() => dial(socket), method, params)
     await until(
       () => api('ping'),
       (value) => !!value,

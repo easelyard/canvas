@@ -29,6 +29,7 @@ import type { FrameData } from './herdr/wire.ts'
 import { gridText, shownContent } from './test-grid.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { PaneContext } from '../shared/pane-context.ts'
+import { dial } from './test-dial.ts'
 
 async function stop(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return
@@ -142,7 +143,7 @@ test(
       for (const handle of handles) await handle.cleanup()
       releaseConnection(connection.id)
       try {
-        rpc ||= await CoreRpc.connect(socket, { timeoutMs: 1000 })
+        rpc ||= await CoreRpc.connect(await dial(socket), { timeoutMs: 1000 })
         const listed = await rpc.call<{ terminals: Array<{ address: string; state: string }> }>(
           'terminal.list',
           { all: true },
@@ -162,7 +163,7 @@ test(
       async () => (await readRuntime(runtime)).status === 'online',
       'isolated core did not start',
     )
-    rpc = await CoreRpc.connect(socket)
+    rpc = await CoreRpc.connect(await dial(socket))
     assert.equal((await probeRuntime(runtime)).serverVersion, rpc.hello.version)
     const created = await createSpace(runtime, 'Synthetic')
     const layout = new CoreLayout(rpc)

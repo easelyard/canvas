@@ -25,6 +25,7 @@ import {
 import { type Connection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
+import { dial } from './test-dial.ts'
 
 test('native herdr transport works with an unmodified server: split rendering, keyboard, mouse and viewport resize', async (t) => {
   const serverBinary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
@@ -134,7 +135,7 @@ test('native herdr transport works with an unmodified server: split rendering, k
     await closeWindow(runtime, automaticTab.spaceId, automaticTab.windowId)
     const inheritedCwd = join(root, 'inherited-directory')
     mkdirSync(inheritedCwd)
-    const parent = await herdrApiRequest(runtime.herdrSocket!, 'workspace.create', {
+    const parent = await herdrApiRequest(() => dial(runtime.herdrSocket!), 'workspace.create', {
       cwd: inheritedCwd,
       focus: false,
     })

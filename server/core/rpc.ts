@@ -1,4 +1,3 @@
-import { createConnection, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 import { coreDisplay } from './display.ts'
@@ -230,20 +229,14 @@ export class CoreRpc {
       () => options.signal?.removeEventListener('abort', abort),
       () => options.signal?.removeEventListener('abort', abort),
     )
-    const hello = () => {
-      if (this.closed) return
-      this.socket.write(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: 0,
-          method: 'hello',
-          params: { generation: 1, framed: true },
-        }) + '\n',
-      )
-    }
-    // A TCP socket says hello once it connected; a stream that is already open says it now.
-    if (this.socket instanceof Socket && this.socket.connecting) this.socket.once('connect', hello)
-    else hello()
+    this.socket.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'hello',
+        params: { generation: 1, framed: true },
+      }) + '\n',
+    )
     this.socket.on('data', (data) => {
       try {
         this.receive(Buffer.isBuffer(data) ? data : Buffer.from(data))
@@ -263,12 +256,7 @@ export class CoreRpc {
     )
     this.socket.once('close', () => this.fail(new Error('Core connection closed')))
   }
-  static connect(socketPath: string, options: CoreCallOptions = {}): Promise<CoreRpc> {
-    if (options.signal?.aborted)
-      return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))
-    return new CoreRpc(createConnection(socketPath), options).ready.promise
-  }
-  static connectSocket(socket: Duplex, options: CoreCallOptions = {}): Promise<CoreRpc> {
+  static connect(socket: Duplex, options: CoreCallOptions = {}): Promise<CoreRpc> {
     if (options.signal?.aborted) {
       socket.destroy()
       return Promise.reject(new DOMException('Core connection cancelled', 'AbortError'))

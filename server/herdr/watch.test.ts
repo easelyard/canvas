@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { watchHerdr } from './watch.ts'
+import { dial } from '../test-dial.ts'
 
 interface Stream {
   id: string
@@ -76,7 +77,7 @@ async function fixture(t: TestContext) {
     records: unknown[] = [],
     endings: string[] = []
   const start = () => {
-    const watch = watchHerdr(path, {
+    const watch = watchHerdr(() => dial(path), {
       snapshot: (result) => snapshots.push(result),
       pane: (record) => records.push(record),
       ended: (error) => endings.push(error.message),

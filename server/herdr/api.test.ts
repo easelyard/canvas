@@ -29,6 +29,7 @@ import { Store, type Connection } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
 import { stubMachines } from '../test-machines.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
+import { dial } from '../test-dial.ts'
 
 interface ApiRequest {
   id: string
@@ -215,22 +216,23 @@ test('direct herdr JSON API handles fragmented responses, errors, bounds and tim
     socket.write(bytes.subarray(0, split))
     setTimeout(() => socket.end(bytes.subarray(split)), 5)
   })
-  assert.deepEqual(await herdrApiRequest(socketPath, 'read', { label: "name ' ; $()" }), {
+  const api = () => dial(socketPath)
+  assert.deepEqual(await herdrApiRequest(api, 'read', { label: "name ' ; $()" }), {
     marker: '中文',
     params: { label: "name ' ; $()" },
   })
-  assert.deepEqual(await herdrApiRequest(socketPath, 'escaped', { literal: '\\u4e3a' }), {
+  assert.deepEqual(await herdrApiRequest(api, 'escaped', { literal: '\\u4e3a' }), {
     marker: '中文',
     params: { literal: '\\u4e3a' },
   })
-  await assert.rejects(herdrApiRequest(socketPath, 'error'), /fixture error/u)
-  await assert.rejects(herdrApiRequest(socketPath, 'wrong-id'), /Invalid herdr API response/u)
+  await assert.rejects(herdrApiRequest(api, 'error'), /fixture error/u)
+  await assert.rejects(herdrApiRequest(api, 'wrong-id'), /Invalid herdr API response/u)
   await assert.rejects(
-    herdrApiRequest(socketPath, 'oversize', {}, { maxResponseBytes: 100 }),
+    herdrApiRequest(api, 'oversize', {}, { maxResponseBytes: 100 }),
     /too large/u,
   )
-  await assert.rejects(herdrApiRequest(socketPath, 'partial'), /closed before/u)
-  await assert.rejects(herdrApiRequest(socketPath, 'timeout', {}, { timeoutMs: 40 }), /timed out/u)
+  await assert.rejects(herdrApiRequest(api, 'partial'), /closed before/u)
+  await assert.rejects(herdrApiRequest(api, 'timeout', {}, { timeoutMs: 40 }), /timed out/u)
 })
 
 test('local discovery follows a named session and reports a missing one', async (t) => {

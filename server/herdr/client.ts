@@ -1,6 +1,5 @@
 import { log, logging } from '../log.ts'
 import { logIdentifier } from '../../shared/log-line.ts'
-import { createConnection, Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { HerdrInputRouter } from './input.ts'
@@ -47,7 +46,8 @@ import {
   type WindowTransport,
 } from '../transport.ts'
 
-export type HerdrClientOptions = {
+export interface HerdrClientOptions {
+  socket: Duplex
   tabId: string
   cols: number
   rows: number
@@ -56,7 +56,7 @@ export type HerdrClientOptions = {
   readSelection?(params: Record<string, unknown>): Promise<unknown>
   /** Pane titles from herdr's API; the endpoint snapshot carries none that are current. */
   titles?: PaneTitleSource
-} & ({ socketPath: string; socket?: undefined } | { socket: Duplex; socketPath?: undefined })
+}
 interface Request {
   boot: string
   chunks: Buffer[]
@@ -173,56 +173,51 @@ class HerdrClient implements WindowTransport {
           if (this.snapshot?.panes.some((pane) => paneIds.has(pane.pane_id))) this.updateMetadata()
         }),
       )
-    this.socket = options.socket ?? createConnection(options.socketPath)
+    this.socket = options.socket
     this.deadline = setTimeout(
       () => this.fail(new Error('Herdr endpoint handshake or tab focus timed out')),
       options.handshakeTimeoutMs ?? 15_000,
     )
     this.deadline.unref()
-    const hello = () => {
-      try {
-        this.send({
-          EndpointControl: {
-            kind: 'endpoint.hello.v1',
-            data: JSON.stringify({
-              generation: 1,
-              cell_width_px: CORE_CELL.width,
-              cell_height_px: CORE_CELL.height,
-              surface_size: { cols: this.cols, rows: this.rows },
-              pixel_mouse: false,
-              direct_graphics: false,
-              endpoint_keybindings: false,
-              mouse_capture: true,
-              surface_active: true,
-              surface_reuse: false,
-              surface_delta: false,
-              surface_scroll: false,
-              snapshot_codecs: ['shell.snapshot.v1'],
-              surface_codecs: ['shell.surface.v1'],
-              input_codecs: ['shell.input.semantic.v1'],
-              blob_codecs: ['shell.blob.v1'],
-            }),
-          },
-        })
-        this.owned.use(
-          terminalMode.subscribe((mode) => {
-            const theme = terminalThemes[mode]
-            for (const update of [
-              { Appearance: mode === 'dark' ? 'Dark' : 'Light' },
-              { DefaultColor: { kind: 'Foreground', color: theme.foreground } },
-              { DefaultColor: { kind: 'Background', color: theme.background } },
-              { PaletteColors: theme.ansi.map((color, index) => [index, color]) },
-            ] satisfies HostThemeUpdate[])
-              if (!this.closed) this.send({ ClientShellHostTheme: update })
+    try {
+      this.send({
+        EndpointControl: {
+          kind: 'endpoint.hello.v1',
+          data: JSON.stringify({
+            generation: 1,
+            cell_width_px: CORE_CELL.width,
+            cell_height_px: CORE_CELL.height,
+            surface_size: { cols: this.cols, rows: this.rows },
+            pixel_mouse: false,
+            direct_graphics: false,
+            endpoint_keybindings: false,
+            mouse_capture: true,
+            surface_active: true,
+            surface_reuse: false,
+            surface_delta: false,
+            surface_scroll: false,
+            snapshot_codecs: ['shell.snapshot.v1'],
+            surface_codecs: ['shell.surface.v1'],
+            input_codecs: ['shell.input.semantic.v1'],
+            blob_codecs: ['shell.blob.v1'],
           }),
-        )
-      } catch (error) {
-        this.fail(error)
-      }
+        },
+      })
+      this.owned.use(
+        terminalMode.subscribe((mode) => {
+          const theme = terminalThemes[mode]
+          for (const update of [
+            { Appearance: mode === 'dark' ? 'Dark' : 'Light' },
+            { DefaultColor: { kind: 'Foreground', color: theme.foreground } },
+            { DefaultColor: { kind: 'Background', color: theme.background } },
+            { PaletteColors: theme.ansi.map((color, index) => [index, color]) },
+          ] satisfies HostThemeUpdate[])
+            if (!this.closed) this.send({ ClientShellHostTheme: update })
+        }),
+      )
+    } catch (error) {
+      this.fail(error)
     }
-    // A TCP socket says hello once it connected; a stream that is already open says it now.
-    if (this.socket instanceof Socket && this.socket.connecting) this.socket.once('connect', hello)
-    else hello()
     this.socket.on('data', (bytes) => {
       try {
         for (const message of this.reader.feed(
@@ -812,7 +807,5 @@ class HerdrClient implements WindowTransport {
 }
 
 export async function createHerdrClient(options: HerdrClientOptions): Promise<WindowTransport> {
-  if ((!options.socket && !options.socketPath) || !options.tabId)
-    throw new Error('Herdr socket and tab are required')
   return new HerdrClient(options).connected.promise
 }

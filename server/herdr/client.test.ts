@@ -9,6 +9,7 @@ import { createHerdrClient } from './client.ts'
 import { PaneTitles } from './pane-titles.ts'
 import { gridText, shownContent, watch } from '../test-grid.ts'
 import { Writer } from './wire.ts'
+import { dial } from '../test-dial.ts'
 
 async function until(check: () => boolean | Promise<boolean>) {
   for (let i = 0; i < 100; i++) {
@@ -218,7 +219,7 @@ async function fixture(
   })
   const connect = async (handshakeTimeoutMs = 300) => {
     const client = await createHerdrClient({
-      socketPath: path,
+      socket: await dial(path),
       tabId: 'target',
       cols: 8,
       rows: 1,

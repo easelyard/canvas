@@ -78,7 +78,7 @@ test('a machine stream says hello at once, not on a connect event', async () => 
   // A WebSocket-backed stream has no `connecting` state and never emits `connect`; it is open now.
   const [client, host] = duplexPair()
   serveCore(host)
-  const rpc = await CoreRpc.connectSocket(client)
+  const rpc = await CoreRpc.connect(client)
   assert.deepEqual(
     [rpc.hello.version, rpc.hello.core.id],
     ['0.1.23', 'core-fixture'],

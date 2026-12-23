@@ -27,6 +27,7 @@ import { fakeTransport, textGrid } from './test-window.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import { stubMachines } from './test-machines.ts'
+import { dial } from './test-dial.ts'
 
 // This host is the fixture's machine: the tests' runtimes discover and reach its own sockets.
 stubMachines()
@@ -245,7 +246,7 @@ async function fixture(
   const notify = async (title: string) => {
     let result: Record<string, unknown>
     await waitFor(async () => {
-      result = await herdrApiRequest(runtime.herdrSocket!, 'notification.show', {
+      result = await herdrApiRequest(() => dial(runtime.herdrSocket!), 'notification.show', {
         title,
         body: 'Synthetic body',
       })
@@ -489,7 +490,7 @@ test('a held terminal cannot reopen after its tab disappeared without a watcher'
   const f = await fixture(t)
   if (!f) return
   const { terminalId, nativeTabId } = f.target
-  await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', { tab_id: nativeTabId })
+  await herdrApiRequest(() => dial(f.connection.herdrSocket!), 'tab.close', { tab_id: nativeTabId })
   await assert.rejects(f.manager.open(terminalId))
   assert.equal(f.store.terminal(terminalId), undefined)
 })
@@ -563,7 +564,7 @@ test('a confirmed exit during logical Canvas focus removes every reference for E
         'starting read focus records the window',
       )
       if (method === 'external')
-        await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
+        await herdrApiRequest(() => dial(f.connection.herdrSocket!), 'tab.close', {
           tab_id: f.target.nativeTabId,
         })
       else controller.command({ type: 'input', data: '\x04' })
@@ -592,7 +593,7 @@ test('native removal from a replaced endpoint and unconfirmed transport closure 
         f.store.updateRuntime({ ...f.connection, herdrSocket: '/replacement/herdr.sock' })
       const before = f.store.snapshot()
       if (mode === 'replacement')
-        await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
+        await herdrApiRequest(() => dial(f.connection.herdrSocket!), 'tab.close', {
           tab_id: f.target.nativeTabId,
         })
       else terminal.proc.kill()

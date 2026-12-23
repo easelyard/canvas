@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
-import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 import { tmpdir } from 'node:os'
@@ -22,9 +21,8 @@ export interface HerdrSockets {
   api: string
   client: string
 }
-export type HerdrSocketProvider = string | (() => Promise<Duplex>)
-/** A herdr API endpoint: a socket path, a fresh socket per request, or a caller-owned socket. */
-export type HerdrEndpoint = HerdrSocketProvider | Duplex
+/** Opens a fresh stream to the herdr API; each request and subscription takes one. */
+export type HerdrEndpoint = () => Promise<Duplex>
 
 export function validateHerdrLocation(location: HerdrLocation): void {
   if (location.herdrSocket !== undefined && !isRuntimeSocket('herdr', location.herdrSocket))
@@ -100,10 +98,10 @@ export function parseHerdrSockets(reply: unknown): HerdrSockets {
   return { api: paths.api as string, client: paths.client as string }
 }
 
-/** One bounded newline-JSON API request; mutations are never retried. */
 /** herdr answered, and its answer was an error: where it listens is right. */
 export class HerdrApiError extends Error {}
 
+/** One bounded newline-JSON API request; mutations are never retried. */
 export async function herdrApiRequest(
   endpoint: HerdrEndpoint,
   method: string,
@@ -111,12 +109,7 @@ export async function herdrApiRequest(
   options: { timeoutMs?: number; maxResponseBytes?: number; signal?: AbortSignal } = {},
 ): Promise<Record<string, unknown>> {
   if (options.signal?.aborted) return Promise.reject(options.signal.reason)
-  const socket =
-    typeof endpoint === 'string'
-      ? createConnection(endpoint)
-      : typeof endpoint === 'function'
-        ? await endpoint()
-        : endpoint
+  const socket = await endpoint()
   if (options.signal?.aborted) {
     socket.destroy()
     throw options.signal.reason
@@ -141,9 +134,7 @@ export async function herdrApiRequest(
     timer.unref()
     const aborted = () => done(new DOMException('Herdr request cancelled', 'AbortError'))
     options.signal?.addEventListener('abort', aborted, { once: true })
-    const request = () => socket.write(JSON.stringify({ id, method, params }) + '\n')
-    if (typeof endpoint === 'string') socket.once('connect', request)
-    else request()
+    socket.write(JSON.stringify({ id, method, params }) + '\n')
     socket.on('error', (error) => done(new Error(`Herdr API connection failed: ${error.message}`)))
     socket.once('end', () => done(new Error('Herdr API closed before its response')))
     socket.on('data', (chunk: Buffer) => {

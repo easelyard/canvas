@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { LineSplitter } from '../lines.ts'
 import type { HerdrEndpoint } from './api.ts'
@@ -48,12 +47,7 @@ export function subscribeHerdrEvents(
   timer.unref()
   void (async () => {
     try {
-      socket =
-        typeof endpoint === 'string'
-          ? createConnection(endpoint)
-          : typeof endpoint === 'function'
-            ? await endpoint()
-            : endpoint
+      socket = await endpoint()
     } catch (error) {
       end(`Herdr API connection failed: ${(error as Error).message}`)
       return
@@ -94,16 +88,9 @@ export function subscribeHerdrEvents(
           )
       }
     })
-    if (typeof endpoint === 'string')
-      socket.once('connect', () =>
-        socket!.write(
-          JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
-        ),
-      )
-    else
-      socket.write(
-        JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
-      )
+    socket.write(
+      JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
+    )
   })()
   return { close }
 }

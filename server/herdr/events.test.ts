@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { subscribeHerdrEvents } from './events.ts'
 import type { PaneRecord } from './pane-titles.ts'
+import { dial } from '../test-dial.ts'
 
 async function fakeHerdr(
   t: import('node:test').TestContext,
@@ -42,7 +43,7 @@ test('events follow the started subscription; lost events end it', async (t) => 
   const panes: PaneRecord[] = []
   let started = false,
     ended: Error | undefined | null = null
-  subscribeHerdrEvents(path, [{ type: 'pane.updated' }], {
+  subscribeHerdrEvents(() => dial(path), [{ type: 'pane.updated' }], {
     started: () => (started = true),
     event: (_name, data) => panes.push(data.pane as PaneRecord),
     ended: (error) => (ended = error),
@@ -78,7 +79,7 @@ test('a subscription herdr does not start ends, and close ends it once', async (
   const path = await fakeHerdr(t, () => {})
   const endings: (Error | undefined)[] = []
   const subscription = subscribeHerdrEvents(
-    path,
+    () => dial(path),
     [{ type: 'pane.updated' }],
     {
       started: () => assert.fail('not started'),

@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { CoreRpc, CoreRpcError, CORE_MAX_PAYLOAD } from './rpc.ts'
+import { dial } from '../test-dial.ts'
 
 const hello = {
   generation: 1,
@@ -115,7 +116,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     },
     { fragmented: true },
   )
-  const rpc = await CoreRpc.connect(f.socketPath)
+  const rpc = await CoreRpc.connect(await dial(f.socketPath))
   t.after(() => rpc.close())
   assert.equal(rpc.hello.core.id, 'core-fixture-1')
   const attached = await rpc.attach({
@@ -204,7 +205,7 @@ test('core events wait for initial snapshot application and parse fragmented Uni
       ]),
     )
   })
-  const rpc = await CoreRpc.connect(f.socketPath)
+  const rpc = await CoreRpc.connect(await dial(f.socketPath))
   t.after(() => rpc.close())
   const events: string[] = []
   const subscription = await rpc.subscribe({}, (value) => {
@@ -245,7 +246,7 @@ test('core RPC retains error kinds, times out unanswered calls and cancels orpha
         }),
       )
   })
-  const rpc = await CoreRpc.connect(f.socketPath)
+  const rpc = await CoreRpc.connect(await dial(f.socketPath))
   t.after(() => rpc.close())
   await assert.rejects(
     rpc.call('doc.get', { mode: 'error' }),
@@ -278,7 +279,7 @@ test('core rejects incompatible handshakes and malformed stream frames', async (
     { ...hello, core: { id: '', name: 'fixture' } },
   ]) {
     const f = await fixture(t, () => {}, { hello: invalid })
-    await assert.rejects(CoreRpc.connect(f.socketPath), /Incompatible/u)
+    await assert.rejects(CoreRpc.connect(await dial(f.socketPath)), /Incompatible/u)
   }
   const f = await fixture(t, (request, socket) => {
     reply(socket, request, { channel: 1, terminal: { address: 't1' } })
@@ -287,7 +288,7 @@ test('core rejects incompatible handshakes and malformed stream frames', async (
     header.writeUInt32LE(CORE_MAX_PAYLOAD + 1, 5)
     socket.write(header)
   })
-  const rpc = await CoreRpc.connect(f.socketPath)
+  const rpc = await CoreRpc.connect(await dial(f.socketPath))
   t.after(() => rpc.close())
   const closed = new Promise<Error>((resolve) => rpc.onClose(resolve))
   await rpc.attach({ terminal: 't1' })
@@ -308,7 +309,7 @@ test('core channels preserve output before exit and reject truncated final frame
       ]),
     )
   })
-  const rpc = await CoreRpc.connect(f.socketPath)
+  const rpc = await CoreRpc.connect(await dial(f.socketPath))
   t.after(() => rpc.close())
   const { stream } = await rpc.attach({ terminal: 't1' }),
     observed: string[] = []
@@ -328,7 +329,7 @@ test('core channels preserve output before exit and reject truncated final frame
     reply(socket, request, { channel: 1, terminal: { address: 't1' } })
     socket.end(encoded(1, 0, 'truncated').subarray(0, 10))
   })
-  const rpc2 = await CoreRpc.connect(f2.socketPath)
+  const rpc2 = await CoreRpc.connect(await dial(f2.socketPath))
   t.after(() => rpc2.close())
   const ended = new Promise<Error>((resolve) => rpc2.onClose(resolve))
   await rpc2.attach({ terminal: 't1' })
