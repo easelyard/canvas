@@ -22,12 +22,11 @@ self.addEventListener('notificationclick', (event) => {
         return
       }
       // Canvas keeps one window: one on another instance goes to this one rather than a second
-      // window opening beside it. Only with none open does a window open.
-      const other = app[0]
-      if (other) {
-        await other.focus()
-        await other.navigate(url.href)
-      } else await self.clients.openWindow(url.href)
+      // window opening beside it. A window opens only with none to move: a page that loaded before
+      // this worker cannot be. One click focuses or opens one window, so the move comes first.
+      const moved = await app[0]?.navigate(url.href).catch(() => undefined)
+      if (moved) await moved.focus()
+      else await self.clients.openWindow(url.href)
     })(),
   )
 })

@@ -96,6 +96,7 @@ test('a click with Canvas open on another instance moves that window instead of 
     },
     navigate: async (value: string) => {
       navigated.push(value)
+      return window
     },
     postMessage: () => assert.fail('the window is moved, not told'),
   }
@@ -104,4 +105,14 @@ test('a click with Canvas open on another instance moves that window instead of 
   assert.deepEqual(focused, ['a'])
   assert.deepEqual(navigated, [url])
   assert.deepEqual(result.opened, [])
+})
+test('a window that this worker does not control is left, and the address opens in a new one', async () => {
+  const window = {
+    url: 'https://canvas.example/#/i/a/overview',
+    focus: () => assert.fail('the click may focus or open one window, and this one stays'),
+    navigate: () => Promise.reject(new TypeError('This worker does not control the client')),
+    postMessage: () => assert.fail('the window is on another instance'),
+  }
+  const url = 'https://canvas.example/#/i/b/overview'
+  assert.deepEqual((await click(url, [window])).opened, [url])
 })
