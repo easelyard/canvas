@@ -978,6 +978,25 @@ test('workspace: managing a new note grants only that note and records its own n
   assert.equal(f.store.snapshot().automation.prompts.length, 0)
 })
 
+test('workspace: a note edit too long to save leaves the change before it to be undone', async (t) => {
+  const f = await fixture(t)
+  const note = f.store.canvases.saveNote({ title: 'Log', content: 'a'.repeat(199_990) })
+  const session = await f.start({ name: 'first', preset: 'unsafe' })
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'one'])).code, 0)
+  const later = await f.start({ name: 'second', preset: 'unsafe', pane: 'build-pane' })
+  const refused = await f.run(['notes', 'append', note.id, '--text', 'far too much'], 'build-pane')
+  assert.equal(refused.code, 1)
+  assert.deepEqual(
+    f.store.snapshot().automation.edits!.map(({ id, sessionId, undo }) => [id, sessionId, undo]),
+    [[note.id, session, true]],
+  )
+  assert.equal((await f.run(['notes', 'undo', note.id])).code, 0)
+  assert.equal(f.store.canvases.note(note.id)!.content, note.content)
+  // Once saved, a later session's change is the one there is to undo.
+  assert.equal((await f.run(['notes', 'append', note.id, '--text', 'two'], 'build-pane')).code, 0)
+  assert.equal(f.store.snapshot().automation.edits![0]!.sessionId, later)
+})
+
 test('workspace: drafts append a private section and note rewrites need takeover even in Unsafe', async (t) => {
   const f = await fixture(t)
   const session = await f.start({ preset: 'unsafe' })
