@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UFormField from '@nuxt/ui/components/FormField.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import ZoomStepper from '../ZoomStepper.vue'
-import { settingsField } from '../../utils/settings/settings-field'
+import SettingRow from '../settings/SettingRow.vue'
 import {
   defaultTerminalSettings,
   type TerminalOverrides,
@@ -12,7 +11,6 @@ import {
 } from '../../composables/terminal/terminal-settings'
 import { contentZoomLimits } from '../../composables/canvas/content-zoom'
 
-// Rows use the same horizontal UFormField layout as Settings.
 const props = defineProps<{
   modelValue: TerminalOverrides
   defaults?: TerminalSettings
@@ -71,18 +69,11 @@ function update(key: 'rightClick' | 'shiftPaste' | 'mouseHover' | 'programCopy',
   else Object.assign(next, { [key]: key === 'mouseHover' ? value === 'true' : value })
   emit('update:modelValue', next)
 }
-const field = settingsField
 </script>
 
 <template>
   <div class="grid gap-4">
-    <UFormField
-      v-for="row in rows"
-      :key="row.key"
-      :label="row.label"
-      orientation="horizontal"
-      :ui="field"
-    >
+    <SettingRow v-for="row in rows" :key="row.key" :label="row.label">
       <SegmentedControl
         :model-value="row.value"
         :items="row.items"
@@ -90,13 +81,8 @@ const field = settingsField
         :inherited="row.value === '__default' ? row.inherited : undefined"
         @update:model-value="(value) => update(row.key, value)"
       />
-    </UFormField>
-    <UFormField
-      v-if="showZoom"
-      :label="t('terminal.settings.defaultZoom')"
-      orientation="horizontal"
-      :ui="field"
-    >
+    </SettingRow>
+    <SettingRow v-if="showZoom" :label="t('terminal.settings.defaultZoom')">
       <ZoomStepper
         :model-value="modelValue.maximizedZoom ?? defaultTerminalSettings.maximizedZoom"
         :range="contentZoomLimits"
@@ -111,6 +97,6 @@ const field = settingsField
           })
         "
       />
-    </UFormField>
+    </SettingRow>
   </div>
 </template>

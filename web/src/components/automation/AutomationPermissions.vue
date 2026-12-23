@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UFormField from '@nuxt/ui/components/FormField.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import { provideSegmentedFit } from '../../composables/settings/segmented-fit'
-import { settingsField } from '../../utils/settings/settings-field'
+import SettingRow from '../settings/SettingRow.vue'
 import {
   permissions,
   assetPermissions,
@@ -84,28 +83,22 @@ function change(operation: Permission, scope: string | undefined, value: Decisio
 </script>
 <template>
   <UModal
-    :open="true"
+    open
     :title="title"
     :description="item?.name"
     :ui="{ content: '[--dialog-width:32rem]' }"
-    @update:open="
-      (open) => {
-        if (!open) emit('close')
-      }
-    "
+    @update:open="emit('close')"
   >
     <template #body>
       <p v-if="session.preset === 'view'" class="mb-3 text-xs text-muted">
         {{ t('automation.viewOnly') }}
       </p>
       <div class="grid gap-3">
-        <UFormField
+        <SettingRow
           v-for="field in fields"
           :key="field.operation + (field.scope ?? '')"
           :description="field.description"
           :label="field.label"
-          orientation="horizontal"
-          :ui="settingsField"
           :title="field.label"
         >
           <SegmentedControl
@@ -117,7 +110,7 @@ function change(operation: Permission, scope: string | undefined, value: Decisio
             :class="{ 'opacity-50': field.disabled }"
             @update:model-value="change(field.operation, field.scope, $event)"
           />
-        </UFormField>
+        </SettingRow>
       </div>
     </template>
   </UModal>
