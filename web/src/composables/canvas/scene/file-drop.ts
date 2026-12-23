@@ -5,7 +5,7 @@ import { apiContext, apiRevision, requireCurrentApi } from '../../../api/api.ts'
 import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import { readAssetSources, type AssetSource } from '../../../utils/files/asset-sources.ts'
 import { uploadAsset } from '../../../utils/files/asset-upload.ts'
-import { notify, toastAction } from '../../notify.ts'
+import { errorMessage, notify, toastAction } from '../../notify.ts'
 import type { CanvasScene } from './scene.ts'
 
 const LIMIT = 1e7
@@ -50,8 +50,7 @@ export function useFileDrop(scene: CanvasScene) {
     try {
       sources = await readAssetSources(files)
     } catch (reason) {
-      const tooMany = reason instanceof Error && reason.message === 'assets.tooMany'
-      error.value = t(tooMany ? 'assets.tooMany' : 'assets.unreadable')
+      error.value = errorMessage(reason)
       return
     }
     if (!sources.length) error.value = t('assets.empty')

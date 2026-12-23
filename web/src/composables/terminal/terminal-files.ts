@@ -14,7 +14,8 @@ import { captureRichPaste, type RichPaste } from '../../utils/terminal/rich-past
 import { CANVAS_ASSET_TYPE, readAssetPull } from '../files/asset-transfer.ts'
 import { clipboardFormat } from '../../utils/clipboard-formats.ts'
 import { activateTerminalLink } from '../../utils/terminal/terminal-links.ts'
-import { presentDownload, reportDownloadError } from '../files/downloads.ts'
+import { presentDownload } from '../files/downloads.ts'
+import { errorMessage, notify } from '../notify.ts'
 import { chooseRichPaste } from './dialogs.ts'
 import { focusTerminal, operable, pasteText } from './terminal-keys.ts'
 import { paused, setState, type Session } from './terminal-session.ts'
@@ -51,7 +52,7 @@ async function pasteNote(session: Session, note: NoteClipboard) {
     )
     if (!isCurrentApi(context) || controller.signal.aborted) return
     if (session.connection !== connection || !acceptsFile(session))
-      throw new Error('terminal.upload.disconnected')
+      throw new Error(t('terminal.upload.disconnected'))
     for (const [i, part] of parts.entries())
       if (typeof part === 'string') parts[i] = sectionText(part)
     if (!files.length) return pasteText(session, parts.join(''))
@@ -60,13 +61,7 @@ async function pasteNote(session: Session, note: NoteClipboard) {
     session.uploads.enqueue(paste.files, paste.parts)
   } catch (reason) {
     if (!isCurrentApi(context) || controller.signal.aborted) return
-    const message =
-      reason instanceof Error &&
-      (reason.message.startsWith('fileTransfer.') ||
-        reason.message === 'terminal.upload.disconnected')
-        ? t(reason.message)
-        : t('fileTransfer.failed')
-    session.uploads.reject(message)
+    session.uploads.reject(errorMessage(reason))
   } finally {
     if (session.fileRead === controller) {
       session.fileRead = undefined
@@ -129,9 +124,8 @@ export function openTerminalLink(session: Session, uri: string) {
       const connectionId = useWorkspaceStore().runtimes.find(
         (runtime) => runtime.id === session.target.runtimeId,
       )?.connectionId
-      if (connectionId)
-        void presentSourceUrl(connectionId, url, apiContext()).catch(reportDownloadError)
-      else reportDownloadError(new Error(t('terminal.connection.removed')))
+      if (connectionId) void presentSourceUrl(connectionId, url, apiContext()).catch(notify.error)
+      else notify.error(new Error(t('terminal.connection.removed')))
     },
     openFile: (path) => {
       if (session.fileLink) return
@@ -141,7 +135,7 @@ export function openTerminalLink(session: Session, uri: string) {
         apiContext(),
       )
         .then((file) => presentDownload(file))
-        .catch(reportDownloadError)
+        .catch(notify.error)
         .finally(() => {
           if (session.fileLink === opening) session.fileLink = undefined
         }))

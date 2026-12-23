@@ -16,8 +16,8 @@ import { blobUrl } from '../../../../shared/blob-url.ts'
 import { apiContext, apiFetch, segment } from '../../api/api.ts'
 import { assetFileName, type AssetView } from '../../../../shared/assets.ts'
 import { downloadAsset } from './assets.ts'
-import { reportDownloadError } from './downloads.ts'
 import { downloadMedia } from './media.ts'
+import { notify } from '../notify.ts'
 import { activeInstance } from '../instances/instances.ts'
 import { useRetainedFrame } from './retained-frame.ts'
 import {
@@ -209,5 +209,5 @@ export function downloadSite(asset: AssetView) {
     file && !rest.length
       ? downloadMedia(blobUrl({ hash: file.current.hash, filename: name! }), name!)
       : downloadAsset(asset)
-  ).catch(reportDownloadError)
+  ).catch(notify.error)
 }

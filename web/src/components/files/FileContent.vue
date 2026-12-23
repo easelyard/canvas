@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, h, ref, shallowRef } from 'vue'
 import type { FileMode, ReadingPosition } from '../../composables/files/file-view'
-import { reportDownloadError } from '../../composables/files/downloads'
 import { downloadMedia, useMediaUrl } from '../../composables/files/media'
+import { notify } from '../../composables/notify'
 import type { FilePreview } from '../../utils/files/file-preview'
 import { lazySurface } from '../../utils/lazy-surface'
 import ImagePreview from './ImagePreview.vue'
@@ -64,7 +64,7 @@ function mediaFailed() {
   if (!retryOnce()) broken.value = true
 }
 function download() {
-  void downloadMedia(props.path, props.filename).catch(reportDownloadError)
+  void downloadMedia(props.path, props.filename).catch(notify.error)
 }
 defineExpose({ natural, failed, textReady })
 </script>

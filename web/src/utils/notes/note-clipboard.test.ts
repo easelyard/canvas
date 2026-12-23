@@ -8,7 +8,9 @@ import {
   terminalNoteClipboard,
   reusedNoteClipboard,
 } from './note-clipboard.ts'
-import { attachmentToken, insertNoteContent, noteDocument, serializeNote } from './note-document.ts'
+import { attachmentToken } from '../../../../shared/attachment.ts'
+import { t } from '../../plugins/i18n.ts'
+import { insertNoteContent, noteDocument, serializeNote } from './note-document.ts'
 
 const id = '11111111-1111-4111-8111-111111111111',
   instance = {
@@ -41,7 +43,9 @@ test('selected note clipboard preserves whitespace and attachment positions with
     },
     filename: 'image.png',
   })
-  assert.throws(() => noteClipboard(attachmentToken(id), [], instance), /fileTransfer.fileMissing/)
+  assert.throws(() => noteClipboard(attachmentToken(id), [], instance), {
+    message: t('fileTransfer.fileMissing'),
+  })
 })
 test('clipboard rejects malformed references, excess files and oversized data', () => {
   for (const value of [
@@ -94,9 +98,9 @@ test('connection assets load once with original bytes and preserve repeated inli
   ])
   await assert.rejects(
     loadNoteClipboard(copied, async () => {
-      throw new Error('fileTransfer.fileMissing')
+      throw new Error('missing')
     }),
-    /fileTransfer.fileMissing/,
+    /missing/,
   )
 })
 test('pending paste fallback replaces only the unchanged original selection and never splits another capsule', () => {

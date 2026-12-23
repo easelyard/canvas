@@ -9,11 +9,7 @@ import AssetPlace from './AssetPlace.vue'
 import AssetProvenance from './AssetProvenance.vue'
 import { assetMenuItems } from '../../composables/files/asset-menu'
 import { addAssetCard, readAsset, useAssets } from '../../composables/files/assets'
-import {
-  assetFilePreview,
-  presentDownload,
-  reportDownloadError,
-} from '../../composables/files/downloads'
+import { assetFilePreview, presentDownload } from '../../composables/files/downloads'
 import { sitePreviewAvailable } from '../../composables/files/site-preview'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import { notify } from '../../composables/notify'
@@ -70,7 +66,7 @@ const menu = computed<DropdownMenuItem[][]>(() => {
   ]
 })
 function preview(file: AssetFileView) {
-  void presentDownload(assetFilePreview(props.asset, file)).catch(reportDownloadError)
+  void presentDownload(assetFilePreview(props.asset, file)).catch(notify.error)
 }
 </script>
 

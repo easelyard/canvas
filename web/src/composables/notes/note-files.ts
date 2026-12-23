@@ -15,7 +15,7 @@ import {
   replaceNoteRange,
   type NoteRange,
 } from '../../utils/notes/note-editing.ts'
-import { presentDownload, reportDownloadError } from '../files/downloads.ts'
+import { presentDownload } from '../files/downloads.ts'
 import { notify } from '../notify.ts'
 import {
   noteUpload,
@@ -141,7 +141,7 @@ export function useNoteFiles(editor: () => Editor | undefined, props: Readonly<N
     preview(id: string) {
       const attachment = attachments.value.find((item) => item.id === id)
       if (attachment)
-        void presentDownload({ ...attachment, url: blobUrl(attachment) }).catch(reportDownloadError)
+        void presentDownload({ ...attachment, url: blobUrl(attachment) }).catch(notify.error)
       return !!attachment
     },
   }

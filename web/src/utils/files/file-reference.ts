@@ -2,6 +2,7 @@ import { blobUrl } from '../../../../shared/blob-url.ts'
 import { isAttachmentId } from '../../../../shared/attachment.ts'
 import { isBrowserInstance } from '../instances/instance-id.ts'
 import { resolveApiUrl } from '../instances/instance-url.ts'
+import { t } from '../../plugins/i18n.ts'
 
 export interface CanvasFileReference {
   instance: string
@@ -54,29 +55,33 @@ export async function readReferencedFile(
   request: typeof fetch = fetch,
 ): Promise<File> {
   const source = access(reference.instance)
-  if (!source) throw new Error('fileTransfer.sourceMissing')
-  if (source.base !== reference.base) throw new Error('fileTransfer.sourceChanged')
-  if (!source.token) throw new Error('fileTransfer.loginRequired')
+  if (!source) throw new Error(t('fileTransfer.sourceMissing'))
+  if (source.base !== reference.base) throw new Error(t('fileTransfer.sourceChanged'))
+  if (!source.token) throw new Error(t('fileTransfer.loginRequired'))
   const assertCurrent = () => {
     signal.throwIfAborted()
     const current = access(reference.instance)
     if (!current || current.base !== source.base || current.token !== source.token)
-      throw new Error('fileTransfer.sourceChanged')
+      throw new Error(t('fileTransfer.sourceChanged'))
   }
   assertCurrent()
   const url = resolveApiUrl(source.base, blobUrl(reference))
+  const interrupted = () => {
+    signal.throwIfAborted()
+    throw new Error(t('fileTransfer.failed'))
+  }
   const response = await request(url, {
     headers: { Authorization: `Bearer ${source.token}` },
     credentials: 'omit',
     redirect: 'error',
     signal,
-  })
+  }).catch(interrupted)
   assertCurrent()
   if (response.status === 401 || response.status === 403)
-    throw new Error('fileTransfer.loginRequired')
-  if (response.status === 404) throw new Error('fileTransfer.fileMissing')
-  if (!response.ok) throw new Error('fileTransfer.failed')
-  const blob = await response.blob()
+    throw new Error(t('fileTransfer.loginRequired'))
+  if (response.status === 404) throw new Error(t('fileTransfer.fileMissing'))
+  if (!response.ok) throw new Error(t('fileTransfer.failed'))
+  const blob = await response.blob().catch(interrupted)
   assertCurrent()
   const encoded = /filename\*=UTF-8''([^;]+)/iu.exec(
     response.headers.get('Content-Disposition') || '',

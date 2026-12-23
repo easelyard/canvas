@@ -3,7 +3,7 @@ import { apiContext } from '../../api/api.ts'
 import type { Attachment } from '../../api/types.ts'
 import { copiedNote } from '../../utils/notes/note-clipboard.ts'
 import { copyText } from '../clipboard.ts'
-import { reportDownloadError } from '../files/downloads.ts'
+import { notify } from '../notify.ts'
 
 /** Copy a whole note, or its section at `offset`. */
 export function copyNote(content: string, attachments: Attachment[], offset?: number) {
@@ -13,6 +13,6 @@ export function copyNote(content: string, attachments: Attachment[], offset?: nu
     const { text, formats } = copiedNote(value, attachments, apiContext())
     void copyText(text, formats)
   } catch (error) {
-    reportDownloadError(error)
+    notify.error(error)
   }
 }

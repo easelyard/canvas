@@ -34,7 +34,6 @@ import {
   useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
-import { reportDownloadError } from '../../composables/files/downloads'
 import { useFileSteps } from '../../composables/files/file-steps'
 import { copyCanvasFile } from '../../composables/files/file-transfer'
 import { assetFileKey, useFileView } from '../../composables/files/file-view'
@@ -198,7 +197,7 @@ const menu = computed<DropdownMenuItem[]>(() => {
 })
 function downloadFile() {
   readAsset(asset.value)
-  void downloadMedia(url.value, filename.value).catch(reportDownloadError)
+  void downloadMedia(url.value, filename.value).catch(notify.error)
 }
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */
 function copy() {

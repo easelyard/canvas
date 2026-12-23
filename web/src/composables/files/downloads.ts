@@ -126,10 +126,6 @@ export function receiveDownload(
     mime: message.mime,
     originPreview: message.originPreview === true,
     url: path,
-  }).catch(reportDownloadError)
+  }).catch(notify.error)
   return true
-}
-
-export function reportDownloadError(reason: unknown) {
-  notify.error(reason)
 }

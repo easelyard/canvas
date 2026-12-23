@@ -1,7 +1,6 @@
 import { onScopeDispose, ref } from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import type { AssetAssociation, AssetView } from '../../../../shared/assets.ts'
-import { t } from '../../plugins/i18n.ts'
 import { readAssetSources } from '../../utils/files/asset-sources.ts'
 import { uploadAsset } from '../../utils/files/asset-upload.ts'
 import { errorMessage } from '../notify.ts'
@@ -33,8 +32,7 @@ export function useAssetUploads(association: () => AssetAssociation | undefined)
         signal,
       )
     } catch (reason) {
-      const message = errorMessage(reason)
-      if (!signal.aborted) failure.value = message.startsWith('assets.') ? t(message) : message
+      if (!signal.aborted) failure.value = errorMessage(reason)
     } finally {
       current = undefined
       progress.value = undefined

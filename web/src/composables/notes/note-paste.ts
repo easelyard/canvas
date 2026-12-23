@@ -23,7 +23,6 @@ import {
 import { noteRange, type NoteRange } from '../../utils/notes/note-editing.ts'
 import { captureRichPaste, type RichPaste } from '../../utils/terminal/rich-paste.ts'
 import { beginCopyFeedback } from '../copy-feedback.ts'
-import { reportDownloadError } from '../files/downloads.ts'
 import { notify } from '../notify.ts'
 import { chooseRichPaste } from '../terminal/dialogs.ts'
 import type { NoteFileProps, NoteFiles } from './note-files.ts'
@@ -50,7 +49,7 @@ export function useNotePaste(
       const removed = cut && current.commands.deleteSelection()
       beginCopyFeedback()(removed ? 'cut' : 'copied')
     } catch (error) {
-      reportDownloadError(error)
+      notify.error(error)
     }
     return true
   }

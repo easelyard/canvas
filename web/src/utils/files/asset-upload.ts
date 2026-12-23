@@ -1,6 +1,7 @@
 // Browser files becoming Assets: upload each file, then name them in one Asset.
 import type { AssetAssociation, AssetView } from '../../../../shared/assets.ts'
 import { ApiError, api, apiContext, apiUpload, segment, type ApiContext } from '../../api/api.ts'
+import { t } from '../../plugins/i18n.ts'
 import type { AssetSource } from './asset-sources.ts'
 
 interface AssetUploadProgress {
@@ -27,7 +28,7 @@ export async function uploadAsset(
   signal: AbortSignal,
   context: ApiContext = apiContext(),
 ): Promise<AssetView | undefined> {
-  if (!sources.length) throw new Error('assets.empty')
+  if (!sources.length) throw new Error(t('assets.empty'))
   const total = sources.reduce((sum, source) => sum + source.file.size, 0)
   let done = 0
   const files: Array<{ path: string; hash: string }> = []

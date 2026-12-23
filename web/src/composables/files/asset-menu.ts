@@ -5,7 +5,7 @@ import { notify } from '../notify.ts'
 import { copyAssetPull } from './asset-transfer.ts'
 import { deleteAsset, downloadAsset, readAsset } from './assets.ts'
 import { editAssetDetails, editAssetOwner } from './dialogs.ts'
-import { presentSite, reportDownloadError } from './downloads.ts'
+import { presentSite } from './downloads.ts'
 
 /** What an Asset's menus offer about the whole Asset; each menu picks from these in its order.
  * `page` is where the site opens, if not at its start. */
@@ -19,7 +19,7 @@ export const assetMenuItems = (asset: AssetView, page?: string) =>
     download: {
       label: t('assets.downloadAll'),
       icon: 'i-lucide-folder-down',
-      onSelect: () => void downloadAsset(asset).catch(reportDownloadError),
+      onSelect: () => void downloadAsset(asset).catch(notify.error),
     },
     copyPull: {
       label: t('assets.copyPull'),

@@ -5,6 +5,7 @@ import type { PastePart } from '../../../../shared/paste.ts'
 import { attachmentToken } from './note-document.ts'
 import { attachmentTokens as attachmentPattern } from '../../../../shared/attachment.ts'
 import { clipboardFormat } from '../clipboard-formats.ts'
+import { t } from '../../plugins/i18n.ts'
 
 export const NOTE_CLIPBOARD_TYPE = 'application/x-canvas-note'
 export interface NoteClipboard {
@@ -23,7 +24,7 @@ export function noteClipboard(
   for (const match of content.matchAll(attachmentPattern)) {
     if (match.index > offset) parts.push(content.slice(offset, match.index))
     const attachment = byId.get(match[1]!)
-    if (!attachment) throw new Error('fileTransfer.fileMissing')
+    if (!attachment) throw new Error(t('fileTransfer.fileMissing'))
     parts.push({
       reference: {
         instance: instance.id,
@@ -38,7 +39,7 @@ export function noteClipboard(
   }
   if (offset < content.length) parts.push(content.slice(offset))
   const copied = { parts }
-  if (!parseNoteClipboard(JSON.stringify(copied))) throw new Error('terminal.richPaste.tooLarge')
+  if (!parseNoteClipboard(JSON.stringify(copied))) throw new Error(t('terminal.richPaste.tooLarge'))
   return copied
 }
 export function clipboardText(note: NoteClipboard): string {

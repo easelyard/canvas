@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { t } from '../../plugins/i18n.ts'
 import { parseFileReference, readReferencedFile, type FileSourceAccess } from './file-reference.ts'
 
 const connection = { base: 'https://connection.example/prefix/', token: 'DUMMY_SOURCE_TOKEN' }
@@ -59,10 +60,13 @@ test('unknown or signed-out connections fail without probing or falling back to 
     calls++
     return response()
   }
-  for (const access of [undefined, { ...connection, token: '' }]) {
+  for (const [access, reason] of [
+    [undefined, 'sourceMissing'],
+    [{ ...connection, token: '' }, 'loginRequired'],
+  ] as const) {
     await assert.rejects(
       readReferencedFile(reference, () => access, new AbortController().signal, request),
-      /fileTransfer\.(sourceMissing|loginRequired)/,
+      { message: t(`fileTransfer.${reason}`) },
     )
   }
   assert.equal(calls, 0)
@@ -73,7 +77,7 @@ test('unknown or signed-out connections fail without probing or falling back to 
       new AbortController().signal,
       request,
     ),
-    /fileTransfer.sourceChanged/,
+    { message: t('fileTransfer.sourceChanged') },
   )
   assert.equal(
     calls,
@@ -93,9 +97,20 @@ test('unknown or signed-out connections fail without probing or falling back to 
         new AbortController().signal,
         async () => new Response(null, { status }),
       ),
-      new RegExp(`fileTransfer.${reason}`),
+      { message: t(`fileTransfer.${reason}`) },
     )
   }
+  await assert.rejects(
+    readReferencedFile(
+      reference,
+      () => connection,
+      new AbortController().signal,
+      async () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ),
+    { message: t('fileTransfer.failed') },
+  )
 })
 
 test('connection edits, logout and a target switch discard file bytes before upload', async () => {
@@ -119,7 +134,7 @@ test('connection edits, logout and a target switch discard file bytes before upl
           return result
         },
       ),
-      /fileTransfer.sourceChanged/,
+      { message: t('fileTransfer.sourceChanged') },
     )
   }
   const controller = new AbortController()

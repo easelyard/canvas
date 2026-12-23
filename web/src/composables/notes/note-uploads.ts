@@ -7,12 +7,12 @@ import {
   requireCurrentApi,
   segment,
 } from '../../api/api.ts'
-import { reportDownloadError } from '../files/downloads.ts'
 import { loadCanvasFile } from '../files/file-transfer.ts'
 import { attachmentToken } from '../../utils/notes/note-document.ts'
 import type { NoteRange } from '../../utils/notes/note-editing.ts'
 import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
 import { loadNoteClipboard, type NoteClipboard } from '../../utils/notes/note-clipboard.ts'
+import { notify } from '../notify.ts'
 import { pendingWrites } from '../pending-writes.ts'
 import { uploadTarget } from './upload-target.ts'
 import { splitRules } from '../../../../shared/sections.ts'
@@ -129,7 +129,7 @@ async function upload(
     pendingWrites.stop(owner.key, 'upload')
     if (!uploadTarget(owner)?.insert(value)) store(value)
   } catch (error) {
-    if (!task.controller.signal.aborted && !context.signal.aborted) reportDownloadError(error)
+    if (!task.controller.signal.aborted && !context.signal.aborted) notify.error(error)
   } finally {
     if (pending.get(owner.key) === task) {
       pending.delete(owner.key)

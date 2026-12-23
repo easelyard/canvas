@@ -1,5 +1,6 @@
 // A browser selection or drop as the files of one Asset: folders become trees, and a selection
 // that cannot be read whole is refused.
+import { t } from '../../plugins/i18n.ts'
 import { readFileTransfer } from '../browser-file-input.ts'
 
 /** One file of a selection, at the path it takes inside an Asset. */
@@ -9,6 +10,7 @@ export interface AssetSource {
 }
 
 const MAX_FILES = 4096
+const unreadable = () => new Error(t('assets.unreadable'))
 
 /** Every entry a directory holds; readEntries returns a batch at a time. */
 function readDirectory(directory: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
@@ -16,17 +18,20 @@ function readDirectory(directory: FileSystemDirectoryEntry): Promise<FileSystemE
     entries: FileSystemEntry[] = []
   return new Promise((resolve, reject) => {
     const next = () =>
-      reader.readEntries((batch) => {
-        if (!batch.length) return resolve(entries)
-        entries.push(...batch)
-        next()
-      }, reject)
+      reader.readEntries(
+        (batch) => {
+          if (!batch.length) return resolve(entries)
+          entries.push(...batch)
+          next()
+        },
+        () => reject(unreadable()),
+      )
     next()
   })
 }
 
 const entryFile = (entry: FileSystemFileEntry) =>
-  new Promise<File>((resolve, reject) => entry.file(resolve, reject))
+  new Promise<File>((resolve, reject) => entry.file(resolve, () => reject(unreadable())))
 
 /**
  * Dropped or chosen files, with folders as trees named from their own name. Empty folders are left
@@ -37,7 +42,7 @@ export async function readAssetSources(
 ): Promise<AssetSource[]> {
   const sources: AssetSource[] = []
   const add = (path: string, file: File) => {
-    if (sources.length >= MAX_FILES) throw new Error('assets.tooMany')
+    if (sources.length >= MAX_FILES) throw new Error(t('assets.tooMany'))
     sources.push({ path, file })
   }
   const visit = async (entry: FileSystemEntry, path: string) => {
@@ -60,7 +65,7 @@ export async function readAssetSources(
     }
     // Without filesystem entries the transfer is read whole: its files, or each item's file.
     const { files, error } = readFileTransfer(data)
-    if (error) throw new Error('assets.unreadable')
+    if (error) throw unreadable()
     for (const file of files) add(file.name, file)
     return sources
   }

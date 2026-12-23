@@ -12,7 +12,6 @@ import FileStepper from './FileStepper.vue'
 import {
   dismissDownloadPreview,
   previewVideo,
-  reportDownloadError,
   stepDownloadPreview,
   type DownloadPreview,
 } from '../../composables/files/downloads'
@@ -68,7 +67,7 @@ const compact = computed(() => mobile.value || viewport.value.width <= 600)
 function download() {
   const { kind, asset, url, filename } = props.preview
   if (kind === 'site' && asset) downloadSite(asset)
-  else void downloadMedia(url, filename).catch(reportDownloadError)
+  else void downloadMedia(url, filename).catch(notify.error)
 }
 /** The page of its Asset's site that the file is, if this browser previews one. */
 const page = computed(() => {

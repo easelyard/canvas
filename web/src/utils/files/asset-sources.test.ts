@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { t } from '../../plugins/i18n.ts'
 import { readAssetSources } from './asset-sources.ts'
 
 type Entry = { name: string; isFile: boolean; isDirectory: boolean } & Record<string, unknown>
@@ -55,11 +56,12 @@ test('a drop without filesystem entries uses its files, or each item file when i
 
 test('a drop that cannot be read whole is refused rather than uploaded in part', async () => {
   const one = new File(['1'], 'one.txt')
-  await assert.rejects(
-    readAssetSources(drop([{ file: one }, { file: null }])),
-    /assets\.unreadable/,
-  )
-  await assert.rejects(readAssetSources(drop([{ file: null }])), /assets\.unreadable/)
+  await assert.rejects(readAssetSources(drop([{ file: one }, { file: null }])), {
+    message: t('assets.unreadable'),
+  })
+  await assert.rejects(readAssetSources(drop([{ file: null }])), {
+    message: t('assets.unreadable'),
+  })
 })
 
 test('chosen files keep a chosen folder’s relative paths', async () => {

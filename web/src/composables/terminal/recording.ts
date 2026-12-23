@@ -6,7 +6,7 @@ import { blobUrl } from '../../../../shared/blob-url.ts'
 import { api, segment } from '../../api/api.ts'
 import { useViewStore } from '../../stores/view.ts'
 import { downloadMedia } from '../files/media.ts'
-import { reportDownloadError } from '../files/downloads.ts'
+import { notify } from '../notify.ts'
 import { refusal } from './refusal.ts'
 import { createWindowState } from './window-state.ts'
 
@@ -48,7 +48,7 @@ export async function recordWindow(window: { terminalId: string }, request: Reco
     void downloadMedia(
       blobUrl({ hash: result.asset.hash, filename: result.asset.name }),
       result.asset.name,
-    ).catch(reportDownloadError)
+    ).catch(notify.error)
 }
 
 /** Why the server refused, by its code, in this browser's language. */
