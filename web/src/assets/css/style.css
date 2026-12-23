@@ -677,12 +677,6 @@ html {
   object-fit: cover;
 }
 
-.vue-flow__node-note {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
 .note-card {
   overflow: visible;
   border-color: color-mix(in srgb, var(--note-color) 45%, var(--ui-border-accented));
@@ -842,10 +836,6 @@ html {
   touch-action: none;
 }
 
-.mobile-layout .vue-flow__node-note,
-.mobile-layout .vue-flow__node-file {
-  pointer-events: auto !important;
-}
 .mobile-layout .terminal-card:not(.card-focused) .terminal-host {
   cursor: default;
   user-select: none;
@@ -879,9 +869,6 @@ html {
 
 .mobile-layout .note-title {
   font-size: var(--text-base);
-}
-.mobile-layout .note-content {
-  font-size: calc(var(--text-base) * var(--content-zoom, 1));
 }
 .mobile-card-preview {
   touch-action: none;
