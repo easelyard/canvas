@@ -202,7 +202,7 @@ export function useCanvasWindows(scene: CanvasScene) {
 
   /** Choose which windows to add to the canvas shown. */
   function choose() {
-    if (scene.canvas.value) void addWindows(scene.canvas.value)
+    if (scene.canvas.value) void addWindows(scene.canvas.value.id)
   }
   /** Add a note at the centre of the view and start typing in it. */
   async function addNote() {

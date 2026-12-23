@@ -8,8 +8,8 @@ import type { MembershipTarget } from './membership-actions.ts'
 
 /** Name a new canvas or rename one. Resolves with the id of a canvas it created. */
 export const editCanvasName = (canvas?: Canvas) => ask<string>(CanvasNameDialog, { canvas })
-/** Choose windows for the canvas being shown. Resolves with that canvas's id. */
-export const addWindows = (canvas: Canvas) => ask<string>(AddWindowsDialog, { canvas })
+/** Choose windows for the canvas being shown. */
+export const addWindows = (canvasId: string) => ask<void>(AddWindowsDialog, { canvasId })
 /** Choose the background of a canvas, a system canvas included. */
 export const editBackground = (canvasId: string) => ask<void>(BackgroundDialog, { canvasId })
 /** Choose the canvases a card is on. */

@@ -14,23 +14,28 @@ import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/submit'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { placeTerminalNodes } from '../../utils/workspace/canvas-membership'
-import { isTerminalNode, type Canvas } from '../../api/types'
+import { isTerminalNode } from '../../api/types'
 
 // Picks windows for the canvas being shown: the membership direction is the card's own ("Canvases"),
-// so this picker never asks where they go. Closes with that canvas's id.
-const props = defineProps<{ canvas: Canvas }>()
-const emit = defineEmits<{ close: [canvasId?: string] }>()
+// so this picker never asks where they go.
+const props = defineProps<{ canvasId: string }>()
+const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
 // Opened before anything read the connections, the picker has nothing to show: it asks for them.
 if (!workspace.topologyLoaded) void workspace.refresh()
 const formId = useId()
 const { busy, error, run } = useSubmit()
+const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === props.canvasId))
+// A peer deleted the canvas.
+watch(canvas, (current) => {
+  if (!current) emit('close')
+})
 const search = ref('')
 const selected = ref<string[]>([])
 /** What the canvas already shows; picking it again changes nothing. */
 const existing = computed(
-  () => new Set(props.canvas.nodes.filter(isTerminalNode).map((node) => node.id)),
+  () => new Set(canvas.value?.nodes.filter(isTerminalNode).map((node) => node.id)),
 )
 const chosen = computed(() =>
   workspace.allWindows.filter(
@@ -42,19 +47,20 @@ watch(chosen, (items) => {
   if (items.length !== selected.value.length) selected.value = items.map((item) => item.key)
 })
 async function submit() {
-  if (!chosen.value.length) return
+  const target = canvas.value
+  if (!target || !chosen.value.length) return
   const added = await run(async () => {
     const nodes = placeTerminalNodes(
-      props.canvas,
+      target,
       chosen.value.map((item) => item.window.id),
       workspace.windowSize,
     )
-    await write(`/api/canvases/${segment(props.canvas.id)}/nodes`, 'POST', { nodes })
+    await write(`/api/canvases/${segment(target.id)}/nodes`, 'POST', { nodes })
     await workspace.sync().catch(notify.error)
   })
   if (!added) return
-  notify.success(t('app.addedToCanvas', { name: props.canvas.name }))
-  emit('close', props.canvas.id)
+  notify.success(t('app.addedToCanvas', { name: target.name }))
+  emit('close')
 }
 // Enter in the search only filters; the footer action adds the selection. IME commits pass through.
 function keepSearching(event: KeyboardEvent) {
