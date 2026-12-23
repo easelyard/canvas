@@ -26,6 +26,7 @@ import {
   observeInstanceBuild,
   staleInstanceBuild,
 } from '../composables/instances/instance-builds.ts'
+import { flushComposers } from '../composables/terminal/composers.ts'
 import { useEditsStore } from './edits.ts'
 import { useWorkspaceStore } from './workspace.ts'
 
@@ -69,7 +70,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Everything the user did is stored, or they chose to stay. */
   async function canLeave() {
     for (const guard of leaveGuards) if (!(await guard())) return false
-    return !authenticated.value || useEditsStore().flushAll()
+    return !authenticated.value || ((await useEditsStore().flushAll()) && (await flushComposers()))
   }
 
   function reset() {
@@ -158,8 +159,9 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
   function signOut() {
-    setSessionToken('')
+    // First, so that unsaved work is put away before anything could send it without a session.
     reset()
+    setSessionToken('')
     checking.value = false
   }
   async function logout() {

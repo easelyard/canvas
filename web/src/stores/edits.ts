@@ -1,15 +1,14 @@
 import { defineStore } from 'pinia'
 import { createEventHook } from '@vueuse/core'
 import { apiContext, isCurrentApi, orderedWrite, requireCurrentApi, segment } from '../api/api.ts'
-import { createAutosave } from '../utils/autosave.ts'
 import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import type { NoteInsertion } from '../composables/notes/note-uploads.ts'
+import { createTextSaves } from '../composables/notes/text-saves.ts'
 import { insertNoteContent, NOTE_LIMIT } from '../utils/notes/note-document.ts'
 import { guardPageExit, pendingWrites } from '../composables/pending-writes.ts'
-import { createKeepaliveCopies } from '../utils/keepalive.ts'
 import { createLayoutSaves, type LayoutPatch } from '../utils/canvas/layout-saves.ts'
-import { createPendingEdits, mergeNoteEdits, type NoteEdit } from '../utils/canvas/pending-edits.ts'
+import { createPendingEdits } from '../utils/canvas/pending-edits.ts'
 import type { Canvas, NotePatch, NoteCanvasNode } from '../api/types.ts'
 import { useWorkspaceStore } from './workspace.ts'
 
@@ -23,11 +22,15 @@ export const layoutOwner = (canvasId: string) => `layout:${canvasId}`
  */
 export const useEditsStore = defineStore('edits', () => {
   const workspace = useWorkspaceStore()
-  const pendingNotes = new Map<string, NoteEdit>()
-  const savingNotes = new Map<string, NoteEdit>()
-  const noteTimers = createAutosave()
-  let noteSave: Promise<boolean> | undefined
-  const noteCopies = createKeepaliveCopies()
+  const noteSaves = createTextSaves<NoteCanvasNode>({
+    write: (id, { patch, base }, keepalive) =>
+      orderedWrite(`/api/notes/${segment(id)}`, { ...patch, base }, keepalive),
+    stored() {
+      checkpoint()
+      void workspace.sync().catch(notify.error)
+    },
+    owner: (id) => id,
+  })
   const layoutSaves = createLayoutSaves()
   const pendingLayouts = layoutSaves.pending
   const layoutTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -36,17 +39,12 @@ export const useEditsStore = defineStore('edits', () => {
   let draftBase = ''
   const noteChanged = createEventHook<{ id: string; patch: NotePatch }>()
 
-  const unsavedNotes = () => [...savingNotes.values(), ...pendingNotes.values()]
+  /** The unsaved edit of every note that has one. */
+  const noteEdits = () => new Map(noteSaves.ids().map((id) => [id, noteSaves.unsaved(id)!]))
   function checkpoint() {
-    stored.save(draftBase, pendingLayouts, unsavedNotes())
+    stored.save(draftBase, pendingLayouts, noteEdits())
   }
 
-  function discardNote(id: string) {
-    noteTimers.cancel(id)
-    pendingNotes.delete(id)
-    savingNotes.delete(id)
-    pendingWrites.discard(id)
-  }
   function dropLayout(canvasId: string) {
     clearTimeout(layoutTimers.get(canvasId))
     layoutTimers.delete(canvasId)
@@ -67,40 +65,37 @@ export const useEditsStore = defineStore('edits', () => {
     const drafts = stored.read(draftBase, next, unplaced)
     for (const [canvasId, nodes] of drafts.layouts)
       for (const [id, patch] of nodes) layoutSaves.set(canvasId, id, patch)
-    for (const edit of drafts.notes) pendingNotes.set(edit.id, edit)
-    restored = pendingLayouts.size > 0 || pendingNotes.size > 0
-  }
-  function noteDrafts() {
-    return new Map(mergeNoteEdits(unsavedNotes()).map((edit) => [edit.id, edit.patch]))
+    for (const [id, edit] of drafts.notes) noteSaves.edit(id, edit)
+    restored = pendingLayouts.size > 0
   }
   /** After a snapshot is applied: drop work on canvases and cards that no longer exist. */
   function settle(next: Canvas[]) {
     for (const id of new Set([...layoutTimers.keys(), ...pendingLayouts.keys()]))
       if (!next.some((canvas) => canvas.id === id)) dropLayout(id)
-    for (const edit of unsavedNotes()) if (!workspace.noteById(edit.id)) discardNote(edit.id)
+    for (const id of noteSaves.ids()) if (!workspace.noteById(id)) noteSaves.discard(id)
     checkpoint()
     if (restored) {
       restored = false
-      queueMicrotask(() => saveAll())
+      queueMicrotask(() => saveLayouts())
     }
   }
 
-  function editNote(id: string, patch: NotePatch) {
+  /** Apply an edit to every card of the note now; its save follows. */
+  function edit(id: string, patch: NotePatch, base?: string) {
     const row = workspace.notes.get(id)
     if (!row) return
     const changed = Object.fromEntries(
       Object.entries(patch).filter(([key, value]) => row.note[key as keyof NotePatch] !== value),
     ) as NotePatch
     if (!Object.keys(changed).length) return
-    const prior = pendingNotes.get(id)
-    const base = prior?.base ?? (changed.content !== undefined ? row.note.content : undefined)
-    pendingNotes.set(id, { id, base, patch: { ...prior?.patch, ...changed } })
     for (const reference of row.references) Object.assign(reference, changed)
+    noteSaves.edit(id, { patch: changed, base })
     checkpoint()
-    pendingWrites.start(id)
-    noteTimers.schedule(id, () => void flushNotes(undefined, { force: false }))
     void noteChanged.trigger({ id, patch: changed })
   }
+  const editNote = (id: string, patch: Omit<NotePatch, 'content'>) => edit(id, patch)
+  /** Change a note's text; `base` is the stored text it was made from. */
+  const editNoteText = (id: string, content: string, base: string) => edit(id, { content }, base)
   // An upload may finish after the editor has switched to another note.
   function noteAttachment(id: string) {
     return (value: NoteInsertion) => {
@@ -108,99 +103,18 @@ export const useEditsStore = defineStore('edits', () => {
       if (!note) return
       const content = insertNoteContent(note.content, value)
       if (content.length > NOTE_LIMIT) notify.error(t('panels.note.tooLong'))
-      else editNote(id, { content })
+      else editNoteText(id, content, note.content)
     }
   }
-
-  const writeNote = (edit: NoteEdit, keepalive: boolean, context = apiContext()) =>
-    orderedWrite<NoteCanvasNode>(
-      `/api/notes/${segment(edit.id)}`,
-      { ...edit.patch, base: edit.base },
-      keepalive,
-      context,
-    )
-  const carried = (edit: NoteEdit) => [edit.id, JSON.stringify(edit.patch)] as const
-  /** Store pending notes; `force: false` leaves those still inside their typing pause. */
-  async function flushNotes(
-    canvasId?: string,
-    options: { force?: boolean; keepalive?: boolean } = {},
-  ): Promise<boolean> {
-    const context = apiContext(),
-      { force = true, keepalive = false } = options
-    const applies = (id: string) =>
-      !canvasId ||
-      workspace.canvases
-        .find((canvas) => canvas.id === canvasId)
-        ?.nodes.some((node) => node.type === 'note' && node.id === id)
-    // A failed earlier batch leaves its edits pending; this flush sends them again with its own.
-    if (noteSave) {
-      // A closing page may cancel the save in flight, so a keepalive copy of every unsaved note
-      // goes out, unless a keepalive request already carries exactly its fields.
-      // That save and the flush after it still store and confirm them.
-      if (keepalive)
-        for (const edit of mergeNoteEdits(unsavedNotes())) {
-          const [key, value] = carried(edit)
-          if (applies(edit.id) && noteCopies.claim(key, value))
-            void writeNote(edit, true, context).catch(() => noteCopies.release(key, value))
-        }
-      await noteSave
-      return isCurrentApi(context) && flushNotes(canvasId, options)
-    }
-    const batch = [...pendingNotes.entries()].filter(
-      ([key]) => applies(key) && (force || !noteTimers.has(key)),
-    )
-    if (!batch.length) return true
-    for (const [key, edit] of batch) {
-      noteTimers.cancel(key)
-      pendingNotes.delete(key)
-      savingNotes.set(key, edit)
-      pendingWrites.start(edit.id)
-    }
-    // Notes are independent, so a page being discarded sends all of them at once.
-    noteSave = (async () => {
-      const results = await Promise.all(
-        batch.map(async ([key, edit]) => {
-          try {
-            if (keepalive) noteCopies.claim(...carried(edit))
-            const saved = await writeNote(edit, keepalive, context)
-            if (savingNotes.get(key) !== edit) return true
-            if (edit.patch.content !== undefined && saved.content !== edit.patch.content)
-              notify.info(t('app.concurrentText'))
-            savingNotes.delete(key)
-            if (!pendingNotes.has(key)) pendingWrites.saved(edit.id)
-            return true
-          } catch (reason) {
-            if (!isCurrentApi(context) || savingNotes.get(key) !== edit) return true
-            savingNotes.delete(key)
-            if (workspace.noteById(edit.id)) {
-              pendingNotes.set(key, {
-                ...edit,
-                base: edit.base ?? pendingNotes.get(key)?.base,
-                patch: { ...edit.patch, ...pendingNotes.get(key)?.patch },
-              })
-              pendingWrites.failed(edit.id, () => void flushNotes())
-            } else if (!pendingNotes.has(key)) pendingWrites.discard(edit.id)
-            notify.error(reason)
-            return false
-          }
-        }),
-      )
-      if (!isCurrentApi(context)) return false
-      checkpoint()
-      await workspace.sync().catch(notify.error)
-      return isCurrentApi(context) && results.every(Boolean)
-    })()
-    let saved = false
-    try {
-      saved = await noteSave
-    } finally {
-      if (isCurrentApi(context)) {
-        noteSave = undefined
-        noteCopies.forget()
-      }
-    }
-    if (!saved || !isCurrentApi(context)) return false
-    return force ? flushNotes(canvasId, options) : true
+  /** Store the unsaved notes, of one canvas or all, and report whether they reached the server. */
+  async function flushNotes(canvasId?: string) {
+    const context = apiContext()
+    const canvas = workspace.canvases.find((canvas) => canvas.id === canvasId)
+    const ids = noteSaves
+      .ids()
+      .filter((id) => !canvasId || canvas?.nodes.some((node) => node.id === id))
+    const saved = await Promise.all(ids.map((id) => noteSaves.save(id)))
+    return isCurrentApi(context) && saved.every(Boolean)
   }
 
   /** Move or resize a card now; the write follows shortly, batched per canvas. */
@@ -251,9 +165,8 @@ export const useEditsStore = defineStore('edits', () => {
     await workspace.sync()
   }
 
-  /** Send every pending note and layout without waiting on one another. */
-  function saveAll(keepalive = false) {
-    void flushNotes(undefined, { keepalive })
+  /** Send every pending layout without waiting on one another. */
+  function saveLayouts(keepalive = false) {
     for (const id of pendingLayouts.keys()) void flushLayout(id, keepalive).catch(notify.error)
   }
   /** Store everything and report whether it all reached the server. */
@@ -264,7 +177,7 @@ export const useEditsStore = defineStore('edits', () => {
         if (!(await flushNotes()) || !isCurrentApi(context)) return false
         await Promise.all([...pendingLayouts.keys()].map((id) => flushLayout(id)))
         if (!isCurrentApi(context)) return false
-      } while (pendingLayouts.size || pendingNotes.size || savingNotes.size || layoutSaves.saving)
+      } while (pendingLayouts.size || noteSaves.ids().length || layoutSaves.saving)
       return true
     } catch (reason) {
       if (isCurrentApi(context)) notify.error(reason)
@@ -280,22 +193,20 @@ export const useEditsStore = defineStore('edits', () => {
     for (const timer of layoutTimers.values()) clearTimeout(timer)
     layoutTimers.clear()
     layoutSaves.reset()
-    for (const edit of unsavedNotes()) discardNote(edit.id)
-    noteTimers.clear()
-    noteSave = undefined
-    noteCopies.forget()
+    noteSaves.reset()
   }
 
   guardPageExit(pendingWrites)
-  pendingWrites.onFlush(saveAll)
+  pendingWrites.onFlush(saveLayouts)
 
   return {
     pendingLayouts,
     onNoteChanged: noteChanged.on,
     adopt,
-    noteDrafts,
+    noteEdits,
     settle,
     editNote,
+    editNoteText,
     noteAttachment,
     flushNotes,
     editLayout,

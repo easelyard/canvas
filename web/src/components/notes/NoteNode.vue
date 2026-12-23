@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, h, nextTick, ref } from 'vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import type { NoteColor, NoteData, NotePatch } from '../../api/types'
+import type { NoteColor, NoteData } from '../../api/types'
 import CanvasCard from '../canvas/CanvasCard.vue'
 import { noteProgress } from '../../utils/notes/note-document'
 import ContentZoom from '../canvas/ContentZoom.vue'
@@ -63,11 +63,14 @@ const progress = computed(() => noteProgress(props.data.content))
 const editingTitle = ref(false)
 const titleField = ref<{ inputRef: HTMLInputElement | null }>()
 const titleInput = computed(() => titleField.value?.inputRef)
-function change(patch: NotePatch) {
-  if (!held.value) edits.editNote(props.id, patch)
+function changeText(content: string, base: string) {
+  if (!held.value) edits.editNoteText(props.id, content, base)
 }
 function flush() {
   void edits.flushNotes(props.data.canvasId)
+}
+function setTitle(title: string) {
+  if (!held.value) edits.editNote(props.id, { title })
 }
 function finishTitle() {
   editingTitle.value = false
@@ -87,7 +90,7 @@ function escapeTitle(event: KeyboardEvent) {
   titleInput.value?.blur()
 }
 function setColor(color: NoteColor) {
-  change({ color })
+  if (!held.value) edits.editNote(props.id, { color })
   flush()
 }
 </script>
@@ -141,7 +144,7 @@ function setColor(color: NoteColor) {
         }"
         :aria-label="t('panels.note.title')"
         maxlength="200"
-        @update:model-value="change({ title: $event })"
+        @update:model-value="setTitle"
         @blur="finishTitle"
         @keydown.enter.stop.prevent="titleInput?.blur()"
         @keydown.esc="escapeTitle"
@@ -164,7 +167,7 @@ function setColor(color: NoteColor) {
         :can-persist="() => graph.persists(data)"
         :read-only="mobilePreview || held"
         :insert-attachment="insertAttachment"
-        @change="change({ content: $event })"
+        @change="changeText"
         @flush="flush"
       />
     </CardContent>

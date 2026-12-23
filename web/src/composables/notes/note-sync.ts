@@ -7,32 +7,30 @@ import { replaceNoteDocument } from '../../utils/notes/note-editing.ts'
 import { sectionSent } from '../../utils/notes/section-motion.ts'
 
 /**
- * Keep an editor's document and its owner's stored text in step. The editor owns its document:
- * binding the text both ways would replace the DOM under an active IME composition.
+ * Keep an editor's document and its owner's text in step. The editor owns its document: binding
+ * the text both ways would replace the DOM under an active IME composition.
  */
 export function useNoteSync(
   editor: () => Editor | undefined,
   content: () => string,
-  change: (content: string) => void,
+  change: (content: string, base: string) => void,
 ) {
   const textOf = (current: Editor) => serializeNote(current.getJSON())
-  /** Recent texts of this editor: a late copy of one is an echo, not a peer's edit. */
-  const produced: string[] = []
-  /** The last text both sides agreed on. */
-  let synced = content()
+  /**
+   * The owner's text that the document was last made equal to. While a composition runs, the
+   * owner's text may already hold a peer's edit that the document does not have.
+   */
+  let base = content()
   /** The composer's text before and after its section is sent. */
   let clearing: { before: string; after: string } | undefined
 
-  function changed() {
+  /** Give the owner the document's text, with the text it was made from. */
+  function publish() {
     const current = editor()
-    // A composition is one edit: neither save nor publish its intermediate preedit.
-    if (!current?.isEditable || current.view.composing) return
+    if (!current?.isEditable) return
     const text = textOf(current)
-    if (text === content()) return
-    produced.push(text)
-    if (produced.length > 32) produced.shift()
-    synced = text
-    change(text)
+    if (text !== base && text !== content()) change(text, base)
+    base = text
   }
   function takeStored() {
     const current = editor()
@@ -42,13 +40,8 @@ export function useNoteSync(
       local = textOf(current)
     const sent = clearing?.before === local && clearing.after === stored
     clearing = undefined
-    if (stored === local) {
-      produced.length = 0
-      synced = stored
-      return
-    }
-    if (!sent && produced.includes(stored)) return
-    synced = stored
+    base = stored
+    if (stored === local) return
     const tr = replaceNoteDocument(current.state, stored).setMeta('preventUpdate', true)
     if (sent) {
       current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
@@ -58,8 +51,11 @@ export function useNoteSync(
   watch(content, takeStored)
 
   return {
-    /** The document changed: publish it. */
-    changed,
+    publish,
+    /** The document changed. A composition is one edit, so its intermediate text stays here. */
+    changed() {
+      if (!editor()?.view.composing) publish()
+    },
     /**
      * ProseMirror ends a composition shortly after the event. One that changed nothing yields to
      * a peer's edit received meanwhile.
@@ -68,8 +64,8 @@ export function useNoteSync(
       setTimeout(() => {
         const current = editor()
         if (!current || current.view.composing) return
-        if (textOf(current) === synced) takeStored()
-        else changed()
+        if (textOf(current) === base) takeStored()
+        else publish()
       }, 30)
     },
     /**

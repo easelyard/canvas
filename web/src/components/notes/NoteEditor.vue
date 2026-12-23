@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, h, ref, watch } from 'vue'
+import { computed, getCurrentInstance, h, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import type { Editor, EditorEvents } from '@tiptap/core'
@@ -40,7 +40,11 @@ const props = defineProps<
     canSend?: boolean
   }
 >()
-const emit = defineEmits<{ change: [content: string]; flush: [] }>()
+const emit = defineEmits<{
+  /** New text, and the text of the owner that it was made from. */
+  change: [content: string, base: string]
+  flush: []
+}>()
 const { t } = useI18n()
 
 const input = ref<{ editor?: Editor }>()
@@ -54,8 +58,15 @@ const initial = props.content
 const sync = useNoteSync(
   editor,
   () => props.content,
-  (content) => emit('change', content),
+  (content, base) => emit('change', content, base),
 )
+// A phone's keyboard may still be composing the last word when the editor is left. This runs
+// before Tiptap destroys the editor.
+onBeforeUnmount(sync.publish)
+function blurred() {
+  sync.publish()
+  emit('flush')
+}
 const files = useNoteFiles(editor, props)
 const { attachments, upload } = files
 const clipboard = useNotePaste(editor, files, props)
@@ -239,7 +250,7 @@ defineExpose({
         handlePaste: (_view, event) => clipboard.paste(event.clipboardData),
       }"
       :on-before-create="listen"
-      :on-blur="() => emit('flush')"
+      :on-blur="blurred"
       @update:model-value="sync.changed"
     />
   </div>

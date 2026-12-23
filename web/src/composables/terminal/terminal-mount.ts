@@ -381,6 +381,8 @@ export function mountTerminal(
         },
       )
     },
+    /** The window is gone. */
+    closed: () => session.state.status === 'closed',
     /** An edited draft leaves the failure of the last send behind. */
     composerEdited() {
       if (session.state.composerError) setState(session, { composerError: undefined })

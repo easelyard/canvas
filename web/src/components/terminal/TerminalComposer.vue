@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TerminalRef } from '../../../../shared/ids'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { sectionAt } from '../../../../shared/sections'
 import { useI18n } from 'vue-i18n'
 import NoteEditor from '../notes/NoteEditor.vue'
@@ -49,6 +49,12 @@ function claimKeyboard() {
 }
 /** The file picker borrows the foreground, not the open keyboard. */
 const holdKeyboard = () => props.terminal?.holdKeyboardForPicker()
+function change(content: string, base: string) {
+  // The word an editor still composes when its window closes has nowhere to go.
+  if (props.terminal?.closed()) return
+  editComposer(props.target, content, base)
+  props.terminal?.composerEdited()
+}
 async function send(offset: number) {
   if (!ready.value) return
   const content = composer.value.content,
@@ -111,7 +117,8 @@ onMounted(() => {
     editor.value?.focus()
   })
 })
-onBeforeUnmount(() => saveComposer(props.target))
+// By now the editor has given its last word.
+onUnmounted(() => saveComposer(props.target))
 defineExpose({
   claimKeyboard,
   focus: () => editor.value?.resume(),
@@ -143,12 +150,7 @@ defineExpose({
         placeholder=""
         :hold-keyboard="mobile ? holdKeyboard : undefined"
         :insert-attachment="(value) => insertComposerAttachment(target, value)"
-        @change="
-          (value) => {
-            editComposer(target, value)
-            terminal?.composerEdited()
-          }
-        "
+        @change="change"
         @flush="saveComposer(target)"
       />
     </div>

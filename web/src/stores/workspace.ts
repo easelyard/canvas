@@ -305,10 +305,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       snapshot.runtimes.map((runtime) => runtime.id),
       changedRuntimes,
     )
-    const noteDrafts = edits.noteDrafts()
+    const noteEdits = edits.noteEdits()
     unplacedNotes.value = snapshot.unplacedNotes.map((note) => ({
       ...note,
-      ...noteDrafts.get(note.id),
+      ...noteEdits.get(note.id)?.patch,
     }))
     const held = toRaw(canvases.value)
     const byId = new Map(held.map((canvas) => [canvas.id, canvas]))
@@ -318,7 +318,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const nodes = canvas.nodes.map((node) => ({
         ...node,
         ...pending?.get(node.id),
-        ...(node.type === 'note' ? noteDrafts.get(node.id) : {}),
+        ...(node.type === 'note' ? noteEdits.get(node.id)?.patch : {}),
         ...(isTerminalNode(node) ? sizes[node.id] : {}),
       }))
       const next = { ...canvas, nodes }
