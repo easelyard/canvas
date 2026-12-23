@@ -33,6 +33,13 @@ export async function readTextPreview(
   const reader = response.body?.getReader()
   if (!reader) return { text: '', truncated: false }
   const decoder = new TextDecoder('utf-8', { fatal: true })
+  const decode = (...input: Parameters<TextDecoder['decode']>) => {
+    try {
+      return decoder.decode(...input)
+    } catch {
+      throw new BinaryFileError()
+    }
+  }
   const prefix = /(?<!\.d)\.m?ts$/iu.test(filename) ? new Uint8Array(2 * 204 + 1) : undefined
   let bytes = 0,
     text = '',
@@ -45,7 +52,7 @@ export async function readTextPreview(
       if (prefix && bytes < prefix.length)
         prefix.set(accepted.subarray(0, prefix.length - bytes), bytes)
       bytes += accepted.byteLength
-      const decoded = decoder.decode(accepted, { stream: true })
+      const decoded = decode(accepted, { stream: true })
       if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/u.test(decoded))
         throw new BinaryFileError()
       text += decoded
@@ -57,10 +64,10 @@ export async function readTextPreview(
         break
       }
     }
-    if (!truncated) text += decoder.decode()
+    if (!truncated) text += decode()
     return { text, truncated }
   } catch (error) {
-    if (!(error instanceof TypeError || error instanceof BinaryFileError)) throw error
+    if (!(error instanceof BinaryFileError)) throw error
     // Only inspect binary .ts/.mts files. A packet may fail UTF-8 before the third sync byte arrives.
     if (prefix) {
       while (bytes < prefix.length) {
@@ -71,7 +78,7 @@ export async function readTextPreview(
       }
       if (transportStream(prefix)) throw new TransportStreamError()
     }
-    throw new BinaryFileError()
+    throw error
   } finally {
     await reader.cancel().catch(() => {})
   }

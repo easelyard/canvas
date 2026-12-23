@@ -104,3 +104,21 @@ test('text probing rejects binary data in the browser and always releases its st
     assert(cancelled)
   }
 })
+
+test('a connection that breaks during a text is reported as such, not as a binary file', async () => {
+  const broken = new TypeError('network error')
+  let pulls = 0
+  const request = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (pulls++) controller.error(broken)
+          else controller.enqueue(new TextEncoder().encode('first lines\n'))
+        },
+      }),
+    )
+  await assert.rejects(
+    readTextPreview('/fixture', 100, new AbortController().signal, request),
+    (error) => error === broken,
+  )
+})
