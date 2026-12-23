@@ -124,7 +124,7 @@ export interface LiveTerminalOptions {
   handle: TerminalHandle
   proc: WindowTransport
   size: Size
-  reads?: CompletionReads
+  reads: CompletionReads
   /** The window is closed and its connections released. */
   onClose(): void
   /** A native snapshot confirmed the window is gone. */
@@ -201,7 +201,7 @@ export class LiveTerminal {
   readonly connectionKey: string
   readonly terminalId: string
   readonly proc: WindowTransport
-  private readonly reads?: CompletionReads
+  private readonly reads: CompletionReads
   private readonly options
 
   constructor(options: LiveTerminalOptions) {
@@ -241,12 +241,11 @@ export class LiveTerminal {
         this.broadcast({ type: 'pane-focus', paneId })
       }),
     )
-    if (reads)
-      owned.use(
-        reads.changes.subscribe((connectionId) => {
-          if (connectionId === this.connectionId) this.publishMetadata()
-        }),
-      )
+    owned.use(
+      reads.changes.subscribe((connectionId) => {
+        if (connectionId === this.connectionId) this.publishMetadata()
+      }),
+    )
     owned.use(
       proc.metadata.subscribe((metadata) => {
         this.rawMetadata = metadata
@@ -317,7 +316,7 @@ export class LiveTerminal {
   private publishMetadata() {
     if (this.closed || !this.rawMetadata) return
     // This window can learn of a completion before the connection-wide snapshot.
-    const current = this.reads?.observe(this.runtime, this.rawMetadata) ?? this.rawMetadata
+    const current = this.reads.observe(this.runtime, this.rawMetadata)
     this.metadata = {
       ...current,
       id: this.terminalId,
@@ -698,7 +697,7 @@ export class LiveTerminal {
       return
     if (this.proc.acknowledgeCompletion)
       void this.proc.acknowledgeCompletion(paneId, frame.completion).catch(() => {})
-    else this.reads?.acknowledge(this.runtime, this.options.nativeTabId, paneId, frame.completion)
+    else this.reads.acknowledge(this.runtime, this.options.nativeTabId, paneId, frame.completion)
   }
   private focusResizeBegin(ws: TerminalChannel, view: View, token: string, size: Size) {
     const handed = this.maximized
@@ -794,7 +793,7 @@ export class LiveTerminal {
     for (const closed of holders) closed(reason === 'removed')
     this.written[Symbol.dispose]()
     if (reason === 'removed') {
-      this.reads?.removeWindow(this.runtime, this.options.nativeTabId)
+      this.reads.removeWindow(this.runtime, this.options.nativeTabId)
       this.options.onRemoved?.()
     }
     clearTimeout(this.idle)

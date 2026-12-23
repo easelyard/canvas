@@ -28,6 +28,7 @@ import {
 import { testConnectionId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime, testRuntimeConnection } from './test-runtime.ts'
 import { testApp } from './test-app.ts'
+import { CompletionReads } from './completion-reads.ts'
 
 class FakeSocket {
   readyState = 1
@@ -686,7 +687,11 @@ test('real native terminal receives no upload paths until the whole batch succee
         env,
         stdio: 'ignore',
       })
-      const manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) }),
+      const manager = new TerminalManager({
+          store,
+          reads: new CompletionReads(store),
+          normalSize: () => ({ cols: 80, rows: 24 }),
+        }),
         writing = Promise.withResolvers<void>(),
         files: string[] = []
       let writes = 0

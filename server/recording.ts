@@ -398,7 +398,7 @@ export class RecordingService {
 }
 
 /** `<window name> <local time>.cast`, a name every system can keep. */
-export function recordingName(window: string, at: number): string {
+function recordingName(window: string, at: number): string {
   const stamp = Temporal.Instant.fromEpochMilliseconds(at)
     .toZonedDateTimeISO(Temporal.Now.timeZoneId())
     .toPlainDateTime()

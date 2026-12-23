@@ -104,7 +104,7 @@ export const nodeLayoutSchema = z
     height: z.number().min(160).max(3000),
   })
   .strict()
-export const terminalNodeSchema = nodeLayoutSchema
+const terminalNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('terminal'),
     id: z.string().regex(idPattern('terminal')),
@@ -126,7 +126,7 @@ export const noteDocument = noteNodeSchema
 export type Note = z.infer<typeof noteDocument>
 export const defaultNoteLayout = { type: 'note' as const, x: 80, y: 80, width: 320, height: 240 }
 /** A card showing one Asset; every canvas may show any Asset. */
-export const assetNodeSchema = nodeLayoutSchema
+const assetNodeSchema = nodeLayoutSchema
   .extend({
     type: z.literal('asset'),
     id: z.string().regex(idPattern('asset')),

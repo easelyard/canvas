@@ -48,7 +48,7 @@ export class NotificationIntake implements Disposable {
 
   constructor(
     terminalId: (runtimeId: string, nativeTabId: string) => string | undefined,
-    reads: CompletionReads | undefined,
+    reads: CompletionReads,
     owner: (connection: RuntimeConnection) => Window | undefined,
     accepting: (connectionId: string, runtimeId?: string) => boolean,
   ) {
@@ -63,19 +63,19 @@ export class NotificationIntake implements Disposable {
     const owner = this.owner(connection)
     const snapshot = owner?.proc.completionSnapshot()
     if (owner && snapshot) {
-      this.reads?.observeSnapshot(connection, snapshot.windows, snapshot.state, owner)
+      this.reads.observeSnapshot(connection, snapshot.windows, snapshot.state, owner)
       if (this.boots.get(connection.id) !== snapshot.state.bootId) {
         this.boots.set(connection.id, snapshot.state.bootId)
         this.owners.set(connection.id, connection.connectionId)
         for (const window of snapshot.windows)
           for (const pane of window.panes) {
-            const token = this.reads?.completion(connection, pane.id)?.completion || pane.completion
+            const token = this.reads.completion(connection, pane.id)?.completion || pane.completion
             if (token) this.delivered.set(completionKey(connection.id, pane.id), token)
           }
       }
       this.flush(connection)
     } else if (!owner) {
-      this.reads?.disconnected(connection.id)
+      this.reads.disconnected(connection.id)
       this.boots.delete(connection.id)
     }
   }
@@ -100,7 +100,7 @@ export class NotificationIntake implements Disposable {
       runtimeId: connection.id,
       ...(windowId ? { terminalId: this.terminalId(connection.id, windowId) } : {}),
     }
-    if (program || notification.kind !== 'done' || !this.reads) {
+    if (program || notification.kind !== 'done') {
       this.notifications.emit(event)
       return
     }
@@ -133,7 +133,7 @@ export class NotificationIntake implements Disposable {
   }
 
   private flush(connection: RuntimeConnection) {
-    if (!this.reads || !this.accepting(connection.connectionId, connection.id)) return
+    if (!this.accepting(connection.connectionId, connection.id)) return
     for (const [key, pending] of this.pending) {
       if (pending.connection.id !== connection.id) continue
       const completion = this.reads.completion(pending.connection, pending.notification.paneId!)

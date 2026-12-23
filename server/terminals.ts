@@ -32,7 +32,7 @@ export class TerminalManager {
 
   constructor(options: {
     store: Store
-    reads?: CompletionReads
+    reads: CompletionReads
     /** The grid a window has while no browser maximizes it. */
     normalSize(terminalId: string): Size
   }) {

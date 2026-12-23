@@ -1,5 +1,6 @@
 // Push runtime changes to browsers. Only the directory persists between subscriptions.
 import { hash } from 'node:crypto'
+import type { WindowProgress } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
 import {
   topology,
@@ -43,9 +44,7 @@ export class ConnectionWatchers implements Disposable {
     follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
     /** Adds what Canvas itself knows of the runtime's windows. */
     project(connection: RuntimeConnection, view: RuntimeSnapshot): RuntimeSnapshot
-    progress?(
-      id: string,
-    ): ReadonlyMap<string, import('../shared/window-metadata.ts').WindowProgress>
+    progress(runtimeId: string): ReadonlyMap<string, WindowProgress>
     graceMs?: number
   }) {
     this.options = options
@@ -160,9 +159,7 @@ export class ConnectionWatchers implements Disposable {
         ...listed,
       }),
     )
-    const projected = publicTopology(
-      this.options.progress ? withProgress(view, this.options.progress(runtime.id)) : view,
-    )
+    const projected = publicTopology(withProgress(view, this.options.progress(runtime.id)))
     const digest = digestOf(projected)
     if (digest === entry.sent) return
     entry.sent = digest

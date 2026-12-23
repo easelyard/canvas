@@ -2,8 +2,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import type { RuntimeConnection } from '../model.ts'
-import { createHerdrClient } from '../herdr/client.ts'
-import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
+import { createHerdrClient } from './client.ts'
+import { PaneTitles, paneTitle, type PaneRecord } from './pane-titles.ts'
 import { watchHerdr } from './watch.ts'
 import { followRuntime, type StartWatch } from '../runtime-follow.ts'
 import {
@@ -13,7 +13,7 @@ import {
   validateHerdrLocation,
   type HerdrEndpoint,
   type HerdrSockets,
-} from '../herdr/api.ts'
+} from './api.ts'
 import { aggregateStatus, herdrStatus } from '../../shared/status.ts'
 import { validateConnection } from '../connection-command.ts'
 import { machines } from '../machine.ts'
@@ -63,7 +63,7 @@ async function herdrClientStream(
 /** Pane titles of each followed herdr runtime, and the connection it belongs to. */
 const followedTitles = new Map<string, { connectionId: string; titles: PaneTitles }>()
 /** A connection is gone: what was followed on any of its runtimes is forgotten. */
-export function forgetHerdr(connectionId?: string) {
+function forgetHerdr(connectionId?: string) {
   for (const [id, entry] of followedTitles)
     if (connectionId === undefined || entry.connectionId === connectionId) {
       followedTitles.delete(id)

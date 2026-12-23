@@ -104,7 +104,7 @@ async function waitFor(check: () => boolean | Promise<boolean>, label: string) {
 async function fixture(
   t: TestContext,
   /** `probe` runs a raw input recorder, which echoes unless `quiet`, in place of a shell. */
-  options: { probe?: boolean; quiet?: boolean; completionReads?: boolean } = {},
+  options: { probe?: boolean; quiet?: boolean } = {},
 ) {
   const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
   if (!binary) {
@@ -157,7 +157,7 @@ async function fixture(
     herdrSession: session,
     herdrSocket: join(config, 'herdr/sessions', session, 'herdr.sock'),
   })
-  const reads = options.completionReads ? new CompletionReads(store) : undefined
+  const reads = new CompletionReads(store)
   let normalSize = { cols: 100, rows: 30 }
   const manager = new TerminalManager({ store, reads, normalSize: () => normalSize })
   const setNormalSize = (cols: number, rows: number) => {
@@ -341,7 +341,7 @@ test('one existing native endpoint per connection delivers live notifications ac
 })
 
 test('native agent metadata reaches both viewers and late joiners without resource polling or a second attachment', async (t) => {
-  const f = await fixture(t, { completionReads: true })
+  const f = await fixture(t)
   if (!f) return
   const notifications: CanvasNotification[] = []
   f.manager.notifications.subscribe((value) => notifications.push(value))
@@ -547,7 +547,7 @@ function addWindowReferences(store: Store, terminalId: string) {
 test('a confirmed exit during logical Canvas focus removes every reference for EOF and an external close', async (t) => {
   for (const method of ['eof', 'external'])
     await t.test(method, async (t) => {
-      const f = await fixture(t, { completionReads: true })
+      const f = await fixture(t)
       if (!f) return
       addWindowReferences(f.store, f.target.terminalId)
       const controller = new Client(),
@@ -583,7 +583,7 @@ test('a confirmed exit during logical Canvas focus removes every reference for E
 test('native removal from a replaced endpoint and unconfirmed transport closure preserve references', async (t) => {
   for (const mode of ['replacement', 'transport'])
     await t.test(mode, async (t) => {
-      const f = await fixture(t, { completionReads: true })
+      const f = await fixture(t)
       if (!f) return
       addWindowReferences(f.store, f.target.terminalId)
       const client = new Client()
@@ -775,7 +775,7 @@ test('a 200000-code-unit note reaches the native pane intact in bounded chunks a
 })
 
 test('shared completion reads follow native frame fences and persist without controlling terminal input', async (t) => {
-  const f = await fixture(t, { completionReads: true })
+  const f = await fixture(t)
   if (!f) return
   const first = new Client(),
     peer = new Client()
@@ -869,7 +869,7 @@ test('shared completion reads follow native frame fences and persist without con
 // read arrives (typing on as the agent finishes), cannot undo that. The completion's own identity
 // (boot and turn) decides what is read, so any input leaves the painted frame readable.
 test('initial completed panes remain unread without replaying notifications, then a new completion notifies once', async (t) => {
-  const f = await fixture(t, { completionReads: true })
+  const f = await fixture(t)
   if (!f) return
   const resource = await snapshot(f.connection),
     paneId = resource.spaces.find((space) => space.id === f.target.nativeSpaceId)!.terminals[0]!
@@ -926,6 +926,7 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     handle: { cleanup: async () => {} } as never,
     proc,
     size: { cols, rows },
+    reads: new CompletionReads(new Store(':memory:')),
     onClose() {},
     onReadFocus: () => counts.reads++,
     // As the server's states begin: the window has no capture, and may be taken over.
@@ -1715,7 +1716,11 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
 
 test('a takeover refuses a person’s pane actions on the window, as it does their input', async () => {
   const store = new Store(':memory:')
-  const manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) })
+  const manager = new TerminalManager({
+    store,
+    reads: new CompletionReads(store),
+    normalSize: () => ({ cols: 80, rows: 24 }),
+  })
   const act = () =>
     manager.paneAction(
       'cvt_111111111111',

@@ -5,7 +5,7 @@ import type { RuntimeConnection, Connection } from './model.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
 import { validateCoreLocation } from './core/endpoint.ts'
 
-export const COMMAND_TIMEOUT = 15_000
+const COMMAND_TIMEOUT = 15_000
 
 export function shellQuote(value: string): string {
   if (value.includes('\0')) throw new Error('NUL is not allowed in command arguments')
@@ -163,8 +163,6 @@ export function commandEnvironment(): NodeJS.ProcessEnv {
   return env
 }
 
-/** Close only Canvas-owned socket forwards; no workstation SSH configuration changes. */
-
 /** Why a command failed, in one line. The command itself is never reported: here it can be a
  * whole remote bootstrap script, and this text is shown wherever the connection is. */
 function failure(
@@ -177,7 +175,7 @@ function failure(
   return `${file} stopped${error.signal ? ` (${error.signal})` : ''}`
 }
 
-export async function execute(
+async function execute(
   command: { file: string; args: string[] },
   env = commandEnvironment(),
   signal?: AbortSignal,

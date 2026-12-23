@@ -154,7 +154,7 @@ export interface AutomationOptions {
   recordings: Workspace['recordings'] & Pick<RecordingService, 'mark'>
   live: Workspace['live']
   /** Follows a connection's listing, as the browsers' watches do (followTopology). */
-  follow?(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
+  follow(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
   sweepMs?: number
 }
@@ -395,8 +395,6 @@ export class AutomationService implements Disposable {
 
   /** Shared with the browser watch, but remains live while a session holds rights. */
   private follow() {
-    const { follow } = this.options
-    if (!follow) return
     const wanted = new Map<string, RuntimeConnection>()
     for (const id of this.records.referenced()) {
       const resolved = this.store.resolveRuntime(id)
@@ -413,7 +411,7 @@ export class AutomationService implements Disposable {
       // A watch broken before this one joined it is told at once: that break is older than the
       // records it would end, which were made since, or at Canvas's start, already ended.
       let joining = true
-      const following = follow(connection, {
+      const following = this.options.follow(connection, {
         snapshot: (listing, read) =>
           topology(this.store, connection, {
             id: connection.id,

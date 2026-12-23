@@ -7,6 +7,7 @@ import { TerminalManager } from './terminals.ts'
 import { testConnectionId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { testApp } from './test-app.ts'
+import { CompletionReads } from './completion-reads.ts'
 
 const connection: Connection = {
   id: testConnectionId(),
@@ -47,7 +48,11 @@ function entry(manager: TerminalManager, key: string, currentRuntime = runtime) 
 for (const method of ['PATCH', 'DELETE'] as const)
   test(`${method} retires a connection through machine cleanup and configuration commit`, async (t) => {
     const store = new Store(':memory:'),
-      manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) })
+      manager = new TerminalManager({
+        store,
+        reads: new CompletionReads(store),
+        normalSize: () => ({ cols: 80, rows: 24 }),
+      })
     t.after(async () => {
       await manager.closeAll()
       store.close()
@@ -117,7 +122,11 @@ for (const method of ['PATCH', 'DELETE'] as const)
 
 test('failed connection cleanup retains configuration and releases the retirement gate', async (t) => {
   const store = new Store(':memory:'),
-    manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) })
+    manager = new TerminalManager({
+      store,
+      reads: new CompletionReads(store),
+      normalSize: () => ({ cols: 80, rows: 24 }),
+    })
   t.after(async () => {
     await manager.closeAll()
     store.close()
@@ -162,7 +171,11 @@ test('a failed endpoint change preserves the original terminal and draft', (t) =
 test('existing transport identity must match the requested endpoint', async (t) => {
   const store = new Store(':memory:'),
     key = setup(store),
-    manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) }),
+    manager = new TerminalManager({
+      store,
+      reads: new CompletionReads(store),
+      normalSize: () => ({ cols: 80, rows: 24 }),
+    }),
     terminal = entry(manager, key)
   t.after(async () => {
     await manager.closeAll()
@@ -179,7 +192,11 @@ test('existing transport identity must match the requested endpoint', async (t) 
 test('an attachment resolving during retirement never joins its waiting browser', async (t) => {
   const store = new Store(':memory:'),
     key = setup(store),
-    manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) }),
+    manager = new TerminalManager({
+      store,
+      reads: new CompletionReads(store),
+      normalSize: () => ({ cols: 80, rows: 24 }),
+    }),
     terminal = entry(manager, key),
     ready = Promise.withResolvers<void>()
   t.after(async () => {

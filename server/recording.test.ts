@@ -20,6 +20,7 @@ import { registerTerminal } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 import { fakeTransport, textGrid } from './test-window.ts'
 import { testApp } from './test-app.ts'
+import { CompletionReads } from './completion-reads.ts'
 
 /** A native window that shows whatever grid a test gives it, as the herdr client would. */
 function fakeWindow(connection: RuntimeConnection, terminalId: string, cols = 20, rows = 3) {
@@ -33,6 +34,7 @@ function fakeWindow(connection: RuntimeConnection, terminalId: string, cols = 20
     handle: { cleanup: async () => {} } as never,
     proc,
     size: { cols, rows },
+    reads: new CompletionReads(new Store(':memory:')),
     onClose: () => closed(),
   })
   const grid = (text: string, width = cols, height = rows) => textGrid(text, width, height)

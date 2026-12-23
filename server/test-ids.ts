@@ -2,6 +2,7 @@
 // validates one accepts it. Attachment ids and undo tokens stay opaque UUIDs.
 import { randomBytes } from 'node:crypto'
 import { newId } from '../shared/ids.ts'
+import type { Store } from './state.ts'
 
 export const testCanvasId = () => newId('canvas', randomBytes(12))
 export const testConnectionId = () => newId('connection', randomBytes(12))
@@ -10,7 +11,7 @@ export const testAssetId = () => newId('asset', randomBytes(12))
 export const testSessionId = () => newId('session', randomBytes(12))
 
 export const registerTerminal = (
-  store: import('./state.ts').Store,
+  store: Store,
   runtimeId: string,
   nativeTabId: string,
   nativeSpaceId = 'space',

@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { AutomationService } from './automation/service.ts'
 import { jsonLine } from './lines.ts'
-import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
+import { AssetConflict, assetPath, selected, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection } from './model.ts'
 import type { Store } from './state.ts'
@@ -216,50 +216,22 @@ export async function serveAssetRequest(
         )
           return fail('asset-invalid')
         const selectors = (wanted as string[] | undefined) ?? []
-        const chosen = selectors.length
-          ? found.files.filter((file) =>
-              selectors.some(
-                (selector) =>
-                  file.path === selector ||
-                  file.path.startsWith(selector.replace(/\/*$/u, '') + '/'),
-              ),
-            )
-          : found.files
-        if (
-          !chosen.length ||
-          selectors.some(
-            (selector) =>
-              !chosen.some(
-                (file) =>
-                  file.path === selector ||
-                  file.path.startsWith(selector.replace(/\/*$/u, '') + '/'),
-              ),
-          )
-        )
-          return fail('asset-path-not-found')
-        const files = chosen.map((file) => {
+        const paths = found.files.map((file) => file.path)
+        const matches = selectors.map((selector) => selected(paths, selector))
+        if (matches.some((match) => !match.length)) return fail('asset-path-not-found')
+        const chosen = selectors.length ? new Set(matches.flat()) : new Set(paths)
+        const files: Array<{ path: string; size: number; hash: string; version: number }> = []
+        for (const { path, current, versions } of found.files) {
+          if (!chosen.has(path)) continue
           const picked =
-            version === undefined
-              ? file.current
-              : file.versions.find((item) => item.version === version)
-          return (
-            picked && {
-              path: file.path,
-              size: picked.size,
-              hash: picked.hash,
-              version: picked.version,
-            }
-          )
-        })
-        if (files.some((file) => !file)) return fail('asset-version-not-found')
+            version === undefined ? current : versions.find((item) => item.version === version)
+          if (!picked) return fail('asset-version-not-found')
+          files.push({ path, size: picked.size, hash: picked.hash, version: picked.version })
+        }
         reply({
           ok: true,
           name: found.name,
-          files: files.map((file) => ({
-            path: file!.path,
-            size: file!.size,
-            version: file!.version,
-          })),
+          files: files.map(({ path, size, version }) => ({ path, size, version })),
         })
         // Access that ends during a pull ends the pull, as a machine that hangs up does.
         const allowed = async function* (chunks: AsyncIterable<Buffer>) {
@@ -269,7 +241,7 @@ export async function serveAssetRequest(
           }
         }
         for (const file of files) {
-          const body = await context.files.readBlob(file!.hash, file!.size)
+          const body = await context.files.readBlob(file.hash, file.size)
           if (!body) return void socket.destroy()
           await pipeline(body, allowed, socket, { end: false })
         }

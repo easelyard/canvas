@@ -15,7 +15,7 @@ const familyName = z
   .min(1)
   .max(100)
   .regex(/^[\p{L}\p{N} _+.\-]+$/u, 'Enter one font family name')
-export const contentFontSchema = z
+const contentFontSchema = z
   .object({
     ligatures: z.boolean(),
     stack: z
@@ -34,7 +34,7 @@ export const contentFontSchema = z
   })
   .strict() satisfies z.ZodType<ContentFontSettings>
 // A minute and a mebibyte at least, so a recording always holds something worth keeping.
-export const recordingSchema = z
+const recordingSchema = z
   .object({
     maxSeconds: z
       .number()
@@ -67,7 +67,7 @@ export const cliSchema = z
   })
   .strict() satisfies z.ZodType<CliSettings>
 /** Bounds keep a mistyped setting from making Canvas unusable; every unit is the one its name says. */
-export const automationSchema = z
+const automationSchema = z
   .object({
     sessionLimit: z.number().int().min(1).max(32),
     promptSeconds: z.number().int().min(5).max(3600),

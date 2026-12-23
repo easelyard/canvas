@@ -39,6 +39,7 @@ function fixture(t: TestContext) {
       }
     },
     project: (_connection, resource) => resource,
+    progress: () => new Map(),
     graceMs: 30,
   })
   const pushed: RuntimeSnapshot[] = []

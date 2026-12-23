@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { z } from 'zod'
 import type { Connection, RuntimeConnection } from './model.ts'
+import type { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { snapshot, topology } from './runtimes.ts'
 import { validateInboxFile, writeInboxFile, removeInboxFiles, type InboxFile } from './inbox.ts'
@@ -74,6 +75,7 @@ interface Batch {
 }
 
 export class UploadService {
+  /** The one batch of each window. */
   private batches = new Map<string, Batch>()
   private tokens = new Map<string, { batch: Batch; index: number }>()
   private closing = new Set<Promise<void>>()
@@ -84,7 +86,7 @@ export class UploadService {
 
   constructor(
     terminals: TerminalManager,
-    store: import('./state.ts').Store,
+    store: Store,
     options = {
       write: writeInboxFile,
       remove: removeInboxFiles,
