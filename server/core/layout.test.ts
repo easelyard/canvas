@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  CoreLayout,
   coreStatus,
   coreWindowMetadata,
   panes,
   parseDocument,
   projectTab,
-  type CoreApi,
   type CoreDocument,
   type CoreNode,
   type CoreTab,
   type CoreTerminal,
-} from './layout.ts'
+} from './document.ts'
 import { coreDisplay } from './display.ts'
+import { CoreLayout, type CoreApi } from './layout.ts'
 import { CoreRpcError } from './rpc.ts'
 
 const copy = <T>(value: T): T => structuredClone(value)

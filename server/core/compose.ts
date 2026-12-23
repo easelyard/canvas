@@ -15,7 +15,7 @@ import type {
   PaneSurfaceSplit,
 } from '../herdr/wire.ts'
 import { CORE_CELL } from './input.ts'
-import type { CoreTerminal, projectTab } from './layout.ts'
+import type { CoreTerminal, projectTab } from './document.ts'
 
 const cell = (symbol: string): CellData => ({
   symbol,

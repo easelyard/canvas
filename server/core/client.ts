@@ -35,7 +35,6 @@ import {
   type Composition,
 } from './compose.ts'
 import {
-  CoreLayout,
   coreStatus,
   coreWindowMetadata,
   panes,
@@ -44,7 +43,8 @@ import {
   type CoreSnapshot,
   type CoreTab,
   type CoreTerminal,
-} from './layout.ts'
+} from './document.ts'
+import type { CoreLayout } from './layout.ts'
 import { CoreRpc, CoreRpcError, type CoreNotification, type CoreStream } from './rpc.ts'
 import { coreDisplay } from './display.ts'
 
