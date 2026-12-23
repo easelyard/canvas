@@ -4,8 +4,8 @@ import pluginVue from 'eslint-plugin-vue'
 import skipFormatting from '@vue/eslint-config-prettier/skip-formatting'
 
 export default defineConfigWithVueTs(
-  { name: 'canvas/files', files: ['**/*.{ts,mts,mjs,vue}'] },
-  globalIgnores(['dist/**', 'web/public/**']),
+  { name: 'canvas/files', files: ['**/*.{ts,js,vue}'] },
+  globalIgnores(['dist/**']),
   pluginVue.configs['flat/recommended'],
   vueTsConfigs.recommended,
   {
@@ -40,6 +40,12 @@ export default defineConfigWithVueTs(
         },
       ],
     },
+  },
+  {
+    // `node -` runs it as CommonJS.
+    name: 'canvas/installer',
+    files: ['web/public/install.js'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   skipFormatting,
 )

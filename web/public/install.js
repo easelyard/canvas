@@ -24,8 +24,7 @@ async function install() {
   if (!response.ok) throw new Error(`CLI download failed (HTTP ${response.status})`)
   const hash = response.headers.get('x-canvas-sha256')
   const bytes = await response.bytes()
-  if (digest('sha256', bytes) !== hash)
-    throw new Error('Canvas CLI checksum mismatch')
+  if (digest('sha256', bytes) !== hash) throw new Error('Canvas CLI checksum mismatch')
 
   const root = join(homedir(), '.local/share/canvas/cli')
   await mkdir(root, { recursive: true, mode: 0o700 })
