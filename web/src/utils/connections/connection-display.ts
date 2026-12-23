@@ -43,3 +43,6 @@ export function runtimeMeta(runtime: Pick<Runtime, 'runtime' | 'herdrSession' | 
 export function runtimeVersion(version?: string) {
   return version?.trim() || '—'
 }
+
+/** What a new machine runs `canvas connect pair` with. */
+export const pairingLink = (base: string, code: string) => new URL(`#pair=${code}`, base).href

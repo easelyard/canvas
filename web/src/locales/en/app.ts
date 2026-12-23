@@ -106,7 +106,6 @@ export default {
   removeRuntimeDescription: 'Native terminals keep running. Associated automation sessions end.',
   runtimeType: 'Runtime type',
   runtimeNameRequired: 'Enter a runtime name',
-  runtimeNameLong: 'Use 100 characters or fewer',
   sessionInvalid: 'Use letters, digits, dots, dashes or underscores',
   socketInvalid: 'Use an absolute path or a named pipe',
   connectionNameRequired: 'Enter a name',

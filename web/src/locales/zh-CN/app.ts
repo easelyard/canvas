@@ -104,7 +104,6 @@ export default {
   removeRuntimeDescription: '移除后，原生终端继续运行，关联的自动化会话将结束。',
   runtimeType: '运行时类型',
   runtimeNameRequired: '请输入运行时名称',
-  runtimeNameLong: '最多 100 个字符',
   sessionInvalid: '只能使用字母、数字、点、短横线或下划线',
   socketInvalid: '请使用绝对路径或命名管道',
   connectionNameRequired: '请输入名称',
