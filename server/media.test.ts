@@ -81,8 +81,11 @@ test('cross-origin API accepts only configured exact origins and uses no credent
   assert.equal(preflight.headers.get('access-control-allow-credentials'), null)
   assert.equal((await f.call('/api/state')).status, 200)
   assert.equal(
-    (await f.call('/api/state', 'GET', undefined, { Origin: 'https://canvas.example.com.other.test' }))
-      .status,
+    (
+      await f.call('/api/state', 'GET', undefined, {
+        Origin: 'https://canvas.example.com.other.test',
+      })
+    ).status,
     403,
   )
   assert.equal((await f.call('/api/state', 'GET', undefined, { Origin: 'null' })).status, 403)
