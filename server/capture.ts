@@ -9,6 +9,7 @@ import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { connectionKey, type Connection, type Store } from './state.ts'
 import type { CaptureDescriptor } from '../shared/capture.ts'
+import { CaptureCookies } from './capture-cookies.ts'
 import { captureRequestBase, normalizeCapturePublicBase } from './capture-address.ts'
 import {
   forwardedHeaders,
@@ -21,7 +22,6 @@ import {
 import { LineSplitter } from './lines.ts'
 
 const PREFIX = '/api/capture/'
-const cookieName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u
 const unavailable = 'Captured application unavailable'
 
 /** Public failure categories; transport responses never expose internal errors. */
@@ -72,16 +72,15 @@ interface Capture extends CapturePreparation {
   publicUrl: URL
   path?: string
   lastActivity: number
-  cookies: Map<string, AppCookie>
+  cookies: CaptureCookies
   /** What this capture serves right now: responses and upgraded sockets. */
   open: Set<ServerResponse | Duplex>
 }
-interface AppCookie {
-  name: string
-  value: string
+/** Where one browser request goes: a capture, and how that browser addresses it. */
+interface Route {
+  capture: Capture
   path: string
-  expires?: number
-  secure: boolean
+  publicUrl: URL
 }
 export interface CaptureOptions {
   onChange?(terminalId: string): void
@@ -146,7 +145,7 @@ export class CaptureService {
       connection: { ...connection },
       connectionKey: connectionKey(connection),
       publicUrl,
-      cookies: new Map(),
+      cookies: new CaptureCookies(),
       open: new Set(),
       lastActivity: Date.now(),
     }
@@ -270,9 +269,7 @@ export class CaptureService {
     this.store.off('change', this.prune)
     for (const capture of this.captures.values()) this.remove(capture)
   }
-  private target(
-    request: IncomingMessage,
-  ): { capture: Capture; path: string; publicUrl: URL } | undefined {
+  private route(request: IncomingMessage): Route | undefined {
     const url = new URL(request.url || '/', 'http://canvas.invalid')
     const match = /^\/api\/capture\/([A-Za-z0-9_-]{43})(\/.*)?$/u.exec(url.pathname)
     const capture = match && this.captures.get(match[1]!)
@@ -295,8 +292,9 @@ export class CaptureService {
   private serve(
     request: IncomingMessage,
     open: ServerResponse | Duplex,
-    { capture, path, publicUrl }: { capture: Capture; path: string; publicUrl: URL },
+    route: Route,
   ): ProxyTarget {
+    const { capture, path } = route
     capture.open.add(open)
     open.once('close', () => capture.open.delete(open))
     return {
@@ -307,101 +305,34 @@ export class CaptureService {
           host: '127.0.0.1',
           port: capture.port,
         }),
-      requestHeaders: () => this.requestHeaders(request, capture, path, publicUrl),
-      responseHeaders: (headers) => this.responseHeaders(headers, capture, path, publicUrl),
-    }
-  }
-  private pruneCookies(capture: Capture): void {
-    const now = Date.now()
-    for (const [key, cookie] of capture.cookies)
-      if (cookie.expires !== undefined && cookie.expires <= now) capture.cookies.delete(key)
-  }
-  private rememberCookies(lines: string[], capture: Capture, path: string, publicUrl: URL): void {
-    if (!this.valid(capture)) return
-    this.pruneCookies(capture)
-    const requestPath = path.split('?')[0]!
-    for (const line of lines) {
-      if (line.length > 16384) continue
-      const parts = line.split(';'),
-        at = parts[0]!.indexOf('='),
-        name = parts[0]!.slice(0, at).trim()
-      if (at < 1 || !cookieName.test(name)) continue
-      const value = parts[0]!.slice(at + 1).trim()
-      if (/[\x00-\x20\x7f]/u.test(value)) continue
-      const attributes = new Map(
-        parts.slice(1).map((part) => {
-          const at = part.indexOf('=')
-          return at < 0
-            ? [part.trim().toLowerCase(), '']
-            : [part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim()]
-        }),
-      )
-      const declaredPath = attributes.get('path')
-      // Apps may issue an upstream-relative Path or their public forwarded
-      // prefix. Match both against the browser's logical public request path.
-      const mount = [publicUrl, capture.publicUrl]
-        .map((url) => url.pathname.slice(0, -1))
-        .find((mount) => declaredPath === mount || declaredPath?.startsWith(mount + '/'))
-      const cookiePath = declaredPath?.startsWith('/')
-        ? mount
-          ? declaredPath.slice(mount.length) || '/'
-          : declaredPath
-        : requestPath.slice(0, requestPath.lastIndexOf('/')) || '/'
-      const maxAge = attributes.get('max-age')
-      let expires = attributes.has('expires') ? Date.parse(attributes.get('expires')!) : undefined
-      if (maxAge !== undefined && /^-?\d+$/u.test(maxAge))
-        expires = Date.now() + Number(maxAge) * 1000
-      const key = name + '\n' + cookiePath
-      if (expires !== undefined && expires <= Date.now()) {
-        capture.cookies.delete(key)
-        continue
-      }
-      if (capture.cookies.size >= 64 && !capture.cookies.has(key)) continue
-      capture.cookies.set(key, {
-        name,
-        value,
-        path: cookiePath,
-        expires: Number.isNaN(expires) ? undefined : expires,
-        secure: attributes.has('secure'),
-      })
+      requestHeaders: () => this.requestHeaders(request, route),
+      responseHeaders: (headers) => this.responseHeaders(headers, route),
     }
   }
   private requestHeaders(
     request: IncomingMessage,
-    capture: Capture,
-    path: string,
-    publicUrl: URL,
+    { capture, path, publicUrl }: Route,
   ): OutgoingHttpHeaders {
     const headers = forwardedHeaders(request.headers)
     headers.host = publicUrl.host
     if (request.headers.origin) headers.origin = publicUrl.origin
     headers['x-forwarded-prefix'] = publicUrl.pathname.replace(/\/$/u, '')
     headers['x-forwarded-proto'] = publicUrl.protocol.slice(0, -1)
-    // Never trust or require browser Cookie headers. Only this capture's own
-    // upstream responses can populate its temporary application credentials.
-    this.pruneCookies(capture)
-    const logicalPath = path.split('?')[0]!
-    const cookies = [...capture.cookies.values()]
-      .filter(
-        (cookie) =>
-          (!cookie.secure || publicUrl.protocol === 'https:') &&
-          (logicalPath === cookie.path ||
-            (logicalPath.startsWith(cookie.path) &&
-              (cookie.path.endsWith('/') || logicalPath[cookie.path.length] === '/'))),
-      )
-      .sort((a, b) => b.path.length - a.path.length)
-      .map((cookie) => cookie.name + '=' + cookie.value)
-    if (cookies.length) headers.cookie = cookies.join('; ')
+    const cookie = capture.cookies.header(path, publicUrl.protocol === 'https:')
+    if (cookie) headers.cookie = cookie
     return headers
   }
   private responseHeaders(
     headers: IncomingHttpHeaders,
-    capture: Capture,
-    path: string,
-    publicUrl: URL,
+    { capture, path, publicUrl }: Route,
   ): OutgoingHttpHeaders {
     const result = returnedHeaders(headers)
-    this.rememberCookies(headers['set-cookie'] || [], capture, path, publicUrl)
+    if (this.valid(capture))
+      capture.cookies.remember(
+        headers['set-cookie'] || [],
+        path,
+        [publicUrl, capture.publicUrl].map((url) => url.pathname.slice(0, -1)),
+      )
     if (headers.location) {
       try {
         const upstream = new URL(`http://127.0.0.1:${capture.port}`)
@@ -436,12 +367,12 @@ export class CaptureService {
   }
   handle(request: IncomingMessage, response: ServerResponse): boolean {
     if (!request.url?.startsWith(PREFIX)) return false
-    const target = this.target(request)
-    if (!target || ['CONNECT', 'TRACE'].includes(request.method || '')) {
+    const route = this.route(request)
+    if (!route || ['CONNECT', 'TRACE'].includes(request.method || '')) {
       response.writeHead(404).end(unavailable)
       return true
     }
-    const { capture, publicUrl } = target
+    const { capture, publicUrl } = route
     const url = new URL(request.url, capture.publicUrl)
     const requestedMode = url.searchParams.get('canvas')
     const mode =
@@ -473,7 +404,7 @@ export class CaptureService {
         .end()
       return true
     }
-    const served = this.serve(request, response, target)
+    const served = this.serve(request, response, route)
     void proxyRequest(
       request,
       response,
@@ -493,12 +424,12 @@ export class CaptureService {
   }
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
     if (!request.url?.startsWith(PREFIX)) return false
-    const target = this.target(request)
-    if (!target || request.headers.upgrade?.toLowerCase() !== 'websocket') {
+    const route = this.route(request)
+    if (!route || request.headers.upgrade?.toLowerCase() !== 'websocket') {
       refuseUpgrade(socket, '404 Not Found')
       return true
     }
-    void proxyUpgrade(socket, head, this.serve(request, socket, target))
+    void proxyUpgrade(socket, head, this.serve(request, socket, route))
     return true
   }
 }
