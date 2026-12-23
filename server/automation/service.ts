@@ -44,8 +44,8 @@ import { Prompts } from './prompts.ts'
 import { Refused, invalid, missing } from './refused.ts'
 import { Targets, terminalRef, type Resolved } from './targets.ts'
 import { sessionPage, sessionView } from './views.ts'
-import { WorkspaceAutomation } from './workspace.ts'
-import type { LiveService } from '../live.ts'
+import type { Workspace } from './operations/spec.ts'
+import { runOperation } from './workspace.ts'
 import type { RecordingService } from '../recording.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
@@ -150,8 +150,8 @@ export interface AutomationOptions {
   /** Where a window's automation reaches its viewers, as its other window state does. */
   terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce'>
   /** A window's recording marks who took it over and how it was let go. */
-  recordings: Pick<RecordingService, 'mark' | 'current' | 'start' | 'stop' | 'clip'>
-  live: Pick<LiveService, 'servers' | 'current' | 'start' | 'stop'>
+  recordings: Workspace['recordings'] & Pick<RecordingService, 'mark'>
+  live: Workspace['live']
   /** Follows a connection's listing, as the browsers' watches do (followTopology). */
   follow?(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
@@ -192,7 +192,7 @@ export class AutomationService implements Disposable {
   private readonly prompts: Prompts
   private readonly targets: Targets
   private readonly edits: Edits
-  private readonly workspace: WorkspaceAutomation
+  private readonly workspace: Workspace
 
   constructor(options: AutomationOptions) {
     this.options = options
@@ -201,7 +201,15 @@ export class AutomationService implements Disposable {
     this.prompts = new Prompts(options.store)
     this.targets = new Targets(options.store, options.snapshot)
     this.edits = new Edits(options.store)
-    this.workspace = new WorkspaceAutomation(options, this.targets, this.edits)
+    const { store, recordings, live } = options
+    this.workspace = {
+      store,
+      records: this.records,
+      edits: this.edits,
+      targets: this.targets,
+      recordings,
+      live,
+    }
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
       this.inFlight.values().some((request) => request.sessionId === id) || this.prompts.waiting(id)
@@ -652,11 +660,8 @@ export class AutomationService implements Disposable {
     if (request.action === 'status') return { session: await this.status(session) }
     if (request.action === 'ls') return { terminals: await this.list(session) }
     if (request.action === 'workspace' && request.operation) {
-      return this.workspace.run(
-        session,
-        request.operation,
-        request.target ?? '',
-        request.args ?? {},
+      return runOperation(
+        this.workspace,
         {
           current: () => {
             signal.throwIfAborted()
@@ -681,6 +686,9 @@ export class AutomationService implements Disposable {
               window,
             ),
         },
+        request.operation,
+        request.target ?? '',
+        request.args ?? {},
       )
     }
     if (!targetActions.has(request.action) || !request.target) throw invalid()
