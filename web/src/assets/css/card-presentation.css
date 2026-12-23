@@ -58,12 +58,6 @@
   }
 }
 
-/* The outer frame takes focus from Tab and from a device handoff; a press focuses the content. */
-.graph-wrap .vue-flow__node.selectable:focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
-  border-radius: calc(var(--ui-radius) * 2);
-}
 .canvas-card {
   cursor: auto;
 }
@@ -83,9 +77,6 @@
     transition-property: border-color, background-color, color;
     transition-duration: var(--duration);
     transition-timing-function: ease-out;
-  }
-  .program-dot {
-    transition: background-color var(--duration) ease-out;
   }
   .vue-flow__minimap-node {
     transition:

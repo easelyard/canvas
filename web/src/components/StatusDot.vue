@@ -29,3 +29,19 @@ const label = computed(() => props.title ?? statusLabel(props.status))
     :title="decorative ? undefined : label"
   />
 </template>
+
+<style scoped>
+.program-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--program-color);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .program-dot {
+    transition: background-color var(--duration) ease-out;
+  }
+}
+</style>

@@ -62,10 +62,8 @@ function create() {
 </template>
 
 <style scoped>
+/* The library lets the pointer through a node that is neither selectable nor draggable. */
 :global(.vue-flow__node-create) {
-  padding: 0;
-  border: 0;
-  background: transparent;
   pointer-events: auto !important;
 }
 </style>

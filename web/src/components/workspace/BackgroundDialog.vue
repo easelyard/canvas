@@ -205,3 +205,29 @@ onBeforeUnmount(() => {
     </template>
   </UModal>
 </template>
+
+<style scoped>
+.background-preview {
+  position: relative;
+  aspect-ratio: 16/9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: calc(var(--ui-radius) * 2);
+  overflow: hidden;
+  background: var(--ui-bg-muted) radial-gradient(var(--scene-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--ui-text-dimmed);
+}
+.background-preview.has-image {
+  background-image: none;
+}
+.background-preview > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+</style>

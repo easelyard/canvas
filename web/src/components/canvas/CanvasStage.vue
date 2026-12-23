@@ -231,6 +231,58 @@ const empty = computed(() => {
 </template>
 
 <style scoped>
+.graph-wrap {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  overflow: clip;
+  zoom: calc(1 / var(--ui-zoom));
+  background: var(--ui-bg-muted) radial-gradient(var(--scene-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.graph-wrap.has-background {
+  background-image: none;
+}
+.mobile-layout .graph-wrap {
+  touch-action: none;
+}
+/* Vue Flow measures in screen pixels, so its stage cancels the page's zoom and the camera applies the
+   interface scale to the graph (useCanvasCamera). What lies over the graph is ordinary interface. */
+.graph-wrap > :not(.canvas-layout-layer, .canvas-background),
+.canvas-layout-layer > :not(.vue-flow) {
+  zoom: var(--ui-zoom);
+}
+.canvas-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: var(--wallpaper-opacity);
+  pointer-events: none;
+  user-select: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-background {
+    transition: opacity var(--canvas-motion);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+.vue-flow {
+  overflow: clip;
+}
+/* A frame would keep the moves and the release of a drag that began on the canvas. */
+.graph-wrap:active :deep(iframe) {
+  pointer-events: none;
+}
+/* The outer frame takes focus from Tab and from a device handoff; a press focuses the content. */
+.graph-wrap :deep(.vue-flow__node.selectable:focus-visible) {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+  border-radius: calc(var(--ui-radius) * 2);
+}
 .pan-ready :deep(.vue-flow *) {
   cursor: grab !important;
 }
