@@ -212,8 +212,7 @@ export const assetsApi = new Hono<AppEnv>()
       })
       .strict()
       .parse(await c.req.json())
-    const id = options.stagedAssetId?.(c.req.param('ticket'), c.var.session)
-    const staged = id ? options.assets?.temporaryAttachment(id) : undefined
+    const staged = options.staged?.(c.req.param('ticket'), c.var.session)
     if (!staged) return c.json({ error: 'Preview expired; open the file again' }, 404)
     // Its origin counts only while its connection still has the address it was read at; the
     // provenance records where it was read whatever became of that.

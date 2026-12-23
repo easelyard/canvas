@@ -12,7 +12,7 @@ import { scanContent } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
 import { readConnectionFile, regularConnectionFiles } from './connection-files.ts'
 import { WindowFileService, type WindowFileOptions } from './window-files.ts'
-import { OpenDownloadService } from './open-download.ts'
+import { DownloadService } from './downloads.ts'
 import type { Connection } from './model.ts'
 import { Store } from './state.ts'
 import { AssetStore } from './assets.ts'
@@ -63,23 +63,14 @@ async function fixture(
   store.access.addSession('first-session')
   store.access.addSession('other-session')
   const terminalId = store.directory.register(runtime.id, 'space', 'window', 'Build')
-  const downloads = new OpenDownloadService({
-    createUpload: (input) => assets.begin(input),
-    readTemporary: (id) => assets.readTemporary(id),
-    topology: async () => {
-      throw new Error('No remote scan requests')
-    },
-    runtimes: () => [],
-    sockets: async () => [],
-    recipient: async () => undefined,
-  })
+  const downloads = new DownloadService(assets)
   localMachine()
   let reads = 0
   const service = new WindowFileService({
     store,
     assets,
-    windowName: (id) => (terminalId === id ? 'Build' : undefined),
-    registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
+    terminals: { windowName: (id) => (terminalId === id ? 'Build' : undefined) },
+    downloads,
     readFile: (connection, path, signal) => {
       reads++
       return (options.readFile ?? readConnectionFile)(connection, path, signal)
@@ -98,7 +89,7 @@ async function fixture(
       windowFiles: service,
       assets,
       openDownload: (ticket, session) => downloads.open(ticket, session),
-      stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
+      staged: (ticket, session) => downloads.staged(ticket, session),
     },
   )
   const call = (path: string, body: unknown = {}, session = 'first-session') =>
@@ -117,7 +108,7 @@ async function fixture(
     call(`${windowPath}/files/open`, { path, ...body }, session)
   t.after(async () => {
     service.close()
-    await downloads.closeAll()
+    downloads.close()
     await assets.close()
     store.close()
     await rm(root, { recursive: true, force: true })
@@ -318,9 +309,7 @@ test('file checks and opens authenticate, check only metadata and stage download
   const opened = (await response.json()) as WindowContentOpen
   assert.equal(f.reads(), 1)
   assert.equal(opened.originPreview, true)
-  const stagedId = f.downloads.stagedAssetId(opened.id, 'first-session')
-  assert(stagedId)
-  assert.equal(f.assets.temporaryAttachment(stagedId)?.origin?.path, path)
+  assert.equal(f.downloads.staged(opened.id, 'first-session')?.origin?.path, path)
   const download = (session: string) =>
     f.app.request(`http://canvas.test${opened.url}`, {
       headers: { Authorization: `Bearer ${session}` },

@@ -11,7 +11,7 @@ import { getRequestListener } from '@hono/node-server'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
-import { OpenDownloadService } from './open-download.ts'
+import { DownloadService } from './downloads.ts'
 import { OriginPreviewService } from './origin-preview.ts'
 import { connectionKey, type FileOrigin, type Connection } from './model.ts'
 import { Store } from './state.ts'
@@ -88,16 +88,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     runtime: 'herdr',
   })
   const terminalId = store.directory.register(runtime.id, 'space', 'window', 'Window')
-  const downloads = new OpenDownloadService({
-    createUpload: (metadata) => assets.begin(metadata),
-    readTemporary: (id, range) => assets.readTemporary(id, range),
-    topology: async () => {
-      throw new Error('Not used by file previews')
-    },
-    runtimes: () => [],
-    sockets: async () => [],
-    recipient: async () => undefined,
-  })
+  const downloads = new DownloadService(assets)
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -106,10 +97,8 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     } as unknown as TerminalManager,
     {
       assets,
-      previewFile: (ticket, session, base) => {
-        const id = downloads.stagedAssetId(ticket, session)
-        return previews.open(id ? assets.temporaryAttachment(id)?.origin : undefined, session, base)
-      },
+      previewFile: (ticket, session, base) =>
+        previews.open(downloads.staged(ticket, session)?.origin, session, base),
       previewOrigin: (origin, session, base) => previews.open(origin, session, base),
     },
   )
@@ -148,7 +137,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
         },
         ...(includeOrigin ? { origin } : {}),
       })
-      const id = downloads.registerStaged(staged.id, 'owner')
+      const { id } = downloads.offer(staged, 'owner')
       return { id, originPreview: !!staged.originPreview, endpoint: `/api/downloads/${id}/preview` }
     }
     const { hash } = await assets.receive(Readable.from([Buffer.from('copy')]), 4)
@@ -196,7 +185,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   t.after(async () => {
     previews.close()
     captures.close()
-    await downloads.closeAll()
+    downloads.close()
     await assets.close()
     for (const preview of machine.started.values())
       await new Promise<void>((done) => preview.close(() => done()))

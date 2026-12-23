@@ -7,7 +7,7 @@ import { getRequestListener } from '@hono/node-server'
 import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
-import { connectionKey, type Connection, type Runtime } from './model.ts'
+import { connectionKey, type Connection } from './model.ts'
 import { Store } from './state.ts'
 import { terminalMode } from './transport.ts'
 import { createApp } from './app.ts'
@@ -17,18 +17,17 @@ import { TerminalManager } from './terminals.ts'
 import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
 import { authenticateWebSocket } from './websocket-auth.ts'
 import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
-import { followTopology, topology, snapshot, runtimeSockets, terminalControl } from './runtimes.ts'
+import { followTopology, snapshot, runtimeSockets, terminalControl } from './runtimes.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
-import { editorAuthority } from './connection-command.ts'
-import { MAX_HEADER, OpenDownloadService } from './open-download.ts'
-import { serveAssetRequest } from './cli-assets.ts'
+import { CommandSockets, MAX_HEADER } from './command-sockets.ts'
+import { DownloadService } from './downloads.ts'
+import { ReferenceService } from './references.ts'
 import { AutomationService } from './automation/service.ts'
-import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { AssetStore } from './assets.ts'
 import { UploadService } from './uploads.ts'
 import { WindowFileService } from './window-files.ts'
 import { UrlForwardService } from './url-forward.ts'
-import { CaptureService, serveCaptureRequest } from './capture.ts'
+import { CaptureService } from './capture.ts'
 import { captureAddress } from './capture-address.ts'
 import { OriginPreviewService } from './origin-preview.ts'
 import { RecordingService } from './recording.ts'
@@ -129,53 +128,30 @@ const originPreviews = new OriginPreviewService(store, captures)
 const socketSessions = new WeakMap<WebSocket, string>()
 const machineSockets = new WeakMap<WebSocket, string>()
 const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
-const downloads = new OpenDownloadService({
-  capture: async (runtime, terminalId, header, socket, recipient) =>
-    serveCaptureRequest(captures, socket, header, {
-      connection: store.requireRuntime(runtime.id).connection,
-      terminalId,
-      session: recipient.sessionId,
-      publicBase: channels.get(recipient.socket)?.captureBase,
-    }),
-  openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
-  assets: (connection, runtimeId, window, header, socket) =>
-    serveAssetRequest(
-      { store, files: assets, connection, runtimeId, window, automation },
-      header,
-      socket,
-    ),
-  automation: (runtime, window, header, socket) =>
-    automation.serve(runtime, window, header, socket),
-  refusal: (connection, kind) => cliRefusal(cliSettingsOf(store, connection), kind),
-  directoryAuthority: editorAuthority,
-  createUpload: (metadata) => assets.begin(metadata),
-  readTemporary: (id, range) => assets.readTemporary(id, range),
-  topology: async (runtime) => topology(store, runtime, await snapshot(runtime)),
-  runtimes: (connectionId) =>
-    store
-      .list<Runtime>('runtime')
-      .filter((runtime) => runtime.connectionId === connectionId)
-      .flatMap((runtime) => store.resolveRuntime(runtime.id)?.runtime ?? []),
-  sockets: (runtime) => runtimeSockets(runtime),
-  recipient: async (terminalId) => {
-    const recipient = await terminals.downloadRecipient(terminalId)
-    const socket = recipient?.socket
-    const sessionId = socket && channels.get(socket)?.session
-    return socket && sessionId && store.access.hasSession(sessionId)
-      ? {
-          socket,
-          sessionId,
-          isCurrent: () => store.access.hasSession(sessionId) && recipient!.isCurrent(),
-        }
-      : undefined
-  },
-})
-const windowFiles = new WindowFileService({
+const downloads = new DownloadService(assets)
+const references = new ReferenceService({ urlForwards })
+const commands = new CommandSockets({
   store,
   assets,
-  windowName: (terminalId) => terminals.windowName(terminalId),
-  registerStaged: (assetId, sessionId) => downloads.registerStaged(assetId, sessionId),
+  automation,
+  captures,
+  downloads,
+  references,
+  snapshot,
+  runtimeSockets,
+  recipient: async (terminalId) => {
+    const recipient = await terminals.downloadRecipient(terminalId)
+    const browser = recipient && channels.get(recipient.socket)
+    return (
+      browser && {
+        ...browser,
+        channel: recipient.socket,
+        isCurrent: () => store.access.hasSession(browser.session) && recipient.isCurrent(),
+      }
+    )
+  },
 })
+const windowFiles = new WindowFileService({ store, assets, terminals, downloads })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
 const app = createApp(store, account, terminals, {
   completionReads,
@@ -183,14 +159,8 @@ const app = createApp(store, account, terminals, {
   updateAccount: (username, password) => accounts.update(username, password),
   allowedOrigins,
   openDownload: (ticket, session) => downloads.open(ticket, session),
-  previewFile: (ticket, session, publicBase) => {
-    const id = downloads.stagedAssetId(ticket, session)
-    return originPreviews.open(
-      id ? assets.temporaryAttachment(id)?.origin : undefined,
-      session,
-      publicBase,
-    )
-  },
+  previewFile: (ticket, session, publicBase) =>
+    originPreviews.open(downloads.staged(ticket, session)?.origin, session, publicBase),
   closeOpenCommands: (connectionId) => {
     machine.stop(connectionId)
     // Retire the foreground, command and stream sockets together, including pending handshakes.
@@ -201,13 +171,14 @@ const app = createApp(store, account, terminals, {
     urlForwards.closeConnection(connectionId)
     captures.closeConnection(connectionId)
     downloads.closeConnection(connectionId)
+    references.closeConnection(connectionId)
   },
   assets,
   uploads,
   windowFiles,
   recordings,
   live,
-  stagedAssetId: (ticket, session) => downloads.stagedAssetId(ticket, session),
+  staged: (ticket, session) => downloads.staged(ticket, session),
   previewOrigin: (origin, session, base) => originPreviews.open(origin, session, base),
   openUrl: (connection, url, session) => urlForwards.open(connection, url, session),
   automation,
@@ -356,7 +327,7 @@ async function hello(connection: Connection, ws: WebSocket, frame: Record<string
   }
   const stream = createWebSocketStream(ws, { autoDestroy: true })
   ws.send(JSON.stringify(ready))
-  downloads.serve(connection, stream)
+  commands.serve(connection, stream)
 }
 
 const upgrade = (
@@ -480,8 +451,8 @@ function openWindowChannel(
     else if (message.type === 'upload-cancel') uploads.cancel(channel, id)
     else if (message.type === 'upload-failed') uploads.failed(channel, id)
     else if (message.type === 'directory-received')
-      downloads.directoryReceived(id, channel, session)
-    else if (message.type === 'url-received') downloads.urlReceived(id, channel, session)
+      references.received('directory', id, channel, session)
+    else if (message.type === 'url-received') references.received('url', id, channel, session)
   })
   channel.send({ type: 'status', status: 'connecting' })
   void terminals.connect(terminalId, channel).catch((error) => {
@@ -530,7 +501,8 @@ async function stop() {
   // Before the windows close: a recording is saved while its window is still there to hold it.
   await recordings.close()
   await terminals.closeAll()
-  await downloads.closeAll()
+  downloads.close()
+  references.close()
   await assets.close()
   machine.close()
   connect.close()

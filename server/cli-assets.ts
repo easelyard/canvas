@@ -1,6 +1,7 @@
-import type { AutomationService } from './automation/service.ts'
 // `canvas assets` over a terminal's command socket: push, list, show, pull and rm, no browser.
 import type { Duplex } from 'node:stream'
+import type { AutomationService } from './automation/service.ts'
+import { jsonLine } from './lines.ts'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection } from './model.ts'
@@ -13,8 +14,6 @@ import {
   type AssetView,
 } from '../shared/assets.ts'
 import { assetInScope, cliRefusal, cliSettingsOf } from './cli-permissions.ts'
-
-const line = (value: unknown) => JSON.stringify(value) + '\n'
 
 /** Reads exact byte counts from a socket, in order. */
 class ByteReader {
@@ -121,11 +120,11 @@ export async function serveAssetRequest(
     records = store.assets
   // Which Assets the connection's CLI may reach; with none, the CLI was refused already.
   const scope = cliSettingsOf(store, connection).assets
-  const reply = (value: unknown) => {
-    if (!socket.destroyed) socket.write(line(value))
+  const reply = (value: object) => {
+    if (!socket.destroyed) socket.write(jsonLine(value))
   }
   const fail = (reason: string, extra: object = {}) =>
-    void socket.end(line({ ok: false, reason, ...extra }))
+    void socket.end(jsonLine({ ok: false, reason, ...extra }))
   /** The Asset a request names, if it exists and the connection may reach it; else refused. */
   const reach = (id: unknown) => {
     const found = typeof id === 'string' ? records.get(id) : undefined
@@ -174,7 +173,7 @@ export async function serveAssetRequest(
                 (item.runtimeId === context.runtimeId &&
                   (terminalId ? item.terminalId === terminalId : !item.terminalId))),
           )
-        return void socket.end(line({ ok: true, assets: assets.map(summary) }))
+        return void socket.end(jsonLine({ ok: true, assets: assets.map(summary) }))
       }
       case 'describe': {
         if (!reach(header.id)) return
@@ -191,12 +190,12 @@ export async function serveAssetRequest(
           ...(typeof name === 'string' ? { name: name.trim() } : {}),
           ...(typeof description === 'string' ? { description } : {}),
         })
-        return void socket.end(line({ ok: true }))
+        return void socket.end(jsonLine({ ok: true }))
       }
       case 'show': {
         const found = reach(header.id)
         if (!found) return
-        return void socket.end(line({ ok: true, asset: found }))
+        return void socket.end(jsonLine({ ok: true, asset: found }))
       }
       case 'rm': {
         if (!reach(header.id)) return
@@ -207,7 +206,9 @@ export async function serveAssetRequest(
         )
           return fail('asset-invalid')
         const result = records.removeFiles(header.id as string, paths as string[] | undefined)
-        return void socket.end(line({ ok: true, deleted: result.deleted, removed: result.removed }))
+        return void socket.end(
+          jsonLine({ ok: true, deleted: result.deleted, removed: result.removed }),
+        )
       }
       case 'pull': {
         const found = reach(header.id)
@@ -388,7 +389,7 @@ export async function serveAssetRequest(
                   unchanged: [] as string[],
                 }
           return void socket.end(
-            line({
+            jsonLine({
               ok: true,
               id: result.asset.id,
               changed: result.changed,

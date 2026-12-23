@@ -1,3 +1,20 @@
+import type { Duplex } from 'node:stream'
+
+/** A value as one line of newline-delimited JSON. */
+export const jsonLine = (value: object) => JSON.stringify(value) + '\n'
+
+/** How long a peer may take to read its last line. */
+const LAST_LINE_MS = 500
+
+/** Ends a socket with one last line; it is destroyed soon after, whether or not that was read. */
+export function endWith(socket: Duplex, value: object) {
+  if (socket.destroyed) return
+  if (!socket.writableEnded) socket.end(jsonLine(value))
+  const timer = setTimeout(() => socket.destroy(), LAST_LINE_MS)
+  timer.unref()
+  socket.once('close', () => clearTimeout(timer))
+}
+
 /** A line, or bytes still waiting for their newline, longer than the reader allows. */
 export class LineTooLong extends Error {
   constructor() {

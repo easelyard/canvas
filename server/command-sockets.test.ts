@@ -17,7 +17,11 @@ import type { RuntimeSnapshot } from './runtimes.ts'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
-import { OpenDownloadService, type OpenDownloadOptions } from './open-download.ts'
+import { CaptureService } from './capture.ts'
+import { CommandSockets } from './command-sockets.ts'
+import { DownloadService } from './downloads.ts'
+import { ReferenceService, type ReferenceKind } from './references.ts'
+import { readMark } from './sequence.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs } from '../cli/test-cli.ts'
 import { saveConfig } from '../cli/config.ts'
@@ -72,20 +76,22 @@ class FakeWebSocket extends EventEmitter {
   messages: Record<string, unknown>[] = []
   onMessage?: (message: Record<string, unknown>) => void
   send(value: object) {
+    if (this.readyState !== 1) return
     const message = JSON.parse(JSON.stringify(value))
     this.messages.push(message)
     this.onMessage?.(message)
   }
 }
 
-type FixtureOptions = Partial<
-  Pick<OpenDownloadOptions, 'contextTimeoutMs' | 'progressTimeoutMs'>
-> & {
+type FixtureOptions = {
+  /** How long a copy may go without bytes, and a browser without taking a reference. */
+  idleMs?: number
+  referenceTimeoutMs?: number
   recipientAvailable?: boolean
   recipientWindow?: string
   uploadFailure?: 'create' | 'write' | 'complete'
   directoryAck?: boolean
-  directoryAuthority?: OpenDownloadOptions['directoryAuthority']
+  authorityOf?: () => Promise<EditorAuthority>
   urlAck?: boolean
 }
 
@@ -130,62 +136,79 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     connectionCloses: 0,
     recipientWindows: [] as string[],
   }
-  const service = new OpenDownloadService({
-    openUrl: (_connection, url, session) => {
-      assert.equal(session, 'authenticated-session')
-      return { url, forwarded: false }
+  const begin: AssetStore['begin'] = async (metadata) => {
+    if (options.uploadFailure === 'create') throw new Error('fixture staging unavailable')
+    const upload = await assets.begin(metadata)
+    return {
+      write: async (chunk) => {
+        if (options.uploadFailure === 'write') throw new Error('fixture staging disk full')
+        await upload.write(chunk)
+        observations.uploadedBytes += chunk.length
+      },
+      complete: async (context, signal) => {
+        if (options.uploadFailure === 'complete') throw new Error('fixture staging commit failed')
+        const result = await upload.complete(context, signal)
+        observations.finalized++
+        return result
+      },
+      abort: async () => {
+        await upload.abort()
+        observations.aborted++
+      },
+    }
+  }
+  const downloads = new DownloadService(
+    {
+      begin,
+      readTemporary: (id, range) => assets.readTemporary(id, range),
+      temporaryAttachment: (id) => assets.temporaryAttachment(id),
     },
-    contextTimeoutMs: options.contextTimeoutMs,
-    progressTimeoutMs: options.progressTimeoutMs,
-    directoryAuthority:
-      options.directoryAuthority ??
-      (async () => ({ hostName: '192.0.2.10', user: 'fixture', port: 22 })),
-    createUpload: async (metadata) => {
-      if (options.uploadFailure === 'create') throw new Error('fixture staging unavailable')
-      const upload = await assets.begin(metadata)
-      return {
-        write: async (chunk) => {
-          if (options.uploadFailure === 'write') throw new Error('fixture staging disk full')
-          await upload.write(chunk)
-          observations.uploadedBytes += chunk.length
-        },
-        complete: async (context) => {
-          if (options.uploadFailure === 'complete') throw new Error('fixture staging commit failed')
-          const result = await upload.complete(context)
-          observations.finalized++
-          return result
-        },
-        abort: async () => {
-          await upload.abort()
-          observations.aborted++
-        },
-      }
+    options.idleMs,
+  )
+  const references = new ReferenceService({
+    urlForwards: {
+      open: (_connection, url, session) => {
+        assert.equal(session, 'authenticated-session')
+        return { url: String(url), forwarded: false }
+      },
     },
-    readTemporary: (id, range) => assets.readTemporary(id, range),
-    topology: async () => resourceState,
-    runtimes: (connectionId) => (connectionId === connection.id ? [runtime] : []),
-    sockets: async () => [nativeSocket],
+    authorityOf:
+      options.authorityOf ?? (async () => ({ hostName: '192.0.2.10', user: 'fixture', port: 22 })),
+    timeoutMs: options.referenceTimeoutMs,
+  })
+  const captures = new CaptureService(store)
+  const commands = new CommandSockets({
+    store,
+    assets,
+    captures,
+    downloads,
+    references,
+    automation: undefined!,
+    snapshot: async () => {
+      const { at: readAt, sequence: readSequence } = readMark()
+      return { ...resourceState, readAt, readSequence }
+    },
+    runtimeSockets: async () => [nativeSocket],
     recipient: async (terminalId) => {
-      observations.recipientWindows.push(terminalId)
+      const window = store.directory.require(terminalId).nativeTabId
+      observations.recipientWindows.push(window)
       return options.recipientAvailable !== false &&
-        (!options.recipientWindow || options.recipientWindow === terminalId)
+        (!options.recipientWindow || options.recipientWindow === window)
         ? {
-            socket: receiver as never,
-            sessionId: 'authenticated-session',
+            channel: receiver as never,
+            session: 'authenticated-session',
             isCurrent: () => receiver.readyState === 1,
           }
         : undefined
     },
   })
+  const received = (kind: ReferenceKind, id: unknown) =>
+    references.received(kind, String(id), receiver as never, 'authenticated-session')
   receiver.onMessage = (message) => {
     if (message.type === 'open-url' && options.urlAck !== false)
-      queueMicrotask(() =>
-        service.urlReceived(String(message.id), receiver as never, 'authenticated-session'),
-      )
+      queueMicrotask(() => received('url', message.id))
     if (message.type === 'open-directory' && options.directoryAck !== false)
-      queueMicrotask(() =>
-        service.directoryReceived(String(message.id), receiver as never, 'authenticated-session'),
-      )
+      queueMicrotask(() => received('directory', message.id))
   }
   /** The client end of a command socket the service serves in this process. */
   const served = new Set<Duplex>()
@@ -195,17 +218,17 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     served.add(host)
     client.once('close', () => served.delete(client))
     host.once('close', () => served.delete(host))
-    service.serve(target, host)
+    commands.serve(target, host)
     return client
   }
   /** The machine's endpoint: command sockets authenticate, then one command is served each. */
-  const commands = new Set<WebSocket>()
+  const connected = new Set<WebSocket>()
   const endpoint = join(root, 'connect.sock')
   const server = createHttpServer((_request, response) => response.writeHead(404).end())
   const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 128 * 1024 })
   sockets.on('connection', (socket) => {
-    commands.add(socket)
-    socket.once('close', () => commands.delete(socket))
+    connected.add(socket)
+    socket.once('close', () => connected.delete(socket))
     let owner: Connection | undefined
     const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
     timer.unref()
@@ -236,7 +259,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
         connection: { id: owner.id, name: owner.name },
       }
       socket.send(JSON.stringify(ready))
-      service.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
+      commands.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
     }
     socket.on('message', receive)
     socket.once('close', () => clearTimeout(timer))
@@ -263,14 +286,16 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       },
     } as unknown as TerminalManager,
     {
-      openDownload: (ticket, session) => service.open(ticket, session),
-      closeOpenCommands: (id) => service.closeConnection(id),
+      openDownload: (ticket, session) => downloads.open(ticket, session),
+      closeOpenCommands: (id) => downloads.closeConnection(id),
       assets,
     },
   )
   t.after(async () => {
-    await service.closeAll()
-    for (const socket of commands) socket.terminate()
+    downloads.close()
+    references.close()
+    captures.close()
+    for (const socket of connected) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
     for (const socket of served) socket.destroy()
@@ -309,7 +334,8 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
   return {
     root,
     nativeSocket,
-    service,
+    downloads,
+    references,
     receiver,
     app,
     assets,
@@ -344,30 +370,26 @@ test('CLI web addresses reach only the controlling browser and complete on recei
 
 test('a URL or directory completes only on receipt by its own browser, session and kind', async (t) => {
   const f = await fixture(t, { urlAck: false, directoryAck: false })
-  const received = {
-    'open-url': f.service.urlReceived.bind(f.service),
-    'open-directory': f.service.directoryReceived.bind(f.service),
-  }
-  for (const [path, type, other] of [
-    ['https://example.test/page', 'open-url', 'open-directory'],
-    [f.root, 'open-directory', 'open-url'],
+  for (const [path, kind, other] of [
+    ['https://example.test/page', 'url', 'directory'],
+    [f.root, 'directory', 'url'],
   ] as const) {
     const pending = f.run(path)
-    const message = () => f.receiver.messages.find((message) => message.type === type)
-    await waitFor(() => !!message(), `${type} was not delivered`)
+    const message = () => f.receiver.messages.find((message) => message.type === `open-${kind}`)
+    await waitFor(() => !!message(), `${kind} was not delivered`)
     const id = String(message()!.id),
       [browser, session] = [f.receiver as never, 'authenticated-session']
-    assert.equal(received[other](id, browser, session), false)
-    assert.equal(received[type](id, new FakeWebSocket() as never, session), false)
-    assert.equal(received[type](id, browser, 'other-session'), false)
-    assert.equal(received[type](id, browser, session), true)
+    assert.equal(f.references.received(other, id, browser, session), false)
+    assert.equal(f.references.received(kind, id, new FakeWebSocket() as never, session), false)
+    assert.equal(f.references.received(kind, id, browser, 'other-session'), false)
+    assert.equal(f.references.received(kind, id, browser, session), true)
     assert.deepEqual(await pending, { code: 0, stderr: '' })
-    assert.equal(received[type](id, browser, session), false)
+    assert.equal(f.references.received(kind, id, browser, session), false)
   }
 })
 
 test('an open no browser takes fails within its deadline and sends nothing', async (t) => {
-  const silent = await fixture(t, { urlAck: false, directoryAck: false, contextTimeoutMs: 60 })
+  const silent = await fixture(t, { urlAck: false, directoryAck: false, referenceTimeoutMs: 60 })
   notRouted(await silent.run('https://example.test/'), /did not receive this web address/u)
   notRouted(await silent.run(silent.root), /did not receive this directory/u)
   const missing = await fixture(t, { recipientAvailable: false })
@@ -431,13 +453,13 @@ test('overview copy succeeds before any HTTP request and stages exact retryable 
   const notice = f.receiver.messages.find((message) => message.type === 'download')!
   assert(notice, 'native download starts only after server staging completes')
   assert.equal(notice.originPreview, true)
-  const stagedId = f.service.stagedAssetId(String(notice.id), 'authenticated-session')
-  assert(stagedId)
-  assert.equal(f.assets.temporaryAttachment(stagedId)?.origin?.path, join(f.root, '风景 文件.bin'))
+  const staged = f.downloads.staged(String(notice.id), 'authenticated-session')
+  assert(staged)
+  assert.equal(staged.origin?.path, join(f.root, '风景 文件.bin'))
   // Kept as an Asset, it is a CLI upload of the pane's window, named as it was when read.
-  const { kind, window } = f.assets.temporaryAttachment(stagedId)!.from
+  const { kind, window } = staged.from
   assert.deepEqual([kind, window], ['cli', 'Window'])
-  assert.equal(f.service.stagedAssetId(String(notice.id), 'other-session'), undefined)
+  assert.equal(f.downloads.staged(String(notice.id), 'other-session'), undefined)
   assert.equal('path' in notice, false, 'browser messages never expose connection provenance')
   assert.deepEqual(
     f.receiver.messages.map((message) => message.type),
@@ -508,7 +530,7 @@ test('directories reach only their controlling browser and do not stage file byt
 
 test('directory deliveries whitelist the resolved authority and reject invalid targets before publication', async (t) => {
   const safe = await fixture(t, {
-    directoryAuthority: async () => ({
+    authorityOf: async () => ({
       hostName: 'host.example',
       user: 'dev',
       port: 22,
@@ -525,7 +547,7 @@ test('directory deliveries whitelist the resolved authority and reject invalid t
   assert(!JSON.stringify(safe.receiver.messages).includes('private-key'))
   assert(!JSON.stringify(safe.receiver.messages).includes('fixture-secret'))
   const invalid = await fixture(t, {
-    directoryAuthority: async () => ({ hostName: 'host/invalid' }),
+    authorityOf: async () => ({ hostName: 'host/invalid' }),
   })
   assert.equal((await invalid.run(invalid.root)).code, 1)
   assert.deepEqual(invalid.receiver.messages, [])
@@ -534,8 +556,8 @@ test('directory deliveries whitelist the resolved authority and reject invalid t
 test('directory resolution cannot deliver after timeout or a browser disconnect', async (t) => {
   let resolveAuthority!: (value: EditorAuthority) => void
   const f = await fixture(t, {
-    contextTimeoutMs: 60,
-    directoryAuthority: () =>
+    referenceTimeoutMs: 60,
+    authorityOf: () =>
       new Promise((resolve) => {
         resolveAuthority = resolve
       }),
@@ -655,7 +677,7 @@ test('daemon callers route only by their explicit socket and pane, never another
 })
 
 test('copy inactivity times out and removes partial staging', async (t) => {
-  const f = await fixture(t, { progressTimeoutMs: 70 }),
+  const f = await fixture(t, { idleMs: 70 }),
     transfer = await sender(t, f, 10)
   await waitFor(() => transfer.responses().some((reply) => reply.ok === true), 'copy never started')
   transfer.socket.write('part')
@@ -709,7 +731,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
     () => transfer.responses().some((reply) => reply.state === 'completed'),
     'rename interrupted the copy',
   )
-  const download = await f.service.open(transfer.id(), 'authenticated-session')
+  const download = await f.downloads.open(transfer.id(), 'authenticated-session')
   assert.ok(download)
   const parts: Buffer[] = []
   for await (const chunk of download.body) parts.push(Buffer.from(chunk))
@@ -728,7 +750,7 @@ test('renaming a connection preserves an active copy; endpoint edits close it', 
     'endpoint edit did not cancel the old copy',
   )
   assert.equal(f.observations.connectionCloses, 1)
-  assert.equal(await f.service.open(interrupted.id(), 'authenticated-session'), undefined)
+  assert.equal(await f.downloads.open(interrupted.id(), 'authenticated-session'), undefined)
 })
 
 test('staging creation, write and commit failures fail the CLI and clean partial data', async (t) => {

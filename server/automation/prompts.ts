@@ -10,6 +10,7 @@ import type {
   OperationPrompt,
 } from '../../shared/automation.ts'
 import type { TerminalRef } from '../../shared/ids.ts'
+import { jsonLine } from '../lines.ts'
 import type { Store } from '../state.ts'
 import type { AutomationRecords, AutomationSession } from './records.ts'
 
@@ -65,7 +66,7 @@ export class Prompts {
       leave()
       return 'deny'
     }
-    socket.write(JSON.stringify({ state: 'asking', expiresAt: asked.prompt.expiresAt }) + '\n')
+    socket.write(jsonLine({ state: 'asking', expiresAt: asked.prompt.expiresAt }))
     signal.addEventListener('abort', leave, { once: true })
     const answer = await asked.answered.finally(() => signal.removeEventListener('abort', leave))
     if (signal.aborted) return 'deny'

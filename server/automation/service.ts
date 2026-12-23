@@ -17,6 +17,8 @@ import {
 } from '../../shared/automation.ts'
 import { idPattern, parseId, isId, type TerminalRef } from '../../shared/ids.ts'
 import { resolveCli } from '../../shared/settings.ts'
+import { abortable } from '../abortable.ts'
+import { jsonLine } from '../lines.ts'
 import { sessionName, type AutomationRecords, type AutomationSession } from './records.ts'
 import { CoreRpcError } from '../core/rpc.ts'
 import { HerdrApiError } from '../herdr/api.ts'
@@ -48,7 +50,6 @@ import type { Workspace } from './operations/spec.ts'
 import { runOperation } from './workspace.ts'
 import type { RecordingService } from '../recording.ts'
 
-const line = (value: unknown) => JSON.stringify(value) + '\n'
 /** What a window's recording marks when its takeover ends, by why it ended. */
 const releaseMarks: Record<AutomationReleaseReason, (name: string) => string> = {
   release: (name) => `released by ${name}`,
@@ -542,7 +543,7 @@ export class AutomationService implements Disposable {
     if (socket.destroyed || socket.readableEnded) abort.abort()
     socket.resume()
     const reply = (value: object) => {
-      if (!socket.destroyed && !socket.writableEnded) socket.end(line(value))
+      if (!socket.destroyed && !socket.writableEnded) socket.end(jsonLine(value))
     }
     const parsed = requestSchema.safeParse(header)
     if (!parsed.success) return reply({ ok: false, reason: 'automation-invalid' })
@@ -970,20 +971,6 @@ export class AutomationService implements Disposable {
     this.prompts.settleWhere(() => true, 'deny')
     for (const request of this.inFlight) request.abort.abort()
   }
-}
-
-/**
- * The work's result, or the abort: a runtime that ignores its signal still lets the request end.
- * What the work does after that is dropped.
- */
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  work.catch(() => {})
-  return new Promise<T>((resolve, reject) => {
-    const aborted = () => reject(signal.reason)
-    if (signal.aborted) return aborted()
-    signal.addEventListener('abort', aborted, { once: true })
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted))
-  })
 }
 
 /** A runtime's refusal as a reason the CLI knows; its own words stay on the server. */

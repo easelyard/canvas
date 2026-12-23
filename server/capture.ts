@@ -20,7 +20,7 @@ import {
   returnedHeaders,
   type ProxyTarget,
 } from './http-proxy.ts'
-import { LineSplitter } from './lines.ts'
+import { jsonLine, LineSplitter } from './lines.ts'
 
 const PREFIX = '/api/capture/'
 const unavailable = 'Captured application unavailable'
@@ -459,8 +459,8 @@ export function serveCaptureRequest(
   header: Record<string, unknown>,
   context: CaptureRequestContext,
 ): void {
-  const reject = (reason: string) => socket.end(JSON.stringify({ ok: false, reason }) + '\n')
-  const send = (message: object) => socket.write(JSON.stringify(message) + '\n')
+  const reject = (reason: string) => socket.end(jsonLine({ ok: false, reason }))
+  const send = (message: object) => socket.write(jsonLine(message))
   const { publicBase } = context
   if (!publicBase) return void reject('capture-address-unavailable')
   const port = Number(header.port)

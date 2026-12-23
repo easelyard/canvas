@@ -2,6 +2,7 @@ import type { Account } from '../account.ts'
 import type { AssetStore } from '../assets.ts'
 import type { AutomationService } from '../automation/service.ts'
 import type { CompletionReads } from '../completion-reads.ts'
+import type { DownloadService } from '../downloads.ts'
 import type { DownloadResponse } from '../media.ts'
 import type { ConnectionWatchers } from '../connection-watchers.ts'
 import type { FileOrigin, Connection } from '../model.ts'
@@ -29,7 +30,7 @@ export interface AppOptions {
   closeOpenCommands?: (connectionId: string) => void | Promise<void>
   assets?: AssetStore
   /** The staged file a download ticket of this session names. */
-  stagedAssetId?: (ticket: string, sessionId: string) => string | undefined
+  staged?: DownloadService['staged']
   /** Previews an HTML or Markdown file from its original directory on its connection. */
   previewOrigin?: (
     origin: FileOrigin | undefined,

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import type { Duplex } from 'node:stream'
-import { LineSplitter } from '../lines.ts'
+import { jsonLine, LineSplitter } from '../lines.ts'
 import { tmpdir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { isRuntimeSession } from '../../shared/runtime-settings.ts'
@@ -134,7 +134,7 @@ export async function herdrApiRequest(
     timer.unref()
     const aborted = () => done(new DOMException('Herdr request cancelled', 'AbortError'))
     options.signal?.addEventListener('abort', aborted, { once: true })
-    socket.write(JSON.stringify({ id, method, params }) + '\n')
+    socket.write(jsonLine({ id, method, params }))
     socket.on('error', (error) => done(new Error(`Herdr API connection failed: ${error.message}`)))
     socket.once('end', () => done(new Error('Herdr API closed before its response')))
     socket.on('data', (chunk: Buffer) => {

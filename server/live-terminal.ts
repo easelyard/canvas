@@ -60,7 +60,8 @@
 //   completion-fence  { generation }, completion-read { generation, paneId, bootId, sequence }
 //   ping              { id }
 //
-// Uploads and downloads put their own JSON messages on this channel (uploads.ts, open-download.ts).
+// Uploads and what `canvas open` sends the browser put their own JSON messages on this channel
+// (uploads.ts, downloads.ts, references.ts).
 import type { CompletionReads } from './completion-reads.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import type { TerminalGraphics } from '../shared/terminal-graphics.ts'

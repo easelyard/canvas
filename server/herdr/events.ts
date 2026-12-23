@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
-import { LineSplitter } from '../lines.ts'
+import { jsonLine, LineSplitter } from '../lines.ts'
 import type { HerdrEndpoint } from './api.ts'
 
 // One `events.subscribe` stream of a herdr API socket.
@@ -88,9 +88,7 @@ export function subscribeHerdrEvents(
           )
       }
     })
-    socket.write(
-      JSON.stringify({ id, method: 'events.subscribe', params: { subscriptions } }) + '\n',
-    )
+    socket.write(jsonLine({ id, method: 'events.subscribe', params: { subscriptions } }))
   })()
   return { close }
 }

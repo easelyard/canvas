@@ -8,7 +8,9 @@ import {
 import { posix } from 'node:path'
 import { assetPath, type NewFile } from './asset-records.ts'
 import { connectionKey, type Connection } from './model.ts'
+import type { DownloadService } from './downloads.ts'
 import type { Store } from './state.ts'
+import type { TerminalManager } from './terminals.ts'
 
 interface Access {
   sessionId: string
@@ -19,9 +21,9 @@ interface Access {
 export interface WindowFileOptions {
   store: Store
   assets: AssetStore
-  /** The name a window has now, while it is open; a scan's provenance records it. */
-  windowName(terminalId: string): string | undefined
-  registerStaged(assetId: string, sessionId: string): string
+  /** An open window's name is what a scan's provenance records. */
+  terminals: Pick<TerminalManager, 'windowName'>
+  downloads: Pick<DownloadService, 'offer'>
   readFile?(connection: Connection, path: string, signal: AbortSignal): Promise<ConnectionFile>
   regularFiles?(
     connection: Connection,
@@ -151,21 +153,13 @@ export class WindowFileService {
               runtimeId,
               terminalId,
               connection: connection.name,
-              window: this.options.windowName(terminalId),
+              window: this.options.terminals.windowName(terminalId),
             },
             origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },
           },
           signal,
         )
-        const id = this.options.registerStaged(asset.id, sessionId)
-        return {
-          id,
-          filename: asset.filename,
-          size: asset.size,
-          mime: asset.mime,
-          originPreview: asset.originPreview,
-          url: `/api/downloads/${id}`,
-        }
+        return this.options.downloads.offer(asset, sessionId)
       } catch (error) {
         await upload?.abort()
         throw error
@@ -208,7 +202,7 @@ export class WindowFileService {
       current()
       // A scan's save records the window it was read in, as that window is called now.
       const records = this.options.store.assets,
-        window = this.options.windowName(terminalId),
+        window = this.options.terminals.windowName(terminalId),
         provenance = {
           kind: 'scan' as const,
           connection: connection.name,

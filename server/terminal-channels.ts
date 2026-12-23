@@ -228,6 +228,17 @@ export class TerminalChannel extends EventEmitter<{
   }
 }
 
+/** The browser in control of a window, which gets what the window's programs open. */
+export interface Recipient {
+  channel: TerminalChannel
+  /** The session it signed in with. */
+  session: string
+  /** The API base it reaches Canvas at, when its socket named one. */
+  captureBase?: string
+  /** Whether it is still signed in and in control of the window. */
+  isCurrent(): boolean
+}
+
 /** Runs the channels of an authenticated socket; `open` attaches a window to a new one. */
 export function serveTerminalChannels(
   socket: TerminalSocket,

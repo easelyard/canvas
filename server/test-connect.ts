@@ -1,9 +1,8 @@
-import { topology } from './runtimes.ts'
 // Test fixtures: one machine's `canvas connect` for a connection, with no browser and no runtime
 // process, and the CLI run from that connection in its terminals.
 //
 // The machine side is a real `/api/connect` endpoint over a Unix socket: command sockets
-// authenticate with the connection's token and are handed to the one OpenDownloadService, so the
+// authenticate with the connection's token and are handed to the server's CommandSockets, so the
 // CLI speaks the same command line protocol it would against a deployed server. `serve` offers the
 // same command socket in-process, for tests that ask without starting a process.
 import type { TestContext } from 'node:test'
@@ -15,10 +14,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
-import { serveAssetRequest } from './cli-assets.ts'
 import { AutomationService, type AutomationOptions } from './automation/service.ts'
-import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
-import { OpenDownloadService } from './open-download.ts'
+import { CaptureService } from './capture.ts'
+import { CommandSockets } from './command-sockets.ts'
+import { DownloadService } from './downloads.ts'
+import { ReferenceService } from './references.ts'
+import { UrlForwardService } from './url-forward.ts'
 import type {
   RuntimeListing,
   RuntimeSnapshot,
@@ -26,7 +27,7 @@ import type {
   TerminalSnapshot,
 } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
-import type { Connection, Runtime, RuntimeConnection } from './model.ts'
+import type { Connection, RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
 import { buildInfo } from './build-info.ts'
 import { readMark } from './sequence.ts'
@@ -218,26 +219,19 @@ export async function connectFixture(t: TestContext) {
     live: { servers: () => [], current: () => null, start: unused, stop: unused },
   } satisfies AutomationOptions
   const automation = new AutomationService(automationOptions)
-  // The machine's runtimes, as the server names the one a command came from.
-  const runtimes = (connectionId: string): RuntimeConnection[] =>
-    store
-      .list<Runtime>('runtime')
-      .filter((item) => item.connectionId === connectionId)
-      .flatMap((item) => store.resolveRuntime(item.id)?.runtime ?? [])
-  const service = new OpenDownloadService({
-    createUpload: (metadata) => files.begin(metadata),
-    readTemporary: (id, range) => files.readTemporary(id, range),
-    directoryAuthority: async () => ({ hostName: '192.0.2.10', user: 'fixture', port: 22 }),
-    topology: async (runtime) => topology(store, runtime, await resources()),
+  const captures = new CaptureService(store)
+  const urlForwards = new UrlForwardService(store)
+  const service = new CommandSockets({
+    store,
+    assets: files,
+    automation,
+    captures,
+    downloads: new DownloadService(files),
+    references: new ReferenceService({ urlForwards }),
     recipient: async () => undefined,
-    assets: (owner, runtimeId, window, header, socket) =>
-      serveAssetRequest({ store, files, connection: owner, runtimeId, window }, header, socket),
-    automation: (target, window, header, socket) =>
-      automation.serve(target, window, header, socket),
-    refusal: (target, kind) => cliRefusal(cliSettingsOf(store, target), kind),
-    runtimes,
+    snapshot: resources,
     // This machine has one herdr listening at the path discovery names.
-    sockets: async () => [nativeSocket],
+    runtimeSockets: async () => [nativeSocket],
   })
   /** The machines `canvas connect` the fixture runs: command sockets over one Unix socket. */
   const commands = new Set<WebSocket>()
@@ -291,7 +285,8 @@ export async function connectFixture(t: TestContext) {
   )
   t.after(async () => {
     automation[Symbol.dispose]()
-    await service.closeAll()
+    captures.close()
+    urlForwards.close()
     for (const socket of commands) socket.terminate()
     await new Promise<void>((resolve) => sockets.close(() => resolve()))
     await new Promise<void>((resolve) => server.close(() => resolve()))
