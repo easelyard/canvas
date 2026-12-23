@@ -86,15 +86,15 @@ picker.onChange(async (files) => {
           <UButton
             v-for="key in choices"
             :key="key"
-            :aria-label="t('settings.avatar.' + key)"
-            :title="t('settings.avatar.' + key)"
+            :aria-label="t(`settings.avatar.${key}`)"
+            :title="t(`settings.avatar.${key}`)"
             :aria-pressed="draft.preset === key"
             color="neutral"
             variant="ghost"
             class="rounded-full p-0 ring-offset-2 ring-offset-default hover:ring aria-pressed:ring-2 aria-pressed:ring-primary"
             @click="draft.preset = key"
           >
-            <UAvatar :src="previews[key]" :alt="t('settings.avatar.' + key)" />
+            <UAvatar :src="previews[key]" :alt="t(`settings.avatar.${key}`)" />
           </UButton>
         </div>
         <div

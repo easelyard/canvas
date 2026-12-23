@@ -16,13 +16,12 @@ export const objectIcons = {
   note: 'i-lucide-sticky-note',
   asset: 'i-lucide-box',
 }
-export const objectTitle = (kind: ObjectKind) => t('automation.kind.' + kind)
+export const objectTitle = (kind: ObjectKind) => t(`automation.kind.${kind}`)
 
 export function levels(session: AutomationSessionView, kind: ObjectKind) {
   return ['default', 'block', ...Object.keys(permissionLevels[kind])].map((value) => ({
     value,
-    label:
-      value === 'default' ? t('terminal.settings.inherit') : t('automation.' + value + 'Access'),
+    label: value === 'default' ? t('terminal.settings.inherit') : t(`automation.${value}Access`),
     disabled: session.preset === 'view' && !['default', 'block', 'read', 'view'].includes(value),
   }))
 }

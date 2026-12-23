@@ -1,8 +1,6 @@
 export default {
   scan: {
     preview: '预览',
-    addNote: '加为便签',
-    added: '已添加',
     title: '扫描内容',
     refresh: '重新扫描',
     layoutChanged: '读取时终端有变化，请重试',
@@ -87,7 +85,6 @@ export default {
     speed: '播放速度 {speed}×',
     downloadNamed: '下载 {name}',
     downloadOriginal: '下载原文件',
-    unreadable: '无法读取文本',
   },
   image: {
     zoom: '图片缩放',

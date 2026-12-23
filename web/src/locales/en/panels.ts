@@ -1,8 +1,6 @@
 export default {
   scan: {
     preview: 'Preview',
-    addNote: 'Add as note',
-    added: 'Added',
     title: 'Scan content',
     refresh: 'Rescan',
     layoutChanged: 'The terminal changed while reading; try again',
@@ -87,7 +85,6 @@ export default {
     speed: 'Playback speed {speed}×',
     downloadNamed: 'Download {name}',
     downloadOriginal: 'Download original',
-    unreadable: 'Unable to read this text file',
   },
   image: {
     zoom: 'Image zoom',

@@ -56,11 +56,11 @@ export function usePromptTitle() {
             ? 'simple'
             : 'action'
           : prompt.access
-    return t('automation.prompt.' + message, {
+    return t(`automation.prompt.${message}`, {
       name: sentenceName(prompt.name),
       origin: placeText(place(origin)),
       action: operation
-        ? t('automation.ops.' + (prompt.action ?? operation).replace('.', '_'))
+        ? t(`automation.ops.${(prompt.action ?? operation).replace('.', '_')}`)
         : '',
       target: operation ? sentenceName(label ?? '') : placeText(place(prompt)),
     })

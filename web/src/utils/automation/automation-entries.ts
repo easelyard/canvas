@@ -102,8 +102,8 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 
 function outcome(result: string, tr: Translate) {
   if (result === 'ok') return ''
-  if (['allow', 'ask', 'deny'].includes(result)) return tr('automation.' + result)
-  if (['session', 'once', 'expired'].includes(result)) return tr('automation.answer.' + result)
+  if (['allow', 'ask', 'deny'].includes(result)) return tr(`automation.${result}`)
+  if (['session', 'once', 'expired'].includes(result)) return tr(`automation.answer.${result}`)
   const known = [
     'conflict',
     'revoked',
@@ -115,7 +115,7 @@ function outcome(result: string, tr: Translate) {
     'not-taken',
     'timeout',
   ]
-  return tr('automation.outcome.' + (known.includes(result) ? result : 'failed'))
+  return tr(`automation.outcome.${known.includes(result) ? result : 'failed'}`)
 }
 
 /**
@@ -141,7 +141,7 @@ export function entryLabel(entry: AutomationEntry, tr: Translate): string {
               : target
       }
       return [
-        tr('automation.ops.' + row.operation.replace('.', '_')),
+        tr(`automation.ops.${row.operation.replace('.', '_')}`),
         target === row.operation ? '' : target,
         outcome(result, tr),
       ]

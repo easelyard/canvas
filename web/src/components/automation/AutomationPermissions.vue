@@ -31,7 +31,7 @@ const choices = computed(() => [
   { value: 'default' as const, label: t('terminal.settings.inherit') },
   ...(['allow', 'ask', 'deny'] as const).map((value) => ({
     value,
-    label: t('automation.' + value),
+    label: t(`automation.${value}`),
   })),
 ])
 const title = computed(() => t(props.item ? 'automation.morePermissions' : 'automation.defaults'))
@@ -57,7 +57,7 @@ const fields = computed(() => {
       operation,
       scope,
       description,
-      label: t('automation.ops.' + operation.replace('.', '_')),
+      label: t(`automation.ops.${operation.replace('.', '_')}`),
       value: disabled ? ('deny' as const) : (rule?.decision ?? ('default' as const)),
       inherited: disabled || rule ? undefined : scope ? decisionFor(session, operation) : base,
       disabled,
