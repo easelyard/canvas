@@ -34,7 +34,7 @@ function fixture(t: TestContext) {
     })
     return { seen, following }
   }
-  t.after(async () => {
+  t.after(() => {
     releaseConnection(owner.id)
     store.close()
   })
@@ -98,7 +98,7 @@ test("releasing a connection's connections closes its watch for good, and says s
   releaseConnection(f.connection.connectionId)
   assert.equal(f.watches[0]!.closed, true)
   assert.equal(closed, 1, 'those still following hear it ended for good')
-  assert.equal(told.following.closed && seen, seen)
+  assert.equal(told.following.closed, true)
   f.watches[0]!.ended(new Error('late'))
   await sleep(300)
   assert.deepEqual(seen, [])

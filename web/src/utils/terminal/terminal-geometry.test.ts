@@ -1,11 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  containTerminalScale,
-  fitTerminalGrid,
-  placeFrame,
-  sameTerminalGrid,
-} from './terminal-geometry.ts'
+import { containTerminalScale, fitTerminalGrid, placeFrame } from './terminal-geometry.ts'
 
 test('containment preserves aspect ratio and upscales only on request', () => {
   const available = { width: 273.6, height: 528.8 },
@@ -87,10 +82,4 @@ test('a grid is never smaller than two columns by one row, or larger than a wind
   assert.deepEqual(fitTerminalGrid({ width: 212, height: 70 }, cell), { cols: 14, rows: 3 })
   assert.deepEqual(fitTerminalGrid({ width: 1, height: 1 }, cell), { cols: 2, rows: 1 })
   assert.deepEqual(fitTerminalGrid({ width: 1e5, height: 1e5 }, cell), { cols: 500, rows: 200 })
-})
-
-test('grids compare by size, and nothing equals a missing grid', () => {
-  assert.equal(sameTerminalGrid({ cols: 80, rows: 24 }, { cols: 80, rows: 24 }), true)
-  assert.equal(sameTerminalGrid({ cols: 80, rows: 24 }, { cols: 80, rows: 25 }), false)
-  assert.equal(sameTerminalGrid(undefined, undefined), false)
 })

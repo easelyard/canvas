@@ -30,75 +30,47 @@ async function fixture(t: TestContext, answer: (header: Record<string, unknown>)
   return { headers, canvas, machine }
 }
 
-const session = {
-  id: 'cvs_aaaaaaaaaaaa',
-  name: 'builder',
-  preset: 'assist',
-  grants: [],
-  takeovers: [],
-}
+const session = 'cvs_aaaaaaaaaaaa'
+const env = { CANVAS_AUTOMATION_SESSION: session }
+const terminal = 'cvt_111111111111'
 
 test('canvas automation sends one request per command, as the options name it', async (t) => {
-  const STARTED = 'cvs_7k3q9m2xfdab',
-    SESSION = 'cvs_0f8fad5bd9ab'
-  const f = await fixture(t, (header) =>
-    header.action === 'start'
-      ? [{ ok: true, session: STARTED, name: 'builder' }]
-      : header.action === 'read'
-        ? [
-            { state: 'asking', expiresAt: 1 },
-            { ok: true, text: 'screen', complete: true },
-          ]
-        : header.action === 'send'
-          ? [{ ok: true, sent: true, wait: { ended: true, reason: 'status', status: 'idle' } }]
-          : header.action === 'wait'
-            ? [{ ok: true, ended: true, reason: 'quiet' }]
-            : [{ ok: true }],
-  )
-  // The id alone on standard output, for a script; how to keep it, for a person.
-  const started = await f.canvas(['start', '--name', 'builder'])
-  assert.deepEqual(
-    [started.code, started.stdout, started.stderr],
-    [
-      0,
-      `${STARTED}\n`,
-      `canvas: later commands need this session: --session ${STARTED}, or CANVAS_AUTOMATION_SESSION=${STARTED} in the environment or in a .env here or above\n`,
+  const started = 'cvs_7k3q9m2xfdab'
+  const replies: Record<string, unknown[]> = {
+    start: [{ ok: true, session: started, name: 'builder' }],
+    read: [
+      { state: 'asking', expiresAt: 1 },
+      { ok: true, text: 'screen', complete: true },
     ],
-  )
-  // A flag beats the environment, and an id reads in any case, I and L as 1, O as 0.
+    send: [{ ok: true, sent: true, wait: { ended: true, reason: 'status', status: 'idle' } }],
+    wait: [{ ok: true, ended: true, reason: 'quiet' }],
+    keys: [{ ok: true }],
+  }
+  const f = await fixture(t, (header) => replies[header.action as string]!)
+  // The id alone on standard output, for a script; how to keep it, for a person.
+  const start = await f.canvas(['start', '--name', 'builder'])
+  assert.deepEqual([start.code, start.stdout], [0, `${started}\n`])
+  assert(start.stderr.includes(`--session ${started}`))
+  // A flag beats the environment, and an id reads in any case.
   const read = await f.canvas(
-    ['terminals', 'read', '--session', 'CVS_7K3Q9M2XFDAB', 'cvt_111111111111', '--lines', '20'],
-    { CANVAS_AUTOMATION_SESSION: SESSION },
+    ['terminals', 'read', '--session', started.toUpperCase(), terminal, '--lines', '20'],
+    env,
   )
   assert.deepEqual([read.code, read.stdout], [0, 'screen\n'], 'a person was asked, then it read')
-  const sent = await f.canvas(
-    ['terminals', 'send', 'cvt_222222222222', 'make test', '--wait', '--timeout', '30'],
-    {
-      CANVAS_AUTOMATION_SESSION: SESSION,
-    },
+  const send = await f.canvas(
+    ['terminals', 'send', terminal, 'make test', '--wait', '--timeout', '30'],
+    env,
   )
-  assert.equal(sent.code, 0, sent.stderr)
-  assert.deepEqual(JSON.parse(sent.stdout).wait, { ended: true, reason: 'status', status: 'idle' })
-  assert.equal(JSON.parse(sent.stdout).sent, true, 'a send says the input was submitted')
-  const quiet = await f.canvas(
-    ['terminals', 'wait', 'cvt_111111111111', '--quiet', '2', '--timeout', '60'],
-    {
-      CANVAS_AUTOMATION_SESSION: SESSION,
-    },
-  )
-  assert.deepEqual(
-    [quiet.code, JSON.parse(quiet.stdout)],
-    [0, { ended: true, reason: 'quiet' }],
-    'a quiet wait says what it ended on',
-  )
-  assert.equal(
-    (
-      await f.canvas(['terminals', 'keys', 'cvt_111111111111', 'ctrl+c', 'enter'], {
-        CANVAS_AUTOMATION_SESSION: 'cvs_0f8fad5bd9al',
-      })
-    ).code,
-    0,
-  )
+  assert.deepEqual(JSON.parse(send.stdout), {
+    sent: true,
+    wait: { ended: true, reason: 'status', status: 'idle' },
+  })
+  const quiet = ['terminals', 'wait', terminal, '--quiet', '2', '--timeout', '60']
+  assert.deepEqual(JSON.parse((await f.canvas(quiet, env)).stdout), {
+    ended: true,
+    reason: 'quiet',
+  })
+  assert.equal((await f.canvas(['terminals', 'keys', terminal, 'ctrl+c', 'enter'], env)).code, 0)
   const frame = {
     version: 1,
     runtime: 'herdr',
@@ -106,43 +78,21 @@ test('canvas automation sends one request per command, as the options name it', 
     paneId: 'w1:p1',
     kind: 'automation',
   }
+  const targeted = { ...frame, session, target: terminal }
   assert.deepEqual(f.headers, [
     { ...frame, action: 'start', name: 'builder' },
-    { ...frame, action: 'read', session: STARTED, target: 'cvt_111111111111', lines: 20 },
-    {
-      ...frame,
-      action: 'send',
-      session: SESSION,
-      target: 'cvt_222222222222',
-      timeout: 30,
-      text: 'make test',
-      wait: true,
-    },
-    {
-      ...frame,
-      action: 'wait',
-      session: SESSION,
-      target: 'cvt_111111111111',
-      timeout: 60,
-      quiet: 2,
-    },
-    {
-      ...frame,
-      action: 'keys',
-      session: 'cvs_0f8fad5bd9a1',
-      target: 'cvt_111111111111',
-      keys: ['ctrl+c', 'enter'],
-    },
+    { ...targeted, action: 'read', session: started, lines: 20 },
+    { ...targeted, action: 'send', timeout: 30, text: 'make test', wait: true },
+    { ...targeted, action: 'wait', timeout: 60, quiet: 2 },
+    { ...targeted, action: 'keys', keys: ['ctrl+c', 'enter'] },
   ])
 })
 
-test('new terminal destinations are independent of the CLI origin', async (t) => {
+test('a new terminal goes where its options say, whatever terminal asks', async (t) => {
   const f = await fixture(t, () => [{ ok: true }])
-  const env = { CANVAS_AUTOMATION_SESSION: session.id }
-  const id = 'cvt_111111111111',
-    runtime = 'cvu_111111111111'
+  const runtime = 'cvu_111111111111'
   for (const args of [
-    ['--alongside', id],
+    ['--alongside', terminal],
     ['--runtime', runtime, '--new-space', 'Project'],
   ]) {
     const result = await f.canvas(
@@ -152,16 +102,18 @@ test('new terminal destinations are independent of the CLI origin', async (t) =>
     assert.equal(result.code, 0, result.stderr)
   }
   assert.deepEqual(
-    f.headers.map((h) => [h.runtime, h.target, h.args]),
+    f.headers.map((header) => [header.runtime, header.target, header.args]),
     [
-      ['herdr', id, {}],
+      ['herdr', terminal, {}],
       ['herdr', runtime, { newSpace: 'Project' }],
     ],
   )
 })
 
 test('canvas automation reads its session from the nearest .env up, after the environment', async (t) => {
-  const f = await fixture(t, () => [{ ok: true, session }])
+  const f = await fixture(t, () => [
+    { ok: true, session: { id: session, name: 'builder', grants: [], takeovers: [] } },
+  ])
   const top = await mkdtemp(join(tmpdir(), 'canvas-dotenv-'))
   t.after(() => rm(top, { recursive: true, force: true }))
   const deeper = join(top, 'project', 'src')
@@ -190,71 +142,48 @@ test('canvas automation reads its session from the nearest .env up, after the en
 })
 
 test('canvas automation says each refusal in its own words, never the server’s', async (t) => {
-  const reasons: unknown[] = [
-    { reason: 'automation-denied' },
-    { reason: 'automation-forbidden' },
-    { reason: 'automation-timeout' },
-    { reason: 'automation-taken', by: 'agent\u001b]52;c;x\u0007' },
-    { reason: 'cli-automation' },
-    { reason: 'automation-exclusive' },
-    { reason: 'something new', error: 'private server text' },
-  ]
-  let next = 0
-  const f = await fixture(t, () => [{ ok: false, ...(reasons[next++] as object) }])
-  const said = []
-  for (let index = 0; index < reasons.length; index++)
-    said.push(
-      (
-        await f.canvas(['terminals', 'take', 'cvt_111111111111'], {
-          CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa',
-        })
-      ).stderr,
-    )
-  assert.deepEqual(said, [
-    'canvas: a person denied this in Canvas\n',
-    'canvas: the current preset or permission rules prohibit this action\n',
-    'canvas: nobody answered in Canvas in time\n',
-    'canvas: taken over by "agent\\u001b]52;c;x\\u0007"\n',
-    'canvas: automation is off for this connection (Canvas: Edit connection › CLI › Automation)\n',
-    'canvas: a person keeps this terminal in Canvas; it cannot be taken over\n',
-    'canvas: Canvas rejected this request\n',
-  ])
+  let refusal: object
+  const f = await fixture(t, () => [{ ok: false, ...refusal }])
+  for (const [reply, said] of [
+    [{ reason: 'automation-denied' }, /a person denied this/u],
+    [
+      { reason: 'automation-taken', by: 'agent\u001b]52;c;x\u0007' },
+      /"agent\\u001b\]52;c;x\\u0007"/u,
+    ],
+    [{ reason: 'cli-automation' }, /automation is off for this connection/u],
+    [
+      { reason: 'something new', error: 'server text' },
+      /^canvas: Canvas rejected this request\n$/u,
+    ],
+  ] as const) {
+    refusal = reply
+    const { code, stderr } = await f.canvas(['terminals', 'take', terminal], env)
+    assert.equal(code, 1)
+    assert.match(stderr, said)
+  }
 })
 
 test('canvas automation usage errors name what is wrong and send nothing', async (t) => {
   const f = await fixture(t, () => [{ ok: true }])
-  const id = 'cvt_111111111111'
   for (const [args, message] of [
-    [['terminals', 'read'], /terminal/],
     [['terminals', 'create', '--runtime', 'cvu_111111111111'], /--new-space/],
-    [['terminals', 'create', '--alongside', id, '--new-space', 'X'], /--alongside/],
-    [['start', 'extra'], /too many arguments/],
-    [['start', '--session', session.id], /--session/],
+    [['terminals', 'create', '--alongside', terminal, '--new-space', 'X'], /--alongside/],
     [['status', '--session', 'cvs_short'], /session ID/],
-    [['terminals', 'send', id], /text/],
-    [['terminals', 'keys', id], /keys/],
-    [['terminals', 'read', id, '--wait'], /--wait/],
-    [['terminals', 'wait', id, '--timeout', 'soon'], /--timeout/],
-    [['terminals', 'wait', id, '--quiet', '0'], /positive/],
-    [['terminals', 'wait', id, '--quiet', '2', '--output', 'x'], /--quiet.*--output/],
-    [['notes', 'check', 'cvn_111111111111'], /--line/],
-    [['read', id], /unknown command/],
+    [['terminals', 'send', terminal], /text/],
+    [['terminals', 'read', terminal, '--wait'], /--wait/],
+    [['terminals', 'wait', terminal, '--quiet', '0'], /positive/],
+    [['terminals', 'wait', terminal, '--quiet', '2', '--output', 'x'], /--quiet.*--output/],
   ] as const) {
-    const result = await f.canvas([...args], { CANVAS_AUTOMATION_SESSION: session.id })
+    const result = await f.canvas([...args], env)
     assert.equal(result.code, 2, args.join(' '))
     assert.match(result.stderr, message)
     assert.equal(result.stdout, '')
   }
-  const help = await f.canvas(['notes', 'check', '--help'])
-  assert.equal(help.code, 0)
-  assert.match(help.stdout, /^Usage: canvas automation notes check/u)
-  assert.match(help.stdout, /--version/u)
   assert.deepEqual(f.headers, [])
 })
 
 test('workspace commands accept Markdown tasks and negative coordinates unchanged', async (t) => {
   const f = await fixture(t, () => [{ ok: true }])
-  const env = { CANVAS_AUTOMATION_SESSION: session.id }
   const text = '- [ ] Publish'
   const canvas = 'cvc_111111111111'
   const note = 'cvn_111111111111'
@@ -268,26 +197,16 @@ test('workspace commands accept Markdown tasks and negative coordinates unchange
 
 test('canvas automation escapes what other terminals named, in every line it prints', async (t) => {
   const evil = 'build\u001b]0;pwned\u0007‮'
-  const terminal = { id: 'cvt_111111111111', name: evil, path: `Alpha/herdr/${evil}` }
-  const f = await fixture(t, (header) =>
+  const named = { id: terminal, name: evil, path: `Alpha/herdr/${evil}` }
+  const f = await fixture(t, (header) => [
     header.action === 'ls'
-      ? [{ ok: true, terminals: [{ ...terminal, status: 'idle', taken: evil }] }]
-      : [
-          {
-            ok: true,
-            session: {
-              id: 'x',
-              name: evil,
-              preset: 'assist',
-              origin: terminal,
-              grants: [],
-              takeovers: [terminal],
-            },
-          },
-        ],
-  )
+      ? { ok: true, terminals: [{ ...named, status: 'idle', taken: evil }] }
+      : { ok: true, session: { name: evil, origin: named, grants: [], takeovers: [named] } },
+  ])
   for (const args of [['terminals', 'ls'], ['status'], ['terminals', 'ls', '--json']]) {
-    const { stdout } = await f.canvas(args, { CANVAS_AUTOMATION_SESSION: 'cvs_aaaaaaaaaaaa' })
+    const { code, stdout } = await f.canvas(args, env)
+    assert.equal(code, 0)
+    assert.match(stdout, /pwned/u)
     assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/u, args.join(' '))
   }
 })

@@ -71,11 +71,8 @@ async function fixture(t: TestContext) {
     await rm(root, { recursive: true, force: true })
   })
   return {
-    root,
     store,
-    assets,
     connection,
-    runtime,
     canvas,
     draft,
     terminal,

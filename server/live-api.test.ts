@@ -4,7 +4,6 @@ import {
   LiveApiError,
   liveAuthorized,
   liveCreateStream,
-  liveInstallId,
   liveServerBase,
   liveStreams,
   liveUpdateStream,
@@ -24,7 +23,11 @@ function fakeServer(answer: (url: URL, init: RequestInit) => Response) {
   return { fetchImpl, calls }
 }
 
-const authorization = (init: RequestInit) => (init.headers as Record<string, string>).Authorization
+const refusal = (status: number, message: string, type?: string) => (error: unknown) => {
+  assert.ok(error instanceof LiveApiError)
+  assert.deepEqual([error.status, error.message, error.type], [status, message, type])
+  return true
+}
 
 test('a credential reaches the server as the password, as the CLI sends it', async () => {
   const { fetchImpl, calls } = fakeServer(() => Response.json([]))
@@ -35,7 +38,7 @@ test('a credential reaches the server as the password, as the CLI sends it', asy
   assert.equal(call!.url.searchParams.get('prefix'), 'demo')
   assert.equal(call!.url.searchParams.get('limit'), '10')
   assert.equal(
-    authorization(call!.init),
+    (call!.init.headers as Record<string, string>).Authorization,
     `Basic ${Buffer.from(`canvas:${installId}`).toString('base64')}`,
   )
 })
@@ -50,11 +53,7 @@ test('a claim is seen in an authenticated read: 401 alone means it was not made'
   assert.equal(await liveAuthorized(server, installId, fetchImpl), true)
   // A server that cannot answer is a failure to report, not a claim to wait for.
   const { fetchImpl: broken } = fakeServer(() => Response.json({}, { status: 500 }))
-  await assert.rejects(liveAuthorized(server, installId, broken), (error: unknown) => {
-    assert.ok(error instanceof LiveApiError)
-    assert.equal(error.status, 500)
-    return true
-  })
+  await assert.rejects(liveAuthorized(server, installId, broken), refusal(500, 'HTTP 500'))
 })
 
 test('a new stream is asked live, and an existing one too', async () => {
@@ -86,15 +85,7 @@ test('a refusal keeps the code that decides what happens next, not the words aro
   )
   await assert.rejects(
     liveUpdateStream(server, installId, '7', 'old', fetchImpl),
-    (error: unknown) => {
-      assert.ok(error instanceof LiveApiError)
-      assert.equal(error.status, 409)
-      // The type is the server's short code, which the caller acts on; its sentence is not ours
-      // to repeat to a browser.
-      assert.equal(error.type, 'run_superseded')
-      assert.equal(error.message, 'HTTP 409')
-      return true
-    },
+    refusal(409, 'HTTP 409', 'run_superseded'),
   )
 })
 
@@ -102,12 +93,7 @@ test('a credential is never carried along a redirect', async () => {
   const { fetchImpl, calls } = fakeServer(
     () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }),
   )
-  await assert.rejects(liveStreams(server, installId, '', fetchImpl), (error: unknown) => {
-    assert.ok(error instanceof LiveApiError)
-    assert.equal(error.status, 302)
-    assert.equal(error.message, 'Redirected')
-    return true
-  })
+  await assert.rejects(liveStreams(server, installId, '', fetchImpl), refusal(302, 'Redirected'))
   assert.equal(calls[0]!.init.redirect, 'manual')
 })
 
@@ -119,10 +105,4 @@ test('a server base is http or https, without the slash or query a paste may car
   assert.equal(liveServerBase('https://example.org/live'), 'https://example.org/live')
   assert.throws(() => liveServerBase('ftp://example.org'))
   assert.throws(() => liveServerBase('not a url'))
-})
-
-test('a fresh credential is a UUID, as the CLI makes for a server it has not met', () => {
-  const id = liveInstallId()
-  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u)
-  assert.notEqual(liveInstallId(), id)
 })

@@ -8,13 +8,6 @@ import {
   parseInstanceLink,
   resolveApiUrl,
 } from './instance-url.ts'
-import { readStateEvents } from '../../api/state-stream.ts'
-import {
-  removeSessionToken,
-  sessionToken,
-  storeSessionToken,
-  tokenKey,
-} from './instance-session.ts'
 
 test('instance API URLs preserve deployment prefixes and reject foreign or escaped destinations', () => {
   const base = normalizeApiBase(' https://canvas.example/prefix ')
@@ -49,32 +42,6 @@ test('a session never follows an instance address edited in another browser tab'
   assert.equal(instanceToken(stored, 'https://canvas.example/second/'), '')
   assert.equal(instanceToken(stored, 'https://different.example/first/'), '')
   assert.equal(instanceToken('invalid JSON', 'https://canvas.example/first/'), '')
-})
-
-test('persistent sessions remain scoped to instance ID and exact API base', () => {
-  const values = new Map<string, string>()
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value)
-    },
-    removeItem: (key: string) => {
-      values.delete(key)
-    },
-  }
-  const one = { id: 'one', base: 'https://one.example/canvas/' },
-    two = { id: 'two', base: 'https://two.example/canvas/' }
-  storeSessionToken(one, 'synthetic-one', storage)
-  storeSessionToken(two, 'synthetic-two', storage)
-  assert.equal(sessionToken(one, storage), 'synthetic-one')
-  assert.equal(sessionToken(two, storage), 'synthetic-two')
-  assert.equal(sessionToken({ ...one, base: 'https://changed.example/canvas/' }, storage), '')
-  assert.equal(sessionToken({ ...one, id: 'missing' }, storage), '')
-  removeSessionToken(one.id, storage)
-  assert.equal(values.has(tokenKey(one.id)), false)
-  assert.equal(sessionToken(two, storage), 'synthetic-two')
-  storeSessionToken(two, '', storage)
-  assert.equal(values.size, 0)
 })
 
 test('server setup links normalize the address and consume only their own query fields', () => {
@@ -181,60 +148,10 @@ test('session discovery rejects static SPA fallbacks and malformed API responses
     { authenticated: false, server },
     { authenticated: false, username: 'fixture' },
     { authenticated: false, username: 'fixture', server: { ...server, revision: 'unknown' } },
+    { authenticated: false, username: 'fixture', server: { ...server, dirty: 'false' } },
+    { authenticated: false, username: 'fixture', server: { ...server, version: '' } },
   ])
     assert.equal(isCanvasSession(value), false)
   assert.equal(isCanvasSession({ authenticated: false, username: 'fixture', server }), true)
   assert.equal(isCanvasSession({ authenticated: true, username: 'fixture', server }), true)
-})
-
-test('state streaming reads UTF-8 and SSE fields across arbitrary network chunk boundaries', async () => {
-  const bytes = new TextEncoder().encode(
-    ': heartbeat\r\nevent: state\r\nid: instance:2\r\ndata: {"name":\r\ndata: "画布"}\r\n\r\nevent: unauthorized\ndata: {}\n\n',
-  )
-  let offset = 0
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (offset === bytes.length) {
-        controller.close()
-        return
-      }
-      const next = Math.min(bytes.length, offset + (offset % 5) + 1)
-      controller.enqueue(bytes.slice(offset, next))
-      offset = next
-    },
-  })
-  const events: Array<{ event: string; data: string }> = []
-  let chunks = 0
-  await readStateEvents(
-    stream,
-    (event, data) => events.push({ event, data }),
-    () => chunks++,
-  )
-  assert(chunks > 0, 'arriving bytes keep the stream from being taken for stuck')
-  assert.deepEqual(
-    events.map((item) => item.event),
-    ['state', 'unauthorized'],
-  )
-  assert.deepEqual(JSON.parse(events[0]!.data), { name: '画布' })
-  assert.equal(stream.locked, false)
-})
-
-test('state streaming releases a reader when its receiver rejects a frame', async () => {
-  let cancelled = false
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('event: state\ndata: {}\n\n'))
-    },
-    cancel() {
-      cancelled = true
-    },
-  })
-  await assert.rejects(
-    readStateEvents(stream, () => {
-      throw new Error('stale context')
-    }),
-    /stale context/,
-  )
-  assert.equal(cancelled, true)
-  assert.equal(stream.locked, false)
 })

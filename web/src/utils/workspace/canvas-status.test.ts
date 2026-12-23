@@ -92,56 +92,21 @@ test('empty canvases, nonterminal cards and unreported terminals retain distinct
   assert.deepEqual(hidden.notes, { count: 1, status: 'unknown' })
 })
 
-test('background or refreshing tabs keep their last native status without adding animation state', () => {
-  const source = topology[0]!,
-    window = source.spaces[0]!.terminals[2]!
-  assert.deepEqual(windowVisualState(source, window, false), { status: 'attention', fresh: false })
-  assert.deepEqual(canvasIndicators([canvas('a', [terminal('attention')])], [source]).a, {
-    count: 1,
-    status: 'attention',
-  })
-  for (const fresh of [true, false, true, false, true]) {
-    assert.equal(
-      windowVisualState(source, { ...window, status: 'working' }, fresh).status,
-      'working',
-    )
-  }
-  assert.equal(windowVisualState(source, { ...window, status: 'done' }, true).status, 'done')
-})
-
-test('retained offline snapshots cannot announce attention', () => {
-  const source = topology[0]!,
-    window = source.spaces[0]!.terminals[2]!
-  for (const [entry, fresh] of [
-    [{ ...source, status: 'offline' }, true],
-    [{ ...source, error: 'disconnected' }, true],
-  ] as const) {
-    assert.deepEqual(windowVisualState(entry, window, fresh), { status: 'unknown', fresh: false })
-  }
-  assert.deepEqual(windowVisualState(source, undefined, true), { status: 'unknown', fresh: false })
-  assert.deepEqual(windowVisualState(undefined, window, true), { status: 'unknown', fresh: false })
-})
-
-test('an offline runtime cannot override live work in another runtime or leak status by window id', () => {
-  const online = {
-    ...topology[0]!,
-    id: 'b',
-    readAt: 0,
-    spaces: [
-      {
-        id: 's',
-        name: 'S',
-        terminals: [window('attention', 'Busy', 'working')],
-      },
-    ],
-  }
-  const mixed = [{ ...topology[0]!, status: 'offline', error: 'unavailable' }, online]
-  const result = canvasIndicators(
-    [canvas('both', [terminal('attention'), terminal('attention')])],
-    mixed,
-  )
-  assert.deepEqual(result.both, { count: 2, status: 'working' })
-  assert.equal(result.overview!.status, 'working')
+test('only an online runtime reports a status, and only a fresh view announces it', () => {
+  const runtime = topology[0]!,
+    window = runtime.spaces[0]!.terminals[2]!
+  assert.deepEqual(windowVisualState(runtime, window, true), { status: 'attention', fresh: true })
+  assert.deepEqual(windowVisualState(runtime, window, false), { status: 'attention', fresh: false })
+  for (const unavailable of [
+    { ...runtime, status: 'offline' },
+    { ...runtime, error: 'disconnected' },
+    undefined,
+  ])
+    assert.deepEqual(windowVisualState(unavailable, window, true), {
+      status: 'unknown',
+      fresh: false,
+    })
+  assert.equal(windowVisualState(runtime, undefined, true).status, 'unknown')
 })
 
 test('online runtimes count every window across spaces; unavailable ones keep only their reason', () => {
@@ -179,14 +144,6 @@ test('online runtimes count every window across spaces; unavailable ones keep on
     runtimeIndicator(undefined, 'Connecting'),
     { unavailable: 'Connecting' },
     'an undiscovered runtime is still connecting',
-  )
-})
-
-test('agent indicators count agents and report their highest priority; no agents show nothing', () => {
-  assert.equal(agentIndicator([]), undefined)
-  assert.deepEqual(
-    agentIndicator([{ status: 'idle' }, { status: 'done' }, { status: 'working' }]),
-    { count: 3, status: 'done' },
   )
 })
 

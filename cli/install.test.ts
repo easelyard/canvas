@@ -10,36 +10,26 @@ import { cliArgs, cliEntry } from './test-cli.ts'
 const run = promisify(execFile)
 const LAUNCHER = '#!/bin/sh\n# @easelyard/canvas managed launcher\n'
 
-/** `canvas internal ready` in a private HOME, as a server runs it on a connected machine. */
-async function ready(home: string) {
-  const { stdout } = await run(process.execPath, cliArgs(['internal', 'ready', process.execPath]), {
-    env: { PATH: '/usr/bin:/bin', HOME: home },
-  })
-  return JSON.parse(stdout) as { node: string; payload: string; launcher: boolean }
-}
-
-async function home(t: { after(fn: () => Promise<void>): void }) {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-install-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  return root
-}
-
 test('ready updates its managed launcher and leaves other files alone', async (t) => {
-  const root = await home(t),
-    bin = join(root, '.local/bin'),
+  const home = await mkdtemp(join(tmpdir(), 'canvas-install-')),
+    bin = join(home, '.local/bin'),
     target = join(bin, 'canvas')
+  t.after(() => rm(home, { recursive: true, force: true }))
   await mkdir(bin, { recursive: true })
+  /** `canvas internal ready`, as a server runs it on a connected machine. */
+  const ready = async () => {
+    const args = cliArgs(['internal', 'ready', process.execPath])
+    const { stdout } = await run(process.execPath, args, {
+      env: { PATH: '/usr/bin:/bin', HOME: home },
+    })
+    return JSON.parse(stdout)
+  }
   await writeFile(target, LAUNCHER + 'exec /old/node /old/payload "$@"\n')
-  assert.deepEqual(await ready(root), {
-    node: process.execPath,
-    payload: cliEntry,
-    launcher: true,
-  })
+  assert.deepEqual(await ready(), { node: process.execPath, payload: cliEntry, launcher: true })
   const launcher = await readFile(target, 'utf8')
-  assert(launcher.startsWith(LAUNCHER))
-  assert(launcher.includes(cliEntry))
+  assert(launcher.startsWith(LAUNCHER) && launcher.includes(cliEntry))
   const other = '#!/bin/sh\necho some other canvas\n'
   await writeFile(target, other)
-  assert.equal((await ready(root)).launcher, false)
+  assert.equal((await ready()).launcher, false)
   assert.equal(await readFile(target, 'utf8'), other)
 })

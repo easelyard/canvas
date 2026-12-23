@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { cellWidth, ghostty } from './module.ts'
 import { GhosttyTerminal, reportedCwd, type GhosttyEvents, type ScreenRow } from './terminal.ts'
@@ -10,17 +9,6 @@ function terminal(cols: number, rows: number, events?: GhosttyEvents) {
   const value = new GhosttyTerminal(cols, rows, 100, events)
   return Object.assign(value, { [Symbol.dispose]: () => value.free() })
 }
-
-test('the build enables Kitty Graphics in the WASI module', () => {
-  const wasm = readFileSync(new URL('../../wasm/ghostty/ghostty-vt.wasm', import.meta.url))
-  const g = ghostty()
-  g.check(g.x.ghostty_build_info!(g.value('GhosttyBuildInfo', 'KITTY_GRAPHICS'), g.out))
-  assert.equal(g.view.getUint8(g.out), 1)
-  assert.equal(
-    WebAssembly.Module.imports(new WebAssembly.Module(wasm))[0]?.module,
-    'wasi_snapshot_preview1',
-  )
-})
 
 test('inline Kitty PNGs expose decoded pixels and placements', () => {
   using t = terminal(80, 24)

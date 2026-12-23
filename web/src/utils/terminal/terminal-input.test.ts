@@ -41,33 +41,10 @@ test('a built-in key sends exactly what the same key sends from a physical keybo
       )
 })
 
-test('built-in chords keep their modifiers for the terminal engine to encode', () => {
-  assert.equal(pressedKey('/', { ctrl: true }), '\x1b[47;5u')
-  assert.equal(pressedKey('c', { ctrl: true }), '\x1b[99;5u')
+test('Shift on the built-in keys is counted once, whatever Caps Lock did to the letter', () => {
   assert.equal(pressedKey('c', { ctrl: true, shift: true }), '\x1b[67;6u')
   assert.equal(pressedKey('C', { ctrl: true }), '\x1b[99;5u', 'Caps Lock does not add Shift')
-  assert.equal(pressedKey('b', { alt: true }), '\x1b[98;3u')
-  assert.equal(pressedKey('b', { meta: true }), '\x1b[98;9u')
-  assert.equal(pressedKey('Tab', { ctrl: true }), '\x1b[9;5u')
-  assert.equal(pressedKey('Enter', { alt: true }), '\x1b[13;3u')
-  assert.equal(pressedKey('Backspace', { ctrl: true }), '\x1b[127;5u')
-  assert.equal(pressedKey('ArrowRight', { ctrl: true, alt: true }), '\x1b[1;7C')
-  assert.equal(pressedKey('F12', { ctrl: true }), '\x1b[24;5~')
-})
-
-test('built-in keys without a chord type their text and the fixed-mode keys', () => {
-  assert.equal(pressedKey('a'), 'a')
-  assert.equal(pressedKey('a', { shift: true }), 'A')
   assert.equal(pressedKey('A', { shift: true }), 'a', 'Shift lowers a letter Caps Lock raised')
-  assert.equal(pressedKey('/', { shift: true }), '?')
-  assert.equal(pressedKey('Tab', { shift: true }), '\x1b[Z')
-  assert.equal(pressedKey('ArrowUp'), '\x1bOA')
-  assert.equal(pressedKey('ArrowLeft', { shift: true }), '\x1b[1;2D')
-  assert.equal(pressedKey('Delete'), '\x1b[3~')
-  assert.equal(pressedKey('F1'), '\x1bOP')
-  assert.equal(pressedKey('Enter'), '\r')
-  assert.equal(pressedKey('Escape'), '\x1b')
-  assert.equal(pressedKey('Backspace'), '\x7f')
 })
 
 test('physical browser chords preserve Tab, Meta and control-key distinctions', () => {

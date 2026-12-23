@@ -1,65 +1,39 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cardZoomKey, pruneCardZooms } from './card-zoom.ts'
-import type { Canvas } from '../../api/types.ts'
+import type { CanvasNode } from '../../api/types.ts'
 
-test('content zoom belongs to a shared card and is removed only after its last reference', () => {
+test('a card keeps its zoom while any canvas shows it or an undo still holds it', () => {
+  const key = cardZoomKey('instance', 'card'),
+    foreign = cardZoomKey('other', 'card')
   const values = new Map([
-    [cardZoomKey('instance', 'note'), '150'],
-    [cardZoomKey('instance', 'removed'), '80'],
-    [cardZoomKey('other', 'note'), '120'],
+    [key, '150'],
+    [foreign, '120'],
   ])
   const storage = {
     get length() {
       return values.size
     },
-    key: (index: number) => [...values.keys()][index] || null,
+    key: (index: number) => [...values.keys()][index] ?? null,
     removeItem: (key: string) => {
       values.delete(key)
     },
   } as Storage
-  const canvas: Canvas = {
-    id: 'remaining',
-    name: 'Canvas',
-    nodes: [
-      {
-        id: 'note',
-        type: 'note',
-        title: '',
-        content: '',
-        color: 'yellow',
-        x: 0,
-        y: 0,
-        width: 320,
-        height: 240,
-      },
-    ],
+  const note: CanvasNode = {
+    id: 'card',
+    type: 'note',
+    title: '',
+    content: '',
+    color: 'yellow',
+    x: 0,
+    y: 0,
+    width: 320,
+    height: 240,
   }
-  pruneCardZooms('instance', [canvas], storage)
-  assert.equal(values.get(cardZoomKey('instance', 'note')), '150')
-  assert.equal(values.has(cardZoomKey('instance', 'removed')), false)
+  pruneCardZooms('instance', [{ id: 'canvas', name: 'Canvas', nodes: [note] }], storage)
+  assert.equal(values.size, 2)
+  pruneCardZooms('instance', [], storage, new Set([key]))
+  assert.equal(values.size, 2)
   pruneCardZooms('instance', [], storage)
-  assert.deepEqual([...values], [[cardZoomKey('other', 'note'), '120']])
-})
-
-test('an undo grace period retains only the removed card zoom until it expires', () => {
-  const held = cardZoomKey('instance', 'removed'),
-    expired = cardZoomKey('instance', 'expired')
-  const values = new Map([
-    [held, '150'],
-    [expired, '80'],
-  ])
-  const storage = {
-    get length() {
-      return values.size
-    },
-    key: (index: number) => [...values.keys()][index] || null,
-    removeItem: (key: string) => {
-      values.delete(key)
-    },
-  } as Storage
-  pruneCardZooms('instance', [], storage, new Set([held]))
-  assert.deepEqual([...values], [[held, '150']])
-  pruneCardZooms('instance', [], storage)
-  assert.equal(values.size, 0)
+  assert.deepEqual([...values.keys()], [foreign])
 })

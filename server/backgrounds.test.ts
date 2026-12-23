@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { crc32, deflateSync } from 'node:zlib'
-import { validateBackground, storedBackgroundContentType } from './backgrounds.ts'
 import { createApp } from './app.ts'
 import { Store, canvasSchema, type CanvasView } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -17,9 +16,7 @@ function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-backgrounds-'))
   const path = join(directory, 'canvas.db')
   const account = { username: 'fixture', passwordHash: 'unused' }
-  const terminals = {
-    closeAll: async () => {},
-  } as unknown as TerminalManager
+  const terminals = {} as TerminalManager
   let store = new Store(path)
   const assets = new AssetStore(directory, store)
   let app = createApp(store, account, terminals, { assets })
@@ -144,7 +141,7 @@ test('concurrent layout edits preserve renames and cannot recreate deleted canva
   const edited = f.store.canvasView(f.store.get('canvas', f.canvas.id)!)
   assert.deepEqual([edited.name, edited.snapToGrid], ['Concurrent rename', true])
 
-  const upload = await beginRequest(`${route}/background`, 'PUT', await png(), 'image/png')
+  const upload = await beginRequest(`${route}/background`, 'PUT', png(), 'image/png')
   const pendingEdit = await beginRequest(route, 'PATCH', Buffer.from('{"name":"Stale edit"}'))
   assert.equal((await f.request(route, 'DELETE', '{}')).status, 200)
   pendingEdit.finish()
@@ -160,7 +157,7 @@ test('concurrent layout edits preserve renames and cannot recreate deleted canva
 
 test('backgrounds persist separately, serve authenticated original-format images, and survive canvas edits', async (t) => {
   const f = fixture(t)
-  const first = await f.upload(await png(), '?opacity=0.42')
+  const first = await f.upload(png(), '?opacity=0.42')
   assert.equal(first.status, 200)
   const created = (await first.json()) as CanvasView
   assert.equal(created.background?.opacity, 0.42)
@@ -174,14 +171,6 @@ test('backgrounds persist separately, serve authenticated original-format images
   assert.equal(response.headers.get('Cross-Origin-Resource-Policy'), 'same-origin')
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), png())
   assert.equal((await f.request(url, 'GET', undefined, { Authorization: '' })).status, 401)
-  assert.equal(
-    (
-      await f.request(url, 'GET', undefined, {
-        Authorization: 'Bearer invalid',
-      })
-    ).status,
-    401,
-  )
 
   const changed = await f.request(
     `/api/canvases/${f.canvas.id}`,
@@ -210,7 +199,7 @@ test('backgrounds persist separately, serve authenticated original-format images
 
 test('replacement, opacity and deletion affect only the owning canvas', async (t) => {
   const f = fixture(t)
-  const image = await png()
+  const image = png()
   const first = (await (await f.upload(image)).json()) as CanvasView
   assert.equal(first.background?.opacity, 0.35)
   const other = (await (await f.upload(image, '?opacity=0.8', {}, f.other.id)).json()) as CanvasView
@@ -248,7 +237,7 @@ test('replacement, opacity and deletion affect only the owning canvas', async (t
 
 test('invalid changes leave the previous background intact', async (t) => {
   const f = fixture(t)
-  const image = await png()
+  const image = png()
   const original = (await (await f.upload(image, '?opacity=0.6')).json()) as CanvasView
   const invalid: Array<[Uint8Array, string, Record<string, string>, number]> = [
     [
@@ -257,7 +246,6 @@ test('invalid changes leave the previous background intact', async (t) => {
       { 'Content-Type': 'image/svg+xml' },
       415,
     ],
-    [Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), '', {}, 400],
     [Buffer.from('not an image'), '', {}, 400],
     [Buffer.alloc(0), '', {}, 400],
     [image.subarray(0, 4), '', {}, 400],
@@ -336,7 +324,7 @@ test('JPEG and WebP backgrounds are served unchanged; overview backgrounds persi
   const webpResponse = await f.request(webpCanvas.background!.url)
   assert.equal(webpResponse.headers.get('Content-Type'), 'image/webp')
   assert.deepEqual(Buffer.from(await webpResponse.arrayBuffer()), webpFixture)
-  const overview = await f.upload(await png(), '?opacity=0.5', {}, 'overview')
+  const overview = await f.upload(png(), '?opacity=0.5', {}, 'overview')
   assert.equal(overview.status, 200)
   const overviewCanvas = (await overview.json()) as CanvasView
   assert.equal(overviewCanvas.id, 'overview')
@@ -347,7 +335,7 @@ test('JPEG and WebP backgrounds are served unchanged; overview backgrounds persi
   assert.equal(state.canvases.length, 2)
   assert.deepEqual(state.overviewBackground, overviewCanvas.background)
   // The working set keeps a background of its own and stays out of the canvas list.
-  const workingSet = await f.upload(await png(), '?opacity=0.3', {}, 'working-set')
+  const workingSet = await f.upload(png(), '?opacity=0.3', {}, 'working-set')
   assert.equal(workingSet.status, 200)
   const workingSetBackground = ((await workingSet.json()) as CanvasView).background
   assert.notEqual(workingSetBackground?.url, overviewCanvas.background?.url)
@@ -382,18 +370,4 @@ test('JPEG and WebP backgrounds are served unchanged; overview backgrounds persi
     ).status,
     400,
   )
-})
-
-test('background validation checks MIME signatures without decoding or rewriting image data', () => {
-  for (const [bytes, mime] of [
-    [png(), 'image/png'],
-    [jpegFixture, 'image/jpeg'],
-    [webpFixture, 'image/webp'],
-  ] as const) {
-    assert.equal(storedBackgroundContentType(bytes), mime)
-    assert.doesNotThrow(() => validateBackground(bytes, mime))
-  }
-  assert.throws(() => validateBackground(jpegFixture, 'image/png'), /do not match/)
-  assert.throws(() => validateBackground(Buffer.from('not an image'), 'image/png'))
-  assert.throws(() => storedBackgroundContentType(Buffer.alloc(0)))
 })

@@ -3,228 +3,102 @@ import assert from 'node:assert/strict'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import type { Duplex } from 'node:stream'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { randomBytes } from 'node:crypto'
 import { machineEndpoint } from './test-cli.ts'
-import { saveConfig, type ConnectConfig } from './config.ts'
+import { saveConfig } from './config.ts'
 
 interface Header {
-  version: number
   runtime: string
   nativeSocket: string
   paneId: string
   kind: 'file' | 'directory' | 'url'
   filename?: string
   size?: number
-  path?: string
-  url?: string
 }
 
-interface EndpointOptions {
-  reject?: boolean
-  finalReject?: boolean
-  acceptDelay?: number
-  rejectReason?: unknown
-  startResponse?: unknown
-  finalResponse?: unknown
-  cancelDelay?: number
-  pauseInput?: boolean
-  progressDelay?: number
-  neverComplete?: boolean
-  repeatedProgress?: boolean
-  directoryDelay?: number
-  closeWithoutReply?: boolean
+/** The server's end of one command socket, once it has read the request line. */
+class Peer {
+  readonly stream: Duplex
+  readonly header: Header
+  constructor(stream: Duplex, header: Header) {
+    this.stream = stream
+    this.header = header
+  }
+  send(reply: object) {
+    this.stream.write(JSON.stringify(reply) + '\n')
+  }
+  end(reply: object) {
+    this.stream.end(JSON.stringify(reply) + '\n')
+  }
+  accept() {
+    this.send({ ok: true, state: 'transferring', transferred: 0, size: this.header.size })
+  }
+  /** Reads the declared bytes and reports each arrival, `pace` milliseconds after it. */
+  async body(pace = 0): Promise<Buffer> {
+    const size = this.header.size!
+    let body = Buffer.alloc(0)
+    if (size)
+      for await (const chunk of this.stream.iterator({ destroyOnReturn: false })) {
+        body = Buffer.concat([body, chunk])
+        if (pace) await sleep(pace)
+        this.send({ state: 'transferring', transferred: body.length, size })
+        if (body.length >= size) break
+      }
+    return body
+  }
 }
 
-type Run = { code: number | null; stdout: string; stderr: string }
-
-/**
- * One machine's Canvas endpoint, and `canvas open` run in its pane. The endpoint reads the one
- * command socket's header and answers as a Canvas server would: a file transfer reports progress
- * as the declared bytes arrive and commits the declared length, while a directory or web address
- * waits for the browser's acknowledgement.
- */
-async function fixture(t: TestContext) {
+/** One machine's Canvas endpoint, which `answer` plays, and `canvas open` run in its pane. */
+async function fixture(
+  t: TestContext,
+  answer: (peer: Peer, copy: (pace?: number) => Promise<void>) => unknown = (_peer, copy) => copy(),
+) {
   const machine = await machineEndpoint(t)
   const headers: Header[] = [],
     bodies: Buffer[] = []
-  let options: EndpointOptions = {}
-  machine.onCommand((stream: Duplex) => {
-    let data = Buffer.alloc(0),
-      accepted = false,
-      completed = false,
-      open = true,
-      body = Buffer.alloc(0),
-      header: Header | undefined
-    const timers = new Set<NodeJS.Timeout>()
-    stream.on('error', () => {
-      open = false
-      for (const timer of timers) clearTimeout(timer)
-      timers.clear()
-    })
-    const later = (callback: () => void, milliseconds: number) => {
-      const timer = setTimeout(() => {
-        timers.delete(timer)
-        callback()
-      }, milliseconds)
-      timer.unref()
-      timers.add(timer)
+  machine.onCommand(async (stream) => {
+    stream.on('error', () => {})
+    let line = ''
+    for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
+      line += chunk
+      if (line.includes('\n')) break
     }
-    const send = (message: unknown) => {
-      if (open && !stream.destroyed && !stream.writableEnded)
-        stream.write(JSON.stringify(message) + '\n')
-    }
-    const reply = (message: unknown) => {
-      if (open && !stream.destroyed && !stream.writableEnded)
-        stream.end(JSON.stringify(message) + '\n')
-    }
-    const complete = () => {
-      if (completed || !header) return
-      completed = true
+    // Anything after the line would be file data sent before Canvas accepted it.
+    const peer = new Peer(stream, JSON.parse(line))
+    headers.push(peer.header)
+    await answer(peer, async (pace) => {
+      if (peer.header.kind !== 'file') return peer.end({ ok: true })
+      peer.accept()
+      const body = await peer.body(pace)
       bodies.push(body)
-      if (options.neverComplete) return
-      if (options.finalReject) reply({ ok: false })
-      else
-        reply(
-          options.finalResponse ?? {
-            ok: true,
-            state: 'completed',
-            transferred: body.length,
-            size: header.size,
-          },
-        )
-    }
-    const consume = (chunk: Buffer) => {
-      body = Buffer.concat([body, chunk])
-      if (!options.progressDelay)
-        send({ state: 'transferring', transferred: body.length, size: header!.size })
-      else {
-        stream.pause()
-        later(() => {
-          send({ state: 'transferring', transferred: body.length, size: header!.size })
-          stream.resume()
-        }, options.progressDelay)
-      }
-      if (body.length >= header!.size!) complete()
-    }
-    stream.on('data', (chunk: Buffer) => {
-      if (accepted) {
-        consume(Buffer.from(chunk))
-        return
-      }
-      assert.equal(header, undefined, 'no file data before download acceptance')
-      data = Buffer.concat([data, chunk])
-      const end = data.indexOf(10)
-      if (end < 0) return
-      header = JSON.parse(data.subarray(0, end).toString()) as Header
-      headers.push(header)
-      assert.equal(data.length, end + 1, 'the CLI waits before transferring bytes')
-      if (options.closeWithoutReply) {
-        stream.destroy()
-        return
-      }
-      if (header.kind === 'directory' || header.kind === 'url') {
-        if (options.neverComplete) return
-        const received = () =>
-          reply(
-            options.reject || options.rejectReason !== undefined
-              ? { ok: false, reason: options.rejectReason ?? 'not-attached' }
-              : { ok: true },
-          )
-        if (options.directoryDelay) later(received, options.directoryDelay)
-        else received()
-        return
-      }
-      const accept = () => {
-        if (options.reject || options.rejectReason !== undefined) {
-          reply({
-            ok: false,
-            reason: options.rejectReason ?? 'not-attached',
-            error: 'No active browser',
-          })
-          return
-        }
-        accepted = true
-        send(
-          options.startResponse ?? {
-            ok: true,
-            state: 'transferring',
-            transferred: 0,
-            size: header!.size,
-          },
-        )
-        if (options.pauseInput) stream.pause()
-        if (options.cancelDelay !== undefined)
-          later(
-            () => send({ ok: false, state: 'cancelled', reason: 'cancelled' }),
-            options.cancelDelay,
-          )
-        if (options.repeatedProgress) {
-          const repeat = () => {
-            if (!stream.destroyed) {
-              send({ state: 'transferring', transferred: 0, size: header!.size })
-              later(repeat, 20)
-            }
-          }
-          repeat()
-        }
-        if (header!.size === 0) complete()
-      }
-      if (options.acceptDelay !== undefined) {
-        send({ state: 'offered', transferred: 0, size: header!.size })
-        later(accept, options.acceptDelay)
-      } else accept()
-    })
-    stream.once('close', () => {
-      open = false
-      for (const timer of timers) clearTimeout(timer)
-      timers.clear()
+      peer.end({ ok: true, state: 'completed', transferred: body.length, size: peer.header.size })
     })
   })
-  const run = (
-    path: string,
-    extra: NodeJS.ProcessEnv = {},
-    timeouts?: { start: number; idle: number },
-    tty = false,
-    runtime?: 'hc' | 'herdr',
-  ): Promise<Run> =>
-    machine.run(['open', ...(runtime ? ['--origin-runtime', runtime] : []), '--', path], {
-      env: extra,
-      pane: 'w1:p2',
-      cwd: machine.root,
-      ...(timeouts ? { timeouts } : {}),
-      ...(tty ? { tty: true } : {}),
-    })
-  const inspect = (configuration: EndpointOptions = {}) => {
-    options = configuration
-    return { headers, bodies }
-  }
+  const { root, nativeSocket } = machine
   return {
-    root: machine.root,
-    work: machine.work,
     machine,
-    nativeSocket: machine.nativeSocket,
+    root,
+    nativeSocket,
     headers,
     bodies,
-    inspect,
-    run,
-    /** Rewrites the saved connection, for a run that has to fail before it reaches Canvas. */
-    setConfig: (config: ConnectConfig) => saveConfig(config, machine.configFile),
-    config: machine.config,
+    write: (name: string, content: string | Buffer) => writeFile(join(root, name), content),
+    run: (path: string, options: Parameters<typeof machine.run>[1] = {}, runtime?: 'hc') =>
+      machine.run(['open', ...(runtime ? ['--origin-runtime', runtime] : []), '--', path], {
+        pane: 'w1:p2',
+        cwd: root,
+        ...options,
+      }),
   }
 }
 
-const routingError = (nativeSocket: string, message: string, pane = 'w1:p2') =>
-  `canvas: ${message}\n  HERDR_SOCKET_PATH=${JSON.stringify(nativeSocket)} HERDR_PANE_ID=${JSON.stringify(pane)}\n`
-
 test('canvas open streams binary files with relative, Unicode and spaced names', async (t) => {
   const f = await fixture(t)
-  const endpoint = f.inspect()
   const name = '风景 文件.bin',
     content = randomBytes(1024 * 1024 + 71)
-  await writeFile(join(f.root, name), content)
-  const result = await f.run(name)
-  assert.deepEqual(result, { code: 0, stdout: '', stderr: '' })
-  assert.deepEqual(endpoint.headers, [
+  await f.write(name, content)
+  assert.deepEqual(await f.run(name), { code: 0, stdout: '', stderr: '' })
+  assert.deepEqual(f.headers, [
     {
       version: 1,
       runtime: 'herdr',
@@ -236,89 +110,73 @@ test('canvas open streams binary files with relative, Unicode and spaced names',
       size: content.length,
     },
   ])
-  assert.equal(endpoint.bodies.length, 1)
-  assert(endpoint.bodies[0]!.equals(content), 'download preserves every byte')
+  assert(f.bodies[0]!.equals(content))
 })
 
-test('canvas open transfers empty files from its herdr pane', async (t) => {
+test('canvas open transfers empty files', async (t) => {
   const f = await fixture(t)
-  const endpoint = f.inspect()
-  await writeFile(join(f.root, 'empty'), '')
+  await f.write('empty', '')
   const result = await f.run('empty')
   assert.equal(result.code, 0, result.stderr)
-  assert.equal(endpoint.headers[0]!.paneId, 'w1:p2')
-  assert.equal(endpoint.headers[0]!.size, 0)
-  assert.equal(endpoint.bodies[0]!.length, 0)
+  assert.equal(f.headers[0]!.size, 0)
 })
 
 test('canvas open requires a valid herdr pane identity before connecting', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect()
-  await writeFile(join(f.root, 'file'), 'must stay local')
-  for (const environment of [
-    { HERDR_SOCKET_PATH: '', HERDR_PANE_ID: '' },
+  const f = await fixture(t)
+  await f.write('file', 'must stay local')
+  for (const env of [
     { HERDR_SOCKET_PATH: 'relative.sock' },
     { HERDR_PANE_ID: '' },
     { HERDR_PANE_ID: 'pane\ncontrol' },
   ]) {
-    const result = await f.run('file', environment)
+    const result = await f.run('file', { env })
     assert.equal(result.code, 1)
-    assert.equal(result.stderr, 'canvas: run this command inside a connected terminal\n')
+    assert.match(result.stderr, /inside a connected terminal/u)
   }
-  assert.equal(endpoint.headers.length, 0)
   assert.equal(f.machine.accepted(), 0, 'no command socket was opened')
 })
 
-test('canvas open canonicalizes native socket aliases and preserves leading-dash file names', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect()
+test('canvas open resolves a socket alias and takes a file name with a leading dash', async (t) => {
+  const f = await fixture(t)
   await writeFile(f.nativeSocket, '')
   const alias = join(f.root, 'socket-alias')
   await symlink(f.nativeSocket, alias)
-  await writeFile(join(f.root, '-report.txt'), 'report')
-  const result = await f.run('-report.txt', { HERDR_SOCKET_PATH: alias })
+  await f.write('-report.txt', 'report')
+  const result = await f.run('-report.txt', { env: { HERDR_SOCKET_PATH: alias } })
   assert.equal(result.code, 0, result.stderr)
-  assert.equal(endpoint.headers[0]!.nativeSocket, f.nativeSocket)
-  assert.equal(endpoint.headers[0]!.filename, '-report.txt')
+  assert.equal(f.headers[0]!.nativeSocket, f.nativeSocket)
+  assert.equal(f.headers[0]!.filename, '-report.txt')
 })
 
-test('canvas open rejects nonfiles and reports unavailable recipients without sending file data', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ reject: true })
-  await writeFile(join(f.root, 'file'), 'private fixture')
-  const noFile = await f.run('missing')
-  assert.equal(noFile.code, 1)
-  assert.match(noFile.stderr, /file not found/u)
-  const nonFile = await f.run('/dev/null')
-  assert.equal(nonFile.code, 1)
-  assert.match(nonFile.stderr, /file or directory/u)
-  assert.equal(endpoint.headers.length, 0)
-  const denied = await f.run('file')
-  assert.equal(denied.code, 1)
-  assert.equal(
-    denied.stderr,
-    routingError(
-      f.nativeSocket,
-      'no Canvas browser is showing this terminal; run canvas assets push to keep the file instead',
-    ),
+test('canvas open refuses what is no file, and names its terminal when no browser shows it', async (t) => {
+  const f = await fixture(t, (peer) =>
+    peer.end({ ok: false, reason: 'not-attached', error: 'server text' }),
   )
-  assert.equal(denied.stdout, '')
-  assert.equal(endpoint.bodies.length, 0)
-  assert.equal(endpoint.headers.length, 1)
+  await f.write('file', 'private fixture')
+  assert.match((await f.run('missing')).stderr, /file not found/u)
+  assert.match((await f.run('/dev/null')).stderr, /file or directory/u)
+  assert.equal(f.headers.length, 0)
+  const denied = await f.run('file', { env: { HERDR_PANE_ID: 'pane"\u009b31m‮' } })
+  assert.equal(denied.code, 1)
+  assert.match(denied.stderr, /no Canvas browser is showing this terminal/u)
+  assert(denied.stderr.includes(`HERDR_SOCKET_PATH=${JSON.stringify(f.nativeSocket)}`))
+  assert(denied.stderr.includes('HERDR_PANE_ID="pane\\"\\u009b31m\\u202e"'), denied.stderr)
+  assert.doesNotMatch(denied.stderr, /[\u009b\u202e]|server text/u)
 })
 
-test('canvas open sends a canonical directory path without copying its contents', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ directoryDelay: 60 })
+test('canvas open sends a canonical directory path and waits for the browser', async (t) => {
+  let acknowledged = false
+  const f = await fixture(t, async (_peer, copy) => {
+    await sleep(60)
+    acknowledged = true
+    await copy()
+  })
   const directory = join(f.root, '目录 with spaces')
   await mkdir(directory)
-  await writeFile(join(directory, 'must-not-transfer.txt'), 'private fixture')
   await symlink(directory, join(f.root, 'directory-link'))
-  const began = Date.now()
-  const result = await f.run('directory-link/.')
-  assert.deepEqual(result, { code: 0, stdout: '', stderr: '' })
-  assert(Date.now() - began >= 60, 'success waits for the browser acknowledgement')
-  assert.deepEqual(endpoint.headers, [
+  assert.deepEqual(await f.run('directory-link/.'), { code: 0, stdout: '', stderr: '' })
+  assert(acknowledged)
+  assert.deepEqual(f.headers, [
     {
       version: 1,
       runtime: 'herdr',
@@ -328,263 +186,174 @@ test('canvas open sends a canonical directory path without copying its contents'
       path: directory,
     },
   ])
-  assert.deepEqual(endpoint.bodies, [])
 })
 
-test('canvas open directories fail promptly without a controlling browser and bound missing acknowledgements', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ rejectReason: 'not-attached' })
-  const rejected = await f.run('.')
-  assert.equal(rejected.code, 1)
-  assert.equal(
-    rejected.stderr,
-    routingError(f.nativeSocket, 'no Canvas browser is showing this terminal'),
-  )
-  f.inspect({ neverComplete: true })
-  const timedOut = await f.run('.', {}, { start: 0.1, idle: 1 })
-  assert.equal(timedOut.code, 1)
-  assert.equal(timedOut.stderr, 'canvas: open request timed out\n')
+test('a directory or URL that is never acknowledged times out; a closed connection says so', async (t) => {
+  let close = false
+  const f = await fixture(t, (peer) => close && peer.stream.destroy())
+  const silent = await f.run('.', { timeouts: { start: 0.1, idle: 1 } })
+  assert.deepEqual([silent.code, silent.stderr], [1, 'canvas: open request timed out\n'])
+  close = true
+  for (const path of ['.', 'https://example.test/fixture']) {
+    const closed = await f.run(path)
+    assert.deepEqual([closed.code, closed.stderr], [1, 'canvas: open connection closed\n'])
+  }
 })
 
 test('canvas open never retries after transfer acceptance', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ finalReject: true })
-  await writeFile(join(f.root, 'file'), 'single download')
-  const rejected = await f.run('file')
-  assert.equal(rejected.code, 1)
-  assert.equal(endpoint.bodies.length, 1)
-  assert(endpoint.bodies[0]!.equals(Buffer.from('single download')))
-  assert.equal(endpoint.headers.length, 1)
+  const f = await fixture(t, async (peer) => {
+    peer.accept()
+    await peer.body()
+    peer.end({ ok: false })
+  })
+  await f.write('file', 'single download')
+  assert.equal((await f.run('file')).code, 1)
+  assert.equal(f.headers.length, 1)
 })
 
-test('canvas open waits for server readiness before sending file bytes', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ acceptDelay: 180 })
+test('canvas open holds file bytes until Canvas is ready and shows progress on a terminal', async (t) => {
+  let early: number | undefined
+  const f = await fixture(t, async (peer, copy) => {
+    peer.send({ state: 'offered', transferred: 0, size: peer.header.size })
+    await sleep(100)
+    early = peer.stream.readableLength
+    await copy()
+  })
   const content = randomBytes(256 * 1024)
-  await writeFile(join(f.root, 'file'), content)
-  const result = await f.run('file')
+  await f.write('file', content)
+  const result = await f.run('file', { tty: true })
   assert.equal(result.code, 0, result.stderr)
-  assert.equal(endpoint.bodies.length, 1)
-  assert(endpoint.bodies[0]!.equals(content))
-})
-
-test('canvas open exits promptly when the server rejects the copy', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ acceptDelay: 100, rejectReason: 'cancelled' })
-  await writeFile(join(f.root, 'file'), randomBytes(1024 * 1024))
-  const result = await f.run('file')
-  assert.equal(result.code, 1)
-  assert.match(result.stderr, /copy cancelled/u)
-  assert.equal(endpoint.bodies.length, 0, 'no file bytes were sent after rejection')
+  assert.equal(early, 0)
+  assert(f.bodies[0]!.equals(content))
+  assert.match(result.stderr, /100%.*\n$/u)
 })
 
 test('canvas open bounds a server that never starts accepting file bytes', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ acceptDelay: 500 })
-  await writeFile(join(f.root, 'file'), 'not accepted')
-  const result = await f.run('file', {}, { start: 0.15, idle: 1 })
+  const f = await fixture(t, (peer) =>
+    peer.send({ state: 'offered', transferred: 0, size: peer.header.size }),
+  )
+  await f.write('file', 'not accepted')
+  const result = await f.run('file', { timeouts: { start: 0.15, idle: 1 } })
   assert.equal(result.code, 1)
   assert.match(result.stderr, /copy did not start/u)
-  assert.equal(endpoint.bodies.length, 0)
 })
 
 test('canvas open reads cancellation while its output is backpressured', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ pauseInput: true, cancelDelay: 80 })
-  await writeFile(join(f.root, 'file'), randomBytes(16 * 1024 * 1024))
-  const began = Date.now()
+  const f = await fixture(t, async (peer) => {
+    peer.accept()
+    await sleep(80)
+    peer.send({ ok: false, state: 'cancelled', reason: 'cancelled' })
+  })
+  await f.write('file', randomBytes(16 * 1024 * 1024))
   const result = await f.run('file')
   assert.equal(result.code, 1)
   assert.match(result.stderr, /copy cancelled/u)
-  assert(Date.now() - began < 2000, 'cancel is not blocked behind pending file data')
 })
 
-test('canvas open uses reported byte progress instead of a total file duration limit', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ progressDelay: 80 })
+test('canvas open limits inactivity, not the duration of a copy', async (t) => {
+  const f = await fixture(t, (_peer, copy) => copy(80))
   const content = randomBytes(512 * 1024)
-  await writeFile(join(f.root, 'file'), content)
+  await f.write('file', content)
   const began = Date.now()
-  const result = await f.run('file', {}, { start: 1, idle: 0.25 })
+  const result = await f.run('file', { timeouts: { start: 1, idle: 0.25 } })
   assert.equal(result.code, 0, result.stderr)
-  assert(Date.now() - began > 250, 'transfer duration exceeds its inactivity interval')
-  assert(endpoint.bodies[0]!.equals(content))
+  assert(Date.now() - began > 250, 'the copy took longer than its inactivity limit')
+  assert(f.bodies[0]!.equals(content))
 })
 
-test('canvas open does not count repeated status messages as download progress', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ pauseInput: true, repeatedProgress: true })
-  await writeFile(join(f.root, 'file'), randomBytes(1024 * 1024))
-  const result = await f.run('file', {}, { start: 1, idle: 0.2 })
-  assert.equal(result.code, 1)
-  assert.match(result.stderr, /copy timed out/u)
+test('repeated status is no progress, and a missing final reply is bounded', async (t) => {
+  for (const stall of [
+    async (peer: Peer) => {
+      peer.accept()
+      while (!peer.stream.destroyed) {
+        peer.send({ state: 'transferring', transferred: 0, size: peer.header.size })
+        await sleep(20)
+      }
+    },
+    async (peer: Peer) => {
+      peer.accept()
+      await peer.body()
+    },
+  ]) {
+    const f = await fixture(t, stall)
+    await f.write('file', randomBytes(1024 * 1024))
+    const result = await f.run('file', { timeouts: { start: 1, idle: 0.2 } })
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /copy timed out/u)
+  }
 })
 
-test('canvas open bounds a missing final acknowledgement', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect({ neverComplete: true })
-  await writeFile(join(f.root, 'file'), 'all bytes sent')
-  const result = await f.run('file', {}, { start: 1, idle: 0.2 })
-  assert.equal(result.code, 1)
-  assert.match(result.stderr, /copy timed out/u)
-  assert(endpoint.bodies[0]!.equals(Buffer.from('all bytes sent')))
-})
-
-test('canvas open validates transfer state and byte counts before accepting acknowledgements', async (t) => {
-  for (const response of [
+test('canvas open validates transfer state and byte counts before trusting a reply', async (t) => {
+  let answer: (peer: Peer) => unknown
+  const f = await fixture(t, (peer) => answer(peer))
+  await f.write('file', 'fixture')
+  const refused = async () => {
+    const result = await f.run('file')
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /invalid copy response/u)
+  }
+  for (const reply of [
     { ok: true },
     { ok: true, state: 'ready', transferred: 0, size: 7 },
     { ok: true, state: 'transferring', transferred: 1, size: 7 },
   ]) {
-    await t.test(JSON.stringify(response), async (t) => {
-      const f = await fixture(t),
-        endpoint = f.inspect({ startResponse: response })
-      await writeFile(join(f.root, 'file'), 'fixture')
-      const result = await f.run('file')
-      assert.equal(result.code, 1)
-      assert.match(result.stderr, /invalid copy response/u)
-      assert(
-        endpoint.bodies.every((body) => body.length === 0),
-        'invalid acknowledgement never releases file bytes',
-      )
-    })
+    let sent = ''
+    answer = (peer) => {
+      peer.stream.on('data', (chunk) => (sent += chunk))
+      peer.send(reply)
+    }
+    await refused()
+    assert.equal(sent, '', 'an invalid reply never releases file bytes')
   }
-  for (const response of [
-    { ok: true },
-    { ok: true, state: 'completed', transferred: 6, size: 7 },
-  ]) {
-    await t.test(JSON.stringify(response), async (t) => {
-      const f = await fixture(t)
-      f.inspect({ finalResponse: response })
-      await writeFile(join(f.root, 'file'), 'fixture')
-      const result = await f.run('file')
-      assert.equal(result.code, 1)
-      assert.match(result.stderr, /invalid copy response/u)
-    })
+  for (const reply of [{ ok: true }, { ok: true, state: 'completed', transferred: 6, size: 7 }]) {
+    answer = async (peer) => {
+      peer.accept()
+      await peer.body()
+      peer.end(reply)
+    }
+    await refused()
   }
 })
 
 test('canvas open never reflects a remote error or terminal controls', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ rejectReason: { reflectedSecret: 'never-display\u001b[2J' } })
-  await writeFile(join(f.root, 'file'), 'fixture')
+  const f = await fixture(t, (peer) =>
+    peer.end({ ok: false, reason: { reflectedSecret: 'never-display\u001b[2J' } }),
+  )
+  await f.write('file', 'fixture')
   const result = await f.run('file')
-  assert.equal(result.code, 1)
-  assert.equal(result.stderr, 'canvas: open request rejected\n')
+  assert.deepEqual([result.code, result.stderr], [1, 'canvas: open request rejected\n'])
 })
 
-test('canvas open without a saved connection says how to pair this machine', async (t) => {
+test('without a saved connection or with a rejected token, no file leaves the machine', async (t) => {
   const f = await fixture(t)
+  await f.write('file', 'must not be sent')
+  await saveConfig({ ...f.machine.config, token: 'B'.repeat(43) }, f.machine.configFile)
+  const rejected = await f.run('file')
+  assert.equal(rejected.code, 1)
+  assert.match(rejected.stderr, /Connection token rejected/u)
   await rm(f.machine.configFile)
-  await writeFile(join(f.root, 'file'), 'fixture')
-  const result = await f.run('file')
-  assert.equal(result.code, 1)
-  assert.equal(
-    result.stderr,
-    'canvas: This machine is not connected to Canvas; run `canvas connect pair <url>`\n',
-  )
-  assert.equal(f.machine.accepted(), 0)
+  const unpaired = await f.run('file')
+  assert.equal(unpaired.code, 1)
+  assert.match(unpaired.stderr, /canvas connect pair <url>/u)
+  assert.equal(f.headers.length, 0)
 })
 
-test('a rejected connection token is refused before any file data', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect()
-  await writeFile(join(f.root, 'file'), 'must not be sent')
-  await f.setConfig({ ...f.config, token: 'B'.repeat(43) })
-  const result = await f.run('file')
-  assert.equal(result.code, 1)
-  assert.equal(
-    result.stderr,
-    'canvas: Canvas rejected this connection: Connection token rejected\n',
-  )
-  assert.equal(endpoint.headers.length, 0)
-  assert.equal(endpoint.bodies.length, 0)
-})
-
-test('routing diagnostics quote inherited identities instead of rendering terminal controls', async (t) => {
+test('canvas open routes a Core terminal without falling back to an inherited TUI identity', async (t) => {
   const f = await fixture(t)
-  f.inspect({ rejectReason: 'not-attached' })
-  await writeFile(join(f.root, 'file'), 'fixture')
-  const pane = 'pane"\u009b31m‮'
-  const result = await f.run('file', { HERDR_PANE_ID: pane })
-  assert.equal(result.code, 1)
-  assert(result.stderr.includes('HERDR_PANE_ID="pane\\"\\u009b31m\\u202e"'))
-  assert(!result.stderr.includes('\u009b'))
-  assert(!result.stderr.includes('‮'))
-  assert(!result.stderr.includes('No active browser'))
-})
-
-test('canvas open bounds a transfer that stops reporting progress', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ pauseInput: true })
-  await writeFile(join(f.root, 'file'), randomBytes(4 * 1024 * 1024))
-  const began = Date.now()
-  const result = await f.run('file', {}, { start: 1, idle: 0.2 })
-  assert.equal(result.code, 1)
-  assert.match(result.stderr, /copy timed out/u)
-  assert(Date.now() - began < 2000, 'stall timeout is finite')
-})
-
-test('canvas open displays server copy progress only on a terminal', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ acceptDelay: 30 })
-  await writeFile(join(f.root, 'file'), randomBytes(32 * 1024))
-  const result = await f.run('file', {}, undefined, true)
-  assert.equal(result.code, 0, result.stderr)
-  assert.match(result.stderr, /Copying to Canvas/u)
-  assert.match(result.stderr, /100%/u)
-  assert(result.stderr.endsWith('\n'))
-})
-
-test('directory and URL peer closure is immediate and distinct from a timeout', async (t) => {
-  const f = await fixture(t)
-  f.inspect({ closeWithoutReply: true })
-  for (const path of ['.', 'https://example.test/fixture']) {
-    const start = Date.now()
-    assert.deepEqual(await f.run(path), {
-      code: 1,
-      stdout: '',
-      stderr: 'canvas: open connection closed\n',
-    })
-    assert(Date.now() - start < 2000)
-  }
-})
-
-test('canvas open routes core terminal identity without falling back to inherited TUI identity', async (t) => {
-  const f = await fixture(t),
-    endpoint = f.inspect()
-  const content = Buffer.from('Core 文件\n')
-  await writeFile(join(f.root, 'core.txt'), content)
-  const result = await f.run('core.txt', {
-    HERDR_SOCKET_PATH: '',
-    HERDR_PANE_ID: '',
-    HC_TERMINAL_SOCKET: f.nativeSocket,
-    HC_TERMINAL_ID: 't7',
-  })
-  assert.equal(result.code, 0, result.stderr)
-  assert.equal(endpoint.headers[0]!.paneId, 't7')
-  assert.equal(endpoint.headers[0]!.runtime, 'hc')
-  assert(endpoint.bodies[0]!.equals(content))
-  const ambiguous = await f.run('core.txt', {
-    HC_TERMINAL_SOCKET: f.nativeSocket,
-    HC_TERMINAL_ID: 't7',
-  })
+  await f.write('core.txt', 'Core 文件\n')
+  const core = { HC_TERMINAL_SOCKET: f.nativeSocket, HC_TERMINAL_ID: 't7' }
+  assert.equal((await f.run('core.txt', { pane: null, env: core })).code, 0)
+  const ambiguous = await f.run('core.txt', { env: core })
   assert.equal(ambiguous.code, 1)
   assert.match(ambiguous.stderr, /both Core and TUI identities/u)
-  const explicit = await f.run(
-    'core.txt',
-    { HC_TERMINAL_SOCKET: f.nativeSocket, HC_TERMINAL_ID: 't8' },
-    undefined,
-    false,
-    'hc',
-  )
-  assert.equal(explicit.code, 0, explicit.stderr)
-  assert.equal(endpoint.headers.at(-1)!.paneId, 't8')
-  const invalid = await f.run('core.txt', { HC_TERMINAL_ID: 't7', HC_TERMINAL_SOCKET: '' })
-  assert.equal(invalid.code, 1)
-  assert.equal(
-    endpoint.headers.length,
-    2,
-    'partial core identity cannot fall back to a different TUI pane',
+  assert.equal((await f.run('core.txt', { env: core }, 'hc')).code, 0)
+  const partial = await f.run('core.txt', { env: { ...core, HC_TERMINAL_SOCKET: '' } })
+  assert.equal(partial.code, 1)
+  assert.deepEqual(
+    f.headers.map(({ runtime, paneId }) => [runtime, paneId]),
+    [
+      ['hc', 't7'],
+      ['hc', 't7'],
+    ],
   )
 })

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-// Exercise the real effects module with private in-memory browser primitives.
-// Browser acceptance separately verifies native Web Locks across actual tabs.
 test('notification runtime caches are bounded and preserve per-backend delivery semantics', async (t) => {
   await import('vue')
   const originals = new Map<string, PropertyDescriptor | undefined>()
@@ -10,11 +8,7 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
     originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
     Object.defineProperty(globalThis, name, { configurable: true, value })
   }
-  const values = new Map<string, string>([
-    ['canvas:notifications:sound', 'true'],
-    ['canvas:notifications:badge-owner', '"existing-badge"'],
-    ['unrelated', 'keep'],
-  ])
+  const values = new Map<string, string>()
   let blocked = false,
     foreground = true,
     now = 1000,
@@ -148,11 +142,6 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
     foreground = true
   }
 
-  await t.test('loading the module leaves stored keys as they are', () => {
-    assert.equal(values.get('canvas:notifications:sound'), 'true')
-    assert.equal(values.get('canvas:notifications:badge-owner'), '"existing-badge"')
-    assert.equal(values.get('unrelated'), 'keep')
-  })
   await t.test(
     'same-backend aliases deliver each channel once, while other backends keep independent cooldowns',
     async () => {
@@ -241,10 +230,6 @@ test('notification runtime caches are bounded and preserve per-backend delivery 
       for (let index = 0; index < 300; index++) await deliver(`backend-${index}`, `event-${index}`)
       assert.equal(ledger().events.length, 300, 'every notice of the window is kept, however many')
       assert.equal(Object.keys(ledger().sounds).length, 300)
-      assert.deepEqual(
-        [...values.keys()].filter((key) => key.startsWith('canvas:notifications:effects')),
-        ['canvas:notifications:effects'],
-      )
       now += 10_000
       await deliver('next', 'quiet', { quiet: true })
       assert.deepEqual(ledger().sounds, {}, 'a cooldown no notice holds is forgotten with it')

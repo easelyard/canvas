@@ -2,7 +2,6 @@ import { setImmediate as tick } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { EventEmitter, once } from 'node:events'
-import { randomUUID } from 'node:crypto'
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,10 +11,9 @@ import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, createWebSocketStream } from 'ws'
 import { CaptureError, CaptureService, serveCaptureRequest } from './capture.ts'
 import { setMachines, type Machines } from './machine.ts'
-import { normalizeCapturePublicBase } from './capture-address.ts'
 import { Store, type Connection } from './state.ts'
 import { registerTerminal, testConnectionId } from './test-ids.ts'
-import { testRuntimeConnection } from './test-runtime.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 async function listen(server: Server) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -23,24 +21,15 @@ async function listen(server: Server) {
   assert(address && typeof address !== 'string')
   return { base: `http://127.0.0.1:${address.port}`, port: address.port }
 }
+type CaptureOptions = Parameters<CaptureService['prepareCapture']>[1]
+const reason = (expected: string) => (error: unknown) =>
+  error instanceof CaptureError && error.reason === expected
+
 async function fixture(t: TestContext, onChange?: (terminalId: string) => void) {
   const root = await mkdtemp(join(tmpdir(), 'cv-capture-test-')),
     store = new Store(join(root, 'state.db'))
-  const connection: Connection = {
-    id: 'connection',
-    name: 'Fixture',
-    transport: 'local',
-  }
-  const runtime = testRuntimeConnection(connection)
-  store.put('connection', connection)
-  store.put('runtime', {
-    id: runtime.id,
-    connectionId: runtime.connectionId,
-    name: runtime.name,
-    runtime: runtime.runtime,
-    herdrSession: runtime.herdrSession,
-    herdrSocket: runtime.herdrSocket,
-  })
+  const connection = createTestConnection(store)
+  const runtime = createTestRuntime(store, connection)
   store.addSession('first')
   store.addSession('other')
   const received: Array<{ url: string; headers: IncomingHttpHeaders; body?: string }> = []
@@ -120,7 +109,6 @@ async function fixture(t: TestContext, onChange?: (terminalId: string) => void) 
     if (!service.handleUpgrade(req, socket, head)) socket.destroy()
   })
   const { base } = await listen(backend)
-  let endpointsClosed = 0
   // The machine carries each request over a WebSocket stream, as `canvas connect` dials back: the
   // server sees a duplex without socket methods, never the machine's own TCP socket.
   const relay = createServer()
@@ -139,7 +127,6 @@ async function fixture(t: TestContext, onChange?: (terminalId: string) => void) 
       }
       upstreamSocket.once('close', close)
       machine.once('close', close)
-      upstreamSocket.once('close', () => endpointsClosed++)
     })
   })
   const relayTarget = await listen(relay)
@@ -172,26 +159,30 @@ async function fixture(t: TestContext, onChange?: (terminalId: string) => void) 
     store.close()
     await rm(root, { recursive: true, force: true })
   })
+  const id = (nativeTabId: string) => registerTerminal(store, runtime.id, nativeTabId)
   return {
     store,
     connection,
-    runtime,
     service,
-    id: (nativeTabId: string) => registerTerminal(store, runtime.id, nativeTabId),
+    id,
     base,
     target,
     received,
-    endpointsClosed: () => endpointsClosed,
+    /** Prepares a capture of the window by the first session, unless told otherwise. */
+    prepare: (options: Partial<CaptureOptions> = {}) =>
+      service.prepareCapture(connection, {
+        publicBase: base,
+        terminalId: id('window'),
+        port: target.port,
+        session: 'first',
+        ...options,
+      }),
   }
 }
 
 test('capture authenticates without browser cookies, preserves app frame policy and never forwards Canvas credentials', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
+  const lease = f.prepare({
     title: 'Fixture',
   })
   const prepared = new URL(lease.publicUrl)
@@ -241,11 +232,8 @@ test('capture authenticates without browser cookies, preserves app frame policy 
   assert.equal(observed.headers.origin, f.base)
   assert.equal(observed.headers.authorization, undefined)
   assert.equal(observed.headers.cookie, 'session=application-only')
-  const other = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
+  const other = f.prepare({
     terminalId: f.id('other'),
-    port: f.target.port,
-    session: 'first',
   })
   await other.ready()
   assert.equal(
@@ -296,16 +284,17 @@ test('capture authenticates without browser cookies, preserves app frame policy 
     /Invalid application bootstrap URL/u,
   )
   await assert.rejects(lease.ready('http://127.0.0.1:1/login'), /does not match/u)
+  assert.equal(
+    (await fetch(lease.publicUrl + 'authenticated')).status,
+    200,
+    'a later ready message cannot point the proxy elsewhere',
+  )
 })
 
 test('capture WebSocket input uses app cookies and closes on account or connection revocation', async (t) => {
   const f = await fixture(t),
     ended: string[] = []
-  const lease = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
+  const lease = f.prepare({
     onEnded: () => ended.push(lease.id),
   })
   const app = await lease.ready(f.target.base + '/login')
@@ -326,10 +315,8 @@ test('capture WebSocket input uses app cookies and closes on account or connecti
   await closed
   assert.deepEqual(ended, [lease.id])
   assert.equal((await fetch(lease.publicUrl)).status, 404)
-  const next = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
+  const next = f.prepare({
     terminalId: f.id('next'),
-    port: f.target.port,
     session: 'other',
   })
   await next.ready()
@@ -348,23 +335,9 @@ test('capture WebSocket input uses app cookies and closes on account or connecti
 
 test('authenticated sessions share capture stop while creator revocation still closes a pending launcher', async (t) => {
   const f = await fixture(t)
-  assert.throws(
-    () =>
-      f.service.prepareCapture(f.connection, {
-        publicBase: f.base,
-        terminalId: f.id('window'),
-        port: f.target.port,
-        session: 'missing',
-      }),
-    /sign in/u,
-  )
   let stopped = 0,
     ended = 0
-  const lease = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
+  const lease = f.prepare({
     onStop: () => {
       stopped++
     },
@@ -384,44 +357,12 @@ test('authenticated sessions share capture stop while creator revocation still c
   assert.equal(ended, 1)
 })
 
-test('capture fixes its connection port before startup and exposes it only after readiness', async (t) => {
-  const f = await fixture(t)
-  const options = { publicBase: f.base, terminalId: f.id('window'), session: 'first' }
-  for (const port of [0, -1, 65536, 1.5])
-    assert.throws(
-      () => f.service.prepareCapture(f.connection, { ...options, port }),
-      /port must be/u,
-    )
-  const lease = f.service.prepareCapture(f.connection, { ...options, port: f.target.port })
-  assert.equal((await fetch(lease.publicUrl)).status, 404)
-  const presentation = await lease.ready()
-  assert.equal(presentation.url, lease.publicUrl, 'the prepared launch URL remains stable')
-  assert.equal(await (await fetch(lease.publicUrl)).text(), '<title>Captured fixture</title>')
-  await assert.rejects(lease.ready('http://127.0.0.1:1/'), /does not match/u)
-  assert.equal(
-    await (await fetch(lease.publicUrl)).text(),
-    '<title>Captured fixture</title>',
-    'a later ready message cannot redirect the proxy to another listener',
-  )
-})
-
 test('one pending or ready capture owns a native window until cleanup permits a new command', async (t) => {
   const changes: string[] = []
   const f = await fixture(t, (id) => changes.push(id))
-  const options = {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
-    title: 'Shared app',
-  }
-  const first = f.service.prepareCapture(f.connection, options)
+  const first = f.prepare({ title: 'Shared app' })
   const duplicate = () =>
-    assert.throws(
-      () => f.service.prepareCapture(f.connection, { ...options, session: 'other' }),
-      (error: unknown) =>
-        error instanceof CaptureError && error.reason === 'capture-already-active',
-    )
+    assert.throws(() => f.prepare({ session: 'other' }), reason('capture-already-active'))
   duplicate()
   assert.equal(f.service.current(f.id('window')), null, 'preparing apps are not presented')
   await first.ready(f.target.base + '/launch?q=one#anchor')
@@ -439,7 +380,7 @@ test('one pending or ready capture owns a native window until cleanup permits a 
     null,
     'the snapshot is absent immediately on closure',
   )
-  const next = f.service.prepareCapture(f.connection, { ...options, preview: 'static' })
+  const next = f.prepare({ preview: 'static' })
   await next.ready()
   assert.equal(f.service.current(f.id('window'))?.id, next.id)
   assert.equal(f.service.current(f.id('window'))?.preview, 'static')
@@ -454,12 +395,7 @@ test('one pending or ready capture owns a native window until cleanup permits a 
 
 test('a shared capture follows each viewer API authority and mount for HTTP, cookies and WebSockets', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
-  })
+  const lease = f.prepare()
   await lease.ready(f.target.base + '/login')
   await (await fetch(lease.publicUrl + 'login', { redirect: 'manual' })).text()
   const viewerOrigin = 'https://viewer.example',
@@ -524,10 +460,8 @@ test('a shared capture follows each viewer API authority and mount for HTTP, coo
 
 test('each capture keeps its authenticated API mount through cookies, redirects and WebSocket routing', async (t) => {
   const f = await fixture(t)
-  const options = { terminalId: f.id('window'), port: f.target.port, session: 'first' }
-  const root = f.service.prepareCapture(f.connection, { ...options, publicBase: f.base })
-  const mounted = f.service.prepareCapture(f.connection, {
-    ...options,
+  const root = f.prepare()
+  const mounted = f.prepare({
     terminalId: f.id('mounted'),
     publicBase: f.base + '/operator/canvas/',
   })
@@ -577,48 +511,12 @@ test('each capture keeps its authenticated API mount through cookies, redirects 
     rootUrl.pathname.slice(0, -1),
     'another capture cannot replace a previous capture base',
   )
-
-  assert.equal(normalizeCapturePublicBase(f.base), f.base + '/')
-  assert.equal(
-    normalizeCapturePublicBase(f.base + '/operator/canvas/'),
-    f.base + '/operator/canvas/',
-  )
-  const credentialBase = new URL(f.base)
-  credentialBase.username = randomUUID()
-  for (const invalid of [
-    undefined,
-    '',
-    '/relative/',
-    'ftp://example.test/',
-    credentialBase.href,
-    f.base + '/operator//canvas/',
-    f.base + '/operator/../canvas/',
-    f.base + '/operator/./canvas/',
-    f.base + '/operator%2Fcanvas/',
-    f.base + '/operator/%2e%2e/canvas/',
-    f.base + '/operator\\canvas/',
-    f.base + '/operator/?q=1',
-    f.base + '/operator/#part',
-    f.base + '/operator/?',
-  ])
-    assert.throws(
-      () =>
-        f.service.prepareCapture(f.connection, {
-          ...options,
-          terminalId: f.id('invalid'),
-          publicBase: invalid as string,
-        }),
-      /canonical HTTP/u,
-    )
 })
 
 test('application cookie paths, expiry and deletion apply to the logical public mount', async (t) => {
   const f = await fixture(t)
-  const lease = f.service.prepareCapture(f.connection, {
+  const lease = f.prepare({
     publicBase: f.base + '/operator/canvas/',
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
   })
   await lease.ready()
   const setCookies = async (cookies: string[], path = 'set-cookies') => {
@@ -663,10 +561,7 @@ test('application cookie paths, expiry and deletion apply to the logical public 
 test('capture cleanup runs once when its owner also closes the lease from onEnded', async (t) => {
   const f = await fixture(t)
   let ended = 0
-  const lease = f.service.prepareCapture(f.connection, {
-    publicBase: f.base,
-    session: 'first',
-    port: f.target.port,
+  const lease = f.prepare({
     onEnded: () => {
       ended++
       lease.close()
@@ -695,12 +590,8 @@ test('only explicit static Markdown document navigations select the frontend, wh
       req.once('error', reject)
       req.end()
     })
-  const options = {
-    publicBase: f.base + '/operator/canvas/',
-    session: 'first',
-    port: f.target.port,
-  }
-  const preview = f.service.prepareCapture(f.connection, { ...options, preview: 'static' })
+  const publicBase = f.base + '/operator/canvas/'
+  const preview = f.prepare({ publicBase, preview: 'static' })
   await preview.ready()
   const target = preview.publicUrl + 'docs/readme.md'
   const navigation = await navigate(target)
@@ -726,7 +617,7 @@ test('only explicit static Markdown document navigations select the frontend, wh
   for (const path of ['page.html', 'docs/readme.md?canvas=raw', 'docs/readme.md?canvas=download'])
     assert.equal((await navigate(preview.publicUrl + path)).status, 200)
   assert.equal((await fetch(target)).status, 200, 'fetch receives original bytes')
-  const ordinary = f.service.prepareCapture(f.connection, options)
+  const ordinary = f.prepare({ publicBase, terminalId: f.id('ordinary') })
   await ordinary.ready()
   assert.equal((await navigate(ordinary.publicUrl + 'readme.md')).status, 200)
   f.store.removeSession('first')
@@ -735,31 +626,14 @@ test('only explicit static Markdown document navigations select the frontend, wh
 
 test('capture failures preserve their specific public category', async (t) => {
   const f = await fixture(t)
-  const options = {
-    publicBase: f.base,
-    terminalId: f.id('window'),
-    port: f.target.port,
-    session: 'first',
-  }
-  const reason = (expected: string) => (error: unknown) =>
-    error instanceof CaptureError && error.reason === expected
-  assert.throws(
-    () => f.service.prepareCapture(f.connection, { ...options, session: 'missing' }),
-    reason('capture-sign-in'),
-  )
-  assert.throws(
-    () => f.service.prepareCapture(f.connection, { ...options, port: 0 }),
-    reason('capture-invalid-request'),
-  )
-  const lease = f.service.prepareCapture(f.connection, options)
+  assert.throws(() => f.prepare({ session: 'missing' }), reason('capture-sign-in'))
+  for (const port of [0, -1, 65536, 1.5])
+    assert.throws(() => f.prepare({ port }), reason('capture-invalid-request'))
+  const lease = f.prepare()
   for (const url of ['not-a-url', 'http://127.0.0.1:1/'])
     await assert.rejects(lease.ready(url), reason('capture-bootstrap-invalid'))
-  for (let index = 1; index < 32; index++)
-    f.service.prepareCapture(f.connection, { ...options, terminalId: f.id(`window-${index}`) })
-  assert.throws(
-    () => f.service.prepareCapture(f.connection, { ...options, terminalId: f.id('overflow') }),
-    reason('capture-limit'),
-  )
+  for (let index = 1; index < 32; index++) f.prepare({ terminalId: f.id(`window-${index}`) })
+  assert.throws(() => f.prepare({ terminalId: f.id('overflow') }), reason('capture-limit'))
   f.store.removeSession('first')
   await assert.rejects(lease.ready(), reason('capture-expired'))
   f.store.put('connection', {
@@ -768,10 +642,7 @@ test('capture failures preserve their specific public category', async (t) => {
     target: 'changed.invalid',
   })
   f.store.addSession('first')
-  assert.throws(
-    () => f.service.prepareCapture(f.connection, options),
-    reason('capture-connection-changed'),
-  )
+  assert.throws(() => f.prepare(), reason('capture-connection-changed'))
   setMachines({
     stream: async () => {
       throw new Error('PRIVATE_FORWARD_DETAIL')
@@ -780,7 +651,12 @@ test('capture failures preserve their specific public category', async (t) => {
   const failing = new CaptureService(f.store, {})
   t.after(() => failing.close())
   f.store.put('connection', f.connection)
-  options.terminalId = f.id('window')
+  const options = {
+    publicBase: f.base,
+    terminalId: f.id('window'),
+    port: f.target.port,
+    session: 'first',
+  }
   // The machine is asked for a stream per request: its failure is a plain 502 there, never text.
   const unreachable = failing.prepareCapture(f.connection, options)
   await unreachable.ready()
@@ -800,7 +676,6 @@ test('capture failures preserve their specific public category', async (t) => {
   assert(!(await refused.text()).includes('PRIVATE_FORWARD_DETAIL'))
   await failing.close()
   assert.throws(() => failing.prepareCapture(f.connection, options), reason('capture-stopping'))
-  setMachines(undefined)
 })
 
 test('a capture request is prepared, started by one ready line, and refused otherwise', async () => {

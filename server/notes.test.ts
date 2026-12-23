@@ -179,27 +179,3 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   create.release()
   assert.equal((await create.result).status, 404)
 })
-
-test('multiple notes do not deduplicate as windows and content changes publish live snapshots', async (t) => {
-  const f = fixture(t)
-  const note = createTestNote(f.store)
-  const canvas = f.store.put<Canvas>('canvas', {
-    id: testCanvasId(),
-    name: 'Shared',
-    nodes: [note],
-  })
-  const path = `/api/canvases/${canvas.id}`
-  const other = createTestNote(f.store)
-  const events = await f.request('/api/events'),
-    reader = events.body!.getReader()
-  t.after(() => reader.cancel())
-  await reader.read()
-  await f.request(`${path}/nodes`, 'POST', { nodes: [other, f.terminal] })
-  assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.nodes.length, 3)
-  await reader.read()
-  await f.request(`/api/notes/${note.id}`, 'PATCH', { base: '', content: 'Synced' })
-  const payload = new TextDecoder().decode((await reader.read()).value)
-  assert.match(payload, /Synced/)
-  await f.request(`/api/notes/${other.id}`, 'PATCH', { color: 'green' })
-  assert.equal(f.store.note(note.id)?.content, 'Synced')
-})

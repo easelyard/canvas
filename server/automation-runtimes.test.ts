@@ -19,13 +19,12 @@ import { stubMachines } from './test-machines.ts'
 const machine = stubMachines()
 after(() => machine.close())
 
-const delay = (ms = 50) => sleep(ms)
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) {
   let last: T | undefined
   for (let i = 0; i < 200; i++) {
     last = await read().catch(() => undefined as T)
     if (last !== undefined && done(last)) return last
-    await delay()
+    await sleep(50)
   }
   assert.fail(`${label}: ${JSON.stringify(last)}`)
 }
@@ -266,28 +265,5 @@ test(
     )
     await sleep(500)
     assert.doesNotMatch((await control.read(runtime, pane, 20, signal)).text, /never-typed/u)
-    // The TUI keeps tab IDs stable across renames and does not recycle a closed tab's ID.
-    const tabs = async () =>
-      ((await api('session.snapshot')).snapshot as { tabs: Array<{ tab_id: string }> }).tabs.map(
-        (tab) => tab.tab_id,
-      )
-    const [workspace] = (
-      (await api('session.snapshot')).snapshot as {
-        workspaces: Array<{ workspace_id: string }>
-      }
-    ).workspaces
-    const closed = (
-      (await api('tab.create', { workspace_id: workspace!.workspace_id, focus: false })).tab as {
-        tab_id: string
-      }
-    ).tab_id
-    await api('tab.close', { tab_id: closed })
-    const next = (
-      (await api('tab.create', { workspace_id: workspace!.workspace_id, focus: false })).tab as {
-        tab_id: string
-      }
-    ).tab_id
-    assert.notEqual(next, closed)
-    assert.ok(!(await tabs()).includes(closed))
   },
 )

@@ -3,31 +3,27 @@ import assert from 'node:assert/strict'
 import {
   bracketedPaste,
   filePasteParts,
+  noteContentPaste,
   renderPasteParts,
   renderPasteSegments,
   type PastePart,
 } from './paste.ts'
 
-test('mixed paste keeps text, images, files and repeated references in their original positions', () => {
-  const parts: PastePart[] = [
-    'Compare **before**\n',
-    { file: 0, format: 'markdown', image: true, label: 'before.png' },
-    '\nWith ',
-    { file: 1, format: 'markdown', label: 'Report.pdf' },
-    '\ncat ',
-    { file: 1, format: 'path' },
-    '\n',
-  ]
-  const preview = renderPasteParts(parts, ['/uploaded/before.png', '/uploaded/Report.pdf'])
+test('files are rendered in place as Markdown images, links or quoted paths', () => {
   assert.equal(
-    preview,
+    renderPasteParts(
+      [
+        'Compare **before**\n',
+        { file: 0, format: 'markdown', image: true, label: 'before.png' },
+        '\nWith ',
+        { file: 1, format: 'markdown', label: 'Report.pdf' },
+        '\ncat ',
+        { file: 1, format: 'path' },
+        '\n',
+      ],
+      ['/uploaded/before.png', '/uploaded/Report.pdf'],
+    ),
     "Compare **before**\n![before.png](/uploaded/before.png)\nWith [Report.pdf](/uploaded/Report.pdf)\ncat '/uploaded/Report.pdf'\n",
-  )
-  assert.equal(
-    renderPasteParts(parts, ['/inbox/a_before.png', '/inbox/b_Report.pdf']),
-    preview
-      .replaceAll('/uploaded/before.png', '/inbox/a_before.png')
-      .replaceAll('/uploaded/Report.pdf', '/inbox/b_Report.pdf'),
   )
 })
 
@@ -93,7 +89,6 @@ test('every attachment is a separate paste segment without changing text or whit
 })
 
 test('plain file lists keep shell spacing between separate path segments', () => {
-  assert.deepEqual(filePasteParts(1), [{ file: 0, format: 'path' }])
   assert.equal(
     renderPasteParts(filePasteParts(3), ['/a b', '/c', "/O'd"]),
     "'/a b' '/c' '/O'\\''d'",
@@ -104,8 +99,7 @@ test('plain file lists keep shell spacing between separate path segments', () =>
   )
 })
 
-test('note content becomes paste parts with each attachment delivered once', async () => {
-  const { noteContentPaste } = await import('./paste.ts')
+test('note content becomes paste parts with each attachment delivered once', () => {
   const a = '0f8fad5b-d9cb-469f-a165-70867728950e',
     b = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
   const token = (id: string) => `￼${id}￼`

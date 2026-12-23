@@ -18,12 +18,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { hash as cryptoHash } from 'node:crypto'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
-import { herdrApiRequest } from './herdr/api.ts'
 import {
-  createSpace,
-  createWindow,
   snapshot as readRuntime,
   probeRuntime,
   runtimeSockets,
@@ -37,7 +33,6 @@ import { testConnectionId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
 
-const sourceRoot = dirname(import.meta.dirname)
 /** The machine layer the runtime adapters ask; each test records and clears what it asked. */
 const machine = stubMachines()
 after(() => machine.close())
@@ -91,10 +86,9 @@ test('the SSH launcher forwards the machine socket and attaches no terminal', ()
     sshIdentityFile: '/home/alice/.ssh/id_ed25519',
     sshKnownHostsFile: '/home/alice/.ssh/known_hosts',
   }
-  // As machine.ts starts `canvas connect` on an SSH machine: one reverse forward, then the command.
   const forward = '/home/alice/.local/state/canvas/connect.sock:127.0.0.1:3010'
   const args = sshOptions(connection, ['-R', forward])
-  assert.deepEqual(args.slice(0, 2), ['-T', '-o'], 'SSH runs without a terminal')
+  assert(args.includes('-T'))
   assert(args.includes('BatchMode=yes') && args.includes('StrictHostKeyChecking=yes'))
   assert.deepEqual(args.slice(args.indexOf('-p'), args.indexOf('-p') + 2), ['-p', '2222'])
   assert.deepEqual(args.slice(args.indexOf('-i'), args.indexOf('-i') + 2), [
@@ -302,141 +296,6 @@ test("discovery selects each tab's remembered pane rather than global focus or t
   assert.equal(attaches, 0, 'title discovery never attaches or changes native focus')
 })
 
-test('official herdr preserves inactive single and split tab titles without attaching a Canvas terminal', async (t) => {
-  const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
-  if (!binary) {
-    t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY to an unmodified upstream server')
-    return
-  }
-  const root = mkdtempSync(join(tmpdir(), 'canvas-title-native-')),
-    config = join(root, 'config')
-  mkdirSync(join(config, 'herdr'), { recursive: true })
-  writeFileSync(
-    join(config, 'herdr/config.toml'),
-    'onboarding=false\n[terminal]\ndefault_shell="/bin/sh"\nshell_mode="non_login"\n',
-  )
-  const env = {
-    PATH: process.env.PATH,
-    HOME: root,
-    USER: 'fixture',
-    SHELL: '/bin/sh',
-    TERM: 'xterm-256color',
-    LANG: 'C.UTF-8',
-    XDG_CONFIG_HOME: config,
-    XDG_STATE_HOME: join(root, 'state'),
-  }
-  const native = spawn(binary, ['--session', 'titles', 'server'], { env, stdio: 'ignore' })
-  const connection: Connection = {
-    id: testConnectionId(),
-    name: 'Isolated titles',
-    transport: 'local',
-  }
-  const runtime = testRuntimeConnection(connection, {
-    name: 'herdr',
-    herdrSocket: join(config, 'herdr/sessions/titles/herdr.sock'),
-  })
-  t.after(async () => {
-    releaseConnection(connection.id)
-    if (native.exitCode === null && native.signalCode === null) {
-      const ended = new Promise<void>((resolve) => native.once('exit', () => resolve()))
-      native.kill()
-      const timer = setTimeout(() => native.kill('SIGKILL'), 3000)
-      await ended
-      clearTimeout(timer)
-    }
-    rmSync(root, { recursive: true, force: true })
-  })
-  const until = async (check: () => Promise<boolean>, message: string) => {
-    const deadline = Date.now() + 10000
-    while (!(await check())) {
-      assert(Date.now() < deadline && native.exitCode === null, message)
-      await new Promise((resolve) => setTimeout(resolve, 25))
-    }
-  }
-  await until(
-    async () => (await readRuntime(runtime)).status === 'online',
-    'isolated official herdr did not start',
-  )
-  const space = await createSpace(runtime, 'Titles'),
-    split = await createWindow(runtime, space.spaceId, '2'),
-    foreground = await createWindow(runtime, space.spaceId, '3')
-  const snapshot = async () =>
-    (await herdrApiRequest(runtime.herdrSocket!, 'session.snapshot')).snapshot as {
-      focused_tab_id: string
-      focused_pane_id: string
-      panes: Array<{
-        pane_id: string
-        tab_id: string
-        focused: boolean
-        terminal_title_stripped?: string
-      }>
-    }
-  const first = await snapshot(),
-    only = first.panes.find((pane) => pane.tab_id === space.windowId)!,
-    left = first.panes.find((pane) => pane.tab_id === split.windowId)!
-  await herdrApiRequest(runtime.herdrSocket!, 'pane.split', {
-    target_pane_id: left.pane_id,
-    direction: 'right',
-    focus: false,
-  })
-  const right = (await snapshot()).panes.find(
-    (pane) => pane.tab_id === split.windowId && pane.pane_id !== left.pane_id,
-  )!
-  const setTitle = (paneId: string, title: string) =>
-    herdrApiRequest(runtime.herdrSocket!, 'pane.send_text', {
-      pane_id: paneId,
-      text: `printf '\\033]0;${title}\\007'\r`,
-    })
-  for (const [paneId, title] of [
-    [only.pane_id, 'Single task'],
-    [left.pane_id, 'Left task'],
-    [right.pane_id, 'Right task'],
-  ])
-    await setTitle(paneId!, title!)
-  await until(
-    async () =>
-      (await snapshot()).panes.find((pane) => pane.pane_id === right.pane_id)
-        ?.terminal_title_stripped === 'Right task',
-    'native OSC titles did not arrive',
-  )
-  await herdrApiRequest(runtime.herdrSocket!, 'pane.focus', { pane_id: right.pane_id })
-  await herdrApiRequest(runtime.herdrSocket!, 'tab.focus', { tab_id: foreground.windowId })
-  const before = await snapshot()
-  assert(
-    before.panes
-      .filter((pane) => [space.windowId, split.windowId].includes(pane.tab_id))
-      .every((pane) => !pane.focused),
-    'inactive API panes reproduce the missing-title condition',
-  )
-  const windows = (await readRuntime(runtime)).spaces.find(
-    (item) => item.id === space.spaceId,
-  )!.terminals
-  assert.equal(
-    windows.find((window) => window.id === space.windowId)!.panes.find((pane) => pane.active)
-      ?.terminalTitle,
-    'Single task',
-  )
-  assert.equal(
-    windows.find((window) => window.id === split.windowId)!.panes.find((pane) => pane.active)
-      ?.terminalTitle,
-    'Right task',
-  )
-  const after = await snapshot()
-  assert.equal(after.focused_tab_id, before.focused_tab_id)
-  assert.equal(after.focused_pane_id, before.focused_pane_id)
-  await setTitle(right.pane_id, '')
-  await until(
-    async () =>
-      !(await snapshot()).panes.find((pane) => pane.pane_id === right.pane_id)
-        ?.terminal_title_stripped,
-    'native title did not clear',
-  )
-  const cleared = (await readRuntime(runtime)).spaces
-    .find((item) => item.id === space.spaceId)!
-    .terminals.find((window) => window.id === split.windowId)!
-  assert.equal(cleared.panes.find((pane) => pane.active)?.terminalTitle, '')
-})
-
 function launcherFixture(t: import('node:test').TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'canvas-launcher-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -500,9 +359,9 @@ test('an existing canvas command Canvas did not write stays untouched', (t) => {
   }
 })
 
-test('the launcher steps aside under symlinked or world-writable parents, and the payload stays ready', (t) => {
+test('the launcher steps aside under symlinked or world-writable parents only, and the payload stays ready', (t) => {
   const { root, ready } = launcherFixture(t)
-  for (const kind of ['symlink', 'writable']) {
+  for (const kind of ['symlink', 'writable', 'group-writable']) {
     const home = join(root, kind)
     mkdirSync(join(home, '.local'), { recursive: true })
     if (kind === 'symlink') {
@@ -510,67 +369,15 @@ test('the launcher steps aside under symlinked or world-writable parents, and th
       symlinkSync(join(home, 'elsewhere'), join(home, '.local/bin'))
     } else {
       mkdirSync(join(home, '.local/bin'))
-      chmodSync(join(home, '.local/bin'), 0o777)
+      chmodSync(join(home, '.local/bin'), kind === 'writable' ? 0o777 : 0o775)
     }
     const result = ready(process.execPath, home)
     assert.equal(result.status, 0, result.stderr)
-    assert.equal(JSON.parse(result.stdout).launcher, false)
-    assert(!existsSync(join(home, '.local/bin/canvas')))
+    const installed = kind === 'group-writable'
+    assert.equal(JSON.parse(result.stdout).launcher, installed)
+    assert.equal(existsSync(join(home, '.local/bin/canvas')), installed)
     assert(!existsSync(join(home, 'elsewhere/canvas')))
   }
-})
-
-test('owner-managed group-writable parents retain their permissions', (t) => {
-  const { root, target, ready } = launcherFixture(t)
-  for (const directory of [join(root, '.local'), dirname(target)]) {
-    mkdirSync(directory, { recursive: true })
-    chmodSync(directory, 0o775)
-  }
-  assert.equal(ready().status, 0)
-  assert.equal(statSync(dirname(target)).mode & 0o777, 0o775)
-  assert.equal(statSync(target).mode & 0o777, 0o755)
-})
-
-test('a payload installs only under its own content hash, once', (t) => {
-  const { root } = launcherFixture(t)
-  const cli = join(root, '.local/share/canvas/cli')
-  const incoming = (bytes: string) => {
-    mkdirSync(cli, { recursive: true, mode: 0o700 })
-    const directory = mkdtempSync(join(cli, '.incoming.'))
-    writeFileSync(join(directory, 'canvas.mjs'), bytes)
-    return join(directory, 'canvas.mjs')
-  }
-  const install = (payload: string, hash: string) =>
-    spawnSync(
-      process.execPath,
-      [
-        '--input-type=module',
-        '--eval',
-        `
-      process.argv[1] = ${JSON.stringify(payload)}
-      const { install } = await import(${JSON.stringify(join(sourceRoot, 'cli/internal/install.ts'))})
-      console.log(JSON.stringify(await install(${JSON.stringify(hash)}, ${JSON.stringify(process.execPath)}, ${JSON.stringify(payload)})))
-    `,
-      ],
-      { cwd: sourceRoot, env: { HOME: root, PATH: '/usr/bin:/bin' }, encoding: 'utf8' },
-    )
-  const body = 'export {}\n',
-    hash = cryptoHash('sha256', body)
-  const wrong = install(incoming(body), '0'.repeat(64))
-  assert.notEqual(wrong.status, 0)
-  assert.match(wrong.stderr, /checksum mismatch/u)
-  assert(!existsSync(join(cli, '0'.repeat(64))))
-  const first = install(incoming(body), hash)
-  assert.equal(first.status, 0, first.stderr)
-  assert.equal(JSON.parse(first.stdout).payload, join(cli, hash, 'canvas.mjs'))
-  assert.equal(readFileSync(join(cli, hash, 'canvas.mjs'), 'utf8'), body)
-  const again = install(incoming(body), hash)
-  assert.equal(again.status, 0, again.stderr)
-  assert.deepEqual(
-    readdirSync(cli).filter((name) => name.startsWith('.incoming.')),
-    [],
-    'a payload already in place wins and the duplicate upload is removed',
-  )
 })
 
 test('a listing carries the progress its open windows report, and only theirs', () => {

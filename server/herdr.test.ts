@@ -10,7 +10,7 @@ import { herdrApiRequest } from './herdr/api.ts'
 import { contentCandidates } from '../shared/content-candidates.ts'
 import { cellWidth } from './ghostty/module.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import { gridColumns, gridText } from './test-grid.ts'
+import { gridColumns, gridText, shownContent } from './test-grid.ts'
 import type { FrameData } from './herdr/wire.ts'
 import {
   createSpace,
@@ -24,7 +24,6 @@ import {
 } from './runtimes.ts'
 import { type Connection } from './state.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
-import { shownContent } from './test-grid.ts'
 import { stubMachines } from './test-machines.ts'
 
 test('native herdr transport works with an unmodified server: split rendering, keyboard, mouse and viewport resize', async (t) => {

@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { TouchpadGesture, type TouchpadButton } from './touchpad-gesture.ts'
 
-const finger = (identifier: number, clientX = 20, clientY = 30) => ({
-  identifier,
-  clientX,
-  clientY,
-})
+/** A finger whose fields are on its prototype, as a browser Touch has them. */
+const finger = (identifier: number, clientX = 20, clientY = 30): Touch =>
+  Object.create({ identifier, clientX, clientY })
 function fixture(acceptDrag = true) {
   const events: unknown[] = []
   const gesture = new TouchpadGesture({
@@ -56,32 +54,6 @@ test('single finger motion is relative and never also clicks on release', () => 
     ['move', 30, 10],
     ['move', 20, -10],
   ])
-})
-
-test('native Touch coordinates may be prototype getters rather than enumerable fields', () => {
-  class Finger {
-    private readonly x
-    private readonly y
-
-    constructor(x: number, y: number) {
-      this.x = x
-      this.y = y
-    }
-    get identifier() {
-      return 1
-    }
-    get clientX() {
-      return this.x
-    }
-    get clientY() {
-      return this.y
-    }
-  }
-  const { gesture, events } = fixture()
-  gesture.update([new Finger(20, 30)], 0)
-  gesture.update([new Finger(45, 40)], 20)
-  gesture.end(0, 50)
-  assert.deepEqual(events, [['move', 25, 10]])
 })
 
 test('adding a second finger rebases without moving the cursor and then scrolls both axes', () => {

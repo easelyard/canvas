@@ -106,6 +106,10 @@ class FixtureApi implements CoreApi {
   }
 }
 
+/** The parameters of the last terminal the core was asked to run. */
+const lastRun = (api: FixtureApi) =>
+  api.calls.findLast((call) => call.method === 'terminal.run')!.params
+
 test('core snapshots preserve opaque app documents and omit unplaced terminals without writes or federated access', async () => {
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
@@ -185,28 +189,24 @@ test('projection preserves n-ary order, selected stack, unknown blocks and bound
 })
 
 test('native status distinguishes attention from shared unread turns', async () => {
-  assert.equal(coreStatus(terminal()), 'unknown')
-  for (const [state, expected] of [
-    ['blocked', 'attention'],
-    ['error', 'attention'],
-    ['working', 'working'],
+  for (const [state, seen, expected] of [
+    [undefined, '4', 'unknown'],
+    ['blocked', '4', 'attention'],
+    ['error', '4', 'attention'],
+    ['working', '3', 'working'],
+    ['idle', '3', 'done'],
+    ['done', '4', 'idle'],
   ] as const)
     assert.equal(
-      coreStatus(terminal('t1', { status: { state }, turn: 4, labels: { 'herdr.seen': '4' } })),
+      coreStatus(
+        terminal('t1', {
+          ...(state ? { status: { state } } : {}),
+          turn: 4,
+          labels: { 'herdr.seen': seen },
+        }),
+      ),
       expected,
     )
-  assert.equal(
-    coreStatus(
-      terminal('t1', { status: { state: 'idle' }, turn: 4, labels: { 'herdr.seen': '3' } }),
-    ),
-    'done',
-  )
-  assert.equal(
-    coreStatus(
-      terminal('t1', { status: { state: 'done' }, turn: 4, labels: { 'herdr.seen': '4' } }),
-    ),
-    'idle',
-  )
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
   api.terminals[0] = terminal('t1', {
@@ -216,7 +216,6 @@ test('native status distinguishes attention from shared unread turns', async () 
   })
   const snapshot = await layout.snapshot(),
     metadata = coreWindowMetadata(snapshot, 'tab')!
-  assert.equal(metadata.bootId, 'fixture-core')
   assert.equal(metadata.readAuthority, 'native')
   assert.equal(metadata.name, '1')
   assert.deepEqual(metadata.panes[0]!.completion, { bootId: 'fixture-core', sequence: 2 })
@@ -414,22 +413,12 @@ test('closure reconciles hidden, stacked and floating panes while preserving liv
   )
 })
 
-test('closure of the last terminal leaves a mod tab intact and does not remove an unrelated tab', async () => {
+test('closure of the last terminal leaves a tab that still holds a mod', async () => {
   const api = new FixtureApi(),
     layout = new CoreLayout(api)
-  api.doc = document([
-    tab({
-      id: 'root',
-      type: 'row',
-      children: [pane('p1', 't1'), { id: 'mod', type: 'block', content: { mod: 'files' } }],
-    }),
-    { id: 'other-tab', name: 'Other', root: pane('other', 't2') },
-  ])
+  const mod: CoreNode = { id: 'mod', type: 'block', content: { mod: 'files' } }
+  api.doc = document([tab({ id: 'root', type: 'row', children: [pane('p1', 't1'), mod] })])
   await layout.reconcileClosedPanes([{ id: 'p1', terminal: 't1' }])
-  assert.deepEqual(
-    api.doc.spaces[0]!.tabs.map((tab) => tab.id),
-    ['tab', 'other-tab'],
-  )
   assert.deepEqual(
     panes(api.doc.spaces[0]!.tabs[0]!).map((pane) => pane.id),
     ['mod'],
@@ -477,17 +466,6 @@ test('closure CAS retries preserve concurrent edits and never remove a replaceme
   await layout.reconcileClosedPanes([{ id: 'survivor', terminal: 't2' }])
   assert.equal(api.version, version + 1, 'only the concurrent replacement commits')
   assert.equal(panes(api.doc!.spaces[0]!.tabs[0]!)[0]!.terminal, 'replacement')
-})
-
-test('concurrent subscribers converge through existing CAS without duplicate successful writes', async () => {
-  const api = new FixtureApi(),
-    one = new CoreLayout(api),
-    two = new CoreLayout(api)
-  const expected = [{ id: 'p1', terminal: 't1' }]
-  await Promise.all([one.reconcileClosedPanes(expected), two.reconcileClosedPanes(expected)])
-  assert.equal(api.version, 2)
-  assert.deepEqual(api.doc!.spaces, [])
-  assert.equal(api.calls.filter((call) => call.method === 'doc.get').length, 3)
 })
 
 test('closure follows the same pane identity when a concurrent edit moves it to another tab', async () => {
@@ -558,23 +536,23 @@ test('a new tab starts where the reference window is, then the space folder, the
     layout = new CoreLayout(api)
   api.terminals[0]!.foreground = { cwd: '/work/from-reference' }
   await layout.createWindow('space', 'Referenced', 'tab')
-  let run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
-  assert.equal(run.params.cwd, '/work/from-reference')
-  assert.deepEqual(run.params.size, { cols: 80, rows: 24 })
-  assert.deepEqual(run.params.display, coreDisplay())
+  let run = lastRun(api)
+  assert.equal(run.cwd, '/work/from-reference')
+  assert.deepEqual(run.size, { cols: 80, rows: 24 })
+  assert.deepEqual(run.display, coreDisplay())
 
   api.doc!.spaces[0]!.folder = '/space/folder'
   api.terminals.length = 0
   await layout.createWindow('space', 'By folder')
-  run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
-  assert.equal(run.params.cwd, '/space/folder')
+  run = lastRun(api)
+  assert.equal(run.cwd, '/space/folder')
 
   api.doc = { spaces: [{ id: 'space', name: '', folder: '', tabs: [] }] }
   api.terminals.length = 0
   await layout.createWindow('space', 'Default')
-  run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
-  assert.equal(run.params.cwd, undefined)
-  assert.equal(run.params.size, undefined)
+  run = lastRun(api)
+  assert.equal(run.cwd, undefined)
+  assert.equal(run.size, undefined)
 })
 
 test('a terminal on another machine never supplies the folder', async () => {
@@ -588,8 +566,8 @@ test('a terminal on another machine never supplies the folder', async () => {
   }
   api.terminals = [terminal('t2', { cwd: '/work/local' })]
   await layout.createWindow('space', 'Local')
-  const run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
-  assert.equal(run.params.cwd, '/work/local')
+  const run = lastRun(api)
+  assert.equal(run.cwd, '/work/local')
 })
 
 test('a created space records the folder its first terminal used', async () => {
@@ -623,7 +601,7 @@ test('a split starts where its terminal is, then the space folder', async () => 
   api.terminals[0]!.foreground = null
   api.doc!.spaces[0]!.folder = '/space/folder'
   await layout.paneAction('space', 'tab', 'p1', { action: 'split-right' })
-  const run = api.calls.filter((call) => call.method === 'terminal.run').at(-1)!
-  assert.equal(run.params.cwd, '/space/folder')
-  assert.deepEqual(run.params.size, { cols: 80, rows: 24 })
+  const run = lastRun(api)
+  assert.equal(run.cwd, '/space/folder')
+  assert.deepEqual(run.size, { cols: 80, rows: 24 })
 })

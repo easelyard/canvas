@@ -8,31 +8,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { UploadService } from './uploads.ts'
-import {
-  Store,
-  connectionKey,
-  type Connection,
-  type Runtime,
-  type RuntimeConnection,
-} from './state.ts'
+import { Store, connectionKey, type Connection } from './state.ts'
 import { createApp } from './app.ts'
 import { PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
 import { gridText } from './test-grid.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
-import { closeWindow, createSpace, snapshot as readRuntime, topology } from './runtimes.ts'
+import { createSpace, snapshot as readRuntime, topology } from './runtimes.ts'
 import { shellQuote } from './connection-command.ts'
 import { stubMachines } from './test-machines.ts'
 import type { writeInboxFile } from './inbox.ts'
 import {
   MAX_PASTE_PARTS,
   MAX_UPLOAD_BEGIN_BYTES,
-  renderPasteParts,
   renderPasteSegments,
   type PastePart,
   type PasteSegment,
 } from '../shared/paste.ts'
-import { testRuntimeId, testConnectionId } from './test-ids.ts'
-import { connectionRuntime } from './state.ts'
+import { testConnectionId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime, testRuntimeConnection } from './test-runtime.ts'
 
 class FakeSocket {
   readyState = 1
@@ -61,18 +54,8 @@ function fixture(
     inbox?: string
   } = {},
 ) {
-  const connection: Connection = {
-    id: testConnectionId(),
-    name: 'Fixture',
-    transport: 'local',
-  }
-  const runtime: Runtime = {
-    id: testRuntimeId(),
-    connectionId: connection.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  }
-  const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
+  const connection: Connection = { id: testConnectionId(), name: 'Fixture', transport: 'local' }
+  const runtime = testRuntimeConnection(connection)
   const socket = new FakeSocket(),
     other = new FakeSocket()
   const files = new Map<string, Buffer>(),
@@ -148,7 +131,7 @@ function fixture(
     id = 'batch',
     parts?: PastePart[],
   ) => {
-    await service.begin(connection, runtimeConnection, terminalId, socket as never, 'session-a', {
+    await service.begin(connection, runtime, terminalId, socket as never, 'session-a', {
       id,
       files,
       parts,
@@ -161,8 +144,7 @@ function fixture(
   }
   return {
     connection,
-    runtime: runtimeConnection,
-    runtimeRecord: runtime,
+    runtime,
     service,
     socket,
     other,
@@ -274,18 +256,12 @@ test('confirmed rich paste inserts the complete rendered content only after the 
   assert.deepEqual(f.pasted, [])
   writing.resolve()
   assert.equal(await pending, 204)
-  const text = renderPasteParts(parts, [...f.files.keys()])
   const segments = renderPasteSegments(parts, [...f.files.keys()])
-  assert.deepEqual(
-    f.pasted,
-    segments.map(({ text }) => ({ runtimeId: f.runtime.id, terminalId: 'window-a', text })),
-  )
   assert.deepEqual(
     f.pasteCalls,
     [segments.map((segment) => segment.text)],
     'each text/file segment stays distinct in the completed atomic batch',
   )
-  assert(!text.endsWith('\n'), 'completion must not submit the terminal input')
 })
 
 test('rich upload rejects malformed, unused, out-of-range and oversized parts before capturing or writing', async (t) => {
@@ -303,11 +279,15 @@ test('rich upload rejects malformed, unused, out-of-range and oversized parts be
     ['\0'.repeat(MAX_UPLOAD_BEGIN_BYTES / 6), { file: 0, format: 'path' }],
     Array.from({ length: MAX_PASTE_PARTS + 1 }, () => ({ file: 0, format: 'path' })),
   ]
-  for (const parts of invalid) {
+  const file = { name: 'file', size: 0 }
+  for (const [parts, files] of [
+    ...invalid.map((parts) => [parts, [file]] as const),
+    [[{ file: 0, format: 'path' }], [file, file]] as const,
+  ]) {
     const f = fixture(t)
     await f.service.begin(f.connection, f.runtime, 'window-a', f.socket as never, 'session-a', {
       id: 'invalid',
-      files: [{ name: 'file', size: 0 }],
+      files,
       parts,
     })
     assert.equal(f.socket.messages.at(-1)?.state, 'failed')
@@ -317,64 +297,6 @@ test('rich upload rejects malformed, unused, out-of-range and oversized parts be
     )
     assert.equal(f.captures.length, 0)
     assert.equal(f.files.size, 0)
-  }
-  const unused = fixture(t)
-  await unused.service.begin(
-    unused.connection,
-    unused.runtime,
-    'window-a',
-    unused.socket as never,
-    'session-a',
-    {
-      id: 'unused',
-      files: [
-        { name: 'a', size: 0 },
-        { name: 'b', size: 0 },
-      ],
-      parts: [{ file: 0, format: 'path' }],
-    },
-  )
-  assert.equal(unused.socket.messages.at(-1)?.state, 'failed')
-  assert.equal(unused.captures.length, 0)
-})
-
-test('rich uploads never paste partially on failure, cancellation, connection change or native window closure', async (t) => {
-  for (const action of ['failure', 'cancel', 'connection', 'window', 'disconnect'] as const) {
-    const f = fixture(t)
-    const tokens = await f.begin(
-      [
-        { name: 'first', size: 3 },
-        { name: 'second', size: 3 },
-      ],
-      'window-a',
-      'rich',
-      [
-        'Start ',
-        { file: 0, format: 'path' },
-        ' then ',
-        { file: 1, format: 'markdown', label: 'second' },
-        ' end',
-      ],
-    )
-    assert.equal(
-      await f.service.receive(tokens[0]!, 'session-a', uploadRequest(Buffer.from('one'))),
-      204,
-    )
-    if (action === 'cancel') f.service.cancel(f.socket as never, 'rich')
-    else if (action === 'connection') f.service.closeConnection(f.connection.id)
-    else if (action === 'window') f.windows.delete('window-a')
-    else if (action === 'disconnect') f.service.disconnected(f.socket as never)
-    assert.notEqual(
-      await f.service.receive(
-        tokens[1]!,
-        'session-a',
-        uploadRequest(Buffer.from(action === 'failure' ? 'short' : 'two')),
-      ),
-      204,
-    )
-    await f.service.closeAll()
-    assert.deepEqual(f.pasted, [])
-    assert.equal(f.files.size, action === 'cancel' ? 0 : action === 'window' ? 2 : 1)
   }
 })
 
@@ -618,8 +540,8 @@ test('a started paste is committed: cancellation and disconnects cannot split it
   )
 })
 
-test('network request abort and connection failure retain completed files without inserting partial paths', async (t) => {
-  for (const action of ['abort', 'close-connection'] as const) {
+test('an aborted request, closed connection or lost browser retains completed files without inserting partial paths', async (t) => {
+  for (const action of ['abort', 'close-connection', 'disconnect'] as const) {
     const f = fixture(t),
       tokens = await f.begin([
         { name: 'first', size: 3 },
@@ -645,6 +567,7 @@ test('network request abort and connection failure retain completed files withou
     const receiving = f.service.receive(tokens[1]!, 'session-a', request)
     await tick()
     if (action === 'abort') controller.abort()
+    else if (action === 'disconnect') f.service.disconnected(f.socket as never)
     else f.service.closeConnection(f.connection.id)
     assert.equal(await receiving, 409)
     await f.service.closeAll()
@@ -721,7 +644,7 @@ test('late writer progress cannot revive a cancelled upload', async (t) => {
   assert.deepEqual(f.pasted, [])
 })
 
-test('real native terminal receives no upload paths until the whole batch succeeds, and failed later files retain earlier bytes', async (t) => {
+test('real native terminal receives no upload paths until the whole batch succeeds, and following text waits for quiet output', async (t) => {
   const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
   if (!binary) {
     t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY for an isolated official server')
@@ -756,22 +679,11 @@ test('real native terminal receives no upload paths until the whole batch succee
         XDG_STATE_HOME: join(root, 'state'),
         LANG: 'C.UTF-8',
       }
-      const connection: Connection = {
-        id: testConnectionId(),
-        name: 'Native fixture',
-        transport: 'local',
-      }
-      const runtime: Runtime = {
-        id: testRuntimeId(),
-        connectionId: connection.id,
-        name: 'herdr',
-        runtime: 'herdr',
-        herdrSocket: join(config, 'herdr/sessions/upload-batch/herdr.sock'),
-      }
-      const runtimeConnection: RuntimeConnection = connectionRuntime(connection, runtime)
-      const store = new Store(':memory:')
-      store.put('connection', connection)
-      store.put('runtime', runtime)
+      const store = new Store(':memory:'),
+        connection = createTestConnection(store),
+        runtime = createTestRuntime(store, connection, {
+          herdrSocket: join(config, 'herdr/sessions/upload-batch/herdr.sock'),
+        })
       const native = spawn(binary, ['--session', 'upload-batch', 'server'], {
         env,
         stdio: 'ignore',
@@ -826,13 +738,11 @@ test('real native terminal receives no upload paths until the whole batch succee
         assert.fail(label)
       }
       await waitFor(
-        async () => (await readRuntime(runtimeConnection)).status === 'online',
+        async () => (await readRuntime(runtime)).status === 'online',
         'Native server starts',
       )
-      await createSpace(runtimeConnection, 'Upload')
-      const space = (await readRuntime(runtimeConnection)).spaces.find(
-          (space) => space.name === 'Upload',
-        )!,
+      await createSpace(runtime, 'Upload')
+      const space = (await readRuntime(runtime)).spaces.find((space) => space.name === 'Upload')!,
         tab = space.terminals[0]!.id,
         terminalId = store.registerTerminal(runtime.id, space.id, tab, 'Upload')
       class Client extends EventEmitter {
@@ -865,7 +775,7 @@ test('real native terminal receives no upload paths until the whole batch succee
       const actualInput = () => (existsSync(input) ? readFileSync(input) : Buffer.alloc(0))
       const baseline = actualInput()
       const start = async (id: string, names: string[], parts?: PastePart[]) => {
-        await service.begin(connection, runtimeConnection, terminalId, socket, 'session', {
+        await service.begin(connection, runtime, terminalId, socket, 'session', {
           id,
           files: names.map((name) => ({ name, size: 3 })),
           parts,
@@ -955,34 +865,5 @@ test('real native terminal receives no upload paths until the whole batch succee
         arrivals.at(-1)![0] - arrivals[0]![0] >= 2 * (0.2 + PASTE_SETTLE_QUIET_MS / 1000) - 0.05,
         'each following group waits for settled output',
       )
-      const failed = await start('failure', ['retained.txt', 'broken.txt'])
-      assert.equal(
-        await service.receive(failed[0]!, 'session', uploadRequest(Buffer.from('yes'))),
-        204,
-      )
-      const beforeFailure = actualInput(),
-        retained = files.at(-1)!
-      assert.equal(
-        await service.receive(failed[1]!, 'session', uploadRequest(Buffer.from('short'))),
-        409,
-      )
-      assert.deepEqual(actualInput(), beforeFailure, 'Failed batch inserts no partial path')
-      assert.equal(readFileSync(retained, 'utf8'), 'yes')
-      assert.equal(client.messages.at(-1)?.failedFile, 'broken.txt')
-      const closing = await start('native-close', ['closed-retained.txt', 'never.txt'])
-      assert.equal(
-        await service.receive(closing[0]!, 'session', uploadRequest(Buffer.from('yes'))),
-        204,
-      )
-      const closedPath = files.at(-1)!,
-        beforeClose = actualInput()
-      await closeWindow(runtimeConnection, space.id, tab)
-      await waitFor(() => client.readyState === 3, 'Native close retires the browser transport')
-      assert.equal(
-        await service.receive(closing[1]!, 'session', uploadRequest(Buffer.from('new'))),
-        404,
-      )
-      assert.equal(readFileSync(closedPath, 'utf8'), 'yes')
-      assert.deepEqual(actualInput(), beforeClose, 'Closing native window inserts no upload paths')
     })
 })

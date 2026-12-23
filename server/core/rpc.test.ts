@@ -15,7 +15,7 @@ const hello = {
   methods: ['terminal.list', 'terminal.attach', 'events.subscribe', 'doc.get'],
   features: ['framed', 'attach', 'events', 'resize_notifications'],
 }
-const delay = (ms = 5) => sleep(ms)
+const settle = () => sleep(5)
 function encoded(
   channel: number,
   kind: number,
@@ -135,7 +135,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     seen.push(data.toString())
     await gate
   })
-  await delay()
+  await settle()
   assert.deepEqual(seen, ['resize:81:23', '\x18\x1b[2J中文 frame'])
   assert.equal(
     f.received.some((frame) => frame.kind === 1),
@@ -148,7 +148,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     'a slow stream does not block RPC',
   )
   release()
-  await delay()
+  await settle()
   assert.equal(
     f.received.find((frame) => frame.channel === 1 && frame.kind === 1)?.data.readUInt32LE(),
     Buffer.byteLength('\x18\x1b[2J中文 frame'),
@@ -156,7 +156,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
   attached.stream.write(Buffer.from([0, 128, 255]))
   attached.stream.resize(100, 30)
   attached.stream.focus(true)
-  await delay()
+  await settle()
   assert.deepEqual(
     f.received.find((frame) => frame.channel === 1 && frame.kind === 0)?.data,
     Buffer.from([0, 128, 255]),
@@ -170,7 +170,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     [1],
   )
   attached.stream.close()
-  await delay()
+  await settle()
   assert(
     f.received.some((frame) => frame.channel === 1 && frame.kind === 2),
     'detach is CLOSE, never terminal.kill',
@@ -212,12 +212,12 @@ test('core events wait for initial snapshot application and parse fragmented Uni
   })
   assert.equal(subscription.snapshot.seq, 3)
   assert.equal(subscription.snapshot.terminals[0]!.address, 't7')
-  await delay()
+  await settle()
   assert.deepEqual(events, [])
   assert(!f.received.some((frame) => frame.channel === 2 && frame.kind === 1))
   subscription.start()
   subscription.start()
-  await delay()
+  await settle()
   assert.deepEqual(events, ['event:4:{"title":"中文"}', 'heartbeat:4:undefined'])
   assert.equal(
     f.received
@@ -263,7 +263,7 @@ test('core RPC retains error kinds, times out unanswered calls and cancels orpha
   abort.abort()
   await assert.rejects(pending, { name: 'AbortError' })
   await assert.rejects(rpc.call('doc.get'), /cancelled/u)
-  await delay()
+  await settle()
   assert.equal(
     f.sockets.size,
     0,
@@ -313,7 +313,7 @@ test('core channels preserve output before exit and reject truncated final frame
   const { stream } = await rpc.attach({ terminal: 't1' }),
     observed: string[] = []
   stream.onData(async (data) => {
-    await delay()
+    await settle()
     observed.push(data.toString())
   })
   const closed = new Promise<void>((resolve) =>

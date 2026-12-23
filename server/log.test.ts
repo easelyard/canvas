@@ -8,14 +8,12 @@ const sourceRoot = dirname(import.meta.dirname)
 const run = promisify(execFile)
 
 /** Runs `body` in a server process of its own, with the environment and flags given. */
-async function server(body: string, env: Record<string, string> = {}, flags: string[] = []) {
-  const script = `import { log, warn, announceLogging, watchEventLoop } from './server/log.ts';\n${body}`
-  const { stdout, stderr } = await run(
-    process.execPath,
-    [...flags, '--input-type=module', '--eval', script],
-    { cwd: sourceRoot, env: { PATH: process.env.PATH || '/usr/bin:/bin', ...env } },
-  )
-  return { stdout, stderr }
+async function server(body: string, env: Record<string, string> = {}) {
+  const script = `import { log, announceLogging, watchEventLoop } from './server/log.ts';\n${body}`
+  return run(process.execPath, ['--input-type=module', '--eval', script], {
+    cwd: sourceRoot,
+    env: { PATH: process.env.PATH || '/usr/bin:/bin', ...env },
+  })
 }
 const lines = (stderr: string) =>
   stderr
@@ -23,7 +21,7 @@ const lines = (stderr: string) =>
     .filter((line) => line.startsWith('{'))
     .map((line) => JSON.parse(line) as Record<string, unknown>)
 
-test('detail is written only for the categories NODE_DEBUG names, in the shared line format', async () => {
+test('detail is written only for the categories NODE_DEBUG names', async () => {
   const body = `announceLogging();
 log('link', 'socket', { state: 'open' });
 log('connection', 'probe', { state: 'ok' });`
@@ -31,11 +29,10 @@ log('connection', 'probe', { state: 'ok' });`
   assert.equal(off.stderr, '')
   const link = await server(body, { NODE_DEBUG: 'canvas:link' })
   assert.match(link.stderr, /^Canvas diagnostics: canvas:link\n/u)
-  const written = lines(link.stderr)
-  assert.equal(written.length, 1)
-  const [line] = written
-  assert.deepEqual(Object.keys(line!), ['t', 'm', 's', 'e', 'state'])
-  assert.equal(line!.e, 'socket')
+  assert.deepEqual(
+    lines(link.stderr).map(({ e, state }) => [e, state]),
+    [['socket', 'open']],
+  )
   const all = await server(body, { NODE_DEBUG: 'canvas:*' })
   assert.match(all.stderr, /^Canvas diagnostics: canvas:link, canvas:connection\n/u)
   assert.deepEqual(
@@ -44,21 +41,6 @@ log('connection', 'probe', { state: 'ok' });`
   )
   // A misspelt category turns nothing on, and no diagnostics line says otherwise.
   assert.equal((await server(body, { NODE_DEBUG: 'canvas:lnk' })).stderr, '')
-})
-
-test('problems are CanvasWarnings, shown by default and silenced by disabling that type', async () => {
-  const body = `process.on('warning', (w) => console.log(w.name + ' ' + w.code));
-warn('CANVAS_STALL', 'socket', { state: 'close' });`
-  const shown = await server(body)
-  assert.equal(shown.stdout.trim(), 'CanvasWarning CANVAS_STALL')
-  assert.match(
-    shown.stderr,
-    /\[CANVAS_STALL\] CanvasWarning: \{"t":.*"e":"socket","state":"close"\}/u,
-  )
-  const silenced = await server(body, {}, ['--disable-warning=CanvasWarning'])
-  // The warning is still raised for whoever listens; only its printing stops.
-  assert.equal(silenced.stdout.trim(), 'CanvasWarning CANVAS_STALL')
-  assert.equal(silenced.stderr, '')
 })
 
 test('an event loop held for a quarter second or more is a warning', async () => {

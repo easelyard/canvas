@@ -5,18 +5,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import {
-  Store,
-  type Canvas,
-  type ComposerView,
-  type NoteNode,
-  type Connection,
-  type Runtime,
-} from './state.ts'
+import { Store, type Canvas, type ComposerView, type NoteNode } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { divider } from '../shared/sections.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
-import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
+import { testCanvasId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
@@ -30,23 +24,14 @@ function fixture(t: TestContext) {
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const connection = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Fixture',
-    transport: 'local',
-  })
-  const runtime = store.put<Runtime>('runtime', {
-    id: testRuntimeId(),
-    connectionId: connection.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  })
+  const runtime = createTestRuntime(store, createTestConnection(store))
   const note = createTestNote(store, { title: 'A', content: 'A' })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Canvas',
     nodes: [note],
   })
+  const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'W')
   let changes = 0
   store.on('change', () => changes++)
   /** `mark` is the page and the sequence number of its write; none sends no header. */
@@ -67,7 +52,8 @@ function fixture(t: TestContext) {
     noteId: note.id,
     notePath: `/api/notes/${note.id}`,
     canvas: `/api/canvases/${canvas.id}`,
-    composer: `/api/terminals/${store.registerTerminal(runtime.id, 'space', 'window', 'W')}/composer`,
+    terminalId,
+    composer: `/api/terminals/${terminalId}/composer`,
     note: () =>
       store
         .canvasView(store.get<Canvas>('canvas', canvas.id)!)
@@ -118,14 +104,6 @@ test('concurrent appends survive autosave, overlapping rewrites stay in separate
   )
 })
 
-test('writes from different pages can continue from the last stored text', async (t) => {
-  const f = fixture(t),
-    path = f.notePath
-  await f.patch(path, { base: 'A', content: 'first page' }, 'first.9')
-  await f.patch(path, { base: 'first page', content: 'second page' }, 'second.1')
-  assert.equal(f.note().content, 'second page')
-})
-
 test('a layout write that a newer one from its page overtook is acknowledged and ignored', async (t) => {
   const f = fixture(t),
     path = `${f.canvas}/layout`
@@ -146,9 +124,8 @@ test('a layout write that a newer one from its page overtook is acknowledged and
 
 test('a window size shared by two canvases is ordered across them', async (t) => {
   const f = fixture(t)
-  const runtimeId = f.store.list<Runtime>('runtime')[0]!.id
   const card = {
-    id: f.store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
+    id: f.terminalId,
     type: 'terminal' as const,
     x: 0,
     y: 0,

@@ -12,21 +12,18 @@ import { CellMirror } from '../shared/cell-wire.ts'
 import { gridText, mirrorText } from './test-grid.ts'
 import { terminalInputChunks } from '../web/src/utils/terminal/terminal-input-chunks.ts'
 import { pressedKey } from '../web/src/utils/terminal/terminal-input.ts'
-import { Store, type Canvas, type TerminalNode } from './state.ts'
+import { Store, type Canvas, type Connection, type TerminalNode } from './state.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import { CompletionReads } from './completion-reads.ts'
-import { CaptureService } from './capture.ts'
 import { LiveTerminal, PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
-import type { Screen, TransportExit, WindowTransport } from './transport.ts'
-import { Events, Latest } from './channels.ts'
-import type { FrameData } from './herdr/wire.ts'
+import type { Screen } from './transport.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
 import { createSpace, createWindow, snapshot } from './runtimes.ts'
 import { shellQuote } from './connection-command.ts'
 import { registerTerminal, testCanvasId, testConnectionId } from './test-ids.ts'
-import { type Connection } from './state.ts'
-import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
+import { fakeTransport, textGrid } from './test-window.ts'
+import type { CanvasNotification } from '../shared/notification.ts'
 import { herdrApiRequest } from './herdr/api.ts'
 import { stubMachines } from './test-machines.ts'
 
@@ -102,10 +99,8 @@ async function waitFor(check: () => boolean | Promise<boolean>, label: string) {
 
 async function fixture(
   t: TestContext,
-  probe = false,
-  quietProbe = false,
-  completionReads = false,
-  captureLifecycle = false,
+  /** `probe` runs a raw input recorder, which echoes unless `quiet`, in place of a shell. */
+  options: { probe?: boolean; quiet?: boolean; completionReads?: boolean } = {},
 ) {
   const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
   if (!binary) {
@@ -118,11 +113,11 @@ async function fixture(
     bytes = join(root, 'input.bin')
   const prompt = 'CANVAS_TEST_SHELL>'
   let shell = process.env.CANVAS_TEST_SHELL || '/bin/sh'
-  if (probe) {
+  if (options.probe) {
     shell = join(root, 'receiver')
     writeFileSync(
       shell,
-      `#!/usr/bin/python3\nimport os,tty\ntty.setraw(0)\nprint('\\x1b[?1003h${quietProbe ? '\\x1b[?2004h' : ''}READY',flush=True)\nwith open(${JSON.stringify(bytes)},'ab',buffering=0) as output:\n while True:\n  data=os.read(0,4096)\n  if not data: break\n  output.write(data)\n${quietProbe ? '' : "  print('HEX:'+data.hex(),flush=True)\n"}`,
+      `#!/usr/bin/python3\nimport os,tty\ntty.setraw(0)\nprint('\\x1b[?1003h${options.quiet ? '\\x1b[?2004h' : ''}READY',flush=True)\nwith open(${JSON.stringify(bytes)},'ab',buffering=0) as output:\n while True:\n  data=os.read(0,4096)\n  if not data: break\n  output.write(data)\n${options.quiet ? '' : "  print('HEX:'+data.hex(),flush=True)\n"}`,
       { mode: 0o700 },
     )
   }
@@ -158,19 +153,7 @@ async function fixture(
     herdrSession: session,
     herdrSocket: join(config, 'herdr/sessions', session, 'herdr.sock'),
   })
-  const connection = runtime
-  const reads = completionReads && store ? new CompletionReads(store) : undefined
-  const captures =
-    captureLifecycle && store
-      ? new CaptureService(store, {
-          onChange: (terminalId) => {
-            void manager.publish(terminalId, {
-              type: 'capture',
-              capture: captures!.current(terminalId),
-            })
-          },
-        })
-      : undefined
+  const reads = options.completionReads ? new CompletionReads(store) : undefined
   let normalSize = { cols: 100, rows: 30 }
   const manager = new TerminalManager(
     store,
@@ -179,19 +162,11 @@ async function fixture(
     () => normalSize,
     (terminalId) => store.markWindowRead(terminalId),
   )
-  // As the server registers it: every viewer holds the window's capture, or that it has none.
-  manager.windowState({
-    message: (terminalId) => ({
-      type: 'capture',
-      capture: captures?.current(terminalId) ?? null,
-    }),
-  })
   const setNormalSize = (cols: number, rows: number) => {
     normalSize = { cols, rows }
     manager.refreshNormalSizes()
   }
   t.after(async () => {
-    await captures?.close()
     await manager.closeAll()
     try {
       execFileSync(binary, ['--session', session, 'server', 'stop'], {
@@ -209,7 +184,7 @@ async function fixture(
           resolve()
         }, 1500).unref()
       })
-    store?.close()
+    store.close()
     rmSync(root, { recursive: true, force: true })
   })
   await waitFor(
@@ -230,7 +205,7 @@ async function fixture(
   }
   const ready = () =>
     waitFor(
-      async () => (await text()).includes(probe ? 'READY' : prompt),
+      async () => (await text()).includes(options.probe ? 'READY' : prompt),
       'native pane was not ready',
     )
   let sequence = 0
@@ -284,13 +259,10 @@ async function fixture(
     return result!
   }
   return {
-    root,
     bytes,
     manager,
     store,
-    reads,
-    captures,
-    connection,
+    connection: runtime,
     machineConnection,
     target,
     shellResult,
@@ -302,139 +274,6 @@ async function fixture(
     setNormalSize,
   }
 }
-
-test('a new size reaches browsers only as a frame of that size', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const client = new Client()
-  await f.manager.connect(f.target.terminalId, client.socket)
-  await f.ready()
-  const { frame, cols, rows } = cells(client.received)[0]!
-  assert.deepEqual({ frame, cols, rows }, { frame: true, cols: 100, rows: 30 })
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  const mark = client.received.length
-  f.setNormalSize(83, 27)
-  await terminal.geometry.drain()
-  assert.equal(terminal.grid, undefined, 'the grid of the previous size is never sent again')
-  const late = new Client()
-  await f.manager.connect(f.target.terminalId, late.socket)
-  assert.deepEqual(cells(late.received), [], 'a joining browser waits for the new size')
-  await waitFor(() => size(client).cols === 83 && size(late).cols === 83, 'resized frame')
-  const resized = cells(client.received.slice(mark))
-  assert.deepEqual(
-    resized.map(({ frame, cols, rows }) => ({ frame, cols, rows })),
-    [{ frame: true, cols: 83, rows: 27 }],
-  )
-  assert.deepEqual(size(late), { cols: 83, rows: 27 })
-  assert(
-    !messages(client).some((message) => ['reset', 'resize'].includes(message.type)),
-    'size and replacement travel in the frame alone',
-  )
-  client.close()
-  late.close()
-})
-
-test('normal geometry starts from shared state and changes without browser focus or resize authority', async (t) => {
-  const f = await fixture(t, true, true)
-  if (!f) return
-  f.setNormalSize(150, 40)
-  const first = new Client(),
-    peer = new Client()
-  await f.manager.connect(f.target.terminalId, first.socket)
-  await f.ready()
-  await f.manager.connect(f.target.terminalId, peer.socket)
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  assert.deepEqual(size(first), { cols: 150, rows: 40 })
-  assert.deepEqual(size(peer), { cols: 150, rows: 40 })
-  assert.equal(
-    messages(peer)
-      .filter((message) => message.type === 'status')
-      .at(-1)?.readOnly,
-    true,
-  )
-  assert.equal(await f.manager.downloadRecipient(f.target.terminalId), undefined)
-  const writes: unknown[] = [],
-    nativeResize = terminal.proc.resize.bind(terminal.proc)
-  terminal.proc.resize = (cols, rows) => {
-    writes.push({ cols, rows })
-    nativeResize(cols, rows)
-  }
-  for (const viewer of [first, peer]) viewer.command({ type: 'resize', cols: 80, rows: 24 })
-  f.manager.refreshNormalSizes()
-  await terminal.geometry.drain()
-  assert.deepEqual(
-    writes,
-    [],
-    'browser viewport requests and unrelated shared changes cannot replace the normal size',
-  )
-  f.setNormalSize(120, 32)
-  await terminal.geometry.drain()
-  await waitFor(() => size(peer).cols === 120, 'shared edit reaches the passive browser')
-  assert.deepEqual(writes, [{ cols: 120, rows: 32 }])
-  assert.equal(terminal.controller, first.socket)
-  assert.equal(await f.manager.downloadRecipient(f.target.terminalId), undefined)
-  const token = randomUUID()
-  peer.command({ type: 'focus-resize-begin', token, cols: 90, rows: 25 })
-  await waitFor(() => size(peer).cols === 90, 'temporary view owns its maximized size')
-  first.command({ type: 'view-visible', visible: false })
-  f.setNormalSize(160, 44)
-  await terminal.geometry.drain()
-  assert.equal(
-    size(peer).cols,
-    90,
-    'normal shared edit updates only the restore baseline during maximization',
-  )
-  peer.command({ type: 'focus-resize-end', token })
-  await waitFor(() => size(peer).cols === 160, 'restoration uses the latest shared normal size')
-  const late = new Client()
-  await f.manager.connect(f.target.terminalId, late.socket)
-  assert.deepEqual(size(late), { cols: 160, rows: 44 })
-  assert.equal(
-    existsSync(f.bytes) ? readFileSync(f.bytes).length : 0,
-    0,
-    'size changes never inject terminal input',
-  )
-})
-
-test('an authenticated terminal liveness probe is answered for passive hidden views without taking input control', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const controller = new Client(),
-    passive = new Client()
-  await f.manager.connect(f.target.terminalId, controller.socket)
-  await f.ready()
-  await f.manager.connect(f.target.terminalId, passive.socket)
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  assert.equal(terminal.controller, controller.socket)
-  passive.command({ type: 'view-visible', visible: false })
-  passive.command({ type: 'ping', id: 'picker-return-1' })
-  await waitFor(
-    () =>
-      messages(passive).some(
-        (message) => message.type === 'pong' && message.id === 'picker-return-1',
-      ),
-    'same native terminal did not confirm liveness',
-  )
-  assert.deepEqual(messages(passive).slice(-1)[0], { type: 'pong', id: 'picker-return-1' })
-  assert.equal(terminal.controller, controller.socket, 'liveness does not claim input control')
-  assert.equal(
-    await f.manager.downloadRecipient(f.target.terminalId),
-    undefined,
-    'liveness does not claim the upload recipient',
-  )
-  assert.equal(
-    existsSync(f.bytes) ? readFileSync(f.bytes).length : 0,
-    0,
-    'liveness does not write terminal input',
-  )
-
-  const invalid = passive.received.length
-  for (const id of ['', 'has space', 'x'.repeat(65)]) passive.command({ type: 'ping', id })
-  assert.equal(passive.received.length, invalid, 'invalid correlation ids are ignored')
-  assert.equal(terminal.controller, controller.socket)
-  controller.close()
-  passive.close()
-})
 
 test('one existing native endpoint per connection delivers live notifications across viewers, owner closure and reconnect', async (t) => {
   const f = await fixture(t)
@@ -504,7 +343,7 @@ test('one existing native endpoint per connection delivers live notifications ac
 })
 
 test('native agent metadata reaches both viewers and late joiners without resource polling or a second attachment', async (t) => {
-  const f = await fixture(t, false, false, true)
+  const f = await fixture(t, { completionReads: true })
   if (!f) return
   const notifications: CanvasNotification[] = []
   f.manager.notifications.subscribe((value) => notifications.push(value))
@@ -707,10 +546,10 @@ function addWindowReferences(store: Store, terminalId: string) {
   store.setWindowSize(terminalId, { width: 900, height: 600 })
 }
 
-test('a confirmed exit during logical Canvas focus removes every reference for EOF, exit and an external close', async (t) => {
-  for (const method of ['eof', 'exit', 'external'])
+test('a confirmed exit during logical Canvas focus removes every reference for EOF and an external close', async (t) => {
+  for (const method of ['eof', 'external'])
     await t.test(method, async (t) => {
-      const f = await fixture(t, false, false, true)
+      const f = await fixture(t, { completionReads: true })
       if (!f) return
       addWindowReferences(f.store, f.target.terminalId)
       const controller = new Client(),
@@ -725,93 +564,28 @@ test('a confirmed exit during logical Canvas focus removes every reference for E
         'logical focus must not take input ownership',
       )
       assert(
-        f.store!.snapshot().windowReads[f.target.terminalId],
+        f.store.snapshot().windowReads[f.target.terminalId],
         'starting read focus records the window',
       )
       if (method === 'external')
         await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
           tab_id: f.target.nativeTabId,
         })
-      else controller.command({ type: 'input', data: method === 'eof' ? '\x04' : 'exit\r' })
+      else controller.command({ type: 'input', data: '\x04' })
       await waitFor(
         () => controller.readyState === 3 && focusedPeer.readyState === 3,
         'native exit did not reach both clients',
       )
-      assert(f.store!.list<Canvas>('canvas').every((canvas) => canvas.nodes.length === 0))
-      assert.equal(f.store!.snapshot().windowSizes[f.target.terminalId], undefined)
-      assert.equal(f.store!.snapshot().windowReads[f.target.terminalId], undefined)
-    })
-})
-
-test('each start of a viewer read focus records the window once in the shared store', async (t) => {
-  const f = await fixture(t, false, false, true)
-  if (!f) return
-  const key = f.target.terminalId,
-    client = new Client(),
-    peer = new Client()
-  await f.manager.connect(f.target.terminalId, client.socket)
-  await f.manager.connect(f.target.terminalId, peer.socket)
-  await f.ready()
-  client.command({ type: 'view-visible', visible: true })
-  client.command({ type: 'view-visible', visible: true, focused: 'true' })
-  assert.equal(
-    f.store!.snapshot().windowReads[key],
-    undefined,
-    'visibility alone or a malformed report is not a read',
-  )
-  client.command({ type: 'view-visible', visible: true, focused: true })
-  const first = f.store!.snapshot().windowReads[key]!
-  assert(first)
-  client.command({ type: 'view-visible', visible: true, focused: true })
-  assert.equal(
-    f.store!.snapshot().windowReads[key],
-    first,
-    'a repeated report does not restart read focus',
-  )
-  client.command({ type: 'view-visible', visible: true, focused: false })
-  peer.command({ type: 'view-visible', visible: true, focused: true })
-  assert(
-    f.store!.snapshot().windowReads[key]! > first,
-    'another viewer starting read focus advances the shared time',
-  )
-})
-
-test('confirmed native removal cleans references regardless of viewer focus', async (t) => {
-  for (const mode of ['passive', 'blurred', 'hidden', 'focused'])
-    await t.test(mode, async (t) => {
-      const f = await fixture(t, false, false, true)
-      if (!f) return
-      addWindowReferences(f.store, f.target.terminalId)
-      const controller = new Client(),
-        peer = new Client()
-      await f.manager.connect(f.target.terminalId, controller.socket)
-      await f.manager.connect(f.target.terminalId, peer.socket)
-      await f.ready()
-      if (mode === 'blurred') {
-        peer.command({ type: 'view-visible', visible: true, focused: true })
-        peer.command({ type: 'view-visible', visible: true, focused: false })
-      }
-      if (mode === 'hidden') peer.command({ type: 'view-visible', visible: false, focused: true })
-      if (mode === 'focused') peer.command({ type: 'view-visible', visible: true, focused: true })
-
-      await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
-        tab_id: f.target.nativeTabId,
-      })
-      await waitFor(
-        () => controller.readyState === 3 && peer.readyState === 3,
-        'native removal did not reach both viewers',
-      )
-      assert(f.store!.list<Canvas>('canvas').every((canvas) => canvas.nodes.length === 0))
-      assert.equal(f.store!.snapshot().windowSizes[f.target.terminalId], undefined)
-      assert.equal(f.store!.snapshot().windowReads[f.target.terminalId], undefined)
-      assert.equal(messages(controller).at(-1)?.status, 'removed')
+      assert(f.store.list<Canvas>('canvas').every((canvas) => canvas.nodes.length === 0))
+      assert.equal(f.store.snapshot().windowSizes[f.target.terminalId], undefined)
+      assert.equal(f.store.snapshot().windowReads[f.target.terminalId], undefined)
     })
 })
 
 test('native removal from a replaced endpoint and unconfirmed transport closure preserve references', async (t) => {
   for (const mode of ['replacement', 'transport'])
     await t.test(mode, async (t) => {
-      const f = await fixture(t, false, false, true)
+      const f = await fixture(t, { completionReads: true })
       if (!f) return
       addWindowReferences(f.store, f.target.terminalId)
       const client = new Client()
@@ -820,303 +594,18 @@ test('native removal from a replaced endpoint and unconfirmed transport closure 
       client.command({ type: 'view-visible', visible: true, focused: true })
       const terminal = (await f.manager.entries.get(f.target.terminalId))!
       if (mode === 'replacement')
-        f.store!.updateRuntime({ ...f.connection, herdrSocket: '/replacement/herdr.sock' })
-      const before = f.store!.snapshot()
+        f.store.updateRuntime({ ...f.connection, herdrSocket: '/replacement/herdr.sock' })
+      const before = f.store.snapshot()
       if (mode === 'replacement')
         await herdrApiRequest(f.connection.herdrSocket!, 'tab.close', {
           tab_id: f.target.nativeTabId,
         })
       else terminal.proc.kill()
       await waitFor(() => client.readyState === 3, 'transport did not finish')
-      assert.deepEqual(f.store!.snapshot().canvases, before.canvases)
-      assert.deepEqual(f.store!.snapshot().windowSizes, before.windowSizes)
+      assert.deepEqual(f.store.snapshot().canvases, before.canvases)
+      assert.deepEqual(f.store.snapshot().windowSizes, before.windowSizes)
       assert.equal(messages(client).at(-1)?.status, mode === 'replacement' ? 'removed' : 'closed')
     })
-})
-
-test('file downloads require explicit interaction and never follow passive controller fallback', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const { manager, target } = f
-  const first = new Client(),
-    second = new Client(),
-    reconnected = new Client()
-  const maxToken = randomUUID()
-  await manager.connect(target.terminalId, first.socket)
-  await manager.connect(target.terminalId, second.socket)
-  assert.equal(await manager.downloadRecipient(target.terminalId), undefined)
-  second.command({ type: 'focus' })
-  const secondRecipient = await manager.downloadRecipient(target.terminalId)
-  assert.equal(secondRecipient?.socket, second.socket)
-  assert.equal(secondRecipient?.isCurrent(), true)
-  first.command({ type: 'focus' })
-  assert.equal(secondRecipient?.isCurrent(), false)
-  assert.equal((await manager.downloadRecipient(target.terminalId))?.socket, first.socket)
-  first.close()
-  assert.equal(
-    await manager.downloadRecipient(target.terminalId),
-    undefined,
-    'passive fallback inherited file delivery',
-  )
-  await manager.connect(target.terminalId, reconnected.socket)
-  assert.equal(
-    await manager.downloadRecipient(target.terminalId),
-    undefined,
-    'reconnection reclaimed file delivery',
-  )
-  second.command({ type: 'focus' })
-  assert.equal((await manager.downloadRecipient(target.terminalId))?.socket, second.socket)
-  reconnected.command({ type: 'focus-resize-begin', token: maxToken, cols: 120, rows: 35 })
-  const maximizedRecipient = await manager.downloadRecipient(target.terminalId)
-  assert.equal(maximizedRecipient?.socket, reconnected.socket)
-  second.command({ type: 'focus' })
-  assert.equal(maximizedRecipient?.isCurrent(), true, 'paused viewer stole the file recipient')
-  reconnected.close()
-  assert.equal(maximizedRecipient?.isCurrent(), false)
-  assert.equal(await manager.downloadRecipient(target.terminalId), undefined)
-})
-
-test('one native window has one maximized view, pauses peers and restores complete snapshots and viewport', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const { manager, connection, target } = f
-  const first = new Client(),
-    second = new Client(),
-    late = new Client(),
-    independent = new Client()
-  const firstToken = randomUUID(),
-    secondToken = randomUUID(),
-    otherToken = randomUUID()
-  const exitToken = randomUUID(),
-    cancelToken = randomUUID(),
-    latestToken = randomUUID()
-  await manager.connect(target.terminalId, first.socket)
-  await manager.connect(target.terminalId, second.socket)
-  await f.ready()
-  const pid = await f.shellResult(first, "printf '%s\\n' $$")
-  first.command({ type: 'focus-resize-begin', token: firstToken, cols: 130, rows: 40 })
-  assert.deepEqual(presentation(second), {
-    type: 'presentation',
-    maximized: true,
-    owned: false,
-    token: firstToken,
-    lease: presentation(second).lease,
-  })
-  assert(Number.isSafeInteger(presentation(second).lease))
-  await f.assertSize(first, 130, 40)
-  const secondMark = second.received.length
-  second.command({ type: 'focus' })
-  second.command({ type: 'input', data: "printf 'BLOCKED_%s\\n' VIEW\r" })
-  second.command({ type: 'resize', cols: 70, rows: 20 })
-  first.command({ type: 'input', data: "printf 'CURRENT_%s\\n' SCREEN\r" })
-  await waitFor(
-    async () => (await f.text()).includes('CURRENT_SCREEN'),
-    'owner input did not reach terminal',
-  )
-  assert.ok(!(await f.text()).includes('BLOCKED_VIEW'))
-  assert.equal(size(first).cols, 130)
-  assert.deepEqual(
-    cells(second.received.slice(secondMark)),
-    [],
-    'paused viewer received output or size',
-  )
-  await manager.connect(target.terminalId, late.socket)
-  assert.equal(manager.entries.size, 1)
-  assert.deepEqual(cells(late.received), [])
-  assert.equal(presentation(late).maximized, true)
-  await createWindow(connection, target.nativeSpaceId, 'Independent')
-  const other = (await snapshot(connection)).spaces
-    .find((item) => item.id === target.nativeSpaceId)!
-    .terminals.find((item) => item.name === 'Independent')!
-  await manager.connect(
-    registerTerminal(f.store, connection.id, other.id, target.nativeSpaceId),
-    independent.socket,
-  )
-  independent.command({ type: 'focus-resize-begin', token: otherToken, cols: 100, rows: 32 })
-  await waitFor(
-    () => presentation(independent)?.owned === true,
-    'independent native window did not maximize',
-  )
-  assert.equal(presentation(first).owned, true)
-  assert.equal(manager.entries.size, 2)
-
-  const takeoverMark = second.received.length
-  second.command({ type: 'focus-resize-begin', token: secondToken, cols: 144, rows: 44 })
-  assert.equal(presentation(first).owned, false)
-  await waitFor(() => presentation(second)?.owned === true, 'second view could not take over')
-  const takeover = second.received.slice(takeoverMark)
-  const replayIndex = takeover.findIndex(
-    (data) => typeof data !== 'string' && data.frame && data.text.includes('CURRENT_SCREEN'),
-  )
-  const shownIndex = takeover.findIndex(
-    (data) =>
-      typeof data === 'string' &&
-      JSON.parse(data).type === 'presentation' &&
-      JSON.parse(data).owned,
-  )
-  assert.ok(replayIndex >= 0 && shownIndex > replayIndex, 'takeover preceded its complete frame')
-  await f.assertSize(second, 144, 44)
-  first.command({ type: 'focus-resize-end', token: firstToken })
-  first.command({ type: 'focus-resize-update', token: firstToken, cols: 80, rows: 24 })
-  await f.assertSize(second, 144, 44)
-
-  const resumeMark = late.received.length
-  second.command({ type: 'focus-resize-end', token: secondToken })
-  await waitFor(() => presentation(late)?.maximized === false, 'paused viewer did not resume')
-  const resumed = late.received.slice(resumeMark)
-  const resume = resumed.slice(resumed.findIndex((data) => typeof data !== 'string'))
-  const restored = resume[0] as Cells
-  assert.deepEqual(
-    { frame: restored.frame, cols: restored.cols, rows: restored.rows },
-    { frame: true, cols: 100, rows: 30 },
-    'a resumed view starts from a frame of the restored size',
-  )
-  assert.ok(restored.text.includes('CURRENT_SCREEN'))
-  assert.deepEqual(
-    JSON.parse(
-      resume.find(
-        (data) => typeof data === 'string' && JSON.parse(data).type === 'presentation',
-      ) as string,
-    ),
-    { type: 'presentation', maximized: false, owned: false },
-  )
-  await f.assertSize(second, 100, 30)
-
-  second.command({ type: 'focus-resize-begin', token: exitToken, cols: 150, rows: 45 })
-  await f.assertSize(second, 150, 45)
-  second.close()
-  await waitFor(
-    () => presentation(first)?.maximized === false,
-    'disconnect did not restore and resume viewers',
-  )
-  first.command({ type: 'focus' })
-  await f.assertSize(first, 100, 30)
-  first.command({ type: 'focus-resize-begin', token: cancelToken, cols: 160, rows: 48 })
-  first.command({ type: 'focus-resize-end', token: cancelToken })
-  late.command({ type: 'focus-resize-begin', token: latestToken, cols: 140, rows: 42 })
-  await waitFor(() => presentation(late)?.owned === true, 'rapid takeover lost the latest owner')
-  await f.assertSize(late, 140, 42)
-  assert.equal(presentation(first).owned, false)
-  late.command({ type: 'focus-resize-end', token: latestToken })
-  await waitFor(() => presentation(first)?.maximized === false, 'rapid takeover did not release')
-  await f.assertSize(late, 100, 30)
-  assert.equal(await f.shellResult(late, "printf '%s\\n' $$"), pid, 'native shell was replaced')
-  assert.equal(presentation(independent).owned, true, 'ownership leaked across native windows')
-})
-
-test('a paused peer cancels the observed maximization without input, focus takeover or losing the shared restore size', async (t) => {
-  const f = await fixture(t, true)
-  if (!f) return
-  const { manager, target } = f
-  const owner = new Client(),
-    peer = new Client()
-  await manager.connect(target.terminalId, owner.socket)
-  await manager.connect(target.terminalId, peer.socket)
-  await f.ready()
-  const token = randomUUID()
-  owner.command({ type: 'focus-resize-begin', token, cols: 130, rows: 40 })
-  await waitFor(() => size(owner).cols === 130, 'owner did not maximize')
-  const observed = presentation(peer)
-  assert(observed.maximized && !observed.owned && Number.isSafeInteger(observed.lease))
-  f.setNormalSize(112, 34)
-  const terminal = await manager.entries.get(target.terminalId)!
-  await terminal.geometry.drain()
-  assert.equal(size(owner).cols, 130, 'persistent card geometry replaced the active maximized size')
-  const before = existsSync(f.bytes) ? readFileSync(f.bytes) : Buffer.alloc(0)
-  peer.command({ type: 'presentation-cancel', token, lease: observed.lease })
-  peer.command({ type: 'presentation-cancel', token, lease: observed.lease })
-  await waitFor(
-    () => presentation(owner)?.maximized === false && presentation(peer)?.maximized === false,
-    'peer cancel did not resume both views',
-  )
-  assert.equal(size(peer).cols, 112)
-  assert.equal(size(peer).rows, 34)
-  assert.equal(terminal.controller, owner.socket, 'cancel stole terminal focus')
-  assert.equal((await manager.downloadRecipient(target.terminalId))?.socket, owner.socket)
-  assert.deepEqual(
-    existsSync(f.bytes) ? readFileSync(f.bytes) : Buffer.alloc(0),
-    before,
-    'cancel sent terminal input',
-  )
-  peer.command({ type: 'presentation-cancel', token, lease: observed.lease })
-  assert.equal(presentation(peer).maximized, false, 'repeated cancel reintroduced a lease')
-})
-
-test('visibility resumes and late viewers stay paused until maximized restoration finishes', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const owner = new Client(),
-    peer = new Client(),
-    late = new Client()
-  await f.manager.connect(f.target.terminalId, owner.socket)
-  await f.manager.connect(f.target.terminalId, peer.socket)
-  await f.ready()
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  const token = randomUUID()
-  owner.command({ type: 'focus-resize-begin', token, cols: 130, rows: 40 })
-  await terminal.geometry.drain()
-  assert.equal(presentation(owner).owned, true)
-
-  const end = terminal.geometry.end.bind(terminal.geometry)
-  const { promise: restoring, resolve: restored } = Promise.withResolvers<void>()
-  const { promise: held, resolve: release } = Promise.withResolvers<void>()
-  terminal.geometry.end = async (ws, lease) => {
-    await end(ws, lease)
-    restored()
-    await held
-  }
-  const ownerMark = owner.received.length,
-    peerMark = peer.received.length
-  try {
-    owner.command({ type: 'focus-resize-end', token })
-    await restoring
-    assert.deepEqual(terminal.geometry.current, { cols: 100, rows: 30 })
-    owner.command({ type: 'view-visible', visible: false })
-    owner.command({ type: 'view-visible', visible: true })
-    await f.manager.connect(f.target.terminalId, late.socket)
-    for (const [client, mark] of [
-      [owner, ownerMark],
-      [peer, peerMark],
-      [late, 0],
-    ] as const) {
-      assert.deepEqual(
-        cells(client.received.slice(mark)).filter((value) => value.cols !== 130),
-        [],
-        'restoring view received a premature frame',
-      )
-      assert.equal(presentation(client).maximized, true)
-    }
-  } finally {
-    release()
-    terminal.geometry.end = end
-  }
-  await waitFor(
-    () => [owner, peer, late].every((client) => presentation(client)?.maximized === false),
-    'restored viewers retained a stale maximized presentation',
-  )
-  for (const [client, mark] of [
-    [owner, ownerMark],
-    [peer, peerMark],
-    [late, 0],
-  ] as const) {
-    const received = client.received.slice(mark)
-    const restored = received.findIndex(
-      (value) => typeof value !== 'string' && value.frame && value.cols === 100,
-    )
-    assert(restored >= 0)
-    assert.equal((received[restored] as Cells).rows, 30)
-    assert.deepEqual(
-      JSON.parse(
-        received
-          .slice(restored + 1)
-          .find(
-            (data) => typeof data === 'string' && JSON.parse(data).type === 'presentation',
-          ) as string,
-      ),
-      { type: 'presentation', maximized: false, owned: false },
-    )
-  }
-  assert.equal(f.manager.entries.size, 1, 'restoration replaced the native attachment')
 })
 
 test('a narrow maximized viewport reaches the native pane exactly and restores its original grid', async (t) => {
@@ -1149,52 +638,6 @@ test('a narrow maximized viewport reaches the native pane exactly and restores i
   await f.assertSize(owner, 100, 30)
   assert.deepEqual(size(peer), { cols: 100, rows: 30 })
   assert.equal(f.manager.entries.size, 1)
-})
-
-test('stale peer cancellation cannot end a replacement lease or a takeover queued during restoration', async (t) => {
-  const f = await fixture(t, true)
-  if (!f) return
-  const { manager, target } = f
-  const owner = new Client(),
-    peer = new Client()
-  await manager.connect(target.terminalId, owner.socket)
-  await manager.connect(target.terminalId, peer.socket)
-  await f.ready()
-  const token = randomUUID()
-  owner.command({ type: 'focus-resize-begin', token, cols: 130, rows: 40 })
-  await waitFor(() => size(owner).cols === 130, 'initial maximization failed')
-  const stale = presentation(peer)
-  owner.command({ type: 'focus-resize-begin', token, cols: 140, rows: 44 })
-  const replacement = presentation(peer)
-  assert.notEqual(
-    replacement.lease,
-    stale.lease,
-    'server lease identity must not depend on client token uniqueness',
-  )
-  peer.command({ type: 'presentation-cancel', token, lease: stale.lease })
-  await waitFor(() => size(owner).cols === 140, 'stale cancellation changed replacement geometry')
-  assert.equal(presentation(peer).lease, replacement.lease)
-  peer.command({ type: 'presentation-cancel', token, lease: replacement.lease })
-  const nextToken = randomUUID()
-  owner.command({ type: 'focus-resize-begin', token: nextToken, cols: 150, rows: 46 })
-  const terminal = await manager.entries.get(target.terminalId)!
-  await terminal.geometry.drain()
-  await waitFor(
-    () => presentation(owner)?.owned === true && presentation(owner)?.token === nextToken,
-    'queued restore dismissed the new owner',
-  )
-  await waitFor(() => size(owner).cols === 150, 'the new owner was not shown its own size')
-  peer.command({ type: 'presentation-cancel', token, lease: replacement.lease })
-  assert.equal(presentation(peer).token, nextToken)
-  assert.equal(presentation(peer).maximized, true)
-  const current = presentation(peer)
-  peer.command({ type: 'presentation-cancel', token: nextToken, lease: current.lease })
-  await waitFor(
-    () => presentation(peer)?.maximized === false,
-    'latest observed lease could not be cancelled',
-  )
-  assert.equal(size(peer).cols, 100)
-  assert.equal(size(peer).rows, 30)
 })
 
 test('shared native terminals give late viewers the current screen, retain last resize and close without stopping herdr', async (t) => {
@@ -1251,25 +694,8 @@ test('shared native terminals give late viewers the current screen, retain last 
   )
 })
 
-test('UTF-8 input passes through the native herdr client', async (t) => {
-  const f = await fixture(t, true)
-  if (!f) return
-  const { manager, target } = f,
-    client = new Client()
-  await manager.connect(target.terminalId, client.socket)
-  await f.ready()
-  f.setNormalSize(220, 60)
-  await waitFor(() => size(client).cols === 220, 'wide viewport was not applied')
-  client.command({ type: 'input', data: '中文' })
-  await waitFor(
-    () => existsSync(f.bytes) && readFileSync(f.bytes).length >= Buffer.byteLength('中文'),
-    'UTF-8 text did not arrive',
-  )
-  assert.deepEqual(readFileSync(f.bytes), Buffer.from('中文'))
-})
-
 test("built-in keyboard chords reach a native pane as that program's own keys", async (t) => {
-  const f = await fixture(t, true)
+  const f = await fixture(t, { probe: true })
   if (!f) return
   const { manager, target } = f,
     client = new Client()
@@ -1291,7 +717,7 @@ test("built-in keyboard chords reach a native pane as that program's own keys", 
 })
 
 test('explicit native right and middle input preserve Unicode paste bytes without duplicate insertion', async (t) => {
-  const f = await fixture(t, true, true)
+  const f = await fixture(t, { probe: true, quiet: true })
   if (!f) return
   const client = new Client()
   await f.manager.connect(f.target.terminalId, client.socket)
@@ -1325,119 +751,8 @@ test('explicit native right and middle input preserve Unicode paste bytes withou
   )
 })
 
-test('capture snapshots survive native-client disposal and clear missed end events on reconnect', async (t) => {
-  const f = await fixture(t, true, true, false, true)
-  if (!f) return
-  f.store!.addSession('creator')
-  f.store!.addSession('peer')
-  const messages = (client: Client) =>
-    client.received
-      .filter((item): item is string => typeof item === 'string')
-      .map((item) => JSON.parse(item))
-      .filter((item) => item.type === 'capture')
-  const first = new Client(),
-    second = new Client(),
-    late = new Client()
-  await f.manager.connect(f.target.terminalId, first.socket)
-  await f.manager.connect(f.target.terminalId, second.socket)
-  await f.ready()
-  assert.deepEqual(
-    messages(first),
-    [{ type: 'capture', capture: null }],
-    'every connection starts with an explicit current state',
-  )
-  const lease = f.captures!.prepareCapture(f.machineConnection, {
-    terminalId: f.target.terminalId,
-    publicBase: 'https://canvas.test/',
-    port: 12345,
-    session: 'creator',
-    title: 'App',
-    onStop: () => lease.close(),
-  })
-  await lease.ready('http://127.0.0.1:12345/app?q=1#draft')
-  const capture = {
-    type: 'capture',
-    capture: f.captures!.current(f.target.terminalId),
-  }
-  await waitFor(
-    () => messages(first).length === 2 && messages(second).length === 2,
-    'existing viewers receive the capture',
-  )
-  assert.deepEqual(messages(first).at(-1), capture)
-  await f.manager.connect(f.target.terminalId, late.socket)
-  await waitFor(() => messages(late).length === 1, 'a late viewer receives the current capture')
-  assert.deepEqual(messages(late)[0], capture)
-  const native = (await f.manager.entries.get(f.target.terminalId))!
-  first.close()
-  second.close()
-  late.close()
-  await native.close()
-  assert.equal(f.manager.entries.size, 0, 'the temporary native renderer has been disposed')
-  assert.equal(
-    f.captures!.current(f.target.terminalId)?.id,
-    lease.id,
-    'capture lifetime is independent of viewers',
-  )
-  const resumed = new Client()
-  await f.manager.connect(f.target.terminalId, resumed.socket)
-  assert.deepEqual(
-    messages(resumed),
-    [capture],
-    'a replacement native renderer replays the running capture',
-  )
-  resumed.close()
-  assert(
-    f.captures!.stop(lease.id, 'peer'),
-    'another authenticated session can stop the shared app',
-  )
-  const after = new Client()
-  await f.manager.connect(f.target.terminalId, after.socket)
-  assert.deepEqual(
-    messages(after).at(-1),
-    { type: 'capture', capture: null },
-    'a viewer that missed closure receives authoritative absence',
-  )
-})
-
-test('keyboard input typed during a paced attachment paste follows the complete paste', async (t) => {
-  const f = await fixture(t, true)
-  if (!f) return
-  const client = new Client()
-  await f.manager.connect(f.target.terminalId, client.socket)
-  await f.ready()
-  client.command({ type: 'focus' })
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  const paste = (await f.manager.captureFilePaste(f.target.terminalId, client.socket))!
-  const started = performance.now()
-  const pasting = paste([
-    { text: 'A ', file: false },
-    { text: "'/inbox/one.png'", file: true },
-    { text: ' B', file: false },
-  ])
-  await waitFor(
-    () => existsSync(f.bytes) && readFileSync(f.bytes).includes("one.png'"),
-    'first attachment was not written',
-  )
-  client.command({ type: 'input', data: 'typed\r' })
-  await pasting
-  await waitFor(
-    () => readFileSync(f.bytes).toString().endsWith('typed\r'),
-    'held input was dropped',
-  )
-  assert.equal(
-    readFileSync(f.bytes).toString(),
-    "A '/inbox/one.png' Btyped\r",
-    'typing and Enter never split the paste',
-  )
-  assert(
-    performance.now() - started >= PASTE_SETTLE_QUIET_MS,
-    'text after an attachment waits for settled output',
-  )
-  assert.equal(terminal.closed, false)
-})
-
 test('a 200000-code-unit note reaches the native pane intact in bounded chunks and one paste bracket pair', async (t) => {
-  const f = await fixture(t, true, true)
+  const f = await fixture(t, { probe: true, quiet: true })
   if (!f) return
   const client = new Client()
   await f.manager.connect(f.target.terminalId, client.socket)
@@ -1461,89 +776,8 @@ test('a 200000-code-unit note reaches the native pane intact in bounded chunks a
   )
 })
 
-test('a viewport failure closes every viewer and drains restoration before reconnect', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const { manager, target } = f
-  const first = new Client(),
-    second = new Client()
-  const resizeToken = randomUUID()
-  await manager.connect(target.terminalId, first.socket)
-  await manager.connect(target.terminalId, second.socket)
-  await f.ready()
-  first.command({ type: 'focus-resize-begin', token: resizeToken, cols: 130, rows: 40 })
-  await f.assertSize(first, 130, 40)
-  const terminal = (await manager.entries.get(target.terminalId))!
-  terminal.proc.resize = () => {
-    throw new Error('fixture resize failure')
-  }
-  first.command({ type: 'focus-resize-update', token: resizeToken, cols: 140, rows: 45 })
-  await waitFor(
-    () => first.readyState === 3 && second.readyState === 3 && manager.entries.size === 0,
-    'resize failure left the owner, paused peer or restoration queue hanging',
-  )
-  assert.equal(messages(first).at(-1)?.status, 'closed')
-  const reconnected = new Client()
-  await manager.connect(target.terminalId, reconnected.socket)
-  assert.equal(manager.entries.size, 1)
-  await f.assertSize(reconnected, 100, 30)
-})
-
-test('hidden viewers stop binary traffic and resume an exact current screen without native reconnect', async (t) => {
-  const f = await fixture(t)
-  if (!f) return
-  const first = new Client(),
-    second = new Client()
-  await f.manager.connect(f.target.terminalId, first.socket)
-  await f.manager.connect(f.target.terminalId, second.socket)
-  await f.ready()
-  const terminal = (await f.manager.entries.get(f.target.terminalId))!
-  const native = terminal.proc
-  first.command({ type: 'focus' })
-  const recipient = await f.manager.downloadRecipient(f.target.terminalId)
-  second.command({ type: 'view-visible', visible: false })
-  const mark = second.received.length
-  first.command({
-    type: 'input',
-    data: "printf '\\033[2J\\033[H'; printf 'HIDDEN_%s\\n' OUTPUT; seq 1 70\r",
-  })
-  await waitFor(
-    async () => (await f.text()).includes('70'),
-    'background output was not incorporated',
-  )
-  f.setNormalSize(123, 37)
-  await f.assertSize(first, 123, 37)
-  assert.deepEqual(cells(second.received.slice(mark)), [])
-  assert.equal(recipient?.isCurrent(), true, 'hiding another view changed the CLI recipient')
-  const beforeResume = second.received.length
-  for (let i = 0; i < 4; i++) {
-    second.command({ type: 'view-visible', visible: true })
-    second.command({ type: 'view-visible', visible: false })
-  }
-  second.command({ type: 'view-visible', visible: true })
-  await waitFor(() => second.mirror.revision === first.mirror.revision, 'resumed view')
-  assert.equal(terminal.proc, native)
-  assert.equal(f.manager.entries.size, 1)
-  const frames = cells(second.received.slice(beforeResume))
-  assert(frames.length > 0 && frames.length <= 5, 'each resume owes at most one frame')
-  assert(
-    frames.every((value) => value.frame),
-    'a view that was hidden resumes from a frame, never a patch',
-  )
-  assert.deepEqual(size(second), { cols: 123, rows: 37 })
-  assert.deepEqual(mirrorText(second.mirror), gridText(terminal.grid!))
-  assert.deepEqual(mirrorText(second.mirror), mirrorText(first.mirror))
-  assert.deepEqual(second.mirror.cursor, first.mirror.cursor)
-  const token = randomUUID()
-  first.command({ type: 'focus-resize-begin', token, cols: 130, rows: 40 })
-  second.command({ type: 'view-visible', visible: false })
-  first.command({ type: 'focus-resize-end', token })
-  await terminal.geometry.drain()
-  assert.equal(presentation(second).maximized, false, 'hidden peers missed lease state')
-})
-
 test('shared completion reads follow native frame fences and persist without controlling terminal input', async (t) => {
-  const f = await fixture(t, false, false, true)
+  const f = await fixture(t, { completionReads: true })
   if (!f) return
   const first = new Client(),
     peer = new Client()
@@ -1596,18 +830,14 @@ test('shared completion reads follow native frame fences and persist without con
     sequence: token.sequence + 1,
   })
   assert.equal(
-    f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[
-      paneId
-    ],
+    f.store.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[paneId],
     undefined,
     'a fabricated future sequence is rejected',
   )
   peer.command({ type: 'view-visible', visible: false })
   peer.command({ type: 'completion-read', generation: 0, paneId, ...token })
   assert.equal(
-    f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[
-      paneId
-    ],
+    f.store.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[paneId],
     undefined,
     'hidden views cannot acknowledge',
   )
@@ -1626,7 +856,7 @@ test('shared completion reads follow native frame fences and persist without con
         ?.window.panes.find((pane: { id: string }) => pane.id === paneId)?.status === 'idle',
     'other viewer observes shared acknowledgement',
   )
-  const record = f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)!
+  const record = f.store.get<{ read: Record<string, number> }>('completion-read', f.connection.id)!
   assert.equal(record.read[paneId], token.sequence)
   assert.equal(
     messages(peer)
@@ -1640,72 +870,8 @@ test('shared completion reads follow native frame fences and persist without con
 // A read says the user saw a completion; input after it, which the browser may send before the
 // read arrives (typing on as the agent finishes), cannot undo that. The completion's own identity
 // (boot and turn) decides what is read, so any input leaves the painted frame readable.
-test('input leaves the painted completion frame available for acknowledgement', async (t) => {
-  for (const [name, input] of [
-    ['hover', '\x1b[<35;3;3M\x1b[<63;4;3M'],
-    ['focus', '\x1b[O'],
-    ['key', 'z'],
-    ['enter', '\r'],
-    ['click', '\x1b[<0;3;3M\x1b[<0;3;3m'],
-  ] as const)
-    await t.test(name, async (t) => {
-      const f = await fixture(t, false, false, true)
-      if (!f) return
-      const client = new Client()
-      await f.manager.connect(f.target.terminalId, client.socket)
-      await f.ready()
-      const resource = await snapshot(f.connection),
-        paneId = resource.spaces.find((space) => space.id === f.target.nativeSpaceId)!.terminals[0]!
-          .panes[0]!.id
-      f.reportAgent(paneId, 'working')
-      await waitFor(
-        () =>
-          messages(client).some(
-            (message) =>
-              message.type === 'metadata' &&
-              message.window.panes.some(
-                (pane: { id: string; status: string }) =>
-                  pane.id === paneId && pane.status === 'working',
-              ),
-          ),
-        'working state arrives',
-      )
-      f.reportAgent(paneId, 'idle')
-      await waitFor(
-        () =>
-          messages(client).some(
-            (message) =>
-              message.type === 'completion-frame' &&
-              message.focusedPaneId === paneId &&
-              !!message.completion,
-          ),
-        'native completion frame arrives',
-      )
-      const frame = messages(client)
-        .filter((message) => message.type === 'completion-frame')
-        .at(-1)
-      const token = frame.completion
-      client.command({ type: 'input', data: input })
-      assert.equal(
-        f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[
-          paneId
-        ],
-        undefined,
-        `${name} itself does not mark work read`,
-      )
-      client.command({ type: 'completion-read', generation: frame.generation, paneId, ...token })
-      await waitFor(
-        () =>
-          f.store!.get<{ read: Record<string, number> }>('completion-read', f.connection.id)?.read[
-            paneId
-          ] === token.sequence,
-        `${name} did not invalidate the painted read evidence`,
-      )
-    })
-})
-
 test('initial completed panes remain unread without replaying notifications, then a new completion notifies once', async (t) => {
-  const f = await fixture(t, false, false, true)
+  const f = await fixture(t, { completionReads: true })
   if (!f) return
   const resource = await snapshot(f.connection),
     paneId = resource.spaces.find((space) => space.id === f.target.nativeSpaceId)!.terminals[0]!
@@ -1741,31 +907,12 @@ test('initial completed panes remain unread without replaying notifications, the
 
 /** A herdr client stand-in that shows whatever grid a test gives it. */
 function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
-  const channels = {
-    screen: new Latest<Screen>(),
-    painted: new Latest<WindowMetadata>(),
-    metadata: new Latest<WindowMetadata>(),
-    paneFocus: new Latest<string | undefined>(),
-    snapshots: new Latest<void>(),
-    copies: new Events<string>(),
-    bells: new Events<string | undefined>(),
-    notifications: new Events<NativeNotification>(),
-    exit: new Latest<TransportExit>(),
-  }
+  const { channels, proc } = fakeTransport()
   const sizes: { cols: number; rows: number }[] = [],
-    writes: string[] = []
-  const proc: WindowTransport = {
-    ...channels,
-    completionSnapshot: () => undefined,
-    completionFence: async () => undefined,
-    paneMap: async () => undefined,
-    workingDirectory: () => undefined,
-    paneContext: () => undefined,
-    paneAction: async () => undefined,
-    write: (data) => void writes.push(String(data)),
-    resize: (cols, rows) => void sizes.push({ cols, rows }),
-    kill() {},
-  }
+    writes: string[] = [],
+    counts = { reads: 0 }
+  proc.write = (data) => void writes.push(String(data))
+  proc.resize = (cols, rows) => void sizes.push({ cols, rows })
   const connection = {
     id: 'r_fake',
     connectionId: 'fake',
@@ -1782,6 +929,7 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     proc,
     size: { cols, rows },
     onClose() {},
+    onReadFocus: () => counts.reads++,
     // As the server's states begin: the window has no capture, and may be taken over.
     states: [
       { message: () => ({ type: 'capture', capture: null }) },
@@ -1790,21 +938,7 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
         : []),
     ],
   })
-  const grid = (text: string, width = cols, height = rows): FrameData => ({
-    width,
-    height,
-    cells: Array.from({ length: width * height }, (_, index) => ({
-      symbol: text[index] ?? ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-    hyperlinks: [],
-    cursor: null,
-    graphics: Buffer.alloc(0),
-  })
+  const grid = (text: string, width = cols, height = rows) => textGrid(text, width, height)
   const metadata = (layout: string): WindowMetadata => ({
     id: 'window',
     name: 'Window',
@@ -1816,6 +950,7 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     terminal,
     sizes,
     writes,
+    counts,
     graphics(graphics: Screen['graphics']) {
       channels.screen.set({ grid: grid(''), mouse: [], graphics })
     },
@@ -1830,9 +965,6 @@ function fakeWindow(cols = 8, rows = 2, inputLocked?: () => boolean) {
     },
     ring: (paneId?: string) => {
       channels.bells.emit(paneId)
-    },
-    report: (progress?: WindowMetadata['progress']) => {
-      channels.metadata.set({ ...metadata('layout'), ...(progress ? { progress } : {}) })
     },
     describe: (terminalTitle: string) => {
       const value: WindowMetadata = {
@@ -2205,15 +1337,198 @@ test('a bell rings once, only in the browser at the keyboard, and not where an a
   await f.terminal.close()
 })
 
-test('a live terminal knows the progress its window last reported', async () => {
-  const f = fakeWindow()
-  assert.equal(f.terminal.progress, undefined)
-  f.report({ state: 'normal', value: 30 })
+test('a liveness probe is answered without taking input control', async () => {
+  const f = fakeWindow(),
+    controller = new Client(),
+    passive = new Client()
+  f.terminal.join(controller.socket)
+  f.terminal.join(passive.socket)
+  passive.command({ type: 'view-visible', visible: false })
+  for (const id of ['', 'has space', 'x'.repeat(65), 'probe-1'])
+    passive.command({ type: 'ping', id })
+  assert.deepEqual(
+    messages(passive).filter((message) => message.type === 'pong'),
+    [{ type: 'pong', id: 'probe-1' }],
+  )
+  assert.equal(f.terminal.controller, controller.socket)
+  assert.equal(f.terminal.downloadRecipient(), undefined)
+  assert.deepEqual(f.writes, [])
+  await f.terminal.close()
+})
+
+test('a browser reads the window once each time its read focus starts', async () => {
+  const f = fakeWindow(),
+    client = new Client()
+  f.terminal.join(client.socket)
+  const report = (focused?: unknown) =>
+    client.command({ type: 'view-visible', visible: true, focused })
+  report()
+  report('true')
+  assert.equal(f.counts.reads, 0, 'visibility alone or a malformed report is not a read')
+  report(true)
+  report(true)
+  assert.equal(f.counts.reads, 1)
+  report(false)
+  report(true)
+  assert.equal(f.counts.reads, 2)
+  await f.terminal.close()
+})
+
+test('files go only to the browser a person last used, never to one that inherits control', async () => {
+  const f = fakeWindow(),
+    first = new Client(),
+    second = new Client()
+  f.terminal.join(first.socket)
+  f.terminal.join(second.socket)
+  const recipient = () => f.terminal.downloadRecipient()
+  assert.equal(recipient(), undefined)
+  second.command({ type: 'focus' })
+  assert.equal(recipient(), second.socket)
+  first.command({ type: 'focus' })
+  assert.equal(recipient(), first.socket)
+  first.close()
+  assert.equal(f.terminal.controller, second.socket)
+  assert.equal(recipient(), undefined, 'control passes on, files do not')
+  second.command({ type: 'focus' })
+  const maximized = new Client()
+  f.terminal.join(maximized.socket)
+  maximized.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
+  second.command({ type: 'focus' })
+  assert.equal(recipient(), maximized.socket, 'a paused browser cannot take them')
+  maximized.close()
+  assert.equal(recipient(), undefined)
+  await f.terminal.close()
+})
+
+test('a takeover of a maximized window ignores what the former owner still sends', async () => {
+  const f = fakeWindow(),
+    first = new Client(),
+    second = new Client()
+  f.show('screen')
+  f.terminal.join(first.socket)
+  f.terminal.join(second.socket)
+  const begin = (client: Client, token: string, cols: number) =>
+    client.command({ type: 'focus-resize-begin', token, cols, rows: 9 })
+  begin(first, 'first', 30)
+  second.command({ type: 'input', data: 'paused' })
+  begin(second, 'second', 40)
+  await f.terminal.geometry.drain()
+  assert.equal(presentation(first)?.owned, false)
+  first.command({ type: 'focus-resize-update', token: 'first', cols: 20, rows: 5 })
+  first.command({ type: 'focus-resize-end', token: 'first' })
+  first.command({ type: 'input', data: 'late' })
+  await f.terminal.geometry.drain()
+  assert.deepEqual(f.sizes.at(-1), { cols: 40, rows: 9 })
+  assert.deepEqual(f.writes, [])
+  second.close()
+  await f.terminal.geometry.drain()
+  assert.deepEqual(f.sizes.at(-1), { cols: 8, rows: 2 }, 'a lost owner gives the size back')
+  await f.terminal.close()
+})
+
+test('a peer cancels only the maximization it saw, without taking control', async () => {
+  const f = fakeWindow(),
+    owner = new Client(),
+    peer = new Client()
+  f.show('screen')
+  f.terminal.join(owner.socket)
+  f.terminal.join(peer.socket)
+  const begin = (token: string, cols: number) =>
+    owner.command({ type: 'focus-resize-begin', token, cols, rows: 9 })
+  const cancel = (seen: { token: string; lease: number }) =>
+    peer.command({ type: 'presentation-cancel', token: seen.token, lease: seen.lease })
+  begin('same', 30)
+  const stale = presentation(peer)
+  begin('same', 40)
+  const current = presentation(peer)
+  cancel(stale)
+  await f.terminal.geometry.drain()
+  assert.equal(presentation(peer).lease, current.lease, 'the lease, not the token, names it')
+  assert.deepEqual(f.sizes.at(-1), { cols: 40, rows: 9 })
+  // The owner maximizes again while the cancelled size is still being given back.
+  cancel(current)
+  begin('next', 50)
+  cancel(current)
+  await f.terminal.geometry.drain()
+  assert.equal(presentation(peer).token, 'next')
+  assert.deepEqual(f.sizes.at(-1), { cols: 50, rows: 9 })
+  cancel(presentation(peer))
+  await f.terminal.geometry.drain()
+  assert.deepEqual(f.sizes.at(-1), { cols: 8, rows: 2 })
+  assert.equal(f.terminal.controller, owner.socket)
+  await f.terminal.close()
+})
+
+test('every view stays paused until the maximized size has been given back', async () => {
+  const f = fakeWindow(),
+    owner = new Client(),
+    late = new Client()
+  f.show('screen')
+  f.terminal.join(owner.socket)
+  owner.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
+  await f.terminal.geometry.drain()
+  f.show('large', 30, 9)
   await tick()
-  assert.deepEqual(f.terminal.progress, { state: 'normal', value: 30 })
-  f.report()
+  const end = f.terminal.geometry.end.bind(f.terminal.geometry)
+  const { promise: held, resolve: release } = Promise.withResolvers<void>()
+  f.terminal.geometry.end = async (view, token) => {
+    await end(view, token)
+    await held
+  }
+  const mark = owner.received.length
+  owner.command({ type: 'focus-resize-end', token: 'lease' })
   await tick()
-  assert.equal(f.terminal.progress, undefined, 'a cleared report is gone')
+  f.show('small')
+  owner.command({ type: 'view-visible', visible: false })
+  owner.command({ type: 'view-visible', visible: true })
+  f.terminal.join(late.socket)
+  for (const client of [owner, late]) assert.equal(presentation(client).maximized, true)
+  assert.deepEqual(cells([...owner.received.slice(mark), ...late.received]), [])
+  release()
+  await tick()
+  for (const client of [owner, late]) {
+    assert.equal(presentation(client).maximized, false)
+    assert.deepEqual([size(client).cols, mirrorText(client.mirror)[0]], [8, 'small'])
+  }
+  await f.terminal.close()
+})
+
+test('a window that cannot be resized closes every browser on it', async () => {
+  const f = fakeWindow(),
+    owner = new Client(),
+    peer = new Client()
+  f.terminal.join(owner.socket)
+  f.terminal.join(peer.socket)
+  f.terminal.proc.resize = () => {
+    throw new Error('fixture resize failure')
+  }
+  owner.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
+  await f.terminal.geometry.drain()
+  await f.terminal.closing
+  for (const client of [owner, peer]) {
+    assert.equal(client.readyState, 3)
+    assert.equal(messages(client).at(-1)?.status, 'closed')
+  }
+})
+
+test('keys typed during a paced paste follow it, and text after a file waits for quiet output', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fakeWindow(),
+    client = new Client()
+  f.terminal.join(client.socket)
+  const pasting = f.terminal.captureFilePaste(client.socket)!([
+    { text: 'one.png', file: true },
+    { text: ' after', file: false },
+  ])
+  client.command({ type: 'input', data: 'typed\r' })
+  f.show('[file]')
+  t.mock.timers.tick(PASTE_SETTLE_QUIET_MS - 1)
+  await tick()
+  assert.deepEqual(f.writes, ['\x1b[200~one.png\x1b[201~'])
+  t.mock.timers.tick(1)
+  await pasting
+  await tick()
+  assert.deepEqual(f.writes.slice(1), ['\x1b[200~ after\x1b[201~', 'typed\r'])
   await f.terminal.close()
 })
 

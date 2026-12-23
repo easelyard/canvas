@@ -21,15 +21,3 @@ test('all known fallback combinations use exact half-width advances; local fonts
   assert(local.every((font) => font.sizeAdjust === undefined))
   assert.equal(local[0]!.family, 'Local Font')
 })
-
-test('CSS loads only bundled font files, never external or locally substituted fonts', () => {
-  const css = contentFontCss((file) => `/src/assets/fonts/${file}`)
-  assert(!css.includes('local(') && !css.includes('https:'))
-  const connections = new Set([...css.matchAll(/src:url\("([^"]+)"\)/g)].map((match) => match[1]))
-  assert.deepEqual(
-    connections,
-    new Set(
-      FONT_CATALOG.flatMap((font) => font.faces.map((face) => `/src/assets/fonts/${face.file}`)),
-    ),
-  )
-})

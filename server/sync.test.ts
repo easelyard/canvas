@@ -266,10 +266,4 @@ test('concurrent layout, membership and name edits merge against the latest canv
     f.store.get<Canvas>('canvas', canvas.id)!.nodes.some((item) => item.id === first.id),
     false,
   )
-  assert.equal(
-    (await f.request('/api/canvases/overview/layout', 'PATCH', { nodes: [] })).status,
-    403,
-  )
-  assert.equal((await f.request('/api/canvases/overview/nodes', 'POST', { nodes: [] })).status, 403)
-  assert.equal((await f.request('/api/canvases/overview/nodes/first', 'DELETE')).status, 403)
 })

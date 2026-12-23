@@ -14,6 +14,8 @@ import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { blobUrl } from './test-blobs.ts'
 
+const blob = `/api/blobs/${'a'.repeat(64)}`
+
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'canvas-media-')),
     store = new Store(join(dir, 'state.db'))
@@ -113,8 +115,8 @@ test('media tickets authorize exact objects and stream reusable PDF range, previ
   for (const path of [
     '/api/state',
     '/api/downloads/file?preview=1',
-    'https://other.test/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/file',
-    '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/../state',
+    `https://other.test${blob}/file`,
+    blob + '/../state',
     '/api/blobs/not-a-hash/file',
   ])
     assert.equal((await f.call('/api/media-tickets', 'POST', { path })).status, 400)
@@ -175,10 +177,7 @@ test('media tickets expire and active formats stay sandboxed', async () => {
     new Set(['https://c.zzs1.cn']),
     () => now,
   )
-  const ticket = (await tickets.create(
-      '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/image.png',
-      'owner',
-    ))!,
+  const ticket = (await tickets.create(blob + '/image.png', 'owner'))!,
     id = ticket.url.split('/').at(-1)!
   const response = (await tickets.open(id, 'GET'))!
   assert.match(response.headers.get('content-security-policy')!, /sandbox;/u)
@@ -187,13 +186,7 @@ test('media tickets expire and active formats stay sandboxed', async () => {
   now = ticket.expiresAt
   assert.equal(await tickets.open(id, 'GET'), undefined)
   active = false
-  assert.equal(
-    await tickets.create(
-      '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/image.png',
-      'owner',
-    ),
-    undefined,
-  )
+  assert.equal(await tickets.create(blob + '/image.png', 'owner'), undefined)
 })
 
 test('file ticket ranges seek directly while HEAD and invalid ranges read no file bytes', async (t) => {
@@ -211,12 +204,18 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     upload = await assets.begin({ filename: 'large.bin', size: bytes.length })
   await upload.write(bytes)
   const asset = await upload.complete({ noteId: note.id })
-  const reads: Array<{ range?: { start: number; end: number }; stream: ReadStream }> = []
+  const opened: ReadStream[] = []
   const read = assets.readBlob.bind(assets)
   assets.readBlob = async (hash, size, range) => {
-    const result = await read(hash, size, range)
-    if (result) reads.push({ range, stream: result as ReadStream })
-    return result
+    const stream = await read(hash, size, range)
+    if (stream) opened.push(stream as ReadStream)
+    return stream
+  }
+  /** How much of the file on disk `act` read. */
+  const bytesRead = async (act: () => Promise<unknown>) => {
+    opened.length = 0
+    await act()
+    return opened.reduce((total, stream) => total + stream.bytesRead, 0)
   }
   const app = createApp(
     store,
@@ -224,63 +223,49 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
     {} as TerminalManager,
     { assets },
   )
-  const issued = await app.request('http://fixture/api/media-tickets', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: blobUrl(asset) }),
+  let url = ''
+  const issued = await bytesRead(async () => {
+    const response = await app.request('http://fixture/api/media-tickets', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: blobUrl(asset) }),
+    })
+    url = (await response.json()).url
   })
-  assert.equal(issued.status, 200)
-  const { url } = await issued.json()
-  assert.equal(reads[0]!.stream.bytesRead, 0, 'ticket issuance only validates metadata')
+  assert.equal(issued, 0)
+  const get = (range?: string, method = 'GET') =>
+    app.request(`http://fixture${url}`, { method, headers: range ? { Range: range } : undefined })
   for (const [range, start, end] of [
-    ['bytes=-11', bytes.length - 11, bytes.length - 1],
-    ['bytes=1700000-1700031', 1700000, 1700031],
+    ['bytes=-11', bytes.length - 11, bytes.length],
+    ['bytes=1700000-1700031', 1700000, 1700032],
   ] as const) {
-    const mark = reads.length
-    const response = await app.request(`http://fixture${url}`, { headers: { Range: range } })
-    assert.equal(response.status, 206)
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes.subarray(start, end + 1))
-    assert.equal(reads[mark]!.stream.bytesRead, 0, 'full-file validation stream is never consumed')
-    assert.deepEqual(reads[mark + 1]!.range, { start, end })
-    assert.equal(
-      reads[mark + 1]!.stream.bytesRead,
-      end - start + 1,
-      'only requested disk bytes are read',
-    )
+    const read = await bytesRead(async () => {
+      const response = await get(range)
+      assert.equal(response.status, 206)
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes.subarray(start, end))
+    })
+    assert.equal(read, end - start)
   }
   for (const [method, range, status] of [
     ['HEAD', undefined, 200],
     ['HEAD', 'bytes=-11', 206],
     ['GET', 'bytes=9999999-', 416],
   ] as const) {
-    const mark = reads.length
-    const response = await app.request(`http://fixture${url}`, {
-      method,
-      headers: range ? { Range: range } : undefined,
+    const read = await bytesRead(async () => {
+      const response = await get(range, method)
+      assert.equal(response.status, status)
+      assert.equal(await response.text(), '')
     })
-    assert.equal(response.status, status)
-    assert.equal(await response.text(), '')
-    assert.equal(reads.length, mark + 1)
-    assert.equal(reads[mark]!.stream.bytesRead, 0)
+    assert.equal(read, 0)
   }
-  const cancelled = await app.request(`http://fixture${url}`, {
-    headers: { Range: 'bytes=1700000-' },
-  })
-  const stream = reads.at(-1)!.stream
+  const cancelled = await get('bytes=1700000-')
+  const stream = opened.at(-1)!
   await cancelled.body!.cancel()
   await sleep(20)
   assert.equal(stream.destroyed, true, 'cancellation closes the selected file stream')
-  assert(
-    stream.bytesRead < bytes.length - 1700000,
-    'cancellation does not read the whole remaining file',
-  )
+  assert(stream.bytesRead < bytes.length - 1700000)
   store.removeSession('owner')
-  const mark = reads.length
-  assert.equal(
-    (await app.request(`http://fixture${url}`, { headers: { Range: 'bytes=-11' } })).status,
-    404,
-  )
-  assert.equal(reads.length, mark, 'revocation prevents reopening the disk file')
+  assert.equal(await bytesRead(async () => assert.equal((await get('bytes=-11')).status, 404)), 0)
 })
 
 test('range open drops its late stream when session or ticket expires while seeking', async () => {
@@ -298,10 +283,7 @@ test('range open drops its late stream when session or ticket expires while seek
       new Set(),
       () => now,
     )
-    const ticket = (await tickets.create(
-        '/api/blobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/fixture',
-        'owner',
-      ))!,
+    const ticket = (await tickets.create(blob + '/fixture', 'owner'))!,
       id = ticket.url.split('/').at(-1)!
     const pending = tickets.open(id, 'GET', 'bytes=-2')
     await Promise.resolve()

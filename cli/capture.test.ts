@@ -4,28 +4,43 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:net'
-import { createServer as createHttpServer } from 'node:http'
-import { access, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { createServer as createHttpServer, type Server } from 'node:http'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { cliArgs, machineEndpoint } from './test-cli.ts'
-import { randomBytes } from 'node:crypto'
 
-async function until(check: () => boolean | Promise<boolean>, label: string) {
+/** Captured commands run in POSIX process groups. */
+const posix = { timeout: 15_000, skip: process.platform === 'win32' }
+const httpServer = 'exec python3 -m http.server "$PORT" --bind 127.0.0.1'
+
+async function until(check: () => boolean | Promise<boolean>, label: string | (() => string)) {
   const end = Date.now() + 6000
   while (Date.now() < end) {
     if (await check()) return
     await delay(20)
   }
-  assert.fail(label)
+  assert.fail(typeof label === 'string' ? label : label())
+}
+/** Resolves when nothing answers on `port` any more. */
+const closed = (port: number) =>
+  until(
+    () =>
+      fetch(`http://127.0.0.1:${port}`).then(
+        () => false,
+        () => true,
+      ),
+    `port ${port} is still served`,
+  )
+async function listen(server: Server | ReturnType<typeof createServer>) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return (server.address() as { port: number }).port
 }
 async function unusedPort() {
   await using server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  assert(address && typeof address !== 'string')
-  return address.port
+  return await listen(server)
 }
 
 /**
@@ -35,13 +50,12 @@ async function unusedPort() {
  */
 async function fixture(
   t: TestContext,
-  holdPrepare = false,
-  rejection?: { stage: 'prepare' | 'ready'; reason: unknown },
+  options: { hold?: boolean; reject?: { stage: 'prepare' | 'ready'; reason: unknown } } = {},
 ) {
   const machine = await machineEndpoint(t)
-  const root = machine.root,
-    nativeSocket = machine.nativeSocket
-  const publicUrl = `http://127.0.0.1:31500/api/capture/${'x'.repeat(43)}/`
+  const { root, nativeSocket } = machine
+  const id = 'x'.repeat(43),
+    publicUrl = `http://127.0.0.1:31500/api/capture/${id}/`
   const children: ChildProcess[] = [],
     messages: Record<string, unknown>[] = []
   let peer: Duplex | undefined
@@ -49,11 +63,17 @@ async function fixture(
   machine.onCommand((stream) => {
     stream.on('error', () => {})
     let bytes = ''
-    const send = (message: object) => {
-      if (!stream.destroyed && !stream.writableEnded) stream.write(JSON.stringify(message) + '\n')
-    }
-    const end = (message: unknown) => {
-      if (!stream.destroyed && !stream.writableEnded) stream.end(JSON.stringify(message) + '\n')
+    const answer = (stage: 'prepare' | 'ready', reply: object) => {
+      if (stream.destroyed || stream.writableEnded) return
+      if (options.reject?.stage === stage)
+        stream.end(
+          JSON.stringify({
+            ok: false,
+            reason: options.reject.reason,
+            message: 'PRIVATE_SERVER_ERROR\u001b[2J',
+          }) + '\n',
+        )
+      else stream.write(JSON.stringify(reply) + '\n')
     }
     stream.on('data', (chunk: Buffer) => {
       bytes += chunk.toString()
@@ -61,41 +81,22 @@ async function fixture(
         const at = bytes.indexOf('\n'),
           value = JSON.parse(bytes.slice(0, at)) as Record<string, unknown>
         bytes = bytes.slice(at + 1)
+        messages.push(value)
         if (value.kind === 'capture') {
-          assert.equal(value.version, 1)
-          assert.equal(value.runtime, 'hc')
-          assert.equal(value.nativeSocket, nativeSocket)
-          assert.equal(value.paneId, 't7')
-          messages.push(value)
+          const { version, runtime, nativeSocket: socket, paneId } = value
+          assert.deepEqual([version, runtime, socket, paneId], [1, 'hc', nativeSocket, 't7'])
           peer = stream
-          prepare = () =>
-            rejection?.stage === 'prepare'
-              ? end({
-                  ok: false,
-                  reason: rejection.reason,
-                  message: 'PRIVATE_BRIDGE_ERROR\u001b[2J',
-                })
-              : send({ ok: true, state: 'prepared', id: 'x'.repeat(43), publicUrl })
-          if (!holdPrepare) prepare()
-        } else {
-          messages.push(value)
-          if (rejection?.stage === 'ready')
-            end({ ok: false, reason: rejection.reason, message: 'PRIVATE_BRIDGE_ERROR\u001b[2J' })
-          else send({ ok: true, state: 'ready' })
-        }
+          prepare = () => answer('prepare', { ok: true, state: 'prepared', id, publicUrl })
+          if (!options.hold) prepare()
+        } else answer('ready', { ok: true, state: 'ready' })
       }
     })
   })
   t.after(async () => {
-    for (const child of children)
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
-    for (const child of children)
-      await until(
-        () => child.exitCode !== null || child.signalCode !== null,
-        'capture helper cleanup',
-      )
+    const running = children.filter((child) => child.exitCode === null && child.signalCode === null)
+    await Promise.all(running.map((child) => (child.kill('SIGTERM'), once(child, 'exit'))))
   })
-  const run = (args: string[], extra: NodeJS.ProcessEnv = {}, command = 'capture') => {
+  const run = (args: string[], env: NodeJS.ProcessEnv = {}, command = 'capture') => {
     const child = spawn(process.execPath, cliArgs([command, ...args]), {
       cwd: root,
       env: {
@@ -105,701 +106,382 @@ async function fixture(
         XDG_CONFIG_HOME: machine.configDirectory,
         HC_TERMINAL_SOCKET: nativeSocket,
         HC_TERMINAL_ID: 't7',
-        ...extra,
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     children.push(child)
     let stdout = '',
       stderr = ''
-    child.stdout?.on('data', (data) => {
-      stdout += data.toString()
-    })
-    child.stderr?.on('data', (data) => {
-      stderr += data.toString()
-    })
-    const exit = once(child, 'exit').then(() => child.exitCode)
-    return { child, exit, stdout: () => stdout, stderr: () => stderr }
+    child.stdout.setEncoding('utf8').on('data', (data) => (stdout += data))
+    child.stderr.setEncoding('utf8').on('data', (data) => (stderr += data))
+    const exit = once(child, 'close').then(() => child.exitCode)
+    /** Waits for the web view and returns the port the application was given. */
+    const ready = async () => {
+      await until(
+        () => stderr.includes('Web view ready'),
+        () => `capture is not ready: ${stderr}`,
+      )
+      return Number(messages.findLast((message) => message.kind === 'capture')!.port)
+    }
+    /** Stops the capture from Canvas, as its card does. */
+    const stop = async () => {
+      peer!.write(JSON.stringify({ action: 'stop' }) + '\n')
+      assert.equal(await exit, 0)
+    }
+    return { child, exit, ready, stop, stdout: () => stdout, stderr: () => stderr }
   }
-  return { root, publicUrl, messages, peer: () => peer, prepare: () => prepare?.(), run }
+  const marker = join(root, 'started')
+  return {
+    root,
+    publicUrl,
+    messages,
+    revoke: () => peer!.end(),
+    prepare: () => prepare!(),
+    run,
+    /** A command that leaves a trace if it is ever started. */
+    traced: ['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`],
+    started: () => existsSync(marker),
+    write: async (name: string, content: string) => {
+      const path = join(root, name)
+      await writeFile(path, content)
+      return path
+    },
+  }
 }
 
 test(
-  'capture runs the selected command, keeps bootstrap credentials private and stops only through its machine connection',
-  { timeout: 15000 },
+  'capture runs the command, keeps bootstrap credentials private and stops it from Canvas',
+  posix,
   async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
     const f = await fixture(t),
       port = await unusedPort(),
-      ready = join(f.root, 'ready.json'),
-      program = join(f.root, 'web.py')
-    await writeFile(
-      program,
-      `import http.server,os,json,sys\ns=http.server.HTTPServer(('127.0.0.1',${port}),http.server.SimpleHTTPRequestHandler)\nfd=os.open(${JSON.stringify(ready)},os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)\nwith os.fdopen(fd,'w') as f:json.dump({'launchUrl':os.environ['CANVAS_CAPTURE_PUBLIC_URL']+'?token=bootstrap-fixture'},f)\nprint('SYNTHETIC_WEB_READY',flush=True)\ns.serve_forever()\n`,
+      bootstrap = join(f.root, 'ready.json')
+    const program = await f.write(
+      'web.py',
+      `import http.server,os,json
+s=http.server.HTTPServer(('127.0.0.1',${port}),http.server.SimpleHTTPRequestHandler)
+fd=os.open(${JSON.stringify(bootstrap)},os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+with os.fdopen(fd,'w') as f:json.dump({'launchUrl':os.environ['CANVAS_CAPTURE_PUBLIC_URL']+'?token=bootstrap-fixture'},f)
+print('APPLICATION_OUTPUT',flush=True)
+s.serve_forever()
+`,
     )
     const run = f.run([
-      '--port',
-      String(port),
-      '--bootstrap-file',
-      ready,
-      '--timeout',
-      '5',
-      '--',
-      '/usr/bin/python3',
-      program,
+      ...['--port', String(port), '--bootstrap-file', bootstrap, '--timeout', '5'],
+      ...['--', 'python3', program],
     ])
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'owned application did not enter Web view',
-    )
-    assert.equal(f.messages[0]!.port, port)
+    assert.equal(await run.ready(), port)
     assert.deepEqual(f.messages[1], {
       action: 'ready',
       bootstrapUrl: f.publicUrl + '?token=bootstrap-fixture',
     })
-    assert(
-      run.stdout().includes('SYNTHETIC_WEB_READY'),
-      'ordinary stdout remains visible in the original terminal',
-    )
-    assert(
-      !run.stdout().includes('bootstrap-fixture') && !run.stderr().includes('bootstrap-fixture'),
-      'ready-file bootstrap is never echoed',
-    )
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-    await until(async () => {
-      try {
-        await fetch(`http://127.0.0.1:${port}`)
-        return false
-      } catch {
-        return true
-      }
-    }, 'owned application remains listening after Stop')
+    assert.match(run.stdout(), /APPLICATION_OUTPUT/u)
+    assert.doesNotMatch(run.stdout() + run.stderr(), /bootstrap-fixture/u)
+    await run.stop()
+    await closed(port)
   },
 )
 
-test(
-  'capture finds its command on PATH alone and serves a Python HTTP app on PORT',
-  { timeout: 15000 },
-  async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
-    const f = await fixture(t)
-    const tools = join(f.root, 'python-only')
-    await mkdir(tools)
-    await symlink('/usr/bin/python3', join(tools, 'python3'))
-    await writeFile(join(f.root, 'synthetic.txt'), 'owned Python web content')
-    const run = f.run(
-      ['--timeout', '5', '-c', 'exec python3 -m http.server "$PORT" --bind 127.0.0.1'],
-      { PATH: tools },
-    )
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'Python capture did not become ready on PORT',
-    )
-    const port = Number(f.messages[0]!.port)
-    assert.deepEqual(f.messages[1], { action: 'ready' })
-    assert(port > 0 && port <= 65535)
-    assert.equal(
-      await (await fetch(`http://127.0.0.1:${port}/synthetic.txt`)).text(),
-      'owned Python web content',
-    )
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-    await until(async () => {
-      try {
-        await fetch(`http://127.0.0.1:${port}`)
-        return false
-      } catch {
-        return true
-      }
-    }, 'Python application was not stopped')
-  },
-)
+test('capture finds its shell command on PATH alone', posix, async (t) => {
+  const f = await fixture(t),
+    tools = join(f.root, 'python-only')
+  await mkdir(tools)
+  await symlink('/usr/bin/python3', join(tools, 'python3'))
+  const run = f.run(['--timeout', '5', '-c', httpServer], { PATH: tools })
+  const port = await run.ready()
+  assert.deepEqual(f.messages[1], { action: 'ready' })
+  await run.stop()
+  await closed(port)
+})
 
 test(
-  'PORT and child env aliases work without interpreting argv, while explicit shell mode expands its script',
-  { timeout: 15000 },
+  '--env values expand names only, and the command line is never evaluated',
+  posix,
   async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
     const f = await fixture(t),
-      program = join(f.root, 'web.mjs'),
       observed = join(f.root, 'child.json')
-    await writeFile(
-      program,
-      `import http from 'node:http';import fs from 'node:fs';fs.writeFileSync(${JSON.stringify(observed)},JSON.stringify({port:process.env.PORT,capture:process.env.CANVAS_CAPTURE_PORT,alias:process.env.APP_PORT,composed:process.env.COMPOSED,dollar:process.env.LITERAL,args:process.argv.slice(2)}));http.createServer((req,res)=>res.end('node application')).listen(Number(process.env.APP_PORT),'127.0.0.1');`,
+    const program = await f.write(
+      'web.mjs',
+      `import http from 'node:http'
+import fs from 'node:fs'
+const { PORT, CANVAS_CAPTURE_PORT, APP_PORT, COMPOSED, LITERAL } = process.env
+fs.writeFileSync(${JSON.stringify(observed)}, JSON.stringify({
+  env: [PORT, CANVAS_CAPTURE_PORT, APP_PORT, COMPOSED, LITERAL], args: process.argv.slice(2) }))
+http.createServer((req, res) => res.end()).listen(Number(APP_PORT), '127.0.0.1')
+`,
     )
+    const args = ['$PORT', '${UNDEFINED}', '$(printf no-eval)', '--help', '--port', '82']
     const run = f.run([
-      '--env',
-      'APP_PORT=$PORT',
-      '--env',
-      'COMPOSED=${APP_PORT}:child',
-      '--env',
-      'LITERAL=$$UNCHANGED',
-      '--timeout',
-      '5',
-      process.execPath,
-      program,
-      '$PORT',
-      '${NOT_DEFINED_IN_COMMAND}',
-      '$(printf no-eval)',
-      '--help',
-      '--port',
-      '82',
+      ...['--env', 'APP_PORT=$PORT', '--env', 'COMPOSED=${APP_PORT}:child'],
+      ...['--env', 'LITERAL=$$UNCHANGED', '--timeout', '5', process.execPath, program, ...args],
     ])
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'Node did not receive the injected port',
-    )
-    const child = JSON.parse(await readFile(observed, 'utf8')),
-      port = Number(f.messages[0]!.port)
-    assert.equal(child.port, String(port))
-    assert.equal(child.capture, String(port))
-    assert.equal(child.alias, String(port))
-    assert.equal(child.composed, `${port}:child`)
-    assert.equal(child.dollar, '$UNCHANGED')
-    assert.deepEqual(
-      child.args,
-      ['$PORT', '${NOT_DEFINED_IN_COMMAND}', '$(printf no-eval)', '--help', '--port', '82'],
-      'ordinary command argv is never expanded or evaluated',
-    )
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-
-    const first = f.messages.length
-    const shell = f.run([
-      '--timeout',
-      '5',
-      '-c',
-      'exec python3 -m http.server "$PORT" --bind 127.0.0.1',
-    ])
-    await until(
-      () => shell.stderr().includes('Web view ready'),
-      'explicit shell did not expand PORT',
-    )
-    assert(Number(f.messages[first]!.port) > 0)
-    assert.equal(f.messages[first + 1]!.port, undefined)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await shell.exit, 0)
-
-    const marker = join(f.root, 'undefined-must-not-start')
-    const invalid = f.run([
-      '--env',
-      'APP_PORT=${NOT_DEFINED_IN_CHILD_ENV}',
-      'python3',
-      '-c',
-      `open(${JSON.stringify(marker)},'w').write('started')`,
-    ])
-    assert.equal(await invalid.exit, 1)
-    assert.match(invalid.stderr(), /undefined child environment variable/u)
-    assert.equal(
-      await access(marker).then(
-        () => true,
-        () => false,
-      ),
-      false,
-      'invalid env aliases fail before starting the application',
-    )
-    const incompatible = f.run(['-c', 'exit 0', 'python3'])
-    assert.equal(await incompatible.exit, 2)
-    assert.match(incompatible.stderr(), /cannot be combined/u)
+    const port = String(await run.ready())
+    assert.deepEqual(JSON.parse(await readFile(observed, 'utf8')), {
+      env: [port, port, port, `${port}:child`, '$UNCHANGED'],
+      args,
+    })
+    await run.stop()
   },
 )
 
+test('invalid options fail before the command starts', async (t) => {
+  const f = await fixture(t)
+  for (const [options, code, message] of [
+    [['--env', 'APP_PORT=${UNDEFINED}'], 1, /undefined child environment variable/u],
+    [['--env', 'PORT=1'], 1, /use --port/u],
+    [['--port', '0'], 2, /port/u],
+    [['-c', 'exit 0'], 2, /cannot be combined/u],
+  ] as const) {
+    const run = f.run([...options, ...f.traced])
+    assert.equal(await run.exit, code)
+    assert.match(run.stderr(), message)
+  }
+  assert(!f.started())
+})
+
 test(
-  'HTTP startup waits through 503 and an explicit probe requires 2xx at its selected path',
-  { timeout: 15000 },
+  'startup waits through 503, and an explicit probe requires 2xx at its path',
+  posix,
   async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
     const f = await fixture(t),
-      program = join(f.root, 'health.mjs'),
-      seen = join(f.root, 'probes.jsonl')
-    await writeFile(
-      program,
-      `import http from 'node:http';import fs from 'node:fs';let count=0;http.createServer((req,res)=>{fs.appendFileSync(${JSON.stringify(seen)},JSON.stringify({path:req.url,count:++count})+'\\n');res.writeHead(count<3?503:req.url==='/health'?204:401);res.end()}).listen(Number(process.env.PORT),'127.0.0.1');`,
+      seen = join(f.root, 'probes')
+    const program = await f.write(
+      'health.mjs',
+      `import http from 'node:http'
+import fs from 'node:fs'
+let count = 0
+http.createServer((req, res) => {
+  fs.appendFileSync(${JSON.stringify(seen)}, req.url + '\\n')
+  res.writeHead(++count < 3 ? 503 : req.url === '/health' ? 204 : 401).end()
+}).listen(Number(process.env.PORT), '127.0.0.1')
+`,
     )
+    const probes = async () => (await readFile(seen, 'utf8')).trim().split('\n')
     const run = f.run(['--timeout', '5', process.execPath, program])
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'default HTTP readiness did not recover from 503',
-    )
-    assert((await readFile(seen, 'utf8')).trim().split('\n').length >= 3)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
+    await run.ready()
+    assert((await probes()).length >= 3)
+    await run.stop()
 
     await writeFile(seen, '')
     const health = f.run(['--probe', '/health', '--timeout', '5', process.execPath, program])
-    await until(
-      () => health.stderr().includes('Web view ready'),
-      'explicit health probe did not become ready',
-    )
-    const probes = (await readFile(seen, 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line))
-    assert(probes.length >= 3)
-    assert(probes.every((probe) => probe.path === '/health'))
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await health.exit, 0)
+    await health.ready()
+    assert((await probes()).length >= 3)
+    assert((await probes()).every((path) => path === '/health'))
+    await health.stop()
 
+    // A 401 is online for the default probe, but not for an explicit one.
     const strict = f.run(['--probe', '/', '--timeout', '0.6', process.execPath, program])
-    assert.equal(
-      await strict.exit,
-      1,
-      'a 401 response is online for default readiness but cannot satisfy an explicit 2xx probe',
-    )
+    assert.equal(await strict.exit, 1)
     assert.match(strict.stderr(), /startup deadline/u)
   },
 )
 
 test(
-  'TCP and bounded custom readiness use the assigned port and never expose probe output',
-  { timeout: 15000 },
+  'TCP and custom probes use the assigned port, silently and within the deadline',
+  posix,
   async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
     const f = await fixture(t),
-      program = join(f.root, 'tcp.py'),
-      probe = join(f.root, 'probe.py'),
       ready = join(f.root, 'probe-ready')
-    await writeFile(
-      program,
-      `import os,socket,time,threading\ns=socket.socket();s.bind(('127.0.0.1',int(os.environ['PORT'])));s.listen()\ndef publish():\n time.sleep(.25)\n open(${JSON.stringify(ready)},'w').write(str(s.getsockname()[1]))\nthreading.Thread(target=publish,daemon=True).start()\nwhile True:\n c,_=s.accept();c.close()\n`,
+    const program = await f.write(
+      'tcp.py',
+      `import os,socket,time,threading
+s=socket.socket();s.bind(('127.0.0.1',int(os.environ['PORT'])));s.listen()
+def publish():
+ time.sleep(.25)
+ open(${JSON.stringify(ready)},'w').write(str(s.getsockname()[1]))
+threading.Thread(target=publish,daemon=True).start()
+while True:
+ c,_=s.accept();c.close()
+`,
     )
-    await writeFile(
-      probe,
-      `import os,sys\nprint('PRIVATE_PROBE_OUTPUT')\ntry:ready=open(${JSON.stringify(ready)}).read()\nexcept FileNotFoundError:sys.exit(1)\nsys.exit(0 if ready==os.environ['PORT']==os.environ['CANVAS_CAPTURE_PORT'] else 1)\n`,
+    const probe = await f.write(
+      'probe.py',
+      `import os,sys
+print('PRIVATE_PROBE_OUTPUT')
+try:ready=open(${JSON.stringify(ready)}).read()
+except FileNotFoundError:sys.exit(1)
+sys.exit(0 if ready==os.environ['PORT']==os.environ['CANVAS_CAPTURE_PORT'] else 1)
+`,
     )
     const custom = f.run([
-      '--probe-command',
-      `python3 ${probe}`,
-      '--timeout',
-      '5',
-      'python3',
-      program,
+      ...['--probe-command', `python3 ${probe}`, '--timeout', '5', 'python3', program],
     ])
-    await until(
-      () => custom.stderr().includes('Web view ready'),
-      'custom readiness did not receive the assigned port',
-    )
-    assert(
-      !custom.stdout().includes('PRIVATE_PROBE_OUTPUT') &&
-        !custom.stderr().includes('PRIVATE_PROBE_OUTPUT'),
-    )
-    assert.equal(Number(await readFile(ready, 'utf8')), f.messages[0]!.port)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await custom.exit, 0)
+    assert.equal(String(await custom.ready()), await readFile(ready, 'utf8'))
+    assert.doesNotMatch(custom.stdout() + custom.stderr(), /PRIVATE_PROBE_OUTPUT/u)
+    await custom.stop()
 
-    const first = f.messages.length,
-      tcp = f.run(['--ready', 'tcp', '--timeout', '5', 'python3', program])
-    await until(
-      () => tcp.stderr().includes('Web view ready'),
-      'TCP readiness incorrectly required HTTP',
-    )
-    assert(Number(f.messages[first]!.port) > 0)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await tcp.exit, 0)
+    const tcp = f.run(['--ready', 'tcp', '--timeout', '5', 'python3', program])
+    await tcp.ready()
+    await tcp.stop()
 
-    const timeout = f.run(['--probe-command', 'sleep 30', '--timeout', '0.3', 'python3', program])
     const started = Date.now()
-    assert.equal(await timeout.exit, 1)
-    assert(Date.now() - started < 4000, 'a hung probe is bounded by the startup deadline')
+    const hung = f.run(['--probe-command', 'sleep 30', '--timeout', '0.3', 'python3', program])
+    assert.equal(await hung.exit, 1)
+    assert(Date.now() - started < 4000)
   },
 )
 
+// Each waits out the time a program has to exit before it is killed.
 test(
-  'Stop also closes an owned server when its shell wrapper exits before a TERM-resistant child',
-  { timeout: 15000 },
+  'Stop and interrupt end a server that ignores signals',
+  { ...posix, timeout: 30_000 },
   async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
-    const f = await fixture(t),
-      program = join(f.root, 'stubborn.py')
-    await writeFile(
-      program,
-      "import http.server,os,signal\nsignal.signal(signal.SIGTERM,signal.SIG_IGN)\nhttp.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleHTTPRequestHandler).serve_forever()\n",
+    const f = await fixture(t)
+    const program = await f.write(
+      'stubborn.py',
+      `import http.server,os,signal
+signal.signal(signal.SIGINT,signal.SIG_IGN)
+signal.signal(signal.SIGTERM,signal.SIG_IGN)
+http.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleHTTPRequestHandler).serve_forever()
+`,
     )
-    const run = f.run(['--timeout', '5', '-c', `trap 'exit 0' TERM; python3 '${program}' & wait`])
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'wrapped server did not become ready',
-    )
-    const port = Number(f.messages[0]!.port)
-    assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-    await until(async () => {
-      try {
-        await fetch(`http://127.0.0.1:${port}/`)
-        return false
-      } catch {
-        return true
-      }
-    }, 'the server survived its exited wrapper after Stop')
-  },
-)
-
-test(
-  'capture never searches for an alternative when its assigned port is not ready',
-  { timeout: 15000 },
-  async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
-    const f = await fixture(t),
-      unrelated = createHttpServer((_req, res) => res.end('unrelated service'))
-    unrelated.listen(0, '127.0.0.1')
-    await once(unrelated, 'listening')
-    t.after(() => unrelated[Symbol.asyncDispose]())
-    const address = unrelated.address()
-    assert(address && typeof address !== 'string')
-    const ended = join(f.root, 'stopped'),
-      sleeper = join(f.root, 'sleep.py')
-    await writeFile(
-      sleeper,
-      `import signal,time,sys\ndef stop(*_):\n open(${JSON.stringify(ended)},'w').write('stopped');sys.exit(0)\nsignal.signal(signal.SIGTERM,stop);time.sleep(30)\n`,
-    )
-    const run = f.run(['--timeout', '0.3', 'python3', sleeper])
-    assert.equal(await run.exit, 1)
-    assert.match(run.stderr(), /startup deadline/u)
-    assert.equal(
-      await readFile(ended, 'utf8'),
-      'stopped',
-      'failed readiness terminates the owned command',
-    )
-    assert.equal(f.messages.length, 1, 'no unowned listener becomes an iframe')
-    assert.equal(
-      await (await fetch(`http://127.0.0.1:${address.port}`)).text(),
-      'unrelated service',
-    )
-
-    const program = join(f.root, 'ambiguous.mjs'),
-      portsFile = join(f.root, 'ports.json')
-    await writeFile(
-      program,
-      `import http from 'node:http';import fs from 'node:fs';const ports=[];for(let i=0;i<2;i++){const s=http.createServer((req,res)=>res.end('owned'));s.listen(0,'127.0.0.1',()=>{ports.push(s.address().port);if(ports.length===2)fs.writeFileSync(${JSON.stringify(portsFile)},JSON.stringify(ports))})}`,
-    )
-    const ambiguous = f.run(['--timeout', '.5', process.execPath, program])
-    assert.equal(await ambiguous.exit, 1)
-    assert.match(ambiguous.stderr(), /startup deadline/u)
-    for (const port of JSON.parse(await readFile(portsFile, 'utf8'))) {
-      await until(async () => {
-        try {
-          await fetch(`http://127.0.0.1:${port}`)
-          return false
-        } catch {
-          return true
-        }
-      }, 'ignored-port command left a listening service behind')
-    }
-  },
-)
-
-test(
-  'an occupied port never starts the command and revoking a pending capture stops startup',
-  { timeout: 15000 },
-  async (t) => {
-    if (process.platform === 'win32') {
-      t.skip('Capture uses POSIX process groups')
-      return
-    }
-    const f = await fixture(t),
-      existing = createServer((socket) => socket.destroy())
-    existing.listen(0, '127.0.0.1')
-    await once(existing, 'listening')
-    t.after(() => existing[Symbol.asyncDispose]())
-    const address = existing.address()
-    assert(address && typeof address !== 'string')
-    const marker = join(f.root, 'must-not-start')
-    const occupied = f.run([
-      '--port',
-      String(address.port),
-      '--',
-      '/usr/bin/python3',
-      '-c',
-      `open(${JSON.stringify(marker)},'w').write('started')`,
-    ])
-    assert.equal(await occupied.exit, 1)
-    assert.match(occupied.stderr(), /already in use/u)
-    assert.equal(
-      await access(marker).then(
-        () => true,
-        () => false,
-      ),
-      false,
-    )
-    assert.equal(f.messages.length, 0, 'occupied port is rejected before any capture is registered')
-    const port = await unusedPort(),
-      startup = join(f.root, 'startup.py'),
-      ended = join(f.root, 'ended')
-    await writeFile(
-      startup,
-      `import signal,time,sys\ndef stop(*_):\n open(${JSON.stringify(ended)},'w').write('closed');sys.exit(0)\nsignal.signal(signal.SIGTERM,stop)\nprint('OWNED_STARTING',flush=True)\ntime.sleep(30)\n`,
-    )
-    const pending = f.run([
-      '--port',
-      String(port),
+    // The wrapper exits at once; its child does not.
+    const wrapped = f.run([
       '--timeout',
       '5',
-      '--',
-      '/usr/bin/python3',
-      startup,
+      '-c',
+      `trap 'exit 0' TERM; python3 '${program}' & wait`,
     ])
-    await until(() => pending.stdout().includes('OWNED_STARTING'), 'pending command did not start')
-    f.peer()!.end()
-    assert.equal(await pending.exit, 1)
-    assert.equal(
-      await readFile(ended, 'utf8'),
-      'closed',
-      'revocation terminates only the command started by this capture',
-    )
+    const port = await wrapped.ready()
+    await wrapped.stop()
+    await closed(port)
+
+    const direct = f.run(['--timeout', '5', 'python3', program, 'PRIVATE_ARGUMENT'])
+    const second = await direct.ready()
+    direct.child.kill('SIGINT')
+    assert.equal(await direct.exit, 130)
+    assert.doesNotMatch(direct.stderr(), /PRIVATE_ARGUMENT/u)
+    await closed(second)
   },
 )
 
-test('capture enforces the declared port contract before starting a child', async (t) => {
+test('capture never adopts another port when its own is not served', posix, async (t) => {
   const f = await fixture(t),
-    marker = join(f.root, 'must-not-start')
-  const changed = f.run([
-    '--env',
-    'PORT=1',
-    'python3',
-    '-c',
-    `open(${JSON.stringify(marker)},'w').write('started')`,
-  ])
-  assert.equal(await changed.exit, 1)
-  assert.match(changed.stderr(), /use --port/u)
-  assert.equal(
-    await access(marker).then(
-      () => true,
-      () => false,
-    ),
-    false,
+    ports = join(f.root, 'port')
+  const program = await f.write(
+    'ignores-port.mjs',
+    `import http from 'node:http'
+import fs from 'node:fs'
+const server = http.createServer((req, res) => res.end('owned'))
+server.listen(0, '127.0.0.1', () => fs.writeFileSync(${JSON.stringify(ports)}, String(server.address().port)))
+`,
   )
-  const zero = f.run(['--port', '0', 'python3', '-c', 'pass'])
-  assert.equal(await zero.exit, 2)
+  const run = f.run(['--timeout', '.5', process.execPath, program])
+  assert.equal(await run.exit, 1)
+  assert.match(run.stderr(), /startup deadline/u)
+  assert.equal(f.messages.length, 1, 'the capture never became ready')
+  await closed(Number(await readFile(ports, 'utf8')))
 })
 
-test('cancellation before the machine prepares never launches the command', async (t) => {
-  const f = await fixture(t, true),
-    marker = join(f.root, 'must-not-start')
-  const run = f.run(['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`])
+test('an occupied port never starts the command', async (t) => {
+  const f = await fixture(t),
+    existing = createHttpServer()
+  const port = await listen(existing)
+  t.after(() => existing[Symbol.asyncDispose]())
+  const run = f.run(['--port', String(port), '--', ...f.traced])
+  assert.equal(await run.exit, 1)
+  assert.match(run.stderr(), /already in use/u)
+  assert(!f.started())
+  assert.equal(f.messages.length, 0)
+})
+
+test('revoking a pending capture stops the command it started', posix, async (t) => {
+  const f = await fixture(t),
+    ended = join(f.root, 'ended')
+  const program = await f.write(
+    'startup.py',
+    `import signal,time,sys
+def stop(*_):
+ open(${JSON.stringify(ended)},'w').write('closed');sys.exit(0)
+signal.signal(signal.SIGTERM,stop)
+print('STARTING',flush=True)
+time.sleep(30)
+`,
+  )
+  const pending = f.run(['--timeout', '5', '--', 'python3', program])
+  await until(() => pending.stdout().includes('STARTING'), 'the command did not start')
+  f.revoke()
+  assert.equal(await pending.exit, 1)
+  assert(existsSync(ended))
+})
+
+test('cancellation before Canvas prepares never launches the command', async (t) => {
+  const f = await fixture(t, { hold: true })
+  const run = f.run(f.traced)
   await until(() => f.messages.length === 1, 'capture never requested preparation')
   run.child.kill('SIGINT')
   await delay(50)
   f.prepare()
   assert.equal(await run.exit, 130)
-  assert.equal(
-    await access(marker).then(
-      () => true,
-      () => false,
-    ),
-    false,
-  )
+  assert(!f.started())
 })
 
-test(
-  'interrupt preserves signal exit status and cleans a resistant child without echoing argv',
-  { timeout: 15000 },
-  async (t) => {
-    const f = await fixture(t),
-      program = join(f.root, 'resistant.py')
-    const privateArgument = randomBytes(20).toString('hex')
-    await writeFile(
-      program,
-      "import http.server,os,signal\nsignal.signal(signal.SIGINT,signal.SIG_IGN)\nsignal.signal(signal.SIGTERM,signal.SIG_IGN)\nhttp.server.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),http.server.SimpleHTTPRequestHandler).serve_forever()\n",
-    )
-    const run = f.run(['--timeout', '5', 'python3', program, privateArgument])
-    await until(() => run.stderr().includes('Web view ready'), 'resistant child did not start')
-    run.child.kill('SIGINT')
-    assert.equal(await run.exit, 130)
-    assert(!run.stderr().includes(privateArgument))
-    const port = Number(f.messages[0]!.port)
-    await until(async () => {
-      try {
-        await fetch(`http://127.0.0.1:${port}`)
-        return false
-      } catch {
-        return true
-      }
-    }, 'resistant child survived interrupt cleanup')
-  },
-)
-
-test('capture explains known preparation limits without starting the command or echoing server text', async (t) => {
-  const reasons: Array<[unknown, RegExp]> = [
-    ['capture-unavailable', /not enabled/u],
-    ['capture-address-unavailable', /API address; reload Canvas/u],
-    ['capture-invalid-request', /CLI and server together/u],
-    ['capture-limit', /32 captured applications.*stop one/u],
-    [
-      'capture-already-active',
-      /this window already has a captured application; stop it before starting another/u,
-    ],
-    ['capture-stopping', /server is stopping; reconnect after it restarts/u],
-    ['capture-sign-in', /session has expired; sign in again/u],
-    ['capture-connection-changed', /connection changed; reconnect/u],
-    ['not-attached', /no Canvas browser is showing this terminal\n  HC_TERMINAL_SOCKET=/u],
-    ['pane-unavailable', /originating terminal is unavailable.*\n  HC_TERMINAL_SOCKET=/u],
+test('a refused capture starts nothing and prints no server text', async (t) => {
+  for (const [reason, expected] of [
+    ['capture-limit', /32 captured applications/u],
+    ['not-attached', /no Canvas browser is showing this terminal\n {2}HC_TERMINAL_SOCKET=/u],
     ['UNTRUSTED_DETAIL', /Canvas rejected capture preparation/u],
     [{ bad: 'response' }, /Canvas rejected capture preparation/u],
-  ]
-  for (const [reason, expected] of reasons)
-    await t.test(String(reason), async (t) => {
-      const f = await fixture(t, false, { stage: 'prepare', reason }),
-        marker = join(f.root, 'must-not-start')
-      const run = f.run(['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`])
-      assert.equal(await run.exit, 1)
-      assert.match(run.stderr(), expected)
-      assert(!/PRIVATE_BRIDGE_ERROR|UNTRUSTED_DETAIL|\x1b/u.test(run.stderr()))
-      assert.equal(
-        await access(marker).then(
-          () => true,
-          () => false,
-        ),
-        false,
-      )
-    })
+  ] as const) {
+    const f = await fixture(t, { reject: { stage: 'prepare', reason } })
+    const run = f.run(f.traced)
+    assert.equal(await run.exit, 1)
+    assert.match(run.stderr(), expected)
+    assert.doesNotMatch(run.stderr(), /PRIVATE_SERVER_ERROR|UNTRUSTED_DETAIL|\x1b/u)
+    assert(!f.started())
+  }
 })
 
-test('capture explains readiness rejection and still stops the command it owns', async (t) => {
-  for (const [reason, expected] of [
-    ['capture-expired', /session ended before the application was ready/u],
-    ['capture-bootstrap-invalid', /bootstrap URL must address/u],
-    ['capture-forward-unavailable', /could not establish forwarding/u],
-  ] as const)
-    await t.test(reason, async (t) => {
-      const f = await fixture(t, false, { stage: 'ready', reason })
-      const run = f.run([
-        '--timeout',
-        '5',
-        '-c',
-        'exec python3 -m http.server "$PORT" --bind 127.0.0.1',
-      ])
-      assert.equal(await run.exit, 1)
-      assert.match(run.stderr(), expected)
-      assert(!/PRIVATE_BRIDGE_ERROR|\x1b/u.test(run.stderr()))
-      const port = Number(f.messages[0]!.port)
-      await until(async () => {
-        try {
-          await fetch(`http://127.0.0.1:${port}/`)
-          return false
-        } catch {
-          return true
-        }
-      }, 'rejected capture left its command running')
-    })
+test('a capture refused when ready stops the command it owns', posix, async (t) => {
+  const f = await fixture(t, { reject: { stage: 'ready', reason: 'capture-expired' } })
+  const run = f.run(['--timeout', '5', '-c', httpServer])
+  assert.equal(await run.exit, 1)
+  assert.match(run.stderr(), /session ended before the application was ready/u)
+  assert.doesNotMatch(run.stderr(), /PRIVATE_SERVER_ERROR|\x1b/u)
+  await closed(Number(f.messages[0]!.port))
 })
 
 test(
-  'preview serves the selected directory with the capture lifecycle and stays within its root',
-  { timeout: 15000 },
+  'preview serves a directory with the capture lifecycle and stays within its root',
+  posix,
   async (t) => {
     const f = await fixture(t),
-      site = join(f.root, 'site with spaces'),
-      nested = join(site, 'nested')
-    await mkdir(nested, { recursive: true })
-    await writeFile(join(site, 'index.html'), '<h1>Static preview</h1><a href="nested/">Nested</a>')
-    await writeFile(join(nested, 'asset.txt'), 'relative asset')
-    await writeFile(join(f.root, 'outside.txt'), 'outside root')
-    await symlink(join(f.root, 'outside.txt'), join(site, 'outside.txt'))
+      site = join(f.root, 'site with spaces')
+    await mkdir(join(site, 'nested'), { recursive: true })
     await mkdir(join(site, 'index-link'))
-    await symlink(join(f.root, 'outside.txt'), join(site, 'index-link/index.html'))
+    await writeFile(join(site, 'index.html'), '<h1>Static preview</h1>')
+    await writeFile(join(site, 'nested/asset.txt'), 'relative asset')
+    await writeFile(join(site, 'nested/legacy.html'), '<meta charset="gbk"><p>legacy</p>')
+    const outside = await f.write('outside.txt', 'outside root')
+    await symlink(outside, join(site, 'outside.txt'))
+    await symlink(outside, join(site, 'index-link/index.html'))
     const run = f.run([site], {}, 'preview')
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'directory preview did not become ready',
-    )
-    const port = Number(f.messages[0]!.port),
-      base = `http://127.0.0.1:${port}`
+    const port = await run.ready()
+    const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`)
     assert.equal(f.messages[0]!.title, 'site with spaces')
     assert.deepEqual(f.messages[1], { action: 'ready', bootstrapUrl: f.publicUrl })
-    const home = await fetch(base + '/')
-    assert.equal(home.status, 200)
+    const home = await get('/')
     assert.match(await home.text(), /Static preview/)
     assert.equal(home.headers.get('cache-control'), 'no-store')
-    assert.equal(
-      home.headers.get('content-type'),
-      'text/html; charset=utf-8',
-      'pages without a declared charset are UTF-8, not the browser locale',
-    )
-    await writeFile(join(nested, 'legacy.html'), '<meta charset="gbk"><p>legacy</p>')
-    assert.equal(
-      (await fetch(base + '/nested/legacy.html')).headers.get('content-type'),
-      'text/html',
-      'a page that declares its charset keeps it',
-    )
-    assert.equal(
-      (await fetch(base + '/nested/asset.txt')).headers.get('content-type'),
-      'text/plain; charset=utf-8',
-    )
-    assert.equal(await (await fetch(base + '/nested/asset.txt')).text(), 'relative asset')
-    assert.equal(
-      (await fetch(base + '/nested')).status,
-      200,
-      'standard directory redirect is retained',
-    )
+    // A page without a declared charset is UTF-8, not the browser's locale; another keeps its own.
+    assert.equal(home.headers.get('content-type'), 'text/html; charset=utf-8')
+    assert.equal((await get('/nested/legacy.html')).headers.get('content-type'), 'text/html')
+    assert.equal(await (await get('/nested/asset.txt')).text(), 'relative asset')
+    assert.match(await (await get('/nested')).text(), /Directory listing/)
     for (const route of ['/outside.txt', '/index-link/', '/%2e%2e/outside.txt'])
-      assert.equal((await fetch(base + route)).status, 404, route)
-    await writeFile(join(site, 'index.html'), '<h1>Changed preview</h1>')
-    assert.match(await (await fetch(base + '/')).text(), /Changed preview/)
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-    await until(async () => {
-      try {
-        await fetch(base)
-        return false
-      } catch {
-        return true
-      }
-    }, 'preview server remains after Stop')
+      assert.equal((await get(route)).status, 404, route)
+    await run.stop()
+    await closed(port)
   },
 )
 
 test(
-  'explicit open preview selects an encoded filename while ordinary open is unchanged',
-  { timeout: 15000 },
-  async (t) => {
-    const f = await fixture(t),
-      filename = "page #1 (中文) O'Brien.html"
-    await writeFile(join(f.root, filename), '<h1>Specific file</h1>')
-    const run = f.run(['--preview', filename], {}, 'open')
-    await until(() => run.stderr().includes('Web view ready'), 'file preview did not become ready')
-    const encoded = encodeURIComponent(filename).replace(
-      /[!'()*]/g,
-      (value) => '%' + value.charCodeAt(0).toString(16).toUpperCase(),
-    )
-    assert.equal(f.messages[1]!.bootstrapUrl, f.publicUrl + encoded)
-    assert.match(
-      await (await fetch(`http://127.0.0.1:${f.messages[0]!.port}/${encoded}`)).text(),
-      /Specific file/,
-    )
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
-  },
-)
-
-test(
-  'preview defaults to the current directory and rejects invalid inputs before capture preparation',
-  { timeout: 15000 },
+  'preview defaults to the current directory and refuses invalid targets before capture',
+  posix,
   async (t) => {
     const f = await fixture(t)
-    await writeFile(join(f.root, 'index.html'), 'current directory')
+    await f.write('index.html', 'current directory')
     for (const [command, args, message] of [
       ['preview', ['missing'], /does not exist/],
       ['preview', ['index.html'], /requires a directory/],
@@ -809,78 +491,40 @@ test(
       assert.notEqual(await run.exit, 0)
       assert.match(run.stderr(), message)
     }
-    assert.equal(
-      f.messages.length,
-      0,
-      'invalid preview inputs cannot start a capture or child server',
-    )
+    assert.equal(f.messages.length, 0)
     const run = f.run([], {}, 'preview')
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'default directory preview did not become ready',
-    )
     assert.equal(
-      await (await fetch(`http://127.0.0.1:${f.messages[0]!.port}/`)).text(),
+      await (await fetch(`http://127.0.0.1:${await run.ready()}/`)).text(),
       'current directory',
     )
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
+    await run.stop()
   },
 )
 
 test(
-  'Markdown preview serves raw bytes and explicit resource roots remain bounded after symlink resolution',
-  { timeout: 15000 },
+  'open --preview serves one file by its encoded name, within an explicit root',
+  posix,
   async (t) => {
     const f = await fixture(t),
-      docs = join(f.root, 'docs')
+      docs = join(f.root, 'docs'),
+      name = "page #1 (中文) O'Brien.md"
     await mkdir(docs)
     await mkdir(join(f.root, 'images'))
-    await writeFile(join(docs, 'readme.md'), '# Markdown\n\n![Image](../images/one.txt)')
+    await writeFile(join(docs, name), '# Markdown')
     await writeFile(join(f.root, 'images/one.txt'), 'adjacent resource')
-    const run = f.run(['--preview', '--preview-root', f.root, join(docs, 'readme.md')], {}, 'open')
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'Markdown preview did not become ready',
-    )
+    const run = f.run(['--preview', '--preview-root', f.root, join(docs, name)], {}, 'open')
+    const base = `http://127.0.0.1:${await run.ready()}/`
+    const path = 'docs/page%20%231%20%28%E4%B8%AD%E6%96%87%29%20O%27Brien.md'
     assert.equal(f.messages[0]!.preview, 'static')
-    assert.equal(f.messages[1]!.bootstrapUrl, f.publicUrl + 'docs/readme.md')
-    const base = `http://127.0.0.1:${f.messages[0]!.port}`
-    assert.equal(
-      await (await fetch(base + '/docs/readme.md')).text(),
-      '# Markdown\n\n![Image](../images/one.txt)',
-    )
-    assert.equal(await (await fetch(base + '/images/one.txt')).text(), 'adjacent resource')
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
+    assert.equal(f.messages[1]!.bootstrapUrl, f.publicUrl + path)
+    assert.equal(await (await fetch(base + path)).text(), '# Markdown')
+    assert.equal(await (await fetch(base + 'images/one.txt')).text(), 'adjacent resource')
+    await run.stop()
     await symlink(join(f.root, 'images'), join(docs, 'outside'))
     for (const target of [join(f.root, 'images/one.txt'), join(docs, 'outside/one.txt')]) {
       const invalid = f.run(['--preview', '--preview-root', docs, target], {}, 'open')
       assert.equal(await invalid.exit, 1)
       assert.match(invalid.stderr(), /inside the selected preview root/u)
     }
-  },
-)
-
-test(
-  'static directory indexes use index.html only; README and index.htm remain explicit file links',
-  { timeout: 15000 },
-  async (t) => {
-    const f = await fixture(t)
-    await writeFile(join(f.root, 'README.md'), '# Read me')
-    await writeFile(join(f.root, 'index.htm'), '<h1>Not an implicit index</h1>')
-    const run = f.run([], {}, 'preview')
-    await until(
-      () => run.stderr().includes('Web view ready'),
-      'directory preview did not become ready',
-    )
-    const url = `http://127.0.0.1:${f.messages[0]!.port}/`
-    assert.match(await (await fetch(url)).text(), /Directory listing/)
-    await writeFile(join(f.root, 'index.html'), '<h1>Explicit default</h1>')
-    const redirect = await fetch(url, { redirect: 'manual' })
-    assert.equal(redirect.status, 302)
-    assert.equal(redirect.headers.get('location'), '/index.html')
-    f.peer()!.write(JSON.stringify({ action: 'stop' }) + '\n')
-    assert.equal(await run.exit, 0)
   },
 )

@@ -1,13 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  arrowControls,
-  canStepAssetCard,
-  previewDialogKey,
-  previewPreparing,
-  stepOffset,
-  type StepKey,
-} from './preview-step.ts'
+import { arrowControls, stepOffset, type StepKey } from './preview-step.ts'
 
 const press = (key: string, extra: Partial<StepKey> = {}): StepKey => ({
   key,
@@ -49,45 +42,9 @@ test("a key with a modifier, already handled, or composing text is someone else'
 })
 
 test('a field, player, menu or slider keeps its arrows, as do sideways scrolling and a selection', () => {
-  assert.equal(stepOffset(press('ArrowRight', { target: element(true) }), scrolls, none), undefined)
-  assert.equal(
-    stepOffset(press('ArrowLeft', { target: element(false, true) }), scrolls, none),
-    undefined,
-  )
-  assert.equal(
-    stepOffset(press('ArrowLeft', { target: element(false) }), scrolls, () => true),
-    undefined,
-  )
-  for (const selector of ['input', 'textarea', 'video', '[role="slider"]', '[role="menuitem"]'])
-    assert.ok(arrowControls.split(', ').includes(selector), selector)
-})
-
-test('sibling steps share one preview dialog key while unrelated previews get a new key', () => {
-  assert.equal(previewDialogKey(undefined), '')
-  assert.equal(previewDialogKey({ id: 'a:1' }), 'a:1')
-  assert.equal(previewDialogKey({ id: 'a:2', group: 'a:1' }), 'a:1')
-  assert.notEqual(previewDialogKey({ id: 'b:1' }), previewDialogKey({ id: 'a:2', group: 'a:1' }))
-})
-
-test('fullscreen previews never shrink back into the preparing loading pill while stepping', () => {
-  assert.equal(previewPreparing({ expanded: false, sizing: true, held: false }), true)
-  assert.equal(previewPreparing({ expanded: false, sizing: true, held: true }), false)
-  assert.equal(previewPreparing({ expanded: true, sizing: true, held: false }), false)
-  assert.equal(previewPreparing({ expanded: false, sizing: false, held: false }), false)
-})
-
-test('an Asset card steps with arrows only when showing one of several files and open to keys', () => {
-  const ready = {
-    showingFile: true,
-    siblings: 3,
-    mobilePreview: false,
-    editing: false,
-    blocked: false,
-  }
-  assert.equal(canStepAssetCard(ready), true)
-  assert.equal(canStepAssetCard({ ...ready, showingFile: false }), false)
-  assert.equal(canStepAssetCard({ ...ready, siblings: 1 }), false)
-  assert.equal(canStepAssetCard({ ...ready, mobilePreview: true }), false)
-  assert.equal(canStepAssetCard({ ...ready, editing: true }), false)
-  assert.equal(canStepAssetCard({ ...ready, blocked: true }), false)
+  const left = (target: EventTarget, selecting = false) =>
+    stepOffset(press('ArrowLeft', { target }), scrolls, () => selecting)
+  assert.equal(left(element(true)), undefined)
+  assert.equal(left(element(false, true)), undefined)
+  assert.equal(left(element(false), true), undefined)
 })

@@ -25,12 +25,10 @@ import { CoreRpc } from './core/rpc.ts'
 import { CoreLayout, panes } from './core/layout.ts'
 import type { WindowTransport } from './transport.ts'
 import type { FrameData } from './herdr/wire.ts'
-import { gridText } from './test-grid.ts'
+import { gridText, shownContent } from './test-grid.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { PaneContext } from '../shared/pane-context.ts'
-import { shownContent } from './test-grid.ts'
 
-const delay = (ms = 30) => sleep(ms)
 async function stop(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const done = new Promise<void>((resolve) => child.once('exit', () => resolve()))
@@ -118,6 +116,12 @@ test(
         return []
       }
     }
+    /** The input one terminal, or every one, was given so far, in hex. */
+    const inputHex = async (terminal?: string) =>
+      (await records())
+        .filter((item) => item.kind === 'input' && (!terminal || item.terminal === terminal))
+        .map((item) => item.hex)
+        .join('')
     const until = async (
       check: () => boolean | Promise<boolean>,
       description: string,
@@ -127,7 +131,7 @@ test(
       while (Date.now() < end) {
         if (await check()) return
         if (core.exitCode !== null) assert.fail(`Fixture core stopped: ${diagnostics}`)
-        await delay()
+        await sleep(30)
       }
       assert.fail(`${description}\n${screenText()}\n${diagnostics}`)
     }
@@ -234,38 +238,20 @@ test(
     const unicode = '中文🙂 literal \\u4e3a'
     client.write(`\x1b[200~${unicode}\x1b[201~`)
     await until(
-      async () =>
-        (await records())
-          .filter((item) => item.kind === 'input' && item.terminal === terminalId)
-          .map((item) => item.hex || '')
-          .join('')
-          .includes(Buffer.from(unicode).toString('hex')),
+      async () => (await inputHex(terminalId)).includes(Buffer.from(unicode).toString('hex')),
       'Unicode paste did not reach native terminal intact',
     )
-    const inputBefore = (await records())
-      .filter((item) => item.kind === 'input' && item.terminal === terminalId)
-      .map((item) => item.hex || '')
-      .join('')
+    const inputBefore = await inputHex(terminalId)
     client.write('\x1b[13;5u')
     await until(
-      async () =>
-        (await records())
-          .filter((item) => item.kind === 'input' && item.terminal === terminalId)
-          .map((item) => item.hex || '')
-          .join('').length > inputBefore.length,
+      async () => (await inputHex(terminalId)).length > inputBefore.length,
       'modified key did not reach native terminal',
     )
-    const mouseBefore = (await records())
-      .filter((item) => item.kind === 'input' && item.terminal === terminalId)
-      .map((item) => item.hex || '')
-      .join('')
+    const mouseBefore = await inputHex(terminalId)
     client.write('\x1b[<0;4;4M\x1b[<0;4;4m')
     await until(
       async () =>
-        (await records())
-          .filter((item) => item.kind === 'input' && item.terminal === terminalId)
-          .map((item) => item.hex || '')
-          .join('')
+        (await inputHex(terminalId))
           .slice(mouseBefore.length)
           .includes(Buffer.from('\x1b[<0;').toString('hex')),
       'native mouse input was not routed to the painted terminal',
@@ -280,10 +266,7 @@ test(
         ),
       'live OSC 8 output was not preserved',
     )
-    const contentInput = (await records())
-      .filter((item) => item.kind === 'input')
-      .map((item) => item.hex)
-      .join('')
+    const contentInput = await inputHex()
     const content = await shownContent(client)
     assert(
       content?.some((pane) => pane.lines.some((line) => line.includes('CORE_NATIVE_FIXTURE'))),
@@ -295,12 +278,9 @@ test(
       ),
       'OSC 8 survives the core compositor',
     )
-    await delay(80)
+    await sleep(80)
     assert.equal(
-      (await records())
-        .filter((item) => item.kind === 'input')
-        .map((item) => item.hex)
-        .join(''),
+      await inputHex(),
       contentInput,
       'visible read never scrolls or types into the native program',
     )

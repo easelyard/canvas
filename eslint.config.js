@@ -23,5 +23,23 @@ export default defineConfigWithVueTs(
       'vue/require-default-prop': 'off',
     },
   },
+  {
+    name: 'canvas/browser',
+    files: ['web/src/**/*.{ts,vue}', 'shared/**/*.ts'],
+    ignores: ['**/*.test.ts', 'shared/loopback.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['node:*', '**/shared/loopback.ts'],
+              message: 'Browser code runs without Node.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   skipFormatting,
 )

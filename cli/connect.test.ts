@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { hash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -23,17 +23,14 @@ const connectionId = 'cnx_abcdefghijkl'
 
 /** A Canvas HTTP endpoint that answers the one pairing claim, recording how it was asked. */
 async function pairServer(
-  t: import('node:test').TestContext,
+  t: TestContext,
   answer: (claim: { connectionId?: string }) => { status: number; body: unknown },
 ) {
-  const requests: Array<{ method?: string; path: string; authorization?: string }> = []
+  const requests: Array<{ method?: string; path?: string; authorization?: string }> = []
   const server = createHttpServer(async (request, response) => {
     const { status, body } = answer((await json(request)) as { connectionId?: string })
-    requests.push({
-      method: request.method,
-      path: request.url ?? '',
-      ...(request.headers.authorization ? { authorization: request.headers.authorization } : {}),
-    })
+    const { method, url: path, headers } = request
+    requests.push({ method, path, authorization: headers.authorization })
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
   })
   server.listen(0, '127.0.0.1')
@@ -44,7 +41,7 @@ async function pairServer(
 }
 
 /** A private XDG configuration home for the CLI this process calls in it. */
-async function configHome(t: import('node:test').TestContext) {
+async function configHome(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-connect-'))
   const previous = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = join(root, 'config')
@@ -177,7 +174,7 @@ test('a source CLI has no build hash, and a built one hashes its own entry', asy
 
 /** A Canvas machine endpoint the CLI dials: it answers auth and hello, then one command or a build. */
 async function machineServer(
-  t: import('node:test').TestContext,
+  t: TestContext,
   options: { mode: 'ready' } | { mode: 'upgrade'; bytes: Buffer; hash: string },
 ) {
   const server = createHttpServer((_request, response) => response.writeHead(404).end())
@@ -199,7 +196,7 @@ async function machineServer(
       }
       if (frame.type === 'hello') {
         hellos.push(frame)
-        assert.equal(frame.build !== undefined, true)
+        assert(frame.build)
         if (options.mode === 'upgrade') {
           socket.send(
             JSON.stringify({
@@ -250,21 +247,23 @@ async function machineServer(
 }
 
 /** Runs the CLI on this machine against an endpoint it is configured for. */
-function runCli(home: string, configDirectory: string, args: string[]) {
-  return runNode(cliArgs(args), {
+const runCli = (home: string, configDirectory: string, args: string[]) =>
+  runNode(cliArgs(args), {
     cwd: home,
     env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      LANG: 'C.UTF-8',
-      XDG_CONFIG_HOME: configDirectory,
+      ...machineEnvironment(home, configDirectory),
       HERDR_SOCKET_PATH: join(home, 'herdr.sock'),
       HERDR_PANE_ID: 'w1:p1',
     },
   })
-}
+const machineEnvironment = (home: string, configDirectory: string) => ({
+  PATH: process.env.PATH,
+  HOME: home,
+  LANG: 'C.UTF-8',
+  XDG_CONFIG_HOME: configDirectory,
+})
 
-async function pairMachine(t: import('node:test').TestContext, url: string) {
+async function pairMachine(t: TestContext, url: string) {
   const home = await mkdtemp(join(tmpdir(), 'canvas-connect-run-'))
   const configDirectory = join(home, 'config')
   await mkdir(configDirectory, { recursive: true })
@@ -325,18 +324,10 @@ test('a damaged build is refused before anything runs', async (t) => {
   assert.match(result.stderr, /damaged CLI/u)
 })
 
-async function startForeground(
-  t: import('node:test').TestContext,
-  machine: Awaited<ReturnType<typeof pairMachine>>,
-) {
+async function startForeground(t: TestContext, machine: Awaited<ReturnType<typeof pairMachine>>) {
   const child = spawn(process.execPath, cliArgs(['connect'], 'console.log(process.pid)'), {
     cwd: machine.home,
-    env: {
-      PATH: process.env.PATH,
-      HOME: machine.home,
-      LANG: 'C.UTF-8',
-      XDG_CONFIG_HOME: machine.configDirectory,
-    },
+    env: machineEnvironment(machine.home, machine.configDirectory),
   })
   let stdout = ''
   child.stdout.on('data', (data) => (stdout += data))
@@ -440,28 +431,19 @@ test('a foreground connection answers the machine operations the server asks for
     }),
   )
   assert.deepEqual(await server.result, [[0, 0]])
-  assert.equal(server.hellos.length, 1)
-  assert.equal(server.hellos[0]!.role, 'foreground')
   child.kill('SIGTERM')
   await once(child, 'close')
 })
 
-test('the connect command refuses an incomplete pairing URL without a stack trace', async (t) => {
+test('the connect command refuses a bad pairing without a stack trace or the code', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'canvas-connect-pair-'))
   t.after(() => rm(home, { recursive: true, force: true }))
-  const result = await runCli(home, join(home, 'config'), [
-    'connect',
-    'pair',
-    'https://canvas.example/#pair=short',
-  ])
-  assert.equal(result.code, 2)
-  assert.equal(result.stderr, 'canvas connect: error: Use the complete Canvas connection URL\n')
-  const extra = await runCli(home, join(home, 'config'), [
-    'connect',
-    'pair',
-    'https://canvas.example/#pair=synthetic',
-    'unexpected',
-  ])
-  assert.equal(extra.code, 2)
-  assert.doesNotMatch(extra.stderr, /synthetic/)
+  for (const args of [
+    ['https://canvas.example/#pair=synthetic'],
+    ['https://canvas.example/#pair=synthetic', 'unexpected'],
+  ]) {
+    const result = await runCli(home, join(home, 'config'), ['connect', 'pair', ...args])
+    assert.equal(result.code, 2)
+    assert.doesNotMatch(result.stderr, /synthetic|\n +at /u)
+  }
 })

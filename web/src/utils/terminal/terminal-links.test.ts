@@ -8,9 +8,9 @@ test('terminal hyperlinks resolve web and connection file targets', () => {
     url: 'https://example.com/a?b#c',
     loopback: false,
   })
-  assert.deepEqual(terminalLinkTarget('http://example.com'), {
+  assert.deepEqual(terminalLinkTarget('http://[::ffff:8.8.8.8]'), {
     kind: 'web',
-    url: 'http://example.com/',
+    url: 'http://[::ffff:808:808]/',
     loopback: false,
   })
   for (const local of [
@@ -19,6 +19,9 @@ test('terminal hyperlinks resolve web and connection file targets', () => {
     'http://127.0.0.1:8080/x',
     'http://[::1]:5173/',
     'http://0.0.0.0/',
+    'http://localhost./',
+    'http://[::ffff:127.0.0.1]:8080/',
+    'http://[::ffff:7f00:1]/',
   ])
     assert.equal((terminalLinkTarget(local) as { loopback: boolean }).loopback, true, local)
   assert.deepEqual(terminalLinkTarget('file:///work/src/app.ts'), {
@@ -95,23 +98,4 @@ test('activation dispatches each target to one action', () => {
     'forward http://localhost:3000/',
     'file /tmp/a b.txt',
   ])
-})
-
-test('loopback detection covers trailing-dot and IPv4-mapped loopback hosts', async () => {
-  const { terminalLinkTarget } = await import('./terminal-links.ts')
-  for (const url of [
-    'http://localhost./',
-    'http://[::ffff:127.0.0.1]:8080/',
-    'http://[::ffff:7f00:1]/',
-  ])
-    assert.deepEqual(
-      terminalLinkTarget(url),
-      { kind: 'web', url: new URL(url).href, loopback: true },
-      url,
-    )
-  assert.equal(
-    terminalLinkTarget('http://[::ffff:8.8.8.8]/')?.kind === 'web' &&
-      (terminalLinkTarget('http://[::ffff:8.8.8.8]/') as { loopback: boolean }).loopback,
-    false,
-  )
 })

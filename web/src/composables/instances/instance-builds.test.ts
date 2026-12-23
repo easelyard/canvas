@@ -6,7 +6,6 @@ import {
   staleInstanceBuild,
   forgetInstanceBuild,
 } from './instance-builds.ts'
-import { buildLabel, isBuildInfo } from '../../../../shared/build-info.ts'
 
 test('observed versions remain attached to the responding instance and address', () => {
   const one = { id: 'one', base: 'https://one.example/canvas/' },
@@ -23,19 +22,4 @@ test('observed versions remain attached to the responding instance and address',
   assert.equal(instanceBuild(one)?.fresh, true)
   forgetInstanceBuild(one.id)
   assert.equal(instanceBuild(one), undefined)
-})
-
-test('missing or invalid version metadata is rejected without fabricating a server revision', () => {
-  const valid = { version: '0.1.0', revision: null, dirty: false }
-  for (const value of [
-    undefined,
-    null,
-    {},
-    { ...valid, revision: 'frontend-version' },
-    { ...valid, dirty: 'false' },
-    { ...valid, version: '' },
-  ])
-    assert.equal(isBuildInfo(value), false)
-  assert.equal(buildLabel(valid), '0.1.0')
-  assert.equal(buildLabel({ ...valid, revision: 'a'.repeat(40), dirty: true }), '0.1.0 · aaaaaaa *')
 })

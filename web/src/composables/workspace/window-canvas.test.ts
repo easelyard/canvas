@@ -20,29 +20,18 @@ const canvases: Canvas[] = [
   },
 ]
 
-test('last-used navigation accepts only a surviving reference to the same native window', () => {
-  const saved = { getItem: () => 'canvas-a' }
-  assert.equal(lastWindowCanvas('backend-window', 'window', canvases, saved), 'canvas-a')
-  assert.equal(lastWindowCanvas('backend-window', 'other-terminal', canvases, saved), 'overview')
-  assert.equal(lastWindowCanvas('backend-window', 'another', canvases, saved), 'overview')
-  assert.equal(lastWindowCanvas('backend-window', 'window', [], saved), 'overview')
-})
-
-test('new identities and inaccessible browser storage safely fall back to Overview', () => {
-  const values = new Map([['canvas:window-canvas:backend-a', 'canvas-a']])
-  const saved = { getItem: (key: string) => values.get(key) ?? null }
+test('a window returns to the canvas it was last used on only while that canvas still shows it', () => {
+  const saved = {
+    getItem: (key: string) => (key === 'canvas:window-canvas:backend-a' ? 'canvas-a' : null),
+  }
   assert.equal(lastWindowCanvas('backend-a', 'window', canvases, saved), 'canvas-a')
+  assert.equal(lastWindowCanvas('backend-a', 'another', canvases, saved), 'overview')
+  assert.equal(lastWindowCanvas('backend-a', 'window', [], saved), 'overview')
   assert.equal(lastWindowCanvas('backend-b', 'window', canvases, saved), 'overview')
-  assert.equal(
-    lastWindowCanvas('backend-a', 'window', canvases, {
-      getItem() {
-        throw Error('Unavailable')
-      },
-    }),
-    'overview',
-  )
-  assert.equal(
-    lastWindowCanvas('backend-a', 'window', canvases, { getItem: () => 'overview' }),
-    'overview',
-  )
+  const blocked = {
+    getItem() {
+      throw new Error('Unavailable')
+    },
+  }
+  assert.equal(lastWindowCanvas('backend-a', 'window', canvases, blocked), 'overview')
 })

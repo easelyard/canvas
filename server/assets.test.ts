@@ -8,17 +8,15 @@ import { join } from 'node:path'
 import { hash as cryptoHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
+import { Store, type Canvas } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
 import { blobFile, blobUrl, partials, storedBlobs } from './test-blobs.ts'
-import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
+import { testCanvasId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
-async function streamText(stream: Readable) {
-  const chunks: Buffer[] = []
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk))
-  return Buffer.concat(chunks).toString()
-}
+const readStream = async (stream: Readable) => Buffer.concat(await stream.toArray())
+const streamText = async (stream: Readable) => (await readStream(stream)).toString()
 
 async function waitForRemoval(path: string) {
   const deadline = Date.now() + 1000
@@ -37,7 +35,6 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     store,
     { username: 'fixture', passwordHash: 'unused' },
     {
-      closeAll: async () => {},
       notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
     } as unknown as TerminalManager,
     { assets },
@@ -59,23 +56,15 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
       headers: authenticated ? headers : { Host: 'localhost' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const connectionId = testConnectionId(),
-    runtimeId = testRuntimeId(),
-    terminalId = 'w1'
-  store.put<Connection>('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
-  store.put<Runtime>('runtime', {
-    id: runtimeId,
-    connectionId,
-    name: 'herdr',
-    runtime: 'herdr',
-  })
+  const { id: runtimeId } = createTestRuntime(store, createTestConnection(store))
+  const terminalId = store.registerTerminal(runtimeId, 'space', 'w1', 'Build')
   const note = createTestNote(store, { x: 600, y: 60 })
   const canvas = store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Files',
     nodes: [
       {
-        id: store.registerTerminal(runtimeId, 'space', terminalId, 'Build'),
+        id: terminalId,
         type: 'terminal',
         x: 40,
         y: 60,
@@ -91,7 +80,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     canvasId === 'overview'
       ? ({ staged: { kind: 'cli', runtimeId, terminalId, connection: 'Fixture' } } as const)
       : { noteId: note.id }
-  return { dir, store, assets, request, canvas, note, connectionId, terminalId, begin, context }
+  return { dir, store, assets, request, canvas, note, begin, context }
 }
 
 test('attachments stream to private storage and publish metadata with their note', async (t) => {
@@ -122,7 +111,7 @@ test('attachments stream to private storage and publish metadata with their note
   assert.match(update, /landscape\.png/u)
   const read = await f.assets.read(asset.id)
   assert(read)
-  assert.deepEqual(Buffer.from(await streamText(read.body), 'binary').length, content.length)
+  assert.deepEqual(await readStream(read.body), content)
   const stored = await stat(blobFile(f.dir, asset.hash))
   assert.equal(stored.mode & 0o777, 0o600)
   const reopened = new Store(join(f.dir, 'canvas.db'))
@@ -130,70 +119,40 @@ test('attachments stream to private storage and publish metadata with their note
   reopened.close()
 })
 
-test('stored files expose transport metadata without a rendering decision', async (t) => {
-  const f = await fixture(t),
-    bytes = Buffer.from([0, 1, 2, 3])
-  for (const [filename, mime] of [
-    ['recording.mp4', 'video/mp4'],
-    ['unknown.data', 'application/octet-stream'],
-  ]) {
-    const upload = await f.begin(filename!, bytes.length)
-    await upload.write(bytes)
-    const asset = await upload.complete(f.context())
-    assert.equal(asset.mime, mime)
-    assert.equal('preview' in asset, false)
-    const response = await f.request(`${blobUrl(asset)}`)
-    assert.equal(response.headers.get('content-type'), mime)
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
-  }
-})
-
-test('authenticated file routes stream previews safely and support explicit attachment', async (t) => {
+test('stored files are served by type, inline without scripts, only to a session', async (t) => {
   const f = await fixture(t),
     content = Buffer.from('private notes\n')
-  const upload = await f.begin('notes.txt', content.length)
+  const sandboxed = "default-src 'none'; sandbox; frame-ancestors 'self'"
+  for (const [filename, type, policy] of [
+    ['notes.txt', /^text\/plain/u, sandboxed],
+    ['page.html', /^text\/html/u, sandboxed],
+    ['drawing.svg', /^image\/svg\+xml/u, sandboxed],
+    ['code.js', /^text\/javascript/u, sandboxed],
+    ['recording.mp4', /^video\/mp4$/u, sandboxed],
+    ['unknown.data', /^application\/octet-stream$/u, sandboxed],
+    // The browser's own PDF viewer does not run in a sandbox.
+    ['report.pdf', /^application\/pdf$/u, "default-src 'none'; frame-ancestors 'self'"],
+  ] as const) {
+    const upload = await f.begin(filename, content.length)
+    await upload.write(content)
+    const response = await f.request(blobUrl(await upload.complete(f.context())))
+    const { headers } = response
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
+    assert.match(headers.get('content-type')!, type)
+    assert.match(headers.get('content-disposition')!, /^inline;/u)
+    assert.equal(headers.get('content-security-policy'), policy, filename)
+    assert.equal(headers.get('x-content-type-options'), 'nosniff')
+  }
+  const upload = await f.begin('kept.txt', content.length)
   await upload.write(content)
-  const { temporary, ...asset } = await upload.complete(f.context())
-  assert.equal(temporary, false)
-  assert(asset)
-  const path = `${blobUrl(asset)}`
+  const path = blobUrl(await upload.complete(f.context()))
   assert.equal((await f.request(path, 'GET', undefined, false)).status, 401)
-  const inline = await f.request(path)
-  assert.equal(inline.status, 200)
-  assert.equal(await inline.text(), content.toString())
-  assert.match(inline.headers.get('content-disposition')!, /^inline;/u)
-  assert.equal(
-    inline.headers.get('content-security-policy'),
-    "default-src 'none'; sandbox; frame-ancestors 'self'",
-  )
-  assert.equal(inline.headers.get('x-content-type-options'), 'nosniff')
   const attachment = await f.request(`${path}?download=1`)
   assert.match(attachment.headers.get('content-disposition')!, /^attachment;/u)
-  assert.equal(await attachment.text(), content.toString())
   const head = await f.request(path, 'HEAD')
-  assert.equal(head.status, 200)
   assert.equal(head.headers.get('content-length'), String(content.length))
   assert.equal(await head.text(), '')
   assert.equal((await f.request(`/api/files/${randomUUID()}`)).status, 404)
-})
-
-test('PDF responses allow the native viewer while keeping same-origin embedding', async (t) => {
-  const f = await fixture(t),
-    content = Buffer.from('%PDF-1.7\n%%EOF\n')
-  const upload = await f.begin('report.pdf', content.length)
-  await upload.write(content)
-  const { temporary, ...asset } = await upload.complete(f.context())
-  assert.equal(temporary, false)
-  assert(asset)
-  const response = await f.request(`${blobUrl(asset)}`)
-  assert.equal(response.headers.get('content-type'), 'application/pdf')
-  assert.match(response.headers.get('content-disposition')!, /^inline;/u)
-  assert.equal(
-    response.headers.get('content-security-policy'),
-    "default-src 'none'; frame-ancestors 'self'",
-  )
-  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
-  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content)
 })
 
 test('an upload whose note is gone keeps nothing', async (t) => {
@@ -356,21 +315,4 @@ test('identical content is stored once, and its blob outlives every owner but th
   await f.assets.collect()
   assert.deepEqual(await storedBlobs(f.dir), [])
   assert.equal(f.store.blobSize(first.hash), undefined)
-})
-
-test('Hono content types retain sandbox and nosniff headers for markup and code', async (t) => {
-  const f = await fixture(t)
-  for (const extension of ['html', 'svg', 'js', 'mjs', 'cjs']) {
-    const upload = await f.begin(`sample.${extension}`, 3)
-    await upload.write(Buffer.from('abc'))
-    const { temporary, ...asset } = await upload.complete(f.context())
-    assert.equal(temporary, false)
-    assert(asset)
-    assert.equal('preview' in asset, false)
-    const response = await f.request(`${blobUrl(asset)}`)
-    assert.match(response.headers.get('content-disposition')!, /^inline;/u)
-    assert.match(response.headers.get('content-security-policy')!, /sandbox/)
-    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
-    assert.equal(await response.text(), 'abc')
-  }
 })

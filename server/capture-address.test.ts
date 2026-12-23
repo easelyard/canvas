@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { IncomingMessage } from 'node:http'
-import { captureAddress, captureRequestBase } from './capture-address.ts'
+import {
+  captureAddress,
+  captureRequestBase,
+  normalizeCapturePublicBase,
+} from './capture-address.ts'
 
 function terminalRequest(base: string) {
   const request = new URL('http://private-backend:3010/api/terminal')
@@ -71,4 +75,26 @@ test('proxy requests derive one canonical viewer base from preserved or forwarde
     { host: 'host.test', 'x-forwarded-prefix': '/one/../two' },
   ])
     assert.throws(() => captureRequestBase(request(headers)), /Invalid|canonical/u)
+})
+
+test('a public base is one canonical HTTP address, whatever a browser may send', () => {
+  assert.equal(normalizeCapturePublicBase('http://host.test'), 'http://host.test/')
+  assert.equal(normalizeCapturePublicBase('https://host.test/a/b/'), 'https://host.test/a/b/')
+  for (const invalid of [
+    undefined,
+    '',
+    '/relative/',
+    'ftp://host.test/',
+    'http://user@host.test/',
+    'http://host.test/a//b/',
+    'http://host.test/a/../b/',
+    'http://host.test/a/./b/',
+    'http://host.test/a%2Fb/',
+    'http://host.test/a/%2e%2e/b/',
+    'http://host.test/a\\b/',
+    'http://host.test/a/?q=1',
+    'http://host.test/a/#part',
+    'http://host.test/a/?',
+  ])
+    assert.throws(() => normalizeCapturePublicBase(invalid), /canonical HTTP/u, invalid)
 })

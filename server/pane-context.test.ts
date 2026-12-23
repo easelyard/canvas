@@ -8,7 +8,6 @@ import { createApp } from './app.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { PanePoint, PaneRef } from '../shared/pane-context.ts'
-import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 // A pane menu asks which pane is under a point of the layout it was painted with. That layout is
@@ -60,21 +59,16 @@ test('the directory menu uses the current or clicked pane and works without SSH'
   assert.equal((await read({ paneId: 'gone', bootId: 'boot' })).status, 409)
 })
 
-test('a pane menu reaches the runtime with the layout token the runtime painted', async (t) => {
-  const f = await fixture(t)
-  // Both runtimes mint the token with randomUUID; whatever they mint is what comes back.
-  const layout = randomUUID()
+test('a pane menu passes on the opaque layout token the runtime painted, if it is a bounded string', async (t) => {
+  const f = await fixture(t),
+    layout = randomUUID()
   const response = await f.ask(layout)
-  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { pane: { bootId: 'boot', paneId: 'pane', name: '' } })
-  assert.equal(f.asked[0]?.layout, layout, 'the token is passed on unchanged')
-})
-
-test('a layout token is opaque: a record id is not required, only a bounded string', async (t) => {
-  const f = await fixture(t)
-  // A canvas-shaped token is just another opaque string; the runtime decides it is stale.
-  assert.equal((await f.ask(testCanvasId())).status, 200)
-  for (const layout of ['', 'x'.repeat(101), 42, null])
-    assert.equal((await f.ask(layout)).status, 400, JSON.stringify(layout))
-  assert.equal(f.asked.length, 1, 'a malformed request never reaches the runtime')
+  for (const invalid of ['', 'x'.repeat(101), 42, null])
+    assert.equal((await f.ask(invalid)).status, 400, JSON.stringify(invalid))
+  assert.deepEqual(
+    f.asked.map((point) => point.layout),
+    [layout],
+  )
 })

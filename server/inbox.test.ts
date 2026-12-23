@@ -1,147 +1,103 @@
-import { test, type TestContext } from 'node:test'
+import { afterEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
+import { inboxDirectory, removeInboxFiles, writeInboxFile } from '../cli/internal/inbox.ts'
 import { CONNECT_PATH } from '../shared/connect.ts'
 import { setMachines, type Machines } from './machine.ts'
-import { writeInboxFile } from './inbox.ts'
+import { writeInboxFile as sendInboxFile } from './inbox.ts'
 
-const sourceRoot = dirname(import.meta.dirname)
+const home = process.env.HOME
+afterEach(() => void (process.env.HOME = home))
 
-/** Runs a script against the machine-side inbox writer, in its own private HOME. */
-async function runIsolated(t: TestContext, body: string) {
+/** The machine-side inbox writer, in its own private HOME. */
+async function machineInbox(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-inbox-test-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const script = `
-import assert from 'node:assert/strict';
-import { readFile, readdir, stat, writeFile, symlink } from 'node:fs/promises';
-import { join, basename, dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
-import { writeInboxFile, removeInboxFiles } from './cli/internal/inbox.ts';
-const root = process.env.CANVAS_INBOX_TEST_ROOT;
-const inbox = join(root, 'inbox-home', '.local/share/canvas/inbox');
-const connection = { id: 'fixture', name: 'Fixture', runtime: 'herdr', transport: 'local' };
-async function* chunks(bytes, size = 17003) { for (let offset = 0; offset < bytes.length; offset += size) yield bytes.subarray(offset, offset + size); }
-async function* blocked() { yield Buffer.alloc(65536, 7); await new Promise(() => {}); }
-${body}
-`
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '--eval', script], {
-      cwd: sourceRoot,
-      env: {
-        PATH: process.env.PATH || '/usr/bin:/bin',
-        HOME: join(root, 'inbox-home'),
-        LANG: 'C.UTF-8',
-        CANVAS_INBOX_TEST_ROOT: root,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    let output = ''
-    child.stdout.on('data', (chunk) => (output += chunk))
-    child.stderr.on('data', (chunk) => (output += chunk))
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL')
-      reject(new Error('inbox fixture timed out'))
-    }, 10_000)
-    child.once('error', reject)
-    child.once('close', (code) => {
-      clearTimeout(timer)
-      if (code === 0) resolve()
-      else reject(new Error(output || `inbox fixture exited ${code}`))
-    })
-  })
+  process.env.HOME = join(root, 'home')
+  const inbox = inboxDirectory()
+  assert(inbox.startsWith(root), 'never the real inbox')
+  return { root, inbox, files: () => readdir(inbox).catch(() => []) }
 }
+async function* chunks(bytes: Buffer, size = 17003) {
+  for (let offset = 0; offset < bytes.length; offset += size)
+    yield bytes.subarray(offset, offset + size)
+}
+const write = (name: string, bytes: Buffer, size = bytes.length) =>
+  writeInboxFile(name, size, chunks(bytes))
 
 test('inbox writes preserve quoted Unicode names, arbitrary bytes and private permissions', async (t) => {
-  await runIsolated(
-    t,
-    `
-const name = "原始 O'Brian (final).bin", bytes = randomBytes(300000);
-const path = await writeInboxFile(name, bytes.length, chunks(bytes));
-assert.match(basename(path), /^[a-f0-9]{8}_/);
-assert.equal(basename(path).slice(9), name);
-assert.equal(dirname(path), inbox);
-assert.deepEqual(await readFile(path), bytes);
-assert.equal((await stat(path)).mode & 0o777, 0o600);
-assert.equal((await stat(inbox)).mode & 0o777, 0o700);
-assert.equal((await readdir(inbox)).some(name => name.endsWith('.part')), false);
-await removeInboxFiles([path]);
-assert.deepEqual(await readdir(inbox), []);
-for (const [badName, size] of [
-  ['', 0], ['../escape', 0], ['part/name', 0], ['part\\\\name', 0],
-  ['.', 0], ['..', 0], ['line\\nname', 0], ['x'.repeat(247), 0],
-  ['file', -1], ['file', Infinity], ['file', 0.5], ['file', Number.MAX_SAFE_INTEGER + 1],
-]) await assert.rejects(writeInboxFile(badName, size, chunks(Buffer.alloc(0))));
-assert.deepEqual(await readdir(inbox), [], 'invalid names and sizes leave nothing behind');
-`,
-  )
+  const { inbox, files } = await machineInbox(t)
+  const name = "原始 O'Brian (final).bin",
+    bytes = randomBytes(300_000)
+  const path = await write(name, bytes)
+  assert.match(basename(path), /^[a-f0-9]{8}_/u)
+  assert.equal(basename(path).slice(9), name)
+  assert.equal(dirname(path), inbox)
+  assert.deepEqual(await readFile(path), bytes)
+  assert.equal((await stat(path)).mode & 0o777, 0o600)
+  assert.equal((await stat(inbox)).mode & 0o777, 0o700)
+  assert.deepEqual(await files(), [basename(path)])
+  await removeInboxFiles([path])
+  assert.deepEqual(await files(), [])
 })
 
-test('inbox handles empty files and independently prefixes duplicate original names', async (t) => {
-  await runIsolated(
-    t,
-    `
-const paths = [];
-for (const content of [Buffer.alloc(0), Buffer.from('first'), Buffer.from('second')]) {
-  const path = await writeInboxFile('same.txt', content.length, chunks(content));
-  paths.push(path);
-  assert.deepEqual(await readFile(path), content);
-}
-assert.equal(new Set(paths).size, 3);
-await removeInboxFiles(paths);
-await removeInboxFiles(paths);
-assert.deepEqual(await readdir(inbox), []);
-`,
-  )
+test('unsafe names, impossible sizes and streams of another length leave nothing behind', async (t) => {
+  const { files } = await machineInbox(t)
+  const empty = Buffer.alloc(0)
+  for (const name of [
+    '',
+    '../escape',
+    'part/name',
+    'part\\name',
+    '.',
+    '..',
+    'line\nname',
+    'x'.repeat(247),
+  ])
+    await assert.rejects(write(name, empty), JSON.stringify(name))
+  for (const size of [-1, Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    await assert.rejects(write('file', empty, size), String(size))
+  await assert.rejects(write('short.bin', Buffer.from('short'), 10))
+  await assert.rejects(write('long.bin', Buffer.from('oversized'), 1))
+  async function* interrupted() {
+    yield Buffer.alloc(65536, 7)
+    throw new Error('stream broke')
+  }
+  await assert.rejects(writeInboxFile('cancel.bin', 131072, interrupted()), /stream broke/u)
+  assert.deepEqual(await files(), [])
 })
 
-test('inbox rejects short and oversized streams and leaves nothing behind', async (t) => {
-  await runIsolated(
-    t,
-    `
-for (const [declared, bytes] of [[10, Buffer.from('short')], [1, Buffer.from('oversized')]])
-  await assert.rejects(writeInboxFile('bad.bin', declared, chunks(bytes)));
-assert.deepEqual(await readdir(inbox).catch(() => []), []);
-`,
-  )
-})
-
-test('an interrupted upload removes its partial file', async (t) => {
-  await runIsolated(
-    t,
-    `
-async function* interrupted() {
-  yield Buffer.alloc(65536, 7);
-  throw new Error('stream broke');
-}
-await assert.rejects(writeInboxFile('cancel.bin', 131072, interrupted()));
-assert.deepEqual(await readdir(inbox).catch(() => []), []);
-`,
-  )
+test('files of one name are kept apart, empty ones too, and removing them twice is safe', async (t) => {
+  const { files } = await machineInbox(t)
+  const paths: string[] = []
+  for (const content of ['', 'first', 'second']) {
+    const path = await write('same.txt', Buffer.from(content))
+    paths.push(path)
+    assert.equal(await readFile(path, 'utf8'), content)
+  }
+  assert.equal(new Set(paths).size, 3)
+  await removeInboxFiles(paths)
+  await removeInboxFiles(paths)
+  assert.deepEqual(await files(), [])
 })
 
 test('inbox cleanup cannot target paths outside its private directory', async (t) => {
-  await runIsolated(
-    t,
-    `
-const empty = await writeInboxFile('keep.txt', 0, chunks(Buffer.alloc(0)));
-const outside = join(root, 'outside.txt');
-await writeFile(outside, 'untouched');
-await assert.rejects(removeInboxFiles([outside]));
-assert.equal(await readFile(outside, 'utf8'), 'untouched');
-const link = join(inbox, 'deadbeef_link.txt');
-await symlink(outside, link);
-await assert.rejects(removeInboxFiles([link]));
-assert.equal(await readFile(outside, 'utf8'), 'untouched');
-assert.equal((await stat(empty)).size, 0);
-`,
-  )
+  const { root, inbox } = await machineInbox(t)
+  const kept = await write('keep.txt', Buffer.alloc(0))
+  const outside = join(root, 'outside.txt')
+  await writeFile(outside, 'untouched')
+  await assert.rejects(removeInboxFiles([outside]))
+  const link = join(inbox, 'deadbeef_link.txt')
+  await symlink(outside, link)
+  await assert.rejects(removeInboxFiles([link]))
+  assert.equal(await readFile(outside, 'utf8'), 'untouched')
+  assert.equal((await stat(kept)).size, 0)
 })
 
 test('an upload over a dial-back socket completes without a half-close', async (t) => {
@@ -162,22 +118,18 @@ test('an upload over a dial-back socket completes without a half-close', async (
   })
   // The machine side: name the stream, then read exactly the declared bytes and answer on the
   // same socket, as the CLI does. A WebSocket has no half-close, so the server never ends first.
-  let answer: (value: string) => void = () => {}
-  const replied = new Promise<void>((resolve) => (answer = () => resolve()))
   const received: Buffer[] = []
   wss.once('connection', (socket) => {
-    let framed = 0,
-      reader: ReturnType<typeof createWebSocketStream> | undefined
+    let frames = 0
     socket.on('message', () => {
-      if (++framed < 2 || reader) return
-      const stream = (reader = createWebSocketStream(socket, { autoDestroy: true }))
+      if (++frames !== 2) return
+      const stream = createWebSocketStream(socket, { autoDestroy: true })
       let seen = 0
       stream.on('data', (chunk: Buffer) => {
         received.push(chunk)
         seen += chunk.length
         if (seen < payload.length) return
         stream.end(JSON.stringify({ path: landed }) + '\n')
-        answer('')
       })
     })
   })
@@ -201,14 +153,13 @@ test('an upload over a dial-back socket completes without a half-close', async (
     yield payload.subarray(0, 30_000)
     yield payload.subarray(30_000)
   }
-  const path = await writeInboxFile(
+  const path = await sendInboxFile(
     { id: 'fixture', name: 'Fixture', transport: 'local' },
     { name: 'upload.bin', size: payload.length },
     bytes(),
     new AbortController().signal,
     (sent) => progress.push(sent),
   )
-  await replied
   assert.equal(path, landed)
   assert.deepEqual(Buffer.concat(received), payload)
   assert.deepEqual(progress, [30_000, payload.length])

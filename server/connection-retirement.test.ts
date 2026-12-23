@@ -2,15 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { TerminalChannel } from './terminal-channels.ts'
 import { createApp } from './app.ts'
-import {
-  Store,
-  connectionKey,
-  connectionRuntime,
-  type Connection,
-  type RuntimeConnection,
-} from './state.ts'
+import { Store, connectionKey, connectionRuntime, type Connection } from './state.ts'
 import { TerminalManager } from './terminals.ts'
-import { testConnectionId, testRuntimeId } from './test-ids.ts'
+import { testConnectionId } from './test-ids.ts'
+import { testRuntimeConnection } from './test-runtime.ts'
 
 const connection: Connection = {
   id: testConnectionId(),
@@ -18,15 +13,7 @@ const connection: Connection = {
   transport: 'ssh',
   target: 'ssh://fixture@host-a',
 }
-const runtime: RuntimeConnection = {
-  ...connectionRuntime(connection, {
-    id: testRuntimeId(),
-    connectionId: connection.id,
-    name: 'Herdr',
-    runtime: 'herdr',
-    herdrSocket: '/fixture/a.sock',
-  }),
-}
+const runtime = testRuntimeConnection(connection, { herdrSocket: '/fixture/a.sock' })
 function setup(store: Store) {
   store.put('connection', connection)
   store.put('runtime', runtime)

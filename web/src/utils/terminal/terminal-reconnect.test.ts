@@ -2,43 +2,25 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { TerminalReconnect, terminalInputHasFocus } from './terminal-reconnect.ts'
 
-test('reconnect focus requires the exact live desktop or mobile input in the foreground document', () => {
-  const document = {
-    hidden: false,
-    focused: true,
-    activeElement: null as unknown,
-    hasFocus() {
-      return this.focused
-    },
-  }
-  const desktop = { isConnected: true, ownerDocument: document } as unknown as HTMLElement
-  const mobile = { isConnected: true, ownerDocument: document } as unknown as HTMLElement
+test('reconnect focus requires the exact connected input in the foreground document', () => {
+  const page = { hidden: false, focused: true, activeElement: null as unknown }
+  const document = Object.assign(page, { hasFocus: () => page.focused })
+  const element = { isConnected: true, ownerDocument: document }
+  const input = element as unknown as HTMLElement
   assert.equal(terminalInputHasFocus(), false)
-  assert.equal(
-    terminalInputHasFocus(desktop),
-    false,
-    'a passive or merely centered window has no input focus',
-  )
-  document.activeElement = desktop
-  assert.equal(terminalInputHasFocus(desktop), true)
-  assert.equal(terminalInputHasFocus(mobile), false, 'another input cannot inherit desktop focus')
-  document.activeElement = mobile
-  assert.equal(terminalInputHasFocus(mobile), true)
-  assert.equal(terminalInputHasFocus(desktop), false)
-  document.hidden = true
-  assert.equal(terminalInputHasFocus(mobile), false)
-  document.hidden = false
-  document.focused = false
-  assert.equal(terminalInputHasFocus(mobile), false, 'background windows may retain activeElement')
-  document.focused = true
-  Object.assign(mobile, { isConnected: false })
-  assert.equal(terminalInputHasFocus(mobile), false)
-  document.activeElement = {}
-  assert.equal(
-    terminalInputHasFocus(desktop),
-    false,
-    'modal and header controls do not authorize terminal delivery',
-  )
+  assert.equal(terminalInputHasFocus(input), false)
+  page.activeElement = { ...element }
+  assert.equal(terminalInputHasFocus(input), false, 'another input has the focus')
+  page.activeElement = input
+  assert.equal(terminalInputHasFocus(input), true)
+  page.hidden = true
+  assert.equal(terminalInputHasFocus(input), false)
+  page.hidden = false
+  page.focused = false
+  assert.equal(terminalInputHasFocus(input), false, 'a background window keeps its activeElement')
+  page.focused = true
+  element.isConnected = false
+  assert.equal(terminalInputHasFocus(input), false)
 })
 
 function fixture(t: TestContext) {

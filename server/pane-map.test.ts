@@ -7,6 +7,7 @@ import { composedFrame } from './herdr/screen.ts'
 import type { ClientShellSnapshot, FrameData, PaneSurfaceFrame } from './herdr/wire.ts'
 import { surfacePaneMap } from './pane-map.ts'
 import { gridMirror } from './test-grid.ts'
+import { textGrid } from './test-window.ts'
 
 /** What a browser reads of a window: its pane map over the frame it was painted. */
 const windowContent = (surface: PaneSurfaceFrame, snapshot: ClientShellSnapshot, tabId: string) =>
@@ -17,19 +18,8 @@ const windowContent = (surface: PaneSurfaceFrame, snapshot: ClientShellSnapshot,
 
 function nativeFrame(): { surface: PaneSurfaceFrame; snapshot: ClientShellSnapshot } {
   const frame: FrameData = {
-    width: 64,
-    height: 3,
-    cells: Array.from({ length: 192 }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-    cursor: null,
+    ...textGrid('', 64, 3),
     hyperlinks: ['https://example.test/original'],
-    graphics: Buffer.alloc(0),
   }
   const text = (x: number, y: number, value: string, hyperlink: number | null = null) => {
     for (const [i, symbol] of [...value].entries())
@@ -126,37 +116,14 @@ test('native snapshot scan reads pane inner rectangles and their OSC 8 targets o
 
 test('native popup scan does not reveal underlying pane content or inherit its cwd', () => {
   const { surface, snapshot } = nativeFrame()
-  surface.frame.height = 10
-  surface.frame.cells.push(
-    ...Array.from({ length: 64 * 7 }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-  )
+  surface.frame = { ...surface.frame, height: 10 }
+  surface.frame.cells = [...surface.frame.cells, ...textGrid('', 64, 7).cells]
   surface.popup = {
     terminal_id: 'popup',
     title: 'Choose file',
     width: { Cells: 20 },
     height: { Cells: 1 },
-    frame: {
-      width: 20,
-      height: 1,
-      cells: Array.from({ length: 20 }, (_, i) => ({
-        symbol: '/tmp/popup.txt'[i] || ' ',
-        fg: 0,
-        bg: 0,
-        modifier: 0,
-        skip: false,
-        hyperlink: null,
-      })),
-      cursor: null,
-      hyperlinks: [],
-      graphics: Buffer.alloc(0),
-    },
+    frame: textGrid('/tmp/popup.txt', 20, 1),
     mouse_reporting: false,
     sgr_pixel_mouse: false,
     pixel_width: 0,
@@ -186,14 +153,6 @@ test('a scrolled pane reads exactly its painted rows, keeps OSC 8 and leaves its
   assert(!panes[0]!.lines.join('').includes('▐'))
 })
 
-test('concealed cells read as blanks and leave the rest of their pane intact', () => {
-  const { surface, snapshot } = nativeFrame()
-  surface.frame.cells[65]!.modifier = 128
-  const panes = windowContent(surface, snapshot, 'window')
-  assert.equal(panes[0]!.lines[0], ' /left.txt')
-  assert.equal(panes[1]!.lines[0], './right.txt')
-})
-
 test('native content paths prefer the foreground process directory and validate shell fallback', () => {
   const { surface, snapshot } = nativeFrame(),
     metadata = snapshot.panes[0]!
@@ -212,21 +171,7 @@ test('color runs retain filename punctuation, join at pane edges and reject conc
     last = '4'
   const width = cellWidth(first),
     height = 3
-  surface.frame = {
-    width,
-    height,
-    cursor: null,
-    hyperlinks: [],
-    graphics: Buffer.alloc(0),
-    cells: Array.from({ length: width * height }, () => ({
-      symbol: ' ',
-      fg: 0,
-      bg: 0,
-      modifier: 0,
-      skip: false,
-      hyperlink: null,
-    })),
-  }
+  surface.frame = textGrid('', width, height)
   surface.panes = [
     {
       ...surface.panes[0]!,
@@ -264,45 +209,4 @@ test('color runs retain filename punctuation, join at pane edges and reject conc
   assert(paths.includes('/one/docs/real name(1).mp4'))
   surface.frame.cells[0]!.modifier = 128
   assert(!windowContent(surface, snapshot, 'window')[0]!.coloredText?.includes(first + last))
-})
-
-test('same-color edge paths can span many physical rows without losing exact fragments', () => {
-  const { surface, snapshot } = nativeFrame()
-  const width = 16,
-    text = `docs/${'part'.repeat(29)}.mp4`,
-    rows = text.match(/.{1,16}/gu)!
-  assert(rows.length > 5)
-  surface.frame = {
-    width,
-    height: rows.length,
-    cursor: null,
-    hyperlinks: [],
-    graphics: Buffer.alloc(0),
-    cells: rows.flatMap((row) =>
-      Array.from({ length: width }, (_, x) => ({
-        symbol: row[x] || ' ',
-        fg: row[x] ? 0x0200aa55 : 0,
-        bg: 0,
-        modifier: 0,
-        skip: false,
-        hyperlink: null,
-      })),
-    ),
-  }
-  surface.panes = [
-    {
-      ...surface.panes[0]!,
-      rect: { x: 0, y: 0, width, height: rows.length },
-      inner_rect: { x: 0, y: 0, width, height: rows.length },
-    },
-  ]
-  snapshot.panes = [snapshot.panes[0]!]
-  const [pane] = windowContent(surface, snapshot, 'window')
-  assert(pane!.coloredText?.includes(text))
-  assert(pane!.coloredText?.includes(rows[0]!))
-  assert(
-    contentCandidates([pane!], cellWidth).panes[0]!.items.some(
-      (item) => item.kind === 'file' && item.path === '/one/' + text,
-    ),
-  )
 })

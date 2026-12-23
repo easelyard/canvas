@@ -5,17 +5,13 @@ import type { RuntimeListing, RuntimeSnapshot } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
-import { Store, type Canvas, type Connection, type RuntimeConnection } from './state.ts'
-import { testConnectionId } from './test-ids.ts'
+import { Store, type Canvas, type RuntimeConnection } from './state.ts'
+import { createTestConnection } from './test-runtime.ts'
 
 function fixture(t: TestContext) {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  const connection = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'One',
-    transport: 'local',
-  })
+  const connection = createTestConnection(store, { name: 'One' })
   const runtimes = [
     store.createRuntime({ connectionId: connection.id, name: 'Herdr', runtime: 'herdr' }),
     store.createRuntime({ connectionId: connection.id, name: 'Core', runtime: 'hc' }),

@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { Store, type Connection, type Runtime } from './state.ts'
-import { testRuntimeId, testConnectionId } from './test-ids.ts'
+import { Store } from './state.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 test('window read times are ordered, survive restarts and leave with their window or connection', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-window-reads-')),
@@ -15,28 +15,8 @@ test('window read times are ordered, survive restarts and leave with their windo
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const connection = store.put<Connection>('connection', {
-      id: testConnectionId(),
-      name: 'A',
-      transport: 'local',
-    }),
-    other = store.put<Connection>('connection', {
-      id: testConnectionId(),
-      name: 'B',
-      transport: 'local',
-    })
-  const runtime = store.put<Runtime>('runtime', {
-      id: testRuntimeId(),
-      connectionId: connection.id,
-      name: 'herdr',
-      runtime: 'herdr',
-    }),
-    otherRuntime = store.put<Runtime>('runtime', {
-      id: testRuntimeId(),
-      connectionId: other.id,
-      name: 'herdr',
-      runtime: 'herdr',
-    })
+  const runtime = createTestRuntime(store, createTestConnection(store)),
+    otherRuntime = createTestRuntime(store, createTestConnection(store))
   const one = store.registerTerminal(runtime.id, 's', 'one', 'One'),
     two = store.registerTerminal(runtime.id, 's', 'two', 'Two'),
     otherOne = store.registerTerminal(otherRuntime.id, 's', 'one', 'Other')

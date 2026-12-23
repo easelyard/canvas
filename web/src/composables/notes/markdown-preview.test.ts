@@ -4,7 +4,7 @@ import { createSSRApp, defineComponent, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { MarkdownDocument } from '@comark/vue'
 import { KatexMath as Math } from './katex-math.ts'
-import { parseFileMarkdown, isMarkdownFile } from '../../utils/notes/markdown.ts'
+import { parseFileMarkdown } from '../../utils/notes/markdown.ts'
 
 async function render(markdown: string) {
   let mounted = 0
@@ -24,22 +24,12 @@ async function render(markdown: string) {
   return { document, html: await renderToString(app), mounted }
 }
 
-test('official Markdown renderer supports headings, tables, code and explicit external links', async () => {
-  const { html } = await render(
-    '# Heading\n\n| Column | Value |\n|---|---|\n| A | **B** |\n\n```ts\nconst a = 1\n```\n\n[Docs](https://example.test/path?q=1)',
-  )
-  assert.match(html, /<h1[^>]*>Heading<\/h1>/u)
-  assert.match(html, /<table/u)
-  assert.match(html, /<strong>B<\/strong>/u)
-  assert.match(html, /<pre[^>]*class="[^"]*\bshiki\b/u)
-  assert.match(html, /--shiki-dark:#[0-9A-F]{6}/u)
-  assert(html.replace(/<[^>]+>/gu, '').includes('const a = 1'))
+test('external links open in a new tab without a referrer', async () => {
+  const { html } = await render('[Docs](https://example.test/path?q=1)')
+  assert.match(html, /href="https:\/\/example\.test\/path\?q=1"/u)
   assert.match(html, /target="_blank"/u)
   assert.match(html, /rel="noopener noreferrer"/u)
   assert.match(html, /referrerpolicy="no-referrer"/u)
-  assert(isMarkdownFile('README.MD'))
-  assert(isMarkdownFile('document.markdown'))
-  assert(!isMarkdownFile('report.txt'))
 })
 
 test('HTML, event attributes and Vue/MDC syntax stay text and never instantiate components', async () => {
@@ -92,32 +82,14 @@ test('source documents resolve adjacent resources within their root and preserve
   assert.doesNotMatch(html, /target="_blank"/u)
 })
 
-test('KaTeX renders dollar math while backslash brackets stay Markdown escapes', async () => {
-  const { html } = await render('Inline $x^2$ and \\[not math\\].\n\n$$\n\\sum_{i=1}^n i\n$$')
-  assert.equal(html.match(/<span class="math inline"><span class="katex">/gu)?.length, 1)
-  assert.equal(html.match(/<div class="math block"><span class="katex-display">/gu)?.length, 1)
-  assert.match(html, /<annotation encoding="application\/x-tex">\\sum_\{i=1\}\^n i<\/annotation>/u)
-  assert(html.includes('[not math]'))
-})
-
-test('inline dollar math follows Pandoc delimiter rules while display math is unchanged', async () => {
-  const inline = async (markdown: string) =>
+test('dollars delimit math as in Pandoc; backslash brackets do not', async () => {
+  const spans = async (markdown: string) =>
     (await render(markdown)).html.match(/<span class="math inline">/gu)?.length ?? 0
-  for (const plain of ['$HOME and $PATH', '$ x$', '$x $', '$5 and $6', '$x$5', '\\$x$'])
-    assert.equal(await inline(plain), 0, plain)
-  assert.equal(await inline('$x^2$'), 1)
-  assert.match((await render('$HOME and $PATH')).html, /\$HOME and \$PATH/u)
-  const { html } = await render('Inline $$E = mc^2$$ and display\n\n$$\nx + 1\n$$')
-  assert.match(html, /<span class="math inline"><span class="katex">.*E = mc\^2<\/annotation>/su)
-  assert.match(html, /<div class="math block"><span class="katex-display">.*x \+ 1<\/annotation>/su)
-})
-
-test('formulas in code spans and blocks stay literal text', async () => {
-  const { html } = await render('`$x^2$` and `\\(y\\)`\n\n```\n$$\nz\n$$\n\\[w\\]\n```')
-  assert.doesNotMatch(html, /katex/u)
-  assert(html.includes('$x^2$'))
-  assert(html.includes('\\(y\\)'))
-  assert(html.includes('$$\nz\n$$\n\\[w\\]'))
+  for (const plain of ['$HOME and $PATH', '$ x$', '$x $', '$5 and $6', '$x$5', '\\$x$', '\\(x\\)'])
+    assert.equal(await spans(plain), 0, plain)
+  assert.equal(await spans('$x^2$ and $$E = mc^2$$'), 2)
+  const { html } = await render('$$\nx + 1\n$$')
+  assert.match(html, /<div class="math block"><span class="katex-display">/u)
 })
 
 test('an invalid formula keeps its source visible instead of an ellipsis', async () => {

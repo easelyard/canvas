@@ -3,11 +3,17 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
+import {
+  Store,
+  connectionRuntime,
+  type Connection,
+  type Runtime,
+  type RuntimeConnection,
+} from './state.ts'
 import { CompletionReads } from './completion-reads.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
-import { connectionRuntime } from './state.ts'
+
 const connection: Connection = { id: 'cvr_000000000001', name: 'Connection', transport: 'local' }
 const runtime: Runtime = {
   id: 'cvu_000000000001',
@@ -15,8 +21,20 @@ const runtime: Runtime = {
   name: 'herdr',
   runtime: 'herdr',
 }
-const connectionView = (current = connection, currentRuntime = runtime): RuntimeConnection =>
-  connectionRuntime(current, currentRuntime)
+const connectionView = () => connectionRuntime(connection, runtime)
+/** An online runtime that lists one window. */
+const online = (
+  { id, name, runtime }: RuntimeConnection,
+  window: WindowMetadata,
+): RuntimeSnapshot => ({
+  id,
+  name,
+  runtime,
+  readAt: 0,
+  readSequence: 0,
+  status: 'online',
+  spaces: [{ id: 'space', name: 'Space', terminals: [window] }],
+})
 function completed(sequence = 3, bootId = 'boot'): WindowMetadata {
   return {
     id: 'window',
@@ -78,7 +96,7 @@ test('read watermarks are pane-specific, idempotent, shared, and reject old/futu
   assert(!reads.acknowledge(connectionView(), 'other', 'left', later.panes[0]!.completion))
 })
 
-test('read state survives Canvas restart but not herdr reboot or connection connection replacement', (t) => {
+test('read state survives Canvas restart but not a herdr reboot or a replaced endpoint', (t) => {
   const { store, reads, path } = fixture(t),
     window = completed(),
     originalRuntime = connectionView()
@@ -110,15 +128,7 @@ test('poll projection cannot revive read completion or overwrite a newer native 
     runtime = connectionView()
   reads.observe(runtime, window)
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
-  const resource: RuntimeSnapshot = {
-    id: runtime.id,
-    name: runtime.name,
-    runtime: runtime.runtime,
-    readAt: 0,
-    readSequence: 0,
-    status: 'online',
-    spaces: [{ id: 'space', name: 'Space', terminals: [window] }],
-  }
+  const resource = online(runtime, window)
   assert.equal(
     reads.projectTopology(runtime, resource).spaces[0]!.terminals[0]!.panes[0]!.status,
     'idle',
@@ -149,6 +159,8 @@ test('only the full connection snapshot prunes pane reads; window updates and re
     window = completed(),
     owner = {},
     runtime = connectionView()
+  const watermarks = () =>
+    store.get<{ read: Record<string, number> }>('completion-read', runtime.id)!.read
   reads.observeSnapshot(runtime, [window], { bootId: 'boot', revision: 1 }, owner)
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
   reads.acknowledge(runtime, 'window', 'right', window.panes[1]!.completion)
@@ -158,31 +170,21 @@ test('only the full connection snapshot prunes pane reads; window updates and re
   const remaining = { ...window, panes: window.panes.slice(1) }
   reads.observe(renamed, remaining)
   assert.deepEqual(
-    store.get<{ read: Record<string, number> }>('completion-read', runtime.id)!.read,
+    watermarks(),
     { left: 3, right: 9 },
     'a partial update cannot distinguish a move from deletion',
   )
   reads.observeSnapshot(renamed, [remaining], { bootId: 'boot', revision: 2 }, owner)
-  assert.deepEqual(
-    store.get<{ read: Record<string, number> }>('completion-read', runtime.id)!.read,
-    { right: 9 },
-  )
+  assert.deepEqual(watermarks(), { right: 9 })
   reads.removeWindow(renamed, 'window')
   assert.equal(
     reads.completion(renamed, 'right'),
     undefined,
     'window retirement removes its live index',
   )
-  assert.deepEqual(
-    store.get<{ read: Record<string, number> }>('completion-read', runtime.id)!.read,
-    { right: 9 },
-    'the pane may have moved to a different window',
-  )
+  assert.deepEqual(watermarks(), { right: 9 }, 'the pane may have moved to a different window')
   reads.observeSnapshot(renamed, [], { bootId: 'boot', revision: 3 }, owner)
-  assert.deepEqual(
-    store.get<{ read: Record<string, number> }>('completion-read', runtime.id)!.read,
-    {},
-  )
+  assert.deepEqual(watermarks(), {})
   store.remove('runtime', runtime.id)
   assert.equal(store.get('completion-read', runtime.id), undefined)
 })
@@ -285,15 +287,7 @@ test('last endpoint disconnect retires live projection authority without deletin
   reads.observe(runtime, window)
   reads.acknowledge(runtime, 'window', 'left', window.panes[0]!.completion)
   reads.disconnected(runtime.id)
-  const resource: RuntimeSnapshot = {
-    id: runtime.id,
-    name: runtime.name,
-    runtime: runtime.runtime,
-    readAt: 0,
-    readSequence: 0,
-    status: 'online',
-    spaces: [{ id: 'space', name: 'Space', terminals: [window] }],
-  }
+  const resource = online(runtime, window)
   assert.equal(reads.projectTopology(runtime, resource), resource)
   assert(store.get('completion-read', runtime.id))
   assert.equal(
@@ -320,7 +314,7 @@ test('initial idle without completion evidence is never guessed from its nonzero
       .observe(connectionView(), idle)
       .panes.every((pane) => !pane.completion && pane.status === 'idle'),
   )
-  assert.equal(store.get('completion-read', connection.id), undefined)
+  assert.equal(store.get('completion-read', runtime.id), undefined)
 })
 
 test('native read labels remain authoritative through reads, unread changes and resource polling', (t) => {
@@ -337,7 +331,7 @@ test('native read labels remain authoritative through reads, unread changes and 
     reads.acknowledge(nativeSource, 'window', 'left', unread.panes[0]!.completion),
     false,
   )
-  assert.equal(store.get('completion-read', connection.id), undefined)
+  assert.equal(store.get('completion-read', runtime.id), undefined)
   const seen: WindowMetadata = {
     ...unread,
     status: 'idle',
@@ -349,15 +343,7 @@ test('native read labels remain authoritative through reads, unread changes and 
     'done',
     'upstream mark unread is preserved',
   )
-  const resource: RuntimeSnapshot = {
-    id: nativeRuntime.id,
-    name: nativeRuntime.name,
-    runtime: nativeRuntime.runtime,
-    readAt: 0,
-    readSequence: 0,
-    status: 'online',
-    spaces: [{ id: 'space', name: 'Space', terminals: [unread] }],
-  }
+  const resource = online(nativeSource, unread)
   assert.equal(
     reads.projectTopology(nativeSource, resource),
     resource,

@@ -1,12 +1,10 @@
-// The Core adapter over a machine's streams. An SSH machine differs from a local one only in how
-// `canvas connect` is started there: discovery is one machine request, and every RPC connection is
-// one stream the machine dials back. There is no server-side forwarding to test.
+// The Core adapter over a machine's streams: discovery is one machine request, and every RPC
+// connection is one stream the machine dials back.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:net'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import type { Duplex } from 'node:stream'
-import { duplexPair } from 'node:stream'
+import { duplexPair, type Duplex } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CoreRpc } from './core/rpc.ts'
@@ -105,7 +103,6 @@ test('the Core adapter discovers, probes and lists through machine streams', asy
     await new Promise<void>((resolve) => server.close(() => resolve()))
     rmSync(root, { recursive: true, force: true })
   })
-  assert.notEqual(runtime.id, connection.id, 'a runtime is not its connection')
   machine.requests.length = 0
 
   assert.deepEqual(await runtimeSockets(runtime), [socket])

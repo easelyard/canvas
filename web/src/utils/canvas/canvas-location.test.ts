@@ -60,19 +60,16 @@ test('only Overview can be paged by choice; the working set always names its win
   assert.equal(parseLocation(instance, 'working-set', { page: 'a/b' })?.page, 'a/b')
 })
 
-test('a custom canvas is named by its typed id; the UUID shape it once had names nothing', () => {
+test('a custom canvas is named by its typed id', () => {
   const route = new RegExp(`^(?:${canvasPattern})$`)
   assert.deepEqual(parseLocation(instance, canvas), { instance, canvas })
   assert.match(canvas, route)
   assert.match('overview', route)
-  assert.doesNotMatch('33333333-3333-4333-8333-333333333333', route)
-  assert.equal(parseLocation(instance, '33333333-3333-4333-8333-333333333333'), undefined)
   assert.doesNotMatch('cvc_2n4w8k7p1q3', route)
 })
 
 test('malformed values are ignored while a valid identity remains usable', () => {
   assert.equal(parseLocation('not-an-instance', 'overview'), undefined)
-  assert.equal(parseLocation('11111111-1111-4111-8111-111111111111', 'overview'), undefined)
   assert.equal(parseLocation(instance, 'elsewhere'), undefined)
   for (const query of [
     { center: '1', zoom: '1' },

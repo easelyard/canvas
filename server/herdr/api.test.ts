@@ -1,7 +1,8 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { createConnection, createServer, type Socket } from 'node:net'
-import { mkdtemp, mkdir, rm, symlink, unlink } from 'node:fs/promises'
+import { once } from 'node:events'
+import { createServer, type Socket } from 'node:net'
+import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -13,29 +14,129 @@ import {
 } from './api.ts'
 import { terminalIdentity } from '../../cli/terminal.ts'
 import { createApp } from '../app.ts'
-import { setMachines, type Machines } from '../machine.ts'
+import { releaseConnection } from '../lifecycle.ts'
+import {
+  closeSpace,
+  closeWindow,
+  createSpace,
+  createWindow,
+  openTerminal,
+  renameSpace,
+  renameWindow,
+  snapshot as readRuntime,
+} from '../runtimes.ts'
 import { Store, type Connection } from '../state.ts'
-import { testRuntimeConnection } from '../test-runtime.ts'
 import type { TerminalManager } from '../terminals.ts'
+import { stubMachines } from '../test-machines.ts'
+import { testRuntimeConnection } from '../test-runtime.ts'
 
-/** A machine that is this test host: discovery reads its herdr sockets and streams connect here. */
-function useLocalMachine(t: test.TestContext) {
-  setMachines({
-    request: async (
-      _connection: Connection,
-      request: { operation: string; runtime: string; socket?: string; session?: string },
-    ) => {
-      if (request.operation !== 'discover-runtime' || request.runtime !== 'herdr')
-        throw new Error(`Unsupported ${request.operation} ${request.runtime}`)
-      return localHerdrSockets({ herdrSocket: request.socket, herdrSession: request.session })
-    },
-    stream: async (_connection: Connection, request: { kind: string; path?: string }) => {
-      if (request.kind !== 'socket' || !request.path)
-        throw new Error(`Unsupported ${request.kind} stream`)
-      return createConnection(request.path)
-    },
-  } as unknown as Machines)
-  t.after(() => setMachines(undefined))
+interface ApiRequest {
+  id: string
+  method: string
+  params: Record<string, unknown>
+}
+
+async function temporary(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'cv-herdr-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+/** Listens at `path` and answers one newline-delimited request per connection, as herdr does. */
+async function serve(
+  t: TestContext,
+  path: string,
+  answer?: (request: ApiRequest, socket: Socket) => void,
+) {
+  const clients = new Set<Socket>()
+  const server = createServer((socket) => {
+    clients.add(socket)
+    socket.on('error', () => {})
+    let input = ''
+    socket.on('data', (chunk) => {
+      input += chunk.toString()
+      if (input.includes('\n')) answer?.(JSON.parse(input.split('\n')[0]!), socket)
+    })
+  })
+  await once(server.listen(path), 'listening')
+  const close = async () => {
+    if (!server.listening) return
+    for (const client of clients) client.destroy()
+    await once(server.close(), 'close')
+  }
+  t.after(close)
+  return close
+}
+
+/** A herdr runtime on this host whose API answers with `reply`; its requests are recorded. */
+async function herdrRuntime(
+  t: TestContext,
+  id: string,
+  reply: (request: ApiRequest) => { result: unknown } | { error: unknown },
+) {
+  const directory = join(await temporary(t), "quoted ' session")
+  await mkdir(directory)
+  const paths = herdrSocketPaths({ herdrSocket: join(directory, 'herdr.sock') })
+  const requests: Array<Omit<ApiRequest, 'id'>> = []
+  await serve(t, paths.api, (request, socket) => {
+    requests.push({ method: request.method, params: request.params })
+    socket.end(JSON.stringify({ id: request.id, ...reply(request) }) + '\n')
+  })
+  await serve(t, paths.client)
+  const connection: Connection = { id, name: 'Native', transport: 'local' }
+  useMachines(t, id)
+  return {
+    connection,
+    runtime: testRuntimeConnection(connection, { herdrSocket: paths.api }),
+    requests,
+  }
+}
+
+function useMachines(t: TestContext, connectionId: string) {
+  const machines = stubMachines()
+  t.after(() => {
+    releaseConnection(connectionId)
+    machines.close()
+  })
+}
+
+const herdrSnapshot = () => ({
+  version: '0.9.5-preview.fixture' as unknown,
+  protocol: 999,
+  workspaces: [{ workspace_id: 'w1', label: 'Workspace' }],
+  tabs: [
+    { workspace_id: 'w1', tab_id: 'w1:t1', label: 'Window', agent_status: 'idle' },
+    { workspace_id: 'w1', tab_id: 'w1:t2', label: 'Empty', agent_status: 'done' },
+  ],
+  panes: [
+    { tab_id: 'w1:t1', pane_id: 'w1:p1', agent_status: 'working', focused: true },
+    { tab_id: 'w1:t1', pane_id: 'w1:p2', agent_status: 'done', focused: false },
+  ],
+  layouts: [{ tab_id: 'w1:t1', focused_pane_id: 'w1:p1' }],
+  agents: [],
+})
+
+/** Answers as a herdr server that accepts every change. */
+function accept({ method, params }: ApiRequest) {
+  switch (method) {
+    case 'session.snapshot':
+      return { result: { type: 'session_snapshot', snapshot: herdrSnapshot() } }
+    case 'workspace.create':
+      return {
+        result: { type: 'workspace_created', tab: { workspace_id: 'w2', tab_id: 'w2:t1' } },
+      }
+    case 'tab.create': {
+      const workspace = params.workspace_id
+      return {
+        result: {
+          type: 'tab_created',
+          tab: { workspace_id: workspace, tab_id: `${workspace}:t3` },
+        },
+      }
+    }
+    default:
+      return { result: { type: 'ok' } }
+  }
 }
 
 test('herdr socket paths follow release session/XDG rules with explicit overrides', () => {
@@ -91,48 +192,28 @@ test('Windows herdr discovery and pane commands address the same local pipes', a
 })
 
 test('direct herdr JSON API handles fragmented responses, errors, bounds and timeouts', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'cv-api-')),
-    clients = new Set<Socket>()
-  const server = createServer((socket) => {
-    clients.add(socket)
-    socket.on('close', () => clients.delete(socket))
-    socket.on('error', () => {})
-    let input = ''
-    socket.on('data', (chunk) => {
-      input += chunk.toString()
-      if (!input.includes('\n')) return
-      const request = JSON.parse(input.split('\n')[0]!)
-      if (request.method === 'timeout') return
-      if (request.method === 'partial') {
-        socket.end('{"id":')
+  const socketPath = join(await temporary(t), 'api.sock')
+  await serve(t, socketPath, ({ id, method, params }, socket) => {
+    const response = JSON.stringify({ id, result: { marker: '中文', params } }) + '\n'
+    switch (method) {
+      case 'timeout':
         return
-      }
-      if (request.method === 'oversize') {
-        socket.end('x'.repeat(200))
-        return
-      }
-      const response =
-        request.method === 'error'
-          ? { id: request.id, error: { code: 'invalid', message: 'fixture error' } }
-          : request.method === 'wrong-id'
-            ? { id: 'another', result: {} }
-            : { id: request.id, result: { marker: '中文', params: request.params } }
-      if (request.method === 'escaped') {
-        socket.end(JSON.stringify(response).replace('中文', '\\u4e2d\\u6587') + '\n')
-        return
-      }
-      const bytes = Buffer.from(JSON.stringify(response) + '\n'),
-        split = bytes.indexOf(Buffer.from('中文')) + 1
-      socket.write(bytes.subarray(0, split))
-      setTimeout(() => socket.end(bytes.subarray(split)), 5)
-    })
-  })
-  const socketPath = join(root, 'api.sock')
-  await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  t.after(async () => {
-    for (const client of clients) client.destroy()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    await rm(root, { recursive: true, force: true })
+      case 'partial':
+        return socket.end('{"id":')
+      case 'oversize':
+        return socket.end('x'.repeat(200))
+      case 'error':
+        return socket.end(JSON.stringify({ id, error: { message: 'fixture error' } }) + '\n')
+      case 'wrong-id':
+        return socket.end('{"id":"another","result":{}}\n')
+      case 'escaped':
+        return socket.end(response.replace('中文', '\\u4e2d\\u6587'))
+    }
+    // Split inside a multibyte character.
+    const bytes = Buffer.from(response)
+    const split = bytes.indexOf(Buffer.from('中文')) + 1
+    socket.write(bytes.subarray(0, split))
+    setTimeout(() => socket.end(bytes.subarray(split)), 5)
   })
   assert.deepEqual(await herdrApiRequest(socketPath, 'read', { label: "name ' ; $()" }), {
     marker: '中文',
@@ -153,206 +234,85 @@ test('direct herdr JSON API handles fragmented responses, errors, bounds and tim
 })
 
 test('local discovery follows a named session and reports a missing one', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'cv-discover-')),
-    config = join(root, "config ' custom"),
-    location = { herdrSession: '_work.1' }
+  const config = join(await temporary(t), "config ' custom")
+  const location = { herdrSession: '_work.1' }
   const paths = herdrSocketPaths(location, { XDG_CONFIG_HOME: config })
   await mkdir(join(config, 'herdr/sessions/_work.1'), { recursive: true })
-  const sockets = [
-    createServer((socket) => socket.destroy()),
-    createServer((socket) => socket.destroy()),
-  ]
-  await Promise.all(
-    sockets.map(
-      (server, index) =>
-        new Promise<void>((resolve) => server.listen(index ? paths.client : paths.api, resolve)),
-    ),
-  )
-  t.after(async () => {
-    await Promise.all(
-      sockets.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
-    )
-    await rm(root, { recursive: true, force: true })
-  })
+  await serve(t, paths.api)
+  await serve(t, paths.client)
   const before = process.env.XDG_CONFIG_HOME
-  try {
-    process.env.XDG_CONFIG_HOME = config
-    assert.deepEqual(await localHerdrSockets(location), paths)
-    await assert.rejects(
-      localHerdrSockets({ herdrSession: 'missing' }),
-      (error: Error) =>
-        /Herdr is not running: no socket at /u.test(error.message) &&
-        !error.message.includes('Traceback'),
-    )
-  } finally {
+  t.after(() => {
     if (before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = before
-  }
+  })
+  process.env.XDG_CONFIG_HOME = config
+  assert.deepEqual(await localHerdrSockets(location), paths)
+  await assert.rejects(
+    localHerdrSockets({ herdrSession: 'missing' }),
+    /Herdr is not running: no socket at /u,
+  )
 })
 
-test('herdr runtime discovers sockets and performs resource CRUD without executable dispatch', async (t) => {
-  const { releaseConnection } = await import('../lifecycle.ts')
-  const {
-    closeSpace,
-    closeWindow,
-    createSpace,
-    createWindow,
-    snapshot: readRuntime,
-    openTerminal,
-    renameSpace,
-    renameWindow,
-  } = await import('../runtimes.ts')
-  const root = await mkdtemp(join(tmpdir(), 'cv-native-api-')),
-    directory = join(root, "quoted ' session"),
-    clients = new Set<Socket>()
-  await mkdir(directory)
-  const paths = herdrSocketPaths({ herdrSocket: join(directory, 'herdr.sock') }),
-    requests: Array<{ method: string; params: Record<string, unknown> }> = []
-  const snapshot = {
-    version: '0.9.5-preview.fixture' as unknown,
-    protocol: 999,
-    workspaces: [{ workspace_id: 'w1', label: 'Workspace' }],
-    tabs: [
-      { workspace_id: 'w1', tab_id: 'w1:t1', label: 'Window', agent_status: 'idle' },
-      { workspace_id: 'w1', tab_id: 'w1:t2', label: 'Empty', agent_status: 'done' },
-    ],
-    panes: [
-      { tab_id: 'w1:t1', pane_id: 'w1:p1', agent_status: 'working', focused: true },
-      { tab_id: 'w1:t1', pane_id: 'w1:p2', agent_status: 'done', focused: false },
-    ],
-    layouts: [{ tab_id: 'w1:t1', focused_pane_id: 'w1:p1' }],
-    agents: [] as { pane_id: string; state_change_seq: number }[],
-  }
-  let malformedCreation = false,
-    snapshotUnavailable = false
-  const api = createServer((socket) => {
-    clients.add(socket)
-    socket.on('close', () => clients.delete(socket))
-    socket.on('error', () => {})
-    let input = ''
-    socket.on('data', (chunk) => {
-      input += chunk.toString()
-      if (!input.includes('\n')) return
-      const request = JSON.parse(input.split('\n')[0]!)
-      requests.push({ method: request.method, params: request.params })
-      if (request.method === 'session.snapshot' && snapshotUnavailable) {
-        socket.end(JSON.stringify({ id: request.id, error: { message: 'Fixture offline' } }) + '\n')
-        return
-      }
-      const result =
-        request.method === 'session.snapshot'
-          ? { type: 'session_snapshot', snapshot }
-          : request.method === 'workspace.create' && !malformedCreation
-            ? { type: 'workspace_created', tab: { workspace_id: 'w2', tab_id: 'w2:t1' } }
-            : request.method === 'tab.create' && !malformedCreation
-              ? {
-                  type: 'tab_created',
-                  tab: {
-                    workspace_id: request.params.workspace_id,
-                    tab_id: `${request.params.workspace_id}:t3`,
-                  },
-                }
-              : { type: 'ok' }
-      socket.end(JSON.stringify({ id: request.id, result }) + '\n')
-    })
-  })
-  const endpoint = createServer((socket) => {
-    clients.add(socket)
-    socket.on('close', () => clients.delete(socket))
-    socket.on('error', () => {})
-  })
-  await Promise.all([
-    new Promise<void>((resolve) => api.listen(paths.api, resolve)),
-    new Promise<void>((resolve) => endpoint.listen(paths.client, resolve)),
-  ])
-  t.after(async () => {
-    releaseConnection('native-api')
-    for (const client of clients) client.destroy()
-    await Promise.all(
-      [api, endpoint].map(
-        (server) => new Promise<void>((resolve) => server.close(() => resolve())),
-      ),
-    )
-    await rm(root, { recursive: true, force: true })
-  })
-  const connection: Connection = {
-    id: 'native-api',
-    name: 'Native',
-    transport: 'local',
-  }
-  const runtime = testRuntimeConnection(connection, { herdrSocket: paths.api })
-  useLocalMachine(t)
-  assert.deepEqual(await localHerdrSockets(runtime), paths)
-  const resources = await readRuntime(runtime)
-  assert.equal(resources.status, 'online')
-  assert.equal(
-    resources.serverVersion,
-    '0.9.5-preview.fixture',
-    'the connected server reports its build version, not its protocol number',
+test('a snapshot keeps native tab order, summarizes pane status and tolerates bad version metadata', async (t) => {
+  const snapshot = herdrSnapshot()
+  let offline = false
+  const { runtime } = await herdrRuntime(t, 'native-snapshot', () =>
+    offline
+      ? { error: { message: 'Fixture offline' } }
+      : { result: { type: 'session_snapshot', snapshot } },
   )
-  for (const version of [undefined, null, 999, '', ' ', '0.9.5\x00bad', 'v'.repeat(129)]) {
-    snapshot.version = version
-    const unknown = await readRuntime(runtime)
-    assert.equal(
-      unknown.status,
-      'online',
-      'missing or malformed version metadata does not fail a healthy resource snapshot',
-    )
-    assert.equal(unknown.serverVersion, undefined)
-  }
-  snapshot.version = '0.9.6'
-  assert.equal(
-    (await readRuntime(runtime)).serverVersion,
-    '0.9.6',
-    'a restarted or upgraded server updates its version on the next resource snapshot',
-  )
-  snapshotUnavailable = true
-  const offline = await readRuntime(runtime)
-  assert.equal(offline.status, 'offline')
-  assert.equal(
-    offline.serverVersion,
-    undefined,
-    'an unavailable connection never reports a stale cached version',
-  )
-  snapshotUnavailable = false
-  assert.equal(
-    (await readRuntime(runtime)).serverVersion,
-    '0.9.6',
-    'reconnection obtains the current server version',
-  )
-  assert(
-    requests.every((request) => request.method === 'session.snapshot'),
-    'version discovery sends no extra probe, CLI command or terminal attachment',
-  )
-  const windows = resources.spaces[0]!.terminals
+  const online = await readRuntime(runtime)
+  assert.equal(online.status, 'online')
+  assert.equal(online.serverVersion, '0.9.5-preview.fixture')
+  const [window, empty] = online.spaces[0]!.terminals
+  assert.deepEqual([window!.id, empty!.id], ['w1:t1', 'w1:t2'])
   assert.deepEqual(
-    windows.map((window) => window.id),
-    ['w1:t1', 'w1:t2'],
-    'resources retain native tab order',
+    window!.panes.map((pane) => pane.status),
+    ['working', 'done'],
   )
-  assert.equal(windows[0]!.panes[0]!.status, 'working')
-  assert.equal(windows[0]!.panes[1]!.status, 'done')
-  assert.equal(
-    windows[0]!.status,
-    'done',
-    'completed pane outranks concurrent work in the window summary',
-  )
-  assert.equal(windows[1]!.status, 'done', 'tabs without pane details retain their native status')
+  assert.equal(window!.status, 'done', 'a completed pane outranks concurrent work')
+  assert.equal(empty!.status, 'done', 'a tab without pane details keeps its native status')
+
   snapshot.panes[1]!.agent_status = 'blocked'
   assert.equal((await readRuntime(runtime)).spaces[0]!.terminals[0]!.status, 'attention')
+
+  for (const version of [undefined, '0.9.5\x00bad', 'v'.repeat(129)]) {
+    snapshot.version = version
+    const { status, serverVersion } = await readRuntime(runtime)
+    assert.deepEqual({ status, serverVersion }, { status: 'online', serverVersion: undefined })
+  }
+
+  snapshot.version = '0.9.6'
+  offline = true
+  const unavailable = await readRuntime(runtime)
+  assert.equal(unavailable.status, 'offline')
+  assert.equal(unavailable.serverVersion, undefined)
+  offline = false
+  assert.equal((await readRuntime(runtime)).serverVersion, '0.9.6')
+})
+
+test('resource changes send the native herdr requests', async (t) => {
+  let malformed = false
+  const { runtime, requests } = await herdrRuntime(t, 'native-changes', (request) =>
+    malformed && request.method !== 'session.snapshot'
+      ? { result: { type: 'ok' } }
+      : accept(request),
+  )
   const handle = await openTerminal(runtime, 'w1', 'w1:t1')
-  assert.equal(typeof handle.connect, 'function')
   await handle.cleanup()
+
   const label = "name ' ; $() 中文"
   assert.deepEqual(await createSpace(runtime, label), { spaceId: 'w2', windowId: 'w2:t1' })
   await renameSpace(runtime, 'w1', label)
-  assert.deepEqual(await createWindow(runtime, 'w1', label), {
-    spaceId: 'w1',
-    windowId: 'w1:t3',
-  })
+  assert.deepEqual(await createWindow(runtime, 'w1', label), { spaceId: 'w1', windowId: 'w1:t3' })
   await renameWindow(runtime, 'w1', 'w1:t1', label)
   await closeWindow(runtime, 'w1', 'w1:t1')
   await closeSpace(runtime, 'w1')
+  // Without a name herdr names the resource itself.
+  await createSpace(runtime)
+  await createSpace(runtime, '  ', 'w1')
+  await createWindow(runtime, 'w1', '  ')
+  await assert.rejects(createSpace(runtime, undefined, 'missing'), /Space no longer exists/u)
   assert.deepEqual(
     requests.filter((request) => request.method !== 'session.snapshot'),
     [
@@ -362,169 +322,103 @@ test('herdr runtime discovers sockets and performs resource CRUD without executa
       { method: 'tab.rename', params: { tab_id: 'w1:t1', label } },
       { method: 'tab.close', params: { tab_id: 'w1:t1' } },
       { method: 'workspace.close', params: { workspace_id: 'w1' } },
+      { method: 'workspace.create', params: { focus: false } },
+      { method: 'workspace.create', params: { source_workspace_id: 'w1', focus: false } },
+      { method: 'tab.create', params: { workspace_id: 'w1', focus: false } },
     ],
   )
-  await createSpace(runtime)
-  assert.deepEqual(requests.at(-1), { method: 'workspace.create', params: { focus: false } })
-  await createSpace(runtime, '  ', 'w1')
-  assert.deepEqual(requests.at(-1), {
-    method: 'workspace.create',
-    params: { source_workspace_id: 'w1', focus: false },
-  })
-  await createWindow(runtime, 'w1', '  ')
-  assert.deepEqual(requests.at(-1), {
-    method: 'tab.create',
-    params: { workspace_id: 'w1', focus: false },
-  })
-  await assert.rejects(createSpace(runtime, undefined, 'missing'), /Space no longer exists/u)
-  assert.equal(
-    requests.at(-1)?.method,
-    'session.snapshot',
-    'a stale parent must not create in another workspace',
-  )
-  malformedCreation = true
-  await assert.rejects(createWindow(runtime, 'w1'), /Unexpected herdr creation response/u)
-  malformedCreation = false
 
-  const store = new Store(join(root, 'state.db'))
-  try {
-    store.put('connection', connection)
-    const storedRuntime = store.put('runtime', {
-      ...runtime,
-      connectionId: connection.id,
+  malformed = true
+  await assert.rejects(createWindow(runtime, 'w1'), /Unexpected herdr creation response/u)
+})
+
+test('the HTTP API creates herdr resources without a name, but renames only to one', async (t) => {
+  const { connection, runtime, requests } = await herdrRuntime(t, 'native-http', accept)
+  const store = new Store(':memory:')
+  t.after(() => store.close())
+  store.put('connection', connection)
+  const { id } = store.put('runtime', { ...runtime, connectionId: connection.id })
+  store.addSession('creation-fixture')
+  const app = createApp(
+    store,
+    { username: 'fixture', passwordHash: 'unused' },
+    {} as TerminalManager,
+  )
+  const call = (path: string, method: string, body: unknown) =>
+    app.request(`http://localhost/api/${path}`, {
+      method,
+      headers: {
+        Host: 'localhost',
+        Origin: 'http://localhost',
+        Authorization: 'Bearer creation-fixture',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
     })
-    store.addSession('creation-fixture')
-    const app = createApp(
-      store,
-      { username: 'fixture', passwordHash: 'unused' },
-      {} as TerminalManager,
-    )
-    const call = (path: string, method: string, body: unknown) =>
-      app.request(
-        path.startsWith('/')
-          ? `http://localhost${path}`
-          : `http://localhost/api/runtimes/${storedRuntime.id}/${path}`,
-        {
-          method,
-          headers: {
-            Host: 'localhost',
-            Origin: 'http://localhost',
-            Authorization: 'Bearer creation-fixture',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(body),
-        },
-      )
-    const referenceTerminalId = store.registerTerminal(storedRuntime.id, 'w1', 'w1:t1', 'Test')
-    for (const body of [{}, { name: '  ', referenceTerminalId }]) {
-      const response = await call('spaces', 'POST', body)
-      assert.equal(response.status, 201)
-      assert.deepEqual(await response.json(), {
-        terminalId: store.terminalId(storedRuntime.id, 'w2:t1'),
-      })
-      assert.equal(
-        Object.hasOwn(requests.at(-1)!.params, 'label'),
-        false,
-        'blank names preserve native automatic naming',
-      )
-    }
-    const createdTab = await call('spaces/w1/terminals', 'POST', {})
-    assert.equal(createdTab.status, 201)
-    assert.deepEqual(await createdTab.json(), {
-      terminalId: store.terminalId(storedRuntime.id, 'w1:t3'),
-    })
-    for (const path of ['spaces/w1', `/api/terminals/${referenceTerminalId}`])
-      for (const body of [{}, { name: '  ' }])
-        assert.equal(
-          (await call(path, 'PATCH', body)).status,
-          400,
-          'renaming still requires a name',
-        )
-    assert.equal((await call('spaces', 'POST', { referenceTerminalId: 'missing' })).status, 400)
-    assert.equal((await call('spaces/w1/terminals', 'POST', { name: 42 })).status, 400)
-  } finally {
-    store.close()
+  const spaces = `runtimes/${id}/spaces`
+  const referenceTerminalId = store.registerTerminal(id, 'w1', 'w1:t1', 'Test')
+
+  for (const [path, body, window] of [
+    [spaces, {}, 'w2:t1'],
+    [spaces, { name: '  ', referenceTerminalId }, 'w2:t1'],
+    [`${spaces}/w1/terminals`, {}, 'w1:t3'],
+  ] as const) {
+    const response = await call(path, 'POST', body)
+    assert.equal(response.status, 201)
+    assert.deepEqual(await response.json(), { terminalId: store.terminalId(id, window) })
+    assert(!('label' in requests.at(-1)!.params))
   }
+  for (const [path, method, body] of [
+    [`${spaces}/w1`, 'PATCH', {}],
+    [`${spaces}/w1`, 'PATCH', { name: '  ' }],
+    [`terminals/${referenceTerminalId}`, 'PATCH', {}],
+    [`terminals/${referenceTerminalId}`, 'PATCH', { name: '  ' }],
+    [spaces, 'POST', { referenceTerminalId: 'missing' }],
+    [`${spaces}/w1/terminals`, 'POST', { name: 42 }],
+  ] as const)
+    assert.equal((await call(path, method, body)).status, 400, `${method} ${path}`)
 })
 
 test('an endpoint that answered with an error is kept; one that cannot be reached is looked up again', async (t) => {
-  const { releaseConnection } = await import('../lifecycle.ts')
-  const { snapshot: readRuntime, renameWindow } = await import('../runtimes.ts')
-  const root = await mkdtemp(join(tmpdir(), 'cv-endpoint-')),
-    clients = new Set<Socket>(),
-    servers: ReturnType<typeof createServer>[] = []
+  const root = await temporary(t)
   // Two herdr servers, told apart by their workspace's label. Each refuses every change.
   const herdr = async (name: string) => {
-    const directory = join(root, name)
-    await mkdir(directory)
-    const api = createServer((socket) => {
-      clients.add(socket)
-      socket.on('close', () => clients.delete(socket))
-      socket.on('error', () => {})
-      let input = ''
-      socket.on('data', (chunk) => {
-        input += chunk.toString()
-        if (!input.includes('\n')) return
-        const request = JSON.parse(input.split('\n')[0]!)
-        const answer =
-          request.method === 'session.snapshot'
-            ? {
-                result: {
-                  type: 'session_snapshot',
-                  snapshot: {
-                    version: '0.9.5',
-                    workspaces: [{ workspace_id: 'w1', label: name }],
-                    tabs: [{ workspace_id: 'w1', tab_id: 'w1:t1', label: 'Window' }],
-                    panes: [{ tab_id: 'w1:t1', pane_id: 'w1:p1', focused: true }],
-                    layouts: [{ tab_id: 'w1:t1', focused_pane_id: 'w1:p1' }],
-                    agents: [],
-                  },
-                },
-              }
-            : { error: { code: 'invalid', message: 'Fixture refuses' } }
-        socket.end(JSON.stringify({ id: request.id, ...answer }) + '\n')
-      })
+    await mkdir(join(root, name))
+    await serve(t, join(root, name, 'herdr-client.sock'))
+    return serve(t, join(root, name, 'herdr.sock'), ({ id, method }, socket) => {
+      const snapshot = { ...herdrSnapshot(), workspaces: [{ workspace_id: 'w1', label: name }] }
+      const answer =
+        method === 'session.snapshot'
+          ? { result: { type: 'session_snapshot', snapshot } }
+          : { error: { code: 'invalid', message: 'Fixture refuses' } }
+      socket.end(JSON.stringify({ id, ...answer }) + '\n')
     })
-    const client = createServer((socket) => socket.on('error', () => {}))
-    servers.push(api, client)
-    await Promise.all([
-      new Promise<void>((resolve) => api.listen(join(directory, 'herdr.sock'), resolve)),
-      new Promise<void>((resolve) => client.listen(join(directory, 'herdr-client.sock'), resolve)),
-    ])
-    return { directory, api }
   }
-  const [first, second] = [await herdr('first'), await herdr('second')]
+  const closeFirst = await herdr('first')
+  await herdr('second')
   const point = async (target: string) => {
     for (const name of ['herdr.sock', 'herdr-client.sock']) {
-      await unlink(join(root, name)).catch(() => {})
-      await symlink(join(target, name), join(root, name))
+      await rm(join(root, name), { force: true })
+      await symlink(join(root, target, name), join(root, name))
     }
   }
-  await point(first.directory)
-  t.after(async () => {
-    releaseConnection('remembered-endpoint')
-    for (const client of clients) client.destroy()
-    await Promise.all(
-      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
-    )
-    await rm(root, { recursive: true, force: true })
-  })
+  await point('first')
   const connection: Connection = {
     id: 'remembered-endpoint',
     name: 'Remembered',
     transport: 'local',
   }
   const runtime = testRuntimeConnection(connection, { herdrSocket: join(root, 'herdr.sock') })
-  useLocalMachine(t)
+  useMachines(t, connection.id)
   const label = async () => {
     const listed = await readRuntime(runtime)
     return listed.status === 'online' ? listed.spaces[0]?.name : listed.status
   }
   assert.equal(await label(), 'first')
-  await point(second.directory)
+  await point('second')
   await assert.rejects(renameWindow(runtime, 'w1', 'w1:t1', 'Renamed'), /Fixture refuses/u)
   assert.equal(await label(), 'first', 'herdr answered, so where it listens is still known')
-  await new Promise<void>((resolve) => first.api.close(() => resolve()))
+  await closeFirst()
   assert.equal(await label(), 'offline')
   assert.equal(await label(), 'second', 'a server that could not be reached is looked up again')
 })

@@ -104,14 +104,5 @@ test('navigation order API validates one category and shares changes without tou
     before,
     'ordering never rewrites card geometry or canvas content',
   )
-  assert.deepEqual(
-    (
-      await (
-        await app.request('http://localhost/api/state', {
-          headers: { Authorization: 'Bearer fixture' },
-        })
-      ).json()
-    ).navigationOrder,
-    { canvases: ['b', 'a'], connections: [] },
-  )
+  assert.deepEqual(store.snapshot().navigationOrder, { canvases: ['b', 'a'], connections: [] })
 })

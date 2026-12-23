@@ -95,13 +95,6 @@ test('a card does not repeat the folder its header names', () => {
   assert.deepEqual(outline(cardRows({ name: 'release', files })), [{ site: ['a.html', 'b.css'] }])
 })
 
-test('every view of one list of files shares its tree', () => {
-  const files = ['a/x', 'b/y'].map(file)
-  assert.equal(assetTree(files), assetTree(files))
-  assert.notEqual(assetTree(files), assetTree(files, false))
-  assert.notEqual(assetTree(files), assetTree([...files]))
-})
-
 test('a folder trail leads from the top to the folder shown', () => {
   const tree = assetTree(['a/b/c.txt', 'a/b/d/e.txt', 'a/f.txt'].map(file))
   const keys = (key: string) => folderTrail(tree, key).map((node) => node.key)

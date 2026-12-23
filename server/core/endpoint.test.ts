@@ -4,12 +4,7 @@ import { createServer } from 'node:net'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import {
-  localCoreSocket,
-  parseCoreSocket,
-  validateCoreLocation,
-  type CoreLocation,
-} from './endpoint.ts'
+import { localCoreSocket, parseCoreSocket, validateCoreLocation } from './endpoint.ts'
 
 function listen(t: test.TestContext, path: string) {
   const server = createServer((client) => client.destroy())
@@ -39,29 +34,29 @@ test('core discovery follows explicit, environment, TOML, runtime and session en
     ...['default', 'scratch', 'from-env'].map((name) => join(run, `${name}.sock`)),
   ])
     await listen(t, path)
-  // The CLI machine runs this with the machine's own environment, as a connected foreground does.
-  const discover = (location: CoreLocation, environment: NodeJS.ProcessEnv) =>
-    localCoreSocket(location, environment)
-  assert.equal(await discover({}, env), join(run, 'default.sock'))
+  assert.equal(await localCoreSocket({}, env), join(run, 'default.sock'))
   assert.equal(
-    await discover({ herdrSession: 'scratch' }, { ...env, HC_SESSION: 'other' }),
+    await localCoreSocket({ herdrSession: 'scratch' }, { ...env, HC_SESSION: 'other' }),
     join(run, 'scratch.sock'),
   )
-  assert.equal(await discover({}, { ...env, HC_SESSION: 'from-env' }), join(run, 'from-env.sock'))
+  assert.equal(
+    await localCoreSocket({}, { ...env, HC_SESSION: 'from-env' }),
+    join(run, 'from-env.sock'),
+  )
   await writeFile(
     join(env.XDG_CONFIG_HOME, 'herdr-core/config.toml'),
     `shell = ["sh", "-l"]\nsocket = ${JSON.stringify(configured)} # socket field only\n[unrelated]\nsocket = "/wrong.sock"\n`,
   )
-  assert.equal(await discover({}, env), configured)
-  assert.equal(await discover({}, { ...env, HC_SOCKET: environment }), environment)
+  assert.equal(await localCoreSocket({}, env), configured)
+  assert.equal(await localCoreSocket({}, { ...env, HC_SOCKET: environment }), environment)
   assert.equal(
-    await discover({ herdrSocket: explicit }, { ...env, HC_SOCKET: environment }),
+    await localCoreSocket({ herdrSocket: explicit }, { ...env, HC_SOCKET: environment }),
     explicit,
   )
   await writeFile(join(env.XDG_CONFIG_HOME, 'herdr-core/config.toml'), 'socket = malformed')
-  await assert.rejects(discover({}, env), /Cannot parse core config/u)
+  await assert.rejects(localCoreSocket({}, env), /Cannot parse core config/u)
   assert.equal(
-    await discover({ herdrSocket: explicit }, env),
+    await localCoreSocket({ herdrSocket: explicit }, env),
     explicit,
     'explicit endpoints do not parse unrelated config',
   )
@@ -81,9 +76,7 @@ test('core discovery resolves socket aliases and rejects invalid endpoints', asy
   await assert.rejects(localCoreSocket({ herdrSocket: regular }), /not a Unix socket/u)
   await assert.rejects(
     localCoreSocket({ herdrSocket: join(root, 'missing.sock') }),
-    (error: Error) =>
-      /Core is not running: no socket at /u.test(error.message) &&
-      !error.message.includes('Traceback'),
+    /Core is not running: no socket at /u,
   )
   for (const bad of ['relative', '/tmp/a:b', '/tmp/a\n'])
     assert.throws(() => validateCoreLocation({ herdrSocket: bad }))

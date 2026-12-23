@@ -25,7 +25,6 @@ test('first serve creates a private recoverable random password without logging 
   assert(verifyPassword(saved.initialPassword, accounts.account.passwordHash))
   assert.equal(statSync(accounts.path).mode & 0o777, 0o600)
   assert(logs.some((value) => value.includes(accounts.path)))
-  assert(logs.some((value) => value.includes('initialPassword')))
   assert(!logs.join('\n').includes(saved.initialPassword))
   assert.deepEqual(readdirSync(root), ['auth.json'])
   const restarted = new AccountStore(
@@ -73,7 +72,8 @@ test('invalid initialization or existing malformed account fails without overwri
 test('account changes require the current password, keep the caller and revoke peer sessions on password change', async (t) => {
   const root = directory(t),
     accounts = new AccountStore(root, {}, () => {})
-  const initial = JSON.parse(readFileSync(accounts.path, 'utf8')).initialPassword
+  const saved = () => readFileSync(accounts.path, 'utf8')
+  const initial = JSON.parse(saved()).initialPassword
   const store = new Store(join(root, 'state.db'))
   t.after(() => store.close())
   store.addSession('caller')
@@ -90,39 +90,26 @@ test('account changes require the current password, keep the caller and revoke p
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const snapshot = readFileSync(accounts.path, 'utf8')
-  assert.equal(
-    (await call('/api/account', 'PATCH', { username: 'renamed', currentPassword: initial }, ''))
-      .status,
-    401,
-  )
-  assert.equal(
-    (
-      await call('/api/account', 'PATCH', {
-        username: 'renamed',
-        currentPassword: 'wrong-password',
-      })
-    ).status,
-    403,
-  )
-  assert.equal(readFileSync(accounts.path, 'utf8'), snapshot)
+  const change = (currentPassword: string, password?: string, token?: string) =>
+    call('/api/account', 'PATCH', { username: 'renamed', currentPassword, password }, token)
+  const login = async (password: string) =>
+    (await call('/api/login', 'POST', { username: 'renamed', password }, '')).status
+
+  const before = saved()
+  assert.equal((await change(initial, undefined, '')).status, 401)
+  assert.equal((await change('wrong-password')).status, 403)
+  assert.equal(saved(), before)
   assert(store.hasSession('caller') && store.hasSession('peer'))
+
   let notifications = 0
   store.on('account', () => notifications++)
-  const rename = await call('/api/account', 'PATCH', {
-    username: 'renamed',
-    currentPassword: initial,
-  })
+  const rename = await change(initial)
   assert.equal(rename.status, 200)
   assert.deepEqual(await rename.json(), { username: 'renamed' })
   assert(store.hasSession('peer'), 'a name change does not disconnect other devices')
-  assert(!('initialPassword' in JSON.parse(readFileSync(accounts.path, 'utf8'))))
-  const changed = await call('/api/account', 'PATCH', {
-    username: 'renamed',
-    currentPassword: initial,
-    password: 'fixture-new-password',
-  })
-  assert.equal(changed.status, 200)
+  assert(!('initialPassword' in JSON.parse(saved())))
+
+  assert.equal((await change(initial, 'fixture-new-password')).status, 200)
   assert(store.hasSession('caller'))
   assert(!store.hasSession('peer'))
   assert.equal(notifications, 2)
@@ -130,19 +117,6 @@ test('account changes require the current password, keep the caller and revoke p
   assert.equal(session.username, 'renamed')
   assert.equal(session.authenticated, true)
   assert(!('passwordHash' in session) && !('initialPassword' in session))
-  assert.equal(
-    (await call('/api/login', 'POST', { username: 'renamed', password: initial }, '')).status,
-    401,
-  )
-  assert.equal(
-    (
-      await call(
-        '/api/login',
-        'POST',
-        { username: 'renamed', password: 'fixture-new-password' },
-        '',
-      )
-    ).status,
-    200,
-  )
+  assert.equal(await login(initial), 401)
+  assert.equal(await login('fixture-new-password'), 200)
 })

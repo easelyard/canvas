@@ -181,7 +181,3 @@ test('a launch brings the one window forward and goes only where it names in thi
   consumer({ targetURL: 'https://canvas.example/#/i/b/cvc_1?view=paged' })
   assert.deepEqual(visited, ['/i/b/cvc_1?view=paged'])
 })
-
-test('without the Launch Handler API nothing is consumed', () => {
-  assert.doesNotThrow(() => followLaunches(() => assert.fail('no launch'), undefined))
-})

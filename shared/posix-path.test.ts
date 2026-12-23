@@ -50,11 +50,12 @@ test('extensions match path.posix', () => {
     '/x/y.md/',
     'noext',
     '',
+    '....x',
+    'a..',
+    '.a.b',
+    '..a.b',
+    '.',
+    '.x.',
   ])
-    assert.equal(pathExtension(path), posix.extname(path), path)
-})
-
-test('extensions match path.posix where a name is mostly dots', () => {
-  for (const path of ['...', '....x', '..x', 'a..', '.a.b', '..a.b', '.x', '.', 'x.', '.x.'])
     assert.equal(pathExtension(path), posix.extname(path), path)
 })

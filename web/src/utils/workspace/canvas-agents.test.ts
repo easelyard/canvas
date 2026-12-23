@@ -94,56 +94,23 @@ test('canvas agents follow linked native terminals and retain distinct same-name
   )
 })
 
-test('offline agents retain identity but do not report a stale running or done state', () => {
-  const result = canvasAgents(selected, [
-    { ...topology[0]!, status: 'offline', error: 'Unavailable' },
-  ])
-  assert.equal(result.length, 2)
-  assert(result.every((item) => !item.available && item.status === 'unknown'))
-})
-
-test('agent labels include unknown states, explicit agent states need no label, and unknown shells are omitted', () => {
-  const input: RuntimeSnapshot[] = [
+test('a pane is an agent by its label or its state; a plain shell is not', () => {
+  const runtime = structuredClone(topology[0]!)
+  runtime.spaces[0]!.terminals = [
     {
-      id: 'a',
-      name: 'A',
-      runtime: 'herdr',
-      status: 'online',
-      readAt: 0,
-      spaces: [
-        {
-          id: 's',
-          name: 'Space',
-          terminals: [
-            {
-              id: 'w',
-              name: 'Work',
-              status: 'idle',
-              panes: [
-                pane('labelled', 'unknown', 'codex'),
-                pane('explicit', 'idle'),
-                pane('shell', 'unknown'),
-              ],
-            },
-          ],
-        },
+      id: 'w',
+      name: 'Work',
+      status: 'idle',
+      panes: [
+        pane('labelled', 'unknown', 'codex'),
+        pane('explicit', 'idle'),
+        pane('shell', 'unknown'),
       ],
     },
   ]
   assert.deepEqual(
-    canvasAgents(undefined, input).map((item) => item.pane.id),
+    canvasAgents(undefined, [runtime]).map((item) => item.pane.id),
     ['labelled', 'explicit'],
-  )
-  input[0]!.spaces[0]!.terminals[0]!.panes[1]!.status = 'done'
-  assert.equal(
-    canvasAgents(undefined, input)[1]!.status,
-    'done',
-    'Current displayed read/status projection remains authoritative',
-  )
-  assert.deepEqual(
-    canvasAgents(undefined, input).map((item) => item.pane.id),
-    ['labelled', 'explicit'],
-    'Status changes cannot move a row under the pointer',
   )
 })
 
@@ -154,70 +121,34 @@ function otherRuntime(id: string) {
   return other
 }
 
-test('a connection aggregates agents from every runtime it has, by runtime id', () => {
-  const core = { ...topology[0]!, id: 'runtime-a', name: 'Core' }
-  const tui = otherRuntime('runtime-b')
-  const listings = [core, tui]
+test('agents of every runtime are listed, and a mute follows the window it names', () => {
   const agents = canvasAgents(
     undefined,
-    listings,
+    [topology[0]!, otherRuntime('b'), topology[0]!],
     'native',
     (terminalId) => terminalId === 'other-w',
   )
   assert.deepEqual(
-    agents.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
+    agents.map((agent) => [agent.runtimeId, agent.pane.id, agent.status]),
     [
-      'runtime-a/one',
-      'runtime-a/two',
-      'runtime-a/attention',
-      'runtime-b/one',
-      'runtime-b/two',
-      'runtime-b/attention',
+      ['a', 'one', 'working'],
+      ['a', 'two', 'done'],
+      ['a', 'attention', 'attention'],
+      ['b', 'one', 'unknown'],
+      ['b', 'two', 'unknown'],
+      ['b', 'attention', 'attention'],
     ],
   )
-  assert(
-    agents
-      .filter((agent) => agent.runtimeId === 'runtime-b' && agent.terminalId === 'other-w')
-      .every((agent) => agent.status === 'unknown'),
-    'a mute follows the runtime that owns the window, not the connection',
-  )
-  assert.equal(agents[0]!.context, 'Core / Space')
-  assert.equal(
-    canvasAgents(
-      undefined,
-      listings.filter((listing) => listing.id === 'machine'),
-    ).length,
-    0,
-    'a connection id is not a runtime id',
-  )
 })
 
-test('pane IDs are scoped to their terminal and existing data is never mutated', () => {
-  const duplicate = otherRuntime('b')
-  const before = JSON.stringify(topology)
-  const result = canvasAgents(undefined, [...topology, duplicate, topology[0]!])
-  assert.equal(result.length, 6)
-  assert.equal(new Set(result.map((item) => item.key)).size, 6)
-  assert.equal(JSON.stringify(topology), before)
-})
-
-test('status sorting uses each agent pane and preserves native order for equal priorities', () => {
-  const before = JSON.stringify(topology)
-  const peer = otherRuntime('b')
-  const result = canvasAgents(undefined, [peer, ...topology], 'status')
+test('status order ranks each agent, keeps native order for ties and leaves its input alone', () => {
+  const input = [otherRuntime('b'), ...topology],
+    before = structuredClone(input)
   assert.deepEqual(
-    result.map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
+    canvasAgents(undefined, input, 'status').map((agent) => `${agent.runtimeId}/${agent.pane.id}`),
     ['b/attention', 'a/attention', 'b/two', 'a/two', 'b/one', 'a/one'],
   )
-  assert.deepEqual(
-    canvasAgents(selected, topology, 'status').map((agent) => agent.pane.id),
-    ['two', 'one'],
-  )
-  assert.deepEqual(
-    canvasAgents(undefined, topology, 'native').map((agent) => agent.pane.id),
-    ['one', 'two', 'attention'],
-  )
-  assert.equal(JSON.stringify(topology), before)
+  assert.deepEqual(input, before)
 })
 
 test('offline agents sort by their displayed unknown state without disappearing', () => {

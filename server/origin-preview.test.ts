@@ -13,7 +13,7 @@ import { createApp } from './app.ts'
 import { CaptureService } from './capture.ts'
 import { OpenDownloadService } from './open-download.ts'
 import { OriginPreviewService } from './origin-preview.ts'
-import { Store, connectionKey, type Canvas, type FileOrigin, type Connection } from './state.ts'
+import { Store, connectionKey, type FileOrigin, type Connection } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { Readable } from 'node:stream'
 import { setMachines, type Machines } from './machine.ts'
@@ -127,7 +127,6 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   await writeFile(join(site, 'style.css'), 'body { color: green }')
   await writeFile(join(root, 'outside.txt'), 'outside')
   await symlink(join(root, 'outside.txt'), join(site, 'escape.txt'))
-  const canvas = store.put<Canvas>('canvas', { id: randomUUID(), name: 'Fixture', nodes: [] })
   const origin: FileOrigin = {
     connectionId: connection.id,
     connectionKey: connectionKey(connection),
@@ -193,8 +192,6 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       },
       body: JSON.stringify(body),
     })
-  /** The machine requests, once the preview service has finished the work `act` started. */
-  const requestsSince = (count: number) => machine.requests.slice(count)
   t.after(async () => {
     await previews.close()
     await captures.close()
@@ -208,8 +205,6 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     await rm(root, { recursive: true, force: true })
   })
   return {
-    root,
-    site,
     file,
     name,
     store,
@@ -219,11 +214,9 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
     previews,
     assets,
     origin,
-    canvas,
     base,
     asset,
     request,
-    requestsSince,
     previewRequests: () => machine.requests,
   }
 }

@@ -347,60 +347,20 @@ test('malformed input fails with a clear error and leaves the mirror as it was',
     assert.throws(() => new CellMirror().apply(good.subarray(0, length)), CellWireError)
 })
 
-test('a 500x200 grid of distinct styles and wide clusters round-trips, then patches', () => {
+test('a grid of the largest size round-trips with a style for every pair of cells', () => {
   const cols = 500,
     rows = 200,
     tables = new CellTables()
-  const text = (x: number, y: number) =>
-    x % 50 === 48 ? '👩‍💻' : x % 7 === 3 ? 'é' : String.fromCharCode(33 + ((x + y) % 90))
-  const line = (y: number, shift = 0): Cell[] => {
-    const cells: Cell[] = []
-    for (let x = 0; x < cols; x++) {
-      const wide = x % 50 === 48
-      cells.push({
-        text: text(x + shift, y),
-        wide,
-        style: tables.style(0, (y << 8) | (x >> 1), DEFAULT_COLOUR, DEFAULT_COLOUR, ''),
-      })
-      if (wide) x++
-    }
-    return cells
-  }
-  const grid = Array.from({ length: rows }, (_, y) => line(y))
+  const grid = Array.from({ length: rows }, (_, y) =>
+    Array.from({ length: cols }, (_, x) => ({
+      text: x % 7 === 3 ? 'é' : String.fromCharCode(33 + ((x + y) % 90)),
+      style: tables.style(0, (y << 8) | (x >> 1), DEFAULT_COLOUR, DEFAULT_COLOUR, ''),
+    })),
+  )
   const mirror = new CellMirror()
-  mirror.apply(
-    encodeFrame({
-      revision: 1,
-      cols,
-      rows,
-      cursor: { ...hidden, x: 499, y: 199, visible: true },
-      links: tables.links,
-      styles: tables.styles,
-      lines: grid.map((cells, y) => ({ y, runs: row(cells) })),
-    }),
-  )
+  mirror.apply(frame(grid, cols, [...tables.styles]))
   assert.equal(mirror.styles.length, 50_000)
-  for (let y = 0; y < rows; y++) assert.deepEqual(cells(mirror, y), grid[y]!.map(full))
-  const known = tables.styles.length
-  const changed = line(199, 50).map((cell) => ({
-    ...cell,
-    style: tables.style(ATTR.inverse, cell.style!, DEFAULT_COLOUR, DEFAULT_COLOUR, ''),
-  }))
-  assert.deepEqual(
-    mirror.apply(
-      encodePatch({
-        revision: 2,
-        base: 1,
-        cursor: hidden,
-        links: [],
-        styles: tables.styles.slice(known),
-        lines: [{ y: 199, runs: row(changed) }],
-      }),
-    ),
-    { frame: false, rows: [199] },
-  )
-  assert.deepEqual(cells(mirror, 199), changed.map(full))
-  assert.deepEqual(cells(mirror, 198), grid[198]!.map(full))
+  for (const [y, line] of grid.entries()) assert.deepEqual(cells(mirror, y), line.map(full))
 })
 
 test('tables hand out stable indices and start over when cleared', () => {

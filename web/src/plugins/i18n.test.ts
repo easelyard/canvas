@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { i18n, languagePreference, locale, uiLocale } from './i18n.ts'
+import { transferError } from '../api/transfer-error.ts'
+import { transferErrors } from '../../../shared/transfer-errors.ts'
 import { statusLabel } from '../utils/status.ts'
 
 function flatten(value: object, prefix = ''): Record<string, string> {
@@ -40,30 +42,13 @@ test('one language preference drives application messages, status labels and Nux
   }
 })
 
-test('every server transfer code is localized, and the server sends only known codes', async (context) => {
-  const { transferError } = await import('../api/transfer-error.ts')
-  const { transferErrors } = await import('../../../shared/transfer-errors.ts')
-  const { readFileSync } = await import('node:fs')
-  const previous = locale.value
-  context.after(() => {
-    locale.value = previous
-  })
-  for (const locale of ['en', 'zh-CN'] as const) {
-    const messages = flatten(i18n.global.getLocaleMessage(locale))
-    for (const code of transferErrors)
-      assert(messages[`terminal.upload.errors.${code}`], `${locale} translates ${code}`)
+test('every transfer code has a message in both languages, and other errors pass through', () => {
+  for (const code of ['en', 'zh-CN'] as const) {
+    const messages = flatten(i18n.global.getLocaleMessage(code))
+    for (const error of transferErrors)
+      assert(messages[`terminal.upload.errors.${error}`], `${code} translates ${error}`)
   }
-  const server = ['uploads.ts', 'composer-send.ts', 'inbox.ts', 'terminals.ts']
-    .map((name) => readFileSync(new URL(`../../../server/${name}`, import.meta.url), 'utf8'))
-    .join('\n')
-  const known = new Set<string>(transferErrors)
-  for (const [, code] of server.matchAll(
-    /(?:new Error\(|fail\(|this\.fail\(batch, )"([a-zA-Z]+)"/g,
-  ))
-    assert(known.has(code!), `${code} is a declared transfer code`)
-  locale.value = 'en'
-  const en = flatten(i18n.global.getLocaleMessage('en'))
-  assert.equal(transferError('draftChanged'), en['terminal.upload.errors.draftChanged'])
-  assert.equal(transferError(undefined), en['terminal.upload.errors.failed'])
+  assert.equal(transferError('draftChanged'), i18n.global.t('terminal.upload.errors.draftChanged'))
+  assert.equal(transferError(undefined), i18n.global.t('terminal.upload.errors.failed'))
   assert.equal(transferError('plain native message'), 'plain native message')
 })

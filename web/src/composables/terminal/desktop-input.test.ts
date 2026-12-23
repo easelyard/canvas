@@ -76,44 +76,36 @@ function fixture(
   }
 }
 
-test('keys become bytes and never reach the field', (t) => {
+test('a key the terminal takes is sent and goes no further than its field', (t) => {
   const { keydown, sent, element } = fixture(t)
-  assert.equal(keydown('a', 'KeyA').defaultPrevented, true)
-  assert.equal(keydown('c', 'KeyC', { ctrlKey: true }).defaultPrevented, true)
-  assert.equal(keydown('ArrowUp').defaultPrevented, true)
-  assert.equal(keydown('Enter').defaultPrevented, true)
-  assert.deepEqual(sent, ['a', '\x03', '\x1bOA', '\r'])
+  // Listeners above the field would act on it too: Vivaldi blurs a focused text field on Escape,
+  // an open notice closes on it, and the page has shortcuts of its own.
+  for (const [key, code, modifiers, bytes] of [
+    ['a', 'KeyA', {}, ['a']],
+    ['c', 'KeyC', { ctrlKey: true }, ['\x03']],
+    ['Escape', 'Escape', {}, ['\x1b']],
+    ['F8', 'F8', {}, ['\x1b[19~']],
+    // Shift+PageUp is the terminal's and sends nothing.
+    ['PageUp', 'PageUp', { shiftKey: true }, []],
+  ] as const) {
+    const event = keydown(key, code, modifiers)
+    assert.equal(event.cancelBubble, true, key)
+    assert.equal(event.defaultPrevented, true, key)
+    assert.deepEqual(sent.splice(0), bytes, key)
+  }
   assert.equal(element.value, '')
 })
 
-test('a key the terminal takes goes no further than its field', (t) => {
+test("a key that is not the terminal's is left to the browser and the page", (t) => {
   const { keydown, sent } = fixture(t)
-  // A key the program received is the program's alone. Listeners above the field would act on
-  // it too: Vivaldi blurs a focused text field on Escape, an open notice closes on Escape, the
-  // notification area takes focus on F8 (a debugger's step), and the page has shortcuts of its own.
-  for (const [key, code] of [
-    ['Escape', 'Escape'],
-    ['F8', 'F8'],
-    ['a', 'KeyA'],
-    ['Enter', 'Enter'],
-  ] as const) {
-    const event = keydown(key, code)
-    assert.equal(event.cancelBubble, true, key)
-    assert.equal(event.defaultPrevented, true, key)
+  for (const event of [
+    keydown('v', 'KeyV', { ctrlKey: true, shiftKey: true }),
+    keydown('Shift', 'ShiftLeft', { shiftKey: true }),
+    keydown('Dead', 'Quote'),
+  ]) {
+    assert.equal(event.defaultPrevented, false)
+    assert.equal(event.cancelBubble, false)
   }
-  assert.deepEqual(sent, ['\x1b', '\x1b[19~', 'a', '\r'])
-  // A key left to the browser (a paste chord, a bare modifier) still reaches the page.
-  assert.equal(keydown('v', 'KeyV', { ctrlKey: true, shiftKey: true }).cancelBubble, false)
-  assert.equal(keydown('Shift', 'ShiftLeft', { shiftKey: true }).cancelBubble, false)
-})
-
-test("a key that is not the terminal's is left to the browser", (t) => {
-  const { keydown, sent } = fixture(t)
-  assert.equal(keydown('v', 'KeyV', { ctrlKey: true, shiftKey: true }).defaultPrevented, false)
-  assert.equal(keydown('Shift', 'ShiftLeft', { shiftKey: true }).defaultPrevented, false)
-  assert.equal(keydown('Dead', 'Quote').defaultPrevented, false)
-  // Shift+PageUp is the terminal's and sends nothing.
-  assert.equal(keydown('PageUp', 'PageUp', { shiftKey: true }).defaultPrevented, true)
   assert.deepEqual(sent, [])
 })
 

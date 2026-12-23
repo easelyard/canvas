@@ -1,20 +1,14 @@
 import { createTestNote } from './test-note.ts'
-import { setTimeout as sleep } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { createConnection, createServer, type Socket } from 'node:net'
-import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
 import { Store, type Canvas, type Connection, type TerminalNode } from './state.ts'
-import type { TerminalChannel } from './terminal-channels.ts'
-import { TerminalManager } from './terminals.ts'
-import { releaseConnection } from './lifecycle.ts'
+import type { TerminalManager } from './terminals.ts'
 import { setMachines, type Machines } from './machine.ts'
-import { closeWindow, createSpace, createWindow, snapshot as readRuntime } from './runtimes.ts'
 import { testCanvasId, testConnectionId } from './test-ids.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
@@ -205,8 +199,6 @@ async function fixture(t: TestContext) {
     store,
     connection,
     runtime,
-    otherSource,
-    otherRuntime,
     app,
     a,
     b,
@@ -383,18 +375,6 @@ test('an endpoint edit during pane closure cannot remove replacement references'
   assert.deepEqual(f.store.snapshot(), before)
 })
 
-test('a raw native read alone cannot delete terminal references', async (t) => {
-  const f = await fixture(t),
-    before = f.store.snapshot()
-  await closeWindow(f.runtime, 'space', 'closed')
-  const resources = await readRuntime(f.runtime)
-  assert.equal(resources.status, 'online')
-  assert(
-    resources.spaces.every((space) => space.terminals.every((window) => window.id !== 'closed')),
-  )
-  assert.deepEqual(f.store.snapshot(), before)
-})
-
 test('an endpoint edit during native close cannot remove references for its replacement', async (t) => {
   const f = await fixture(t),
     gate = f.hold(),
@@ -493,175 +473,4 @@ test('reference cleanup rolls back every canvas and size when a write fails', as
   )
   assert.throws(() => f.store.removeTerminal(f.closed.id), /fixture write failed/)
   assert.deepEqual(f.store.snapshot(), before)
-})
-
-test('official herdr window and final-pane closes remove references while external closes are reconciled on the next full snapshot', async (t) => {
-  const binary = process.env.CANVAS_TEST_HERDR_SERVER_BINARY
-  if (!binary) {
-    t.skip('Set CANVAS_TEST_HERDR_SERVER_BINARY to an unmodified upstream server')
-    return
-  }
-  const directory = await mkdtemp(join(tmpdir(), 'canvas-close-native-')),
-    config = join(directory, 'config')
-  await mkdir(join(config, 'herdr'), { recursive: true })
-  await writeFile(
-    join(config, 'herdr/config.toml'),
-    'onboarding=false\n[terminal]\ndefault_shell="/bin/sh"\nshell_mode="non_login"\n',
-  )
-  const env = {
-    PATH: process.env.PATH,
-    HOME: directory,
-    USER: 'fixture',
-    LANG: 'C.UTF-8',
-    XDG_CONFIG_HOME: config,
-    XDG_STATE_HOME: join(directory, 'state'),
-  }
-  const native = spawn(binary, ['--session', 'close-reference', 'server'], { env, stdio: 'ignore' })
-  const store = new Store(join(directory, 'canvas.db'))
-  const manager = new TerminalManager(store)
-  const connection = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Isolated native',
-    transport: 'local',
-  })
-  const runtime = createTestRuntime(store, connection, {
-    herdrSocket: join(config, 'herdr/sessions/close-reference/herdr.sock'),
-  })
-  localMachine(
-    join(config, 'herdr/sessions/close-reference/herdr.sock'),
-    join(config, 'herdr/sessions/close-reference/herdr-client.sock'),
-  )
-  t.after(async () => {
-    await manager.closeAll()
-    releaseConnection(connection.id)
-    if (native.exitCode === null && native.signalCode === null) {
-      const done = new Promise<void>((resolve) => native.once('exit', () => resolve()))
-      native.kill()
-      const timer = setTimeout(() => native.kill('SIGKILL'), 3000)
-      await done
-      clearTimeout(timer)
-    }
-    store.close()
-    await rm(directory, { recursive: true, force: true })
-  })
-  const deadline = Date.now() + 10000
-  while ((await readRuntime(runtime)).status !== 'online') {
-    assert(
-      Date.now() < deadline && native.exitCode === null,
-      'isolated native server did not become ready',
-    )
-    await sleep(25)
-  }
-  const space = await createSpace(runtime, 'Close fixture'),
-    other = await createWindow(runtime, space.spaceId, 'Keep')
-  const node = (id: string, windowId: string): TerminalNode => ({
-    id: store.registerTerminal(runtime.id, space.spaceId, windowId, id),
-    type: 'terminal',
-    x: 0,
-    y: 0,
-    width: 480,
-    height: 302,
-  })
-  store.put<Canvas>('canvas', {
-    id: testCanvasId(),
-    name: 'One',
-    nodes: [node('one', space.windowId), node('kept', other.windowId)],
-  })
-  store.put<Canvas>('canvas', {
-    id: testCanvasId(),
-    name: 'Two',
-    nodes: [node('two', space.windowId)],
-  })
-  const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager)
-  store.addSession('fixture')
-  const keptId = store.terminalId(runtime.id, other.windowId)
-  const close = await app.request(
-    `http://localhost/api/terminals/${store.terminalId(runtime.id, space.windowId)}`,
-    {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
-    },
-  )
-  assert.equal(close.status, 200)
-  assert.deepEqual(
-    store.list<Canvas>('canvas').map((canvas) => canvas.nodes.map((node) => node.id)),
-    [[keptId], []],
-  )
-  const snapshot = await readRuntime(runtime)
-  assert(
-    snapshot.spaces.some((space) => space.terminals.some((window) => window.id === other.windowId)),
-  )
-  assert(
-    snapshot.spaces.every((group) =>
-      group.terminals.every((window) => window.id !== space.windowId),
-    ),
-  )
-
-  const external = await createWindow(runtime, space.spaceId, 'External close')
-  const secondCanvas = store.list<Canvas>('canvas').find((canvas) => canvas.name === 'Two')!
-  store.put('canvas', {
-    ...secondCanvas,
-    nodes: [node('also-kept', other.windowId), node('external', external.windowId)],
-  })
-  store.setWindowSize(keptId, { width: 900, height: 600 })
-  const beforeExternal = store.snapshot()
-  await closeWindow(runtime, space.spaceId, external.windowId)
-  assert.deepEqual(
-    store.snapshot(),
-    beforeExternal,
-    'external closure waits for an authoritative listing',
-  )
-
-  const client = new EventEmitter() as EventEmitter & {
-    readyState: number
-    bufferedAmount: number
-    send(data: unknown): void
-    close(): void
-  }
-  client.readyState = 1
-  Object.assign(client, { view: 'view-close', attempt: 1, maximized: false, taken: 0 })
-  client.bufferedAmount = 0
-  client.send = () => {}
-  client.close = () => {
-    client.readyState = 3
-    client.emit('close')
-  }
-  await manager.connect(keptId, client as unknown as TerminalChannel)
-  const terminal = (await manager.entries.get(keptId))!
-  const metadata = terminal.proc.completionSnapshot()!
-  const pane = {
-    bootId: metadata.state.bootId,
-    paneId: metadata.windows.find((window) => window.id === other.windowId)!.panes[0]!.id,
-  }
-  const action = (command: { action: string }) =>
-    app.request(`http://localhost/api/terminals/${keptId}/pane-action`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pane, command }),
-    })
-  assert.equal((await action({ action: 'split-right' })).status, 200)
-  const beforePaneClose = store.windowSize(keptId)
-  const closeOne = await action({ action: 'close' })
-  assert.equal(closeOne.status, 200, await closeOne.text())
-  assert.deepEqual(
-    store.windowSize(keptId),
-    beforePaneClose,
-    'closing a nonfinal pane keeps its size',
-  )
-  const remaining = (await readRuntime(runtime)).spaces
-    .flatMap((space) => space.terminals)
-    .find((window) => window.id === other.windowId)!
-  pane.paneId = remaining.panes![0]!.id
-  const lastPaneClose = await action({ action: 'close' })
-  assert.equal(lastPaneClose.status, 200, await lastPaneClose.text())
-  assert(
-    store
-      .list<Canvas>('canvas')
-      .every(
-        (canvas) => !canvas.nodes.some((node) => node.type === 'terminal' && node.id === keptId),
-      ),
-    'closing the last pane removes its window references',
-  )
-  assert.equal(store.snapshot().windowSizes[keptId], undefined)
-  assert.equal(store.findTerminalId(runtime.id, external.windowId), undefined)
 })

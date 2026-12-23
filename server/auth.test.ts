@@ -13,24 +13,26 @@ test('bearer sessions and allowed origins have exact syntax and boundaries', () 
     'Basic token',
   ])
     assert.equal(bearerToken(value), '')
-  const origins = parseAllowedOrigins('https://c.zzs1.cn, http://localhost:3010,https://c.zzs1.cn')
+  const origins = parseAllowedOrigins(
+    'https://canvas.example, http://localhost:3010,https://canvas.example',
+  )
   assert.equal(origins.size, 2)
-  for (const origin of ['https://c.zzs1.cn', 'http://localhost:3010', 'http://local.test'])
+  for (const origin of ['https://canvas.example', 'http://localhost:3010', 'http://local.test'])
     assert(allowedOrigin(origin, 'http://local.test', origins))
   for (const origin of [
     'null',
-    'https://c.zzs1.cn.evil.test',
-    'https://c.zzs1.cn/',
-    'https://c.zzs1.cn:123',
+    'https://canvas.example.evil.test',
+    'https://canvas.example/',
+    'https://canvas.example:123',
     'http://localhost:3011',
   ])
     assert.equal(allowedOrigin(origin, 'http://local.test', origins), false)
   for (const value of [
     'null',
     'file:///tmp',
-    'https://user@c.zzs1.cn',
-    'https://c.zzs1.cn/',
-    'https://c.zzs1.cn/path',
+    'https://user@canvas.example',
+    'https://canvas.example/',
+    'https://canvas.example/path',
   ])
     assert.throws(() => parseAllowedOrigins(value))
 })

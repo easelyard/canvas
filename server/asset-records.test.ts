@@ -9,14 +9,15 @@ import { join } from 'node:path'
 import { ZipBuffer } from 'node:zlib'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
+import { Store, type Canvas } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict, UNDO_MS } from './asset-records.ts'
 import type { AssetView } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
-import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
+import { testCanvasId, testRuntimeId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 const upload = { kind: 'upload' } as const,
   cli = { kind: 'cli' } as const
@@ -25,17 +26,8 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-asset-records-'))
   const store = new Store(join(root, 'canvas.db')),
     files = new AssetStore(root, store)
-  const connection = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Fixture',
-    transport: 'local',
-  })
-  const runtime = store.put<Runtime>('runtime', {
-    id: testRuntimeId(),
-    connectionId: connection.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  })
+  const connection = createTestConnection(store)
+  const runtime = createTestRuntime(store, connection)
   const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'One', nodes: [] })
   const app = createApp(
     store,
@@ -57,16 +49,17 @@ async function fixture(t: TestContext) {
     }
     return (await files.receive(chunks(), Buffer.byteLength(text))).hash
   }
-  const request = (path: string, method = 'GET', body?: unknown) =>
+  const send = (path: string, method: string, type: string, body?: string) =>
     app.request(`http://localhost${path}`, {
       method,
-      headers: {
-        Host: 'localhost',
-        Authorization: 'Bearer owner',
-        'Content-Type': 'application/json',
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { Host: 'localhost', Authorization: 'Bearer owner', 'Content-Type': type },
+      body,
     })
+  const request = (path: string, method = 'GET', body?: unknown) =>
+    send(path, method, 'application/json', body === undefined ? undefined : JSON.stringify(body))
+  /** Sends content as a browser upload does. */
+  const upload = (content: string, size = Buffer.byteLength(content)) =>
+    send(`/api/blobs?size=${size}`, 'POST', 'application/octet-stream', content)
   return {
     terminalId: store.registerTerminal(runtime.id, 'space', 'w1', 'Test'),
     root,
@@ -78,6 +71,7 @@ async function fixture(t: TestContext) {
     canvas,
     blob,
     request,
+    upload,
   }
 }
 
@@ -258,14 +252,14 @@ test('removing paths takes whole folders, an emptied Asset is deleted, and unkno
 test('HTTP routes create, extend, associate and archive Assets from uploaded content', async (t) => {
   const f = await fixture(t)
   const send = async (text: string) => {
-    const response = await fetchLike(f, `/api/blobs?size=${Buffer.byteLength(text)}`, text)
+    const response = await f.upload(text)
     assert.equal(response.status, 201)
-    return (await response.json()) as { hash: string; size: number }
+    return (await response.json()) as { hash: string }
   }
   const index = await send('<h1>hi</h1>'),
     style = await send('h1{}')
   assert.equal(index.hash, cryptoHash('sha256', '<h1>hi</h1>'))
-  assert.equal((await fetchLike(f, '/api/blobs?size=99', 'short')).status, 400)
+  assert.equal((await f.upload('short', 99)).status, 400)
   const created = await f.request('/api/assets', 'POST', {
     files: [{ path: 'page/index.html', hash: index.hash }],
     name: 'Landing page',
@@ -333,26 +327,6 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
   assert.deepEqual(await preview.json(), { versions: 0, bytes: 0 })
 })
 
-/** Sends a raw body, as a browser upload does. */
-function fetchLike(f: Awaited<ReturnType<typeof fixture>>, path: string, body: string) {
-  return createApp(
-    f.store,
-    { username: 'fixture', passwordHash: 'unused' },
-    {
-      notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
-    } as unknown as TerminalManager,
-    { assets: f.files },
-  ).request(`http://localhost${path}`, {
-    method: 'POST',
-    headers: {
-      Host: 'localhost',
-      Authorization: 'Bearer owner',
-      'Content-Type': 'application/octet-stream',
-    },
-    body,
-  })
-}
-
 test('a path that leaves and returns continues its numbers, and a trailing slash names a folder', async (t) => {
   const f = await fixture(t)
   const [one, two, three] = [await f.blob('1'), await f.blob('2'), await f.blob('3')]
@@ -385,17 +359,7 @@ test('a path that leaves and returns continues its numbers, and a trailing slash
 test('pushes are dated apart from edits, and each version keeps the connection it was read from', async (t) => {
   const f = await fixture(t)
   const [a, b, c] = [await f.blob('a'), await f.blob('b'), await f.blob('c')]
-  const other = f.store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Other',
-    transport: 'local',
-  })
-  f.store.put<Runtime>('runtime', {
-    id: testRuntimeId(),
-    connectionId: other.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  })
+  const other = createTestConnection(f.store, { name: 'Other' })
   const senders: string[] = []
   f.store.on('asset-push', (notice: CanvasNotification) => senders.push(notice.connectionId))
   const fromA = {
@@ -446,7 +410,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
   const full = f.store.put<Canvas>('canvas', {
     id: testCanvasId(),
     name: 'Full',
-    nodes: Array.from({ length: 500 }, () => createTestNote(f.store)),
+    nodes: Array.from({ length: MAX_CANVAS_ITEMS }, () => createTestNote(f.store)),
   })
   assert.throws(
     () =>
@@ -681,7 +645,6 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
     ],
     'a push is announced as it happens, once; an upload is not a push',
   )
-  assert.equal('assetSeen' in after, false)
   assert.equal(after.assets.unread, 2)
   assert.equal(f.records.get(pushed.id)!.unread, true, 'a card sees it too')
   // Opening one Asset reads that one; a terminal's dot stays while it holds another unread.
@@ -701,7 +664,6 @@ test('the shared state holds a summary of Assets, not the Assets themselves', as
   await tick()
   for (const asset of f.records.views()) f.records.markRead(asset.id)
   assert.deepEqual([f.store.snapshot().assets.unseen, f.store.snapshot().assets.unread], [[], 0])
-  assert(again.id)
   // Reading one already read tells no browser.
   let published = 0
   const quiet = f.store.snapshot().assets.revision

@@ -1,14 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computed, ref } from 'vue'
 import {
   mergeLiveTopology,
   metadataAfterListing,
   newerListings,
   type LiveWindowMetadata,
 } from './live-topology.ts'
-import { canvasIndicators, windowVisualState } from './canvas-status.ts'
-import { overviewTopology } from '../canvas/overview.ts'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
 
@@ -42,45 +39,17 @@ const metadata = (status: WindowMetadata['status']): WindowMetadata => ({
   panes: [{ id: 'pane', name: '1', active: true, status, terminalTitle: 'Live title' }],
 })
 
-test('live metadata updates every listing consumer while another connection holds an older poll', async () => {
-  const polled = ref([connection()]),
-    live = ref(new Map<string, WindowMetadata>())
-  const topology = computed(() => mergeLiveTopology(polled.value, live.value))
-  assert.equal(topology.value, polled.value)
-  const stale = [connection()]
-  let finishSlowSource!: () => void
-  const polling = Promise.all([
-    Promise.resolve(stale),
-    new Promise<void>((resolve) => {
-      finishSlowSource = resolve
-    }),
-  ]).then(([snapshot]) => {
-    polled.value = snapshot
-  })
-  live.value = new Map([['window', metadata('idle')]])
-  const verify = () => {
-    const current = topology.value[0]!,
-      window = current.spaces[0]!.terminals[0]!
-    assert.equal(windowVisualState(current, window, true).status, 'idle')
+test('live metadata overlays every poll until it is released', () => {
+  const polled = [connection()]
+  assert.equal(mergeLiveTopology(polled, new Map()), polled)
+  const live = new Map([['window', metadata('idle')]])
+  // A poll that began earlier may land after the push.
+  for (const listing of [polled, [connection()]]) {
+    const window = mergeLiveTopology(listing, live)[0]!.spaces[0]!.terminals[0]!
+    assert.equal(window.status, 'idle')
     assert.equal(window.panes[0]?.terminalTitle, 'Live title')
-    assert.equal(canvasIndicators([], topology.value).overview?.status, 'idle')
-    assert.deepEqual(overviewTopology(topology.value, { statuses: ['done'] }, 'native'), [])
   }
-  verify()
-  finishSlowSource()
-  await polling
-  verify()
-  assert.equal(
-    polled.value[0]!.spaces[0]!.terminals[0]!.status,
-    'done',
-    'test did not preserve a stale poll',
-  )
-  live.value = new Map()
-  assert.equal(
-    topology.value[0]!.spaces[0]!.terminals[0]!.status,
-    'done',
-    'disconnection did not release the live overlay',
-  )
+  assert.equal(polled[0]!.spaces[0]!.terminals[0]!.status, 'done', 'the poll itself is untouched')
 })
 
 test('live metadata never resurrects removed terminals or connections and preserves titles absent from endpoint snapshots', () => {
@@ -158,10 +127,6 @@ test('confirmed window removal wins over earlier and offline listings until a la
     [],
     'offline fallback resurrected the closed window',
   )
-  assert.deepEqual(canvasIndicators([], mergeLiveTopology([connection()], stale)).overview, {
-    count: 0,
-    status: null,
-  })
   const fresh = metadataAfterListing(removed, at, [{ id: 'connection', readAt: 3 }])
   assert.equal(
     fresh.has('window'),

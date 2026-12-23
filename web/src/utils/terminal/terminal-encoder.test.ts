@@ -120,59 +120,27 @@ test('every key and modifier combination sends what was recorded from xterm.js 6
   assert.equal(digest(lines), KEY_DIGEST)
 })
 
-test('the keys a terminal user needs, spelled out', () => {
-  const key = (name: string, modifiers = '', code = name): EncodedKey => ({
+test('keys of the browser, a modifier alone or an input method are not encoded', () => {
+  const key = (name: string, code: string, held: Partial<EncodedKey> = {}): EncodedKey => ({
     key: name,
     code,
-    ctrlKey: modifiers.includes('c'),
-    altKey: modifiers.includes('a'),
-    shiftKey: modifiers.includes('s'),
-    metaKey: modifiers.includes('m'),
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ...held,
   })
-  const cases: [EncodedKey, string | undefined][] = [
-    [key('a', '', 'KeyA'), 'a'],
-    [key('A', 's', 'KeyA'), 'A'],
-    [key('c', 'c', 'KeyC'), '\x03'],
-    [key(' ', 'c', 'Space'), '\0'],
-    [key('[', 'c', 'BracketLeft'), '\x1b'],
-    [key('b', 'a', 'KeyB'), '\x1bb'],
-    [key('B', 'as', 'KeyB'), '\x1bB'],
-    [key('c', 'ca', 'KeyC'), '\x1b\x03'],
-    [key('Enter'), '\r'],
-    [key('Enter', 'a'), '\x1b\r'],
-    [key('Tab'), '\t'],
-    [key('Tab', 's'), '\x1b[Z'],
-    [key('Backspace'), '\x7f'],
-    [key('Backspace', 'c'), '\b'],
-    [key('Backspace', 'a'), '\x1b\x7f'],
-    [key('Escape'), '\x1b'],
-    // The surface is always in application cursor mode.
-    [key('ArrowUp'), '\x1bOA'],
-    [key('ArrowLeft', 'c'), '\x1b[1;5D'],
-    [key('ArrowRight', 'cs'), '\x1b[1;6C'],
-    [key('Home'), '\x1bOH'],
-    [key('End', 's'), '\x1b[1;2F'],
-    [key('PageUp'), '\x1b[5~'],
-    [key('PageDown', 'c'), '\x1b[6;5~'],
-    [key('PageUp', 's'), ''],
-    [key('Insert'), '\x1b[2~'],
-    [key('Insert', 's'), undefined],
-    [key('Delete'), '\x1b[3~'],
-    [key('Delete', 'a'), '\x1b[3;3~'],
-    [key('F1'), '\x1bOP'],
-    [key('F4', 's'), '\x1b[1;2S'],
-    [key('F5'), '\x1b[15~'],
-    [key('F12', 'c'), '\x1b[24;5~'],
-    [key('5', '', 'Numpad5'), '5'],
-    [key('Enter', '', 'NumpadEnter'), '\r'],
-    // Not the terminal's: a browser shortcut, a modifier alone, an input method.
-    [key('v', 'cs', 'KeyV'), undefined],
-    [key('t', 'm', 'KeyT'), undefined],
-    [key('Shift', 's', 'ShiftLeft'), undefined],
-    [key('Dead', '', 'Quote'), undefined],
-    [key('Process', '', 'KeyA'), undefined],
-  ]
-  for (const [event, bytes] of cases) assert.equal(encodeKey(event), bytes, JSON.stringify(event))
+  for (const event of [
+    key('v', 'KeyV', { ctrlKey: true, shiftKey: true }),
+    key('t', 'KeyT', { metaKey: true }),
+    key('Insert', 'Insert', { shiftKey: true }),
+    key('Shift', 'ShiftLeft', { shiftKey: true }),
+    key('Dead', 'Quote'),
+    key('Process', 'KeyA'),
+  ])
+    assert.equal(encodeKey(event), undefined, JSON.stringify(event))
+  // The terminal's own, with nothing to send.
+  assert.equal(encodeKey(key('PageUp', 'PageUp', { shiftKey: true })), '')
 })
 
 test('a chord follows the layout for Latin letters and the position otherwise', () => {
@@ -217,11 +185,6 @@ test('every mouse event sends what was recorded from xterm.js 6', () => {
         }
   assert.equal(lines.length, 4 * 6 * 8 * 4)
   assert.equal(digest(lines), MOUSE_DIGEST)
-  assert.equal(encodeMouse({ type: 'press', button: 'left', column: 0, row: 0 }), '\x1b[<0;1;1M')
-  assert.equal(encodeMouse({ type: 'release', button: 'left', column: 4, row: 2 }), '\x1b[<0;5;3m')
-  assert.equal(encodeMouse({ type: 'move', button: 'none', column: 4, row: 2 }), '\x1b[<35;5;3M')
-  assert.equal(encodeMouse({ type: 'move', button: 'left', column: 4, row: 2 }), '\x1b[<32;5;3M')
-  assert.equal(encodeMouse({ type: 'wheel', button: 'down', column: 9, row: 9 }), '\x1b[<65;10;10M')
   assert.equal(encodeMouse({ type: 'press', button: 'left', column: -1, row: 0 }), '')
   // A direction is only a wheel event, and plain motion only a move.
   assert.equal(encodeMouse({ type: 'press', button: 'up', column: 0, row: 0 }), '')

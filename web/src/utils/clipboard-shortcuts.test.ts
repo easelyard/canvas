@@ -3,25 +3,17 @@ import assert from 'node:assert/strict'
 import { isPasteShortcut, type ClipboardShortcutEvent } from './clipboard-shortcuts.ts'
 
 test('browser paste includes OS-injected shortcuts without a physical key code', () => {
-  for (const type of ['keydown', 'keypress', 'keyup']) {
-    for (const fields of [
-      { code: 'KeyV', key: 'v', keyCode: 86 },
-      { code: '', key: 'v', keyCode: 86 },
-      { code: 'Unidentified', key: 'V', keyCode: 86 },
-      { code: '', key: 'Unidentified', keyCode: 86 },
-      { which: 86 },
-    ]) {
-      assert.equal(
-        isPasteShortcut({ ...fields, type, ctrlKey: true }),
-        true,
-        JSON.stringify({ fields, type }),
-      )
-      assert.equal(isPasteShortcut({ ...fields, type, metaKey: true }), true)
-    }
+  for (const fields of [
+    { type: 'keydown', code: 'KeyV', key: 'v', keyCode: 86 },
+    { type: 'keydown', code: 'Unidentified', key: 'V', keyCode: 86 },
+    { type: 'keyup', code: '', key: 'Unidentified', keyCode: 86 },
+    { type: 'keydown', which: 86 },
+    { type: 'keypress', charCode: 118 },
+    { type: 'keypress', which: 118 },
+  ]) {
+    assert.equal(isPasteShortcut({ ...fields, ctrlKey: true }), true, JSON.stringify(fields))
+    assert.equal(isPasteShortcut({ ...fields, metaKey: true }), true, JSON.stringify(fields))
   }
-  assert.equal(isPasteShortcut({ type: 'keypress', charCode: 118, ctrlKey: true }), true)
-  assert.equal(isPasteShortcut({ type: 'keypress', which: 118, ctrlKey: true }), true)
-  assert.equal(isPasteShortcut({ type: 'keypress', keyCode: 118, ctrlKey: true }), true)
   assert.equal(
     isPasteShortcut({ type: 'keydown', keyCode: 118, ctrlKey: true }),
     false,

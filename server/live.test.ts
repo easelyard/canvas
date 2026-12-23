@@ -1,17 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { Events, Latest } from './channels.ts'
 import type { FrameData } from './herdr/wire.ts'
 import { LiveError, LiveService, type LiveSocket } from './live.ts'
-import { Store, type Connection, type Runtime } from './state.ts'
-import type { LiveTerminal, TerminalManager, WindowState } from './terminals.ts'
+import { Store } from './state.ts'
+import type { LiveTerminal, TerminalManager } from './terminals.ts'
 import type { LiveState } from '../shared/live.ts'
-import { connectionRuntime } from './state.ts'
-import { registerTerminal, testConnectionId, testRuntimeId } from './test-ids.ts'
+import { registerTerminal } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 /** A producer socket that takes what the service sends and lets a test open or drop it. */
 class TestSocket implements LiveSocket {
@@ -88,32 +85,19 @@ function fakeWindow(connectionId: string, terminalId: string, cols = 20, rows = 
 /** The wait a frame takes, which a test cannot hurry. */
 const settle = () => sleep(80)
 
-async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'canvas-live-'))
-  const store = new Store(join(root, 'canvas.db'))
-  const connection = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Server',
-    transport: 'local',
-  })
-  const runtime: Runtime = {
-    id: testRuntimeId(),
-    connectionId: connection.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  }
-  store.put('runtime', runtime)
-  const runtimeConnection = connectionRuntime(connection, runtime)
+async function fixture(t: TestContext) {
+  const store = new Store(':memory:')
+  const connection = createTestConnection(store)
+  const runtime = createTestRuntime(store, connection)
   const terminalId = registerTerminal(store, runtime.id, 'window')
   const window = fakeWindow(connection.id, terminalId)
   const published: (LiveState | object)[] = []
-  const states: WindowState[] = []
   const sockets: TestSocket[] = []
   const requests: { url: URL; method: string; body?: unknown }[] = []
   const opened = new Events<LiveTerminal>()
   const terminals = {
     opened,
-    windowState: (state: WindowState) => void states.push(state),
+    windowState: () => {},
     publish: async (_terminalId: string, message: object) => void published.push(message),
     open: async () => window.terminal,
   } as Pick<TerminalManager, 'open' | 'opened' | 'windowState' | 'publish'>
@@ -150,29 +134,30 @@ async function fixture() {
   })
   // The credential Canvas makes for its built-in server, claimed there by its owner.
   service.authorize('asciinema.org')
+  t.after(async () => {
+    await service.close()
+    store.close()
+  })
   return {
     service,
-    store,
-    connection,
-    runtime: runtimeConnection,
     terminalId,
     window,
     sockets,
     requests,
     published,
-    states,
-    opened,
     set answer(value: Record<string, unknown> | undefined) {
       answers.answer = value
     },
   }
 }
 
+const refusal = (reason: LiveError['reason']) => (error: unknown) =>
+  error instanceof LiveError && error.reason === reason
 const events = (socket: TestSocket) =>
   socket.sent.slice(1).map((line) => JSON.parse(line) as [number, string, string])
 
-test('a stream opens with a v3 header, then the screen the window shows', async () => {
-  const f = await fixture()
+test('a stream opens with a v3 header, then the screen the window shows', async (t) => {
+  const f = await fixture(t)
   const descriptor = await f.service.start(f.terminalId, 'asciinema.org')
   assert.equal(descriptor.url, 'https://asciinema.example/s/9')
   const [socket] = f.sockets
@@ -196,8 +181,8 @@ test('a stream opens with a v3 header, then the screen the window shows', async 
   assert.deepEqual(f.requests[0]!.body, { live: true })
 })
 
-test('a resize is sent before the frame that shows the new size', async () => {
-  const f = await fixture()
+test('a resize is sent before the frame that shows the new size', async (t) => {
+  const f = await fixture(t)
   await f.service.start(f.terminalId, 'asciinema.org')
   const [socket] = f.sockets
   f.window.show('x', 30, 4)
@@ -212,22 +197,18 @@ test('a resize is sent before the frame that shows the new size', async () => {
   assert.ok(output![2].startsWith('\x1b[0m\x1b[H\x1b[2J'))
 })
 
-test('a window is streamed once at a time, and every viewer hears of it', async () => {
-  const f = await fixture()
+test('a window is streamed once at a time, and every viewer hears of it', async (t) => {
+  const f = await fixture(t)
   await f.service.start(f.terminalId, 'asciinema.org')
-  await assert.rejects(f.service.start(f.terminalId, 'asciinema.org'), (error: unknown) => {
-    assert.ok(error instanceof LiveError)
-    assert.equal(error.reason, 'live-active')
-    return true
-  })
+  await assert.rejects(f.service.start(f.terminalId, 'asciinema.org'), refusal('live-active'))
   const live = f.published.at(-1) as LiveState
   assert.equal(live.type, 'live')
   assert.equal(live.live?.url, 'https://asciinema.example/s/9')
   assert.equal(live.live?.serverId, 'asciinema.org')
 })
 
-test('stopping ends the run the server was told about, not just the socket', async () => {
-  const f = await fixture()
+test('stopping ends the run the server was told about, not just the socket', async (t) => {
+  const f = await fixture(t)
   await f.service.start(f.terminalId, 'asciinema.org')
   const [socket] = f.sockets
   assert.deepEqual(await f.service.stop(f.terminalId), { ok: true })
@@ -240,8 +221,8 @@ test('stopping ends the run the server was told about, not just the socket', asy
   })
 })
 
-test('a dropped socket resumes its run with the same token, and shows the screen again', async () => {
-  const f = await fixture()
+test('a dropped socket resumes its run with the same token, and shows the screen again', async (t) => {
+  const f = await fixture(t)
   await f.service.start(f.terminalId, 'asciinema.org')
   const [socket] = f.sockets
   f.window.show('still here')
@@ -262,57 +243,42 @@ test('a dropped socket resumes its run with the same token, and shows the screen
   assert.match(output![2], /still here/u)
 })
 
-test('a server names no address but one Canvas can use', async () => {
+test('a server names no address but one Canvas can use', async (t) => {
   // A page of another scheme is not a link, and a socket of another scheme is not a socket.
   for (const answer of [
     { url: 'javascript:alert(1)', ws_producer_url: 'wss://asciinema.example/ws/S/t' },
     { url: 'https://asciinema.example/s/9', ws_producer_url: 'file:///etc/passwd' },
     { url: 'https://asciinema.example/s/9', ws_producer_url: 'http://asciinema.example/ws/S/t' },
   ]) {
-    const f = await fixture()
+    const f = await fixture(t)
     f.answer = answer
-    await assert.rejects(f.service.start(f.terminalId, 'asciinema.org'), (error: unknown) => {
-      assert.ok(error instanceof LiveError)
-      assert.equal(error.reason, 'live-refused')
-      return true
-    })
+    await assert.rejects(f.service.start(f.terminalId, 'asciinema.org'), refusal('live-refused'))
     assert.equal(f.sockets.length, 0)
-    await f.service.close()
   }
 })
 
-test('a server without a claimed credential streams nothing', async () => {
-  const f = await fixture()
+test('a server without a claimed credential streams nothing', async (t) => {
+  const f = await fixture(t)
   const added = f.service.addServer('https://box.local:4000')
   assert.equal(added.authorized, false)
-  await assert.rejects(f.service.start(f.terminalId, added.id), (error: unknown) => {
-    assert.ok(error instanceof LiveError)
-    assert.equal(error.reason, 'live-unauthorized')
-    return true
-  })
+  await assert.rejects(f.service.start(f.terminalId, added.id), refusal('live-unauthorized'))
 })
 
-test('a credential stays in Canvas: the browser sees a link and a yes or no', async () => {
-  const f = await fixture()
+test('a credential stays in Canvas: the browser sees a link and a yes or no', async (t) => {
+  const f = await fixture(t)
   const { url } = f.service.authorize('asciinema.org')
-  assert.match(url, /^https:\/\/asciinema\.org\/connect\/[0-9a-f-]{36}$/u)
-  const [server] = f.service.servers()
-  assert.equal(server!.id, 'asciinema.org')
-  assert.equal(server!.authorized, true)
-  assert.equal('installId' in server!, false)
-  assert.equal(JSON.stringify(f.service.servers()).includes('installId'), false)
+  const [, installId] = /^https:\/\/asciinema\.org\/connect\/([0-9a-f-]{36})$/u.exec(url)!
+  const servers = f.service.servers()
+  assert.deepEqual([servers[0]!.id, servers[0]!.authorized], ['asciinema.org', true])
+  assert(!JSON.stringify(servers).includes(installId!))
 })
 
-test('a server streaming a window keeps its credential until the stream ends', async () => {
-  const f = await fixture()
+test('a server streaming a window keeps its credential until the stream ends', async (t) => {
+  const f = await fixture(t)
   const first = f.service.authorize('asciinema.org').url
   await f.service.start(f.terminalId, 'asciinema.org')
   assert.equal(f.service.servers()[0]!.streaming, true)
-  const busy = (error: unknown) => {
-    assert.ok(error instanceof LiveError)
-    assert.equal(error.reason, 'live-server-busy')
-    return true
-  }
+  const busy = refusal('live-server-busy')
   assert.throws(() => f.service.reset('asciinema.org'), busy)
   assert.throws(() => f.service.removeServer('asciinema.org'), busy)
   await f.service.stop(f.terminalId)

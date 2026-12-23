@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import { Store, type Canvas, type Connection, type Runtime } from './state.ts'
+import { Store, type Canvas, type RuntimeConnection } from './state.ts'
 import { createApp } from './app.ts'
 import { UploadService } from './uploads.ts'
 import { sendComposer } from './composer-send.ts'
@@ -15,8 +15,8 @@ import type { RuntimeSnapshot } from './runtimes.ts'
 import { divider } from '../shared/sections.ts'
 import type { PasteSegment } from '../shared/paste.ts'
 import { blobFile } from './test-blobs.ts'
-import { testCanvasId, testConnectionId, testRuntimeId } from './test-ids.ts'
-import { connectionRuntime } from './state.ts'
+import { testCanvasId } from './test-ids.ts'
+import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 class FakeSocket {
   readyState = 1
@@ -26,6 +26,26 @@ class FakeSocket {
   }
 }
 
+/** An online runtime that lists one terminal. */
+const listing = (
+  { id, name, runtime }: RuntimeConnection,
+  terminalId: string,
+): RuntimeSnapshot => ({
+  id,
+  name,
+  runtime,
+  readAt: 0,
+  readSequence: 0,
+  status: 'online',
+  spaces: [
+    {
+      id: 'space',
+      name: 'Space',
+      terminals: [{ id: terminalId, name: 'a', panes: [], status: 'unknown' }],
+    },
+  ],
+})
+
 /** Ordered writes carry their page and sequence number. */
 let writes = 0
 async function fixture(t: TestContext) {
@@ -33,19 +53,7 @@ async function fixture(t: TestContext) {
     store = new Store(join(root, 'canvas.db'))
   const assets = new AssetStore(root, store)
   store.addSession('fixture')
-  const owner = store.put<Connection>('connection', {
-    id: testConnectionId(),
-    name: 'Fixture',
-    transport: 'local',
-  })
-  const runtime: Runtime = {
-    id: testRuntimeId(),
-    connectionId: owner.id,
-    name: 'herdr',
-    runtime: 'herdr',
-  }
-  store.put('runtime', runtime)
-  const connection = connectionRuntime(owner, runtime)
+  const connection = createTestRuntime(store, createTestConnection(store))
   const target = { terminalId: store.registerTerminal(connection.id, 'space', 'window-a', 'a') }
   const app = createApp(
     store,
@@ -69,22 +77,7 @@ async function fixture(t: TestContext) {
       return path
     },
     remove: async () => {},
-    topology: async () =>
-      ({
-        id: connection.id,
-        runtime: connection.runtime,
-        name: connection.name,
-        readAt: 0,
-        readSequence: 0,
-        status: 'online',
-        spaces: [
-          {
-            id: 'space',
-            name: 'Space',
-            terminals: [{ id: target.terminalId, name: 'a', panes: [], status: 'unknown' }],
-          },
-        ],
-      }) as unknown as RuntimeSnapshot,
+    topology: async () => listing(connection, target.terminalId),
   })
   t.after(async () => {
     await uploads.closeAll()
@@ -133,7 +126,6 @@ async function fixture(t: TestContext) {
     root,
     store,
     assets,
-    owner,
     connection,
     target,
     app,
@@ -320,18 +312,7 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
     {
       write: async () => '/inbox/a.txt',
       remove: async () => {},
-      topology: async () =>
-        ({
-          ...f.connection,
-          status: 'online',
-          spaces: [
-            {
-              id: 's',
-              name: 's',
-              terminals: [{ id: f.target.terminalId, name: 'a', panes: [], status: 'unknown' }],
-            },
-          ],
-        }) as unknown as RuntimeSnapshot,
+      topology: async () => listing(f.connection, f.target.terminalId),
     },
   )
   t.after(() => uploads.closeAll())

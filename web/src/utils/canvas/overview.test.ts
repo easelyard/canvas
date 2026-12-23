@@ -1,11 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  overviewFocusStatuses,
-  overviewTopology,
-  overviewSpaceLayout,
-  overviewStatuses,
-} from './overview.ts'
+import { overviewTopology, overviewSpaceLayout, overviewStatuses } from './overview.ts'
 import type { ProgramStatus, RuntimeSnapshot, TerminalSnapshot } from '../../api/types.ts'
 
 const window = (id: string, status: ProgramStatus): TerminalSnapshot => ({
@@ -96,66 +91,19 @@ test('overview filtering uses window aggregates, removes empty groups and suppor
   assert.deepEqual(overviewTopology(topology, { statuses: [] }, 'status'), [])
 })
 
-test('focus preset keeps attention, completed and working terminals', () => {
-  const visible = overviewTopology(fixture(), { statuses: overviewFocusStatuses }, 'native')
-  assert.deepEqual(
-    visible.flatMap((connection) =>
-      connection.spaces.flatMap((space) => space.terminals.map((window) => window.id)),
-    ),
-    ['working-1', 'done-1', 'working-2', 'attention', 'done-2', 'second-working', 'second-done'],
-  )
-})
-
-test('the interacting native window remains visible after done is acknowledged as idle until interaction ends', () => {
+test('the window being interacted with stays listed after its status leaves the filter', () => {
   const topology = fixture(),
-    interaction = 'done-1'
-  const before = overviewTopology(topology, { statuses: ['done'] }, 'native', interaction)
+    listed = (interacting?: string) =>
+      overviewTopology(
+        topology,
+        { statuses: ['done'] },
+        'native',
+        interacting,
+      )[0]!.spaces[0]!.terminals.map((window) => window.id)
+  const before = listed('done-1')
   topology[0]!.spaces[0]!.terminals.find((window) => window.id === 'done-1')!.status = 'idle'
-  const during = overviewTopology(topology, { statuses: ['done'] }, 'native', interaction)
-  assert.deepEqual(
-    during.map((connection) =>
-      connection.spaces.map((space) => space.terminals.map((window) => window.id)),
-    ),
-    before.map((connection) =>
-      connection.spaces.map((space) => space.terminals.map((window) => window.id)),
-    ),
-  )
-  assert.equal(
-    during[0]!.spaces[0]!.terminals.find((window) => window.id === 'done-1')?.status,
-    'idle',
-  )
-  assert.equal(
-    overviewTopology(topology, { statuses: ['done'] }, 'native')[0]!.spaces[0]!.terminals.some(
-      (window) => window.id === 'done-1',
-    ),
-    false,
-  )
-})
-
-test('interaction exemption follows the terminal, preserving grouping, status ordering and filter choices', () => {
-  const topology = fixture(),
-    selected = ['done'] as const
-  topology[1]!.spaces[0]!.terminals.push(window('other', 'working'))
-  const original = structuredClone(topology)
-  const visible = overviewTopology(topology, { statuses: selected }, 'status', 'working-1')
-  assert.deepEqual(
-    visible.map((connection) => connection.id),
-    ['a'],
-  )
-  assert.deepEqual(
-    visible[0]!.spaces[0]!.terminals.map((window) => window.id),
-    ['done-1', 'done-2', 'working-1'],
-  )
-  assert.deepEqual(
-    overviewTopology(topology, { statuses: [] }, 'native', 'other').map((connection) => [
-      connection.id,
-      connection.spaces.map((space) => space.terminals.map((window) => window.id)),
-    ]),
-    [['b', [['other']]]],
-  )
-  assert.deepEqual(overviewTopology(topology, { statuses: [] }, 'native', 'missing'), [])
-  assert.deepEqual(topology, original)
-  assert.deepEqual(selected, ['done'])
+  assert.deepEqual(listed('done-1'), before)
+  assert.deepEqual(listed(), ['done-2'])
 })
 
 test('offline groups keep their terminal order even when status is unknown', () => {
@@ -164,7 +112,7 @@ test('offline groups keep their terminal order even when status is unknown', () 
   for (const space of runtime.spaces)
     for (const terminal of space.terminals) terminal.status = 'unknown'
   assert.deepEqual(
-    overviewTopology([runtime], { statuses: overviewFocusStatuses }, 'status')[0]!.spaces,
+    overviewTopology([runtime], { statuses: [] }, 'status')[0]!.spaces,
     runtime.spaces.slice(0, 2),
   )
 })

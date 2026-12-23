@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { bindTerminalMouseDefaults, type RightMouseAction } from './terminal-mouse-defaults.ts'
 import type { RightClickMode } from '../../composables/terminal/terminal-settings.ts'
 
-function fixture(mode: RightClickMode = 'menu') {
+function fixture(mode: RightClickMode = 'menu', accepts = true) {
   const view = new EventTarget(),
     document = Object.assign(new EventTarget(), { defaultView: view })
   const surface = Object.assign(new EventTarget(), { ownerDocument: document })
@@ -15,7 +15,7 @@ function fixture(mode: RightClickMode = 'menu') {
     () => mode,
     (_event, action) => {
       if (active) sent.push(action)
-      return active
+      return active && accepts
     },
   )
   const event = (
@@ -132,30 +132,12 @@ test('middle mouse consumes only its own browser paste and keeps ordinary clipbo
 })
 
 test('a rejected native press never attaches drag/release or emits an unmatched button-up', () => {
-  const document = new EventTarget(),
-    surface = Object.assign(new EventTarget(), { ownerDocument: document })
-  const sent: RightMouseAction[] = []
-  const controller = bindTerminalMouseDefaults(
-    surface as unknown as HTMLElement,
-    () => true,
-    () => 'terminal',
-    (_event, action) => {
-      sent.push(action)
-      return false
-    },
-  )
-  const send = (target: EventTarget, type: string) => {
-    const event = new Event(type, { cancelable: true })
-    Object.assign(event, { button: 2, buttons: type === 'mouseup' ? 0 : 2 })
-    target.dispatchEvent(event)
-    return event.defaultPrevented
-  }
-  send(surface, 'pointerdown')
-  assert(send(surface, 'mousedown'))
-  assert(!send(document, 'mousemove'))
-  assert(!send(document, 'mouseup'))
-  assert(send(surface, 'contextmenu'))
-  assert(!controller.allowsContextMenu())
-  controller.dispose()
-  assert.deepEqual(sent, ['down'])
+  const f = fixture('terminal', false)
+  assert(f.press())
+  assert(!f.event(f.document, 'mousemove'))
+  assert(!f.event(f.document, 'mouseup'))
+  assert(f.event(f.surface, 'contextmenu'))
+  assert(!f.controller.allowsContextMenu())
+  f.controller.dispose()
+  assert.deepEqual(f.sent, ['down'])
 })

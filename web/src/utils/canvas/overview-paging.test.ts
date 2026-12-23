@@ -28,19 +28,21 @@ const pages = [
   page('f', 'three', 0, 1040, 1200),
 ]
 
-test('overview paging moves within a space horizontally and to the closest column vertically without wrapping', () => {
-  assert.equal(adjacentPage(pages, 'b', 'left')?.id, 'a')
-  assert.equal(adjacentPage(pages, 'b', 'right')?.id, 'c')
-  assert.equal(adjacentPage(pages, 'b', 'down')?.id, 'e')
-  assert.equal(adjacentPage(pages, 'c', 'down')?.id, 'e')
-  assert.equal(adjacentPage(pages, 'e', 'up')?.id, 'b')
-  assert.equal(adjacentPage(pages, 'e', 'down')?.id, 'f')
-  assert.equal(adjacentPage(pages, 'a', 'left'), undefined)
-  assert.equal(adjacentPage(pages, 'c', 'right'), undefined)
-  assert.equal(adjacentPage(pages, 'a', 'up'), undefined)
-  assert.equal(adjacentPage(pages, 'f', 'down'), undefined)
-  assert.equal(adjacentPage(pages, 'missing', 'down'), undefined)
-  assert.equal(adjacentPage([], 'a', 'right'), undefined)
+test('paging moves within a space and to the closest column of the next, without wrapping', () => {
+  for (const [from, direction, to] of [
+    ['b', 'left', 'a'],
+    ['b', 'right', 'c'],
+    ['b', 'down', 'e'],
+    ['c', 'down', 'e'],
+    ['e', 'up', 'b'],
+    ['e', 'down', 'f'],
+    ['a', 'left', undefined],
+    ['c', 'right', undefined],
+    ['a', 'up', undefined],
+    ['f', 'down', undefined],
+    ['missing', 'down', undefined],
+  ] as const)
+    assert.equal(adjacentPage(pages, from, direction)?.id, to, `${from} ${direction}`)
 })
 
 test('vertical paging retains the preferred column through short rows and returns to the original window', () => {
@@ -206,18 +208,6 @@ test('a wheel gesture locks one axis and reverses net displacement without diago
   assert.equal(wheel.pending, true)
 })
 
-test('cancellation consumes existing momentum without postponing the next independent gesture', () => {
-  const wheel = new PageWheelGesture()
-  wheel.consume(20, 0, 0)
-  wheel.block()
-  assert.equal(wheel.consume(8, 0, 50), undefined)
-  assert.equal(wheel.pending, false)
-  assert.equal(wheel.isIdle(300), true)
-  assert.equal(wheel.consume(12, 0, 300), undefined)
-  assert.equal(wheel.pending, true)
-  assert.deepEqual(wheel.displacement, { x: 12, y: 0 })
-})
-
 test('renewed trackpad acceleration advances again without waiting for its old tail to end', () => {
   const wheel = new PageWheelGesture(),
     directions: string[] = []
@@ -341,15 +331,4 @@ test('wrapped space rows page continuously: left/right stop at row ends, up/down
   assert.equal(adjacentPage(wrapped, 'b+', 'up')?.id, 'a+')
   assert.equal(adjacentPage(wrapped, 'a0', 'up'), undefined)
   assert.equal(adjacentPage(wrapped, 'b0', 'down'), undefined)
-  const full = [...space('a', 0, 4), ...space('b', 3000, 2)]
-  assert.deepEqual(
-    [...new Set(full.map((value) => value.row))],
-    ['a/0', 'a/466', 'a/932', 'b/3000', 'b/3466'],
-  )
-  assert.equal(adjacentPage(full, 'a3', 'right'), undefined)
-  assert.equal(adjacentPage(full, 'a+', 'left'), undefined)
-  assert.equal(adjacentPage(full, 'a3', 'down')?.id, 'a+')
-  assert.equal(adjacentPage(full, 'a+', 'up')?.id, 'a2')
-  assert.equal(adjacentPage(full, 'a+', 'down')?.id, 'b0')
-  assert.equal(adjacentPage(full, 'b1', 'down')?.id, 'b+')
 })

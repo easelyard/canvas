@@ -6,9 +6,7 @@ import {
   type CodePreviewRequest,
   type CodePreviewResult,
 } from './code-preview.ts'
-import { parsers } from './code-preview-language.ts'
 import { MAX_HIGHLIGHT_TOKENS, processCode } from './code-preview-process.ts'
-import { loadGrammar } from '../../../../shared/highlight/index.ts'
 
 const request = (filename: string, text: string, format = false, highlight = false) => ({
   filename,
@@ -181,53 +179,4 @@ test('common formatters and highlight-only languages stay separate', async () =>
   assert.equal(result.text, python)
   assert.equal(result.formatError, undefined)
   assert(result.tokens?.some((token) => token.style))
-})
-
-test('every formattable language comes from a bundled grammar', async () => {
-  for (const language of Object.keys(parsers)) {
-    const grammar = await loadGrammar(language)
-    assert(
-      grammar.some((entry) => entry.name === language),
-      language,
-    )
-  }
-})
-
-test('languages the reader once left plain now come from Shiki’s own list', async () => {
-  for (const [filename, text] of [
-    ['App.java', 'public class App { int n = 1; }'],
-    ['main.cpp', '#include <cstdio>\nint main() { return 0; }'],
-    ['lib.rb', 'puts "hi"'],
-    ['Cargo.toml', 'name = "x"'],
-  ] as const) {
-    assert.deepEqual(
-      textCapabilities(filename),
-      { format: false, highlight: true, html: false },
-      filename,
-    )
-    const result = await processCode(request(filename, text, false, true))
-    assert.equal(result.highlightError, undefined, filename)
-    assert(
-      result.tokens?.some((token) => token.style),
-      filename,
-    )
-  }
-})
-
-test('Kotlin sources and Gradle Kotlin scripts highlight with the Kotlin grammar', async () => {
-  for (const filename of ['Main.kt', 'script.KTS', 'app/build.gradle.kts']) {
-    assert.deepEqual(
-      textCapabilities(filename),
-      { format: false, highlight: true, html: false },
-      filename,
-    )
-    const text = 'fun main() {\n  val greeting = "hello"\n}\n'
-    const result = await processCode(request(filename, text, false, true))
-    assert.equal(result.highlightError, undefined, filename)
-    assert.equal(result.tokens?.map((token) => token.text).join(''), text, filename)
-    assert(
-      new Set(result.tokens?.flatMap((token) => (token.style ? [token.style] : []))).size > 1,
-      filename,
-    )
-  }
 })

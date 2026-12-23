@@ -11,9 +11,8 @@ import {
   notificationStands,
   notificationTarget,
 } from './notification-model.ts'
-import { mergeLiveTopology } from '../workspace/live-topology.ts'
 import type { CanvasNotification } from '../../../../shared/notification.ts'
-import type { RuntimeSnapshot } from '../../api/types.ts'
+import type { ProgramStatus, RuntimeSnapshot } from '../../api/types.ts'
 
 const event: CanvasNotification = {
   id: 'event',
@@ -81,63 +80,44 @@ test('notifications locate a pane within its terminal', () => {
   )
   assert.notEqual(notificationKey(event), notificationKey({ ...event, paneId: 'pane1' }))
 })
-test('displayed completion survives read acknowledgement, but not a new task', () => {
+
+test('a completion stands until its pane starts another task or is gone', () => {
   const completion = { bootId: 'fixture', sequence: 1 },
     done = { ...event, completion }
-  for (const status of ['done', 'idle', 'working', 'attention'] as const) {
+  const listing = (status: ProgramStatus, sequence = 1) => {
     const current = structuredClone(topology)
-    const pane = current[0]!.spaces[0]!.terminals[0]!.panes[1]!
-    Object.assign(pane, { status, completion })
-    assert.equal(
-      notificationPresent(done, current),
-      status === 'done' || status === 'idle',
-      'Only the same completed task remains actionable',
-    )
-    assert(
-      notificationTarget(done, current),
-      'Navigation remains possible while the live target is online',
-    )
-    assert.equal(
-      notificationCurrent(done, current),
-      status === 'done' || status === 'idle',
-      'New stale events still fail entry/effect validation',
-    )
-    current[0]!.status = 'offline'
-    assert(
-      notificationPresent(done, current),
-      'A temporary offline snapshot does not destroy the event target',
-    )
-    assert.equal(notificationTarget(done, current), undefined, 'Offline targets cannot be invoked')
-    assert.equal(notificationCurrent(done, current), false)
-    current[0]!.spaces = []
-    assert(
-      notificationPresent(done, current),
-      'Unavailable discovery is not confirmed target removal',
-    )
-    current[0]!.status = 'online'
-    assert.equal(
-      notificationPresent(done, current),
-      false,
-      'An online authoritative absence removes the target',
-    )
+    Object.assign(current[0]!.spaces[0]!.terminals[0]!.panes[1]!, {
+      status,
+      completion: { ...completion, sequence },
+    })
+    return current
   }
+  for (const [current, stands] of [
+    [listing('done'), true],
+    [listing('idle'), true],
+    [listing('working'), false],
+    [listing('attention'), false],
+    [listing('done', 2), false],
+  ] as const) {
+    assert.equal(notificationPresent(done, current), stands)
+    assert.equal(notificationCurrent(done, current), stands)
+    assert(notificationTarget(done, current), 'its window can still be opened')
+  }
+
+  const offline = listing('done')
+  offline[0]!.status = 'offline'
+  offline[0]!.spaces = []
+  assert(notificationPresent(done, offline), 'an offline listing confirms no removal')
+  assert.equal(notificationTarget(done, offline), undefined)
+  assert.equal(notificationCurrent(done, offline), false)
+
   assert.equal(notificationPresent(done, []), false)
-  assert.equal(notificationPresent({ ...done, runtimeId: 'missing' }, topology), false)
-  assert.equal(notificationPresent({ ...done, paneId: 'removed' }, topology), false)
-  assert.equal(
-    notificationPresent({ ...done, paneId: undefined, terminalId: 'removed' }, topology),
-    false,
-  )
-  const newer = structuredClone(topology)
-  Object.assign(newer[0]!.spaces[0]!.terminals[0]!.panes[1]!, {
-    status: 'done',
-    completion: { ...completion, sequence: 2 },
-  })
-  assert.equal(
-    notificationPresent(done, newer),
-    false,
-    'A different completed task cannot keep the prior toast actionable',
-  )
+  for (const removed of [
+    { runtimeId: 'missing' },
+    { paneId: 'removed' },
+    { paneId: undefined, terminalId: 'removed' },
+  ])
+    assert.equal(notificationPresent({ ...done, ...removed }, topology), false)
 })
 test('notification frames require known kinds and string identity and content', () => {
   assert(isCanvasNotification(event))
@@ -150,35 +130,15 @@ test('notification frames require known kinds and string identity and content', 
   ])
     assert(!isCanvasNotification(value))
 })
-test('favicon follows working and idle live metadata even when the attention badge is empty', () => {
-  for (const status of ['working', 'idle', 'unknown'] as const) {
-    const pane = { id: 'pane', name: 'Pane', status, active: true }
-    const polled: RuntimeSnapshot[] = [
-      {
-        id: 'runtime',
-        name: 'Runtime',
-        runtime: 'herdr',
-        status: 'online',
-        readAt: 0,
-        spaces: [
-          {
-            id: 'space',
-            name: 'Space',
-            terminals: [{ id: 'window', name: 'Window', status: 'done', panes: [] }],
-          },
-        ],
-      },
-    ]
-    const current = mergeLiveTopology(
-      polled,
-      new Map([['window', { id: 'window', name: 'Window', status, panes: [pane] }]]),
-    )
-    assert.equal(faviconStatus(current), status)
-    assert.deepEqual(attentionSummary(current), { count: 0, status: undefined })
-  }
-})
-test('favicon uses native urgency across panes, excludes offline connections and restores without terminals', () => {
+
+test('the favicon shows the most urgent status of the runtimes online, attention or not', () => {
   assert.equal(faviconStatus(topology), 'attention')
+  for (const status of ['working', 'idle', 'unknown'] as const) {
+    const quiet = structuredClone(topology)
+    quiet[0]!.spaces[0]!.terminals = [{ id: 'window', name: 'Window', status, panes: [] }]
+    assert.equal(faviconStatus(quiet), status)
+    assert.deepEqual(attentionSummary(quiet), { count: 0, status: undefined })
+  }
   assert.equal(faviconStatus([{ ...topology[0]!, status: 'offline' }]), undefined)
   assert.equal(faviconStatus([{ ...topology[0]!, error: 'offline' }]), undefined)
   assert.equal(faviconStatus([]), undefined)

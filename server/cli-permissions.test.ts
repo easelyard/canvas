@@ -5,21 +5,22 @@ import { join } from 'node:path'
 import { connectFixture } from './test-connect.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
-const SETTINGS = 'Canvas: Edit connection › CLI'
+type Fixture = Awaited<ReturnType<typeof connectFixture>>
+
+/** Runs a command that must be refused, naming the setting that refuses it. */
+async function refused(f: Fixture, args: string[], setting: string) {
+  const { code, stderr } = await f.canvas(args)
+  assert.equal(code, 1, args.join(' '))
+  assert.ok(stderr.endsWith(`(Canvas: Edit connection › CLI › ${setting})\n`), stderr)
+}
 
 test('file preview decides canvas open of files, folders and links; a connection overrides the default', async (t) => {
   const f = await connectFixture(t)
   await writeFile(join(f.work, 'notes.md'), '# Notes')
   await mkdir(join(f.work, 'site'))
   f.store.updateSettings({ cli: { filePreview: false } })
-  for (const target of ['notes.md', 'site', 'https://example.test/']) {
-    const refused = await f.canvas(['open', target])
-    assert.equal(refused.code, 1, target)
-    assert.equal(
-      refused.stderr,
-      `canvas: file preview is off for this connection (${SETTINGS} › File preview)\n`,
-    )
-  }
+  for (const target of ['notes.md', 'site', 'https://example.test/'])
+    await refused(f, ['open', target], 'File preview')
   f.setCli({ filePreview: true })
   // Allowed, it goes on to the browser, of which this fixture has none.
   const allowed = await f.canvas(['open', 'notes.md'])
@@ -35,14 +36,8 @@ test('web preview decides canvas preview, capture and open --preview', async (t)
     ['preview', 'site'],
     ['open', '--preview', 'site/index.html'],
     ['capture', '--', process.execPath, '-e', 'setTimeout(() => {}, 60000)'],
-  ]) {
-    const refused = await f.canvas(args)
-    assert.equal(refused.code, 1, args.join(' '))
-    assert.equal(
-      refused.stderr,
-      `canvas: web preview is off for this connection (${SETTINGS} › Web preview)\n`,
-    )
-  }
+  ])
+    await refused(f, args, 'Web preview')
 })
 
 test('the Assets scope: none refuses even a push, a connection reaches only its own', async (t) => {
@@ -58,14 +53,8 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
     ['push', 'a.txt'],
     ['ls', '--all'],
     ['show', theirs.id],
-  ]) {
-    const refused = await f.canvas(['assets', ...args])
-    assert.equal(refused.code, 1)
-    assert.equal(
-      refused.stderr,
-      `canvas: Assets are off for this connection (${SETTINGS} › Assets)\n`,
-    )
-  }
+  ])
+    await refused(f, ['assets', ...args], 'Assets')
 
   f.setCli({ assets: 'connection' })
   const pushed = await f.canvas(['assets', 'push', 'a.txt'])
@@ -80,14 +69,8 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
     ['show', theirs.id],
     ['pull', unassociated.id],
     ['push', '--to', theirs.id, 'a.txt'],
-  ]) {
-    const refused = await f.canvas(['assets', ...args])
-    assert.equal(refused.code, 1, args.join(' '))
-    assert.equal(
-      refused.stderr,
-      `canvas: that Asset is not one of this connection's (${SETTINGS} › Assets)\n`,
-    )
-  }
+  ])
+    await refused(f, ['assets', ...args], 'Assets')
 
   f.setCli({})
   const all = await f.canvas(['assets', 'ls', '--all'])
@@ -99,23 +82,13 @@ test('the Assets scope: none refuses even a push, a connection reaches only its 
     f.setCli({ assets: 'connection' })
     return receive(...args)
   }
-  const late = await f.canvas(['assets', 'push', '--to', theirs.id, 'a.txt'])
-  assert.equal(late.code, 1)
-  assert.equal(
-    late.stderr,
-    `canvas: that Asset is not one of this connection's (${SETTINGS} › Assets)\n`,
-  )
+  await refused(f, ['assets', 'push', '--to', theirs.id, 'a.txt'], 'Assets')
   assert.equal(f.store.assets.get(theirs.id)!.files.length, 1, 'nothing was written to it')
 })
 
 test('automation off for a connection refuses every automation command from it', async (t) => {
   const f = await connectFixture(t)
   f.store.updateSettings({ cli: { automation: false } })
-  const refused = await f.canvas(['automation', 'start'])
-  assert.equal(refused.code, 1)
-  assert.equal(
-    refused.stderr,
-    `canvas: automation is off for this connection (${SETTINGS} › Automation)\n`,
-  )
+  await refused(f, ['automation', 'start'], 'Automation')
   assert.deepEqual(f.store.automation.sessions(), [])
 })

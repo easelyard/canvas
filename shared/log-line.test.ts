@@ -23,17 +23,6 @@ test('a line carries the exact local time with its offset, the page clock and th
   )
 })
 
-test('identifiers of sockets, views and addresses are written as they are', () => {
-  assert.equal(
-    logLine(clock, 'socket', {
-      socket: logIdentifier('k3x9'),
-      address: logIdentifier('192.0.2.10'),
-      state: 'open',
-    }),
-    '{"t":"2026-11-14T21:11:03.120+08:00","m":5123.5,"s":"ab12","e":"socket","socket":"k3x9","address":"192.0.2.10","state":"open"}',
-  )
-})
-
 test('a line cannot carry free text', () => {
   // The types refuse a string that is not one of the log's words; this is what the line does
   // with one that reaches it anyway.

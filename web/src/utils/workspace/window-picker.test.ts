@@ -3,58 +3,54 @@ import assert from 'node:assert/strict'
 import { pickerChecked, pickerGroups, updatePickerSelection } from './window-picker.ts'
 import type { Connection, Runtime, RuntimeSnapshot, TerminalSnapshot } from '../../api/types.ts'
 
-const idle = (id: string, name: string): TerminalSnapshot => ({
+const connections: Connection[] = [
+  { id: 'b', name: 'Second machine', transport: 'local' },
+  { id: 'a', name: 'First machine', transport: 'local' },
+]
+const runtimes: Runtime[] = [
+  { id: 'rb', connectionId: 'b', name: 'TUI', runtime: 'herdr' },
+  { id: 'ra', connectionId: 'a', name: 'Core', runtime: 'hc' },
+]
+const terminal = (id: string, name: string, titles: string[] = []): TerminalSnapshot => ({
   id,
   name,
   status: 'idle',
-  panes: [{ id: `${id}-pane`, name: '1', active: true, status: 'idle' }],
+  // The last pane is the active one.
+  panes: titles.map((terminalTitle, index) => ({
+    id: `${id}-${index}`,
+    name: String(index + 1),
+    active: index === titles.length - 1,
+    status: 'idle',
+    terminalTitle,
+  })),
 })
+const listing = (id: string, terminals: TerminalSnapshot[]): RuntimeSnapshot => ({
+  id,
+  name: id,
+  runtime: 'herdr',
+  status: 'online',
+  readAt: 0,
+  spaces: [{ id: 'space', name: 'Work', terminals }],
+})
+const groups = (topology: RuntimeSnapshot[], query = '', added: string[] = []) =>
+  pickerGroups(connections, runtimes, topology, query, new Set(added))
 
-test('window picker retains configured connection order and excludes added terminals from group selection after space moves', () => {
-  const connections = [
-    { id: 'b', name: 'Second machine', transport: 'local' as const },
-    { id: 'a', name: 'First machine', transport: 'local' as const },
-  ] satisfies Connection[]
-  const runtimes = [
-    { id: 'rb', connectionId: 'b', name: 'TUI', runtime: 'herdr' },
-    { id: 'ra', connectionId: 'a', name: 'Core', runtime: 'hc' },
-  ] satisfies Runtime[]
-  const topology: RuntimeSnapshot[] = [
-    {
-      id: 'ra',
-      name: 'Core',
-      runtime: 'hc',
-      status: 'connected',
-      readAt: 0,
-      spaces: [{ id: 'space', name: 'Work', terminals: [idle('w', 'Agent')] }],
-    },
-    {
-      id: 'rb',
-      name: 'TUI',
-      runtime: 'herdr',
-      status: 'connected',
-      readAt: 0,
-      spaces: [
-        {
-          id: 'moved',
-          name: 'Work',
-          terminals: [idle('existing', 'Editor'), idle('new', 'Agent')],
-        },
-      ],
-    },
+test('groups keep the configured connection order and offer only windows not yet added', () => {
+  const topology = [
+    listing('ra', [terminal('w', 'Agent')]),
+    listing('rb', [terminal('existing', 'Editor'), terminal('new', 'Agent')]),
   ]
-  const groups = pickerGroups(connections, runtimes, topology, '', new Set(['existing']))
+  const all = groups(topology, '', ['existing'])
   assert.deepEqual(
-    groups.map((group) => group.runtimeId),
-    ['rb', 'ra'],
+    all.map((group) => [group.runtimeId, group.eligible]),
+    [
+      ['rb', ['new']],
+      ['ra', ['w']],
+    ],
   )
-  assert.deepEqual(groups[0]!.eligible, ['new'])
-  assert.equal(groups[0]!.spaces[0]!.terminals[0]!.added, true)
-  assert.deepEqual(
-    pickerGroups(connections, runtimes, topology, 'editor', new Set(['existing']))[0]!.eligible,
-    [],
-  )
-  assert.equal(pickerGroups(connections, runtimes, topology, 'first machine', new Set()).length, 1)
+  assert.equal(all[0]!.spaces[0]!.terminals[0]!.added, true)
+  assert.deepEqual(groups(topology, 'editor', ['existing'])[0]!.eligible, [])
+  assert.equal(groups(topology, 'first machine').length, 1)
 })
 
 test('tri-state bulk selection modifies only eligible visible keys and preserves other selections', () => {
@@ -71,53 +67,8 @@ test('tri-state bulk selection modifies only eligible visible keys and preserves
   assert.deepEqual(updatePickerSelection(['outside', 'first'], keys, false), ['outside'])
 })
 
-test('window search includes the displayed active terminal title and follows title changes', () => {
-  const connections = [
-    { id: 'connection', name: 'Machine', transport: 'local' as const },
-  ] satisfies Connection[]
-  const runtimes: Runtime[] = [
-    { id: 'runtime', connectionId: 'connection', name: 'TUI', runtime: 'herdr' },
-  ]
-  const window = {
-    id: 'tab',
-    name: '3',
-    status: 'working' as const,
-    panes: [
-      {
-        id: 'first',
-        name: '1',
-        active: false,
-        status: 'idle' as const,
-        terminalTitle: 'Hidden task',
-      },
-      {
-        id: 'second',
-        name: '2',
-        active: true,
-        status: 'working' as const,
-        terminalTitle: '分析 Canvas',
-      },
-    ],
-  }
-  const topology: RuntimeSnapshot[] = [
-    {
-      id: 'runtime',
-      name: 'TUI',
-      runtime: 'herdr',
-      status: 'online',
-      readAt: 0,
-      spaces: [{ id: 'space', name: 'Work', terminals: [window] }],
-    },
-  ]
-  assert.equal(
-    pickerGroups(connections, runtimes, topology, '分析 canvas', new Set())[0]?.eligible[0],
-    'tab',
-  )
-  assert.equal(pickerGroups(connections, runtimes, topology, 'hidden task', new Set()).length, 0)
-  window.panes[1]!.terminalTitle = 'Next task'
-  assert.equal(pickerGroups(connections, runtimes, topology, '分析 canvas', new Set()).length, 0)
-  assert.deepEqual(
-    pickerGroups(connections, runtimes, topology, 'NEXT TASK', new Set(['tab']))[0]?.eligible,
-    [],
-  )
+test('search matches the title of the active pane, not of the others', () => {
+  const topology = [listing('rb', [terminal('tab', '3', ['Hidden task', '分析 Canvas'])])]
+  assert.deepEqual(groups(topology, '分析 canvas')[0]?.eligible, ['tab'])
+  assert.equal(groups(topology, 'hidden task').length, 0)
 })

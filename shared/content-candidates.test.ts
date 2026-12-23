@@ -7,6 +7,11 @@ import { cellWidth } from '../server/ghostty/module.ts'
 function pane(lines: string[], cwd?: string, id = 'pane'): ContentPane {
   return { id, name: id, ...(cwd ? { cwd } : {}), lines, links: [] }
 }
+/** The files a scan of `panes` offers, in order. */
+const files = (...panes: ContentPane[]) =>
+  contentCandidates(panes, cellWidth).panes.flatMap((group) =>
+    group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
+  )
 
 test('candidate scan preserves pane cwd, quoted spaces, Unicode, OSC 8 and literal shell characters', () => {
   const first = pane(
@@ -61,19 +66,10 @@ test('candidate scan preserves pane cwd, quoted spaces, Unicode, OSC 8 and liter
   )
 })
 
-test('candidate scan bounds results and never guesses joins between supplied lines or panes', () => {
-  const scan = contentCandidates(
-    [pane(['/tmp/long', 'file.png'], '/a'), pane(['./part', 'two.txt'], '/b')],
-    cellWidth,
-  )
-  assert(
-    !scan.panes
-      .flatMap((group) => group.items)
-      .some((item) => item.kind === 'file' && item.path?.includes('longfile')),
-  )
+test('candidate scan bounds results and never joins separate lines or panes', () => {
   assert.deepEqual(
-    scan.panes[1]!.items.filter((item) => item.kind === 'file').map((item) => item.path),
-    ['/b/part', '/b/two.txt'],
+    files(pane(['/tmp/long', 'file.png'], '/a'), pane(['./part', 'two.txt'], '/b')),
+    ['/tmp/long', '/a/file.png', '/b/part', '/b/two.txt'],
   )
   const limited = contentCandidates(
     [pane(Array.from({ length: 205 }, (_, i) => `/tmp/${i}.txt`))],
@@ -122,198 +118,107 @@ test('candidate scan ignores prose ratios and retains explicit file references b
 })
 
 test('unquoted continuation stops at prose, separators, bullets and independent paths', () => {
-  const paths = (lines: string[], other?: string[]) =>
-    contentCandidates(
-      [pane(lines, '/work'), ...(other ? [pane(other, '/work', 'other')] : [])],
-      cellWidth,
-    ).panes.flatMap((pane) =>
-      pane.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
   for (const next of [
     '',
     '─────',
-    '---',
     '- app.png',
-    '+ app.png',
-    '• app.png',
     '1. app.png',
     'another image.png',
     '/elsewhere/app.png',
     './app.png',
-    '../app.png',
-    '~/app.png',
     '@app.png',
     '--flag',
     'https://example.test/app.png',
-  ]) {
+  ])
     assert(
-      !paths(['Viewed image /tmp/example/', next, 'app.png']).some(
+      !files(pane(['Viewed image /tmp/example/', next, 'app.png'], '/work')).some(
         (path) => path?.startsWith('/tmp/example/') && path !== '/tmp/example/',
       ),
       next,
     )
-  }
-  assert(
-    !paths(['Viewed image /tmp/example/official-'], ['app.png']).includes(
-      '/tmp/example/official-app.png',
-    ),
-    'pane boundaries stop wrapping',
-  )
-  assert(
-    !paths(['Output /tmp/example/file', 'app.png']).includes('/tmp/example/fileapp.png'),
-    'ordinary hard lines lack a wrapping cue',
-  )
-  assert(
-    !paths(['the next option -', 'app.png']).includes('/work/-app.png'),
-    'prose hyphens never become path prefixes',
-  )
-  assert(
-    !paths(['Viewed image /tmp/example/official-', '─────', 'app.png']).includes(
-      '/tmp/example/official-app.png',
-    ),
-    'a drawn separator is not silently removed',
-  )
+  for (const [joined, ...panes] of [
+    ['/tmp/example/official-app.png', ['Viewed image /tmp/example/official-'], ['app.png']],
+    ['/tmp/example/official-app.png', ['Viewed image /tmp/example/official-', '─────', 'app.png']],
+    ['/tmp/example/fileapp.png', ['Output /tmp/example/file', 'app.png']],
+    ['/work/-app.png', ['the next option -', 'app.png']],
+  ] as [string, ...string[][]][])
+    assert(!files(...panes.map((lines) => pane(lines, '/work'))).includes(joined), joined)
 })
 
-test('unquoted wrap reconstruction shares the existing path size and candidate budgets', () => {
-  const groups = [pane(['Viewed image /tmp/' + 'x'.repeat(8190) + '-', 'app.png'], '/work')]
+test('wrap reconstruction keeps to the path size and candidate limits', () => {
   assert(
-    !contentCandidates(groups, cellWidth)
-      .panes.flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path && item.path.length > 8192),
+    files(pane([`Viewed image /tmp/${'x'.repeat(8190)}-`, 'app.png'], '/work')).every(
+      (path) => path!.length <= 8192,
+    ),
   )
   const rows = Array.from({ length: 250 }, (_, index) => [
     `Viewed image /tmp/item-${index}/`,
     'official-',
     'app.png',
-  ]).flat()
-  const result = contentCandidates([pane(rows)], cellWidth)
+  ])
+  const result = contentCandidates([pane(rows.flat())], cellWidth)
   assert.equal(result.truncated, true)
-  assert(result.panes.flatMap((pane) => pane.items).length <= 200)
+  assert(result.panes[0]!.items.length <= 200)
 })
 
-test('an oversized initial path does not consume the budget of a later valid wrapped path', () => {
-  const result = contentCandidates(
-    [
-      pane([
-        `Viewed image /tmp/${'x'.repeat(70_000)}-`,
-        'app.png',
-        'Viewed image /tmp/valid/',
-        'official-',
-        'app.png',
-      ]),
-    ],
-    cellWidth,
-  )
-  assert(
-    result.panes
-      .flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === '/tmp/valid/official-app.png'),
-  )
-  assert.equal(result.truncated, false)
+test('an oversized path does not consume the budget of a later wrapped path', () => {
+  const oversized = [`Viewed image /tmp/${'x'.repeat(70_000)}-`, 'app.png']
+  const wrapped = ['Viewed image /tmp/valid/', 'official-', 'app.png']
+  assert(files(pane([...oversized, ...wrapped])).includes('/tmp/valid/official-app.png'))
 })
 
 test('parenthesized wrap reconstruction stops at pane, paragraph, new-item and size boundaries', () => {
-  const paths = (lines: string[], nextPane?: string[]) =>
-    contentCandidates(
-      [pane(lines, '/work'), ...(nextPane ? [pane(nextPane, '/work', 'other')] : [])],
-      cellWidth,
-    ).panes.flatMap((group) =>
-      group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
-  for (const lines of [
-    ['Video (docs/long', '', 'name.mp4)'],
-    ['Video (docs/long', '- name.mp4)'],
-    ['Video (docs/long', '> ', 'name.mp4)'],
-    ['Video (docs/long', 'name.mp4'],
+  for (const panes of [
+    [['Video (docs/long', '', 'name.mp4)']],
+    [['Video (docs/long', '- name.mp4)']],
+    [['Video (docs/long', '> ', 'name.mp4)']],
+    [['Video (docs/long', 'name.mp4']],
+    [['Video (docs/long'], ['name.mp4)']],
   ])
-    assert(!paths(lines).some((path) => path?.startsWith('/work/docs/long')))
+    assert(
+      !files(...panes.map((lines) => pane(lines, '/work'))).some((path) =>
+        path?.startsWith('/work/docs/long'),
+      ),
+    )
   assert(
-    !paths(['Video (docs/long'], ['name.mp4)']).some((path) => path?.startsWith('/work/docs/long')),
-  )
-  assert(
-    !paths([`Video (docs/${'a'.repeat(8190)}`, 'x.mp4)']).some(
-      (path) => path && path.length > 8192,
+    files(pane([`Video (docs/${'a'.repeat(8190)}`, 'x.mp4)'], '/work')).every(
+      (path) => path!.length <= 8192,
     ),
   )
   assert(
-    !paths(['An explanation (ordinary text', 'with a filename.mp4)']).includes(
+    !files(pane(['An explanation (ordinary text', 'with a filename.mp4)'], '/work')).includes(
       '/work/ordinary textwith a filename.mp4',
     ),
   )
 })
 
-test('width-based continuation remains bounded by pane, distinct filenames and scan capacity', () => {
-  const first = 'docs/report.m'
-  const paths = (groups: ContentPane[]) =>
-    contentCandidates(groups, cellWidth).panes.flatMap((group) =>
-      group.items.flatMap((item) => (item.kind === 'file' ? [item.path] : [])),
-    )
-  assert(
-    !paths([{ ...pane([first, 'd'], '/work'), columns: 80 }]).includes('/work/docs/report.md'),
-    'short hard lines never join',
-  )
-  assert(
-    !paths([{ ...pane([first.padEnd(80, ' '), 'd'], '/work'), columns: 80 }]).includes(
-      '/work/docs/report.md',
-    ),
-    'cell padding is not content reaching the edge',
-  )
-  assert(
-    !paths([
-      { ...pane([first], '/work', 'left'), columns: cellWidth(first) },
-      pane(['d'], '/work', 'right'),
-    ]).includes('/work/docs/report.md'),
-    'panes never join',
-  )
-  assert(
-    !paths([{ ...pane([first, 'other.md'], '/work'), columns: cellWidth(first) }]).includes(
-      '/work/docs/report.mother.md',
-    ),
-    'another complete filename is not a continuation',
-  )
-  const overlong = 'd'.repeat(33)
-  assert(
-    !paths([{ ...pane([first, overlong], '/work'), columns: cellWidth(first) }]).includes(
-      `/work/${first}${overlong}`,
-    ),
-    'continuation length is bounded',
-  )
-  const capped = contentCandidates(
-    [
-      {
-        ...pane([...Array.from({ length: 200 }, (_, i) => `/tmp/${i}.md`), first, 'd'], '/work'),
-        columns: cellWidth(first),
-      },
-    ],
-    cellWidth,
-  )
-  assert.equal(capped.panes.flatMap((group) => group.items).length, 200)
-  assert.equal(capped.truncated, true)
+test('width-based continuation needs a full row, one pane and the rest of one filename', () => {
+  const first = 'docs/report.m',
+    columns = cellWidth(first),
+    row = (lines: string[], columns: number) => ({ ...pane(lines, '/work'), columns })
+  assert(files(row([first, 'd'], columns)).includes('/work/docs/report.md'))
+  for (const [joined, ...panes] of [
+    ['report.md', row([first, 'd'], 80)],
+    ['report.md', row([first.padEnd(80, ' '), 'd'], 80)],
+    ['report.md', row([first], columns), pane(['d'], '/work', 'right')],
+    ['report.mother.md', row([first, 'other.md'], columns)],
+    [`report.m${'d'.repeat(33)}`, row([first, 'd'.repeat(33)], columns)],
+  ] as [string, ...ContentPane[]][])
+    assert(!files(...panes).includes(`/work/docs/${joined}`), joined)
 })
 
-test('colored inline paths share token extraction instead of requiring a path-only color run', () => {
+test('a wrapped path is read whole from its coloured run within a line', () => {
   const path = '~/workspace/project/dist/2026/11/05/canvas-note-ime-video/sheet-4.png'
-  const content = {
-    ...pane(['Reading ' + path.slice(0, -20), path.slice(-20)]),
-    coloredText: ['Reading ' + path],
-  }
   assert(
-    contentCandidates([content], cellWidth)
-      .panes.flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === path),
+    files({
+      ...pane(['Reading ' + path.slice(0, -20), path.slice(-20)]),
+      coloredText: ['Reading ' + path],
+    }).includes(path),
   )
 })
 
-test('path seed discovery shares the reconstruction budget on delimiter-heavy text', () => {
-  const result = contentCandidates(
-    [pane(['('.repeat(8000) + 'word', 'Later (/tmp/unreached/', 'file.png)'])],
-    cellWidth,
-  )
-  assert.equal(result.truncated, true)
-  assert(
-    !result.panes
-      .flatMap((pane) => pane.items)
-      .some((item) => item.kind === 'file' && item.path === '/tmp/unreached/file.png'),
-  )
+test('delimiter-heavy text spends the reconstruction budget instead of time', () => {
+  const lines = ['('.repeat(8000) + 'word', 'Later (/tmp/unreached/', 'file.png)']
+  assert.equal(contentCandidates([pane(lines)], cellWidth).truncated, true)
+  assert(!files(pane(lines)).includes('/tmp/unreached/file.png'))
 })

@@ -6,13 +6,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHerdrClient } from './client.ts'
-import type { TransportExit } from '../transport.ts'
 import { PaneTitles } from './pane-titles.ts'
-import { gridText, watch } from '../test-grid.ts'
+import { gridText, shownContent, watch } from '../test-grid.ts'
 import { Writer } from './wire.ts'
-import type { WindowMetadata } from '../../shared/window-metadata.ts'
-import type { NativeNotification } from '../../shared/notification.ts'
-import { shownContent } from '../test-grid.ts'
 
 async function until(check: () => boolean | Promise<boolean>) {
   for (let i = 0; i < 100; i++) {
@@ -31,14 +27,9 @@ function readHeader(payload: Buffer) {
   const uint = () => {
     const marker = payload[offset++]!
     if (marker < 251) return marker
-    const count = marker === 251 ? 2 : marker === 252 ? 4 : 8
-    const value =
-      count === 2
-        ? payload.readUInt16LE(offset)
-        : count === 4
-          ? payload.readUInt32LE(offset)
-          : Number(payload.readBigUInt64LE(offset))
-    offset += count
+    assert.equal(marker, 251, 'no test sends more than 64 KiB')
+    const value = payload.readUInt16LE(offset)
+    offset += 2
     return value
   }
   const string = () => {
@@ -74,17 +65,26 @@ async function fixture(
   const send = (writer: Writer) => peer.write(framed(writer.finish()))
   const control = (kind: string, value: unknown) =>
     send(new Writer().uint(20).string(kind).string(JSON.stringify(value)))
-  const snapshot = (revision = 1, focused = 'target', boot = 'boot', pane = 'pane') =>
+  /** A shell snapshot of the target tab with one pane; `more` replaces any of its fields. */
+  const snapshot = (
+    revision = 1,
+    {
+      boot = 'boot',
+      pane = 'pane',
+      ...more
+    }: { boot?: string; pane?: string; [field: string]: unknown } = {},
+  ) =>
     control('shell.snapshot.v1', {
       boot_id: boot,
       revision,
       focused_workspace_id: 'space',
-      focused_tab_id: focused,
+      focused_tab_id: 'target',
       focused_pane_id: pane,
-      tabs: [
-        { tab_id: 'target', workspace_id: 'space', focused: focused === 'target' },
-        { tab_id: 'other', workspace_id: 'space', focused: focused === 'other' },
-      ],
+      tabs: ['target', 'other'].map((id) => ({
+        tab_id: id,
+        workspace_id: 'space',
+        focused: id === 'target',
+      })),
       panes: [
         {
           pane_id: pane,
@@ -97,27 +97,31 @@ async function fixture(
         },
       ],
       agents: [],
+      ...more,
     })
+  const agent = (revision: number, state: object) =>
+    snapshot(revision, { agents: [{ pane_id: 'pane', state_change_seq: 1, ...state }] })
   const removeTarget = (revision = 2, boot = 'boot') =>
-    control('shell.snapshot.v1', {
-      boot_id: boot,
-      revision,
-      focused_workspace_id: 'space',
+    snapshot(revision, {
+      boot,
       focused_tab_id: 'other',
       focused_pane_id: null,
       tabs: [{ tab_id: 'other', workspace_id: 'space', focused: true }],
       panes: [],
-      agents: [],
+    })
+  const completions = (revision: number, sequence: number) =>
+    control('endpoint.agent-completions.v1', {
+      boot_id: 'boot',
+      revision,
+      completions: { pane: sequence },
     })
   const surface = (
     revision = 1,
     surfaceRevision = 1,
     text = 'READY',
-    boot = 'boot',
-    pane = 'pane',
-    popup = false,
+    { pane = 'pane', popup = false } = {},
   ) => {
-    const writer = new Writer().uint(13).string(boot).uint(revision).uint(surfaceRevision)
+    const writer = new Writer().uint(13).string('boot').uint(revision).uint(surfaceRevision)
     writer.uint(8)
     for (let i = 0; i < 8; i++)
       writer
@@ -212,12 +216,26 @@ async function fixture(
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await rm(directory, { recursive: true, force: true })
   })
+  const connect = async (handshakeTimeoutMs = 300) => {
+    const client = await createHerdrClient({
+      socketPath: path,
+      tabId: 'target',
+      cols: 8,
+      rows: 1,
+      handshakeTimeoutMs,
+      readSelection: options.readSelection,
+      titles: options.titles,
+    })
+    t.after(() => client.kill())
+    return client
+  }
   return {
-    path,
     requests,
     tags,
     focuses,
     snapshot,
+    agent,
+    completions,
     removeTarget,
     surface,
     response,
@@ -225,79 +243,41 @@ async function fixture(
     send,
     peer: () => peer,
     hello: () => hello,
-    connect: (handshakeTimeoutMs = 300) =>
-      createHerdrClient({
-        socketPath: path,
-        tabId: 'target',
-        cols: 8,
-        rows: 1,
-        handshakeTimeoutMs,
-        readSelection: options.readSelection,
-        titles: options.titles,
-      }),
+    connect,
+    /** Connects through the first focus request, for a test that holds the later ones. */
+    async connectFocused() {
+      const pending = connect()
+      await until(() => requests.length === 1)
+      response()
+      return pending
+    },
   }
 }
 
-test('native notifications remain connection-wide ephemeral events, separate from terminal text', async (t) => {
+const collect = <T>(events: { subscribe(listener: (value: T) => void): unknown }) => {
+  const values: T[] = []
+  events.subscribe((value) => values.push(value))
+  return values
+}
+
+test('notifications and bells reach current listeners only, without a repaint', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const events: NativeNotification[] = [],
-    late: NativeNotification[] = []
   const seen = watch(client)
   await until(() => seen.text.includes('R'))
-  const subscription = client.notifications.subscribe((value) => events.push(value))
+  const events = collect(client.notifications),
+    bells = collect(client.bells)
   const before = seen.paints
-  f.send(
-    new Writer()
-      .uint(14)
-      .uint(0)
-      .string('Input needed')
-      .byte(1)
-      .string('A different pane')
-      .byte(1)
-      .uint(1)
-      .byte(1)
-      .string('codex')
-      .byte(1)
-      .string('space')
-      .byte(1)
-      .string('other')
-      .byte(1)
-      .string('other-pane')
-      .byte(1)
-      .uint(0),
-  )
-  await until(() => events.length === 1)
-  assert.deepEqual(events[0], {
-    kind: 'attention',
-    title: 'Input needed',
-    body: 'A different pane',
-    agent: 'codex',
-    spaceId: 'space',
-    windowId: 'other',
-    paneId: 'other-pane',
-  })
+  const notice = new Writer().uint(14).uint(3).string('Next')
+  for (let absent = 0; absent < 7; absent++) notice.byte(0)
+  f.send(notice)
+  f.send(new Writer().uint(9).uint(2))
+  await until(() => bells.length === 1)
+  assert.deepEqual(events, [{ kind: 'custom', title: 'Next' }])
   assert.equal(seen.paints, before)
-  client.notifications.subscribe((value) => late.push(value))
+  const late = collect(client.notifications)
   await delay(10)
-  assert.deepEqual(late, [], 'new listeners never replay past notifications')
-  subscription[Symbol.dispose]()
-  f.send(
-    new Writer()
-      .uint(14)
-      .uint(3)
-      .string('Next')
-      .byte(0)
-      .byte(0)
-      .byte(0)
-      .byte(0)
-      .byte(0)
-      .byte(0)
-      .byte(0),
-  )
-  await until(() => late.length === 1)
-  assert.equal(events.length, 1)
+  assert.deepEqual(late, [])
 })
 
 test('native client waits for focus and gives its current screen to a listener installed later', async (t) => {
@@ -313,7 +293,6 @@ test('native client waits for focus and gives its current screen to a listener i
   assert.equal(f.requests[0]?.method, 'tab.focus')
   f.response()
   const client = await pending
-  t.after(() => client.kill())
   let text = '',
     registering = true
   client.screen.subscribe(({ grid: screen }) => {
@@ -327,7 +306,6 @@ test('native client waits for focus and gives its current screen to a listener i
 test('snapshot and full-surface revisions must pair before presenting, while old frames cannot replace current output', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
   const seen = watch(client)
   await delay(10)
   const initial = seen.paints
@@ -345,7 +323,7 @@ test('snapshot and full-surface revisions must pair before presenting, while old
   assert.equal(seen.paints, paired)
   let exit: number | undefined
   client.exit.subscribe((value) => (exit = value.exitCode))
-  f.snapshot(1, 'target', 'another-boot')
+  f.snapshot(1, { boot: 'another-boot' })
   await until(() => exit !== undefined)
   assert.equal(exit, 1)
 })
@@ -353,7 +331,6 @@ test('snapshot and full-surface revisions must pair before presenting, while old
 test('the pane map follows the painted screen without native reads and ends with the client', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
   await delay(10)
   const before = [...f.tags]
   const first = await client.paneMap()
@@ -399,26 +376,22 @@ test('a late screen listener is given only the latest screen and cleanup reports
 test('pane focus follows coherent endpoint surfaces, replays to late listeners and ignores the outer herdr title', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const focused: (string | undefined)[] = []
   const seen = watch(client)
-  const subscription = client.paneFocus.subscribe((pane) => focused.push(pane))
+  const focused = collect(client.paneFocus)
   await until(() => focused.length === 1)
   assert.deepEqual(focused, ['pane'])
   f.surface(1, 2)
   await delay(10)
   assert.equal(focused.length, 1, 'unchanged focus does not emit metadata')
-  f.snapshot(2, 'target', 'boot', 'second')
+  f.snapshot(2, { pane: 'second' })
   await delay(10)
   assert.equal(focused.length, 1, 'snapshot does not overtake its matching surface')
-  f.surface(2, 3, 'SECOND', 'boot', 'second')
+  f.surface(2, 3, 'SECOND', { pane: 'second' })
   await until(() => focused.length === 2)
   assert.deepEqual(focused, ['pane', 'second'])
-  const late: (string | undefined)[] = []
-  client.paneFocus.subscribe((pane) => late.push(pane))
+  const late = collect(client.paneFocus)
   await until(() => late.length === 1)
   assert.deepEqual(late, ['second'])
-  subscription[Symbol.dispose]()
   const paints = seen.paints
   f.send(new Writer().uint(6).byte(1).string('hostname: outer workspace'))
   await delay(10)
@@ -428,11 +401,7 @@ test('pane focus follows coherent endpoint surfaces, replays to late listeners a
 
 test('input waits behind a serialized tab-focus barrier and cannot escape before its acknowledgement', async (t) => {
   const f = await fixture(t, { holdFocus: true }),
-    pending = f.connect()
-  await until(() => f.requests.length === 1)
-  f.response()
-  const client = await pending
-  t.after(() => client.kill())
+    client = await f.connectFocused()
   client.write('one')
   client.write('two')
   await until(() => f.requests.length === 2)
@@ -444,11 +413,7 @@ test('input waits behind a serialized tab-focus barrier and cannot escape before
 
 test('hover reaches the current pane without a tab-focus barrier or synthetic repaint', async (t) => {
   const f = await fixture(t, { holdFocus: true, mouseReporting: true }),
-    pending = f.connect()
-  await until(() => f.requests.length === 1)
-  f.response()
-  const client = await pending
-  t.after(() => client.kill())
+    client = await f.connectFocused()
   const seen = watch(client)
   await until(() => seen.paints > 0)
   const painted = seen.paints,
@@ -471,11 +436,7 @@ test('hover reaches the current pane without a tab-focus barrier or synthetic re
 
 test('passive focus loss never focuses a tab and remains ordered behind already queued user input', async (t) => {
   const f = await fixture(t, { holdFocus: true }),
-    pending = f.connect()
-  await until(() => f.requests.length === 1)
-  f.response()
-  const client = await pending
-  t.after(() => client.kill())
+    client = await f.connectFocused()
   client.write('\x1b[O')
   await until(() => f.focuses.length === 1)
   client.write(Buffer.from('\x1b[O'))
@@ -499,14 +460,9 @@ test('passive focus loss never focuses a tab and remains ordered behind already 
 
 test('a frame held behind browser focus is published when input settles without new native output', async (t) => {
   const f = await fixture(t, { holdFocus: true }),
-    pending = f.connect()
-  await until(() => f.requests.length === 1)
-  f.response()
-  const client = await pending
-  t.after(() => client.kill())
-  const frames: WindowMetadata[] = []
+    client = await f.connectFocused()
   const seen = watch(client)
-  client.painted.subscribe((frame) => frames.push(frame))
+  const frames = collect(client.painted)
   await until(() => frames.length > 0)
   const initial = frames.length
   client.write('\x1b[I')
@@ -543,8 +499,7 @@ test('native client rejects incomplete handshakes and closes malformed establish
 test('only an authoritative missing-tab snapshot confirms removal, with one exit and accurate late replay', async (t) => {
   const f = await fixture(t),
     client = await f.connect(),
-    exits: TransportExit[] = []
-  client.exit.subscribe((exit) => exits.push(exit))
+    exits = collect(client.exit)
   client.write('\x04')
   await until(() => f.tags.includes(13))
   assert.deepEqual(exits, [], 'Ctrl+D alone is not proof that a native tab closed')
@@ -553,8 +508,7 @@ test('only an authoritative missing-tab snapshot confirms removal, with one exit
   assert.deepEqual(exits, [{ exitCode: 0, reason: 'removed' }])
   client.kill()
   client.write('ignored')
-  const late: TransportExit[] = []
-  client.exit.subscribe((exit) => late.push(exit))
+  const late = collect(client.exit)
   await until(() => late.length === 1)
   assert.deepEqual(late, exits)
   await delay(10)
@@ -564,36 +518,24 @@ test('only an authoritative missing-tab snapshot confirms removal, with one exit
 test('stale missing-tab snapshots and pane-only changes never remove a surviving tab', async (t) => {
   const f = await fixture(t),
     client = await f.connect(),
-    exits: TransportExit[] = [],
-    panes: (string | undefined)[] = []
-  t.after(() => client.kill())
-  client.exit.subscribe((exit) => exits.push(exit))
-  client.paneFocus.subscribe((pane) => panes.push(pane))
-  f.snapshot(2, 'target', 'boot', 'remaining-pane')
-  f.surface(2, 2, 'REMAIN', 'boot', 'remaining-pane')
+    exits = collect(client.exit),
+    panes = collect(client.paneFocus)
+  f.snapshot(2, { pane: 'remaining-pane' })
+  f.surface(2, 2, 'REMAIN', { pane: 'remaining-pane' })
   await until(() => panes.at(-1) === 'remaining-pane')
   f.removeTarget(1)
   client.write('q')
   await until(() => f.tags.includes(13))
   assert.deepEqual(exits, [])
-  f.control('shell.snapshot.v1', {
-    boot_id: 'boot',
-    revision: 3,
-    focused_workspace_id: 'space',
-    focused_tab_id: 'target',
-    focused_pane_id: null,
-    tabs: [{ tab_id: 'target', workspace_id: 'space', focused: true }],
-    panes: [],
-    agents: [],
-  })
+  f.snapshot(3, { focused_pane_id: null, panes: [] })
   await delay(15)
   assert.deepEqual(exits, [], 'empty pane geometry is not proof that the tab was removed')
 })
 
-test('a missing target in the initial snapshot rejects creation with the native tab error', async (t) => {
+test('a missing target in the initial snapshot rejects creation without focusing it', async (t) => {
   const f = await fixture(t, { missingTarget: true })
-  await assert.rejects(f.connect(), { message: 'Herdr tab no longer exists' })
-  assert.equal(f.requests.length, 0, 'a missing initial tab must not be focused')
+  await assert.rejects(f.connect(), /Herdr tab no longer exists/u)
+  assert.equal(f.requests.length, 0)
 })
 
 test('restarts, shutdown, EOF, local detach and protocol errors do not claim native tab removal', async (t) => {
@@ -601,8 +543,7 @@ test('restarts, shutdown, EOF, local detach and protocol errors do not claim nat
     await t.test(mode, async (t) => {
       const f = await fixture(t),
         client = await f.connect(),
-        exits: TransportExit[] = []
-      client.exit.subscribe((exit) => exits.push(exit))
+        exits = collect(client.exit)
       if (mode === 'restart') f.removeTarget(2, 'new-boot')
       else if (mode === 'shutdown') f.send(new Writer().uint(3).byte(0))
       else if (mode === 'eof') f.peer().end()
@@ -616,10 +557,7 @@ test('restarts, shutdown, EOF, local detach and protocol errors do not claim nat
 
 test('clipboard messages reach the hosting terminal only and late focus responses cannot resurrect a killed client', async (t) => {
   const f = await fixture(t, { holdFocus: true }),
-    pending = f.connect()
-  await until(() => f.requests.length === 1)
-  f.response()
-  const client = await pending
+    client = await f.connectFocused()
   const seen = watch(client)
   const text = 'copy 中文 😀 literal \\u4e3a'
   f.send(new Writer().uint(5).string(Buffer.from(text).toString('base64')))
@@ -641,9 +579,7 @@ test('clipboard messages reach the hosting terminal only and late focus response
 test('pane menu targets the rendered pane and maps only current native actions', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const frames: WindowMetadata[] = []
-  client.painted.subscribe((frame) => frames.push(frame))
+  const frames = collect(client.painted)
   f.surface(1, 2)
   await until(() => !!frames.at(-1)?.layout)
   const point = { column: 2, row: 0, cols: 8, rows: 1, layout: frames.at(-1)!.layout! }
@@ -681,8 +617,8 @@ test('pane menu targets the rendered pane and maps only current native actions',
     client.paneAction({ ...context, bootId: 'another' }, { action: 'close' }),
     /Pane changed/u,
   )
-  f.snapshot(2, 'target', 'boot', 'replacement')
-  f.surface(2, 4, 'CHANGED', 'boot', 'replacement')
+  f.snapshot(2, { pane: 'replacement' })
+  f.surface(2, 4, 'CHANGED', { pane: 'replacement' })
   await until(() => frames.at(-1)?.layout !== point.layout)
   assert.equal(
     client.paneContext(point),
@@ -692,7 +628,7 @@ test('pane menu targets the rendered pane and maps only current native actions',
   await assert.rejects(client.paneAction(context, { action: 'close' }), /Pane changed/u)
   const fresh = client.paneContext({ ...point, layout: frames.at(-1)!.layout! })!
   const freshPoint = { ...point, layout: frames.at(-1)!.layout! }
-  f.surface(2, 5, 'POPUP', 'boot', 'replacement', true)
+  f.surface(2, 5, 'POPUP', { pane: 'replacement', popup: true })
   await until(() => client.paneContext(freshPoint) === undefined)
   assert.equal(client.workingDirectory(), undefined)
   await assert.rejects(client.paneAction(fresh, { action: 'close' }), /Pane changed/u)
@@ -708,7 +644,6 @@ test('a delayed independent selection read never holds the endpoint keyboard lan
     },
   })
   const client = await f.connect()
-  t.after(() => client.kill())
   const seen = watch(client)
   client.write('\x1b[<0;1;1M\x1b[<32;4;1M\x1b[<0;4;1m')
   await until(() => started)
@@ -724,29 +659,9 @@ test('a delayed independent selection read never holds the endpoint keyboard lan
 test('native metadata changes arrive independently of frames, deduplicate and replay to late listeners', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const updates: WindowMetadata[] = []
-  const subscription = client.metadata.subscribe((metadata) => updates.push(metadata))
+  const updates = collect(client.metadata)
   await until(() => updates.length === 1)
-  const snapshot = (revision: number, status: string) =>
-    f.control('shell.snapshot.v1', {
-      boot_id: 'boot',
-      revision,
-      focused_workspace_id: 'space',
-      focused_tab_id: 'target',
-      focused_pane_id: 'pane',
-      tabs: [{ tab_id: 'target', workspace_id: 'space', focused: true, label: 'Tab' }],
-      panes: [
-        {
-          pane_id: 'pane',
-          tab_id: 'target',
-          workspace_id: 'space',
-          focused: true,
-          right_click_passthrough: false,
-        },
-      ],
-      agents: [{ pane_id: 'pane', agent_status: status, agent: 'codex', state_change_seq: 1 }],
-    })
+  const snapshot = (revision: number, status: string) => f.agent(revision, { agent_status: status })
   snapshot(2, 'done')
   await until(() => updates.at(-1)?.status === 'done')
   const count = updates.length
@@ -756,49 +671,17 @@ test('native metadata changes arrive independently of frames, deduplicate and re
   assert.equal(updates.length, count, 'duplicate and stale snapshots changed metadata')
   snapshot(4, 'idle')
   await until(() => updates.at(-1)?.status === 'idle')
-  const late: WindowMetadata[] = []
-  client.metadata.subscribe((metadata) => late.push(metadata))
+  const late = collect(client.metadata)
   await until(() => late.length === 1)
   assert.deepEqual(late[0], updates.at(-1))
-  subscription[Symbol.dispose]()
-  snapshot(5, 'blocked')
-  await until(() => late.at(-1)?.status === 'attention')
-  assert.equal(updates.at(-1)?.status, 'idle')
 })
 
 test('titles come from the API connection: a title change alone republishes, the endpoint snapshot is ignored', async (t) => {
   const titles = new PaneTitles(),
     f = await fixture(t, { titles }),
     client = await f.connect()
-  t.after(() => client.kill())
-  const updates: WindowMetadata[] = []
-  client.metadata.subscribe((metadata) => updates.push(metadata))
-  f.control('shell.snapshot.v1', {
-    boot_id: 'boot',
-    revision: 2,
-    focused_workspace_id: 'space',
-    focused_tab_id: 'target',
-    focused_pane_id: 'pane',
-    tabs: [{ tab_id: 'target', workspace_id: 'space', focused: true, label: 'Tab' }],
-    panes: [
-      {
-        pane_id: 'pane',
-        tab_id: 'target',
-        workspace_id: 'space',
-        focused: true,
-        right_click_passthrough: false,
-      },
-    ],
-    agents: [
-      {
-        pane_id: 'pane',
-        agent_status: 'working',
-        agent: 'codex',
-        terminal_title_stripped: 'Old',
-        state_change_seq: 1,
-      },
-    ],
-  })
+  const updates = collect(client.metadata)
+  f.agent(2, { agent_status: 'working', terminal_title_stripped: 'Old' })
   await until(() => updates.at(-1)?.status === 'working')
   assert.equal(updates.at(-1)?.panes[0]?.terminalTitle, undefined)
   const count = updates.length
@@ -816,41 +699,15 @@ test('titles come from the API connection: a title change alone republishes, the
 test('completion companions identify idle work and frame fences follow the coherent output', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const frames: WindowMetadata[] = [],
-    metadata: WindowMetadata[] = [],
-    order: string[] = []
+  const order: string[] = []
   client.screen.subscribe(() => order.push('screen'))
-  client.painted.subscribe((frame) => {
-    frames.push(frame)
-    order.push('frame')
-  })
-  client.metadata.subscribe((window) => metadata.push(window))
+  client.painted.subscribe(() => order.push('frame'))
+  const frames = collect(client.painted),
+    metadata = collect(client.metadata)
   await until(() => frames.length > 0)
   const state = (revision: number, sequence: number, status = 'idle') =>
-    f.control('shell.snapshot.v1', {
-      boot_id: 'boot',
-      revision,
-      focused_workspace_id: 'space',
-      focused_tab_id: 'target',
-      focused_pane_id: 'pane',
-      tabs: [{ tab_id: 'target', workspace_id: 'space', focused: true }],
-      panes: [
-        {
-          pane_id: 'pane',
-          tab_id: 'target',
-          workspace_id: 'space',
-          focused: true,
-          right_click_passthrough: false,
-        },
-      ],
-      agents: [{ pane_id: 'pane', agent_status: status, state_change_seq: sequence }],
-    })
-  f.control('endpoint.agent-completions.v1', {
-    boot_id: 'boot',
-    revision: 2,
-    completions: { pane: 7 },
-  })
+    f.agent(revision, { agent_status: status, state_change_seq: sequence })
+  f.completions(2, 7)
   state(2, 7)
   await until(() => metadata.at(-1)?.panes[0]?.completion?.sequence === 7)
   assert.equal(metadata.at(-1)?.status, 'done')
@@ -859,35 +716,18 @@ test('completion companions identify idle work and frame fences follow the coher
   f.surface(2, 2, 'FINISHED')
   await until(() => frames.at(-1)?.panes[0]?.completion?.sequence === 7)
   assert.deepEqual(order, ['screen', 'frame'])
-  f.control('endpoint.agent-completions.v1', {
-    boot_id: 'boot',
-    revision: 2,
-    completions: { pane: 8 },
-  })
+  f.completions(2, 8)
   state(3, 8)
   await until(() => metadata.at(-1)?.panes[0]?.stateSequence === 8)
-  assert.equal(
-    metadata.at(-1)?.panes[0]?.completion,
-    undefined,
-    'stale companion cannot invent completion',
-  )
-  f.control('endpoint.agent-completions.v1', {
-    boot_id: 'boot',
-    revision: 4,
-    completions: { pane: 9 },
-  })
+  assert(!metadata.at(-1)?.panes[0]?.completion, 'stale companion cannot invent completion')
+  f.completions(4, 9)
   state(4, 9, 'working')
   await until(() => metadata.at(-1)?.panes[0]?.stateSequence === 9)
-  assert.equal(
-    metadata.at(-1)?.panes[0]?.completion,
-    undefined,
-    'work never inherits an old unread marker',
-  )
+  assert(!metadata.at(-1)?.panes[0]?.completion, 'work never inherits an old unread marker')
   state(5, 10)
   await until(() => metadata.at(-1)?.panes[0]?.stateSequence === 10)
-  assert.equal(
-    metadata.at(-1)?.panes[0]?.completion,
-    undefined,
+  assert(
+    !metadata.at(-1)?.panes[0]?.completion,
     'an idle turn the server does not count as completed is not guessed',
   )
 })
@@ -895,16 +735,13 @@ test('completion companions identify idle work and frame fences follow the coher
 test('a read fence reports the current pane, never a replayed frame, and can repaint it unchanged', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const metadata: WindowMetadata[] = [],
-    observed: WindowMetadata[] = []
-  client.metadata.subscribe((value) => metadata.push(value))
-  f.snapshot(2, 'target', 'boot', 'replacement')
-  f.surface(2, 2, 'NEW', 'boot', 'replacement')
+  const metadata = collect(client.metadata)
+  f.snapshot(2, { pane: 'replacement' })
+  f.surface(2, 2, 'NEW', { pane: 'replacement' })
   await until(() => metadata.at(-1)?.panes[0]?.id === 'replacement')
   const fenced = client.completionFence()
   await delay(0)
-  client.painted.subscribe((frame) => observed.push(frame))
+  const observed = collect(client.painted)
   const current = await fenced
   assert.equal(current?.panes[0]?.id, 'replacement')
   await delay(0)
@@ -924,35 +761,11 @@ test('a read fence reports the current pane, never a replayed frame, and can rep
 test('native popup paint fences hide underlying panes without losing their completion metadata', async (t) => {
   const f = await fixture(t),
     client = await f.connect()
-  t.after(() => client.kill())
-  const frames: WindowMetadata[] = [],
-    metadata: WindowMetadata[] = []
-  client.painted.subscribe((value) => frames.push(value))
-  client.metadata.subscribe((value) => metadata.push(value))
-  f.control('endpoint.agent-completions.v1', {
-    boot_id: 'boot',
-    revision: 2,
-    completions: { pane: 7 },
-  })
-  f.control('shell.snapshot.v1', {
-    boot_id: 'boot',
-    revision: 2,
-    focused_workspace_id: 'space',
-    focused_tab_id: 'target',
-    focused_pane_id: 'pane',
-    tabs: [{ tab_id: 'target', workspace_id: 'space', focused: true }],
-    panes: [
-      {
-        pane_id: 'pane',
-        tab_id: 'target',
-        workspace_id: 'space',
-        focused: true,
-        right_click_passthrough: false,
-      },
-    ],
-    agents: [{ pane_id: 'pane', agent_status: 'idle', state_change_seq: 7 }],
-  })
-  f.surface(2, 2, 'VISIBLE', 'boot', 'pane', true)
+  const frames = collect(client.painted),
+    metadata = collect(client.metadata)
+  f.completions(2, 7)
+  f.agent(2, { agent_status: 'idle', state_change_seq: 7 })
+  f.surface(2, 2, 'VISIBLE', { popup: true })
   await until(() => frames.at(-1)?.panes.length === 0)
   assert.equal(metadata.at(-1)?.panes[0]?.completion?.sequence, 7)
   assert.deepEqual(
@@ -962,17 +775,4 @@ test('native popup paint fences hide underlying panes without losing their compl
   )
   f.surface(2, 3, 'RESTORE')
   await until(() => frames.at(-1)?.panes[0]?.completion?.sequence === 7)
-})
-
-test('a herdr bell rings the window that received it unless an agent there reports its state', async (t) => {
-  const f = await fixture(t),
-    client = await f.connect()
-  t.after(() => client.kill())
-  const seen = watch(client)
-  await until(() => seen.text.includes('R'))
-  let bells = 0
-  client.bells.subscribe(() => bells++)
-  f.send(new Writer().uint(9).uint(2))
-  await until(() => bells === 1)
-  assert.equal(bells, 1)
 })

@@ -291,18 +291,18 @@ test("the view's ack rides on its channel, and the socket says alone what it got
   assert.deepEqual(f.socket.sent, [])
   t.mock.timers.tick(1)
   assert.deepEqual(f.socket.sent.splice(0), [{ type: 'ack' }], 'it carries nothing but the stamp')
-  assert.equal(f.socket.stamps.splice(0)[0]!.got, 4)
+  const [acknowledged] = f.socket.stamps.splice(0)
+  assert.equal(acknowledged!.got, 4)
   t.mock.timers.tick(ACK_DELAY_MS * 2)
   assert.deepEqual(f.socket.sent, [], 'an ack is not repeated')
   // The bytes of a long message are acknowledged while they arrive, as TCP acknowledges them.
-  const before = f.socket.stamps.length ? 0 : JSON.stringify({ type: 'ping' }).length
   const part = Buffer.from('{"type":"input","data":"')
   f.socket.emit('data', part)
   t.mock.timers.tick(ACK_DELAY_MS)
   assert.deepEqual(f.socket.sent.splice(0), [{ type: 'ack' }])
   const [stamp] = f.socket.stamps.splice(0)
   assert.equal(stamp!.got, 4, 'the message itself has not arrived')
-  assert(stamp!.bytes > part.length + before, 'its bytes have')
+  assert.equal(stamp!.bytes, acknowledged!.bytes + part.length, 'its bytes have')
 })
 
 test('nothing is acknowledged before the authentication, and a reply needs no ack of its own', (t) => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createGlyphs, inkMix, isDrawnGlyph, type GlyphCell } from './cell-glyphs.ts'
+import { createGlyphs, type GlyphCell } from './cell-glyphs.ts'
 
 const cells: GlyphCell[] = [
   { width: 8.40625, height: 18, light: 1, ratio: 1 },
@@ -23,19 +23,8 @@ function layers(background: string, cell: GlyphCell) {
 }
 const FAR = 10000
 /** One character alone in a box of its cell. */
-const alone = (
-  glyphs: ReturnType<typeof createGlyphs>,
-  cell: GlyphCell,
-  code: number,
-  ink = '#fff',
-) => glyphs.paint([{ code, x: 0, end: cell.width }], ink, '#000')
-
-test('only box drawing and block elements are drawn', () => {
-  assert.equal(isDrawnGlyph(0x24ff), false)
-  assert.equal(isDrawnGlyph(0x2500), true)
-  assert.equal(isDrawnGlyph(0x259f), true)
-  assert.equal(isDrawnGlyph(0x25a0), false)
-})
+const alone = (glyphs: ReturnType<typeof createGlyphs>, cell: GlyphCell, code: number) =>
+  glyphs.paint([{ code, x: 0, end: cell.width }], '#fff', '#000')
 
 test('every character has a shape at every cell size', () => {
   for (const cell of cells) {
@@ -214,14 +203,4 @@ test('neighbours in one box join: ink that goes on runs into the next cell', () 
     glyphs.paint([{ code: '╭'.codePointAt(0)!, x: 16, end: 24 }], '#fff', '#000'),
     /\) 20px 9px\/3px 3px no-repeat/u,
   )
-})
-
-test('ink takes the colour it is given and shades are mixes', () => {
-  const cell = cells[0]!
-  const glyphs = createGlyphs(cell)
-  assert.match(alone(glyphs, cell, 0x2500, 'red'), /^linear-gradient\(red 0 0\)/u)
-  assert.match(alone(glyphs, cell, 0x2591), /color-mix\(in srgb,#fff 25%,#000\)/u)
-  assert.equal(inkMix(1, 'a', 'b'), 'a')
-  assert.equal(inkMix(0, 'a', 'b'), 'b')
-  assert.equal(inkMix(0.75, 'a', 'b'), 'color-mix(in srgb,a 75%,b)')
 })

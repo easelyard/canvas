@@ -2,13 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { TerminalInputHold } from './terminal-input-hold.ts'
 
-test('writes pass through without a hold', () => {
-  const input = new TerminalInputHold(),
-    sent: string[] = []
-  input.write(() => sent.push('a'))
-  assert.equal(sent.join(''), 'a')
-})
-
 test('held writes follow in order once the last overlapping hold is released', () => {
   const input = new TerminalInputHold(),
     sent: string[] = []

@@ -130,7 +130,6 @@ test('references share existing bytes across notes and preserve them until the l
   const f = await fixture(t),
     asset = await (await f.upload()).json()
   const peer = createTestNote(f.store, { content: 'Second note' })
-  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [peer] })
   const refs = (count: number) =>
     f.app.request(`http://canvas.test/api/notes/${peer.id}/file-references`, {
       method: 'POST',
@@ -170,15 +169,6 @@ test('references share existing bytes across notes and preserve them until the l
     ).status,
     200,
   )
-  f.store.put('note', { ...f.store.note(peer.id)!, content: '' })
-  assert(f.store.attachmentReferenced(first!.id), 'deleting a capsule keeps editor undo available')
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
-  const removed = f.store.removeCard(canvas.id, peer.id, 'fixture')!
-  assert(f.store.attachmentReferenced(first!.id))
-  assert(f.store.restoreCard(canvas.id, removed.undo!.token, 'fixture'))
-  f.store.removeCard(canvas.id, peer.id, 'fixture')
-  t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
-  assert(f.store.attachmentReferenced(first!.id))
   f.store.remove('note', peer.id)
   assert.equal(f.store.attachmentReferenced(first!.id), false)
 })

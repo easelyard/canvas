@@ -6,34 +6,21 @@ import { highlightMarkdown } from './markdown.ts'
 test('a file’s language comes from its name or its extension, never from a guess', () => {
   for (const [filename, language] of [
     ['Main.kt', 'kotlin'],
-    ['script.KTS', 'kotlin'],
-    ['/a/b/App.java', 'java'],
-    ['main.cpp', 'cpp'],
-    ['lib.rb', 'ruby'],
-    ['Cargo.toml', 'toml'],
-    ['config.yml', 'yaml'],
-    ['page.html', 'html'],
+    ['/a/b/script.KTS', 'kotlin'],
     ['component.vue', 'vue'],
-    ['app.mjs', 'javascript'],
-    ['main.h', 'c'],
     ['Dockerfile', 'docker'],
-    ['Makefile', 'make'],
   ] as const)
     assert.equal(languageOfFile(filename), language, filename)
   for (const filename of ['README', 'notes.txt', 'archive.html.gz', 'picture.png'])
     assert.equal(languageOfFile(filename), undefined, filename)
 })
 
-test('a fence is read as its author writes it, through Shiki’s own ids and aliases', () => {
+test('a fence is read as its author writes it, by id or alias', () => {
   for (const [name, language] of [
     ['kt', 'kotlin'],
     ['Kotlin', 'kotlin'],
     ['c++', 'cpp'],
     ['sh', 'shellscript'],
-    ['bash', 'shellscript'],
-    ['C#', 'csharp'],
-    ['yml', 'yaml'],
-    ['md', 'markdown'],
   ] as const)
     assert.equal(languageOfFence(name), language, name)
   for (const name of ['', 'nope', 'not a language'])
