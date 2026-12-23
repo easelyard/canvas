@@ -1,17 +1,13 @@
-// Decides where opening an Asset push notice goes: into the associated terminal's own Assets
-// drop-down when that terminal is already maximized or focused, or into the global Assets page
-// after leaving any unrelated maximized overlay that would otherwise cover it.
-
-interface AssetPushWindow {
-  terminalId: string
-}
+// Decides where an Asset push notice opens: in its own terminal's Assets drop-down while that
+// terminal is maximized or focused, else on the global Assets page.
 
 export interface AssetPushContext {
   assetsEnabled: boolean
   notice: { terminalId?: string; assetId?: string }
-  maximizedTerminal?: AssetPushWindow | null
+  /** Terminals by id. */
+  maximizedTerminal?: string
+  selectedTerminal?: string
   maximizedCard: boolean
-  selectedTerminal?: AssetPushWindow
   featurePageOpen: boolean
   mobile: boolean
   layoutEditing: boolean
@@ -28,35 +24,25 @@ type AssetPushAction =
       terminalId: string
       assetId: string
     }
-  | { kind: 'global-page'; unmaximize: boolean; assetId: string }
-
-const sameWindow = (left: AssetPushWindow, right: AssetPushWindow) =>
-  left.terminalId === right.terminalId
+  | { kind: 'global-page'; assetId: string }
 
 export function resolveAssetPushAction(context: AssetPushContext): AssetPushAction {
   const { assetId, terminalId } = context.notice
   if (!context.assetsEnabled || !assetId) return { kind: 'ignore' }
-  const target = terminalId ? { terminalId } : undefined
-
-  if (context.maximizedTerminal) {
-    if (target && sameWindow(context.maximizedTerminal, target) && context.terminalCanShowAssets)
-      return { kind: 'terminal-dropdown', mode: 'maximized', ...target, assetId }
-    return { kind: 'global-page', unmaximize: true, assetId }
+  if (terminalId && context.terminalCanShowAssets) {
+    if (context.maximizedTerminal === terminalId)
+      return { kind: 'terminal-dropdown', mode: 'maximized', terminalId, assetId }
+    if (
+      context.selectedTerminal === terminalId &&
+      context.canvasHasTerminal &&
+      !context.maximizedTerminal &&
+      !context.maximizedCard &&
+      !context.featurePageOpen &&
+      !context.mobile &&
+      !context.layoutEditing &&
+      !context.panelOpen
+    )
+      return { kind: 'terminal-dropdown', mode: 'canvas', terminalId, assetId }
   }
-  if (context.maximizedCard) return { kind: 'global-page', unmaximize: true, assetId }
-
-  if (
-    target &&
-    !context.featurePageOpen &&
-    !context.mobile &&
-    !context.layoutEditing &&
-    !context.panelOpen &&
-    context.selectedTerminal &&
-    sameWindow(context.selectedTerminal, target) &&
-    context.canvasHasTerminal &&
-    context.terminalCanShowAssets
-  )
-    return { kind: 'terminal-dropdown', mode: 'canvas', ...target, assetId }
-
-  return { kind: 'global-page', unmaximize: false, assetId }
+  return { kind: 'global-page', assetId }
 }

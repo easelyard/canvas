@@ -221,11 +221,9 @@ export function useWindowReveal(scene: CanvasScene) {
     const action = resolveAssetPushAction({
       assetsEnabled: scene.view.features.includes('assets'),
       notice,
-      maximizedTerminal: maximizedTerminal
-        ? { terminalId: maximizedTerminal.id }
-        : maximizedTerminal,
+      maximizedTerminal: maximizedTerminal?.id,
       maximizedCard: !!scene.focus.cardId.value,
-      selectedTerminal: scene.focus.selected.value,
+      selectedTerminal: scene.focus.selected.value?.terminalId,
       featurePageOpen: !!shell.featurePage,
       mobile: shell.mobile,
       layoutEditing: scene.layout.editing.value,

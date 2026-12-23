@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { resolveAssetPushAction, type AssetPushContext } from './asset-push-target.ts'
 
 const assetId = 'cva_123456789012',
-  own = { terminalId: 'win-1' },
-  other = { terminalId: 'win-2' }
+  own = 'win-1',
+  other = 'win-2'
 const base: AssetPushContext = {
   assetsEnabled: true,
-  notice: { ...own, assetId },
+  notice: { terminalId: own, assetId },
   maximizedCard: false,
   featurePageOpen: false,
   mobile: false,
@@ -18,15 +18,15 @@ const base: AssetPushContext = {
 }
 const resolve = (context: Partial<AssetPushContext>) =>
   resolveAssetPushAction({ ...base, ...context })
-const page = (unmaximize: boolean) => ({ kind: 'global-page', unmaximize, assetId })
+const page = { kind: 'global-page', assetId }
 
 test('a push without an Asset to show, or with Assets off, does nothing', () => {
   assert.deepEqual(resolve({ assetsEnabled: false }), { kind: 'ignore' })
-  assert.deepEqual(resolve({ notice: own }), { kind: 'ignore' })
+  assert.deepEqual(resolve({ notice: { terminalId: own } }), { kind: 'ignore' })
 })
 
 test('a push opens in its own terminal while that terminal is maximized or focused', () => {
-  const dropdown = { kind: 'terminal-dropdown', ...own, assetId }
+  const dropdown = { kind: 'terminal-dropdown', terminalId: own, assetId }
   assert.deepEqual(resolve({ maximizedTerminal: own, mobile: true, panelOpen: true }), {
     ...dropdown,
     mode: 'maximized',
@@ -39,9 +39,10 @@ test('any other maximized view gives way to the Assets page', () => {
     { maximizedTerminal: other },
     { maximizedTerminal: own, notice: { assetId } },
     { maximizedTerminal: own, terminalCanShowAssets: false },
-    { maximizedCard: true },
+    { maximizedCard: true, selectedTerminal: own },
+    { maximizedTerminal: other, selectedTerminal: own },
   ])
-    assert.deepEqual(resolve(context), page(true), JSON.stringify(context))
+    assert.deepEqual(resolve(context), page, JSON.stringify(context))
 })
 
 test('the Assets page opens when no interactive canvas shows the focused terminal', () => {
@@ -54,9 +55,5 @@ test('the Assets page opens when no interactive canvas shows the focused termina
     { canvasHasTerminal: false },
     { terminalCanShowAssets: false },
   ])
-    assert.deepEqual(
-      resolve({ selectedTerminal: own, ...context }),
-      page(false),
-      JSON.stringify(context),
-    )
+    assert.deepEqual(resolve({ selectedTerminal: own, ...context }), page, JSON.stringify(context))
 })
