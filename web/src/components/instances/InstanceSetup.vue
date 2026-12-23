@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
@@ -7,7 +7,6 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import InstanceQrScanner from './InstanceQrScanner.vue'
 import {
   activeInstance,
-  activeInstanceRevision,
   importInstance,
   instances,
   saveInstance,
@@ -21,29 +20,19 @@ import { buildLabel } from '../../../../shared/build-info'
 const props = defineProps<{ message?: string }>()
 const emit = defineEmits<{ connect: [] }>()
 const { t } = useI18n()
-const instanceKey = computed(
-  () =>
-    `${activeInstanceRevision.value}\n${activeInstance.value.id}\n${activeInstance.value.base}\n${instances.value.length}`,
-)
-const defaultAddress = () => (instances.value.length ? activeInstance.value.base : '')
-const addressEdit = ref({ instance: instanceKey.value, value: defaultAddress() })
-const address = computed({
-  get: () =>
-    addressEdit.value.instance === instanceKey.value ? addressEdit.value.value : defaultAddress(),
-  set: (value) => {
-    addressEdit.value = { instance: instanceKey.value, value }
-  },
-})
-const invalidFor = ref('')
-const invalid = computed({
-  get: () => invalidFor.value === instanceKey.value,
-  set: (value) => {
-    invalidFor.value = value ? instanceKey.value : ''
-  },
-})
-const scanning = ref(false),
+const address = ref(''),
+  invalid = ref(false),
+  scanning = ref(false),
   scanned = ref<InstanceLink>()
 const probe = useInstanceProbe(address)
+watch(
+  activeInstance,
+  (instance) => {
+    address.value = instances.value.length ? instance.base : ''
+    invalid.value = false
+  },
+  { immediate: true },
+)
 watch(probe.result, (result) => {
   if (result && scanned.value?.base === result.base) connect()
 })

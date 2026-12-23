@@ -85,11 +85,6 @@ const shown = useLocalStorage<string | null>(
   { writeDefaults: false, listenToStorageChanges: false },
 )
 const versionShown = ref<number>()
-// The shown file can change from an Asset update as well as from the tree, stepper and menu.
-watch(
-  () => file.value?.path,
-  () => (versionShown.value = undefined),
-)
 // How this card lists its files, icons by default, and the folder its icons stand in.
 const display = useLocalStorage<AssetDisplay>(
   () => `${assetFileKey(props.data.instanceKey, props.id)}:display`,
@@ -109,6 +104,11 @@ const folderView = useFolderView(() => rows.value, folder)
 const single = computed(() => asset.value.files.length === 1)
 const file = computed<AssetFileView | undefined>(() =>
   single.value ? asset.value.files[0] : asset.value.files.find((item) => item.path === shown.value),
+)
+// The shown file can change from an Asset update as well as from the tree, stepper and menu.
+watch(
+  () => file.value?.path,
+  () => (versionShown.value = undefined),
 )
 const version = computed(
   () =>

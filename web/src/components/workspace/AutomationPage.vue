@@ -2,7 +2,6 @@
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { AutomationPrompt, AutomationSessionView } from '../../../../shared/automation'
 import { useMobileLayout } from '../../composables/mobile-layout'
@@ -46,7 +45,6 @@ import AutomationTimeline from './AutomationTimeline.vue'
 // List, session and object share the current page of sessions and its live updates.
 const props = defineProps<{ focus?: string; objectId?: string }>()
 const { t } = useI18n()
-const router = useRouter()
 const touch = useMobileLayout()
 const format = useTimeFormat()
 const automation = useAutomation()
@@ -54,22 +52,9 @@ const { workspace, route } = useCanvasScene()
 const place = useAutomationPlace()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 
-const storedSize = usePageSize('canvas:automation:page-size')
-// Changing the page size returns to the first page without a watcher.
-const pageState = ref({ size: storedSize.value, page: 1 })
-const size = computed({
-  get: () => storedSize.value,
-  set: (value) => {
-    storedSize.value = value
-    pageState.value = { size: value, page: 1 }
-  },
-})
-const page = computed({
-  get: () => (pageState.value.size === size.value ? pageState.value.page : 1),
-  set: (value) => {
-    pageState.value = { size: size.value, page: value }
-  },
-})
+const page = ref(1)
+const size = usePageSize('canvas:automation:page-size')
+watch(size, () => (page.value = 1))
 const {
   result,
   pending: sessionsPending,
@@ -143,18 +128,8 @@ const selectedObject = computed(() => objects.value.find((item) => item.id === p
 watch([() => props.objectId, selectedObject, sessionResult], ([id, item, result]) => {
   if (id && result && !item) route.parent(props.focus, true)
 })
-// The open dialog belongs to the navigation that opened it and closes when the session ends.
-const dialog = ref<{ kind: 'defaults' | 'grant'; navigation: object }>()
-const dialogOpen = (kind: 'defaults' | 'grant') =>
-  dialog.value?.kind === kind &&
-  dialog.value.navigation === router.currentRoute.value &&
-  !!session.value &&
-  !session.value.ended
-const defaultsOpen = computed(() => dialogOpen('defaults'))
-const grantingOpen = computed(() => dialogOpen('grant'))
-function openDialog(kind: 'defaults' | 'grant') {
-  dialog.value = { kind, navigation: router.currentRoute.value }
-}
+const defaults = ref(false)
+const granting = ref(false)
 /** The one prompt whose menu is open, by the prompt it belongs to. */
 const promptOpenId = ref<string>()
 const mode = useTimelineMode()
@@ -171,6 +146,19 @@ const dots = computed(() => {
     .map((dot) => ({ ...dot, rows: rowsOf(dot.rows, item.terminal, item.id) }))
     .filter((dot) => dot.rows.length)
 })
+watch(
+  () => props.focus,
+  () => {
+    defaults.value = false
+    granting.value = false
+  },
+)
+watch(
+  () => session.value?.ended,
+  (ended) => {
+    if (ended) defaults.value = granting.value = false
+  },
+)
 
 // Requests waiting for a person are answered here too, as in their notices.
 const prompts = computed(() => automation.summary.value?.prompts ?? [])
@@ -206,7 +194,7 @@ useFeatureHeader(() => {
               kind: 'button' as const,
               icon: 'i-lucide-plus',
               label: t('automation.grantDialog.title'),
-              onClick: () => openDialog('grant'),
+              onClick: () => (granting.value = true),
             },
           }
         : {}),
@@ -253,7 +241,7 @@ useFeatureHeader(() => {
               class="ms-auto"
               icon="i-lucide-sliders-horizontal"
               :label="t('automation.defaults')"
-              @click="openDialog('defaults')"
+              @click="defaults = true"
             />
           </template>
           <div class="automation-cards">
@@ -266,13 +254,8 @@ useFeatureHeader(() => {
             />
           </div>
         </FeatureGroup>
-        <AutomationPermissions v-if="defaultsOpen" :session="session" @close="dialog = undefined" />
-        <AutomationGrantDialog
-          v-if="grantingOpen"
-          :key="session.preset"
-          :session="session"
-          @close="dialog = undefined"
-        />
+        <AutomationPermissions v-if="defaults" :session="session" @close="defaults = false" />
+        <AutomationGrantDialog v-if="granting" :session="session" @close="granting = false" />
       </template>
       <FeatureGroup
         :title="t('automation.timeline') + ' · ' + dots.length"

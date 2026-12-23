@@ -18,7 +18,7 @@ const rows = [
 <template>
   <SettingLimit
     v-for="{ key, min, max } in rows"
-    :key="`${key}:${settings[key]}`"
+    :key="key"
     group="automation"
     :name="key"
     :value="settings[key]"

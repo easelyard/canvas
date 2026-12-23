@@ -3,7 +3,7 @@ import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UCheckboxGroup from '@nuxt/ui/components/CheckboxGroup.vue'
 import UPagination from '@nuxt/ui/components/Pagination.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AutomationSessionView } from '../../../../shared/automation'
 import { useAssetPage } from '../../composables/files/assets'
@@ -42,13 +42,12 @@ const size = 15
 const { result, pending, failure } = useAssetPage(() =>
   kind.value === 'asset' ? { page: page.value, size, order: 'updated' } : undefined,
 )
-function selectKind(value: ObjectKind) {
-  kind.value = value
+watch([kind, () => props.session.preset], () => {
   selected.value = []
   page.value = 1
   search.value = ''
-  level.value = value === 'canvas' ? 'view' : 'read'
-}
+  level.value = kind.value === 'canvas' ? 'view' : 'read'
+})
 const choices = computed(() => {
   const items =
     kind.value === 'canvas'
@@ -98,12 +97,7 @@ async function add() {
   >
     <template #body>
       <div class="grid min-h-0 gap-3" :inert="adding || undefined">
-        <SegmentedControl
-          :model-value="kind"
-          :items="kinds"
-          :label="t('automation.objects')"
-          @update:model-value="selectKind"
-        />
+        <SegmentedControl v-model="kind" :items="kinds" :label="t('automation.objects')" />
         <UInput
           v-if="kind !== 'asset'"
           v-model="search"
