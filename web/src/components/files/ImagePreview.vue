@@ -11,11 +11,8 @@ import UTheme from '@nuxt/ui/components/Theme.vue'
 const { t, n } = useI18n()
 const touch = useMobileLayout()
 
-const props = defineProps<{ id: string; src: string; alt: string; readOnly?: boolean }>()
-const emit = defineEmits<{
-  loaded: [id: string, width: number, height: number]
-  failed: [id: string]
-}>()
+const props = defineProps<{ src: string; alt: string; readOnly?: boolean }>()
+const emit = defineEmits<{ loaded: [width: number, height: number]; failed: [] }>()
 const viewport = ref<HTMLElement>()
 /** Whether the controls show: with the pointer over the picture, and a while after it leaves,
  *  so it can be reached; on a touch screen, until a tap outside them. As a video's own controls. */
@@ -82,7 +79,6 @@ type Point = { x: number; y: number }
 const pointers = new Map<number, Point>()
 let gesture:
   { center: Point; distance: number; scale: number; pan: Point; count: number } | undefined
-let disposed = false
 let suppressDoubleClickUntil = 0
 let lastTouchTap: { at: number; point: Point } | undefined
 /** A short rest before the bar goes, as a player waits before hiding its controls. */
@@ -143,7 +139,7 @@ function fit(mode: Preset = 'auto') {
 }
 function resize() {
   const element = viewport.value
-  if (disposed || !element?.clientWidth || !element.clientHeight) return
+  if (!element?.clientWidth || !element.clientHeight) return
   if (element.clientWidth !== bounds.value.width || element.clientHeight !== bounds.value.height) {
     clearPointers()
   }
@@ -153,21 +149,11 @@ function resize() {
 }
 function loaded(event: Event) {
   const image = event.currentTarget as HTMLImageElement
-  if (
-    disposed ||
-    image.dataset.previewId !== props.id ||
-    !image.naturalWidth ||
-    !image.naturalHeight
-  )
-    return
+  if (!image.naturalWidth || !image.naturalHeight) return
   natural.value = { width: image.naturalWidth, height: image.naturalHeight }
   resize()
   fit()
-  emit('loaded', props.id, image.naturalWidth, image.naturalHeight)
-}
-function failed(event: Event) {
-  if (!disposed && (event.currentTarget as HTMLImageElement).dataset.previewId === props.id)
-    emit('failed', props.id)
+  emit('loaded', image.naturalWidth, image.naturalHeight)
 }
 function zoom(value: number, anchor: Point = { x: 0, y: 0 }) {
   if (!ready.value || !Number.isFinite(value)) return
@@ -291,10 +277,7 @@ useEventListener(window, 'blur', clearPointers)
 useEventListener(document, 'visibilitychange', () => {
   if (document.hidden) clearPointers()
 })
-onBeforeUnmount(() => {
-  disposed = true
-  clearPointers()
-})
+onBeforeUnmount(clearPointers)
 </script>
 
 <template>
@@ -321,13 +304,12 @@ onBeforeUnmount(() => {
     >
       <img
         class="download-preview-image"
-        :data-preview-id="id"
         :src="src"
         :alt="alt"
         :style="imageStyle"
         draggable="false"
         @load="loaded"
-        @error="failed"
+        @error="emit('failed')"
       />
     </div>
     <div

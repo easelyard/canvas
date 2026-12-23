@@ -8,6 +8,7 @@ import CanvasStage from '../components/canvas/CanvasStage.vue'
 import FocusOverlay from '../components/canvas/FocusOverlay.vue'
 import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
+import { downloadPreview } from '../composables/files/downloads'
 import { useAutomationPrompts } from '../composables/automation/prompts'
 import { useDisplayCutout } from '../composables/display-cutout'
 import NotificationCenter from '../components/notifications/NotificationCenter.vue'
@@ -86,7 +87,11 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     <RichPasteDialog />
     <DirectoryDialog />
     <UrlDialog />
-    <DownloadPreviewDialog />
+    <DownloadPreviewDialog
+      v-if="downloadPreview"
+      :key="downloadPreview.group ?? downloadPreview.id"
+      :preview="downloadPreview"
+    />
     <WindowContentDialog :target="shell.scanTarget" @close="shell.scanTarget = null" />
     <SettingsDialog
       v-if="shell.settingsOpen && workspace.settings"

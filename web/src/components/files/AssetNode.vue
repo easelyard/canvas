@@ -156,7 +156,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 })
 
 const fileView = ref<InstanceType<typeof FileView>>()
-const kind = computed(() => fileView.value?.preview)
+const kind = computed(() => fileView.value?.kind)
 const markup = computed(() => kind.value === 'text' && isMarkup(filename.value))
 const viewKey = computed(() => `${props.id}:${file.value?.path ?? ''}`)
 const { view, reading, remember } = useFileView(
