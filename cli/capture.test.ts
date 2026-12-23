@@ -59,7 +59,6 @@ async function fixture(
   const children: ChildProcess[] = [],
     messages: Record<string, unknown>[] = []
   let peer: Duplex | undefined
-  let prepare: (() => void) | undefined
   machine.onCommand((stream) => {
     stream.on('error', () => {})
     let bytes = ''
@@ -86,8 +85,7 @@ async function fixture(
           const { version, runtime, nativeSocket: socket, paneId } = value
           assert.deepEqual([version, runtime, socket, paneId], [1, 'hc', nativeSocket, 't7'])
           peer = stream
-          prepare = () => answer('prepare', { ok: true, state: 'prepared', id, publicUrl })
-          if (!options.hold) prepare()
+          if (!options.hold) answer('prepare', { ok: true, state: 'prepared', id, publicUrl })
         } else answer('ready', { ok: true, state: 'ready' })
       }
     })
@@ -137,7 +135,6 @@ async function fixture(
     publicUrl,
     messages,
     revoke: () => peer!.end(),
-    prepare: () => prepare!(),
     run,
     /** A command that leaves a trace if it is ever started. */
     traced: ['python3', '-c', `open(${JSON.stringify(marker)},'w').write('started')`],
@@ -411,9 +408,8 @@ test('cancellation before Canvas prepares never launches the command', async (t)
   const run = f.run(f.traced)
   await until(() => f.messages.length === 1, 'capture never requested preparation')
   run.child.kill('SIGINT')
-  await delay(50)
-  f.prepare()
-  assert.equal(await run.exit, 130)
+  await run.exit
+  assert.equal(run.child.signalCode, 'SIGINT')
   assert(!f.started())
 })
 

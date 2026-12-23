@@ -308,7 +308,6 @@ export async function captureApplication(
         /* Already gone. */
       }
   }
-  for (const name of signals) process.on(name, interrupted)
   const signalled = () => 128 + signalNumber(requested!)
   const connection = await commandConnection()
   const lines = new Lines(connection)
@@ -349,7 +348,8 @@ export async function captureApplication(
     for (const [name, value] of overrides) environment[name] = expand(value, environment)
     if (environment.PORT !== String(port) || environment.CANVAS_CAPTURE_PORT !== String(port))
       throw new CanvasError('use --port to change the capture port')
-    if (requested) return signalled()
+    // Until the command runs, a signal ends this process as it ends any other.
+    for (const name of signals) process.on(name, interrupted)
     const started = spawn(command[0]!, command.slice(1), {
       env: environment,
       stdio: 'inherit',
