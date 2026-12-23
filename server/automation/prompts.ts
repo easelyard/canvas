@@ -37,6 +37,9 @@ export class Prompts {
     this.records = store.automation
   }
 
+  list(): AutomationPrompt[] {
+    return Array.from(this.pending.values(), (item) => item.prompt)
+  }
   /** Whether a question of the session waits for a person. */
   waiting(sessionId: string): boolean {
     return this.pending.values().some(({ prompt }) => prompt.sessionId === sessionId)
@@ -185,7 +188,6 @@ export class Prompts {
   }
 
   private publish() {
-    this.records.prompts = [...this.pending.values()].map((item) => item.prompt)
     this.records.touched()
     this.store.publish()
   }

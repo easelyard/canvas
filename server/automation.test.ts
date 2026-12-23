@@ -918,7 +918,7 @@ test('workspace: undoing an edit of a deleted canvas restores nothing and forget
     restored: 0,
     skipped: 2,
   })
-  assert.deepEqual(f.store.automation.edits, [])
+  assert.equal(f.store.automation.summary().edits, undefined)
 })
 
 test('workspace: managing a new note grants only that note and records its own name', async (t) => {

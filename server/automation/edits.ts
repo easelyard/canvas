@@ -62,8 +62,10 @@ export class Edits {
     this.records = store.automation
   }
 
+  list(): Edit[] {
+    return Array.from(this.changes.values(), (change) => change.edit)
+  }
   publish() {
-    this.records.edits = [...this.changes.values()].map((change) => change.edit)
     this.records.touched()
     this.store.publish()
   }

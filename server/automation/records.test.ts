@@ -382,7 +382,7 @@ test('events that alternate still share one window, and terminals carry what the
 test('a session is at work while it holds a terminal, is busy, or within a minute of a request', async (t) => {
   const { store, records, clock } = await fixture(t)
   const busy = new Set<string>()
-  records.busy = (id) => busy.has(id)
+  records.live = { ...records.live, busy: (id) => busy.has(id) }
   const session = start(records, 'agent', connection.id, undefined, '')
   const state = () => records.summary().sessions.find((item) => item.id === session.id)?.state
   assert.equal(state(), 'active', 'just started')

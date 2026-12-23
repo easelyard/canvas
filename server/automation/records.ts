@@ -109,18 +109,21 @@ const heldOf = (row: Record<string, unknown>): HeldWindow => ({
 const HELD =
   'SELECT t.*, s.name FROM automation_takeovers t JOIN automation_sessions s ON s.id=t.session_id'
 
+/** What sessions do now, which no record keeps: only the service knows it. */
+interface LiveState {
+  /** Questions waiting for a person. */
+  prompts(): AutomationPrompt[]
+  /** What sessions hold, or can still undo, on canvases and in notes. */
+  edits(): Edit[]
+  /** Whether a session has a request in flight or a question waiting. */
+  busy(sessionId: string): boolean
+}
+
 export class AutomationRecords {
   /** Moves with every change, so the Automation page knows to fetch again. */
   revision = 0
-  /** Requests waiting for a person; owned by the service, shown in the shared state. */
-  prompts: AutomationPrompt[] = []
-  edits: Edit[] = []
-
-  /**
-   * Whether a session has a request in flight or a question waiting for a person, which only the
-   * service knows: it says so here, and publishes when that changes.
-   */
-  busy: (sessionId: string) => boolean = () => false
+  /** Read from the service, which publishes when any of it changes. */
+  live: LiveState = { prompts: () => [], edits: () => [], busy: () => false }
 
   /** A publish when a session's last request is a minute old, and it may be idle by then. */
   private settling?: { at: number; timer: ReturnType<typeof setTimeout> }
@@ -155,15 +158,16 @@ export class AutomationRecords {
 
   /** Whether a session is editing the note, which keeps people's writes out. */
   noteHeld(id: string) {
-    return this.edits.some((item) => item.kind === 'note' && item.id === id && item.active)
+    return this.live.edits().some((item) => item.kind === 'note' && item.id === id && item.active)
   }
 
   summary(): AutomationSummary {
+    const edits = this.live.edits()
     return {
       revision: this.revision,
-      sessions: this.states(),
-      prompts: this.prompts,
-      ...(this.edits.length && { edits: this.edits }),
+      sessions: this.states(edits),
+      prompts: this.live.prompts(),
+      ...(edits.length && { edits }),
     }
   }
   /**
@@ -171,10 +175,10 @@ export class AutomationRecords {
    * busy, or made a request within the last minute. A session at work only by that minute is
    * looked at again when it passes, so that every browser hears it went idle.
    */
-  private states(): AutomationSummary['sessions'] {
+  private states(edits: Edit[]): AutomationSummary['sessions'] {
     const now = this.now()
     const holding = new Set(this.takeovers().map((item) => item.sessionId))
-    for (const edit of this.edits) if (edit.active) holding.add(edit.sessionId)
+    for (const edit of edits) if (edit.active) holding.add(edit.sessionId)
     let next: number | undefined
     const states = this.db
       .prepare('SELECT id, name, active_at FROM automation_sessions ORDER BY seq DESC')
@@ -184,7 +188,7 @@ export class AutomationRecords {
           until = Number(row.active_at) + AUTOMATION_ACTIVE_MS
         const recent = until > now
         if (recent) next = Math.min(next ?? until, until)
-        const active = holding.has(id) || this.busy(id) || recent
+        const active = holding.has(id) || this.live.busy(id) || recent
         return {
           id,
           name: String(row.name),

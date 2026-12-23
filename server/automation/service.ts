@@ -211,9 +211,13 @@ export class AutomationService implements Disposable {
       recordings,
       live,
     }
-    // A session is at work while a request of it is in flight or a question of it waits.
-    this.records.busy = (id) =>
-      this.inFlight.values().some((request) => request.sessionId === id) || this.prompts.waiting(id)
+    this.records.live = {
+      prompts: () => this.prompts.list(),
+      edits: () => this.edits.list(),
+      busy: (id) =>
+        this.inFlight.values().some((request) => request.sessionId === id) ||
+        this.prompts.waiting(id),
+    }
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -948,7 +952,7 @@ export class AutomationService implements Disposable {
       name: current.name,
       preset: current.preset,
       rules: this.records.rules(current.id),
-      edits: this.records.edits.filter((item) => item.sessionId === current.id),
+      edits: this.edits.list().filter((item) => item.sessionId === current.id),
       ...(current.terminalId ? { origin: named(current as TerminalRef) } : {}),
       grants: this.records
         .grants(current.id)
