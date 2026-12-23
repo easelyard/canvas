@@ -100,8 +100,12 @@ export function useCardViews() {
   function pressed({ target }: Event) {
     if (!(target instanceof Element) || focusesItself(target)) return
     const root = cardRoot(target)
-    const view = root && [...views].find((item) => item.root === root)
-    return view?.ready() ? view : undefined
+    return root && [...views].find((item) => item.root === root)
+  }
+  /** Give a card focus now, or once its content is ready, unless the user goes elsewhere first. */
+  function activate(view: CardView) {
+    if (view.ready()) view.focus()
+    else request.value = { card: view, surface: view.surface }
   }
 
   return {
@@ -114,11 +118,11 @@ export function useCardViews() {
     press(event: PointerEvent) {
       if (event.button !== 0) return
       const view = pressed(event)
-      if (view && !contentFocused(view.root)) view.focus()
+      if (view && !contentFocused(view.root)) activate(view)
     },
     /** The browser moves focus on mousedown: a press on a card has already decided where it is. */
     holdFocus(event: MouseEvent) {
-      if (pressed(event)) event.preventDefault()
+      if (pressed(event)?.ready()) event.preventDefault()
     },
     /** Enter on a card's own frame makes it active, as a press does. */
     enter(event: KeyboardEvent) {
@@ -127,7 +131,7 @@ export function useCardViews() {
       const view = pressed(event)
       if (!view) return
       event.preventDefault()
-      view.focus()
+      activate(view)
     },
   }
 }
