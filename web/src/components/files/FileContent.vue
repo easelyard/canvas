@@ -132,7 +132,6 @@ defineExpose({ natural, failed, textReady })
     :filename="filename"
     :size="size"
     :reading="reading"
-    :read-only="readOnly"
     @loaded="textReady = true"
     @binary="emit('binary', $event)"
     @reading="emit('reading', $event)"

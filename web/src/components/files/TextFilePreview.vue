@@ -20,7 +20,6 @@ const props = defineProps<{
   path: string
   filename: string
   size: number
-  readOnly?: boolean
   reading?: ReadingPosition
 }>()
 const view = defineModel<FileMode>('view', { required: true })
@@ -65,7 +64,6 @@ const { result, failure, refresh } = useApiResource(
       :text="result.text"
       :filename="filename"
       :reading="reading"
-      :read-only="readOnly"
       @reading="emit('reading', $event)"
     />
     <PreviewStatus v-else-if="failure" :message="errorMessage(failure)" :retry="refresh" />
