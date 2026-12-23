@@ -218,7 +218,8 @@ export function setState(session: Session, patch: Partial<TerminalStatus>) {
   session.desktopInput?.refresh()
   session.keyboardLock?.refresh()
   session.touchpad.refresh()
-  session.listeners.forEach((listener) => listener(next))
+  // A listener may change the state again: those after it hear only of the last change.
+  session.listeners.forEach((listener) => listener(session.state))
   session.changed()
 }
 export function setModifiers(session: Session, modifiers: Partial<TerminalModifiers> = {}) {

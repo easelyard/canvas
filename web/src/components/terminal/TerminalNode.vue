@@ -28,7 +28,7 @@ import MobileKeyboard from './MobileKeyboard.vue'
 import { useHeld } from '../../composables/held'
 import { terminalStarts, type TerminalStart } from '../../utils/terminal/terminal-starts'
 import { statusColor } from '../../utils/status'
-import { useComposer, discardComposerDraft } from '../../composables/terminal/composers'
+import { useComposer } from '../../composables/terminal/composers'
 import { composerHasContent } from '../../utils/terminal/composer-content'
 import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
@@ -38,7 +38,11 @@ import { captureToolbarHeight } from '../../../../shared/capture'
 import { normalTerminalGrid } from '../../../../shared/window-size'
 import { defaultTerminalCell } from '../../../../shared/settings'
 import { api } from '../../api/api'
-import { mountTerminal } from '../../composables/terminal/terminal-mount'
+import {
+  mountTerminal,
+  type CardView,
+  type TerminalHandle,
+} from '../../composables/terminal/terminal-mount'
 import { initialStatus, type TerminalStatus } from '../../composables/terminal/terminal-session'
 import {
   cachedTerminalView,
@@ -389,8 +393,7 @@ const showCanvasJumps = computed(() => canvasJumps.value.some((jump) => jump.tar
 function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
   scene.reveal.jump(props.id, direction, event.detail === 0 ? 'button' : 'content')
 }
-let terminal: ReturnType<typeof mountTerminal> | undefined
-watch(showApp, (value) => terminal?.setAppShowing(value))
+let terminal: TerminalHandle | undefined
 // A new card size is known here at once: the frame of the old one is covered until the window has
 // taken it, with nothing uncovered between the end of a drag and the new frame.
 const cardGrid = computed(() =>
@@ -400,8 +403,15 @@ const cardGrid = computed(() =>
     app.value ? captureToolbarHeight : 0,
   ),
 )
-watch(cardGrid, (value) => terminal?.setCardGrid(value), { flush: 'sync' })
-watch(editing, (value) => terminal?.setEditing(value), { flush: 'sync' })
+const view = computed<CardView>(() => ({
+  cardGrid: cardGrid.value,
+  zoom: zoom.value,
+  settings: settings.value,
+  editing: editing.value,
+  appShowing: showApp.value,
+  closed: !!props.data.closed,
+}))
+watch(view, (value) => terminal?.update(value), { flush: 'sync' })
 let ownedPresentation = false
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
@@ -552,16 +562,6 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  closed,
-  (value) => {
-    if (value) discardComposerDraft(composerTarget())
-  },
-  { flush: 'sync' },
-)
-watch(takenOver, (held) => {
-  if (held && mobileFocus.value && status.value.keyboardRequested) terminal?.blur()
-})
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal?.blur()
   else if (composerOpen.value) composerPanel.value?.claimKeyboard()
@@ -627,6 +627,8 @@ function mount() {
       terminal = mountTerminal(
         host.value,
         props.data,
+        { magnified: props.data.focus, mobile: !!props.data.mobile },
+        view.value,
         (state) => {
           const superseded = ownedPresentation && state.presentation && !state.presentation.owned
           ownedPresentation = props.data.focus && state.presentation?.owned === true
@@ -640,17 +642,9 @@ function mount() {
             current.done()
           if (superseded) void scene.cards.restore()
         },
-        {
-          cardGrid: cardGrid.value,
-          magnified: props.data.focus,
-          mobile: props.data.mobile,
-          zoom: zoom.value,
-          closed: !!props.data.closed,
-          settings: settings.value,
-        },
       )
-      terminal.setAppShowing(showApp.value)
-      terminal.setEditing(editing.value)
+      // The terminal's own status decides whether the app shows.
+      terminal.update(view.value)
       terminalMounted.value = true
       if (mobileFocus.value && !showApp.value && status.value.touchMode === 'select')
         terminal.setTouchMode('scroll')
@@ -658,16 +652,6 @@ function mount() {
   )
 }
 onMounted(mount)
-watch(
-  () => props.data.closed,
-  (value) => {
-    if (value) terminal?.close()
-  },
-)
-watch([zoom, () => props.data.focus], () => {
-  terminal?.setZoom(zoom.value)
-})
-watch(settings, (value) => terminal?.setSettings(value), { flush: 'sync' })
 watch([keepTerminal, () => props.data.mobile, () => props.data.focus], async () => {
   start?.cancel()
   terminalMounted.value = false

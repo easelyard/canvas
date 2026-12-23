@@ -7,7 +7,7 @@ import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/ter
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { readWindowText } from '../../utils/terminal/content-scan.ts'
-import type { TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
+import { sameTerminalGrid, type TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import { bindFileInput } from '../../utils/terminal/uploads.ts'
 import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture.ts'
 import { createSession } from './terminal-create.ts'
@@ -43,12 +43,26 @@ import {
   type Session,
   type TerminalStatus,
 } from './terminal-session.ts'
-import { defaultTerminalSettings, type TerminalSettings } from './terminal-settings.ts'
+import type { TerminalSettings } from './terminal-settings.ts'
 import { disconnect, refreshUploads, setContentHidden, windowRemoved } from './terminal-stream.ts'
 import { installTerminalEvents } from './terminals.ts'
 
 /** A composer send holds terminal input at most this long, so a stalled delivery never freezes typing. */
 const COMPOSER_INPUT_HOLD_MS = 5000
+
+/** What the card that shows a window asks of it. */
+export interface CardView {
+  /** The grid of the window's card (normalTerminalGrid). */
+  cardGrid: TerminalGrid
+  zoom: number
+  settings: TerminalSettings
+  /** The canvas's layout is being edited, which hides the terminal. */
+  editing: boolean
+  /** A captured app covers the terminal. */
+  appShowing: boolean
+  closed: boolean
+}
+export type TerminalHandle = ReturnType<typeof mountTerminal>
 
 /**
  * Shows a window in a card's host and returns the card's handle on it. The session is created
@@ -57,30 +71,18 @@ const COMPOSER_INPUT_HOLD_MS = 5000
 export function mountTerminal(
   host: HTMLElement,
   target: Session['target'],
+  { magnified, mobile }: { magnified: boolean; mobile: boolean },
+  view: CardView,
   listener: (state: TerminalStatus) => void,
-  options: {
-    /** The grid of the window's card (normalTerminalGrid). */
-    cardGrid: TerminalGrid
-    magnified?: boolean
-    mobile?: boolean
-    zoom?: number
-    closed?: boolean
-    settings?: TerminalSettings
-  },
 ) {
   installTerminalEvents()
   const context = apiContext()
   const id = target.terminalId
-  const settings = options.settings || defaultTerminalSettings
-  const session = sessions.get(id) ?? createSession(target, settings, context)
+  const session = sessions.get(id) ?? createSession(target, view.settings, context)
   sessions.set(id, session)
   // Vue may mount a replacement host before disposing the old component. Only
   // the current host owns its presentation and temporary size request.
-  if (
-    session.host !== host ||
-    session.mobile !== (options.mobile === true) ||
-    session.magnified !== (options.magnified === true)
-  )
+  if (session.host !== host || session.mobile !== mobile || session.magnified !== magnified)
     session.touchpad.cancel()
   if (session.host !== host) {
     endFocusSize(session)
@@ -89,17 +91,17 @@ export function mountTerminal(
   session.mouseDefaults?.dispose()
   session.host = host
   session.viewVisible = true
-  session.mobile = options.mobile === true
-  session.magnified = options.magnified === true
+  session.mobile = mobile
+  session.magnified = magnified
   session.resizing = false
-  session.cardGrid = options.cardGrid
-  session.settings = settings
+  session.cardGrid = view.cardGrid
+  session.settings = view.settings
   session.nativeKey = undefined
   if (!interactive(session)) blurTerminal(session)
   setModifiers(session)
   host.appendChild(session.surface)
   host.style.backgroundColor = session.painter.background
-  setTerminalZoom(session, options.zoom ?? 100)
+  setTerminalZoom(session, view.zoom)
   // A frame fitted to the previous host stays covered until this host has been measured.
   present(session)
   bindKeyboard(session)
@@ -113,9 +115,9 @@ export function mountTerminal(
     () => !!session.host?.isConnected && canWrite(session),
   )
   session.listeners.add(listener)
-  if (options.closed) windowRemoved(session)
+  if (view.closed) windowRemoved(session)
   listener(session.state)
-  if (!options.closed && !session.connection)
+  if (!view.closed && !session.connection)
     session.reconnect.resume(liveTerminalMetadata.value.get(target.terminalId) !== null)
   else if (session.state.status === 'connected') session.reconnect.connected()
 
@@ -183,8 +185,17 @@ export function mountTerminal(
     }
   }
   return {
-    setSettings(settings: TerminalSettings) {
-      if (mine()) session.settings = settings
+    update(view: CardView) {
+      if (!mine()) return
+      session.settings = view.settings
+      setTerminalZoom(session, view.zoom)
+      if (!sameTerminalGrid(session.cardGrid, view.cardGrid)) {
+        session.cardGrid = view.cardGrid
+        present(session)
+      }
+      setContentHidden(session, 'editing', view.editing)
+      setContentHidden(session, 'appShowing', view.appShowing)
+      if (view.closed && session.state.status !== 'closed') windowRemoved(session)
     },
     allowsContextMenu() {
       return session.mouseDefaults?.allowsContextMenu() ?? true
@@ -229,12 +240,6 @@ export function mountTerminal(
         context,
       )
     },
-    setEditing(value: boolean) {
-      if (mine()) setContentHidden(session, 'editing', value)
-    },
-    setAppShowing(value: boolean) {
-      if (mine()) setContentHidden(session, 'appShowing', value)
-    },
     focus(options: { keyboard?: boolean } = {}) {
       if (mine()) focusTerminal(session, options.keyboard)
     },
@@ -270,9 +275,6 @@ export function mountTerminal(
     },
     setModifiers(modifiers: Partial<TerminalModifiers>) {
       setModifiers(session, modifiers)
-    },
-    setZoom(percent: number) {
-      if (mine()) setTerminalZoom(session, percent)
     },
     sendKey(key: string, modifiers: Partial<TerminalModifiers> = session.state.modifiers) {
       sendTerminalKey(session, key, modifiers)
@@ -331,17 +333,9 @@ export function mountTerminal(
     touchpadControl(action: TouchpadControl) {
       if (mine()) session.touchpad.control(action)
     },
-    setCardGrid(grid: TerminalGrid) {
-      if (!mine()) return
-      session.cardGrid = grid
-      present(session)
-    },
     setResizing(value: boolean) {
       session.resizing = value
       present(session)
-    },
-    close() {
-      if (mine()) windowRemoved(session)
     },
     cancelUpload() {
       session.uploads.cancel()

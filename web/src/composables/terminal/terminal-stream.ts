@@ -6,6 +6,8 @@ import { apiContext, isCurrentApi, uuid } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect.ts'
 import { disconnectDownloads, receiveDownload } from '../files/downloads.ts'
+import { discardComposerDraft } from './composers.ts'
+import { blurTerminal } from './terminal-keys.ts'
 import { receiveWindowState, removeWindowStates } from './window-states.ts'
 import { receiveDirectory } from './directories.ts'
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
@@ -30,6 +32,7 @@ import {
   inputElement,
   online,
   setState,
+  takenOver,
   type CompletionFrame,
   type Session,
 } from './terminal-session.ts'
@@ -138,6 +141,8 @@ export function windowRemoved(session: Session, at?: unknown) {
     session.uploads.clear()
     session.keyboard?.blur()
     session.desktopInput?.element.blur()
+    // Before the cards close their composers, which would store what is left in them.
+    discardComposerDraft(session.target)
     setState(session, {
       status: 'closed',
       error: undefined,
@@ -163,7 +168,7 @@ function resumed(session: Session) {
   // Claim it only if the user has not moved focus elsewhere in the meantime.
   if (terminalInputHasFocus(inputElement(session))) claimFocus(session)
 }
-/** A note editor or a captured app takes the place of the terminal's content, or gives it back. */
+/** The layout editor or a captured app takes the place of the terminal's content, or gives it back. */
 export function setContentHidden(
   session: Session,
   reason: 'editing' | 'appShowing',
@@ -262,6 +267,17 @@ function completionFrame(message: Record<string, unknown>): CompletionFrame | un
     completion: isCompletionToken(message.completion) ? message.completion : undefined,
   }
 }
+/** One of the window's own states. A program that takes over its input puts the keyboard away. */
+function receiveState(session: Session, message: Record<string, unknown>) {
+  const held = takenOver(session)
+  if (!receiveWindowState(session.target.terminalId, message)) return false
+  if (takenOver(session) !== held) {
+    if (!held && session.state.keyboardRequested) blurTerminal(session)
+    // The input reads whether it may be typed into as the state changes.
+    setState(session, {})
+  }
+  return true
+}
 /** A JSON message; `probe` marks a connection that replaced a lost one. */
 function receive(
   session: Session,
@@ -276,7 +292,7 @@ function receive(
     refreshUploads(session)
   } else if (
     receiveDownload(connection, message) ||
-    receiveWindowState(terminalId, message) ||
+    receiveState(session, message) ||
     receiveDirectory(connection, message) ||
     receiveUrl(connection, message) ||
     session.uploads.receive(message)
