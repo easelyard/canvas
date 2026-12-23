@@ -138,7 +138,7 @@ export class TerminalDirectory {
   }
 
   /** Whether the runtime is still reached as it was when the caller read it. */
-  private isCurrent(runtime: RuntimeConnection) {
+  isCurrent(runtime: RuntimeConnection) {
     const current = this.store.resolveRuntime(runtime.id)
     return !!current && connectionKey(current.runtime) === connectionKey(runtime)
   }

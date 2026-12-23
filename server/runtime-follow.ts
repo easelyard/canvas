@@ -39,8 +39,6 @@ export interface Following extends Disposable {
 
 const FIRST_RETRY_MS = 250
 const LAST_RETRY_MS = 5000
-/** What a follower watches: a runtime's identity, including the endpoint it was pointed at. */
-const runtimeKey = (connection: RuntimeConnection) => connectionKey(connection)
 const asError = (error: unknown) =>
   error instanceof Error ? error : new Error('Connection failed')
 
@@ -138,6 +136,7 @@ class Follower<T> {
   }
 }
 
+/** The followers by connectionKey: a runtime reached another way is watched anew. */
 const followers = new Map<string, Follower<unknown>>()
 onRelease((connectionId) => {
   for (const [key, follower] of followers)
@@ -153,7 +152,7 @@ export function followRuntime<T>(
   start: StartWatch<T>,
   listener: FollowListener<T>,
 ): Following {
-  const key = runtimeKey(connection)
+  const key = connectionKey(connection)
   const joined = followers.getOrInsertComputed(
     key,
     () => new Follower(connection, start) as Follower<unknown>,
@@ -174,5 +173,5 @@ export function followRuntime<T>(
 
 /** Reads a connection again after Canvas changed it, for whoever follows it. */
 export function refreshRuntime(connection: RuntimeConnection) {
-  followers.get(runtimeKey(connection))?.refresh()
+  followers.get(connectionKey(connection))?.refresh()
 }
