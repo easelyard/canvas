@@ -20,7 +20,6 @@ export async function uploadAsset(
   target: {
     to?: string
     confirmReplace?: (paths: string[]) => Promise<boolean>
-    description?: string
     association?: AssetAssociation
     canvas?: { canvasId: string; x: number; y: number }
   },
@@ -47,7 +46,6 @@ export async function uploadAsset(
   if (!target.to) {
     const body = JSON.stringify({
       files,
-      ...(target.description ? { description: target.description } : {}),
       ...(target.association ? { association: target.association } : {}),
       ...(target.canvas ? { canvas: target.canvas } : {}),
     })

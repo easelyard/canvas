@@ -9,7 +9,6 @@ import {
   iconRoot,
   levelFiles,
   listRows,
-  treeFiles,
   treeFolders,
   type AssetTreeNode,
 } from './asset-tree.ts'
@@ -58,8 +57,9 @@ test('a folder that holds only one folder shares its row', () => {
 test('keys are paths: folders end in a slash, files keep their path', () => {
   const tree = assetTree(['docs/guide/intro.md', 'docs/index.md'].map(file))
   assert.deepEqual(treeFolders(tree), ['docs/', 'docs/guide/'])
+  const files = tree[0]!.children!.flatMap((node) => node.children ?? node)
   assert.deepEqual(
-    treeFiles(tree).map((item) => item.path),
+    files.map(({ key }) => key),
     ['docs/guide/intro.md', 'docs/index.md'],
   )
 })

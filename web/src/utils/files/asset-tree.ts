@@ -76,10 +76,6 @@ const cards: Trees[] = [new WeakMap(), new WeakMap(), new WeakMap(), new WeakMap
 export const assetTree = (files: readonly AssetFileView[], compact = true): AssetTreeNode[] =>
   kept(trees[Number(compact)]!, files, () => nodes(folders(files), '', compact))
 
-/** The files in the order the tree shows them. */
-export const treeFiles = (nodes: readonly AssetTreeNode[]): AssetFileView[] =>
-  nodes.flatMap((node) => (node.file ? [node.file] : treeFiles(node.children ?? [])))
-
 /**
  * The files beside `path`, in its own folder and none deeper, in the order the tree shows them:
  * what a preview steps through. Empty when no file is at `path`.
