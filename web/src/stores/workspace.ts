@@ -52,9 +52,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pageKey.value = ''
   }
   // Stable across unrelated snapshots. A topology response belongs to one configuration.
-  const configuration = shallowRef<Pick<SharedState, 'connections' | 'runtimes'>>()
-  const connections = computed(() => configuration.value?.connections ?? [])
-  const runtimes = computed(() => configuration.value?.runtimes ?? [])
+  const configuration = computed<Pick<SharedState, 'connections' | 'runtimes'>>((previous) => {
+    const { connections = [], runtimes = [] } = state.value ?? {}
+    return previous && dequal(previous, { connections, runtimes })
+      ? previous
+      : { connections, runtimes }
+  })
+  const connections = computed(() => configuration.value.connections)
+  const runtimes = computed(() => configuration.value.runtimes)
   /** Shared canvases with this browser's unsaved note and layout edits applied. */
   const canvases = ref<Canvas[]>([])
   const unplacedNotes = ref<NoteCanvasNode[]>([])
@@ -268,11 +273,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         )
       })
       .map((runtime) => runtime.id)
-    const topologyChanged =
-      !dequal(connections.value, snapshot.connections) || !dequal(runtimes.value, snapshot.runtimes)
-    if (topologyChanged)
-      configuration.value = { connections: snapshot.connections, runtimes: snapshot.runtimes }
+    const previousConfiguration = configuration.value
     state.value = snapshot
+    const topologyChanged = configuration.value !== previousConfiguration
     applyComposers(snapshot.composers)
     retainBackgrounds(
       [
@@ -463,7 +466,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     stateEvents = undefined
     resetDevices()
     state.value = undefined
-    configuration.value = undefined
     canvases.value = []
     unplacedNotes.value = []
     windowSizes.value = {}
