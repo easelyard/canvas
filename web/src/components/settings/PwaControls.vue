@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { settingsField } from '../utils/settings/settings-field'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
-import UFormField from '@nuxt/ui/components/FormField.vue'
 import {
   canInstall,
   canCheckUpdate,
@@ -14,10 +12,11 @@ import {
   checkPwaUpdates,
   installPwa,
   applyPwaUpdate,
-} from '../plugins/pwa'
+} from '../../plugins/pwa'
+import { contentFontSaving } from '../../composables/settings/content-font-editor'
+import SettingRow from './SettingRow.vue'
 
 // One Settings row: the app's install/update state, with its actions on the right.
-const props = defineProps<{ canReload?: boolean }>()
 const { t } = useI18n()
 const status = computed(() =>
   pwaFailure.value
@@ -36,18 +35,13 @@ const failed = computed(
 </script>
 
 <template>
-  <UFormField
+  <SettingRow
     v-if="canInstall || canCheckUpdate || updateAvailable"
-    :label="t('settings.app')"
-    orientation="horizontal"
-    :ui="settingsField"
     class="pwa-settings"
+    :label="t('settings.app')"
+    :status="status"
+    :failed="failed"
   >
-    <template v-if="status" #description>
-      <span :role="failed ? 'alert' : 'status'" :class="{ 'text-error': failed }">
-        {{ status }}
-      </span>
-    </template>
     <div class="flex items-center gap-2">
       <UButton
         v-if="canInstall"
@@ -65,7 +59,7 @@ const failed = computed(
         variant="soft"
         size="sm"
         :loading="pwaBusy"
-        :disabled="props.canReload === false"
+        :disabled="contentFontSaving"
         @click="applyPwaUpdate"
       >
         {{ t('settings.updateApp') }}
@@ -82,5 +76,5 @@ const failed = computed(
         {{ t(updateCheck === 'checking' ? 'settings.checkingUpdate' : 'settings.checkUpdate') }}
       </UButton>
     </div>
-  </UFormField>
+  </SettingRow>
 </template>

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UFormField from '@nuxt/ui/components/FormField.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import SegmentedControl from '../SegmentedControl.vue'
-import { settingsField } from '../../utils/settings/settings-field'
 import type { CliSettings } from '../../../../shared/settings'
 import { useViewStore } from '../../stores/view'
+import SettingRow from './SettingRow.vue'
 
 // What a connection's terminals may do through the Canvas CLI: the instance's defaults, or with
 // `defaults`, one connection's own answers, each of which may follow its default. Assets and
@@ -62,13 +61,7 @@ function update(key: Key, value: string | boolean) {
 </script>
 
 <template>
-  <UFormField
-    v-for="row in rows"
-    :key="row.key"
-    :label="row.label"
-    orientation="horizontal"
-    :ui="settingsField"
-  >
+  <SettingRow v-for="row in rows" :key="row.key" :label="row.label">
     <!-- A default that is on or off is a switch; anything that may follow a default is segmented. -->
     <USwitch
       v-if="!defaults && row.key !== 'assets'"
@@ -84,5 +77,5 @@ function update(key: Key, value: string | boolean) {
       :inherited="row.value === DEFAULT ? row.inherited : undefined"
       @update:model-value="(value) => update(row.key, value)"
     />
-  </UFormField>
+  </SettingRow>
 </template>

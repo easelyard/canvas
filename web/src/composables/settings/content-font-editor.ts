@@ -1,222 +1,143 @@
-import { computed, reactive, ref, watch, type Ref } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { dequal } from 'dequal/lite'
 import type { ContentFontSettings, GlobalSettings } from '../../../../shared/settings.ts'
+import { api, apiContext } from '../../api/api.ts'
+import { useWorkspaceStore } from '../../stores/workspace.ts'
 import {
   buildFontPresentation,
   ensureContentFont,
   measureTerminalCell,
+  type FontPresentation,
 } from '../../utils/settings/fonts.ts'
-import { FONT_CATALOG } from '../../utils/settings/font-catalog.ts'
-import { api, apiContext, requireCurrentApi } from '../../api/api.ts'
+import { errorMessage, notify } from '../notify.ts'
+
+const APPLY_DELAY_MS = 180
+const applying = ref(0)
+/** A chosen font is on its way to the server, also after its dialog closed; a reload loses it. */
+export const contentFontSaving = computed(() => applying.value > 0)
+/** Fonts are stored in the order they were chosen, so the last one stays. */
+let writes: Promise<unknown> = Promise.resolve()
 
 /**
- * Content font draft owned by the settings dialog, which stays mounted while closed:
- * leaving the font editor or the dialog settles pending work instead of abandoning it.
+ * The content font as the dialog edits it. Every complete edit is shown and stored without a Save;
+ * a newer one takes its place. Closing the dialog stores what is pending and drops the rest.
  */
-export function useContentFontEditor(
-  settings: () => GlobalSettings,
-  open: Ref<boolean> | (() => boolean),
-  events: { saved(settings: GlobalSettings): void; error(message: string): void },
-) {
-  const { t } = useI18n()
-  const props = {
-    get settings() {
-      return settings()
-    },
-    get open() {
-      return typeof open === 'function' ? open() : open.value
-    },
-  }
-  const clone = (value: ContentFontSettings): ContentFontSettings => ({
-    ...value,
-    stack: value.stack.map((entry) => ({ ...entry })),
-  })
-  const normalized = (value: ContentFontSettings): ContentFontSettings => ({
-    stack: value.stack.map((entry) => ({ family: entry.family.trim() })),
-    ligatures: value.ligatures,
-  })
-  const draft = reactive(clone(props.settings.contentFont))
-  const signature = (value: ContentFontSettings) => JSON.stringify(normalized(value))
-  const persisted = ref(clone(props.settings.contentFont))
-  const families = [...FONT_CATALOG.map((font) => font.family), 'monospace']
-  const entryIds = ref([...draft.stack.keys()])
-  let nextEntryId = entryIds.value.length
-  const saving = ref(false)
+export function useContentFontEditor() {
+  const workspace = useWorkspaceStore()
+  const context = apiContext()
+  let stored = workspace.settings!.contentFont
+  let nextId = 0
+  const rows = ref<{ id: number; family: string }[]>([])
+  const ligatures = ref(false)
+  const font = computed<ContentFontSettings>(() => ({
+    stack: rows.value.map(({ family }) => ({ family: family.trim() })),
+    ligatures: ligatures.value,
+  }))
+  const preview = ref<FontPresentation>()
   const loading = ref(false)
-  const fontError = ref<string | Error>('')
-  const fontErrorMessage = computed(() =>
-    fontError.value instanceof Error
-      ? fontError.value.message
-      : fontError.value
-        ? t(fontError.value)
-        : '',
-  )
-  const preview = ref<{ family: string; features: string }>()
-  let revision = 0
-  let disposed = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let writes: Promise<void> = Promise.resolve()
-  const config = computed(() => normalized(draft))
-  const invalid = computed(
-    () => !draft.stack.length || draft.stack.some((entry) => !entry.family.trim()),
-  )
-  const canReload = computed(
-    () => !loading.value && !saving.value && signature(config.value) === signature(persisted.value),
-  )
-  const previewStyle = computed(() =>
-    preview.value
-      ? { fontFamily: preview.value.family, fontFeatureSettings: preview.value.features }
-      : {},
-  )
-  const previewText =
-    '中文对齐  ABCD  012345\n天地玄黄  ABCD  012345\nconst x = a !== b && c => d;\n\ue0b0 \ue0b2 \uf07c  ~/canvas'
+  const saving = ref(false)
+  const failure = ref('')
 
-  function setDraft(value: ContentFontSettings) {
-    if (signature(config.value) === signature(value)) return
-    const remaining = draft.stack.map((entry, index) => ({ entry, id: entryIds.value[index]! }))
-    const entries = value.stack.map((entry) => {
-      const index = remaining.findIndex(
-        (item) => item.entry.family.trim().toLowerCase() === entry.family.trim().toLowerCase(),
-      )
-      const existing = index < 0 ? undefined : remaining.splice(index, 1)[0]
-      if (!existing) return { entry: { ...entry }, id: nextEntryId++ }
-      existing.entry.family = entry.family
-      return existing
-    })
-    draft.stack = entries.map((item) => item.entry)
-    draft.ligatures = value.ligatures
-    entryIds.value = entries.map((item) => item.id)
+  /** Edit `value` from here on; a family that stays keeps its row. */
+  function show(value: ContentFontSettings) {
+    if (dequal(value, font.value)) return
+    const known = new Map(
+      rows.value.toReversed().map(({ id, family }) => [family.trim().toLowerCase(), id]),
+    )
+    rows.value = value.stack.map(({ family }) => ({
+      id: known.get(family.toLowerCase()) ?? nextId++,
+      family,
+    }))
+    ligatures.value = value.ligatures
   }
-  function failed(reason: unknown, current: number, changed: boolean) {
-    if (disposed || current !== revision) return
-    fontError.value = reason instanceof Error ? reason : 'settings.fontFailed'
-    if (!props.open && changed) events.error(fontErrorMessage.value)
+  show(stored)
+
+  let revision = 0
+  let closed = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function schedule(value: ContentFontSettings) {
+    revision++
+    clearTimeout(timer)
+    timer = undefined
+    failure.value = ''
+    loading.value = value.stack.every(({ family }) => family)
+    if (loading.value) timer = setTimeout(() => void apply(value), APPLY_DELAY_MS)
   }
-  async function saveFont(value: ContentFontSettings, current: number) {
-    if (disposed || current !== revision || signature(value) === signature(persisted.value)) return
-    const context = apiContext()
+  async function apply(value: ContentFontSettings) {
+    timer = undefined
+    const current = revision
+    const superseded = () => current !== revision
+    const present = () => {
+      if (!superseded()) preview.value = buildFontPresentation(value)
+    }
+    applying.value++
+    try {
+      await ensureContentFont(value, present)
+      present()
+      if (superseded()) return
+      loading.value = false
+      const write = writes.then(() => save(value, superseded))
+      writes = write.catch(() => {})
+      await write
+      if (!superseded()) show(stored)
+    } catch (reason) {
+      if (superseded()) return
+      loading.value = false
+      if (!closed) failure.value = errorMessage(reason)
+      else if (!dequal(value, stored)) notify.error(reason)
+    } finally {
+      applying.value--
+    }
+  }
+  async function save(value: ContentFontSettings, superseded: () => boolean) {
+    if (superseded() || dequal(value, stored)) return
     saving.value = true
     try {
       const terminalCell = await measureTerminalCell(value)
-      if (disposed || current !== revision) return
-      requireCurrentApi(context)
+      if (superseded()) return
       const settings = await api<GlobalSettings>(
         '/api/settings',
         { method: 'PATCH', body: JSON.stringify({ contentFont: value, terminalCell }) },
         context,
       )
-      if (disposed) return
-      persisted.value = clone(settings.contentFont)
-      if (current === revision) setDraft(settings.contentFont)
-      events.saved(settings)
-    } catch (reason) {
-      failed(reason, current, true)
+      stored = settings.contentFont
+      await workspace.sync()
     } finally {
       saving.value = false
     }
   }
-  async function applyFont(value: ContentFontSettings, current: number) {
-    if (disposed || current !== revision || invalid.value) return
-    try {
-      await ensureContentFont(value, () => {
-        if (!disposed && current === revision) preview.value = buildFontPresentation(value)
-      })
-      if (disposed || current !== revision) return
-      preview.value = buildFontPresentation(value)
-      writes = writes.then(() => saveFont(value, current))
-    } catch (reason) {
-      failed(reason, current, signature(value) !== signature(persisted.value))
-    } finally {
-      if (!disposed && current === revision) loading.value = false
-    }
-  }
-  function scheduleFont(value: ContentFontSettings) {
-    const current = ++revision
-    clearTimeout(timer)
-    fontError.value = ''
-    if (invalid.value) {
-      loading.value = false
-      return
-    }
-    loading.value = true
-    timer = setTimeout(() => {
-      timer = undefined
-      void applyFont(clone(value), current)
-    }, 180)
-  }
-  function retryPreview() {
-    scheduleFont(config.value)
-  }
-  watch(config, scheduleFont, { immediate: true })
+
+  // Loading, showing and storing a font happen outside Vue, whichever control changed it.
+  watch(font, schedule, { immediate: true })
+  // Another device changed the font: follow it, unless this one is being edited.
   watch(
-    () => props.settings.contentFont,
+    () => workspace.settings?.contentFont,
     (value) => {
-      const pristine = signature(config.value) === signature(persisted.value)
-      persisted.value = clone(value)
-      if (pristine && !saving.value) setDraft(value)
+      if (!value) return
+      const pristine = dequal(font.value, stored)
+      stored = value
+      if (pristine && !saving.value) show(value)
     },
   )
-  function setFamily(index: number, family: string) {
-    const entry = draft.stack[index]
-    if (entry) entry.family = family
-  }
-  function setLigatures(value: boolean) {
-    draft.ligatures = value
-  }
-  function addFont() {
-    if (draft.stack.length >= 12) return
-    draft.stack.push({ family: '' })
-    entryIds.value.push(nextEntryId++)
-  }
-  function moveFont(index: number, direction: number) {
-    const next = index + direction
-    if (next < 0 || next >= draft.stack.length) return
-    const [value] = draft.stack.splice(index, 1)
-    const [id] = entryIds.value.splice(index, 1)
-    draft.stack.splice(next, 0, value!)
-    entryIds.value.splice(next, 0, id!)
-  }
-  function removeFont(index: number) {
-    if (draft.stack.length === 1) return
-    draft.stack.splice(index, 1)
-    entryIds.value.splice(index, 1)
-  }
-  /** Leaving the editor restores an invalid draft or applies a pending change. */
-  function settle() {
-    if (invalid.value) {
-      clearTimeout(timer)
-      timer = undefined
-      setDraft(persisted.value)
-    } else if (timer) {
-      clearTimeout(timer)
-      timer = undefined
-      void applyFont(clone(config.value), revision)
-    }
-  }
-  function dispose() {
-    disposed = true
-    revision++
+  onScopeDispose(() => {
+    closed = true
+    if (!timer) return
     clearTimeout(timer)
-  }
-  // One reactive view so templates read refs without unwrapping by hand.
-  return reactive({
-    draft,
-    entryIds,
-    families,
-    saving,
-    loading,
-    fontError,
-    fontErrorMessage,
-    previewStyle,
-    previewText,
-    canReload,
-    setFamily,
-    setLigatures,
-    addFont,
-    moveFont,
-    removeFont,
-    retryPreview,
-    settle,
-    dispose,
+    void apply(font.value)
   })
+
+  return {
+    rows,
+    ligatures,
+    preview,
+    loading,
+    saving,
+    failure,
+    add: () => rows.value.push({ id: nextId++, family: '' }),
+    move(index: number, by: 1 | -1) {
+      rows.value.splice(index + by, 0, ...rows.value.splice(index, 1))
+    },
+    remove: (index: number) => rows.value.splice(index, 1),
+    retry: () => schedule(font.value),
+  }
 }

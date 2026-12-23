@@ -4,7 +4,6 @@ import {
   onScopeDispose,
   provide,
   ref,
-  shallowRef,
   watch,
   type InjectionKey,
   type Ref,
@@ -17,7 +16,6 @@ import { useReducedMotion } from '../../reduced-motion.ts'
 import { usePeers } from '../../devices/presence-peers.ts'
 import { usePresenceReport } from '../../devices/presence-report.ts'
 import { usePreferencePruning } from '../../workspace/preference-pruning.ts'
-import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
 import { useCardRemovalUndo } from '../card-removal-undo.ts'
 import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import type { CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
@@ -78,9 +76,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
   featureHeader: FeatureHeaderController
   dialogs: {
-    settingsDialog: Ref<InstanceType<typeof SettingsDialog> | undefined>
     settings(): void
-    closeSettings(): void
     scan(target: ScanTarget): void
   }
   removalUndo: ReturnType<typeof useCardRemovalUndo>
@@ -144,15 +140,12 @@ export function createCanvasScene(): CanvasScene {
   })
   scene.name = computed(() => workspace.canvasName(route.canvasId.value))
 
-  const settingsDialog = shallowRef<InstanceType<typeof SettingsDialog>>()
   scene.dialogs = {
-    settingsDialog,
     settings() {
       shell.closePanels()
       shell.menu = ''
       shell.settingsOpen = true
     },
-    closeSettings: () => settingsDialog.value?.close(),
     scan(target) {
       shell.scanTarget = target
     },

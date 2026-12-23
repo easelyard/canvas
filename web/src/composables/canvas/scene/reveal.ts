@@ -72,7 +72,7 @@ export function useWindowReveal(scene: CanvasScene) {
   function prepare() {
     if (!available.value) return false
     scene.focus.clearContent()
-    scene.dialogs.closeSettings()
+    shell.settingsOpen = false
     return true
   }
   const online = (target: TerminalRef) =>
@@ -193,7 +193,7 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!scene.view.features.includes(feature)) return
     if (options?.fromNotice && !available.value) return
     const context = apiContext()
-    if (options?.fromNotice) scene.dialogs.closeSettings()
+    if (options?.fromNotice) shell.settingsOpen = false
     shell.closePanels()
     await scene.camera.save()
     if (!isCurrentApi(context)) return
@@ -235,7 +235,7 @@ export function useWindowReveal(scene: CanvasScene) {
     })
     if (action.kind === 'ignore') return
     if (action.kind === 'terminal-dropdown') {
-      scene.dialogs.closeSettings()
+      shell.settingsOpen = false
       shell.closePanels()
       if (action.mode === 'canvas' && canvasCard) {
         const started = ++intent

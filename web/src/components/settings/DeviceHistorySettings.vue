@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import type { DeviceSettings } from '../../../../shared/settings'
+import type { GlobalSettings } from '../../../../shared/settings'
 import SettingLimit from './SettingLimit.vue'
 
-defineProps<{ settings: DeviceSettings }>()
+defineProps<{ settings: GlobalSettings }>()
 const { t } = useI18n()
 const rows = [
   { key: 'historyHours', min: 0, max: 8760 },
@@ -17,7 +17,7 @@ const rows = [
     :key="key"
     group="devices"
     :name="key"
-    :value="settings[key]"
+    :value="settings.devices[key]"
     :label="t(`devices.${key}`)"
     :description="key === 'historyHours' ? t('devices.hoursHint') : undefined"
     :min="min"

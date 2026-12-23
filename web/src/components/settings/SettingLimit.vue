@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import UFormField from '@nuxt/ui/components/FormField.vue'
 import { write } from '../../api/api'
 import { notify } from '../../composables/notify'
-import { settingsField } from '../../utils/settings/settings-field'
 import SettingNumber from './SettingNumber.vue'
+import SettingRow from './SettingRow.vue'
 
 // A draft belongs to its field. Workspace snapshots often change other settings mid-edit.
 const {
@@ -44,14 +43,9 @@ async function save() {
 </script>
 
 <template>
-  <UFormField
-    :label="label"
-    :description="description"
-    orientation="horizontal"
-    :ui="settingsField"
-  >
+  <SettingRow :label="label" :description="description">
     <SettingNumber v-model="draft" :min="min" :max="max" :label="label" @blur="save">
       <template v-if="unit" #default>{{ unit }}</template>
     </SettingNumber>
-  </UFormField>
+  </SettingRow>
 </template>

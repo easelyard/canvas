@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import type { RecordingLimits } from '../../../../shared/settings'
+import type { GlobalSettings } from '../../../../shared/settings'
 import SettingLimit from './SettingLimit.vue'
 
-defineProps<{ settings: RecordingLimits }>()
+defineProps<{ settings: GlobalSettings }>()
 const { t } = useI18n()
 const MINUTE = 60,
   MIB = 1024 * 1024
@@ -21,7 +21,7 @@ const limits = [
     :key="key"
     group="recording"
     :name="key"
-    :value="settings[key]"
+    :value="settings.recording[key]"
     :label="t(label)"
     :min="1"
     :max="max"

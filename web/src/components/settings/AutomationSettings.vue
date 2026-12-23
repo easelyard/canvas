@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import type { AutomationSettings } from '../../../../shared/settings'
+import type { GlobalSettings } from '../../../../shared/settings'
 import SettingLimit from './SettingLimit.vue'
 
-defineProps<{ settings: AutomationSettings }>()
+defineProps<{ settings: GlobalSettings }>()
 const { t } = useI18n()
 const rows = [
   { key: 'sessionLimit', min: 1, max: 32 },
@@ -21,7 +21,7 @@ const rows = [
     :key="key"
     group="automation"
     :name="key"
-    :value="settings[key]"
+    :value="settings.automation[key]"
     :label="t(`settings.automation.${key}`)"
     :min="min"
     :max="max"

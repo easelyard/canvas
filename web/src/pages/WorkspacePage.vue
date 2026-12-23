@@ -10,7 +10,6 @@ import { createCanvasScene } from '../composables/canvas/scene/scene'
 import DownloadPreviewDialog from '../components/files/DownloadPreviewDialog.vue'
 import { useAutomationPrompts } from '../composables/automation/prompts'
 import { useDisplayCutout } from '../composables/display-cutout'
-import { notify } from '../composables/notify'
 import NotificationCenter from '../components/notifications/NotificationCenter.vue'
 import NotificationHost from '../components/notifications/NotificationHost.vue'
 import { appliedContentFont, contentFontStyle } from '../composables/settings/content-font'
@@ -90,17 +89,10 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     <DownloadPreviewDialog />
     <WindowContentDialog :target="shell.scanTarget" @close="shell.scanTarget = null" />
     <SettingsDialog
-      v-if="workspace.settings"
-      :ref="
-        (dialog) =>
-          (scene.dialogs.settingsDialog.value = dialog as InstanceType<typeof SettingsDialog>)
-      "
-      :open="shell.settingsOpen"
+      v-if="shell.settingsOpen && workspace.settings"
       :settings="workspace.settings"
-      :has-display-cutout="hasSafeTop"
+      :cutout="shell.mobile && hasSafeTop"
       @close="shell.settingsOpen = false"
-      @saved="workspace.sync().catch(notify.error)"
-      @error="notify.error"
     />
     <!-- One portal root for every overlay: a single layer above the shell, stacked by open order. -->
     <div :ref="shell.adoptOverlayRoot" class="overlay-root" />
