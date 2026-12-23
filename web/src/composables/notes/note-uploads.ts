@@ -11,12 +11,10 @@ import { reportDownloadError } from '../files/downloads.ts'
 import { loadCanvasFile } from '../files/file-transfer.ts'
 import { attachmentToken } from '../../utils/notes/note-document.ts'
 import type { NoteRange } from '../../utils/notes/note-editing.ts'
-import {
-  loadNoteClipboard,
-  reusedNoteClipboard,
-  type NoteClipboard,
-} from '../../utils/notes/note-clipboard.ts'
+import type { CanvasFileReference } from '../../utils/files/file-reference.ts'
+import { loadNoteClipboard, type NoteClipboard } from '../../utils/notes/note-clipboard.ts'
 import { pendingWrites } from '../pending-writes.ts'
+import { uploadTarget } from './upload-target.ts'
 import { splitRules } from '../../../../shared/sections.ts'
 import type { PastePart } from '../../../../shared/paste.ts'
 import type { Attachment } from '../../api/types.ts'
@@ -34,7 +32,7 @@ export const noteOwner = (noteId: string): NoteOwner => ({
   key: noteId,
   path: `/api/notes/${segment(noteId)}`,
 })
-export interface NoteUpload extends NoteRange {
+interface NoteUpload extends NoteRange {
   controller: AbortController
   uploading: boolean
   name: string
@@ -43,7 +41,6 @@ export interface NoteUpload extends NoteRange {
   files: string[]
   transferred: number
   total?: number
-  insert?: (value: NoteInsertion) => boolean
 }
 const pending = shallowReactive(new Map<string, NoteUpload>())
 export function noteUpload(owner: NoteOwner) {
@@ -54,25 +51,24 @@ watch(apiRevision, () => {
   pending.clear()
 })
 
+/** Puts a finished upload into the stored note, when no editor shows it. */
+type Store = (value: NoteInsertion) => void
+
 /** Uploads belong to the note, so changing its canvas representation does not cancel them. */
 async function upload(
   owner: NoteOwner,
-  offset: number,
-  end: number,
-  replaced: string,
+  range: NoteRange,
   filenames: string[],
   prepare: (
     signal: AbortSignal,
   ) => Promise<{ files: (File | Attachment)[]; parts: PastePart[]; split?: boolean }>,
-  insert: (value: NoteInsertion) => void,
+  store: Store,
   uploading = true,
 ) {
   if (pending.has(owner.key)) return
   const context = apiContext(),
     task = shallowReactive<NoteUpload>({
-      offset,
-      end,
-      replaced,
+      ...range,
       controller: new AbortController(),
       uploading,
       name: '',
@@ -129,10 +125,9 @@ async function upload(
       replaced: task.replaced,
     }
     // Settle before inserting, so the inserting transaction already drops the placeholders.
-    const target = task.insert
     pending.delete(owner.key)
     pendingWrites.stop(owner.key, 'upload')
-    if (!target?.(value)) insert(value)
+    if (!uploadTarget(owner)?.insert(value)) store(value)
   } catch (error) {
     if (!task.controller.signal.aborted && !context.signal.aborted) reportDownloadError(error)
   } finally {
@@ -146,101 +141,67 @@ export function pasteRichNote(
   owner: NoteOwner,
   range: NoteRange,
   value: { files: File[]; parts: PastePart[]; split?: boolean },
-  insert: (value: NoteInsertion) => void,
+  store: Store,
 ) {
   return upload(
     owner,
-    range.offset,
-    range.end,
-    range.replaced,
+    range,
     value.files.map((file) => file.name),
     async () => value,
-    insert,
+    store,
   )
 }
-export function uploadNoteAttachment(
-  owner: NoteOwner,
-  file: File,
-  range: NoteRange,
-  insert: (value: NoteInsertion) => void,
-) {
+export function uploadNoteAttachment(owner: NoteOwner, range: NoteRange, file: File, store: Store) {
   return upload(
     owner,
-    range.offset,
-    range.end,
-    range.replaced,
+    range,
     [file.name],
     async () => ({ files: [file], parts: [{ file: 0, format: 'path' }] }),
-    insert,
+    store,
   )
 }
 export function pasteNoteAttachments(
   owner: NoteOwner,
+  range: NoteRange,
   note: NoteClipboard,
-  offset: number,
-  end: number,
-  replaced: string,
-  insert: (value: NoteInsertion) => void,
-  ownedAttachments: readonly Attachment[] = [],
+  attachments: readonly Attachment[],
+  store: Store,
 ) {
-  if (pending.has(owner.key)) return
-  const context = apiContext(),
-    reused = reusedNoteClipboard(note, context.base, ownedAttachments)
-  if (reused) {
-    insert({ ...reused, offset, end, replaced })
-    return
-  }
-  const owned = new Map(ownedAttachments.map((attachment) => [attachment.id, attachment]))
-  const key = (file: { hash: string; filename: string }) => `${file.hash}/${file.filename}`
+  const context = apiContext()
+  const files = note.parts.filter((part) => typeof part !== 'string')
+  const owned = new Map(attachments.map((attachment) => [attachment.id, attachment]))
+  const ownedFile = ({ attachmentId }: CanvasFileReference) => owned.get(attachmentId ?? '')
+  const key = ({ hash, filename }: CanvasFileReference) => `${hash}/${filename}`
+  const local = files
+    .map(({ reference }) => reference)
+    .filter((reference) => reference.base === context.base)
   // This instance stores the content already: attach it by hash, without copying bytes.
-  const local = [
-    ...new Map(
-      note.parts.flatMap((part) =>
-        typeof part !== 'string' &&
-        part.reference.base === context.base &&
-        !(part.reference.attachmentId && owned.has(part.reference.attachmentId))
-          ? [
-              [
-                key(part.reference),
-                { hash: part.reference.hash, filename: part.reference.filename },
-              ],
-            ]
-          : [],
-      ),
-    ).values(),
-  ]
-  const linked = new Map<string, Attachment>()
-  const uploading = note.parts.some(
-    (part) => typeof part !== 'string' && part.reference.base !== context.base,
+  const linking = new Map(
+    local
+      .filter((reference) => !ownedFile(reference))
+      .map((reference) => [key(reference), { hash: reference.hash, filename: reference.filename }]),
   )
-  const filenames = note.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.filename]))
   return upload(
     owner,
-    offset,
-    end,
-    replaced,
-    filenames,
+    range,
+    files.map(({ filename }) => filename),
     async (signal) => {
-      if (local.length) {
-        const attachments = await api<Attachment[]>(
+      const linked = new Map<string, Attachment>()
+      if (linking.size) {
+        const created = await api<Attachment[]>(
           `${owner.path}/file-references`,
-          { method: 'POST', body: JSON.stringify({ files: local }), signal },
+          { method: 'POST', body: JSON.stringify({ files: [...linking.values()] }), signal },
           context,
         )
-        local.forEach(
-          (file, index) => attachments[index] && linked.set(key(file), attachments[index]),
-        )
+        for (const [index, key] of [...linking.keys()].entries()) linked.set(key, created[index]!)
       }
-      return loadNoteClipboard<File | Attachment>(note, (reference) => {
-        if (reference.base !== context.base) return loadCanvasFile(reference, signal)
-        const attachment =
-          (reference.attachmentId && owned.get(reference.attachmentId)) ||
-          linked.get(key(reference))
-        if (!attachment) throw new Error('fileTransfer.fileMissing')
-        return Promise.resolve(attachment)
-      })
+      return loadNoteClipboard<File | Attachment>(note, async (reference) =>
+        reference.base === context.base
+          ? (ownedFile(reference) ?? linked.get(key(reference))!)
+          : loadCanvasFile(reference, signal),
+      )
     },
-    insert,
-    uploading,
+    store,
+    local.length < files.length,
   )
 }

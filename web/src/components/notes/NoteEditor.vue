@@ -67,12 +67,14 @@ import {
   clipboardText,
   noteClipboard,
   readNoteClipboard,
+  reusedNoteClipboard,
   NOTE_CLIPBOARD_TYPE,
 } from '../../utils/notes/note-clipboard'
 import { beginCopyFeedback } from '../../composables/copy-feedback'
 import { notify } from '../../composables/notify'
 import type { Attachment } from '../../api/types'
 import NoteSection from './NoteSection.vue'
+import { useUploadTarget } from '../../composables/notes/upload-target'
 import { copyNote } from '../../composables/notes/copy-note'
 import NoteUploadPlaceholder from './NoteUploadPlaceholder.vue'
 import UploadProgress from '../UploadProgress.vue'
@@ -183,7 +185,8 @@ function track(event: EditorEvents['beforeTransaction']) {
   const { transaction, nextState } = event
   if (!transaction.docChanged || nextState.doc === transaction.before) return
   animateSection(event)
-  for (const range of [task.value, selection?.range]) if (range) mapNoteRange(range, transaction)
+  if (task.value && isUploadTarget()) mapNoteRange(task.value, transaction)
+  if (selection) mapNoteRange(selection.range, transaction)
 }
 // A plain plugin, not Tiptap's addDecorations: that builds in state.apply, before the ranges map.
 const appContext = getCurrentInstance()!.appContext
@@ -333,14 +336,7 @@ function insert(value: NoteInsertion) {
   current.view.dispatch(closeHistory(current.state.tr))
   return true
 }
-watch(
-  task,
-  (current, previous) => {
-    if (previous?.insert === insert) previous.insert = undefined
-    if (current) current.insert = insert
-  },
-  { immediate: true, flush: 'sync' },
-)
+const isUploadTarget = useUploadTarget(props.owner, insert)
 // Placeholders are decorations; an empty transaction redraws them.
 watch(task, () => {
   const current = editor()
@@ -365,8 +361,8 @@ function upload(files: File[], range?: NoteRange) {
   if (!current) return
   void uploadNoteAttachment(
     props.owner,
-    file,
     range ?? noteRange(current.state),
+    file,
     props.insertAttachment,
   )
 }
@@ -409,26 +405,28 @@ function paste(event: Pick<ClipboardEvent, 'clipboardData' | 'preventDefault'>) 
       fail('panels.file.uploadBusy')
       return true
     }
-    const { offset, end, replaced } = noteRange(current.state)
+    const range = noteRange(current.state)
     const length = note.parts.reduce(
       (size, part) => size + (typeof part === 'string' ? part.length : 38),
       0,
     )
-    if (serializeNote(current.state.doc.toJSON()).length - (end - offset) + length > NOTE_LIMIT) {
+    if (
+      serializeNote(current.state.doc.toJSON()).length - range.replaced.length + length >
+      NOTE_LIMIT
+    ) {
       fail('panels.note.tooLong')
       return true
     }
-    void pasteNoteAttachments(
-      props.owner,
-      note,
-      offset,
-      end,
-      replaced,
-      (value) => {
-        if (!insert(value)) props.insertAttachment(value)
-      },
-      allAttachments.value,
-    )
+    const reused = reusedNoteClipboard(note, apiContext().base, allAttachments.value)
+    if (reused) insert({ ...reused, ...range })
+    else
+      void pasteNoteAttachments(
+        props.owner,
+        range,
+        note,
+        allAttachments.value,
+        props.insertAttachment,
+      )
     return true
   }
   const current = editor()
@@ -566,7 +564,6 @@ watch(
 )
 onBeforeUnmount(() => {
   dismissPreview?.()
-  if (task.value?.insert === insert) task.value.insert = undefined
 })
 // The editor is not reactive. Each transaction refreshes the toolbar history controls.
 const revision = ref(0)
