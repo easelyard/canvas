@@ -5,6 +5,7 @@ import {
   liveAddServer,
   liveAuthorization,
   liveAuthorize,
+  liveFailure,
   liveRemoveServer,
   liveResetServer,
   liveServers,
@@ -35,7 +36,7 @@ export function useLiveSetup() {
   const working = ref(false)
 
   function failed(reason: unknown) {
-    state.value = { step: 'error', message: errorMessage(reason) }
+    state.value = { step: 'error', message: errorMessage(liveFailure(reason)) }
   }
   /** Lists the servers and shows the one shown before. */
   async function load() {
@@ -82,7 +83,7 @@ export function useLiveSetup() {
       await task()
       return true
     } catch (reason) {
-      notify.error(reason)
+      notify.error(liveFailure(reason))
       return false
     } finally {
       working.value = false
