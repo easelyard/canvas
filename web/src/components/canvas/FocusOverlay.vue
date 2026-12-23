@@ -55,4 +55,8 @@ const { focus, graph } = useCanvasScene()
   border-radius: 0;
   box-shadow: none;
 }
+/* A terminal's keys keep clear of the home indicator themselves. */
+.mobile-layout .card-focus-overlay > :deep(.canvas-card) {
+  padding-bottom: var(--mobile-safe-bottom);
+}
 </style>
