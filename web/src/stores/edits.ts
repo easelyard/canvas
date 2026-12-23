@@ -5,6 +5,12 @@ import { t } from '../plugins/i18n.ts'
 import { notify } from '../composables/notify.ts'
 import type { NoteInsertion } from '../composables/notes/note-uploads.ts'
 import { createTextSaves } from '../composables/notes/text-saves.ts'
+import {
+  composerDrafts,
+  onComposerDrafts,
+  resetComposers,
+  restoreComposerDrafts,
+} from '../composables/terminal/composers.ts'
 import { insertNoteContent, NOTE_LIMIT } from '../utils/notes/note-document.ts'
 import { guardPageExit, pendingWrites } from '../composables/pending-writes.ts'
 import { createLayoutSaves, type LayoutPatch } from '../utils/canvas/layout-saves.ts'
@@ -17,8 +23,9 @@ const LAYOUT_SAVE_DELAY_MS = 450
 export const layoutOwner = (canvasId: string) => `layout:${canvasId}`
 
 /**
- * This browser's unsaved note text and card geometry. Edits apply to the shared
- * canvases at once, are written in the background, and survive a reload of the tab.
+ * This browser's unsaved note text and card geometry. Edits apply to the shared canvases at once and
+ * are written in the background. With the unsaved drafts of composers, they survive a reload of the
+ * tab and the end of the session.
  */
 export const useEditsStore = defineStore('edits', () => {
   const workspace = useWorkspaceStore()
@@ -39,11 +46,10 @@ export const useEditsStore = defineStore('edits', () => {
   let draftBase = ''
   const noteChanged = createEventHook<{ id: string; patch: NotePatch }>()
 
-  /** The unsaved edit of every note that has one. */
-  const noteEdits = () => new Map(noteSaves.ids().map((id) => [id, noteSaves.unsaved(id)!]))
   function checkpoint() {
-    stored.save(draftBase, pendingLayouts, noteEdits())
+    stored.save(draftBase, pendingLayouts, noteSaves.edits(), composerDrafts())
   }
+  onComposerDrafts(checkpoint)
 
   function dropLayout(canvasId: string) {
     clearTimeout(layoutTimers.get(canvasId))
@@ -66,6 +72,7 @@ export const useEditsStore = defineStore('edits', () => {
     for (const [canvasId, nodes] of drafts.layouts)
       for (const [id, patch] of nodes) layoutSaves.set(canvasId, id, patch)
     for (const [id, edit] of drafts.notes) noteSaves.edit(id, edit)
+    restoreComposerDrafts(drafts.composers)
     restored = pendingLayouts.size > 0
   }
   /** After a snapshot is applied: drop work on canvases and cards that no longer exist. */
@@ -194,6 +201,7 @@ export const useEditsStore = defineStore('edits', () => {
     layoutTimers.clear()
     layoutSaves.reset()
     noteSaves.reset()
+    resetComposers()
   }
 
   guardPageExit(pendingWrites)
@@ -203,7 +211,7 @@ export const useEditsStore = defineStore('edits', () => {
     pendingLayouts,
     onNoteChanged: noteChanged.on,
     adopt,
-    noteEdits,
+    noteEdits: noteSaves.edits,
     settle,
     editNote,
     editNoteText,

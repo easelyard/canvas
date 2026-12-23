@@ -5,6 +5,8 @@ import type { LayoutPatch } from './layout-saves.ts'
 export interface PendingEdits {
   layouts: [string, [string, LayoutPatch][]][]
   notes: [string, TextEdit][]
+  /** The drafts of terminals' composers, by terminal. */
+  composers: [string, TextEdit][]
 }
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 
@@ -16,6 +18,7 @@ export function createPendingEdits(storage?: Storage) {
     base: string,
     layouts: Map<string, Map<string, LayoutPatch>>,
     notes: Map<string, TextEdit>,
+    composers: Map<string, TextEdit>,
   ) {
     if (!base) return
     const value: PendingEdits = {
@@ -23,8 +26,11 @@ export function createPendingEdits(storage?: Storage) {
         .filter(([, nodes]) => nodes.size)
         .map(([id, nodes]) => [id, [...nodes]]),
       notes: [...notes],
+      composers: [...composers],
     }
-    const serialized = value.layouts.length || value.notes.length ? JSON.stringify(value) : ''
+    const serialized = Object.values(value).some((edits) => edits.length)
+      ? JSON.stringify(value)
+      : ''
     if (serialized) memory.set(base, serialized)
     else memory.delete(base)
     try {
@@ -39,7 +45,7 @@ export function createPendingEdits(storage?: Storage) {
     canvases: Canvas[],
     unplaced: Pick<NoteCanvasNode, 'id'>[] = [],
   ): PendingEdits {
-    const empty: PendingEdits = { layouts: [], notes: [] }
+    const empty: PendingEdits = { layouts: [], notes: [], composers: [] }
     try {
       const raw = memory.get(base) ?? storage?.getItem(key(base))
       if (!raw) return empty
@@ -78,9 +84,15 @@ export function createPendingEdits(storage?: Storage) {
             { patch, ...(typeof edit.base === 'string' && { base: edit.base }) },
           ])
       }
+      for (const [id, { patch, base }] of value.composers || [])
+        if (typeof patch.content === 'string')
+          empty.composers.push([
+            id,
+            { patch: { content: patch.content }, ...(typeof base === 'string' && { base }) },
+          ])
       return empty
     } catch {
-      return { layouts: [], notes: [] }
+      return { layouts: [], notes: [], composers: [] }
     }
   }
   return { save, read }

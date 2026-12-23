@@ -40,6 +40,8 @@ export function createTextSaves<Stored extends { content: string }>(options: {
   const unsaved = (id: string) =>
     saving.has(id) || waiting.has(id) ? join(saving.get(id)?.edit, waiting.get(id)) : undefined
   const ids = () => [...new Set([...saving.keys(), ...waiting.keys()])]
+  /** What of every text the server has not confirmed. */
+  const edits = () => new Map(ids().map((id) => [id, unsaved(id)!]))
 
   function edit(id: string, change: TextEdit) {
     waiting.set(id, join(waiting.get(id), change))
@@ -118,6 +120,7 @@ export function createTextSaves<Stored extends { content: string }>(options: {
   return {
     ids,
     unsaved,
+    edits,
     edit,
     flush,
     save,

@@ -22,6 +22,7 @@ const canvases: Canvas[] = [
     ],
   },
 ]
+const none = { layouts: [], notes: [], composers: [] }
 function storage() {
   const data = new Map<string, string>()
   return {
@@ -35,25 +36,24 @@ function storage() {
   }
 }
 
-test('pending notes and layout survive reload and remain bound to their original endpoint', () => {
+test('pending notes, layout and composer drafts survive reload and remain bound to their original endpoint', () => {
   const session = storage(),
     drafts = createPendingEdits(session)
   drafts.save(
     'https://first.example',
     new Map([['canvas', new Map([['note', { x: 120 }]])]]),
     new Map([['note', { patch: { title: 'Plan', content: 'Latest' }, base: 'Stored' }]]),
+    new Map([['terminal', { patch: { content: 'make' }, base: '' }]]),
   )
   const restored = createPendingEdits(session)
-  assert.deepEqual(restored.read('https://other.example', canvases), { layouts: [], notes: [] })
+  assert.deepEqual(restored.read('https://other.example', canvases), none)
   assert.deepEqual(restored.read('https://first.example', canvases), {
     layouts: [['canvas', [['note', { x: 120 }]]]],
     notes: [['note', { patch: { title: 'Plan', content: 'Latest' }, base: 'Stored' }]],
+    composers: [['terminal', { patch: { content: 'make' }, base: '' }]],
   })
-  restored.save('https://first.example', new Map(), new Map())
-  assert.deepEqual(createPendingEdits(session).read('https://first.example', canvases), {
-    layouts: [],
-    notes: [],
-  })
+  restored.save('https://first.example', new Map(), new Map(), new Map())
+  assert.deepEqual(createPendingEdits(session).read('https://first.example', canvases), none)
 })
 
 test('missing cards are not recreated or sent to unrelated canvas identities', () => {
@@ -62,8 +62,9 @@ test('missing cards are not recreated or sent to unrelated canvas identities', (
     'https://first.example',
     new Map([['gone', new Map([['note', { x: 120 }]])]]),
     new Map([['removed', { patch: { content: 'Draft' } }]]),
+    new Map(),
   )
-  assert.deepEqual(drafts.read('https://first.example', canvases), { layouts: [], notes: [] })
+  assert.deepEqual(drafts.read('https://first.example', canvases), none)
 })
 
 test('unavailable storage retains drafts in the same page', () => {
@@ -82,6 +83,7 @@ test('unavailable storage retains drafts in the same page', () => {
     'https://first.example',
     new Map(),
     new Map([['note', { patch: { content: 'Draft' } }]]),
+    new Map(),
   )
   assert.equal(drafts.read('https://first.example', canvases).notes[0]?.[1].patch.content, 'Draft')
 })
@@ -93,9 +95,10 @@ test('a note draft survives the removal of its last card, but its geometry does 
     'https://first.example',
     new Map([['canvas', new Map([['note', { width: 700 }]])]]),
     new Map([['note', draft]]),
+    new Map(),
   )
   assert.deepEqual(
     createPendingEdits(session).read('https://first.example', [], [{ id: 'note' }]),
-    { layouts: [], notes: [['note', draft]] },
+    { ...none, notes: [['note', draft]] },
   )
 })
