@@ -193,3 +193,105 @@ const { workspaceInert } = scene.focus
     </div>
   </header>
 </template>
+
+<style scoped>
+.workspace-header {
+  grid-area: header;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  height: var(--app-header-height);
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--scene-line);
+  background-color: var(--window-controls-color);
+  user-select: none;
+}
+.header-brand {
+  flex: none;
+  gap: 0.5rem;
+  margin-right: 0.75rem;
+  font-size: var(--text-xl);
+}
+/* Header density follows its available logical width, including UI zoom. */
+@media (max-width: 53.125rem) {
+  .workspace-header {
+    padding: 0 0.75rem;
+    gap: 0.5rem;
+  }
+}
+@media (max-width: 38.75rem) {
+  .workspace-header {
+    padding: 0 0.5rem;
+  }
+}
+.mobile-layout .workspace-header {
+  padding: var(--ui-safe-top) max(0.5rem, var(--ui-safe-right)) 0 max(0.25rem, var(--ui-safe-left));
+  gap: 0.25rem;
+}
+/* In fullscreen it is the mark and one menu: above the sidebar, or in the drawer's first row. */
+.canvas-fullscreen > .workspace-header {
+  padding-right: 0.75rem;
+  background-color: var(--surface);
+  border-right: 1px solid var(--scene-line);
+  gap: 0;
+}
+.canvas-fullscreen .header-brand {
+  margin-right: 0;
+}
+.canvas-fullscreen > .workspace-header .canvas-menu-trigger {
+  width: 1.75rem;
+  height: 1.75rem;
+  justify-content: center;
+}
+.canvas-fullscreen > .workspace-header .canvas-menu-trigger :deep(svg) {
+  width: 1rem;
+  height: 1rem;
+}
+.sidebar .workspace-header {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The installed app: the header is the window's title bar, clear of the native controls. */
+@media (display-mode: window-controls-overlay) {
+  .app-shell:not(.canvas-fullscreen) > .workspace-header {
+    --controls-left: calc(env(titlebar-area-x, 0px) / var(--ui-zoom));
+    --controls-right: calc(
+      (100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) / var(--ui-zoom)
+    );
+    position: relative;
+    padding-left: max(1rem, calc(var(--controls-left) + 0.5rem));
+    padding-right: max(1rem, calc(var(--controls-right) + 0.5rem));
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  /* Native controls can be shorter than the header. Match their color all the way down. */
+  .app-shell:not(.canvas-fullscreen) > .workspace-header::before {
+    --fade: calc(2 * var(--app-header-height));
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      linear-gradient(
+        to right,
+        var(--chrome) var(--controls-left),
+        transparent calc(var(--controls-left) + min(var(--controls-left), var(--fade)))
+      ),
+      linear-gradient(
+        to left,
+        var(--chrome) var(--controls-right),
+        transparent calc(var(--controls-right) + min(var(--controls-right), var(--fade)))
+      );
+  }
+  .workspace-header :deep(:is(button, a)) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+</style>
