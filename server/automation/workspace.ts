@@ -310,7 +310,7 @@ export class WorkspaceAutomation {
             id,
             'ask',
           )
-        this.records.log(session, undefined, {
+        this.records.log.event(session.id, undefined, {
           event: 'operation',
           operation: kind === 'canvas' ? 'canvases.release' : 'notes.release',
           label: this.records.objectName(id),
@@ -419,7 +419,7 @@ export class WorkspaceAutomation {
     }
     let window = terminal?.target
     const audit = (result: string, objectId = target) => {
-      this.records.log(session, window, {
+      this.records.log.event(session.id, window, {
         event: 'operation',
         operation: permission === 'composer' ? operation : permission,
         objectId: objectId || undefined,

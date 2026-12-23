@@ -4,30 +4,22 @@
 import { randomBytes } from 'node:crypto'
 import {
   AUTOMATION_ACTIVE_MS,
-  AUTOMATION_ROW_CAP_MS,
-  AUTOMATION_ROW_QUIET_MS,
   readableName,
   type AutomationAccess,
-  type AutomationActivityRow,
-  type AutomationDot,
   type AutomationEndReason,
-  type AutomationEvent,
   type AutomationGrant,
-  type AutomationLogRow,
   type AutomationLogTarget,
   type AutomationPrompt,
   type AutomationReleaseReason,
-  type AutomationSessionView,
+  type AutomationSessionSummary,
   type AutomationSummary,
-  type AutomationTerminalView,
   type AutomationTakeover,
   type AutomationPreset,
 } from '../../shared/automation.ts'
 import { newId, isId, type TerminalRef } from '../../shared/ids.ts'
-import type { Page } from '../../shared/paging.ts'
-import type { AutomationSettings } from '../../shared/settings.ts'
 import { continueSequence, nextSequence } from '../sequence.ts'
 import type { Decision, Edit, Permission, Rule } from '../../shared/operations.ts'
+import { AutomationLog, LOG_SCHEMA } from './log.ts'
 import { Refused } from './refused.ts'
 import type { Store } from '../state.ts'
 
@@ -43,42 +35,48 @@ export const AUTOMATION_SCHEMA = [
   // A one-time takeover stays active until released or explicitly denied, including by View.
   'CREATE TABLE IF NOT EXISTS automation_takeovers (terminal_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES automation_sessions(id) ON DELETE CASCADE, taken_at INTEGER NOT NULL, active_at INTEGER NOT NULL, connection TEXT NOT NULL, window TEXT NOT NULL, once INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
   'CREATE TABLE IF NOT EXISTS automation_exclusive (terminal_id TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY(terminal_id))',
-  // A session's timeline: a row's body holds its counts or its event, with the names its terminal
-  // had when it was written.
-  "CREATE TABLE IF NOT EXISTS automation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('activity','event')), started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, body TEXT NOT NULL)",
-  'CREATE INDEX IF NOT EXISTS automation_log_session ON automation_log(session_id, kind, ended_at)',
-  'CREATE INDEX IF NOT EXISTS automation_log_ended ON automation_log(ended_at)',
+  ...LOG_SCHEMA,
   // Sessions that ended, and why, kept while their timeline keeps any row: the page shows them,
   // and a CLI still using one is told why it ended.
   'CREATE TABLE IF NOT EXISTS automation_ended_sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, connection_id TEXT NOT NULL, runtime_id TEXT, terminal_id TEXT, preset TEXT NOT NULL, created_at INTEGER NOT NULL, active_at INTEGER NOT NULL, ended_at INTEGER NOT NULL, reason TEXT NOT NULL)',
 ]
 
-interface SessionRow {
-  id: string
-  name: string
-  connectionId: string
-  runtimeId?: string
-  terminalId?: string
-  pane: string
+/** What the records of a running session and of an ended one share. */
+interface SessionBase extends AutomationSessionSummary {
   preset: AutomationPreset
   createdAt: number
   activeAt: number
+}
+export interface AutomationSession extends SessionBase {
+  pane: string
   /** The server's sequence when it started. */
   seq: number
 }
-const sessionOf = (row: Record<string, unknown>): SessionRow => ({
+/** A session that ended, which the page keeps while its timeline has any row. */
+export interface EndedSession extends SessionBase {
+  endedAt: number
+  reason: AutomationEndReason
+}
+const baseOf = (row: Record<string, unknown>): SessionBase => ({
   id: String(row.id),
   name: String(row.name),
   connectionId: String(row.connection_id),
   ...(row.runtime_id ? { runtimeId: String(row.runtime_id) } : {}),
   ...(row.terminal_id ? { terminalId: String(row.terminal_id) } : {}),
-  pane: String(row.pane),
   preset: row.preset as AutomationPreset,
   createdAt: Number(row.created_at),
   activeAt: Number(row.active_at),
+})
+const sessionOf = (row: Record<string, unknown>): AutomationSession => ({
+  ...baseOf(row),
+  pane: String(row.pane),
   seq: Number(row.seq),
 })
-const sameTarget = (a?: TerminalRef, b?: TerminalRef) => a?.terminalId === b?.terminalId
+const endedOf = (row: Record<string, unknown>): EndedSession => ({
+  ...baseOf(row),
+  endedAt: Number(row.ended_at),
+  reason: row.reason as AutomationEndReason,
+})
 
 /**
  * A session's name: one line of readable text, never empty. Controls, format characters (which
@@ -87,27 +85,6 @@ const sameTarget = (a?: TerminalRef, b?: TerminalRef) => a?.terminalId === b?.te
 export function sessionName(value: string | undefined, fallback: string) {
   return (readableName(value ?? '') || readableName(fallback)).slice(0, 100)
 }
-/** A session that ended, as the page shows it. */
-interface EndedRow extends Omit<SessionRow, 'pane' | 'seq'> {
-  endedAt: number
-  reason: AutomationEndReason
-}
-const endedOf = (row: Record<string, unknown>): EndedRow => ({
-  id: String(row.id),
-  name: String(row.name),
-  connectionId: String(row.connection_id),
-  ...(row.runtime_id ? { runtimeId: String(row.runtime_id) } : {}),
-  ...(row.terminal_id ? { terminalId: String(row.terminal_id) } : {}),
-  preset: row.preset as AutomationPreset,
-  createdAt: Number(row.created_at),
-  activeAt: Number(row.active_at),
-  endedAt: Number(row.ended_at),
-  reason: row.reason as AutomationEndReason,
-})
-/** How many of its newest time windows a session's card shows. */
-const CARD_DOTS = 3
-/** The span a session's recent reads and writes are counted over. */
-const RECENT_MS = 3_600_000
 /** A takeover with the terminal names at the time control began. */
 type HeldWindow = AutomationTakeover & AutomationLogTarget & { once: boolean }
 const logTargetOf = (row: Record<string, unknown>): AutomationLogTarget => ({
@@ -115,6 +92,16 @@ const logTargetOf = (row: Record<string, unknown>): AutomationLogTarget => ({
   connection: String(row.connection),
   window: String(row.window),
 })
+
+const heldOf = (row: Record<string, unknown>): HeldWindow => ({
+  ...logTargetOf(row),
+  sessionId: String(row.session_id),
+  name: String(row.name),
+  takenAt: Number(row.taken_at),
+  once: !!row.once,
+})
+const HELD =
+  'SELECT t.*, s.name FROM automation_takeovers t JOIN automation_sessions s ON s.id=t.session_id'
 
 export class AutomationRecords {
   /** Moves with every change, so the Automation page knows to fetch again. */
@@ -129,7 +116,6 @@ export class AutomationRecords {
    */
   busy: (sessionId: string) => boolean = () => false
 
-  private publishing?: ReturnType<typeof setTimeout>
   /** A publish when a session's last request is a minute old, and it may be idle by then. */
   private settling?: { at: number; timer: ReturnType<typeof setTimeout> }
   /** Why takeovers ended since the service last asked, by terminal ID. */
@@ -137,10 +123,12 @@ export class AutomationRecords {
 
   private readonly store
   private readonly now
+  readonly log: AutomationLog
 
   constructor(store: Store, now: () => number = Date.now) {
     this.store = store
     this.now = now
+    this.log = new AutomationLog(store, now, () => this.touched())
     // Records kept from before a restart stay older than every listing read after it.
     continueSequence(
       Number(this.db.prepare('SELECT MAX(seq) AS seq FROM automation_sessions').get()?.seq ?? 0),
@@ -213,44 +201,54 @@ export class AutomationRecords {
   }
 
   // Sessions.
-  sessions(): SessionRow[] {
+  sessions(): AutomationSession[] {
     return this.db
       .prepare('SELECT * FROM automation_sessions ORDER BY created_at')
       .all()
       .map(sessionOf)
   }
-  session(id: string): SessionRow | undefined {
+  session(id: string): AutomationSession | undefined {
     const row = this.db.prepare('SELECT * FROM automation_sessions WHERE id=?').get(id)
-    return row ? sessionOf(row) : undefined
+    return row && sessionOf(row)
   }
   /** The session as it is now; one that ended meanwhile refuses what was asked of it. */
-  require(id: string): SessionRow {
+  require(id: string): AutomationSession {
     const session = this.session(id)
     if (!session) throw new Refused('automation-session-ended', { because: this.endedBecause(id) })
     return session
   }
   /** The sessions a connection runs. */
-  sessionsOf(connectionId: string): SessionRow[] {
+  sessionsOf(connectionId: string): AutomationSession[] {
     return this.sessions().filter((session) => session.connectionId === connectionId)
   }
+  endedSession(id: string): EndedSession | undefined {
+    const row = this.db.prepare('SELECT * FROM automation_ended_sessions WHERE id=?').get(id)
+    return row && endedOf(row)
+  }
+  /** Ended sessions, the latest to end first. */
+  endedSessions(limit: number, offset: number): EndedSession[] {
+    // A tie on the millisecond is broken by the session's own id, so a page never shifts under
+    // a reader; `rowid` would follow an insertion order nobody chose.
+    return this.db
+      .prepare(
+        'SELECT * FROM automation_ended_sessions ORDER BY ended_at DESC, id DESC LIMIT ? OFFSET ?',
+      )
+      .all(limit, offset)
+      .map(endedOf)
+  }
+  endedCount(): number {
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n)
+  }
   /** Why a session ended, while the page still keeps it. */
-  endedBecause(sessionId: string): AutomationEndReason | undefined {
-    const row = this.db
-      .prepare('SELECT reason FROM automation_ended_sessions WHERE id=?')
-      .get(sessionId)
-    return row ? (row.reason as AutomationEndReason) : undefined
+  endedBecause(id: string): AutomationEndReason | undefined {
+    return this.endedSession(id)?.reason
   }
   /** A new id, of no session that runs or that the page keeps. */
   private newId(): string {
-    for (;;) {
-      const id = newId('session', randomBytes(12))
-      const used = this.db
-        .prepare(
-          'SELECT 1 FROM automation_sessions WHERE id=? UNION ALL SELECT 1 FROM automation_ended_sessions WHERE id=?',
-        )
-        .get(id, id)
-      if (!used) return id
-    }
+    let id
+    do id = newId('session', randomBytes(12))
+    while (this.session(id) || this.endedSession(id))
+    return id
   }
   /**
    * A new session, from a pane (its runtime's address) or from outside any pane (''). Its id is
@@ -262,9 +260,9 @@ export class AutomationRecords {
     runtimeId: string | undefined,
     terminalId: string | undefined,
     pane: string,
-  ): SessionRow {
+  ): AutomationSession {
     const now = this.now()
-    const session: SessionRow = {
+    const session: AutomationSession = {
       id: this.newId(),
       name,
       connectionId,
@@ -291,12 +289,12 @@ export class AutomationRecords {
         now,
         session.seq,
       )
-    this.log(session, undefined, { event: 'start' })
+    this.log.event(session.id, undefined, { event: 'start' })
     this.changed()
     return session
   }
   /** A request used the session: it stays alive, as does any takeover of this window. */
-  active(session: SessionRow, window?: TerminalRef) {
+  active(session: AutomationSession, window?: TerminalRef) {
     const now = this.now()
     this.db.prepare('UPDATE automation_sessions SET active_at=? WHERE id=?').run(now, session.id)
     if (window)
@@ -350,8 +348,7 @@ export class AutomationRecords {
     rules: Array<{ operation: Permission; decision: Decision | null }>,
     terminal?: AutomationLogTarget,
   ) {
-    const session = this.session(id)
-    if (!session) return false
+    if (!this.session(id)) return false
     using transaction = this.store.begin()
     for (const { operation, decision } of rules) {
       if (!decision)
@@ -374,7 +371,7 @@ export class AutomationRecords {
       ) ??
       rules.find(({ operation, decision }) => decision === 'allow' && operation === 'notes.edit') ??
       rules[0]!
-    this.log(session, terminal, {
+    this.log.event(id, terminal, {
       event: 'operation',
       operation,
       label: target ? readableName(terminal?.window ?? this.objectName(target)) : '*',
@@ -389,13 +386,13 @@ export class AutomationRecords {
     const session = this.session(id)
     if (!session || session.preset === preset) return !!session
     this.db.prepare('UPDATE automation_sessions SET preset=? WHERE id=?').run(preset, id)
-    if (log) this.log(session, undefined, { event: 'preset', preset })
+    if (log) this.log.event(id, undefined, { event: 'preset', preset })
     this.changed()
     return true
   }
   /** Ends sessions, releasing their takeovers; says whether any ended. */
   end(
-    matches: (session: SessionRow) => boolean,
+    matches: (session: AutomationSession) => boolean,
     reason: AutomationEndReason,
     publish = true,
   ): boolean {
@@ -403,11 +400,11 @@ export class AutomationRecords {
     if (!ending.length) return false
     using transaction = this.store.begin()
     for (const session of ending) {
-      for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
-        this.log(session, takeover, { event: 'release', reason: 'ended' })
+      for (const takeover of this.takeoversOf(session.id)) {
+        this.log.event(session.id, takeover, { event: 'release', reason: 'ended' })
         this.released.set(takeover.terminalId, 'ended')
       }
-      this.log(session, undefined, { event: 'end', reason })
+      this.log.event(session.id, undefined, { event: 'end', reason })
       // Its grants and takeovers go with its row; the page keeps what it was.
       this.db
         .prepare(
@@ -432,14 +429,12 @@ export class AutomationRecords {
     else this.touched()
     return true
   }
-
   /**
    * Forgets a session the page keeps as history, with everything it did. A session that runs is
    * not history — ending it is what the page offers — and an id it does not keep finds nothing.
    */
   forget(id: string): boolean {
-    const kept = this.db.prepare('SELECT 1 FROM automation_ended_sessions WHERE id=?').get(id)
-    if (!kept) return false
+    if (!this.endedSession(id)) return false
     this.db.prepare('DELETE FROM automation_log WHERE session_id=?').run(id)
     this.db.prepare('DELETE FROM automation_ended_sessions WHERE id=?').run(id)
     this.changed()
@@ -447,9 +442,7 @@ export class AutomationRecords {
   }
   /** Forgets every session the page keeps as history, with their timelines; says how many. */
   forgetHistory(): number {
-    const kept = Number(
-      this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n,
-    )
+    const kept = this.endedCount()
     if (!kept) return 0
     this.db
       .prepare(
@@ -460,6 +453,7 @@ export class AutomationRecords {
     this.changed()
     return kept
   }
+
   // Grants.
   grants(sessionId: string): Array<AutomationGrant & AutomationLogTarget> {
     return this.db
@@ -469,9 +463,11 @@ export class AutomationRecords {
   }
   /** A take grant also lets the session read the window. */
   granted(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
-    return this.grants(sessionId).some(
-      (grant) => sameTarget(grant, window) && (grant.access === access || grant.access === 'take'),
-    )
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM automation_grants WHERE session_id=? AND terminal_id=? AND access IN (?,'take')",
+      )
+      .get(sessionId, window.terminalId, access)
   }
   grant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess) {
     this.insertGrant(sessionId, target, access)
@@ -483,8 +479,7 @@ export class AutomationRecords {
         'INSERT OR IGNORE INTO automation_grants(session_id,terminal_id,access,connection,window) VALUES(?,?,?,?,?)',
       )
       .run(sessionId, target.terminalId, access, target.connection, target.window)
-    const session = this.session(sessionId)
-    if (session) this.log(session, target, { event: 'grant', access })
+    this.log.event(sessionId, target, { event: 'grant', access })
   }
   /**
    * What a session may do on one window, as a person sets it: nothing, reading it, or taking it
@@ -493,7 +488,7 @@ export class AutomationRecords {
   setGrant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess | null) {
     if (!this.session(sessionId)) return false
     using transaction = this.store.begin()
-    const have = this.grants(sessionId).filter((item) => sameTarget(item, target))
+    const have = this.grants(sessionId).filter((item) => item.terminalId === target.terminalId)
     const revoked = have.filter((item) => item.access !== access)
     for (const grant of revoked) this.deleteGrant(sessionId, target, grant.access)
     const add = access && !have.some((item) => item.access === access)
@@ -508,35 +503,28 @@ export class AutomationRecords {
     return revoked
   }
   private deleteGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
-    const session = this.session(sessionId)
-    const grant = this.grants(sessionId).find(
-      (item) => sameTarget(item, window) && item.access === access,
-    )
-    if (!session || !grant) return false
-    this.db
-      .prepare('DELETE FROM automation_grants WHERE session_id=? AND terminal_id=? AND access=?')
-      .run(sessionId, window.terminalId, access)
-    this.log(session, grant, { event: 'grant-revoked', access })
-    return true
+    const row = this.db
+      .prepare(
+        'DELETE FROM automation_grants WHERE session_id=? AND terminal_id=? AND access=? RETURNING *',
+      )
+      .get(sessionId, window.terminalId, access)
+    if (row) this.log.event(sessionId, logTargetOf(row), { event: 'grant-revoked', access })
+    return !!row
   }
 
   // Takeovers.
   takeovers(): HeldWindow[] {
-    return this.db
-      .prepare(
-        'SELECT t.*, s.name FROM automation_takeovers t JOIN automation_sessions s ON s.id=t.session_id ORDER BY t.taken_at',
-      )
-      .all()
-      .map((row) => ({
-        ...logTargetOf(row),
-        sessionId: String(row.session_id),
-        name: String(row.name),
-        takenAt: Number(row.taken_at),
-        once: !!row.once,
-      }))
+    return this.db.prepare(`${HELD} ORDER BY t.taken_at`).all().map(heldOf)
   }
-  takeover(window: TerminalRef): HeldWindow | undefined {
-    return this.takeovers().find((item) => sameTarget(item, window))
+  takeoversOf(sessionId: string): HeldWindow[] {
+    return this.db
+      .prepare(`${HELD} WHERE t.session_id=? ORDER BY t.taken_at`)
+      .all(sessionId)
+      .map(heldOf)
+  }
+  takeover({ terminalId }: TerminalRef): HeldWindow | undefined {
+    const row = this.db.prepare(`${HELD} WHERE t.terminal_id=?`).get(terminalId)
+    return row && heldOf(row)
   }
   /** Why takeovers ended since this was last asked, which the service follows on every change. */
   releasedSince(): ReadonlyMap<string, AutomationReleaseReason> {
@@ -549,7 +537,7 @@ export class AutomationRecords {
    * a person allowed only this take.
    */
   take(
-    session: SessionRow,
+    session: AutomationSession,
     target: AutomationLogTarget,
     once = false,
   ): 'taken' | 'exclusive' | HeldWindow {
@@ -571,7 +559,7 @@ export class AutomationRecords {
           target.window,
           once ? 1 : 0,
         )
-      this.log(session, target, { event: 'take' })
+      this.log.event(session.id, target, { event: 'take' })
       this.changed()
     }
     return 'taken'
@@ -633,8 +621,7 @@ export class AutomationRecords {
     if (!held || (sessionId && held.sessionId !== sessionId)) return false
     this.db.prepare('DELETE FROM automation_takeovers WHERE terminal_id=?').run(window.terminalId)
     this.released.set(window.terminalId, reason)
-    const session = this.session(held.sessionId)
-    if (session) this.log(session, held, { event: 'release', reason })
+    this.log.event(held.sessionId, held, { event: 'release', reason })
     return true
   }
   /** Takeovers whose session has not used the window for this long, oldest first. */
@@ -734,267 +721,4 @@ export class AutomationRecords {
   removeConnection(connectionId: string, reason: 'connection' | 'changed' = 'connection') {
     this.end((session) => session.connectionId === connectionId, reason, false)
   }
-
-  // The log.
-  private settings(): AutomationSettings {
-    return this.store.settings().automation
-  }
-  /** The session's rows of this kind that what it does now may still join, newest first. */
-  private openRows(session: SessionRow, kind: 'activity' | 'event', now: number) {
-    return this.db
-      .prepare(
-        'SELECT id, body FROM automation_log WHERE session_id=? AND kind=? AND ended_at>=? AND started_at>? ORDER BY ended_at DESC, id DESC',
-      )
-      .all(session.id, kind, now - AUTOMATION_ROW_QUIET_MS, now - AUTOMATION_ROW_CAP_MS)
-      .map((row) => ({ id: Number(row.id), body: JSON.parse(String(row.body)) }))
-  }
-  private insertRow(session: SessionRow, kind: 'activity' | 'event', now: number, body: object) {
-    this.db
-      .prepare(
-        'INSERT INTO automation_log(session_id,kind,started_at,ended_at,body) VALUES(?,?,?,?,?)',
-      )
-      .run(session.id, kind, now, now, JSON.stringify(body))
-    this.prune()
-  }
-  private updateRow(id: number, now: number, body: object) {
-    this.db
-      .prepare('UPDATE automation_log SET ended_at=?, body=? WHERE id=?')
-      .run(now, JSON.stringify(body), id)
-  }
-  /**
-   * An authorization event. The same one from the same session on the same terminal within a
-   * row's time window adds to that row's count, whatever came between.
-   */
-  log(session: SessionRow, target: AutomationLogTarget | undefined, event: AutomationEvent) {
-    const now = this.now()
-    const key = (value: object) => JSON.stringify({ ...value, target: undefined, count: undefined })
-    const body = {
-      ...event,
-      ...(target && {
-        target: {
-          terminalId: target.terminalId,
-          connection: target.connection,
-          window: target.window,
-        },
-      }),
-    }
-    const same = this.openRows(session, 'event', now).find(
-      (row) => key(row.body) === key(body) && sameTarget(row.body.target, target),
-    )
-    if (same) this.updateRow(same.id, now, { ...body, count: same.body.count + 1 })
-    else this.insertRow(session, 'event', now, { ...body, count: 1 })
-  }
-  /** A read or a write on a terminal: counted in the session's current row, never its content. */
-  count(session: SessionRow, target: AutomationLogTarget, kind: 'reads' | 'writes') {
-    const now = this.now()
-    const [open] = this.openRows(session, 'activity', now)
-    const terminals: AutomationActivityRow['terminals'] = open?.body.terminals ?? []
-    let entry = terminals.find((item) => sameTarget(item, target))
-    if (!entry)
-      terminals.push(
-        (entry = {
-          terminalId: target.terminalId,
-          connection: target.connection,
-          window: target.window,
-          reads: 0,
-          writes: 0,
-        }),
-      )
-    else Object.assign(entry, { connection: target.connection, window: target.window })
-    entry[kind]++
-    if (open) this.updateRow(open.id, now, { terminals })
-    else this.insertRow(session, 'activity', now, { terminals })
-    this.revision++
-    // A busy session counts many times a second; the page hears of them once a second at most.
-    this.publishing ??= setTimeout(() => {
-      this.publishing = undefined
-      this.store.publish()
-    }, 1000)
-    this.publishing.unref()
-  }
-  /**
-   * Keeps the newest rows within the row and age limits; an ended session goes with its last row.
-   */
-  prune() {
-    const { logRows, logDays } = this.settings()
-    const before = this.now() - logDays * 86_400_000
-    this.db.prepare('DELETE FROM automation_log WHERE ended_at<?').run(before)
-    this.db
-      .prepare(
-        'DELETE FROM automation_log WHERE id IN (SELECT id FROM automation_log ORDER BY ended_at DESC, id DESC LIMIT -1 OFFSET ?)',
-      )
-      .run(logRows)
-    this.db
-      .prepare(
-        'DELETE FROM automation_ended_sessions WHERE id NOT IN (SELECT session_id FROM automation_log)',
-      )
-      .run()
-  }
-  /** A session's timeline, newest first; with `limit`, its newest rows alone. */
-  timeline(sessionId: string, limit = -1): AutomationLogRow[] {
-    return this.db
-      .prepare(
-        'SELECT * FROM automation_log WHERE session_id=? ORDER BY ended_at DESC, id DESC LIMIT ?',
-      )
-      .all(sessionId, limit)
-      .map(
-        (row) =>
-          ({
-            id: Number(row.id),
-            kind: row.kind,
-            from: Number(row.started_at),
-            to: Number(row.ended_at),
-            ...JSON.parse(String(row.body)),
-          }) as AutomationLogRow,
-      )
-  }
-  /** Its reads and writes of the last hour, of every terminal together. */
-  private recent(sessionId: string): { reads: number; writes: number } {
-    const recent = { reads: 0, writes: 0 }
-    for (const row of this.db
-      .prepare(
-        "SELECT body FROM automation_log WHERE session_id=? AND kind='activity' AND ended_at>=?",
-      )
-      .all(sessionId, this.now() - RECENT_MS))
-      for (const item of JSON.parse(String(row.body))
-        .terminals as AutomationActivityRow['terminals']) {
-        recent.reads += item.reads
-        recent.writes += item.writes
-      }
-    return recent
-  }
-  /**
-   * The timeline as time windows: a row joins the window above it when its span touches that
-   * window or comes within the quiet window of it, so a burst of events and counts in one stretch
-   * is one dot however its kinds alternate.
-   */
-  private dots(rows: AutomationLogRow[]): AutomationDot[] {
-    const dots: AutomationDot[] = []
-    for (const row of rows) {
-      const current = dots.at(-1)
-      if (current && row.to >= current.from - AUTOMATION_ROW_QUIET_MS) {
-        current.rows.push(row)
-        current.from = Math.min(current.from, row.from)
-        current.to = Math.max(current.to, row.to)
-      } else dots.push({ id: row.id, from: row.from, to: row.to, rows: [row] })
-    }
-    return dots
-  }
-  /**
-   * Every terminal a session touched, what it may do there now, and what it did. Terminals it was
-   * granted or taken over outside the log's window are still ones it may touch, so its grants and
-   * takeovers are read too; one it only visited keeps its card with no access, to grant again.
-   */
-  private terminals(
-    session: SessionRow | EndedRow,
-    rows: AutomationLogRow[],
-  ): AutomationTerminalView[] {
-    const ended = 'endedAt' in session
-    const found = new Map<string, AutomationTerminalView>()
-    const at = (target: AutomationLogTarget) => {
-      const key = target.terminalId
-      let entry = found.get(key)
-      if (!entry)
-        found.set(
-          key,
-          (entry = {
-            terminalId: target.terminalId,
-            connection: target.connection,
-            window: target.window,
-            access: null,
-            taken: false,
-            exclusive: false,
-            reads: 0,
-            writes: 0,
-            lastAt: session.createdAt,
-          }),
-        )
-      else Object.assign(entry, { connection: target.connection, window: target.window })
-      return entry
-    }
-    for (const row of rows)
-      if (row.kind === 'activity')
-        for (const item of row.terminals) {
-          const entry = at(item)
-          entry.reads += item.reads
-          entry.writes += item.writes
-          entry.lastAt = Math.max(entry.lastAt, row.to)
-        }
-      else if (row.target) at(row.target).lastAt = Math.max(at(row.target).lastAt, row.to)
-    if (!ended) {
-      for (const grant of this.grants(session.id)) at(grant).access = grant.access
-      for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
-        const entry = at(takeover)
-        entry.taken = true
-        entry.once = takeover.once
-        entry.lastAt = Math.max(entry.lastAt, takeover.takenAt)
-      }
-    }
-    for (const entry of found.values()) entry.exclusive = !ended && this.exclusive(entry)
-    return [...found.values()].sort((a, b) => b.lastAt - a.lastAt)
-  }
-  /** A session as the page shows it, with `dots` of its timeline (every one when not said). */
-  private view(session: SessionRow | EndedRow, dots?: number): AutomationSessionView {
-    const ended = 'endedAt' in session
-    const rows = this.timeline(session.id)
-    const timeline = this.dots(rows)
-    return {
-      id: session.id,
-      name: session.name,
-      connectionId: session.connectionId,
-      ...(session.runtimeId ? { runtimeId: session.runtimeId } : {}),
-      ...(session.terminalId ? { terminalId: session.terminalId } : {}),
-      preset: session.preset,
-      rules: this.rules(session.id),
-      createdAt: session.createdAt,
-      activeAt: session.activeAt,
-      ...(ended ? { ended: { at: session.endedAt, reason: session.reason } } : {}),
-      grants: ended ? [] : this.grants(session.id),
-      takeovers: ended
-        ? []
-        : this.takeovers()
-            .filter((item) => item.sessionId === session.id)
-            .map(({ terminalId, sessionId, name, takenAt }) => ({
-              terminalId,
-              sessionId,
-              name,
-              takenAt,
-            })),
-      recent: this.recent(session.id),
-      terminals: this.terminals(session, rows),
-      timeline: dots === undefined ? timeline : timeline.slice(0, dots),
-    }
-  }
-  /**
-   * Sessions a page at a time. Those that run are live state, so all of them are shown, newest
-   * first, on every page; only the ended ones — history, and unbounded — are paged, the latest to
-   * end first. `total` is what the pager counts: the ended sessions.
-   */
-  sessionPage(query: { size: number; page?: number }): Page<AutomationSessionView> {
-    const total = Number(
-      this.db.prepare('SELECT COUNT(*) AS n FROM automation_ended_sessions').get()!.n,
-    )
-    const page = Math.min(Math.max(1, query.page ?? 1), Math.max(1, Math.ceil(total / query.size)))
-    const live = this.db
-      .prepare('SELECT * FROM automation_sessions ORDER BY seq DESC')
-      .all()
-      .map(sessionOf)
-    const ended = this.db
-      // A tie on the millisecond is broken by the session's own id, so a page never shifts under
-      // a reader; `rowid` would follow an insertion order nobody chose.
-      .prepare(
-        'SELECT * FROM automation_ended_sessions ORDER BY ended_at DESC, id DESC LIMIT ? OFFSET ?',
-      )
-      .all(query.size, (page - 1) * query.size)
-      .map(endedOf)
-    return { items: [...live, ...ended].map((item) => this.view(item, CARD_DOTS)), total, page }
-  }
-  /** One session, running or ended, with its whole timeline. */
-  sessionView(id: string): AutomationSessionView | undefined {
-    const live = this.session(id)
-    if (live) return this.view(live)
-    const row = this.db.prepare('SELECT * FROM automation_ended_sessions WHERE id=?').get(id)
-    return row ? this.view(endedOf(row)) : undefined
-  }
 }
-export type AutomationSession = SessionRow

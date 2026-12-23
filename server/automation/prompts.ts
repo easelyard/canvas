@@ -151,8 +151,8 @@ export class Prompts {
   }
 
   private log(session: AutomationSession, { prompt, target }: Pending, answer: AutomationAnswer) {
-    this.records.log(
-      session,
+    this.records.log.event(
+      session.id,
       target,
       prompt.operation
         ? {

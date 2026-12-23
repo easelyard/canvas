@@ -42,6 +42,7 @@ import {
 import { Prompts } from './prompts.ts'
 import { Refused, invalid, missing } from './refused.ts'
 import { Targets, terminalRef, type Resolved } from './targets.ts'
+import { sessionPage, sessionView } from './views.ts'
 import { WorkspaceAutomation } from './workspace.ts'
 import type { LiveService } from '../live.ts'
 import type { RecordingService } from '../recording.ts'
@@ -227,10 +228,10 @@ export class AutomationService implements Disposable {
 
   // What a person does in a browser.
   sessions(query: { size: number; page?: number }) {
-    return this.records.sessionPage(query)
+    return sessionPage(this.records, query)
   }
   sessionView(id: string) {
-    return this.records.sessionView(id)
+    return sessionView(this.records, id)
   }
   setPreset(sessionId: string, preset: AutomationPreset): boolean {
     return this.records.setPreset(sessionId, preset)
@@ -308,7 +309,7 @@ export class AutomationService implements Disposable {
     for (const window of this.records.idleTakeovers(settings.takeoverIdleMinutes * 60_000))
       this.records.release(window, 'idle')
     this.workspace.sweep()
-    this.records.prune()
+    this.records.log.prune()
   }
 
   private readonly unplaced = (canvas: string, id: string) => this.workspace.unplaced(canvas, id)
@@ -503,7 +504,7 @@ export class AutomationService implements Disposable {
     const accepted = answer !== 'deny' && answer !== 'expired' && allowed()
     if (this.records.session(id)) {
       this.records.active(session)
-      this.records.log(session, undefined, {
+      this.records.log.event(session.id, undefined, {
         event: 'operation',
         operation,
         label: target ? this.records.objectName(target) : operation,
@@ -710,7 +711,7 @@ export class AutomationService implements Disposable {
           request.lines,
           signal,
         )
-        this.records.count(this.records.require(session.id), resolved.target, 'reads')
+        this.records.log.count(this.records.require(session.id).id, resolved.target, 'reads')
         return result
       }
       case 'wait': {
@@ -732,7 +733,7 @@ export class AutomationService implements Disposable {
                 request.timeout,
                 signal,
               )
-        this.records.count(this.records.require(session.id), resolved.target, 'reads')
+        this.records.log.count(this.records.require(session.id).id, resolved.target, 'reads')
         return result
       }
       case 'take': {
@@ -763,7 +764,7 @@ export class AutomationService implements Disposable {
         inFlight.sent = true
         inFlight.reads = window
         this.records.active(current, window)
-        this.records.count(current, resolved.target, 'writes')
+        this.records.log.count(current.id, resolved.target, 'writes')
       },
     }
     if (request.action === 'send') {
@@ -820,7 +821,11 @@ export class AutomationService implements Disposable {
           ? 'taken'
           : undefined
     if (!because) return
-    this.records.log(session, resolved.target, { event: 'refused', access: 'take', because })
+    this.records.log.event(session.id, resolved.target, {
+      event: 'refused',
+      access: 'take',
+      because,
+    })
     this.records.touched()
     this.store.publish()
     throw new Refused(`automation-${because}`, this.holderFor(session, window, held))

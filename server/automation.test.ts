@@ -140,7 +140,7 @@ test('reads ask a person, each answer applies as named, and silence denies', asy
   assert.equal(read.code, 1)
   assert.match(read.stderr, /nobody answered/u)
   assert.deepEqual(f.store.snapshot().automation.prompts, [])
-  const expired = f.store.automation
+  const expired = f.store.automation.log
     .timeline(session)
     .find((row) => row.kind === 'event' && row.event === 'answer' && row.answer === 'expired')
   assert.ok(expired, 'its timeline says it expired')
@@ -204,7 +204,7 @@ test('preset from a prompt covers every terminal; only a takeover lets a session
   const waited = await f.run(['terminals', 'wait', f.terminalId('build')])
   assert.deepEqual(JSON.parse(waited.stdout), { ended: true, reason: 'status', status: 'idle' })
 
-  const activity = f.store.automation.timeline(session).find((row) => row.kind === 'activity')
+  const activity = f.store.automation.log.timeline(session).find((row) => row.kind === 'activity')
   assert.deepEqual(
     activity?.kind === 'activity' &&
       activity.terminals.map(({ window, reads, writes }) => [window, reads, writes]),
@@ -799,7 +799,7 @@ test('input is counted where it happens, and whatever stops it after says it wen
   assert.equal(broke.code, 1)
   assert.match(broke.stderr, /sent, then interrupted/u)
   const writes = () =>
-    f.store.automation
+    f.store.automation.log
       .timeline(session)
       .flatMap((row) => (row.kind === 'activity' ? row.terminals : []))
       .reduce((sum, item) => sum + item.writes, 0)

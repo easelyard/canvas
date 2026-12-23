@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AutomationRecords, sessionName } from './records.ts'
+import { sessionPage, sessionView } from './views.ts'
 import type { Connection, Runtime } from '../model.ts'
 import { Store } from '../state.ts'
 import { currentSequence } from '../sequence.ts'
@@ -53,9 +54,8 @@ const listed = (...windows: string[]) => ({
 })
 /** Every session's timeline together, newest first. */
 const logRows = (records: AutomationRecords) =>
-  records
-    .sessionPage({ size: 100 })
-    .items.flatMap((session) => records.timeline(session.id))
+  sessionPage(records, { size: 100 })
+    .items.flatMap((session) => records.log.timeline(session.id))
     .sort((a, b) => b.to - a.to || b.id - a.id)
 const activity = (records: AutomationRecords) =>
   logRows(records).filter((row): row is AutomationActivityRow => row.kind === 'activity')
@@ -79,10 +79,10 @@ test('a session whose end fails half way still runs, and can end later', async (
 test('activity rows gather a session’s reads and writes per terminal: 5 minutes quiet or 1 hour ends one', async (t) => {
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, 'origin', 'origin-pane')
-  records.count(session, target('w1'), 'reads')
+  records.log.count(session.id, target('w1'), 'reads')
   clock.now += 4 * minute
-  records.count(session, target('w1'), 'writes')
-  records.count(session, target('w2'), 'reads')
+  records.log.count(session.id, target('w1'), 'writes')
+  records.log.count(session.id, target('w2'), 'reads')
   assert.equal(activity(records).length, 1)
   assert.deepEqual(
     activity(records)[0]!.terminals.map(({ terminalId, reads, writes }) => [
@@ -97,12 +97,12 @@ test('activity rows gather a session’s reads and writes per terminal: 5 minute
   )
   // A gap of more than five minutes starts a row.
   clock.now += 5 * minute + 1
-  records.count(session, target('w1'), 'reads')
+  records.log.count(session.id, target('w1'), 'reads')
   assert.equal(activity(records).length, 2)
   // A steady stream still ends its row after an hour.
   for (let elapsed = 0; elapsed < 61; elapsed += 4) {
     clock.now += 4 * minute
-    records.count(session, target('w1'), 'reads')
+    records.log.count(session.id, target('w1'), 'reads')
   }
   assert.equal(activity(records).length, 3)
   const [latest, full] = activity(records)
@@ -114,12 +114,12 @@ test('repeated authorization events merge into one row with a count, apart from 
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, undefined, '')
   for (let index = 0; index < 3; index++) {
-    records.log(session, target('w1'), { event: 'answer', access: 'read', answer: 'once' })
+    records.log.event(session.id, target('w1'), { event: 'answer', access: 'read', answer: 'once' })
     clock.now += minute
   }
-  records.log(session, target('w2'), { event: 'answer', access: 'read', answer: 'once' })
-  records.log(session, target('w2'), { event: 'answer', access: 'read', answer: 'deny' })
-  records.count(session, target('w1'), 'reads')
+  records.log.event(session.id, target('w2'), { event: 'answer', access: 'read', answer: 'once' })
+  records.log.event(session.id, target('w2'), { event: 'answer', access: 'read', answer: 'deny' })
+  records.log.count(session.id, target('w1'), 'reads')
   const rows = events(records).filter((row) => row.event === 'answer')
   assert.deepEqual(
     rows.map((row) => [row.target?.terminalId, 'answer' in row && row.answer, row.count]),
@@ -138,12 +138,12 @@ test('the log keeps its newest rows within the row and day limits', async (t) =>
   const session = start(records, 'agent', connection.id, undefined, '')
   for (let index = 0; index < 14; index++) {
     clock.now += 6 * minute
-    records.count(session, target(`w${index}`), 'reads')
+    records.log.count(session.id, target(`w${index}`), 'reads')
   }
   // The start event and four activity rows went over the limit of ten.
   assert.equal(logRows(records).length, 10)
   clock.now += 2 * 86_400_000
-  records.prune()
+  records.log.prune()
   assert.equal(logRows(records).length, 0)
   assert.ok(records.session(session.id), 'a session that runs stays, whatever its rows')
   assert.equal(store.settings().automation.logRows, 10, 'a partial change keeps the other fields')
@@ -294,7 +294,7 @@ test('an ended session stays on the page while its timeline keeps a row, and goe
   const ended = start(records, 'ended', connection.id, 'origin', 'origin-pane')
   clock.now += minute
   records.end((session) => session.id === ended.id, 'end')
-  const view = records.sessionView(ended.id)
+  const view = sessionView(records, ended.id)
   assert.deepEqual(view?.ended, { at: clock.now, reason: 'end' })
   assert.deepEqual(
     view?.timeline.flatMap((dot) => dot.rows).map((row) => row.kind === 'event' && row.event),
@@ -304,11 +304,11 @@ test('an ended session stays on the page while its timeline keeps a row, and goe
   const busy = start(records, 'busy', connection.id, undefined, '')
   for (let index = 0; index < 12; index++) {
     clock.now += 6 * minute
-    records.count(busy, target(`w${index}`), 'reads')
+    records.log.count(busy.id, target(`w${index}`), 'reads')
   }
-  assert.equal(records.sessionView(ended.id), undefined)
+  assert.equal(sessionView(records, ended.id), undefined)
   assert.equal(records.endedBecause(ended.id), undefined)
-  assert.ok(records.sessionView(busy.id))
+  assert.ok(sessionView(records, busy.id))
 })
 
 test('running sessions are all shown, and only ended ones are paged', async (t) => {
@@ -322,54 +322,54 @@ test('running sessions are all shown, and only ended ones are paged', async (t) 
   clock.now += minute
   records.end((session) => session.id === names[2]!.id, 'revoked')
   const page = (number: number) =>
-    records.sessionPage({ size: 1, page: number }).items.map((item) => item.name)
+    sessionPage(records, { size: 1, page: number }).items.map((item) => item.name)
   // Live state never pages: b and d run on every page, above that page's ended session.
   assert.deepEqual(page(1), ['d', 'b', 'c'])
   assert.deepEqual(page(2), ['d', 'b', 'a'])
   // The pager counts the ended sessions alone.
-  assert.equal(records.sessionPage({ size: 1 }).total, 2)
+  assert.equal(sessionPage(records, { size: 1 }).total, 2)
   // More running sessions than a page holds still all show.
   for (const name of ['e', 'f']) {
     clock.now += minute
     start(records, name, connection.id, undefined, '')
   }
   assert.deepEqual(page(2), ['f', 'e', 'd', 'b', 'a'])
-  assert.equal(records.sessionPage({ size: 1 }).total, 2)
+  assert.equal(sessionPage(records, { size: 1 }).total, 2)
 })
 
 test('a card shows a session’s three newest windows, and what it read and wrote in the last hour', async (t) => {
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, undefined, '')
-  records.count(session, target('w1'), 'reads')
-  records.count(session, target('w1'), 'writes')
+  records.log.count(session.id, target('w1'), 'reads')
+  records.log.count(session.id, target('w1'), 'writes')
   records.take(session, target('w1'))
   records.release(window('w1'), 'release', session.id)
   // A burst inside one quiet window is one dot, however many rows it wrote.
-  assert.equal(records.sessionView(session.id)!.timeline.length, 1)
+  assert.equal(sessionView(records, session.id)!.timeline.length, 1)
   for (let step = 0; step < 3; step++) {
     clock.now += 10 * minute
-    records.count(session, target(`w${step + 2}`), 'reads')
+    records.log.count(session.id, target(`w${step + 2}`), 'reads')
   }
-  const [card] = records.sessionPage({ size: 10 }).items
+  const [card] = sessionPage(records, { size: 10 }).items
   assert.equal(card!.timeline.length, 3)
   assert.deepEqual(card!.recent, { reads: 4, writes: 1 })
-  assert.equal(records.sessionView(session.id)!.timeline.length, 4)
+  assert.equal(sessionView(records, session.id)!.timeline.length, 4)
   clock.now += 2 * 60 * minute
-  assert.deepEqual(records.sessionView(session.id)!.recent, { reads: 0, writes: 0 })
+  assert.deepEqual(sessionView(records, session.id)!.recent, { reads: 0, writes: 0 })
 })
 
 test('events that alternate still share one window, and terminals carry what the session did there', async (t) => {
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, undefined, '')
   const w1 = target('w1')
-  records.log(session, w1, { event: 'preset', preset: 'view' })
+  records.log.event(session.id, w1, { event: 'preset', preset: 'view' })
   clock.now += minute
-  records.log(session, w1, { event: 'preset', preset: 'assist' })
+  records.log.event(session.id, w1, { event: 'preset', preset: 'assist' })
   clock.now += minute
-  records.log(session, w1, { event: 'preset', preset: 'view' })
+  records.log.event(session.id, w1, { event: 'preset', preset: 'view' })
   clock.now += minute
-  records.count(session, w1, 'reads')
-  const view = records.sessionView(session.id)!
+  records.log.count(session.id, w1, 'reads')
+  const view = sessionView(records, session.id)!
   // The three preset changes and the read are within the quiet window: one dot, four rows.
   assert.equal(view.timeline.length, 1)
   assert.equal(view.timeline[0]!.rows.length, 4)
@@ -408,14 +408,14 @@ test('reusing a native tab ID never merges terminal activity or transfers access
   const records = store.automation
   const agent = start(records, 'agent', connection.id, undefined, '')
   const first = store.directory.register(runtime.id, 'space', 'one', 'first')
-  records.count(agent, target(first), 'reads')
+  records.log.count(agent.id, target(first), 'reads')
   records.grant(agent.id, target(first), 'take')
   store.directory.remove(first)
   const next = store.directory.register(runtime.id, 'space', 'one', 'new')
-  records.count(agent, target(next), 'writes')
+  records.log.count(agent.id, target(next), 'writes')
   assert.notEqual(first, next)
   assert.deepEqual(records.grants(agent.id), [])
-  const view = records.sessionView(agent.id)!
+  const view = sessionView(records, agent.id)!
   assert.deepEqual(
     view.terminals.map((t) => [t.terminalId, t.reads, t.writes]).sort(),
     [
@@ -437,24 +437,24 @@ test('history is forgotten with its timeline, one session or all; what runs and 
   assert.equal(records.forget(running.id), false)
   assert.ok(records.session(running.id))
   assert.equal(records.forget(first.id), true)
-  assert.equal(records.sessionView(first.id), undefined)
+  assert.equal(sessionView(records, first.id), undefined)
   assert.equal(records.endedBecause(first.id), undefined)
-  assert.deepEqual(records.timeline(first.id), [])
+  assert.deepEqual(records.log.timeline(first.id), [])
   // The other history session and the running one keep everything they did.
   assert.deepEqual(
-    records.timeline(second.id).map((row) => row.kind === 'event' && row.event),
+    records.log.timeline(second.id).map((row) => row.kind === 'event' && row.event),
     ['end', 'start'],
   )
   assert.deepEqual(
-    records.timeline(running.id).map((row) => row.kind === 'event' && row.event),
+    records.log.timeline(running.id).map((row) => row.kind === 'event' && row.event),
     ['start'],
   )
   assert.equal(records.forget(first.id), false, 'already gone')
   assert.equal(records.forgetHistory(), 1)
-  assert.deepEqual(records.timeline(second.id), [])
+  assert.deepEqual(records.log.timeline(second.id), [])
   assert.deepEqual(
-    records.sessionPage({ size: 10 }).items.map((session) => session.id),
+    sessionPage(records, { size: 10 }).items.map((session) => session.id),
     [running.id],
   )
-  assert.equal(records.timeline(running.id).length, 1)
+  assert.equal(records.log.timeline(running.id).length, 1)
 })
