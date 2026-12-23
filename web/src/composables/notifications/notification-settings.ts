@@ -73,19 +73,14 @@ export function playNotificationSound(kind: 'attention' | 'done'): void {
   }
 }
 
-let ringing = false
+const toneSeconds = 0.24
+let bellEnds = 0
 /** A terminal bell: the attention sound, never over a bell still sounding, so a burst rings once. */
 export function playBellSound(): void {
-  if (!canPlayNotificationSound() || ringing) return
-  try {
-    ringing = true
-    playTone(audio!, 'attention', () => {
-      ringing = false
-    })
-  } catch {
-    ringing = false
-    /* Optional audio never interrupts the workspace. */
-  }
+  const now = performance.now()
+  if (now < bellEnds) return
+  bellEnds = now + toneSeconds * 1000
+  playNotificationSound('attention')
 }
 
 function playTone(context: AudioContext, kind: 'attention' | 'done', ended?: () => void) {
@@ -106,7 +101,7 @@ function playTone(context: AudioContext, kind: 'attention' | 'done', ended?: () 
     ended?.()
   }
   tone.start(start)
-  tone.stop(start + 0.24)
+  tone.stop(start + toneSeconds)
 }
 
 /** A one-off preview does not enable future alerts. */
