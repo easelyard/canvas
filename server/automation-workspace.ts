@@ -10,6 +10,7 @@ import {
   type Operation,
   type Permission,
 } from '../shared/operations.ts'
+import { assetCardSize } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
 import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
 import { attachmentToken, attachmentTokens } from '../shared/attachment.ts'
@@ -814,14 +815,7 @@ export class WorkspaceAutomation {
         node = { id, type: 'terminal', ...this.store.windowSize(id), x: 0, y: 0 }
       } else if (args.asset) {
         const asset = this.asset(session, args.asset)
-        node = {
-          id: asset.id,
-          type: 'asset',
-          width: 360,
-          height: 240,
-          x: 0,
-          y: 0,
-        }
+        node = { id: asset.id, type: 'asset', ...assetCardSize, x: 0, y: 0 }
       } else {
         const note = this.store.note(identifier.parse(args.note))
         if (!note) throw missing()
