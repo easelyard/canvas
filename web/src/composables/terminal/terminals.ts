@@ -15,7 +15,7 @@ import {
   sawServerTime,
 } from './terminal-metadata.ts'
 import { clearReadFocus, finishTerminalReadGesture } from './terminal-read-focus.ts'
-import { online, paused, sessions, setState, type Session } from './terminal-session.ts'
+import { online, sessions, setState, type Session } from './terminal-session.ts'
 import { disconnect, terminalVisibilityChanged, windowRemoved } from './terminal-stream.ts'
 import { clearUrls } from './urls.ts'
 import { windowPath } from './terminal-files.ts'
@@ -43,13 +43,11 @@ export function cachedTerminalView(terminalId: string) {
   return session ? { name: session.lastName } : undefined
 }
 /** Request native focus. Only the terminal stream confirms the new pane. */
-export function focusPane(terminalId: string, paneId: string) {
-  const session = sessions.get(terminalId)
-  const bootId = session?.metadata?.bootId
-  if (!session || !bootId || session.state.focusedPaneId === paneId || paused(session)) return
-  if (!session.metadata?.panes.some((pane) => pane.id === paneId)) return
-  return api(
-    `${windowPath(session.target)}/pane-action`,
+export async function focusPane(terminalId: string, paneId: string) {
+  const { bootId, panes } = sessions.get(terminalId)?.metadata ?? {}
+  if (!panes?.some((pane) => pane.id === paneId)) throw new Error(t('terminal.unavailable'))
+  await api(
+    `${windowPath({ terminalId })}/pane-action`,
     {
       method: 'POST',
       body: JSON.stringify({ pane: { paneId, bootId }, command: { action: 'focus' } }),
@@ -57,6 +55,7 @@ export function focusPane(terminalId: string, paneId: string) {
     apiContext(),
   )
 }
+
 /** The workspace's connections changed: forget the removed ones, reconnect the changed ones. */
 export function retainTerminalMetadata(
   runtimeIds: readonly string[],
