@@ -49,9 +49,9 @@ async function pasteNote(session: Session, note: NoteClipboard) {
     const { files, parts } = await loadNoteClipboard(note, (reference) =>
       loadCanvasFile(reference, signal),
     )
-    if (!isCurrentApi(context) || controller.signal.aborted || session.connection !== connection)
-      return
-    if (!acceptsFile(session)) throw new Error('terminal.upload.disconnected')
+    if (!isCurrentApi(context) || controller.signal.aborted) return
+    if (session.connection !== connection || !acceptsFile(session))
+      throw new Error('terminal.upload.disconnected')
     for (const [i, part] of parts.entries())
       if (typeof part === 'string') parts[i] = sectionText(part)
     if (!files.length) return pasteText(session, parts.join(''))
