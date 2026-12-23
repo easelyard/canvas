@@ -385,8 +385,12 @@ test('a build this machine cannot install safely is refused by name', async (t) 
   )
 })
 
-async function startForeground(t: TestContext, machine: Awaited<ReturnType<typeof pairMachine>>) {
-  const child = spawn(process.execPath, cliArgs(['connect'], 'console.log(process.pid)'), {
+async function startForeground(
+  t: TestContext,
+  machine: Awaited<ReturnType<typeof pairMachine>>,
+  hooks = 'console.log(process.pid)',
+) {
+  const child = spawn(process.execPath, cliArgs(['connect'], hooks), {
     cwd: machine.home,
     env: machineEnvironment(machine.home, machine.configDirectory),
   })
@@ -428,6 +432,19 @@ test('a dropped foreground reconnects, then yields to its replacement without re
   assert.equal(server.hellos.filter((hello) => hello.role === 'foreground').length, 3)
   assert.equal(second.exitCode, null)
   assert.equal(server.sockets.clients.size, 1)
+})
+
+test('a foreground connects again when the pings of its connection stop', async (t) => {
+  const server = await machineServer(t, { mode: 'ready' })
+  const machine = await pairMachine(t, server.url)
+  await startForeground(t, machine, hurried)
+  const [socket] = server.sockets.clients
+  for (let count = 0; count < 20; count++) {
+    socket!.ping()
+    await sleep(100)
+  }
+  assert.equal(server.hellos.length, 1, 'a connection that is pinged stays')
+  await once(server.sockets, 'connection', { signal: AbortSignal.timeout(10_000) })
 })
 
 test(

@@ -6,7 +6,7 @@
 import type { Duplex } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import WebSocket, { createWebSocketStream } from 'ws'
-import { CONNECTION_REPLACED } from '../shared/connect.ts'
+import { CONNECTION_REPLACED, HEARTBEAT_MS } from '../shared/connect.ts'
 import type {
   MachineRequest,
   OpenFrame,
@@ -43,7 +43,6 @@ const LIMITS = {
   open: { ms: 15_000, message: 'Connection stream timed out' },
   run: { ms: 60_000, message: 'Connection request timed out' },
 }
-const HEARTBEAT_MS = 30_000
 
 export class ConnectService {
   private readonly foregrounds = new Map<string, Foreground>()

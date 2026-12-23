@@ -6,6 +6,8 @@
 export const CONNECT_PATH = '/api/connect'
 /** Another foreground took over. The displaced process must not reconnect. */
 export const CONNECTION_REPLACED = 4001
+/** How often the server pings a foreground socket; either end takes missed ones for a lost link. */
+export const HEARTBEAT_MS = 30_000
 
 /** What a Canvas build is called: its version, and the CLI bundle it ships. */
 export interface Build {

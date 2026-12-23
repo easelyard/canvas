@@ -2,7 +2,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream } from 'ws'
-import { CONNECTION_REPLACED, CONNECT_PATH, type Build } from '../shared/connect.ts'
+import { CONNECTION_REPLACED, CONNECT_PATH, HEARTBEAT_MS, type Build } from '../shared/connect.ts'
 import {
   alreadyPaired,
   configSchema,
@@ -125,5 +125,13 @@ function serve(socket: WebSocket, config: ConnectConfig, frames: Frames) {
     if (frame.type === 'open') void openStream(frame, config)
     else if (frame.type === 'run') void runOperation(socket, frame)
   })
-  return new Promise<number>((resolve) => socket.once('close', resolve))
+  // A link that breaks silently, as when a laptop sleeps, never closes; its pings only stop.
+  const lost = setTimeout(() => socket.terminate(), 2.5 * HEARTBEAT_MS)
+  socket.on('ping', () => lost.refresh())
+  return new Promise<number>((resolve) =>
+    socket.once('close', (code) => {
+      clearTimeout(lost)
+      resolve(code)
+    }),
+  )
 }
