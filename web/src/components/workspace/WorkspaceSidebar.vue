@@ -20,7 +20,6 @@ import type { FeaturePage } from '../../stores/shell'
 import CanvasNavItem from './CanvasNavItem.vue'
 import { editCanvasName } from '../../composables/workspace/dialogs'
 import SidebarList from './SidebarList.vue'
-import '../../assets/css/sidebar.css'
 
 // Where to go: the working set, every canvas, and the connections behind them.
 const { t } = useI18n()
@@ -268,7 +267,7 @@ async function newCanvas() {
   >
     <template #content>
       <aside id="canvas-sidebar" class="sidebar sidebar-open">
-        <BrandMark :size="24">
+        <BrandMark class="sidebar-brand" :size="20">
           <div class="flex items-center justify-self-end gap-1">
             <slot />
             <UButton
@@ -298,3 +297,161 @@ async function newCanvas() {
     <ReuseNavigation />
   </aside>
 </template>
+
+<style scoped>
+.sidebar {
+  --sidebar-rail: 1.75rem;
+  --sidebar-row: 2rem;
+  --sidebar-icon: 1rem;
+  --sidebar-gap: 0.25rem;
+  grid-area: sidebar;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--scene-line);
+  background-color: var(--surface);
+  user-select: none;
+}
+/* As a drawer the sidebar fills its slideover, with touch-sized rows. */
+.sidebar-open {
+  --sidebar-rail: 2.5rem;
+  --sidebar-row: 2.75rem;
+  height: 100%;
+  border-right: 0;
+  padding: var(--ui-safe-top) max(0.5rem, var(--ui-safe-right)) var(--ui-safe-bottom)
+    max(0.5rem, var(--ui-safe-left));
+}
+/* Fixed rows reserve the same native gutter as the navigation scrollport. */
+.sidebar-brand,
+.sidebar-navigation,
+.sidebar-footer {
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sidebar-brand,
+  .sidebar-navigation,
+  .sidebar-footer {
+    scrollbar-width: thin;
+  }
+}
+.sidebar-brand {
+  flex: none;
+  display: grid;
+  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr) auto;
+  column-gap: var(--sidebar-gap);
+  height: 3.25rem;
+  font-size: var(--text-xl);
+  container-type: inline-size;
+}
+/* Its actions' icons are as large as the mark. */
+.sidebar-brand :deep(svg) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+/* Keep the mark and both actions when the wordmark no longer fits. */
+@container (width < 11.875rem) {
+  .canvas-fullscreen .sidebar-brand :deep(.brand-name) {
+    visibility: hidden;
+  }
+}
+.sidebar-navigation {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0.5rem;
+}
+@property --sidebar-thumb {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+.sidebar:not(.sidebar-open) > .sidebar-navigation {
+  order: -1;
+  padding-inline: 0.25rem;
+  @media (hover: hover) and (forced-colors: none) {
+    @media (prefers-reduced-motion: no-preference) {
+      transition: --sidebar-thumb var(--thumb-fade, calc(var(--duration) * 5)) linear;
+    }
+    &:is(:hover, :focus-visible, :has(:focus-visible)) {
+      --sidebar-thumb: color-mix(in srgb, var(--ui-text-muted) 62%, transparent);
+      --thumb-fade: var(--duration);
+    }
+    &::-webkit-scrollbar-thumb {
+      border-right: 1px solid transparent;
+      background: var(--sidebar-thumb) padding-box;
+    }
+    &::-webkit-scrollbar-thumb:hover {
+      background-color: color-mix(in srgb, var(--ui-text-muted) 67%, transparent);
+    }
+    &::-webkit-scrollbar-thumb:active {
+      background-color: color-mix(in srgb, var(--ui-text-muted) 72%, transparent);
+    }
+    @supports not selector(::-webkit-scrollbar) {
+      scrollbar-color: var(--sidebar-thumb) transparent;
+    }
+  }
+}
+/* Section headers and every row share one height, so a label sits midway
+   between its divider (or the top) and its first row. */
+.nav-section-label,
+.connection-subsection-label {
+  align-items: center;
+  height: var(--sidebar-row);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ui-text-dimmed);
+}
+.nav-section-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-rail);
+  column-gap: var(--sidebar-gap);
+}
+.nav-section-label > button {
+  justify-self: center;
+}
+.connection-subsection-label {
+  display: flex;
+  cursor: grab;
+}
+.connection-subsection-label:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
+/* A label starts where the icons below it do, centred by cap height (as in CanvasNavItem). */
+.nav-section-label > span,
+.connection-subsection-label > span {
+  padding-block: 0.3em;
+  padding-inline-start: calc((var(--sidebar-rail) - var(--sidebar-icon)) / 2);
+  text-box: trim-both cap alphabetic;
+}
+.sidebar-divider {
+  height: 1px;
+  background: var(--scene-line);
+}
+.sidebar-footer {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-rail);
+  align-items: center;
+  gap: var(--sidebar-gap);
+  min-height: 3.5rem;
+  padding: 0.5rem 0.25rem;
+  border-top: 1px solid var(--scene-line);
+}
+.sidebar-open .sidebar-footer {
+  min-height: 3.75rem;
+  padding: 0.25rem 0;
+}
+/* The settings button sits on the same rail as the section buttons and status dots. */
+.sidebar-settings {
+  justify-self: center;
+}
+.sidebar-open .sidebar-settings {
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+</style>

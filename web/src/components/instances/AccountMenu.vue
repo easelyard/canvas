@@ -84,3 +84,41 @@ const items = computed<DropdownMenuItem[][]>(() => [
     </UButton>
   </UDropdownMenu>
 </template>
+
+<style scoped>
+.sidebar-account {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  /* The avatar starts where the navigation icons do. */
+  padding: 0.25rem calc((var(--sidebar-rail) - var(--sidebar-icon)) / 2);
+  border-radius: calc(var(--ui-radius) * 1.5);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+.sidebar-open .sidebar-account {
+  min-height: 2.5rem;
+  font-size: var(--text-sm);
+}
+.sidebar-account:hover,
+.sidebar-account[aria-expanded='true'] {
+  background: color-mix(in oklab, var(--ui-bg-inverted) 10%, transparent);
+}
+.sidebar-avatar {
+  width: calc(var(--sidebar-rail) - 0.25rem);
+  height: calc(var(--sidebar-rail) - 0.25rem);
+}
+.sidebar-account > span:nth-child(2),
+.sidebar-account small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-account small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--ui-text-dimmed);
+}
+</style>

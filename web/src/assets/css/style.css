@@ -54,7 +54,7 @@ body,
   --app-header-height: 3rem;
   height: 100%;
   display: grid;
-  grid-template-columns: var(--sidebar-width, 10.5rem) minmax(0, 1fr);
+  grid-template-columns: 10.5rem minmax(0, 1fr);
   grid-template-rows: var(--app-header-height) minmax(0, 1fr);
   grid-template-areas: 'header header' 'sidebar workspace';
 }

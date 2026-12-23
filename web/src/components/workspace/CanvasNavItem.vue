@@ -247,3 +247,66 @@ const content = computed(() => ({
     </UPopover>
   </div>
 </template>
+
+<style scoped>
+/* An icon, the name and the status, in the columns of the sidebar. */
+.nav-item {
+  display: grid;
+  grid-template-columns: var(--sidebar-rail) minmax(0, 1fr) var(--sidebar-rail);
+  align-items: center;
+  column-gap: var(--sidebar-gap);
+  width: 100%;
+  height: var(--sidebar-row);
+  padding-inline: 0;
+  border-radius: calc(var(--ui-radius) * 1.5);
+  color: var(--ui-text-muted);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+.sidebar-open .nav-item {
+  font-size: var(--text-base);
+}
+.nav-item > :first-child {
+  justify-self: center;
+}
+.nav-item:hover {
+  background: color-mix(in oklab, var(--ui-bg-inverted) 10%, transparent);
+  color: var(--ui-text-toned);
+}
+.nav-item.active {
+  background: color-mix(in srgb, var(--ui-primary) 6%, transparent);
+  color: var(--ui-primary);
+}
+.canvas-nav-name {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  line-height: 1.4;
+}
+/* Center labels by cap height, independent of each font's ascent and descent.
+   Padding keeps descenders and CJK glyphs inside ellipsis clipping. */
+.canvas-nav-name > * {
+  padding-block: 0.3em;
+  text-box: trim-both cap alphabetic;
+}
+.canvas-nav-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Chromium puts a baseline on a whole pixel, so the smaller count, centred on its own, landed a
+   pixel above the icon's centre. The same box with its padding shifted down by 0.05em does not. */
+.canvas-nav-name > .canvas-nav-count {
+  flex: none;
+  padding-block: 0.35em 0.25em;
+  color: var(--ui-text-dimmed);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-nav-status {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+</style>
