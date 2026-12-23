@@ -148,7 +148,7 @@ test('two initial configurations cannot both claim a machine', async (t) => {
 test('a source CLI has no build hash, and a built one hashes its own entry', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'canvas-own-build-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const report = `import { ownBuild } from ${JSON.stringify(import.meta.resolve('./connect.ts'))}\nconsole.log(JSON.stringify(await ownBuild()))\n`
+  const report = `import { ownBuild } from ${JSON.stringify(import.meta.resolve('./internal/socket.ts'))}\nconsole.log(JSON.stringify(await ownBuild()))\n`
   const run = async (extension: '.mjs' | '.mts') => {
     const shim = join(root, `own-build${extension}`)
     await writeFile(shim, report)
