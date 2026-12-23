@@ -48,6 +48,9 @@ export type TerminalStatus = {
   keyboardDeck: boolean
   /** The composer's editor has the keyboard. */
   keyboardComposer: boolean
+  /** A composer's text is on its way to the window, and why the last one did not arrive. */
+  composerSending: boolean
+  composerError?: string
   retryAttempt?: number
   /** The link may be stuck: the card says so and takes no input until it is clear. */
   linkDoubt?: boolean
@@ -60,6 +63,7 @@ export const initialStatus = (): TerminalStatus => ({
   keyboardMode: 'system',
   keyboardDeck: false,
   keyboardComposer: false,
+  composerSending: false,
 })
 /** The layout and the focused pane's readable turn. */
 export interface CompletionFrame {

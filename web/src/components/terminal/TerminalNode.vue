@@ -4,12 +4,11 @@ import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, h, ref, watch } from 'vue'
-import { adjacentCanvas } from '../../utils/canvas/canvas-jump'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UploadProgress from '../UploadProgress.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
-import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
+import TerminalAssets, { loadTimeline } from './TerminalAssets.vue'
 import TerminalDropDown from './TerminalDropDown.vue'
 import { lazySurface } from '../../utils/lazy-surface'
 import CanvasCard from '../canvas/CanvasCard.vue'
@@ -20,10 +19,9 @@ import PaneIndicators from './PaneIndicators.vue'
 import { useDnd } from '../../composables/workspace/dnd'
 import MobileKeyboard from './MobileKeyboard.vue'
 import { statusColor } from '../../utils/status'
-import { useComposer } from '../../composables/terminal/composers'
-import { composerHasContent } from '../../utils/terminal/composer-content'
-import { useAssets } from '../../composables/files/assets'
 import { setCaptureVisible } from '../../composables/terminal/capture'
+import { useCanvasJumps } from '../../composables/canvas/canvas-jumps'
+import { useTerminalPanels } from '../../composables/terminal/terminal-panels'
 import { useCapturedApp } from '../../composables/terminal/captured-app'
 import CaptureToolbar from './CaptureToolbar.vue'
 import CapturedAppView from './CapturedAppView.vue'
@@ -48,13 +46,9 @@ import RecordingStatus from './RecordingStatus.vue'
 import LiveDialog from './LiveDialog.vue'
 import StopRecordingDialog from './StopRecordingDialog.vue'
 import { useRecordingControl } from '../../composables/terminal/recording-control'
-// The editor and the Assets list stay out of the terminal bundle until a card's buttons open them,
-// and each loads with the shape its surface shows meanwhile: a slow chunk never holds it blank.
+// The editor stays out of the terminal bundle until it is opened, and loads with the shape its
+// surface shows meanwhile: a slow chunk never holds it blank.
 const loadComposer = () => import('./TerminalComposer.vue')
-const loadTimeline = () => import('../files/AssetTimeline.vue')
-const AssetTimeline = lazySurface(loadTimeline, () =>
-  h(FeatureSkeleton, { variant: 'row', rows: 3, delay: 0, raised: true }),
-)
 // The composer's frame is the drop-down's, so what it shows while it loads stands where it will.
 const TerminalComposer = lazySurface(loadComposer, () =>
   h(
@@ -79,11 +73,11 @@ const { editing } = scene.layout
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
 const shortcuts = computed(() => [
-  ...(showCanvasJumps.value ? ['previous', 'next'] : []),
+  ...(jumps.value.some(({ possible }) => possible) ? ['previous', 'next'] : []),
   ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
   ...(props.data.focus && !appShowing.value ? ['zoom'] : []),
   ...(canCompose.value ? ['composer'] : []),
-  ...(showAssets.value ? ['assets'] : []),
+  ...(canShowAssets.value ? ['assets'] : []),
   ...(canRecord.value ? ['record'] : []),
 ])
 const {
@@ -98,12 +92,17 @@ const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } 
 const { covered, firstFrame, loading } = useTerminalCover(mounted, props.data)
 const paneShown = useRequestedPane(props.id, mounted)
 const captured = useCapturedApp(props.data.terminalId, mounted)
+const panels = useTerminalPanels(() => props.data, mounted)
+const { canCompose, canShowAssets, draft, unseen } = panels
+const { jumps, jump } = useCanvasJumps(props.id, () => !props.data.focus && !props.data.mobile)
 const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
 const mobilePreview = computed(() => props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => props.data.mobile && props.data.focus)
+const composer = ref<InstanceType<typeof TerminalComposer>>()
+const assetsPanel = ref<InstanceType<typeof TerminalAssets>>()
 const appView = ref<InstanceType<typeof CapturedAppView>>()
 const contentReady = computed(
   () =>
@@ -112,8 +111,7 @@ const contentReady = computed(
 // The content is what the card shows: the app, a panel dropped over the terminal, or the terminal.
 function focusContent() {
   if (appShowing.value) appView.value?.focus()
-  else if (composerOpen.value) composerPanel.value?.focus()
-  else if (assetsOpen.value) assetsDropDown.value?.focus()
+  else if (panels.shown.value) (composer.value ?? assetsPanel.value)?.focus()
   else terminal.value?.focus()
 }
 const { activeElement, windowFocused } = useDocumentFocus()
@@ -189,71 +187,18 @@ const uploadLabel = computed(() => {
       : `${uploadPercent.value}%`
 })
 const label = computed(() => windowLabel(props.data, status.value.focusedPaneId))
-const canvasJumps = computed(() => {
-  if (props.data.focus || props.data.mobile) return []
-  const entries = scene.workspace.windowCanvases(props.id)
-  return (['previous', 'next'] as const).map((direction) => {
-    const target = adjacentCanvas(entries, scene.route.canvasId.value, direction)
-    const action = t(`terminal.action.${direction}Canvas`)
-    return {
-      direction,
-      target,
-      label: target ? t('terminal.action.canvasNamed', { action, name: target.name }) : action,
-    }
-  })
-})
-const showCanvasJumps = computed(() => canvasJumps.value.some((jump) => jump.target))
-// A press has made the card active, so the jump keeps it so; keyboard use keeps button focus.
-function jumpCanvas(direction: 'previous' | 'next', event: MouseEvent) {
-  scene.reveal.jump(props.id, direction, event.detail === 0 ? 'button' : 'content')
-}
 function contentPointerDown(event: PointerEvent) {
   if (mobilePreview.value || closed.value) return
-  if (composerOpen.value) {
+  if (panels.shown.value === 'composer') {
     event.preventDefault()
     event.stopPropagation()
-    closeComposer(true)
+    panels.close(true)
     return
   }
-  closeAssets()
+  panels.close()
   if (event.button === 2 || (props.data.mobile && event.pointerType === 'touch')) return
   terminal.value?.focus()
 }
-// The composer is a window-owned note shown over the terminal; it never resizes the grid.
-const composerTarget = () => ({ terminalId: props.data.terminalId })
-const composer = useComposer(composerTarget)
-const composerOpen = ref(false)
-const composerPanel = ref<InstanceType<typeof TerminalComposer>>()
-// The window's Assets drop down over the terminal like the composer; only one of them is open.
-const assets = useAssets()
-const showAssets = computed(() => assets.enabled.value && !appShowing.value && !closed.value)
-const assetsOpen = ref(false)
-/** Asset pushed to this terminal and opened from its notice, scrolled into view and expanded. */
-const assetsFocus = ref<{ assetId: string }>()
-/** When the list opened: its skeleton counts its wait from here, not from when it mounted. */
-const assetsShownAt = ref(0)
-const assetsUnseen = computed(() => !assetsOpen.value && assets.unseen(props.data.terminalId))
-// On desktop, Assets take keyboard focus until closed.
-const assetsDropDown = ref<{ focus(): void }>()
-function closeAssets(focusTerminal = false) {
-  if (!assetsOpen.value) return
-  assetsOpen.value = false
-  assetsFocus.value = undefined
-  if (focusTerminal && !props.data.mobile) terminal.value?.focus()
-}
-function openAssets(request?: { assetId: string }) {
-  closeComposer()
-  if (!assetsOpen.value) assetsShownAt.value = Date.now()
-  assetsFocus.value = request
-  assetsOpen.value = true
-}
-function toggleAssets() {
-  if (assetsOpen.value) closeAssets(true)
-  else openAssets()
-}
-watch(assetsDropDown, (dropDown) => {
-  if (dropDown && !props.data.mobile) dropDown.focus()
-})
 // If the runtime and channel both went down, a released takeover cannot reach this card.
 watch(
   () => props.data.runtimeOffline && !connected.value,
@@ -263,26 +208,11 @@ watch(
   },
   { immediate: true },
 )
-const canCompose = computed(
-  () =>
-    !appShowing.value &&
-    (kept.value || props.data.runtimeOffline) &&
-    !closed.value &&
-    !mobilePreview.value &&
-    !elsewhere.value &&
-    (!props.data.mobile || props.data.focus),
-)
-const canSendComposer = computed(
-  () => connected.value && !status.value.readOnly && !!props.data.available,
-)
-const composerDraft = computed(
-  () => !composerOpen.value && !composerSending.value && composerHasContent(composer.value.content),
-)
 // A draft or unseen Assets mark their shortcuts, or the menu and its items when they are there;
 // each is read only while its shortcut is offered. A recording marks them as live, a dashcam as on.
 const attention = computed(() => ({
-  ...(canCompose.value && composerDraft.value ? { composer: 'unseen' as const } : {}),
-  ...(showAssets.value && assetsUnseen.value ? { assets: 'unseen' as const } : {}),
+  ...(canCompose.value && draft.value ? { composer: 'unseen' as const } : {}),
+  ...(canShowAssets.value && unseen.value ? { assets: 'unseen' as const } : {}),
   ...(canRecord.value && recording.kind.value !== 'idle'
     ? { record: recording.kind.value === 'dashcam' ? ('on' as const) : ('live' as const) }
     : {}),
@@ -304,58 +234,17 @@ function stopLive() {
 }
 const canRecord = computed(() => !closed.value && !mobilePreview.value)
 const composerLabel = computed(() =>
-  composerDraft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
+  draft.value ? t('terminal.composer.draft') : t('terminal.composer.title'),
 )
-function openComposer() {
-  if (composerOpen.value || !canCompose.value) return
-  closeAssets()
-  composerOpen.value = true
-}
-function closeComposer(focusTerminal = false) {
-  if (!composerOpen.value) return
-  composerOpen.value = false
-  if (props.data.mobile) terminal.value?.composerKeyboard()
-  else if (focusTerminal) terminal.value?.focus()
-}
-function toggleComposer() {
-  if (composerOpen.value) closeComposer(true)
-  else openComposer()
-}
-const composerSending = ref(false),
-  composerError = ref('')
-function sendComposer(id: string, version: number, offset: number, files: string[]) {
-  if (!terminal.value || composerSending.value) return
-  composerSending.value = true
-  composerError.value = ''
-  terminal.value.sendComposer(id, version, offset, files, (error) => {
-    composerSending.value = false
-    composerError.value = error ?? ''
-  })
-}
-watch(canCompose, (value) => {
-  if (!value) closeComposer()
-})
 function toggleKeyboard() {
   if (status.value.keyboardRequested) terminal.value?.blur()
-  else if (composerOpen.value) composerPanel.value?.claimKeyboard()
+  else if (panels.shown.value === 'composer') composer.value?.claimKeyboard()
   else terminal.value?.focus({ keyboard: true })
 }
 // The window's own actions are the ones its row in Connections offers (useWindowActions); the card
 // adds what belongs to its view around them: keyboard, zoom, a new tab beside it, the composer,
 // Assets and recording.
 const terminalMode = computed(() => scene.workspace.settings?.terminalTheme ?? 'dark')
-watch(scene.reveal.terminalAssets, (request) => {
-  if (
-    !request ||
-    (request.mode === 'maximized' ? !props.data.focus : !!props.data.focus) ||
-    elsewhere.value ||
-    request.terminalId !== props.data.terminalId ||
-    !showAssets.value ||
-    mobilePreview.value
-  )
-    return
-  openAssets(request)
-})
 const windowActions = useWindowActions(
   scene,
   () => props.data,
@@ -423,18 +312,18 @@ const menu = computed<DropdownMenuItem[]>(() => [
           slot: 'composer',
           label: t('terminal.composer.title'),
           icon: 'i-lucide-square-pen',
-          onSelect: toggleComposer,
+          onSelect: () => panels.toggle('composer'),
         },
       ]
     : []),
-  ...(composerOpen.value ? (composerPanel.value?.menu ?? []) : []),
-  ...(showAssets.value
+  ...(composer.value?.menu ?? []),
+  ...(canShowAssets.value
     ? [
         {
           slot: 'assets',
           label: t('assets.title'),
           icon: 'i-lucide-package',
-          onSelect: toggleAssets,
+          onSelect: () => panels.toggle('assets'),
         },
       ]
     : []),
@@ -538,14 +427,14 @@ function keepKeyboard(event: PointerEvent) {
         />
       </span>
     </template>
-    <template v-for="jump in canvasJumps" :key="jump.direction" #[jump.direction]>
+    <template v-for="item in jumps" :key="item.direction" #[item.direction]>
       <UButton
-        :class="`card-${jump.direction}-canvas`"
-        :icon="jump.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
-        :disabled="!jump.target"
-        :title="jump.label"
-        :aria-label="jump.label"
-        @click="jumpCanvas(jump.direction, $event)"
+        :class="`card-${item.direction}-canvas`"
+        :icon="item.direction === 'next' ? 'i-lucide-chevron-down' : 'i-lucide-chevron-up'"
+        :disabled="!item.possible"
+        :title="item.label"
+        :aria-label="item.label"
+        @click="jump(item.direction, $event)"
       />
     </template>
     <template #keyboard>
@@ -573,30 +462,30 @@ function keepKeyboard(event: PointerEvent) {
       <UButton
         class="terminal-composer-toggle"
         icon="i-lucide-square-pen"
-        :class="{ 'has-unseen': composerDraft }"
+        :class="{ 'has-unseen': draft }"
         :title="composerLabel"
         :aria-label="composerLabel"
-        :active="composerOpen"
-        :aria-pressed="composerOpen"
+        :active="panels.shown.value === 'composer'"
+        :aria-pressed="panels.shown.value === 'composer'"
         @pointerenter="loadComposer"
         @focus="loadComposer"
         @pointerdown="keepKeyboard"
-        @click="toggleComposer"
+        @click="panels.toggle('composer')"
       />
     </template>
     <template #assets>
       <UButton
         class="terminal-assets-toggle"
         icon="i-lucide-package"
-        :class="{ 'has-unseen': assetsUnseen }"
+        :class="{ 'has-unseen': unseen }"
         :title="t('assets.title')"
         :aria-label="t('assets.title')"
-        :active="assetsOpen"
-        :aria-pressed="assetsOpen"
+        :active="panels.shown.value === 'assets'"
+        :aria-pressed="panels.shown.value === 'assets'"
         @pointerenter="loadTimeline"
         @focus="loadTimeline"
         @pointerdown="keepKeyboard"
-        @click="toggleAssets"
+        @click="panels.toggle('assets')"
       />
     </template>
     <template #record><RecordButton :control="recording" :mobile="data.mobile" /></template>
@@ -651,40 +540,26 @@ function keepKeyboard(event: PointerEvent) {
         <div ref="transitionSurface" class="terminal-transition-surface mica" aria-hidden="true" />
       </CardContent>
       <Transition name="terminal-composer">
-        <TerminalDropDown
-          v-if="assetsOpen && showAssets"
-          ref="assetsDropDown"
-          class="terminal-assets"
-          storage="canvas:assets-height"
-          :label="t('assets.title')"
+        <TerminalAssets
+          v-if="panels.shown.value === 'assets'"
+          ref="assetsPanel"
+          :window="{ runtimeId: data.runtimeId, terminalId: data.terminalId }"
           :mobile="data.mobile"
-          @close="closeAssets(true)"
-        >
-          <AssetTimeline
-            class="terminal-assets-list"
-            compact
-            raised
-            :focus="assetsFocus"
-            :since="assetsShownAt"
-            :window="{ runtimeId: data.runtimeId, terminalId: data.terminalId }"
-          />
-        </TerminalDropDown>
+          :requested="panels.requestedAsset.value"
+          @close="panels.close(true)"
+        />
       </Transition>
       <Transition name="terminal-composer">
         <TerminalComposer
-          v-if="composerOpen && canCompose"
-          ref="composerPanel"
-          :keyboard-open="status.keyboardRequested"
-          :target="composerTarget()"
+          v-if="panels.shown.value === 'composer'"
+          ref="composer"
+          :target="{ terminalId: data.terminalId }"
           :terminal="terminal"
-          :can-send="canSendComposer"
+          :status="status"
+          :can-send="connected && !status.readOnly && data.available"
           :mobile="data.mobile"
-          :error="composerError"
-          :sending="composerSending"
           :read-only="takenOver"
-          @close="closeComposer(true)"
-          @send="sendComposer"
-          @edited="composerError = ''"
+          @close="panels.close(true)"
         />
       </Transition>
       <PaneContextMenu
@@ -823,7 +698,7 @@ function keepKeyboard(event: PointerEvent) {
       :terminal="terminal"
       :status="status"
       :disabled="!data.available || !connected || elsewhere || takenOver"
-      @composer="openComposer"
+      @composer="panels.show('composer')"
     />
   </CanvasCard>
 </template>
@@ -871,10 +746,6 @@ function keepKeyboard(event: PointerEvent) {
   .terminal-composer-leave-active {
     transition: none;
   }
-}
-.terminal-assets .terminal-assets-list {
-  flex: 1;
-  height: auto;
 }
 .terminal-transition-surface {
   position: absolute;

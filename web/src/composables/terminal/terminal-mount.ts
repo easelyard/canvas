@@ -351,13 +351,9 @@ export function mountTerminal(
       return holdInput()
     },
     /** Deliver the stored draft version the user saw; Canvas streams its files to the native inbox. */
-    sendComposer(
-      composer: string,
-      version: number,
-      offset: number,
-      files: string[],
-      done: (error?: string) => void,
-    ) {
+    sendComposer(composer: string, version: number, offset: number, files: string[]) {
+      if (session.state.composerSending) return
+      setState(session, { composerSending: true, composerError: undefined })
       const name =
         files.length === 1
           ? files[0]!
@@ -383,11 +379,15 @@ export function mountTerminal(
           },
           done: (error) => {
             settle()
-            done(error)
+            setState(session, { composerSending: false, composerError: error })
           },
         },
         context,
       )
+    },
+    /** An edited draft leaves the failure of the last send behind. */
+    composerEdited() {
+      if (session.state.composerError) setState(session, { composerError: undefined })
     },
     reconnect() {
       disconnect(session)

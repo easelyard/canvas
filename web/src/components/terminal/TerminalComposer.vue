@@ -16,32 +16,29 @@ import {
   useComposer,
 } from '../../composables/terminal/composers'
 import type { TerminalHandle } from '../../composables/terminal/terminal-mount'
+import type { TerminalStatus } from '../../composables/terminal/terminal-session'
 import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 import { notify } from '../../composables/notify'
 
 const props = defineProps<{
   target: TerminalRef
-  canSend: boolean
-  mobile?: boolean
-  keyboardOpen?: boolean
-  error?: string
-  readOnly: boolean
-  sending: boolean
   terminal?: TerminalHandle
+  status: TerminalStatus
+  canSend: boolean
+  mobile: boolean
+  readOnly: boolean
 }>()
-const emit = defineEmits<{
-  close: []
-  send: [composer: string, version: number, offset: number, files: string[]]
-  edited: []
-}>()
+const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const composer = useComposer(() => props.target)
 const owner = computed(() => composerOwner(props.target))
 const editor = ref<InstanceType<typeof NoteEditor>>()
 const dropDown = ref<InstanceType<typeof TerminalDropDown>>()
-const busy = ref(false)
+const storing = ref(false)
+/** This draft is being stored or sent. */
+const busy = computed(() => storing.value || props.status.composerSending)
 const ready = computed(
-  () => props.canSend && !props.readOnly && !props.sending && !busy.value && !editor.value?.pending,
+  () => props.canSend && !props.readOnly && !busy.value && !editor.value?.pending,
 )
 // On mobile the terminal keyboard controller moves the system IME into the editor in place;
 // a tap on the editor asks for it again after it was refused.
@@ -58,7 +55,7 @@ async function send(offset: number) {
     selected = sectionAt(content, offset)
   if (!composerHasContent(selected.text)) return
   const release = props.terminal?.holdInput()
-  busy.value = true
+  storing.value = true
   try {
     const view = await flushComposer(props.target)
     if (!editor.value || props.readOnly || !props.canSend) return
@@ -67,17 +64,22 @@ async function send(offset: number) {
       return
     }
     editor.value.expectClear(selected)
-    emit('send', view.id, view.version, selected.start, sentFiles(selected.text, view.attachments))
+    props.terminal?.sendComposer(
+      view.id,
+      view.version,
+      selected.start,
+      sentFiles(selected.text, view.attachments),
+    )
     dropDown.value?.revealTerminal()
   } catch (error) {
     notify.error(error)
   } finally {
-    busy.value = false
+    storing.value = false
     release?.()
   }
 }
 watch(
-  () => props.error,
+  () => props.status.composerError,
   (error) => {
     if (error) editor.value?.expectClear()
   },
@@ -100,7 +102,9 @@ onMounted(() => {
   void nextTick(() => {
     if (
       props.readOnly ||
-      (props.mobile && !props.keyboardOpen && composerHasContent(composer.value.content))
+      (props.mobile &&
+        !props.status.keyboardRequested &&
+        composerHasContent(composer.value.content))
     )
       return
     claimKeyboard()
@@ -142,19 +146,21 @@ defineExpose({
         @change="
           (value) => {
             editComposer(target, value)
-            emit('edited')
+            terminal?.composerEdited()
           }
         "
         @flush="saveComposer(target)"
       />
     </div>
-    <p v-if="error" class="terminal-composer-error" role="alert">{{ error }}</p>
+    <p v-if="status.composerError" class="terminal-composer-error" role="alert">
+      {{ status.composerError }}
+    </p>
     <EditorActions
       :read-only="readOnly"
       class="terminal-composer-actions"
       :editor="editor"
       :mobile="mobile"
-      :disabled="sending || busy"
+      :disabled="busy"
     >
       <SaveStatus :owner="owner.key" :size="mobile ? 'lg' : 'sm'" />
     </EditorActions>
