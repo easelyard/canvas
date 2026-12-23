@@ -161,6 +161,6 @@ export async function proxyUpgrade(
   }
 }
 
-export function refuseUpgrade(socket: Duplex, status: '404 Not Found' | '502 Bad Gateway') {
-  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
+export function refuseUpgrade(socket: Duplex, status: `${number} ${string}`) {
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`, () => socket.destroy())
 }

@@ -213,13 +213,11 @@ export class TerminalManager {
   private async entry(terminalId: string) {
     return this.entries.get(terminalId)?.catch(() => undefined)
   }
-  async downloadRecipient(
-    terminalId: string,
-  ): Promise<{ socket: TerminalChannel; isCurrent(): boolean } | undefined> {
+  /** The channel of the browser in control of the window, and whether it still is. */
+  async recipient(terminalId: string) {
     const terminal = await this.entry(terminalId)
-    const socket = terminal?.downloadRecipient()
-    if (!terminal || !socket) return
-    return { socket, isCurrent: () => terminal.downloadRecipient() === socket }
+    const channel = terminal?.recipient()
+    return channel && { channel, isCurrent: () => terminal!.recipient() === channel }
   }
   async paneMap(terminalId: string) {
     return (await this.paneClient(terminalId)).paneMap()

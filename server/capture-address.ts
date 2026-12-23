@@ -54,18 +54,16 @@ export function captureRequestBase(request: IncomingMessage): URL {
   )
 }
 
-/** The authenticated browser supplies the startup command's selected API base.
+/**
+ * The API base an authenticated browser says it uses, for the links of what is opened for it.
  * Later proxy requests use their own ingress headers through captureRequestBase.
  * Both addresses are presentation metadata; the connection target stays loopback.
  */
 export function captureAddress(
-  url: URL,
+  apiBase: string,
   forwardedPrefix: string | string[] | undefined,
-): string | undefined {
-  const bases = url.searchParams.getAll('apiBase')
-  if (!bases.length) return
-  if (bases.length !== 1) throw new Error('Ambiguous Canvas API base')
-  const base = normalizeCapturePublicBase(bases[0])
+): string {
+  const base = normalizeCapturePublicBase(apiBase)
   const prefix = proxyPrefix(forwardedPrefix)
   if (new URL(base).pathname !== prefix + '/')
     throw new Error('Canvas API base does not match the proxy prefix')

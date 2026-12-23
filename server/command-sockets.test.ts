@@ -4,12 +4,10 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { createServer as createHttpServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { duplexPair, type Duplex } from 'node:stream'
-import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import type { Connection, RuntimeConnection } from './model.ts'
 import { connectionRuntime } from './model.ts'
 import { Store } from './state.ts'
@@ -24,10 +22,8 @@ import { ReferenceService, type ReferenceKind } from './references.ts'
 import { readMark } from './sequence.ts'
 import type { EditorAuthority } from '../shared/editor-target.ts'
 import { cliArgs } from '../cli/test-cli.ts'
-import { saveConfig } from '../cli/config.ts'
-import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
-import { buildInfo } from './build-info.ts'
 import { partials, storedBlobs } from './test-blobs.ts'
+import { serveMachine } from './test-machine-endpoint.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
@@ -189,17 +185,19 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       return { ...resourceState, readAt, readSequence }
     },
     runtimeSockets: async () => [nativeSocket],
-    recipient: async (terminalId) => {
-      const window = store.directory.require(terminalId).nativeTabId
-      observations.recipientWindows.push(window)
-      return options.recipientAvailable !== false &&
-        (!options.recipientWindow || options.recipientWindow === window)
-        ? {
-            channel: receiver as never,
-            session: 'authenticated-session',
-            isCurrent: () => receiver.readyState === 1,
-          }
-        : undefined
+    browsers: {
+      recipient: async (terminalId) => {
+        const window = store.directory.require(terminalId).nativeTabId
+        observations.recipientWindows.push(window)
+        return options.recipientAvailable !== false &&
+          (!options.recipientWindow || options.recipientWindow === window)
+          ? {
+              channel: receiver as never,
+              session: 'authenticated-session',
+              isCurrent: () => receiver.readyState === 1,
+            }
+          : undefined
+      },
     },
   })
   const received = (kind: ReferenceKind, id: unknown) =>
@@ -221,61 +219,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     commands.serve(target, host)
     return client
   }
-  /** The machine's endpoint: command sockets authenticate, then one command is served each. */
-  const connected = new Set<WebSocket>()
-  const endpoint = join(root, 'connect.sock')
-  const server = createHttpServer((_request, response) => response.writeHead(404).end())
-  const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 128 * 1024 })
-  sockets.on('connection', (socket) => {
-    connected.add(socket)
-    socket.once('close', () => connected.delete(socket))
-    let owner: Connection | undefined
-    const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
-    timer.unref()
-    const receive = (data: Buffer, binary: boolean) => {
-      let frame: Record<string, unknown>
-      try {
-        if (binary) throw new Error()
-        frame = JSON.parse(data.toString())
-      } catch {
-        return socket.close(1008, 'Authentication required')
-      }
-      if (!owner) {
-        if (frame.type !== 'auth' || typeof frame.token !== 'string')
-          return socket.close(1008, 'Authentication required')
-        owner = store.access.connectionForToken(frame.token)
-        if (!owner) return socket.close(1008, 'Connection token rejected')
-        timer.refresh()
-        return
-      }
-      if (frame.type !== 'hello' || frame.role !== 'command')
-        return socket.close(1008, 'Invalid hello')
-      socket.off('message', receive)
-      clearTimeout(timer)
-      // A source CLI has no bundle hash, so every build is the server's build.
-      const ready: ReadyFrame = {
-        type: 'ready',
-        server: { version: buildInfo.version, hash: '' },
-        connection: { id: owner.id, name: owner.name },
-      }
-      socket.send(JSON.stringify(ready))
-      commands.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
-    }
-    socket.on('message', receive)
-    socket.once('close', () => clearTimeout(timer))
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(endpoint, () => {
-      server.off('error', reject)
-      resolve()
-    })
-  })
-  const token = store.access.issueConnectionToken(connection.id)
-  await saveConfig(
-    { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
-    join(config, 'canvas', 'connect.json'),
-  )
+  const machine = await serveMachine({ root, config, store, connection, commands })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -295,9 +239,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     downloads.close()
     references.close()
     captures.close()
-    for (const socket of connected) socket.terminate()
-    await new Promise<void>((resolve) => sockets.close(() => resolve()))
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await machine.close()
     for (const socket of served) socket.destroy()
     await assets.close()
     store.close()

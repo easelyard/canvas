@@ -1,48 +1,44 @@
-import { randomBytes } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
-import { serveCanvasStatic } from './static.ts'
 import { Hono } from 'hono'
-import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
-import { connectionKey, type Connection } from './model.ts'
-import { Store } from './state.ts'
-import { terminalMode } from './transport.ts'
-import { createApp } from './app.ts'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
+import type { CanvasNotification } from '../shared/notification.ts'
 import { AccountStore } from './account.ts'
-import { CompletionReads } from './completion-reads.ts'
-import { TerminalManager } from './terminals.ts'
-import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
-import { authenticateWebSocket } from './websocket-auth.ts'
-import { serveTerminalChannels, TerminalSocket, type TerminalChannel } from './terminal-channels.ts'
-import { followTopology, snapshot, runtimeSockets, terminalControl } from './runtimes.ts'
-import { ConnectionWatchers } from './connection-watchers.ts'
-import { CommandSockets, MAX_HEADER } from './command-sockets.ts'
-import { DownloadService } from './downloads.ts'
-import { ReferenceService } from './references.ts'
-import { AutomationService } from './automation/service.ts'
+import { createApp } from './app.ts'
 import { AssetStore } from './assets.ts'
-import { UploadService } from './uploads.ts'
-import { WindowFileService } from './window-files.ts'
-import { UrlForwardService } from './url-forward.ts'
+import { allowedOrigin, parseAllowedOrigins } from './auth.ts'
+import { AutomationService } from './automation/service.ts'
+import { BrowserSockets } from './browser-sockets.ts'
 import { CaptureService } from './capture.ts'
-import { captureAddress } from './capture-address.ts'
+import { bundled } from './cli-payload.ts'
+import { CommandSockets, MAX_HEADER } from './command-sockets.ts'
+import { CompletionReads } from './completion-reads.ts'
+import { ConnectService } from './connect.ts'
+import { ConnectionWatchers } from './connection-watchers.ts'
+import { DownloadService } from './downloads.ts'
+import { refuseUpgrade } from './http-proxy.ts'
+import { releaseConnection } from './lifecycle.ts'
+import { LiveService } from './live.ts'
+import { announceLogging, log, watchEventLoop } from './log.ts'
+import { MachineSockets } from './machine-sockets.ts'
+import { Machines, setMachines } from './machine.ts'
 import { OriginPreviewService } from './origin-preview.ts'
 import { RecordingService } from './recording.ts'
-import { LiveService } from './live.ts'
-import type { CanvasNotification } from '../shared/notification.ts'
-import { captureToolbarHeight, type CaptureState } from '../shared/capture.ts'
-import { sendComposer } from './composer-send.ts'
-import { buildInfo } from './build-info.ts'
-import { announceLogging, log, watchEventLoop } from './log.ts'
-import { logIdentifier } from '../shared/log-line.ts'
-import { ConnectService } from './connect.ts'
-import { Machines, setMachines } from './machine.ts'
-import { releaseConnection } from './lifecycle.ts'
-import { bundled, cliPayload } from './cli-payload.ts'
-import type { Build, ReadyFrame, UpgradeFrame } from '../shared/connect.ts'
+import { ReferenceService } from './references.ts'
+import { followTopology, runtimeSockets, snapshot, terminalControl } from './runtimes.ts'
+import { Store } from './state.ts'
+import { serveCanvasStatic } from './static.ts'
+import { TerminalManager } from './terminals.ts'
+import { terminalMode } from './transport.ts'
+import { UploadService } from './uploads.ts'
+import { UrlForwardService } from './url-forward.ts'
+import { WindowFileService } from './window-files.ts'
+
 const hosts = [
   ...new Set(
     (process.env.CANVAS_HOST ?? '127.0.0.1')
@@ -60,7 +56,7 @@ const store = new Store(join(dataDir, 'canvas.db'))
 terminalMode.set(store.settings().terminalTheme)
 store.on('terminal-theme', (mode) => terminalMode.set(mode))
 const connect = new ConnectService()
-const machine = new Machines({
+const machines = new Machines({
   store,
   connect,
   host: machineHost(hosts),
@@ -68,7 +64,7 @@ const machine = new Machines({
   log: (event, fields) =>
     log('connection', event as Parameters<typeof log>[1], fields as Parameters<typeof log>[2]),
 })
-setMachines(machine)
+setMachines(machines)
 const urlForwards = new UrlForwardService(store)
 const captures = new CaptureService(store, {
   onChange: (terminalId) => {
@@ -99,7 +95,7 @@ terminals.listingChanges.subscribe((connectionId) => watchers.refresh(connection
 store.on('change', (normalGeometryChanged: boolean) => {
   if (normalGeometryChanged) terminals.refreshNormalSizes()
   watchers.sync()
-  machine.sync()
+  machines.sync()
 })
 // An Asset's arrival is a notice like any other: one channel says everything worth interrupting for.
 store.on('asset-push', (notice: Omit<CanvasNotification, 'id'>) => terminals.announce(notice))
@@ -112,8 +108,8 @@ const recordings = new RecordingService({
 void recordings.resume()
 // Live streams to asciinema servers, held as a recording is: by the window, without a browser.
 const live = new LiveService({ store, terminals })
-// A session holding a window locks every browser's input to it, and its recording marks that.
 const uploads = new UploadService(terminals, store)
+// A session holding a window locks every browser's input to it, and its recording marks that.
 const automation = new AutomationService({
   store,
   snapshot,
@@ -124,33 +120,21 @@ const automation = new AutomationService({
   follow: followTopology,
 })
 const originPreviews = new OriginPreviewService(store, captures)
-/** The session each terminal socket signed in with, and what each of its channels serves. */
-const socketSessions = new WeakMap<WebSocket, string>()
-const machineSockets = new WeakMap<WebSocket, string>()
-const channels = new WeakMap<TerminalChannel, { session: string; captureBase?: string }>()
 const downloads = new DownloadService(assets)
 const references = new ReferenceService({ urlForwards })
+const browsers = new BrowserSockets({ store, assets, terminals, uploads, references })
 const commands = new CommandSockets({
   store,
   assets,
   automation,
+  browsers,
   captures,
   downloads,
   references,
   snapshot,
   runtimeSockets,
-  recipient: async (terminalId) => {
-    const recipient = await terminals.downloadRecipient(terminalId)
-    const browser = recipient && channels.get(recipient.socket)
-    return (
-      browser && {
-        ...browser,
-        channel: recipient.socket,
-        isCurrent: () => store.access.hasSession(browser.session) && recipient.isCurrent(),
-      }
-    )
-  },
 })
+const machineSockets = new MachineSockets({ store, connect, commands })
 const windowFiles = new WindowFileService({ store, assets, terminals, downloads })
 const allowedOrigins = parseAllowedOrigins(process.env.CANVAS_ALLOWED_ORIGINS)
 const app = createApp(store, account, terminals, {
@@ -162,9 +146,9 @@ const app = createApp(store, account, terminals, {
   previewFile: (ticket, session, publicBase) =>
     originPreviews.open(downloads.staged(ticket, session)?.origin, session, publicBase),
   closeOpenCommands: (connectionId) => {
-    machine.stop(connectionId)
+    machines.stop(connectionId)
     // Retire the foreground, command and stream sockets together, including pending handshakes.
-    for (const ws of wss.clients) if (machineSockets.get(ws) === connectionId) ws.terminate()
+    machineSockets.closeConnection(connectionId)
     releaseConnection(connectionId)
     uploads.closeConnection(connectionId)
     windowFiles.closeConnection(connectionId)
@@ -208,19 +192,9 @@ const requestListener = getRequestListener(app.fetch)
 // A command socket's first message is its whole header line, which may use the full allowance.
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_HEADER + 64 * 1024 })
 let stopping = false
-/** Ends a socket whose session ended; true if it did. */
-function endExpired(ws: WebSocket) {
-  const session = socketSessions.get(ws)
-  if (session === undefined || store.access.hasSession(session)) return false
-  ws.close(1008, 'Session expired')
-  ws.terminate()
-  return true
-}
-store.on('sessions', () => {
-  for (const ws of wss.clients) endExpired(ws)
-})
 const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) if (!endExpired(ws) && ws.readyState === 1) ws.ping()
+  browsers.endExpired()
+  for (const ws of wss.clients) if (ws.readyState === 1) ws.ping()
 }, 30_000)
 heartbeat.unref()
 /** The address machines reach this server at: loopback when bound, else the first real address. */
@@ -234,110 +208,9 @@ function machineHost(hosts: string[]) {
   return chosen.includes(':') ? `[${chosen}]` : chosen
 }
 
-let connectBuild: Promise<Build> | undefined
-const serverBuild = () =>
-  (connectBuild ??= cliPayload().then(({ hash }) => ({ version: buildInfo.version, hash })))
-
-const sameBuild = (client: Build, server: Build) =>
-  client.hash ? client.hash === server.hash : !bundled
-
-/** One `/api/connect` socket: auth, then either a foreground session, a command, or a stream. */
-function serveConnectSocket(ws: WebSocket) {
-  let connection: Connection | undefined
-  const timer = setTimeout(() => ws.close(1008, 'Authentication required'), 5_000)
-  timer.unref()
-  // A protocol error here ends this machine link, never the server.
-  ws.on('error', () => {})
-  const receive = (data: Buffer, binary: boolean) => {
-    let frame: Record<string, unknown>
-    try {
-      if (binary) throw new Error()
-      const parsed: unknown = JSON.parse(data.toString())
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error()
-      frame = parsed as Record<string, unknown>
-    } catch {
-      return ws.close(1008, 'Authentication required')
-    }
-    if (!connection) {
-      if (frame.type !== 'auth' || typeof frame.token !== 'string')
-        return ws.close(1008, 'Authentication required')
-      connection = store.access.connectionForToken(frame.token)
-      if (!connection) return ws.close(1008, 'Connection token rejected')
-      machineSockets.set(ws, connection.id)
-      timer.refresh()
-      return
-    }
-    if (frame.type === 'stream') {
-      ws.off('message', receive)
-      clearTimeout(timer)
-      if (typeof frame.id !== 'string' || !connect.acceptStream(connection.id, frame.id, ws))
-        ws.close(1008, 'Stream rejected')
-      return
-    }
-    if (frame.type === 'hello') {
-      ws.off('message', receive)
-      clearTimeout(timer)
-      void hello(connection, ws, frame).catch(() => ws.close(1011, 'Canvas failed'))
-      return
-    }
-    ws.close(1008, 'Authentication required')
-  }
-  ws.on('message', receive)
-  ws.once('close', () => clearTimeout(timer))
-}
-
-/** A machine says what it runs: this build (a session or command), or one to replace itself with. */
-async function hello(connection: Connection, ws: WebSocket, frame: Record<string, unknown>) {
-  const server = await serverBuild()
-  // The machine may have gone while the build was read: nothing is registered for a dead link.
-  if (ws.readyState !== WebSocket.OPEN) return
-  const build = frame.build as Build | undefined
-  if (
-    !build ||
-    typeof build.version !== 'string' ||
-    typeof build.hash !== 'string' ||
-    !['foreground', 'command'].includes(frame.role as string)
-  )
-    return ws.close(1008, 'Invalid hello')
-  if (!sameBuild(build, server)) {
-    const upgrade: UpgradeFrame = { type: 'upgrade', server }
-    ws.send(JSON.stringify(upgrade))
-    const stream = await connect.offer(
-      ws,
-      connection.id,
-      { kind: 'bundle' },
-      {
-        timeoutMs: 30_000,
-      },
-    )
-    stream.end((await cliPayload()).bytes)
-    return
-  }
-  const ready: ReadyFrame = {
-    type: 'ready',
-    server,
-    connection: { id: connection.id, name: connection.name },
-  }
-  // The socket is taken over before the machine is told to speak: nothing it sends can fall
-  // between the answer and its reader.
-  if (frame.role === 'foreground') {
-    connect.register(connection.id, ws)
-    ws.send(JSON.stringify(ready))
-    return
-  }
-  const stream = createWebSocketStream(ws, { autoDestroy: true })
-  ws.send(JSON.stringify(ready))
-  commands.serve(connection, stream)
-}
-
-const upgrade = (
-  request: import('node:http').IncomingMessage,
-  socket: import('node:stream').Duplex,
-  head: Buffer,
-) => {
+function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
   if (stopping) {
-    socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
-    socket.destroy()
+    refuseUpgrade(socket, '503 Service Unavailable')
     return
   }
   if (
@@ -352,114 +225,15 @@ const upgrade = (
     socket.destroy()
     return
   }
-  const connect = url.pathname === '/api/connect'
-  if (!connect) {
-    const origin = request.headers.origin
-    if (!origin || !allowedOrigin(origin, `http://${request.headers.host}`, allowedOrigins)) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
-      socket.destroy()
-      return
-    }
-  }
-  if (!connect && url.pathname !== '/api/terminal') {
-    socket.destroy()
-    return
-  }
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    if (connect) {
-      serveConnectSocket(ws)
-      return
-    }
-    // Before anything else listens, so that it counts the authentication.
-    const link = new TerminalSocket(ws, socket)
-    authenticateWebSocket(
-      ws,
-      (token) => store.access.hasSession(token),
-      (token) => {
-        let captureBase: string | undefined
-        try {
-          captureBase = captureAddress(url, request.headers['x-forwarded-prefix'])
-        } catch {
-          ws.close(1008, 'Invalid Canvas API base')
-          return
-        }
-        socketSessions.set(ws, token)
-        serveTerminalChannels(
-          link,
-          (channel, terminalId) => openWindowChannel(channel, terminalId, token, captureBase),
-          logSocket(link, request),
-        )
-      },
-    )
-  })
+  const accept = (serve: (ws: WebSocket) => void) => wss.handleUpgrade(request, socket, head, serve)
+  if (url.pathname === '/api/connect') return accept((ws) => machineSockets.serve(ws))
+  const { origin, host } = request.headers
+  if (!origin || !allowedOrigin(origin, `http://${host}`, allowedOrigins))
+    return refuseUpgrade(socket, '401 Unauthorized')
+  if (url.pathname === '/api/terminal') accept((ws) => browsers.serve(ws, request))
+  else socket.destroy()
 }
-/** Logs a socket's life under an identifier of its own, with the address it came from. */
-function logSocket(link: TerminalSocket, request: IncomingMessage) {
-  const socket = logIdentifier(randomBytes(4).toString('hex'))
-  // Behind a proxy the first forwarded hop is the browser. It is only ever logged.
-  const forwarded = String(request.headers['x-forwarded-for'] ?? '')
-    .split(',')[0]!
-    .trim()
-  const address = logIdentifier(forwarded || request.socket.remoteAddress || '')
-  log('link', 'socket', { socket, address, state: 'open' })
-  link.send({ type: 'hello', socket, version: buildInfo.version, revision: buildInfo.revision })
-  link.ws.once('close', (code) => log('link', 'socket', { socket, address, state: 'close', code }))
-  return socket
-}
-/** Attaches a window to a channel of an authenticated socket. */
-function openWindowChannel(
-  channel: TerminalChannel,
-  terminalId: string,
-  session: string,
-  captureBase?: string,
-) {
-  // A tab left open may name a runtime that is gone: it is told so, and the server goes on.
-  const target = store.directory.find(terminalId)
-  const resolved = target && store.resolveRuntime(target.runtimeId)
-  const connection = resolved?.connection
-  const runtime = resolved?.runtime
-  if (!connection || !runtime) {
-    channel.send({ type: 'status', status: 'error', error: 'Connection not found' })
-    channel.close()
-    return
-  }
-  const current = () => {
-    const now = store.directory.find(terminalId) && store.resolveRuntime(runtime.id)?.connection
-    return !!now && connectionKey(now) === connectionKey(connection)
-  }
-  channels.set(channel, { session, captureBase })
-  channel.once('close', () => uploads.disconnected(channel))
-  channel.on('message', (message) => {
-    if (!store.access.hasSession(session)) return
-    const id = message.id
-    if (message.type === 'upload-begin') {
-      if (current())
-        void uploads.begin(connection, runtime, terminalId, channel, session, {
-          id: message.id,
-          files: message.files,
-          parts: message.parts,
-        })
-    } else if (message.type === 'composer-send') {
-      if (current())
-        void sendComposer(store, assets, uploads, terminalId, channel, session, {
-          id: message.id,
-          composer: message.composer,
-          version: message.version,
-          offset: message.offset,
-        })
-    } else if (typeof id !== 'string') return
-    else if (message.type === 'upload-cancel') uploads.cancel(channel, id)
-    else if (message.type === 'upload-failed') uploads.failed(channel, id)
-    else if (message.type === 'directory-received')
-      references.received('directory', id, channel, session)
-    else if (message.type === 'url-received') references.received('url', id, channel, session)
-  })
-  channel.send({ type: 'status', status: 'connecting' })
-  void terminals.connect(terminalId, channel).catch((error) => {
-    channel.send({ type: 'status', status: 'error', error: error.message })
-    channel.close()
-  })
-}
+
 announceLogging()
 const eventLoop = watchEventLoop()
 const servers = hosts.map((host) => {
@@ -483,7 +257,7 @@ const servers = hosts.map((host) => {
   return server
 })
 // Machines connect to a server that is already listening.
-machine.sync()
+machines.sync()
 async function stop() {
   if (stopping) return
   stopping = true
@@ -504,7 +278,7 @@ async function stop() {
   downloads.close()
   references.close()
   await assets.close()
-  machine.close()
+  machines.close()
   connect.close()
   releaseConnection()
   store.emit('close')

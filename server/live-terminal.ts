@@ -184,7 +184,8 @@ export class LiveTerminal {
   // Keyboard input typed during a paced paste follows the complete paste.
   private pasting?: Promise<void>
   controller?: TerminalChannel
-  private downloadController?: TerminalChannel
+  /** The controller, once a person took control: the first to join only has it by default. */
+  private focusedChannel?: TerminalChannel
   private idle?: ReturnType<typeof setTimeout>
   /** Recording and live stream owners keep a terminal open without viewers. */
   private readonly holders = new Set<(removed: boolean) => void>()
@@ -409,8 +410,9 @@ export class LiveTerminal {
       (!this.maximized || (!this.maximized.releasing && this.maximized.owner === ws))
     )
   }
-  downloadRecipient(): TerminalChannel | undefined {
-    const ws = this.downloadController
+  /** The browser a person uses the window in, which gets what its programs open. */
+  recipient(): TerminalChannel | undefined {
+    const ws = this.focusedChannel
     return ws &&
       ws === this.controller &&
       ws.readyState === 1 &&
@@ -531,7 +533,7 @@ export class LiveTerminal {
       lease: this.presentationRevision,
     }
     this.controller = ws
-    this.downloadController = ws
+    this.focusedChannel = ws
     for (const [client, view] of this.clients) {
       if (client !== ws) {
         this.pause(client)
@@ -572,7 +574,7 @@ export class LiveTerminal {
       silent: previous.takenAt ? Date.now() - previous.takenAt : undefined,
     })
     if (this.controller === previous) this.controller = ws
-    if (this.downloadController === previous) this.downloadController = ws
+    if (this.focusedChannel === previous) this.focusedChannel = ws
     if (this.maximized?.owner === previous && ws.maximized) {
       this.maximized.owner = ws
       this.maximized.handedOver = true
@@ -637,7 +639,7 @@ export class LiveTerminal {
     })
     ws.once('close', () => {
       this.clients.delete(ws)
-      if (this.downloadController === ws) this.downloadController = undefined
+      if (this.focusedChannel === ws) this.focusedChannel = undefined
       if (this.closed) return
       if (this.maximized?.owner === ws) void this.releaseMaximized(ws)
       // A superseded channel's view goes on, with its size.
@@ -667,7 +669,7 @@ export class LiveTerminal {
       case 'focus':
         if (this.maximized && this.maximized.owner !== ws) return
         this.controller = ws
-        this.downloadController = ws
+        this.focusedChannel = ws
         this.status()
         return
       case 'focus-resize-begin':

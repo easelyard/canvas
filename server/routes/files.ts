@@ -175,9 +175,7 @@ export const filesApi = new Hono<AppEnv>()
         .object({ apiBase: z.string().max(2048) })
         .strict()
         .parse(await c.req.json())
-      const url = new URL(c.req.url)
-      url.searchParams.set('apiBase', body.apiBase)
-      publicBase = captureAddress(url, c.req.header('x-forwarded-prefix'))!
+      publicBase = captureAddress(body.apiBase, c.req.header('x-forwarded-prefix'))
     } catch {
       return c.json({ error: 'Invalid Canvas API base', code: 'origin-preview-invalid-base' }, 400)
     }

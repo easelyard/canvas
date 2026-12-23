@@ -1348,7 +1348,7 @@ test('a liveness probe is answered without taking input control', async () => {
     [{ type: 'pong', id: 'probe-1' }],
   )
   assert.equal(f.terminal.controller, controller.socket)
-  assert.equal(f.terminal.downloadRecipient(), undefined)
+  assert.equal(f.terminal.recipient(), undefined)
   assert.deepEqual(f.writes, [])
   await f.terminal.close()
 })
@@ -1377,7 +1377,7 @@ test('files go only to the browser a person last used, never to one that inherit
     second = new Client()
   f.terminal.join(first.socket)
   f.terminal.join(second.socket)
-  const recipient = () => f.terminal.downloadRecipient()
+  const recipient = () => f.terminal.recipient()
   assert.equal(recipient(), undefined)
   second.command({ type: 'focus' })
   assert.equal(recipient(), second.socket)

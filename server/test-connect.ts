@@ -1,18 +1,14 @@
 // Test fixtures: one machine's `canvas connect` for a connection, with no browser and no runtime
 // process, and the CLI run from that connection in its terminals.
 //
-// The machine side is a real `/api/connect` endpoint over a Unix socket: command sockets
-// authenticate with the connection's token and are handed to the server's CommandSockets, so the
-// CLI speaks the same command line protocol it would against a deployed server. `serve` offers the
-// same command socket in-process, for tests that ask without starting a process.
+// The machine side is the server's own `/api/connect` endpoint over a Unix socket, so the CLI speaks
+// the protocol it would against a deployed server.
 import type { TestContext } from 'node:test'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
-import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
 import { AutomationService, type AutomationOptions } from './automation/service.ts'
 import { CaptureService } from './capture.ts'
@@ -29,11 +25,9 @@ import type {
 import type { FollowListener, Following } from './runtime-follow.ts'
 import type { Connection, RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
-import { buildInfo } from './build-info.ts'
 import { readMark } from './sequence.ts'
-import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
 import { cliArgs } from '../cli/test-cli.ts'
-import { saveConfig } from '../cli/config.ts'
+import { serveMachine } from './test-machine-endpoint.ts'
 import { testConnectionId, testRuntimeId } from './test-ids.ts'
 
 const window = (id: string, name: string, more: string[] = []): TerminalSnapshot => ({
@@ -228,68 +222,17 @@ export async function connectFixture(t: TestContext) {
     captures,
     downloads: new DownloadService(files),
     references: new ReferenceService({ urlForwards }),
-    recipient: async () => undefined,
+    browsers: { recipient: async () => undefined },
     snapshot: resources,
     // This machine has one herdr listening at the path discovery names.
     runtimeSockets: async () => [nativeSocket],
   })
-  /** The machines `canvas connect` the fixture runs: command sockets over one Unix socket. */
-  const commands = new Set<WebSocket>()
-  const endpoint = join(root, 'connect.sock')
-  const server = createHttpServer((_request, response) => response.writeHead(404).end())
-  const sockets = new WebSocketServer({ server, path: CONNECT_PATH, maxPayload: 128 * 1024 })
-  sockets.on('connection', (socket) => {
-    commands.add(socket)
-    socket.once('close', () => commands.delete(socket))
-    let owner: Connection | undefined
-    const timer = setTimeout(() => socket.close(1008, 'Authentication required'), 5_000)
-    timer.unref()
-    const receive = (data: Buffer, binary: boolean) => {
-      let frame: Record<string, unknown>
-      try {
-        if (binary) throw new Error()
-        frame = JSON.parse(data.toString())
-      } catch {
-        return socket.close(1008, 'Authentication required')
-      }
-      if (!owner) {
-        if (frame.type !== 'auth' || typeof frame.token !== 'string')
-          return socket.close(1008, 'Authentication required')
-        owner = store.access.connectionForToken(frame.token)
-        if (!owner) return socket.close(1008, 'Connection token rejected')
-        timer.refresh()
-        return
-      }
-      if (frame.type !== 'hello' || frame.role !== 'command')
-        return socket.close(1008, 'Invalid hello')
-      socket.off('message', receive)
-      clearTimeout(timer)
-      // A source CLI has no bundle hash, so every build is the server's build.
-      const ready: ReadyFrame = {
-        type: 'ready',
-        server: { version: buildInfo.version, hash: '' },
-        connection: { id: owner.id, name: owner.name },
-      }
-      socket.send(JSON.stringify(ready))
-      service.serve(owner, createWebSocketStream(socket, { autoDestroy: true }))
-    }
-    socket.on('message', receive)
-    socket.once('close', () => clearTimeout(timer))
-  })
-  await listening(server, endpoint)
-  const token = store.access.issueConnectionToken(connection.id)
-  // This machine is paired with the fixture's Canvas, as `canvas connect pair` would leave it.
-  await saveConfig(
-    { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
-    join(config, 'canvas', 'connect.json'),
-  )
+  const machine = await serveMachine({ root, config, store, connection, commands: service })
   t.after(async () => {
     automation[Symbol.dispose]()
     captures.close()
     urlForwards.close()
-    for (const socket of commands) socket.terminate()
-    await new Promise<void>((resolve) => sockets.close(() => resolve()))
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await machine.close()
     await new Promise<void>((resolve) => herdrSocket.close(() => resolve()))
     await new Promise<void>((resolve) => herdrClientSocket.close(() => resolve()))
     await files.close()

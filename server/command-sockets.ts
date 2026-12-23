@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { isNamedPipe } from '../shared/socket-path.ts'
 import { safeFilename, type AssetStore } from './assets.ts'
 import type { AutomationService } from './automation/service.ts'
+import type { BrowserSockets } from './browser-sockets.ts'
 import { serveCaptureRequest, type CaptureService } from './capture.ts'
 import { serveAssetRequest } from './cli-assets.ts'
 import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
@@ -16,7 +17,6 @@ import type { Connection, Runtime, RuntimeConnection } from './model.ts'
 import type { ReferenceService } from './references.ts'
 import { paneAddress, topology, type RuntimeSnapshot } from './runtimes.ts'
 import type { Store } from './state.ts'
-import type { Recipient } from './terminal-channels.ts'
 import { webUrl } from './url-forward.ts'
 
 /** One request line may name 4096 files; the client's own limit is the real bound. */
@@ -67,8 +67,7 @@ export interface CommandServices {
   captures: CaptureService
   downloads: DownloadService
   references: ReferenceService
-  /** The browser in control of a window, which gets what its programs open. */
-  recipient(terminalId: string): Promise<Recipient | undefined>
+  browsers: Pick<BrowserSockets, 'recipient'>
   snapshot(runtime: RuntimeConnection): Promise<RuntimeSnapshot>
   /** The native sockets a runtime listens on, as the machine reports them. */
   runtimeSockets(runtime: RuntimeConnection): Promise<string[]>
@@ -112,7 +111,7 @@ export class CommandSockets {
   }
 
   private async accept(connection: Connection, socket: Duplex, line: Buffer): Promise<void> {
-    const { store, assets, automation, captures, downloads, references } = this.services
+    const { store, assets, automation, browsers, captures, downloads, references } = this.services
     const refuse = (reason?: string) => void socket.end(jsonLine({ ok: false, reason }))
     let header: Record<string, unknown>
     try {
@@ -143,7 +142,7 @@ export class CommandSockets {
       return automation.serve(runtime, window ?? undefined, header, socket)
     }
     if (!window) return refuse('pane-unavailable')
-    const recipient = await this.services.recipient(window.id)
+    const recipient = await browsers.recipient(window.id)
     if (socket.destroyed) return
     if (!recipient?.isCurrent()) return refuse('not-attached')
     switch (request.kind) {
