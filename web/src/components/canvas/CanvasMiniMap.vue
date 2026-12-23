@@ -11,6 +11,7 @@ import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
 import { assetLabel } from '../../composables/files/assets'
+import { minimapEdge } from '../../utils/canvas/minimap-edge'
 import { noteColor, statusColor } from '../../utils/status'
 import { preferredPane } from '../../utils/workspace/canvas-agents'
 import { needsAttention } from '../../utils/workspace/canvas-status'
@@ -64,30 +65,10 @@ const svg = computed(() => region.value && map.value?.$el.querySelector('svg'))
 const edge = ref('')
 function updateEdge() {
   const box = svg.value?.viewBox.baseVal
-  const area = region.value
-  if (!box || !area) {
-    edge.value = ''
-    return
-  }
-  // The SVG centers its viewBox, leaving extra space on the longer axis.
-  const scale = Math.max(box.width / width.value, box.height / height.value)
-  const w = width.value * scale,
-    h = height.value * scale
-  const bounds = {
-    x: box.x + (box.width - w) / 2,
-    y: box.y + (box.height - h) / 2,
-    width: w,
-    height: h,
-  }
-  if (flow.isNodeIntersecting(bounds, area)) {
-    edge.value = flow.isNodeIntersecting(bounds, area, false) ? 'linear-gradient(#0006, #0006)' : ''
-    return
-  }
-  // Project the direction onto the nearest edge. One gradient wraps both sides of a corner.
-  const dx = (area.x - bounds.x + area.width / 2) / w - 0.5
-  const dy = (area.y - bounds.y + area.height / 2) / h - 0.5
-  const k = 50 / Math.max(Math.abs(dx), Math.abs(dy))
-  edge.value = `radial-gradient(ellipse 28% 42% at ${50 + k * dx}% ${50 + k * dy}%, black, transparent)`
+  edge.value =
+    box && region.value
+      ? minimapEdge(box, { width: width.value, height: height.value }, region.value)
+      : ''
 }
 watchPostEffect(updateEdge)
 useMutationObserver(svg, updateEdge, { attributeFilter: ['viewBox'] })
