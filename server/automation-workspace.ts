@@ -146,12 +146,12 @@ export class WorkspaceAutomation {
     this.store.publish()
   }
   private canvas(id: string) {
-    const canvas = this.store.get<Canvas>('canvas', id)
+    const canvas = this.store.canvases.get(id)
     if (!canvas || isSystemCanvas(id)) throw missing()
     return {
       ...canvas,
       nodes: canvas.nodes.map((node) =>
-        node.type === 'terminal' ? { ...node, ...this.store.windowSize(node.id) } : node,
+        node.type === 'terminal' ? { ...node, ...this.store.canvases.windowSize(node.id) } : node,
       ),
     }
   }
@@ -276,7 +276,7 @@ export class WorkspaceAutomation {
                 if (
                   (before.type === 'terminal' && !this.store.terminal(before.id)) ||
                   (before.type === 'asset' && !this.store.assets.get(before.id)) ||
-                  (before.type === 'note' && !this.store.note(before.id))
+                  (before.type === 'note' && !this.store.canvases.note(before.id))
                 ) {
                   skipped++
                   continue
@@ -288,24 +288,23 @@ export class WorkspaceAutomation {
             restored++
           }
           if (membership)
-            this.store.put(
-              'canvas',
+            this.store.canvases.save(
               canvasSchema.parse({ ...canvas, nodes: [...current.values()] }),
             )
-          if (patches.length) this.store.applyLayout(id, patches)
+          if (patches.length) this.store.canvases.applyLayout(id, patches)
           let resized = false
           for (const { before, after } of change.resized.values()) {
             if (change.replaced.has(before.id) || !this.store.terminal(before.id)) continue
-            const size = this.store.windowSize(before.id)
+            const size = this.store.canvases.windowSize(before.id)
             for (const field of ['width', 'height'] as const) {
               if (before[field] === after[field] || size[field] !== after[field]) continue
-              this.store.setWindowSize(before.id, { [field]: before[field] })
+              this.store.canvases.setWindowSize(before.id, { [field]: before[field] })
               resized = true
             }
           }
           if (resized) this.store.publish(true)
         } else if (change.note) {
-          if (this.store.note(id)?.content === change.note.after) {
+          if (this.store.canvases.note(id)?.content === change.note.after) {
             this.writeNote(id, change.note.before)
             restored++
           } else skipped++
@@ -397,7 +396,7 @@ export class WorkspaceAutomation {
       operation !== 'notes.ls'
     ) {
       target = noteNodeSchema.shape.id.parse(target)
-      label = this.store.note(target)?.title || operation
+      label = this.store.canvases.note(target)?.title || operation
     }
     if (operation === 'notes.create')
       label = (target && this.canvas(target).name) || String(args.name || operation)
@@ -536,11 +535,11 @@ export class WorkspaceAutomation {
           this.held(session, 'canvas', target)
         if (
           operation === 'canvases.add' &&
-          this.store.get<Canvas>('canvas', target)?.nodes.some((node) => node.id === args.card)
+          this.store.canvases.get(target)?.nodes.some((node) => node.id === args.card)
         )
           throw conflict('duplicate')
         if (operation === 'notes.edit' || operation === 'notes.check') {
-          const note = this.store.note(target)
+          const note = this.store.canvases.note(target)
           if (!note) throw missing()
           if (args.version !== version(note.content)) throw conflict()
           if (operation === 'notes.edit' && (args.find === undefined || args.find === note.content))
@@ -637,7 +636,7 @@ export class WorkspaceAutomation {
           return {
             canvases: [
               ...systemCanvases.map((id) => ({ id, name: id, kind: id, editable: false })),
-              ...this.store.list<Canvas>('canvas').map(({ id, name, nodes }) => ({
+              ...this.store.canvases.list().map(({ id, name, nodes }) => ({
                 id,
                 name,
                 kind: 'custom',
@@ -683,7 +682,7 @@ export class WorkspaceAutomation {
           return { id, name: created.name }
         }
         if (operation === 'canvases.create') {
-          const { id, name } = this.store.put('canvas', canvasSchema.parse({ name: args.name }))
+          const { id, name } = this.store.canvases.save(canvasSchema.parse({ name: args.name }))
           return { id, name }
         }
         if (release || undo) {
@@ -763,7 +762,7 @@ export class WorkspaceAutomation {
       if (taken.rename && taken.rename.after !== original.name) throw conflict('rename')
       taken.rename = { before: taken.rename?.before ?? original.name, after: name }
       edited(taken)
-      this.store.put('canvas', { ...original, name })
+      this.store.canvases.save({ ...original, name })
       return { id, name }
     }
     const affected: string[] = []
@@ -791,7 +790,7 @@ export class WorkspaceAutomation {
         verify(current.get(patch.id))
         affected.push(patch.id)
       }
-      this.store.applyLayout(id, nodes)
+      this.store.canvases.applyLayout(id, nodes)
       const updated = nodeMap(this.canvas(id).nodes)
       for (const card of affected) {
         const node = updated.get(card)!
@@ -812,12 +811,12 @@ export class WorkspaceAutomation {
       if (args.terminal) {
         const id = identifier.parse(args.terminal)
         if (!this.store.terminal(id)) throw missing()
-        node = { id, type: 'terminal', ...this.store.windowSize(id), x: 0, y: 0 }
+        node = { id, type: 'terminal', ...this.store.canvases.windowSize(id), x: 0, y: 0 }
       } else if (args.asset) {
         const asset = this.asset(session, args.asset)
         node = { id: asset.id, type: 'asset', ...assetCardSize, x: 0, y: 0 }
       } else {
-        const note = this.store.note(identifier.parse(args.note))
+        const note = this.store.canvases.note(identifier.parse(args.note))
         if (!note) throw missing()
         node = { id: note.id, ...defaultNoteLayout }
       }
@@ -825,12 +824,12 @@ export class WorkspaceAutomation {
         ...original,
         nodes: [...original.nodes, { ...node, ...coords }],
       })
-      this.store.put('canvas', next)
+      this.store.canvases.save(next)
       edited(taken, next.nodes.at(-1)!)
       return { id, affected: [node.id] }
     } else if (op === 'canvases.remove') {
       const node = verify(original.nodes.find((item) => item.id === args.card))
-      this.store.put('canvas', {
+      this.store.canvases.save({
         ...original,
         nodes: original.nodes.filter((item) => item !== node),
       })
@@ -967,9 +966,9 @@ export class WorkspaceAutomation {
   }
 
   private writeNote(id: string, content: string) {
-    const note = this.store.note(id)
+    const note = this.store.canvases.note(id)
     if (!note) throw missing()
-    this.store.put('note', { ...note, ...notePatchSchema.parse({ content }) })
+    this.store.canvases.saveNote({ ...note, ...notePatchSchema.parse({ content }) })
   }
   private notes(
     session: AutomationSession,
@@ -979,7 +978,7 @@ export class WorkspaceAutomation {
   ) {
     if (op === 'notes.ls')
       return {
-        notes: [...this.store.notes().values()].map(({ id, title, color }) => ({
+        notes: this.store.canvases.notes().map(({ id, title, color }) => ({
           id,
           name: title,
           color,
@@ -996,12 +995,12 @@ export class WorkspaceAutomation {
       })
       if (canvas) {
         const current = this.held(session, 'canvas', id)
-        const result = this.store.createNoteCard(canvas, note)
+        const result = this.store.canvases.createNoteCard(canvas, note)
         edited(current, result.nodes.at(-1)!)
-      } else this.store.put('note', note)
+      } else this.store.canvases.saveNote(note)
       return { id: note.id, name: note.title, version: version(note.content) }
     }
-    const note = this.store.note(id)
+    const note = this.store.canvases.note(id)
     if (!note) throw missing()
     const before = note.content
     if (op === 'notes.read')

@@ -183,7 +183,7 @@ export class TerminalManager {
         },
         onRemoved: () => this.store.removeTerminal(terminalId),
         states: this.states,
-        onReadFocus: () => this.store.markWindowRead(terminalId),
+        onReadFocus: () => this.store.canvases.markWindowRead(terminalId),
       })
       this.live.add(terminal)
       this.opened.emit(terminal)

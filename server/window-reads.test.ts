@@ -21,16 +21,16 @@ test('window read times are ordered, survive restarts and leave with their windo
     two = store.registerTerminal(runtime.id, 's', 'two', 'Two'),
     otherOne = store.registerTerminal(otherRuntime.id, 's', 'one', 'Other')
   const revision = store.revision
-  store.markWindowRead(one)
-  store.markWindowRead(two)
-  store.markWindowRead(otherOne)
+  store.canvases.markWindowRead(one)
+  store.canvases.markWindowRead(two)
+  store.canvases.markWindowRead(otherOne)
   const reads = store.snapshot().windowReads
   assert.equal(store.revision, revision + 3, 'every read start publishes shared state')
   assert(
     reads[one]! < reads[two]! && reads[two]! < reads[otherOne]!,
     'reads keep their start order',
   )
-  store.markWindowRead(randomUUID())
+  store.canvases.markWindowRead(randomUUID())
   assert.deepEqual(
     store.snapshot().windowReads,
     reads,
@@ -41,7 +41,7 @@ test('window read times are ordered, survive restarts and leave with their windo
   store = new Store(path)
   assert.deepEqual(store.snapshot().windowReads, reads)
   store.removeTerminal(one)
-  store.markWindowRead(one)
+  store.canvases.markWindowRead(one)
   assert.deepEqual(
     store.snapshot().windowReads,
     {
@@ -54,7 +54,7 @@ test('window read times are ordered, survive restarts and leave with their windo
   assert.deepEqual(store.snapshot().windowReads, {
     [otherOne]: reads[otherOne],
   })
-  store.markWindowRead(otherOne)
+  store.canvases.markWindowRead(otherOne)
   assert(
     store.snapshot().windowReads[otherOne]! > reads[otherOne]!,
     'a new read start moves the window forward',

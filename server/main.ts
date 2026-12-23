@@ -85,7 +85,8 @@ const completionReads = new CompletionReads(store)
 const terminals = new TerminalManager({
   store,
   reads: completionReads,
-  normalSize: (id) => store.normalTerminalSize(id, captures.current(id) ? captureToolbarHeight : 0),
+  normalSize: (id) =>
+    store.canvases.normalTerminalSize(id, captures.current(id) ? captureToolbarHeight : 0),
 })
 terminals.windowState({ message: captureState })
 const watchers = new ConnectionWatchers({

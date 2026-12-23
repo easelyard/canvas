@@ -230,7 +230,8 @@ export const filesUploadApi = new Hono<AppEnv>()
     const noteId = c.req.param('note')
     if (store.automation.noteHeld(noteId))
       return c.json({ error: 'Note is being edited by automation' }, 409)
-    if (!store.hasNote(noteId) || !options.assets) return c.json({ error: 'Note not found' }, 404)
+    if (!store.canvases.hasNote(noteId) || !options.assets)
+      return c.json({ error: 'Note not found' }, 404)
     const input = z
       .object({
         filename: z.string().min(1).max(255),
@@ -244,7 +245,7 @@ export const filesUploadApi = new Hono<AppEnv>()
         options.assets,
         input,
         { noteId },
-        () => store.hasNote(noteId) && !store.automation.noteHeld(noteId),
+        () => store.canvases.hasNote(noteId) && !store.automation.noteHeld(noteId),
         c.req.raw,
         c.var.session,
       ),

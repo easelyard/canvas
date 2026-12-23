@@ -18,8 +18,8 @@ import {
   provenanceKinds,
 } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
-import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
-import type { Canvas, FileOrigin } from './model.ts'
+import type { PlacedCard } from './canvas-records.ts'
+import type { FileOrigin } from './model.ts'
 import type { Store } from './state.ts'
 
 // Provenance is a record of a write: its kind, and the connection and window names as they were
@@ -121,7 +121,7 @@ export class AssetRecords {
     {
       id: string
       timer: ReturnType<typeof setTimeout>
-      cards: Array<{ canvasId: string; index: number; node: Canvas['nodes'][number] }>
+      cards: PlacedCard[]
     }
   >()
 
@@ -383,11 +383,7 @@ export class AssetRecords {
         input.association?.terminalId ?? null,
       )
     input.files.forEach((file, position) => this.insertEntry(id, file, position, now, provenance))
-    if (input.card) {
-      const canvas = this.store.get<Canvas>('canvas', input.card.canvasId)
-      if (!canvas) throw new Error('Canvas not found')
-      this.store.placeAssetCard(canvas, id, input.card)
-    }
+    if (input.card) this.store.canvases.placeAssetCard(input.card.canvasId, id, input.card)
     transaction.commit()
     this.changed()
     const asset = this.get(id)!
@@ -637,20 +633,10 @@ export class AssetRecords {
 
   /** Deletes an Asset and every card showing it; undo restores both within the grace period. */
   delete(id: string): { token: string; remainingMs: number } {
-    const cards: Array<{ canvasId: string; index: number; node: Canvas['nodes'][number] }> = []
     using transaction = this.store.begin()
     this.live(id)
     this.db.prepare('UPDATE assets SET deleted_at=? WHERE id=?').run(Date.now(), id)
-    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-    for (const canvas of this.store.list<Canvas>('canvas')) {
-      const nodes = canvas.nodes.filter((node, index) => {
-        if (node.type !== 'asset' || node.id !== id) return true
-        cards.push({ canvasId: canvas.id, index, node })
-        return false
-      })
-      if (nodes.length !== canvas.nodes.length)
-        update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
-    }
+    const cards = this.store.canvases.dropCards((node) => node.id === id)
     transaction.commit()
     const token = randomUUID()
     const timer = setTimeout(() => this.purge(id), UNDO_MS)
@@ -678,19 +664,10 @@ export class AssetRecords {
     this.deleted.delete(token)
     using transaction = this.store.begin()
     this.db.prepare('UPDATE assets SET deleted_at=NULL WHERE id=?').run(id)
-    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
     for (const { canvasId, index, node } of item.cards) {
-      const canvas = this.store.get<Canvas>('canvas', canvasId)
+      const canvas = this.store.canvases.get(canvasId)
       // A canvas that went away, or filled up meanwhile, does not get its card back.
-      if (
-        !canvas ||
-        isSystemCanvas(canvasId) ||
-        canvas.nodes.length >= MAX_CANVAS_ITEMS ||
-        canvas.nodes.some((item) => item.id === node.id)
-      )
-        continue
-      canvas.nodes.splice(Math.min(index, canvas.nodes.length), 0, node)
-      update.run(JSON.stringify(canvas), canvasId)
+      if (canvas) this.store.canvases.insertCard(canvas, node, index)
     }
     transaction.commit()
     this.changed()

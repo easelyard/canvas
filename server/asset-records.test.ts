@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { ZipBuffer } from 'node:zlib'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import type { Canvas } from './model.ts'
 import { Store } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -29,7 +28,7 @@ async function fixture(t: TestContext) {
     files = new AssetStore(root, store)
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
-  const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'One', nodes: [] })
+  const canvas = store.canvases.save({ id: testCanvasId(), name: 'One', nodes: [] })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -200,30 +199,30 @@ test('an Asset outlives its cards; deleting it removes every card and undo resto
   const f = await fixture(t)
   const hash = await f.blob('kept bytes')
   const asset = f.records.create({ provenance: upload, files: [{ path: 'kept.txt', hash }] })
-  const other = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'Two', nodes: [] })
-  f.store.addAssetCard(f.canvas.id, asset.id, { x: 10, y: 20 })
-  f.store.addAssetCard(f.canvas.id, asset.id, { x: 99, y: 99 })
-  f.store.addAssetCard(other.id, asset.id, { x: 0, y: 0 })
-  const card = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
+  const other = f.store.canvases.save({ id: testCanvasId(), name: 'Two', nodes: [] })
+  f.store.canvases.addAssetCard(f.canvas.id, asset.id, { x: 10, y: 20 })
+  f.store.canvases.addAssetCard(f.canvas.id, asset.id, { x: 99, y: 99 })
+  f.store.canvases.addAssetCard(other.id, asset.id, { x: 0, y: 0 })
+  const card = f.store.canvases.get(f.canvas.id)!.nodes
   assert.equal(card.length, 1, 'a canvas shows an Asset once')
-  const view = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
+  const view = f.store.canvases.view(f.store.canvases.get(f.canvas.id)!)
   assert.equal(view.nodes[0]!.type === 'asset' && view.nodes[0]!.asset.id, asset.id)
   // Removing a card leaves the Asset and its bytes.
-  f.store.removeCard(f.canvas.id, card[0]!.id, 'owner')
+  f.store.canvases.removeCard(f.canvas.id, card[0]!.id, 'owner')
   await f.files.collect()
   assert(f.records.get(asset.id))
   assert.equal(await readFile(blobFile(f.root, hash), 'utf8'), 'kept bytes')
-  f.store.addAssetCard(f.canvas.id, asset.id, { x: 1, y: 2 })
+  f.store.canvases.addAssetCard(f.canvas.id, asset.id, { x: 1, y: 2 })
   const { undo } = f.records.removeFiles(asset.id)
   assert(undo)
   assert.equal(f.records.get(asset.id), undefined)
-  assert(!f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length)
-  assert(!f.store.get<Canvas>('canvas', other.id)!.nodes.length)
+  assert(!f.store.canvases.get(f.canvas.id)!.nodes.length)
+  assert(!f.store.canvases.get(other.id)!.nodes.length)
   await f.files.collect()
   assert.equal(await readFile(blobFile(f.root, hash), 'utf8'), 'kept bytes', 'undo keeps the bytes')
   assert(f.records.undoDelete(undo.token))
-  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, 1)
-  assert.equal(f.store.get<Canvas>('canvas', other.id)!.nodes.length, 1)
+  assert.equal(f.store.canvases.get(f.canvas.id)!.nodes.length, 1)
+  assert.equal(f.store.canvases.get(other.id)!.nodes.length, 1)
   assert.equal(f.records.undoDelete(undo.token), undefined, 'an undo applies once')
   // Uploads wait an hour for an Asset to name them.
   t.mock.timers.tick(60 * 60_000)
@@ -282,7 +281,7 @@ test('HTTP routes create, extend, associate and archive Assets from uploaded con
       400,
       JSON.stringify(name),
     )
-  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes[0]!.type, 'asset')
+  assert.equal(f.store.canvases.get(f.canvas.id)!.nodes[0]!.type, 'asset')
   const conflict = await f.request(`/api/assets/${asset.id}/files`, 'POST', {
     files: [{ path: 'page/index.html', hash: style.hash }],
   })
@@ -408,7 +407,7 @@ test('pushes are dated apart from edits, and each version keeps the connection i
 test('an Asset made with its card is made whole or not at all', async (t) => {
   const f = await fixture(t)
   const hash = await f.blob('x')
-  const full = f.store.put<Canvas>('canvas', {
+  const full = f.store.canvases.save({
     id: testCanvasId(),
     name: 'Full',
     nodes: Array.from({ length: MAX_CANVAS_ITEMS }, () => createTestNote(f.store)),
@@ -428,7 +427,7 @@ test('an Asset made with its card is made whole or not at all', async (t) => {
     files: [{ path: 'x', hash }],
     card: { canvasId: f.canvas.id, x: 5, y: 6 },
   })
-  const [card] = f.store.get<Canvas>('canvas', f.canvas.id)!.nodes
+  const [card] = f.store.canvases.get(f.canvas.id)!.nodes
   assert.deepEqual(card?.type === 'asset' && [card.id, card.x, card.y], [made.id, 5, 6])
 })
 
@@ -442,11 +441,11 @@ test('undoing a deletion skips a canvas that filled up meanwhile', async (t) => 
     card: { canvasId: f.canvas.id, x: 0, y: 0 },
   })
   const { token } = f.records.delete(asset.id)
-  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
+  const canvas = f.store.canvases.get(f.canvas.id)!
   canvas.nodes = Array.from({ length: MAX_CANVAS_ITEMS }, () => createTestNote(f.store))
-  f.store.put<Canvas>('canvas', canvas)
+  f.store.canvases.save(canvas)
   assert(f.records.undoDelete(token), 'the Asset comes back')
-  assert.equal(f.store.get<Canvas>('canvas', f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)
+  assert.equal(f.store.canvases.get(f.canvas.id)!.nodes.length, MAX_CANVAS_ITEMS)
 })
 
 test('timelines come a page at a time, newest first, for everything or one terminal', async (t) => {

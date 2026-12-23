@@ -116,10 +116,10 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
     store.put('connection', { id: connectionId, name: 'Fixture', transport: 'local' })
     store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
     const key = store.registerTerminal(runtimeId, 'space', windowId, 'Build')
-    assert.deepEqual(store.windowSize(key), { width: 1082, height: 678 })
+    assert.deepEqual(store.canvases.windowSize(key), { width: 1082, height: 678 })
     for (const [index, width] of [640, 800].entries()) {
       const id = testCanvasId()
-      store.put<Canvas>('canvas', {
+      store.canvases.save({
         id,
         name: `Canvas ${index}`,
         nodes: [
@@ -148,7 +148,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
           (canvas) => canvas.nodes[0]!.width === 1082 && canvas.nodes[0]!.height === 678,
         ),
     )
-    store.setWindowSize(key, { width: 700, height: 420 })
+    store.canvases.setWindowSize(key, { width: 700, height: 420 })
     store.close()
     store = new Store(path)
     assert.deepEqual(store.snapshot().windowSizes[key], { width: 700, height: 420 })
@@ -161,7 +161,7 @@ test('canonical window sizes persist across restarts and missing sizes stay at t
       undefined,
       "orphan canvas refs recreated a removed connection's size",
     )
-    assert.deepEqual(store.windowSize(key), { width: 1082, height: 678 })
+    assert.deepEqual(store.canvases.windowSize(key), { width: 1082, height: 678 })
   } finally {
     store.close()
     rmSync(dir, { recursive: true, force: true })
@@ -176,18 +176,18 @@ test('normal native geometry derives from the latest shared dimensions and atomi
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  assert.deepEqual(store.normalTerminalSize('window'), { cols: 150, rows: 40 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 150, rows: 40 })
   assert.deepEqual(
-    store.normalTerminalSize('window', 34),
+    store.canvases.normalTerminalSize('window', 34),
     { cols: 150, rows: 37 },
     'capture toolbar reservation changes rows, never font metrics or columns',
   )
-  store.setWindowSize('window', { width: 802, height: 578 })
+  store.canvases.setWindowSize('window', { width: 802, height: 578 })
   const snapshots: unknown[] = []
   store.on('change', () =>
     snapshots.push({
       settings: store.settings(),
-      grid: store.normalTerminalSize('window'),
+      grid: store.canvases.normalTerminalSize('window'),
     }),
   )
   const settings = {
@@ -199,15 +199,15 @@ test('normal native geometry derives from the latest shared dimensions and atomi
   store.updateSettings(settings)
   assert.deepEqual(snapshots, [{ settings, grid: { cols: 100, rows: 30 } }])
   // A font change uses current dimensions rather than a browser's stale map.
-  store.setWindowSize('window', { width: 962 })
+  store.canvases.setWindowSize('window', { width: 962 })
   store.updateSettings({ ...settings, terminalCell: { width: 9.6, height: 18 } })
-  assert.deepEqual(store.normalTerminalSize('window'), { cols: 100, rows: 30 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 100, rows: 30 })
   store.close()
   store = new Store(path)
-  assert.deepEqual(store.normalTerminalSize('window'), { cols: 100, rows: 30 })
-  assert.deepEqual(store.windowSize('window'), { width: 962, height: 578 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 100, rows: 30 })
+  assert.deepEqual(store.canvases.windowSize('window'), { width: 962, height: 578 })
   store.updateSettings(defaultSettings())
-  assert.deepEqual(store.normalTerminalSize('window'), { cols: 133, rows: 33 })
+  assert.deepEqual(store.canvases.normalTerminalSize('window'), { cols: 133, rows: 33 })
   assert.deepEqual(
     store.snapshot().windowSizes['window'],
     { width: 962, height: 578 },
@@ -230,7 +230,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   store.put('runtime', { id: runtimeId, connectionId, name: 'Herdr', runtime: 'herdr' })
   const note = createTestNote(store, { title: 'Note', color: 'blue' })
   const terminalId = store.registerTerminal(runtimeId, 'space', windowId, 'Build')
-  store.put<Canvas>('canvas', {
+  store.canvases.save({
     id,
     name: 'Fixture',
     nodes: [
@@ -249,17 +249,20 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
     grids: unknown[] = []
   store.on('change', (flag: boolean) => {
     flags.push(flag)
-    grids.push(store.normalTerminalSize(terminalId))
+    grids.push(store.canvases.normalTerminalSize(terminalId))
   })
-  store.put('note', { ...store.note(note.id)!, content: 'Typing does not fit native terminals' })
-  store.applyLayout(id, [
+  store.canvases.saveNote({
+    ...store.canvases.note(note.id)!,
+    content: 'Typing does not fit native terminals',
+  })
+  store.canvases.applyLayout(id, [
     { id: note.id, width: 400 },
     { id: terminalId, x: 100, y: 200 },
   ])
   const otherId = testCanvasId()
-  store.put<Canvas>('canvas', { id: otherId, name: 'Other', nodes: [] })
+  store.canvases.save({ id: otherId, name: 'Other', nodes: [] })
   store.updateNavigationOrder('canvases', [otherId, id])
-  store.applyLayout(id, [{ id: terminalId, width: 1082, height: 678 }])
+  store.canvases.applyLayout(id, [{ id: terminalId, width: 1082, height: 678 }])
   store.updateSettings({
     ...defaultSettings(),
     contentFont: { stack: [{ family: 'Same Metrics Font' }], ligatures: false },
@@ -267,7 +270,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   assert(flags.length >= 5 && flags.every((flag) => flag === false))
   flags.length = 0
   grids.length = 0
-  store.applyLayout(id, [{ id: terminalId, width: 1154 }])
+  store.canvases.applyLayout(id, [{ id: terminalId, width: 1154 }])
   assert.deepEqual(flags, [true])
   assert.deepEqual(grids, [{ cols: 160, rows: 40 }], 'listeners see committed shared dimensions')
   store.updateSettings({ ...store.settings(), terminalCell: { width: 8, height: 16 } })
@@ -279,7 +282,7 @@ test('only committed terminal dimensions and canonical cell changes invalidate n
   assert.deepEqual(grids[1], { cols: 144, rows: 40 })
   const before = store.snapshot()
   assert.throws(() =>
-    store.applyLayout(id, [{ id: terminalId, width: 1300, expected: { width: 999 } }]),
+    store.canvases.applyLayout(id, [{ id: terminalId, width: 1300, expected: { width: 999 } }]),
   )
   assert.deepEqual(store.snapshot(), before)
   assert.deepEqual(flags, [true, true], 'rolled-back layout edits emit no geometry event')

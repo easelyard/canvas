@@ -92,7 +92,7 @@ test('notes persist alongside terminal nodes with validated editable fields', as
       .status,
     200,
   )
-  const stored = f.store.canvasView(f.store.get<Canvas>('canvas', canvas.id)!)
+  const stored = f.store.canvases.view(f.store.canvases.get(canvas.id)!)
   assert.equal(findNote(stored, added.id).title, 'Ship')
   assert.equal(findNote(stored, added.id).content, 'second')
   assert.equal(
@@ -105,7 +105,7 @@ test('notes persist alongside terminal nodes with validated editable fields', as
     404,
   )
   assert.equal((await f.request(`${path}`, 'PATCH', { snapToGrid: true })).status, 200)
-  assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.snapToGrid, true)
+  assert.equal(f.store.canvases.get(canvas.id)!.snapToGrid, true)
 })
 
 test('canvas nodes require a supported type and matching resource id', async (t) => {
@@ -121,7 +121,7 @@ test('canvas nodes require a supported type and matching resource id', async (t)
     const response = await f.request('/api/canvases', 'POST', { name: 'Invalid', nodes: [node] })
     assert.equal(response.status, 400)
   }
-  assert.equal(f.store.list<Canvas>('canvas').length, 0)
+  assert.equal(f.store.canvases.list().length, 0)
 })
 
 test('note creation and edits require authentication and overview remains immutable', async (t) => {
@@ -142,13 +142,13 @@ test('note creation and edits require authentication and overview remains immuta
     ['layout', 'PATCH', { nodes: [] }],
   ] as const)
     assert.equal((await f.request(`/api/canvases/overview/${path}`, method, body)).status, 403)
-  assert.equal(f.store.get<Canvas>('canvas', 'overview')!.nodes.length, 0)
+  assert.equal(f.store.canvases.get('overview')!.nodes.length, 0)
 })
 
 test('delayed note edits merge against current layout and cannot resurrect removed nodes', async (t) => {
   const f = fixture(t)
   const note = createTestNote(f.store, { content: 'A' })
-  const canvas = f.store.put<Canvas>('canvas', {
+  const canvas = f.store.canvases.save({
     id: testCanvasId(),
     name: 'Shared',
     nodes: [note, f.terminal],
@@ -165,7 +165,7 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   await f.request(path, 'PATCH', { name: 'Renamed' })
   edit.release()
   assert.equal((await edit.result).status, 200)
-  const saved = f.store.canvasView(f.store.get<Canvas>('canvas', canvas.id)!)
+  const saved = f.store.canvases.view(f.store.canvases.get(canvas.id)!)
   assert.equal(saved.name, 'Renamed')
   assert.equal(saved.nodes.find((n) => n.id === f.terminal.id)?.x, 90)
   assert.equal(findNote(saved, note.id).width, 480)
@@ -174,7 +174,7 @@ test('delayed note edits merge against current layout and cannot resurrect remov
   await f.request(notePath, 'DELETE')
   late.release()
   assert.equal((await late.result).status, 404)
-  assert.equal(f.store.get<Canvas>('canvas', canvas.id)!.nodes.length, 1)
+  assert.equal(f.store.canvases.get(canvas.id)!.nodes.length, 1)
   const create = f.delayed(`${path}/notes`, 'POST', { title: 'Delayed' })
   await f.request(path, 'DELETE')
   create.release()

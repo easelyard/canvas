@@ -28,7 +28,6 @@ import type { Page } from '../shared/paging.ts'
 import type { AutomationSettings } from '../shared/settings.ts'
 import { continueSequence, nextSequence } from './sequence.ts'
 import type { Decision, Edit, Permission, Rule } from '../shared/operations.ts'
-import type { Canvas } from './model.ts'
 import type { Store } from './state.ts'
 
 // Sessions keep the server's sequence (`seq`) when they started: a
@@ -330,10 +329,10 @@ export class AutomationRecords {
   }
   objectName(id: string) {
     if (isId('terminal', id)) return this.store.terminal(id)?.name ?? ''
-    if (isId('canvas', id)) return this.store.get<Canvas>('canvas', id)?.name ?? ''
+    if (isId('canvas', id)) return this.store.canvases.get(id)?.name ?? ''
     if (isId('asset', id)) return this.store.assets.get(id)?.name ?? ''
     if (isId('runtime', id)) return this.store.resolveRuntime(id)?.runtime.name ?? ''
-    return this.store.note(id)?.title ?? ''
+    return this.store.canvases.note(id)?.title ?? ''
   }
   setRule(id: string, operation: Permission, target: string, decision: Decision | null) {
     return this.setRules(id, target, [{ operation, decision }])

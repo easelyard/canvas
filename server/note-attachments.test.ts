@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import type { Canvas, NoteNodeView } from './model.ts'
+import type { NoteNodeView } from './model.ts'
 import { Store } from './state.ts'
 import { createApp } from './app.ts'
 import { receiveFile } from './canvas-files.ts'
@@ -21,7 +21,7 @@ async function fixture(t: TestContext) {
   const assets = new AssetStore(root, store)
   store.access.addSession('fixture')
   const note = createTestNote(store, { content: 'Draft', color: 'blue' })
-  const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
+  const canvas = store.canvases.save({ id: testCanvasId(), name: 'A', nodes: [note] })
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -44,16 +44,19 @@ async function fixture(t: TestContext) {
 
 test('upload associates an asset with a shared note without replacing its current text or creating file cards', async (t) => {
   const f = await fixture(t)
-  const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
-  f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 50, y: 70 })
-  f.store.put('note', { ...f.store.note(f.note.id)!, content: 'Typing while uploading' })
+  const peer = f.store.canvases.save({ id: testCanvasId(), name: 'B', nodes: [] })
+  f.store.canvases.addReference(f.canvas.id, f.note.id, peer.id, { x: 50, y: 70 })
+  f.store.canvases.saveNote({
+    ...f.store.canvases.note(f.note.id)!,
+    content: 'Typing while uploading',
+  })
   const response = await f.upload()
   assert.equal(response.status, 201)
   const asset = await response.json()
   for (const id of [f.canvas.id, peer.id]) {
-    const canvas = f.store.get<Canvas>('canvas', id)!
+    const canvas = f.store.canvases.get(id)!
     assert.equal(canvas.nodes.length, 1)
-    const view = f.store.canvasView(canvas).nodes[0] as NoteNodeView
+    const view = f.store.canvases.view(canvas).nodes[0] as NoteNodeView
     assert.equal(view.content, 'Typing while uploading')
     assert.equal(view.attachments?.[0]?.id, asset.id)
   }
@@ -73,25 +76,25 @@ test('removing capsules keeps bytes for editor undo; shared and removed-card ref
   const f = await fixture(t),
     response = await f.upload(),
     asset = await response.json()
-  f.store.put('note', { ...f.store.note(f.note.id)!, content: '' })
+  f.store.canvases.saveNote({ ...f.store.canvases.note(f.note.id)!, content: '' })
   assert(f.store.contents.attachmentReferenced(asset.id), 'capsule content is not asset ownership')
-  const peer = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
-  f.store.addNodeReference(f.canvas.id, f.note.id, peer.id, { x: 0, y: 0 })
-  f.store.remove('canvas', f.canvas.id)
+  const peer = f.store.canvases.save({ id: testCanvasId(), name: 'B', nodes: [] })
+  f.store.canvases.addReference(f.canvas.id, f.note.id, peer.id, { x: 0, y: 0 })
+  f.store.canvases.remove(f.canvas.id)
   assert(f.store.contents.attachmentReferenced(asset.id))
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
-  const removed = f.store.removeCard(peer.id, f.note.id, 'fixture')!
+  const removed = f.store.canvases.removeCard(peer.id, f.note.id, 'fixture')!
   assert(
     f.store.contents.attachmentReferenced(asset.id),
     'last card remains recoverable during undo grace',
   )
-  assert(f.store.restoreCard(peer.id, removed.undo!.token, 'fixture'))
+  assert(f.store.canvases.restoreCard(peer.id, removed.undo!.token, 'fixture'))
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
   assert(f.store.contents.attachmentReferenced(asset.id), 'restored card owns the asset')
-  f.store.removeCard(peer.id, f.note.id, 'fixture')
+  f.store.canvases.removeCard(peer.id, f.note.id, 'fixture')
   t.mock.timers.tick(CARD_REMOVAL_UNDO_MS + 1)
   assert(f.store.contents.attachmentReferenced(asset.id))
-  f.store.remove('note', f.note.id)
+  f.store.canvases.removeNote(f.note.id)
   assert.equal(f.store.contents.attachmentReferenced(asset.id), false)
   assert(f.store.contents.removeAttachmentIfUnreferenced(asset.id))
   assert.deepEqual(
@@ -121,12 +124,12 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
         f.assets,
         { filename: 'partial.png', size: 9 },
         { noteId: f.note.id },
-        () => f.store.hasNote(f.note.id),
+        () => f.store.canvases.hasNote(f.note.id),
         request,
         'fixture',
       )
       await reading
-      if (reason === 'note') f.store.remove('note', f.note.id)
+      if (reason === 'note') f.store.canvases.removeNote(f.note.id)
       else f.store.access.removeSession('fixture')
       await assert.rejects(pending)
       assert.deepEqual(f.store.contents.attachmentIds(), [])
@@ -164,9 +167,9 @@ test('references share existing bytes across notes and preserve them until the l
   assert.equal(changes, 1, 'one paste is one change')
   assert.equal(f.store.contents.attachmentIds().length, 3)
   assert.deepEqual(await storedBlobs(f.root), [asset.hash], 'all of them share one stored copy')
-  assert.equal(f.store.note(peer.id)?.content, 'Second note')
-  f.store.remove('canvas', f.canvas.id)
-  f.store.remove('note', f.note.id)
+  assert.equal(f.store.canvases.note(peer.id)?.content, 'Second note')
+  f.store.canvases.remove(f.canvas.id)
+  f.store.canvases.removeNote(f.note.id)
   assert(!f.store.contents.attachmentReferenced(asset.id))
   assert(f.store.contents.attachmentReferenced(first!.id), 'the receiving note owns the same bytes')
   assert.equal(
@@ -177,7 +180,7 @@ test('references share existing bytes across notes and preserve them until the l
     ).status,
     200,
   )
-  f.store.remove('note', peer.id)
+  f.store.canvases.removeNote(peer.id)
   assert.equal(f.store.contents.attachmentReferenced(first!.id), false)
 })
 

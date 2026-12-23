@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
-import type { Canvas, RuntimeConnection } from './model.ts'
+import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
 import { createApp } from './app.ts'
 import { UploadService } from './uploads.ts'
@@ -180,7 +180,7 @@ test('composer attachments survive garbage collection, link into notes without c
     'a cut attachment stays available for pasting',
   )
   const note = createTestNote(f.store)
-  const canvas = f.store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
+  const canvas = f.store.canvases.save({ id: testCanvasId(), name: 'A', nodes: [note] })
   const stored = f.store.contents.attachment(asset.id)!
   const [inNote] = f.store.contents.referenceNoteFiles(note.id, [stored])!
   assert.equal(inNote!.hash, stored.hash, 'pasting into a note links the same bytes')
@@ -194,9 +194,9 @@ test('composer attachments survive garbage collection, link into notes without c
   f.store.removeTerminal(f.target.terminalId)
   assert.equal(f.store.contents.composer(f.target), undefined)
   assert(f.store.contents.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
-  f.store.remove('canvas', canvas.id)
+  f.store.canvases.remove(canvas.id)
   assert(f.store.contents.attachmentReferenced(inNote!.id))
-  f.store.remove('note', note.id)
+  f.store.canvases.removeNote(note.id)
   assert(!f.store.contents.attachmentReferenced(inNote!.id))
 })
 

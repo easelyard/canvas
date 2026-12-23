@@ -1,7 +1,7 @@
 import { createTestNote } from './test-note.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LayoutConflict, type Canvas } from './model.ts'
+import { LayoutConflict } from './model.ts'
 import { Store } from './state.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
@@ -11,7 +11,7 @@ test('conditional layout is atomic and preserves concurrent note content and unt
   try {
     const runtimeId = createTestRuntime(store, createTestConnection(store)).id,
       terminalId = store.registerTerminal(runtimeId, 'space', 'window', 'Build'),
-      canvas = store.put<Canvas>('canvas', {
+      canvas = store.canvases.save({
         id: testCanvasId(),
         name: 'Test',
         nodes: [
@@ -34,37 +34,37 @@ test('conditional layout is atomic and preserves concurrent note content and unt
         ],
       })
     const noteId = canvas.nodes[1]!.id
-    const initial = store.windowSize(terminalId)
+    const initial = store.canvases.windowSize(terminalId)
     let events = 0
     store.on('change', () => {
       events++
-      assert.equal(store.get<Canvas>('canvas', canvas.id)?.nodes[1]?.x, 80)
+      assert.equal(store.canvases.get(canvas.id)?.nodes[1]?.x, 80)
     })
     assert.throws(
       () =>
-        store.applyLayout(canvas.id, [
+        store.canvases.applyLayout(canvas.id, [
           { id: terminalId, width: 700, expected: { width: initial.width } },
           { id: noteId, x: 80, expected: { x: 999 } },
         ]),
       LayoutConflict,
     )
-    assert.deepEqual(store.windowSize(terminalId), initial)
+    assert.deepEqual(store.canvases.windowSize(terminalId), initial)
     assert.equal(events, 0)
     const changes = [
       { id: terminalId, width: 700, expected: { width: initial.width } },
       { id: noteId, x: 80, expected: { x: 10 } },
     ]
-    const result = store.applyLayout(canvas.id, changes)!
+    const result = store.canvases.applyLayout(canvas.id, changes)!
     assert.equal(events, 1)
-    assert.equal(store.windowSize(terminalId).width, 700)
+    assert.equal(store.canvases.windowSize(terminalId).width, 700)
     assert.deepEqual(result.nodes[1], { ...canvas.nodes[1], x: 80 })
-    assert.equal(store.note(noteId)?.content, 'peer edit')
+    assert.equal(store.canvases.note(noteId)?.content, 'peer edit')
     assert.doesNotThrow(
-      () => store.applyLayout(canvas.id, changes),
+      () => store.canvases.applyLayout(canvas.id, changes),
       'retry after lost acknowledgement is idempotent',
     )
     assert.throws(
-      () => store.applyLayout(canvas.id, [{ id: 'removed', x: 9, expected: { x: 1 } }]),
+      () => store.canvases.applyLayout(canvas.id, [{ id: 'removed', x: 9, expected: { x: 1 } }]),
       LayoutConflict,
     )
   } finally {

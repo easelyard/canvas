@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { hash as cryptoHash, randomUUID } from 'node:crypto'
 import { AssetStore } from './assets.ts'
 import { createApp } from './app.ts'
-import type { Canvas } from './model.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import type { Readable } from 'node:stream'
@@ -60,7 +59,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
   const { id: runtimeId } = createTestRuntime(store, createTestConnection(store))
   const terminalId = store.registerTerminal(runtimeId, 'space', 'w1', 'Build')
   const note = createTestNote(store, { x: 600, y: 60 })
-  const canvas = store.put<Canvas>('canvas', {
+  const canvas = store.canvases.save({
     id: testCanvasId(),
     name: 'Files',
     nodes: [
@@ -103,7 +102,7 @@ test('attachments stream to private storage and publish metadata with their note
     { mime: asset.mime, size: asset.size },
     { mime: 'image/png', size: content.length },
   )
-  const view = f.store.canvasView(f.store.get<Canvas>('canvas', f.canvas.id)!)
+  const view = f.store.canvases.view(f.store.canvases.get(f.canvas.id)!)
   const note = view.nodes.find((node) => node.type === 'note')
   assert(note && note.type === 'note')
   assert.deepEqual(note.attachments, [asset])
@@ -214,8 +213,8 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   assert.equal(await streamText(again.body), 'abc')
   const deleted = await f.begin('removed.txt', 3)
   await deleted.write(Buffer.from('abc'))
-  f.store.remove('canvas', f.canvas.id)
-  f.store.remove('note', f.note.id)
+  f.store.canvases.remove(f.canvas.id)
+  f.store.canvases.removeNote(f.note.id)
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
   assert.deepEqual(f.store.contents.attachmentIds(), [])
   assert.equal(f.store.get('canvas', f.canvas.id), undefined)
@@ -304,11 +303,11 @@ test('identical content is stored once, and its blob outlives every owner but th
   assert.notEqual(first.id, second.id, 'each owner keeps its own name and identity')
   assert.deepEqual(await storedBlobs(f.dir), [first.hash])
   assert.deepEqual(await partials(f.dir), [])
-  const canvas = f.store.get<Canvas>('canvas', f.canvas.id)!
-  f.store.put('canvas', { ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
+  const canvas = f.store.canvases.get(f.canvas.id)!
+  f.store.canvases.save({ ...canvas, nodes: canvas.nodes.filter((node) => node.type !== 'note') })
   await f.assets.collect()
   assert(f.store.contents.attachment(first.id), 'unplaced notes keep their files')
-  f.store.remove('note', f.note.id)
+  f.store.canvases.removeNote(f.note.id)
   await f.assets.collect()
   assert.equal(f.store.contents.attachment(first.id), undefined)
   assert.deepEqual(await storedBlobs(f.dir), [first.hash], 'the staged download still owns it')

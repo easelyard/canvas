@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { duplexPair, type Duplex } from 'node:stream'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
-import type { Canvas, Connection, RuntimeConnection } from './model.ts'
+import type { Connection, RuntimeConnection } from './model.ts'
 import { connectionRuntime } from './model.ts'
 import { Store } from './state.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
@@ -107,7 +107,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
     runtime: runtime.runtime,
   })
   const assets = new AssetStore(root, store)
-  const canvas = store.put<Canvas>('canvas', {
+  const canvas = store.canvases.save({
     id: testCanvasId(),
     name: 'Files',
     nodes: [

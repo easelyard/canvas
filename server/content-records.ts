@@ -128,7 +128,7 @@ export class ContentRecords {
       owner = this.ensureComposer(context.composer).id
     } else {
       owner = context.noteId
-      if (this.store.automation.noteHeld(owner) || !this.store.hasNote(owner)) return false
+      if (this.store.automation.noteHeld(owner) || !this.store.canvases.hasNote(owner)) return false
     }
     this.attach(owner, attachment)
     transaction.commit()
@@ -148,7 +148,7 @@ export class ContentRecords {
 
   referenceNoteFiles(noteId: string, files: readonly StoredFile[]): Attachment[] | undefined {
     using transaction = this.store.begin()
-    if (!this.store.hasNote(noteId)) return
+    if (!this.store.canvases.hasNote(noteId)) return
     const attachments = this.referenceFiles(noteId, files)
     if (!attachments) return
     transaction.commit()

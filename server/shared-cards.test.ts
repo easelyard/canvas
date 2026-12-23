@@ -33,8 +33,8 @@ async function fixture(t: TestContext) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
-  const a = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [] })
-  const b = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'B', nodes: [] })
+  const a = store.canvases.save({ id: testCanvasId(), name: 'A', nodes: [] })
+  const b = store.canvases.save({ id: testCanvasId(), name: 'B', nodes: [] })
   t.after(async () => {
     await assets.close()
     store.close()
@@ -43,8 +43,8 @@ async function fixture(t: TestContext) {
   return { directory, store, assets, app, request, a, b }
 }
 function noteIn(store: Store, canvasId: string, nodeId: string): NoteNode {
-  const note = store
-    .canvasView(store.get<Canvas>('canvas', canvasId)!)
+  const note = store.canvases
+    .view(store.canvases.get(canvasId)!)
     .nodes.find((node) => node.id === nodeId)
   assert(note?.type === 'note')
   return note
@@ -71,8 +71,8 @@ test('note references share content in one published transaction while layout an
   await f.request(`/api/canvases/${f.b.id}/layout`, 'PATCH', {
     nodes: [{ id: note.id, width: 720, height: 500 }],
   })
-  const staleA = f.store.get<Canvas>('canvas', f.a.id)!,
-    staleB = f.store.get<Canvas>('canvas', f.b.id)!
+  const staleA = f.store.canvases.get(f.a.id)!,
+    staleB = f.store.canvases.get(f.b.id)!
   const snapshots: string[][] = []
   const inspect = () =>
     snapshots.push([f.a.id, f.b.id].map((id) => noteIn(f.store, id, note.id).content))
@@ -165,7 +165,7 @@ test('reference creation validates its connection, destination and type before m
     401,
   )
   assert.equal(f.store.revision, revision)
-  assert.equal(f.store.get<Canvas>('canvas', f.b.id)!.nodes.length, 0)
+  assert.equal(f.store.canvases.get(f.b.id)!.nodes.length, 0)
 })
 
 test('a standalone note survives removing its last card until explicitly deleted', async (t) => {
@@ -178,7 +178,7 @@ test('a standalone note survives removing its last card until explicitly deleted
   const { id, type, x, y, width, height } = note
   const card = { id, type, x, y, width, height }
   const add = () => f.request('/api/canvases/' + f.a.id + '/nodes', 'POST', { nodes: [card] })
-  assert.throws(() => f.store.put('canvas', { ...f.a, nodes: [note] }))
+  assert.throws(() => f.store.canvases.save({ ...f.a, nodes: [note] }))
   assert.equal(
     (await f.request('/api/canvases', 'POST', { name: 'Double', nodes: [card, card] })).status,
     400,
@@ -187,13 +187,13 @@ test('a standalone note survives removing its last card until explicitly deleted
   assert.equal(f.store.snapshot().unplacedNotes.length, 0)
   await f.request(path, 'PATCH', { base: 'keep', content: 'changed' })
   assert.equal(noteIn(f.store, f.a.id, note.id).content, 'changed')
-  assert.deepEqual(f.store.get<Canvas>('canvas', f.a.id)!.nodes, [card])
-  const removed = f.store.removeCard(f.a.id, note.id, 'fixture')!
+  assert.deepEqual(f.store.canvases.get(f.a.id)!.nodes, [card])
+  const removed = f.store.canvases.removeCard(f.a.id, note.id, 'fixture')!
   assert.equal(f.store.snapshot().unplacedNotes[0]?.content, 'changed')
   assert.equal((await add()).status, 200)
   assert.equal((await f.request(path, 'DELETE')).status, 200)
-  assert.deepEqual(f.store.get<Canvas>('canvas', f.a.id)!.nodes, [])
+  assert.deepEqual(f.store.canvases.get(f.a.id)!.nodes, [])
   assert.equal((await add()).status, 400)
   assert.equal(f.store.snapshot().unplacedNotes.length, 0)
-  assert.equal(f.store.restoreCard(f.a.id, removed.undo!.token, 'fixture'), undefined)
+  assert.equal(f.store.canvases.restoreCard(f.a.id, removed.undo!.token, 'fixture'), undefined)
 })

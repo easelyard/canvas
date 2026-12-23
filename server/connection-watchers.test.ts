@@ -5,7 +5,7 @@ import type { RuntimeListing, RuntimeSnapshot } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
-import type { Canvas, RuntimeConnection } from './model.ts'
+import type { RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'
 import { createTestConnection } from './test-runtime.ts'
 
@@ -147,7 +147,7 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   publish(1)
   const id = f.store.terminalId(connection.id, 'tab')
   f.store.contents.updateComposer({ terminalId: id }, 'draft')
-  f.store.put<Canvas>('canvas', {
+  f.store.canvases.save({
     id: 'work',
     name: 'Work',
     nodes: [{ type: 'terminal', id, x: 1, y: 1, width: 480, height: 302 }],
@@ -166,7 +166,7 @@ test('the terminal directory survives disconnects and ignores late or replaced s
   publish(now + 3)
   assert.equal(f.store.findTerminalId(connection.id, 'tab'), undefined)
   assert.equal(f.store.contents.composer({ terminalId: id }), undefined)
-  assert.deepEqual(f.store.get<Canvas>('canvas', 'work')!.nodes, [])
+  assert.deepEqual(f.store.canvases.get('work')!.nodes, [])
   publish(now + 5)
   assert.notEqual(f.store.terminalId(connection.id, 'tab'), id)
   f.store.updateRuntime({ ...f.runtimes[0]!, herdrSession: 'replacement' })

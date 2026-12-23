@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.ts'
-import type { Canvas, ComposerView, NoteNode } from './model.ts'
+import type { ComposerView, NoteNode } from './model.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { divider } from '../shared/sections.ts'
@@ -27,7 +27,7 @@ function fixture(t: TestContext) {
   })
   const runtime = createTestRuntime(store, createTestConnection(store))
   const note = createTestNote(store, { title: 'A', content: 'A' })
-  const canvas = store.put<Canvas>('canvas', {
+  const canvas = store.canvases.save({
     id: testCanvasId(),
     name: 'Canvas',
     nodes: [note],
@@ -56,8 +56,8 @@ function fixture(t: TestContext) {
     terminalId,
     composer: `/api/terminals/${terminalId}/composer`,
     note: () =>
-      store
-        .canvasView(store.get<Canvas>('canvas', canvas.id)!)
+      store.canvases
+        .view(store.canvases.get(canvas.id)!)
         .nodes.find((node) => node.type === 'note')!,
     changes: () => changes,
   }
@@ -134,7 +134,7 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
     height: 300,
   }
   const [a, b] = ['A', 'B'].map((name) =>
-    f.store.put<Canvas>('canvas', { id: testCanvasId(), name, nodes: [{ ...card }] }),
+    f.store.canvases.save({ id: testCanvasId(), name, nodes: [{ ...card }] }),
   )
   await f.patch(`/api/canvases/${b!.id}/layout`, { nodes: [{ id: card.id, width: 700 }] }, 'page.2')
   const late = await f.patch(
@@ -143,8 +143,8 @@ test('a window size shared by two canvases is ordered across them', async (t) =>
     'page.1',
   )
   assert.equal(late.status, 200)
-  assert.equal(f.store.windowSize(card.id).width, 700)
-  assert.equal(f.store.get<Canvas>('canvas', a!.id)!.nodes[0]!.x, 40, 'positions stay per canvas')
+  assert.equal(f.store.canvases.windowSize(card.id).width, 700)
+  assert.equal(f.store.canvases.get(a!.id)!.nodes[0]!.x, 40, 'positions stay per canvas')
 })
 
 test('a rejected write does not supersede the older one it overtook', async (t) => {

@@ -12,7 +12,7 @@ import { CellMirror } from '../shared/cell-wire.ts'
 import { gridText, mirrorText } from './test-grid.ts'
 import { terminalInputChunks } from '../web/src/utils/terminal/terminal-input-chunks.ts'
 import { pressedKey } from '../web/src/utils/terminal/terminal-input.ts'
-import type { Canvas, Connection, TerminalNode } from './model.ts'
+import type { Connection, TerminalNode } from './model.ts'
 import { Store } from './state.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import { CompletionReads } from './completion-reads.ts'
@@ -534,13 +534,13 @@ function addWindowReferences(store: Store, terminalId: string) {
     width: 900,
     height: 600,
   }
-  store.put<Canvas>('canvas', { id: testCanvasId(), name: 'First', nodes: [node] })
-  store.put<Canvas>('canvas', {
+  store.canvases.save({ id: testCanvasId(), name: 'First', nodes: [node] })
+  store.canvases.save({
     id: testCanvasId(),
     name: 'Second',
     nodes: [node],
   })
-  store.setWindowSize(terminalId, { width: 900, height: 600 })
+  store.canvases.setWindowSize(terminalId, { width: 900, height: 600 })
 }
 
 test('a confirmed exit during logical Canvas focus removes every reference for EOF and an external close', async (t) => {
@@ -573,7 +573,7 @@ test('a confirmed exit during logical Canvas focus removes every reference for E
         () => controller.readyState === 3 && focusedPeer.readyState === 3,
         'native exit did not reach both clients',
       )
-      assert(f.store.list<Canvas>('canvas').every((canvas) => canvas.nodes.length === 0))
+      assert(f.store.canvases.list().every((canvas) => canvas.nodes.length === 0))
       assert.equal(f.store.snapshot().windowSizes[f.target.terminalId], undefined)
       assert.equal(f.store.snapshot().windowReads[f.target.terminalId], undefined)
     })

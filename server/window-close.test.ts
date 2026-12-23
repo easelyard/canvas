@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
-import type { Canvas, Connection, TerminalNode } from './model.ts'
+import type { Connection, TerminalNode } from './model.ts'
 import { Store } from './state.ts'
 import type { TerminalManager } from './terminals.ts'
 import { setMachines, type Machines } from './machine.ts'
@@ -174,19 +174,19 @@ async function fixture(t: TestContext) {
   const closed = node('closed'),
     kept = node('kept'),
     foreign = node('closed', otherRuntime.id)
-  const a = store.put<Canvas>('canvas', {
+  const a = store.canvases.save({
     id: testCanvasId(),
     name: 'A',
     nodes: [closed, kept, note],
   })
-  const b = store.put<Canvas>('canvas', {
+  const b = store.canvases.save({
     id: testCanvasId(),
     name: 'B',
     nodes: [node('closed'), foreign],
   })
-  store.setWindowSize(closed.id, { width: 900, height: 600 })
-  store.setWindowSize(kept.id, { width: 700, height: 400 })
-  store.setWindowSize(foreign.id, { width: 800, height: 500 })
+  store.canvases.setWindowSize(closed.id, { width: 900, height: 600 })
+  store.canvases.setWindowSize(kept.id, { width: 700, height: 400 })
+  store.canvases.setWindowSize(foreign.id, { width: 800, height: 500 })
   t.after(async () => {
     for (const socket of sockets) socket.destroy()
     await Promise.all([
@@ -285,11 +285,8 @@ test('explicit native close removes every matching reference and shared size in 
   assert(!f.tabs.some((tab) => tab.tab_id === 'closed'))
   layout.release()
   assert.equal((await layout.result).status, 200)
-  assert.equal(
-    f.store.get<Canvas>('canvas', f.a.id)!.nodes.find((node) => node.id === f.kept.id)!.x,
-    25,
-  )
-  assert(!f.store.get<Canvas>('canvas', f.a.id)!.nodes.some((node) => node.id === f.closed.id))
+  assert.equal(f.store.canvases.get(f.a.id)!.nodes.find((node) => node.id === f.kept.id)!.x, 25)
+  assert(!f.store.canvases.get(f.a.id)!.nodes.some((node) => node.id === f.closed.id))
   assert.equal(
     f.store.get('window-size', f.closed.id),
     undefined,
@@ -324,7 +321,7 @@ test('closing the last pane through Canvas removes every window reference and sh
   assert.equal((await f.closePane()).status, 200)
   assert.equal(f.store.revision, revision + 1)
   assert.deepEqual(
-    f.store.list<Canvas>('canvas').flatMap((canvas) => canvas.nodes.map((node) => node.id)),
+    f.store.canvases.list().flatMap((canvas) => canvas.nodes.map((node) => node.id)),
     [f.kept.id, f.note.id, f.foreign.id],
   )
   assert.equal(f.store.snapshot().windowSizes[f.closed.id], undefined)
@@ -401,8 +398,8 @@ test('a display-name edit during native close still clears the same endpoint ref
   gate.release()
   assert.equal((await pending).status, 200)
   assert(
-    f.store
-      .list<Canvas>('canvas')
+    f.store.canvases
+      .list()
       .every((canvas) =>
         canvas.nodes.every((node) => node.type !== 'terminal' || node.id !== f.closed.id),
       ),
@@ -411,7 +408,7 @@ test('a display-name edit during native close still clears the same endpoint ref
 
 test('closing a space cleans its confirmed native windows rather than stale reference space IDs', async (t) => {
   const f = await fixture(t)
-  f.store.put('canvas', {
+  f.store.canvases.save({
     ...f.a,
     nodes: [...f.a.nodes, f.node('sibling', f.runtime.id, 'stale-space')],
   })
@@ -421,8 +418,8 @@ test('closing a space cleans its confirmed native windows rather than stale refe
     200,
   )
   assert.equal(f.store.revision, revision + 1)
-  const terminals = f.store
-    .list<Canvas>('canvas')
+  const terminals = f.store.canvases
+    .list()
     .flatMap((canvas) => canvas.nodes.filter((node) => node.type === 'terminal'))
   assert.deepEqual(
     terminals.map((node) => node.id),
@@ -435,18 +432,16 @@ test('a tab moved out during space closure retains its references and shared siz
   const f = await fixture(t),
     gate = f.hold()
   const sibling = f.node('sibling')
-  f.store.put('canvas', { ...f.a, nodes: [...f.a.nodes, sibling] })
+  f.store.canvases.save({ ...f.a, nodes: [...f.a.nodes, sibling] })
   const pending = f.request(`/api/runtimes/${f.runtime.id}/spaces/space`, 'DELETE')
   await gate.started
   f.tabs.find((tab) => tab.tab_id === 'closed')!.workspace_id = 'other'
   gate.release()
   assert.equal((await pending).status, 200)
-  const ids = f.store
-    .list<Canvas>('canvas')
-    .flatMap((canvas) => canvas.nodes.map((node) => node.id))
+  const ids = f.store.canvases.list().flatMap((canvas) => canvas.nodes.map((node) => node.id))
   assert.equal(ids.filter((id) => id === f.closed.id).length, 2)
   assert(!ids.includes(sibling.id))
-  assert.deepEqual(f.store.windowSize(f.closed.id), { width: 900, height: 600 })
+  assert.deepEqual(f.store.canvases.windowSize(f.closed.id), { width: 900, height: 600 })
 })
 
 test('a successful space close with unavailable follow-up discovery keeps references', async (t) => {

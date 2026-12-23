@@ -27,8 +27,8 @@ function fixture(t: TestContext) {
     store.close()
     rmSync(directory, { recursive: true, force: true })
   })
-  const canvas = store.put('canvas', canvasSchema.parse({ name: 'First', nodes: [] }))
-  const other = store.put('canvas', canvasSchema.parse({ name: 'Second', nodes: [] }))
+  const canvas = store.canvases.save(canvasSchema.parse({ name: 'First', nodes: [] }))
+  const other = store.canvases.save(canvasSchema.parse({ name: 'Second', nodes: [] }))
   const request = (
     route: string,
     method = 'GET',
@@ -139,7 +139,7 @@ test('concurrent layout edits preserve renames and cannot recreate deleted canva
   assert.equal((await f.request(route, 'PATCH', '{"name":"Concurrent rename"}')).status, 200)
   snapping.finish()
   assert.equal((await snapping.response).status, 200)
-  const edited = f.store.canvasView(f.store.get('canvas', f.canvas.id)!)
+  const edited = f.store.canvases.view(f.store.get('canvas', f.canvas.id)!)
   assert.deepEqual([edited.name, edited.snapToGrid], ['Concurrent rename', true])
 
   const upload = await beginRequest(`${route}/background`, 'PUT', png(), 'image/png')
@@ -186,7 +186,7 @@ test('backgrounds persist separately, serve authenticated original-format images
     JSON.stringify({ background: created.background }),
   )
   assert.equal(injected.status, 400)
-  assert.equal(f.store.canvasView(f.other).background, null)
+  assert.equal(f.store.canvases.view(f.other).background, null)
 
   f.reopen()
   const state = (await (await f.request('/api/state')).json()) as {
@@ -271,7 +271,7 @@ test('invalid changes leave the previous background intact', async (t) => {
       ).status,
       400,
     )
-  assert.deepEqual(f.store.canvasView(f.canvas).background, original.background)
+  assert.deepEqual(f.store.canvases.view(f.canvas).background, original.background)
   assert.equal((await f.request(original.background!.url)).status, 200)
   assert.equal(
     f.store.db.prepare('SELECT count(*) AS count FROM canvas_backgrounds').get()!.count,
@@ -308,7 +308,7 @@ test('background uploads bypass the JSON body limit while ordinary API bodies re
     ).status,
     415,
   )
-  assert.deepEqual(f.store.canvasView(f.canvas).background, saved.background)
+  assert.deepEqual(f.store.canvases.view(f.canvas).background, saved.background)
 })
 
 test('JPEG and WebP backgrounds are served unchanged; overview backgrounds persist', async (t) => {

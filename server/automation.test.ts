@@ -886,7 +886,7 @@ test('workspace: explicit management covers only the new canvas, and undo preser
     { id: b, x: 150 },
   ])
   await invoke('canvases', 'layout', id, '--cards', nodes)
-  f.store.applyLayout(id, [{ id: b, x: 300 }])
+  f.store.canvases.applyLayout(id, [{ id: b, x: 300 }])
   assert.equal((await f.run(['canvases', 'layout', id, '--cards', nodes])).code, 1)
   await invoke('canvases', 'release', id)
   assert.deepEqual(f.automation.stopEdit({ kind: 'canvas', id, sessionId: start, undo: true }), {
@@ -901,8 +901,8 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   await invoke('canvases', 'take', id)
   await invoke('canvases', 'layout', id, '--cards', JSON.stringify([{ id: a, x: 200 }]))
   f.store.access.addSession('browser')
-  const removal = f.store.removeCard(id, a, 'browser')!
-  f.store.restoreCard(id, removal.undo!.token, 'browser')
+  const removal = f.store.canvases.removeCard(id, a, 'browser')!
+  f.store.canvases.restoreCard(id, removal.undo!.token, 'browser')
   const { canvas: restored } = await invoke('canvases', 'show', id)
   assert.equal(restored.cards.find((card: { id: string }) => card.id === a).changed, true)
   await invoke('canvases', 'release', id)
@@ -953,7 +953,7 @@ test('workspace: managing a new note grants only that note and records its own n
   assert.equal((await run('notes', 'append', id, '--text', 'Next')).code, 0)
   f.automation.answer(prompt!.id, 'once')
   assert.match((await undo).stderr, /no change is available/)
-  assert.ok(f.store.note(id)?.content.endsWith('Next'))
+  assert.ok(f.store.canvases.note(id)?.content.endsWith('Next'))
   f.automation.setRule(session, 'notes.check', id, 'ask')
   const stale = await run(
     'notes',

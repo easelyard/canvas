@@ -41,7 +41,7 @@ async function fixture(t: TestContext) {
     height: 320,
   }
   const draft = note(store)
-  const canvas = store.put<Canvas>('canvas', {
+  const canvas = store.canvases.save({
     id: testCanvasId(),
     name: 'Canvas',
     nodes: [draft, terminal],
@@ -65,7 +65,7 @@ async function fixture(t: TestContext) {
   }
   const undo = (token: string, canvasId = canvas.id, session = 'first') =>
     request(`/api/canvases/${canvasId}/removals/${token}/undo`, 'POST', {}, session)
-  const current = () => store.get<Canvas>('canvas', canvas.id)!
+  const current = () => store.canvases.get(canvas.id)!
   t.after(async () => {
     await assets.close()
     store.close()
@@ -94,7 +94,7 @@ test('remove is immediate and undo restores only its reference, geometry and cur
   assert.equal(f.current().nodes.length, 1)
   assert.equal((await f.undo(first.undo.token, f.canvas.id, 'other')).status, 404)
   assert.equal((await f.undo(first.undo.token, randomUUID())).status, 404)
-  f.store.put('canvas', {
+  f.store.canvases.save({
     ...f.current(),
     name: 'Renamed elsewhere',
     nodes: [...f.current().nodes.map((node) => ({ ...node, x: 900 })), note(f.store)],
@@ -134,26 +134,31 @@ test('remove is immediate and undo restores only its reference, geometry and cur
 
 test('multiple note removals keep the newest shared content even after the final reference is gone', async (t) => {
   const f = await fixture(t),
-    peer = f.store.put<Canvas>('canvas', {
+    peer = f.store.canvases.save({
       id: testCanvasId(),
       name: 'Peer',
       nodes: [f.canvas.nodes[0]!],
     })
   const first = await f.remove(f.draft.id)
   assert.equal(first.lastReference, false)
-  f.store.put('note', { id: f.draft.id, title: 'Latest', content: 'Peer edit', color: 'green' })
+  f.store.canvases.saveNote({
+    id: f.draft.id,
+    title: 'Latest',
+    content: 'Peer edit',
+    color: 'green',
+  })
   const last = await f.remove(f.draft.id, peer.id)
   assert.equal(last.lastReference, true, 'a pending Undo is not an active reference')
   assert.equal((await f.undo(first.undo!.token)).status, 200)
-  const restored = f.store.canvasView(f.current()).nodes.find((node) => node.type === 'note')!
+  const restored = f.store.canvases.view(f.current()).nodes.find((node) => node.type === 'note')!
   assert.equal(restored.content, 'Peer edit')
   assert.equal(restored.title, 'Latest')
   assert.equal(restored.color, 'green')
   assert.equal(restored.width, f.canvas.nodes[0]!.width)
   assert.equal((await f.undo(last.undo!.token, peer.id)).status, 200)
   assert.equal(
-    f.store
-      .canvasView(f.store.get<Canvas>('canvas', peer.id)!)
+    f.store.canvases
+      .view(f.store.canvases.get(peer.id)!)
       .nodes.find((node) => node.type === 'note')!.content,
     'Peer edit',
   )
@@ -172,8 +177,8 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
       const f = await fixture(t),
         result = await f.remove(f.terminal.id)
       if (mutation === 'canvas') {
-        f.store.remove('canvas', f.canvas.id)
-        f.store.put('canvas', { ...f.canvas, nodes: [] })
+        f.store.canvases.remove(f.canvas.id)
+        f.store.canvases.save({ ...f.canvas, nodes: [] })
       }
       if (mutation === 'connection') {
         f.store.remove('connection', f.connection.id)
@@ -200,7 +205,10 @@ test('failed removal/restore writes remain retryable without partial reference c
   f.store.db.exec(
     `CREATE TRIGGER refuse_remove BEFORE UPDATE ON documents WHEN OLD.kind='canvas' AND OLD.id='${f.canvas.id}' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`,
   )
-  assert.throws(() => f.store.removeCard(f.canvas.id, f.draft.id, 'first'), /fixture failure/)
+  assert.throws(
+    () => f.store.canvases.removeCard(f.canvas.id, f.draft.id, 'first'),
+    /fixture failure/,
+  )
   assert(f.current().nodes.some((node) => node.id === f.draft.id))
   f.store.db.exec('DROP TRIGGER refuse_remove')
   const result = await f.remove(f.draft.id)

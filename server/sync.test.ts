@@ -119,7 +119,7 @@ test('slow readers receive the latest state without an unbounded mutation queue'
   const f = fixture(t),
     stream = await f.subscribe()
   for (let index = 0; index < 50; index++)
-    f.store.put('canvas', {
+    f.store.canvases.save({
       id: 'coalesced-fixture',
       name: `Update ${index}`,
       nodes: [],
@@ -209,7 +209,7 @@ test('logout and expiry close only the affected browser subscriptions', async (t
   assert.equal((await first.next()).event, 'closed')
   assert.equal(f.store.listenerCount('change'), 1)
   assert.equal(f.terminalShutdowns, 0)
-  f.store.put('canvas', { id: testCanvasId(), name: 'Other browser remains connected', nodes: [] })
+  f.store.canvases.save({ id: testCanvasId(), name: 'Other browser remains connected', nodes: [] })
   assert.equal((await second.next()).state?.canvases.length, 1)
   f.store.db.prepare('UPDATE sessions SET expires=0 WHERE id=?').run('second')
   f.store.emit('sessions')
@@ -235,7 +235,7 @@ test('concurrent layout, membership and name edits merge against the latest canv
   })
   const first = node('first'),
     second = node('second')
-  const canvas = f.store.put('canvas', {
+  const canvas = f.store.canvases.save({
     id: testCanvasId(),
     name: 'Shared',
     nodes: [first, second],
@@ -254,7 +254,7 @@ test('concurrent layout, membership and name edits merge against the latest canv
   await f.request(`${path}/layout`, 'PATCH', {
     nodes: [{ id: second.id, width: 720 }],
   })
-  const shared = f.store.get<Canvas>('canvas', canvas.id)!
+  const shared = f.store.canvases.get(canvas.id)!
   assert.equal(shared.name, 'Renamed')
   assert.equal(shared.nodes.length, 3)
   assert.equal(shared.nodes[0]?.x, 42)
@@ -264,7 +264,7 @@ test('concurrent layout, membership and name edits merge against the latest canv
     nodes: [{ id: first.id, x: 99 }],
   })
   assert.equal(
-    f.store.get<Canvas>('canvas', canvas.id)!.nodes.some((item) => item.id === first.id),
+    f.store.canvases.get(canvas.id)!.nodes.some((item) => item.id === first.id),
     false,
   )
 })

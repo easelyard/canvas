@@ -10,7 +10,7 @@ import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../sh
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
-import { nodeLayoutSchema, connectionKey, type Canvas, type Connection } from '../model.ts'
+import { nodeLayoutSchema, connectionKey, type Connection } from '../model.ts'
 import type { Store } from '../state.ts'
 import type { AppEnv } from './context.ts'
 import { captureAddress } from '../capture-address.ts'
@@ -187,11 +187,13 @@ export const assetsApi = new Hono<AppEnv>()
       .merge(nodeLayoutSchema.pick({ x: true, y: true }))
       .strict()
       .parse(await c.req.json())
-    if (isSystemCanvas(id) || !store.get<Canvas>('canvas', id))
+    if (isSystemCanvas(id) || !store.canvases.get(id))
       return c.json({ error: 'Canvas not found' }, 404)
     if (!store.assets.get(input.assetId)) return c.json({ error: 'Asset not found' }, 404)
     return c.json(
-      store.canvasView(store.addAssetCard(id, input.assetId, { x: input.x, y: input.y })),
+      store.canvases.view(
+        store.canvases.addAssetCard(id, input.assetId, { x: input.x, y: input.y }),
+      ),
     )
   })
   // A temporary preview of `canvas open` or of a scanned file, kept as an Asset of its terminal.

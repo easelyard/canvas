@@ -50,22 +50,16 @@ const noteWriteSchema = notePatchSchema
 export const canvasesApi = new Hono<AppEnv>()
   .post('/api/notes', async (c) => {
     const value = standaloneNoteSchema.parse(await c.req.json())
-    return c.json(
-      c.var.app.store.put('note', {
-        id: newId('note', randomBytes(12)),
-        ...defaultNoteLayout,
-        ...value,
-      }),
-      201,
-    )
+    const note = c.var.app.store.canvases.saveNote(value)
+    return c.json({ ...defaultNoteLayout, ...note }, 201)
   })
   .delete('/api/notes/:node', (c) => {
     const { store } = c.var.app,
       id = c.req.param('node')
-    if (!store.note(id)) return c.json({ error: 'Note not found' }, 404)
+    if (!store.canvases.note(id)) return c.json({ error: 'Note not found' }, 404)
     if (store.automation.noteHeld(id))
       return c.json({ error: 'Note is being edited by automation' }, 409)
-    store.remove('note', id)
+    store.canvases.removeNote(id)
     return c.json({ ok: true })
   })
   .post('/api/canvases', async (c) => {
@@ -73,22 +67,22 @@ export const canvasesApi = new Hono<AppEnv>()
     const value = canvasSchema.parse(await c.req.json())
     if (value.id) return c.json({ error: 'ID is assigned by the server' }, 400)
     if (!validReferences(store, value.nodes)) return c.json({ error: 'Terminal changed' }, 409)
-    return c.json(store.canvasView(store.put('canvas', value)), 201)
+    return c.json(store.canvases.view(store.canvases.save(value)), 201)
   })
   .patch('/api/canvases/:id', async (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const patch = canvasPatchSchema.parse(await c.req.json())
-    const canvas = store.get<Canvas>('canvas', id)
+    const canvas = store.canvases.get(id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-    return c.json(store.canvasView(store.put('canvas', { ...canvas, ...patch })))
+    return c.json(store.canvases.view(store.canvases.save({ ...canvas, ...patch })))
   })
   .delete('/api/canvases/:id', (c) => {
     const { store } = c.var.app
     if (isSystemCanvas(c.req.param('id')))
       return c.json({ error: 'System canvases are read-only' }, 403)
-    store.remove('canvas', c.req.param('id'))
+    store.canvases.remove(c.req.param('id'))
     return c.json({ ok: true })
   })
   .post('/api/canvases/:id/nodes', async (c) => {
@@ -96,26 +90,26 @@ export const canvasesApi = new Hono<AppEnv>()
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const { nodes } = nodeListSchema.parse(await c.req.json())
-    const canvas = store.get<Canvas>('canvas', id)
+    const canvas = store.canvases.get(id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     if (!validReferences(store, nodes)) return c.json({ error: 'Terminal changed' }, 409)
     for (const node of nodes)
       if (!canvas.nodes.some((existing) => existing.id === node.id)) canvas.nodes.push(node)
-    return c.json(store.canvasView(store.put('canvas', canvasSchema.parse(canvas))))
+    return c.json(store.canvases.view(store.canvases.save(canvasSchema.parse(canvas))))
   })
   .post('/api/canvases/:id/notes', async (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const value = noteCreateSchema.parse(await c.req.json())
-    const canvas = store.get<Canvas>('canvas', id)
+    const canvas = store.canvases.get(id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     const note = {
       id: newId('note', randomBytes(12)),
       type: 'note' as const,
       ...value,
     }
-    return c.json(store.canvasView(store.createNoteCard(canvas, note)), 201)
+    return c.json(store.canvases.view(store.canvases.createNoteCard(canvas, note)), 201)
   })
   .post('/api/canvases/:id/references', async (c) => {
     const { store } = c.var.app
@@ -131,16 +125,15 @@ export const canvasesApi = new Hono<AppEnv>()
       .parse(await c.req.json())
     if (isSystemCanvas(id) || isSystemCanvas(input.sourceCanvasId))
       return c.json({ error: 'System canvases are read-only' }, 403)
-    const sourceCanvas = store.get<Canvas>('canvas', input.sourceCanvasId)
-    if (!sourceCanvas || !store.get<Canvas>('canvas', id))
-      return c.json({ error: 'Canvas not found' }, 404)
+    const sourceCanvas = store.canvases.get(input.sourceCanvasId)
+    if (!sourceCanvas || !store.canvases.get(id)) return c.json({ error: 'Canvas not found' }, 404)
     const node = sourceCanvas.nodes.find((item) => item.id === input.nodeId)
     if (!node || node.type === 'terminal') return c.json({ error: 'Shareable card not found' }, 404)
-    const result = store.addNodeReference(input.sourceCanvasId, input.nodeId, id, {
+    const result = store.canvases.addReference(input.sourceCanvasId, input.nodeId, id, {
       x: input.x,
       y: input.y,
     })
-    return c.json(store.canvasView(result.canvas), result.added ? 201 : 200)
+    return c.json(store.canvases.view(result.canvas), result.added ? 201 : 200)
   })
   .patch('/api/notes/:node', async (c) => {
     const { store, order } = c.var.app
@@ -150,14 +143,14 @@ export const canvasesApi = new Hono<AppEnv>()
     const { base, ...patch } = noteWriteSchema.parse(await c.req.json())
     if (store.automation.noteHeld(nodeId))
       return c.json({ error: 'Note is being edited by automation' }, 409)
-    const note = store.note(nodeId)
+    const note = store.canvases.note(nodeId)
     if (!note) return c.json({ error: 'Note not found' }, 404)
     const fresh = order.fresh(mark, subject, Object.keys(patch) as (keyof typeof patch)[])
     if (fresh.length) {
       if (fresh.includes('content') && patch.content !== undefined && base !== undefined)
         patch.content = reconcileText('note', base, patch.content, note.content)
       Object.assign(note, notePatchSchema.parse(pick(patch, fresh)))
-      store.put('note', note)
+      store.canvases.saveNote(note)
       order.record(mark, subject, fresh)
     }
     return c.json(note)
@@ -168,7 +161,7 @@ export const canvasesApi = new Hono<AppEnv>()
       mark = parseWriteMark(c.req.header('canvas-write'))
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
     const { nodes } = layoutSchema.parse(await c.req.json())
-    const cards = store.get<Canvas>('canvas', id)?.nodes ?? []
+    const cards = store.canvases.get(id)?.nodes ?? []
     // Every canvas showing a window shares its size, so that is ordered per window.
     const subject = (node: LayoutUpdate, field: LayoutField) => {
       const card = cards.find((item) => item.id === node.id)
@@ -192,12 +185,12 @@ export const canvasesApi = new Hono<AppEnv>()
     try {
       const canvas =
         nodes.length && !fresh.length
-          ? store.get<Canvas>('canvas', id)
-          : store.applyLayout(id, fresh)
+          ? store.canvases.get(id)
+          : store.canvases.applyLayout(id, fresh)
       if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
       for (const node of fresh)
         for (const field of writtenFields(node)) order.record(mark, subject(node, field), [field])
-      return c.json(store.canvasView(canvas))
+      return c.json(store.canvases.view(canvas))
     } catch (error) {
       if (error instanceof LayoutConflict)
         return c.json({ error: 'Layout changed on another device', code: 'layout-conflict' }, 409)
@@ -208,9 +201,9 @@ export const canvasesApi = new Hono<AppEnv>()
     const { store } = c.var.app
     const id = c.req.param('id')
     if (isSystemCanvas(id)) return c.json({ error: 'System canvases are read-only' }, 403)
-    const result = store.removeCard(id, c.req.param('node'), c.var.session)
+    const result = store.canvases.removeCard(id, c.req.param('node'), c.var.session)
     return result
-      ? c.json({ ...result, canvas: store.canvasView(result.canvas) })
+      ? c.json({ ...result, canvas: store.canvases.view(result.canvas) })
       : c.json({ error: 'Canvas not found' }, 404)
   })
   .post('/api/canvases/:id/removals/:token/undo', async (c) => {
@@ -218,28 +211,33 @@ export const canvasesApi = new Hono<AppEnv>()
     z.object({})
       .strict()
       .parse(await c.req.json())
-    const canvas = store.restoreCard(c.req.param('id'), c.req.param('token'), c.var.session)
+    const canvas = store.canvases.restoreCard(
+      c.req.param('id'),
+      c.req.param('token'),
+      c.var.session,
+    )
     return canvas
-      ? c.json(store.canvasView(canvas))
+      ? c.json(store.canvases.view(canvas))
       : c.json({ error: 'Undo expired or unavailable' }, 404)
   })
   .patch('/api/canvases/:id/background', async (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
-    const canvas = store.get<Canvas>('canvas', id)
+    const canvas = store.canvases.get(id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     const { opacity } = backgroundOpacitySchema.parse(await c.req.json())
-    if (!store.canvasView(canvas).background) return c.json({ error: 'Background not found' }, 404)
+    if (!store.canvases.view(canvas).background)
+      return c.json({ error: 'Background not found' }, 404)
     store.contents.setCanvasBackgroundOpacity(id, opacity)
-    return c.json(store.canvasView(canvas))
+    return c.json(store.canvases.view(canvas))
   })
   .delete('/api/canvases/:id/background', (c) => {
     const { store } = c.var.app
     const id = c.req.param('id')
-    const canvas = store.get<Canvas>('canvas', id)
+    const canvas = store.canvases.get(id)
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
     store.contents.removeCanvasBackground(id)
-    return c.json(store.canvasView(canvas))
+    return c.json(store.canvases.view(canvas))
   })
   .get('/api/backgrounds/:id', async (c) => {
     const { store, options } = c.var.app
@@ -261,7 +259,7 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
   async (c) => {
     const { store, options } = c.var.app
     const id = c.req.param('id')
-    if (!store.get<Canvas>('canvas', id)) return c.json({ error: 'Canvas not found' }, 404)
+    if (!store.canvases.get(id)) return c.json({ error: 'Canvas not found' }, 404)
     const rawOpacity = c.req.query('opacity')
     const opacity =
       rawOpacity === undefined
@@ -270,19 +268,19 @@ export const canvasImageUploadApi = new Hono<AppEnv>().put(
     const image = await readBackground(c.req.raw)
     validateBackground(image, backgroundContentType(c.req.header('content-type')))
     // A canvas can be deleted while the upload is being read.
-    if (!store.get<Canvas>('canvas', id) || !options.assets)
+    if (!store.canvases.get(id) || !options.assets)
       return c.json({ error: 'Canvas not found' }, 404)
     const canvas = await options.assets.storeBytes(image, (hash) => {
-      const current = store.get<Canvas>('canvas', id)
+      const current = store.canvases.get(id)
       if (!current) return
       store.contents.setCanvasBackground(
         id,
         hash,
-        opacity ?? store.canvasView(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
+        opacity ?? store.canvases.view(current).background?.opacity ?? DEFAULT_BACKGROUND_OPACITY,
       )
       return current
     })
     if (!canvas) return c.json({ error: 'Canvas not found' }, 404)
-    return c.json(store.canvasView(canvas))
+    return c.json(store.canvases.view(canvas))
   },
 )

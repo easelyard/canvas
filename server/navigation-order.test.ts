@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Canvas, Connection } from './model.ts'
+import type { Connection } from './model.ts'
 import { Store } from './state.ts'
 import { createApp } from './app.ts'
 import type { TerminalManager } from './terminals.ts'
@@ -17,7 +17,7 @@ test('instance navigation order is durable, category scoped, and published only 
     rmSync(directory, { recursive: true, force: true })
   })
   for (const id of ['a', 'b', 'c']) {
-    store.put<Canvas>('canvas', { id, name: id, nodes: [] })
+    store.canvases.save({ id, name: id, nodes: [] })
     store.put<Connection>('connection', { id, name: id, transport: 'local' })
   }
   assert.deepEqual(store.navigationOrder(), {
@@ -65,8 +65,8 @@ test('navigation order API validates one category and shares changes without tou
     rmSync(directory, { recursive: true, force: true })
   })
   store.access.addSession('fixture')
-  for (const id of ['a', 'b']) store.put<Canvas>('canvas', { id, name: id, nodes: [] })
-  const before = store.list<Canvas>('canvas')
+  for (const id of ['a', 'b']) store.canvases.save({ id, name: id, nodes: [] })
+  const before = store.canvases.list()
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -101,7 +101,7 @@ test('navigation order API validates one category and shares changes without tou
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { canvases: ['b', 'a'], connections: [] })
   assert.deepEqual(
-    store.list<Canvas>('canvas'),
+    store.canvases.list(),
     before,
     'ordering never rewrites card geometry or canvas content',
   )
