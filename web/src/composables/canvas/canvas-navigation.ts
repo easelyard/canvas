@@ -195,7 +195,7 @@ export function useCanvasNavigation(options: {
         resetPagingFeedback()
         void options.setViewport(base)
         preview = { base, x: 0, y: 0 }
-      }
+      } else options.onNavigate?.()
     }
     const position = touchPosition(event.touches)
     if (gesture?.paged) {

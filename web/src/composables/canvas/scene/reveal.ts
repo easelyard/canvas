@@ -60,6 +60,7 @@ export function useWindowReveal(scene: CanvasScene) {
 
   function cancel() {
     intent++
+    if (reveal.value) scene.camera.halt()
     reveal.value = undefined
     if (focus.value && focus.value.target === scene.focus.selected.value)
       scene.focus.selected.value = undefined
@@ -141,8 +142,10 @@ export function useWindowReveal(scene: CanvasScene) {
     if (!getNodesInitialized.value.some((node) => node.id === card.id)) return
     const settled = (reveal.value = { ...request, pending: false })
     // Touch cards stay read-only: frame the card, then let the maximized view own interaction.
-    if (!(await scene.camera.show(card, animate && !shell.mobile)) || reveal.value !== settled)
-      return
+    const shown = await scene.camera.show(card, animate)
+    if (reveal.value !== settled) return
+    reveal.value = undefined
+    if (!shown) return
     if (windowAutomation(card.id)?.takeover || capturedApp(card.id)?.visible) return
     requestFocus(request.target)
     if (shell.mobile) scene.cards.terminalAction('focus', card.id)
@@ -397,7 +400,7 @@ export function useWindowReveal(scene: CanvasScene) {
     },
     /** The window a canvas is asked to keep visible: a pending reveal or an arriving jump. */
     target(canvasId: string, includeJump = true): TerminalRef | undefined {
-      if (reveal.value?.canvasId === canvasId) return reveal.value.target
+      if (reveal.value?.pending && reveal.value.canvasId === canvasId) return reveal.value.target
       if (includeJump && jumping.value?.canvasId === canvasId) return jumping.value.anchor
     },
     /** Input anywhere but the revealed card gives up the reveal. */

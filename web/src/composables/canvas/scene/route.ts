@@ -24,12 +24,13 @@ export function useCanvasRoute() {
   const current = () => parseLocation(instanceId.value, canvasId.value, route.query)
   const request = shallowRef<CanvasRequest>()
   let visit: { path: string; target?: CanvasTarget } | undefined
-  let written: string | undefined
+  /** Addresses this composable is writing itself; their route updates are not requests. */
+  const writing = new Set<string>()
   let arriving: string | undefined
   const aborted = createEventHook<void>()
   onScopeDispose(
     router.beforeEach((to) => {
-      if (written !== to.fullPath) arriving = to.fullPath
+      if (!writing.has(to.fullPath)) arriving = to.fullPath
     }),
   )
   onScopeDispose(
@@ -44,7 +45,7 @@ export function useCanvasRoute() {
   watch(
     router.currentRoute,
     (to, from) => {
-      if (to.fullPath === written) return
+      if (writing.has(to.fullPath)) return
       if (to.name !== 'canvas' && from?.params.canvas === to.params.canvas) return
       const location = current()
       request.value = location && { location, ...(to.fullPath === visit?.path && visit.target) }
@@ -58,10 +59,13 @@ export function useCanvasRoute() {
     if (remember) rememberCanvasLocation(localStorage, location)
     const next = { query: locationQuery(location) }
     const path = router.resolve(next).fullPath
-    if (path === route.fullPath || path === written) return
-    written = path
-    await router.replace(next)
-    if (written === path) written = undefined
+    if (path === route.fullPath || writing.has(path)) return
+    writing.add(path)
+    try {
+      await router.replace(next)
+    } finally {
+      writing.delete(path)
+    }
   }
 
   function feature(name: FeaturePage, focus?: string, objectId?: string) {
@@ -110,7 +114,7 @@ export function useCanvasRoute() {
     },
     /** The request reached its camera: the address now names where the view actually is. */
     restored(applied: CanvasRequest | undefined, actual: CanvasLocation) {
-      if (request.value !== applied || actual.instance !== instanceId.value) return
+      if (!applied || request.value !== applied || actual.instance !== instanceId.value) return
       request.value = undefined
       void write(actual)
     },
