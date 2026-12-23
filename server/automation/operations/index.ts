@@ -1,4 +1,5 @@
 import type { Operation } from '../../../shared/operations.ts'
+import { canvases } from './canvases.ts'
 import { inspect } from './inspect.ts'
 import { notes } from './notes.ts'
 import type { OperationSpec } from './spec.ts'
@@ -7,4 +8,5 @@ import type { OperationSpec } from './spec.ts'
 export const specs: Partial<Record<Operation, OperationSpec>> = {
   ...inspect,
   ...notes,
+  ...canvases,
 }

@@ -13,6 +13,7 @@ import { assetInScope, cliSettingsOf } from '../../cli-permissions.ts'
 import type { LiveService } from '../../live.ts'
 import type { Canvas, Connection } from '../../model.ts'
 import type { RecordingService } from '../../recording.ts'
+import { nameSchema } from '../../routes/schemas.ts'
 import type { Store } from '../../state.ts'
 import type { Edits } from '../edits.ts'
 import type { AutomationRecords, AutomationSession } from '../records.ts'
@@ -83,6 +84,7 @@ export interface OperationSpec {
 }
 
 export const identifier = z.string().min(1).max(300)
+export const nameOf = (name: unknown) => nameSchema.parse({ name }).name
 export const windowLabel = ({ connection, window }: AutomationLogTarget) =>
   [connection, window].join(' / ')
 

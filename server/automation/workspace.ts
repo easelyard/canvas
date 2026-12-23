@@ -1,18 +1,15 @@
 import { z } from 'zod'
 import { readableName, type AutomationAnswer } from '../../shared/automation.ts'
 import {
-  managementRights,
   permissions,
   operations,
   type Operation,
   type Permission,
 } from '../../shared/operations.ts'
-import { assetCardSize } from '../../shared/assets.ts'
-import { isSystemCanvas, systemCanvases } from '../../shared/system-canvases.ts'
 import { attachmentToken, attachmentTokens } from '../../shared/attachment.ts'
 import { divider, sectionAt, sectionBreaks } from '../../shared/sections.ts'
 import { assetInScope, cliSettingsOf } from '../cli-permissions.ts'
-import { changedCard, edited, nodeMap, type Edits } from './edits.ts'
+import { type Edits } from './edits.ts'
 import { runOperation } from './gate.ts'
 import { specs } from './operations/index.ts'
 import type { AutomationSession } from './records.ts'
@@ -20,15 +17,8 @@ import { conflict, invalid, missing, Refused } from './refused.ts'
 import type { AutomationOptions } from './service.ts'
 import type { Resolved, Targets } from './targets.ts'
 import { parseId } from '../../shared/ids.ts'
-import {
-  connectionKey,
-  canvasSchema,
-  defaultNoteLayout,
-  type Canvas,
-  type CanvasNode,
-  type Connection,
-} from '../model.ts'
-import { composerSchema, layoutSchema, nameSchema } from '../routes/schemas.ts'
+import { connectionKey, type Connection } from '../model.ts'
+import { composerSchema, nameSchema } from '../routes/schemas.ts'
 import * as runtimes from '../runtimes.ts'
 
 interface RequestContext {
@@ -43,8 +33,7 @@ interface RequestContext {
 }
 
 const identifier = z.string().min(1).max(300)
-const belowCards = (canvas?: Canvas) =>
-  Math.max(80, ...(canvas?.nodes ?? []).map((node) => node.y + node.height + 24))
+
 function needsTerminal(op: Operation) {
   return (
     op === 'terminals.rename' ||
@@ -93,14 +82,6 @@ export class WorkspaceAutomation {
     this.edits = edits
   }
 
-  private canvas(id: string) {
-    const canvas = this.store.canvases.get(id)
-    if (!canvas || isSystemCanvas(id)) throw missing()
-    return {
-      ...canvas,
-      nodes: canvas.nodes.map((node) => this.store.canvases.sized(node)),
-    }
-  }
   async run(
     session: AutomationSession,
     operation: Operation,
@@ -122,26 +103,13 @@ export class WorkspaceAutomation {
       )
     const managed = args.manage === true
     if (managed && !operation.endsWith('.create')) throw invalid()
-    if (['canvases.create', 'canvases.ls', 'live.servers'].includes(operation) && target)
-      throw invalid()
-    if (operation === 'canvases.add' || operation === 'canvases.remove') {
-      const id = identifier.parse(args.card)
-      const terminal = parseId('terminal', id),
-        asset = parseId('asset', id),
-        note = parseId('note', id)
-      if (!terminal && !asset && !note) throw invalid()
-      args = { ...args, terminal, asset, note, card: terminal ?? asset ?? note }
-    }
+    if (operation === 'live.servers' && target) throw invalid()
     const terminal = needsTerminal(operation) ? await this.targets.resolve(target) : undefined
     if (terminal) target = terminal.target.terminalId
     const permission = permissionFor(operation, managed)
     let label = terminal
       ? [terminal.target.connection, terminal.target.window].join(' / ')
       : target || operation
-    if (operation === 'canvases.create') label = nameSchema.parse({ name: args.name }).name
-    if (operation.startsWith('canvases.') && target)
-      label =
-        operation === 'canvases.show' && isSystemCanvas(target) ? target : this.canvas(target).name
     if (operation === 'composer.attach') label += ' / ' + identifier.parse(args.path)
     if (operation === 'live.start') {
       const server = identifier.parse(args.server)
@@ -183,15 +151,12 @@ export class WorkspaceAutomation {
       })
       this.edits.publish()
     }
-    const allow = async (op: Permission, id = target, subjectLabel = label, covered = false) => {
+    const allow = async (op: Permission, id = target, subjectLabel = label) => {
       const current = ctx.current()
       const policy = this.records.decision(current, op, id)
       if (policy === 'deny') throw new Refused('automation-forbidden')
-      if (policy === 'allow' || (covered && !this.records.rule(current.id, op, id))) return false
-      const subject =
-        op === 'terminals.resize' ? this.targets.names(id) : id === target ? window : undefined
-      if (subject && op === 'terminals.resize')
-        subjectLabel = [subject.connection, subject.window].join(' / ')
+      if (policy === 'allow') return false
+      const subject = id === target ? window : undefined
       const answer = await ctx.ask(op, id, subjectLabel, subject)
       if (answer === 'expired') throw new Refused('automation-timeout')
       if (answer === 'deny') throw new Refused('automation-denied')
@@ -214,14 +179,6 @@ export class WorkspaceAutomation {
           rules: this.records.rules(session.id),
         }
       }
-      const kind = 'canvas'
-      const change = this.edits.find(kind, target)
-      const undo = operation.endsWith('.undo')
-      const release = operation.endsWith('.release')
-      const mine = change?.edit.sessionId === session.id
-      const held = mine && change.edit.active
-      const covered =
-        (mine && undo) || (held && ['canvases.layout', 'canvases.show'].includes(operation))
       const current = ctx.current
       ctx = {
         ...ctx,
@@ -240,17 +197,6 @@ export class WorkspaceAutomation {
       // Reject impossible requests before prompting. A person can also revoke control while we wait.
       const check = () => {
         session = ctx.current()
-        const latest = this.edits.find(kind, target)
-        if (undo && (!mine || !change.edit.undo || latest !== change)) throw conflict('undo')
-        if (
-          !release &&
-          latest?.edit.active &&
-          latest.edit.sessionId !== session.id &&
-          operation !== 'canvases.show'
-        )
-          throw new Refused('automation-taken')
-        if (!release && !undo && held && (change !== latest || !change.edit.active))
-          throw new Refused('automation-not-taken')
         if (prerequisites[operation]?.includes('terminals.take')) {
           if (
             operation === 'terminals.close' &&
@@ -261,39 +207,16 @@ export class WorkspaceAutomation {
           if (!holder) throw new Refused('automation-not-taken')
           if (holder.sessionId !== session.id) throw new Refused('automation-taken')
         }
-        if (prerequisites[operation]?.includes('canvases.take'))
-          this.edits.held(session, 'canvas', target)
-        if (
-          operation === 'canvases.add' &&
-          this.store.canvases.get(target)?.nodes.some((node) => node.id === args.card)
-        )
-          throw conflict('duplicate')
       }
       check()
       if (operation === 'composer.show' && terminal) await ctx.read(terminal)
-      if (
-        operation === 'composer.attach' ||
-        (operation === 'canvases.add' && args.asset !== undefined)
-      ) {
+      if (operation === 'composer.attach') {
         const id = identifier.parse(args.asset)
         await allow('assets.read', id, this.asset(session, id).name)
       }
-      await allow(permission, target, label, covered)
+      await allow(permission)
       check()
       const run = async () => {
-        if (operation === 'canvases.ls')
-          return {
-            canvases: [
-              ...systemCanvases.map((id) => ({ id, name: id, kind: id, editable: false })),
-              ...this.store.canvases.list().map(({ id, name, nodes }) => ({
-                id,
-                name,
-                kind: 'custom',
-                editable: true,
-                count: nodes.length,
-              })),
-            ],
-          }
         if (operation === 'terminals.create') {
           const runtime = this.store.requireRuntime(target).runtime
           const name =
@@ -326,32 +249,10 @@ export class WorkspaceAutomation {
             this.records.grant(session.id, window, 'take')
           return { id, name: created.name }
         }
-        if (operation === 'canvases.create') {
-          const { id, name } = this.store.canvases.save(canvasSchema.parse({ name: args.name }))
-          return { id, name }
-        }
-        if (release || undo) {
-          const result = this.edits.stop({
-            kind,
-            id: target,
-            sessionId: session.id,
-            undo,
-          })
-          return result ?? { restored: 0, skipped: 0 }
-        }
-        if (operation.startsWith('canvases.'))
-          return this.arrange(session, operation, target, args, ctx, allow)
         return this.terminal(session, operation, target, args, ctx, terminal)
       }
       const result = await run()
       if (operation.endsWith('.create') && 'id' in result && result.id) {
-        if (managed && operation === 'canvases.create') {
-          const id = result.id
-          const grants = managementRights[operation]
-            .filter((op) => !this.records.rule(session.id, op, id))
-            .map((operation) => ({ operation, decision: 'allow' as const }))
-          if (grants.length) this.records.setRules(session.id, id, grants)
-        }
         if ('name' in result) label = result.name || operation
         audit('ok', result.id)
       } else audit('ok')
@@ -361,127 +262,6 @@ export class WorkspaceAutomation {
         audit(error instanceof Refused ? error.reason : 'failed')
       throw error
     }
-  }
-
-  private async arrange(
-    session: AutomationSession,
-    op: Operation,
-    id: string,
-    args: Record<string, unknown>,
-    ctx: RequestContext,
-    allow: (op: Permission, id: string) => Promise<boolean>,
-  ) {
-    if (op === 'canvases.show' && isSystemCanvas(id))
-      return { canvas: { id, name: id, kind: id, editable: false } }
-    const original = this.canvas(id)
-    if (op === 'canvases.show') {
-      const change = this.edits.find('canvas', id)
-      const cards = original.nodes.map((node) => {
-        const { id, type, x, y, width, height } = node
-        const changed = change?.edit.active && changedCard(change, node)
-        return {
-          id,
-          kind: type,
-          name: this.records.objectName(id),
-          x,
-          y,
-          width,
-          height,
-          ...(changed && { changed: true }),
-        }
-      })
-      return { canvas: { id, name: original.name, cards } }
-    }
-    if (op === 'canvases.take') {
-      this.edits.start(session, 'canvas', id, true, original.nodes)
-      return { id }
-    }
-    const taken = this.edits.held(session, 'canvas', id)
-    const verify = (node: CanvasNode | undefined) => {
-      if (!node || changedCard(taken, node)) throw conflict('card')
-      return node
-    }
-    if (op === 'canvases.rename') {
-      const name = nameSchema.parse({ name: args.name }).name
-      if (taken.rename && taken.rename.after !== original.name) throw conflict('rename')
-      taken.rename = { before: taken.rename?.before ?? original.name, after: name }
-      edited(taken)
-      this.store.canvases.save({ ...original, name })
-      return { id, name }
-    }
-    const affected: string[] = []
-    if (op === 'canvases.layout') {
-      const { nodes } = layoutSchema.parse({ nodes: args.cards })
-      const before = nodeMap(original.nodes)
-      const resizing = new Map<string, boolean>()
-      for (const patch of nodes) {
-        const node = verify(before.get(patch.id))
-        if (node.type === 'terminal' && (patch.width !== undefined || patch.height !== undefined)) {
-          const term = node.id
-          resizing.set(term, await allow('terminals.resize', term))
-        }
-      }
-      if (!taken.edit.active) throw new Refused('automation-not-taken')
-      // An earlier window's grant can change while a later one waits for approval.
-      const rights = ctx.current()
-      for (const [term, once] of resizing) {
-        const policy = this.records.decision(rights, 'terminals.resize', term)
-        if (!this.store.directory.find(term) || policy === 'deny' || (policy === 'ask' && !once))
-          throw new Refused('automation-forbidden')
-      }
-      const current = nodeMap(this.canvas(id).nodes)
-      for (const patch of nodes) {
-        verify(current.get(patch.id))
-        affected.push(patch.id)
-      }
-      this.store.canvases.applyLayout(id, nodes)
-      const updated = nodeMap(this.canvas(id).nodes)
-      for (const card of affected) {
-        const node = updated.get(card)!
-        taken.after.set(node.id, node)
-        const previous = current.get(node.id)
-        if (
-          node.type !== 'terminal' ||
-          previous?.type !== 'terminal' ||
-          (node.width === previous.width && node.height === previous.height)
-        )
-          continue
-        const first = taken.resized.get(node.id)
-        taken.resized.set(node.id, { before: first?.before ?? previous, after: node })
-      }
-    } else if (op === 'canvases.add') {
-      const coords = { x: args.x ?? 80, y: args.y ?? belowCards(original) }
-      let node: CanvasNode
-      if (args.terminal) {
-        const id = identifier.parse(args.terminal)
-        if (!this.store.directory.find(id)) throw missing()
-        node = { id, type: 'terminal', ...this.store.canvases.windowSize(id), x: 0, y: 0 }
-      } else if (args.asset) {
-        const asset = this.asset(session, args.asset)
-        node = { id: asset.id, type: 'asset', ...assetCardSize, x: 0, y: 0 }
-      } else {
-        const note = this.store.canvases.note(identifier.parse(args.note))
-        if (!note) throw missing()
-        node = { id: note.id, ...defaultNoteLayout }
-      }
-      const next = canvasSchema.parse({
-        ...original,
-        nodes: [...original.nodes, { ...node, ...coords }],
-      })
-      this.store.canvases.save(next)
-      edited(taken, next.nodes.at(-1)!)
-      return { id, affected: [node.id] }
-    } else if (op === 'canvases.remove') {
-      const node = verify(original.nodes.find((item) => item.id === args.card))
-      this.store.canvases.save({
-        ...original,
-        nodes: original.nodes.filter((item) => item !== node),
-      })
-      taken.after.delete(node.id)
-      affected.push(node.id)
-    } else throw invalid()
-    edited(taken)
-    return { id, affected }
   }
 
   private asset(session: AutomationSession, id: unknown) {
