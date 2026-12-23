@@ -15,7 +15,8 @@ import { pressedKey } from '../web/src/utils/terminal/terminal-input.ts'
 import { Store, type Canvas, type Connection, type TerminalNode } from './state.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import { CompletionReads } from './completion-reads.ts'
-import { LiveTerminal, PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
+import { LiveTerminal, PASTE_SETTLE_QUIET_MS } from './live-terminal.ts'
+import { TerminalManager } from './terminals.ts'
 import type { Screen } from './transport.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { MouseArea } from '../shared/terminal-mouse.ts'
@@ -155,13 +156,7 @@ async function fixture(
   })
   const reads = options.completionReads ? new CompletionReads(store) : undefined
   let normalSize = { cols: 100, rows: 30 }
-  const manager = new TerminalManager(
-    store,
-    reads,
-    (terminalId) => store.removeTerminal(terminalId),
-    () => normalSize,
-    (terminalId) => store.markWindowRead(terminalId),
-  )
+  const manager = new TerminalManager({ store, reads, normalSize: () => normalSize })
   const setNormalSize = (cols: number, rows: number) => {
     normalSize = { cols, rows }
     manager.refreshNormalSizes()
@@ -1717,7 +1712,7 @@ test('a takeover makes the window read-only for every browser, keys, pastes and 
 
 test('a takeover refuses a person’s pane actions on the window, as it does their input', async () => {
   const store = new Store(':memory:')
-  const manager = new TerminalManager(store)
+  const manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) })
   const act = () =>
     manager.paneAction(
       'cvt_111111111111',

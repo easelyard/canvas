@@ -15,7 +15,8 @@
 import WebSocket from 'ws'
 import type { FrameData } from './herdr/wire.ts'
 import type { Store } from './state.ts'
-import type { LiveTerminal, TerminalManager } from './terminals.ts'
+import type { LiveTerminal } from './live-terminal.ts'
+import type { TerminalManager } from './terminals.ts'
 import type { TerminalMode } from '../shared/terminal-theme.ts'
 import {
   defaultLiveServer,

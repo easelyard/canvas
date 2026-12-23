@@ -3,7 +3,7 @@
 // The first message authenticates the socket (websocket-auth.ts). After that:
 //   browser to server   { type: 'open', channel, view, attempt, maximized, terminalId }
 //                       { type: 'close', channel }
-//                       { channel, seq, ...message }, a window message (terminals.ts)
+//                       { channel, seq, ...message }, a window message (live-terminal.ts)
 //                       any other message, such as { type: 'ping' }, only counts as received
 //   server to browser   { type: 'hello', socket, version, revision }, once after signing in
 //                       { channel, ack, ...message }
@@ -16,7 +16,7 @@
 // The browser picks the channel number, a non-negative integer it has not used on this socket.
 // A channel is what a window's own socket would be: it opens with `status`, and its end, from
 // either side, means what that socket closing would. Channels share nothing but the order of
-// the bytes. Each window keeps at most one cell message in flight (terminals.ts), so what is
+// the bytes. Each window keeps at most one cell message in flight (live-terminal.ts), so what is
 // queued on the socket is at most one cell message per channel, and a window that redraws
 // without pause waits its turn behind the others' messages instead of ahead of them.
 //

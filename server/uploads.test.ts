@@ -10,7 +10,8 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { UploadService } from './uploads.ts'
 import { Store, connectionKey, type Connection } from './state.ts'
 import { createApp } from './app.ts'
-import { PASTE_SETTLE_QUIET_MS, TerminalManager } from './terminals.ts'
+import { PASTE_SETTLE_QUIET_MS } from './live-terminal.ts'
+import { TerminalManager } from './terminals.ts'
 import { gridText } from './test-grid.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
 import { createSpace, snapshot as readRuntime, topology } from './runtimes.ts'
@@ -688,7 +689,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         env,
         stdio: 'ignore',
       })
-      const manager = new TerminalManager(store),
+      const manager = new TerminalManager({ store, normalSize: () => ({ cols: 80, rows: 24 }) }),
         writing = Promise.withResolvers<void>(),
         files: string[] = []
       let writes = 0

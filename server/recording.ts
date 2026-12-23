@@ -7,7 +7,7 @@
 //   of it, turn it into a normal recording whose head it becomes, or stop it. It stays on across
 //   restarts of the server.
 //
-// The seam is the window's live terminal (terminals.ts): the recorder takes the grid Canvas
+// The seam is the window's live terminal (live-terminal.ts): the recorder takes the grid Canvas
 // composed for it, as every browser does, and everything written into the window. A recorded
 // window is held open with no browser on it, which until 0.7.0 no window was; if it closes for
 // any reason but its removal, the recorder pauses and opens it again. Its clock stops meanwhile,
@@ -33,7 +33,8 @@ import type { FrameData } from './herdr/wire.ts'
 import type { AssetStore } from './assets.ts'
 import { assetPath } from './asset-records.ts'
 import type { Store } from './state.ts'
-import type { LiveTerminal, TerminalManager } from './terminals.ts'
+import type { LiveTerminal } from './live-terminal.ts'
+import type { TerminalManager } from './terminals.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type {
   RecordingDescriptor,

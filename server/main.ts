@@ -81,13 +81,11 @@ const captureState = (terminalId: string): CaptureState => ({
 })
 const assets = new AssetStore(dataDir, store)
 const completionReads = new CompletionReads(store)
-const terminals = new TerminalManager(
+const terminals = new TerminalManager({
   store,
-  completionReads,
-  (id) => store.removeTerminal(id),
-  (id) => store.normalTerminalSize(id, captures.current(id) ? captureToolbarHeight : 0),
-  (id) => store.markWindowRead(id),
-)
+  reads: completionReads,
+  normalSize: (id) => store.normalTerminalSize(id, captures.current(id) ? captureToolbarHeight : 0),
+})
 terminals.windowState({ message: captureState })
 const watchers = new ConnectionWatchers({
   store,
