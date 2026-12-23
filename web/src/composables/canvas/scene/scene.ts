@@ -10,7 +10,6 @@ import {
   type Ref,
 } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
-import { useEventListener } from '@vueuse/core'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
@@ -19,26 +18,25 @@ import { usePresence } from '../../devices/presence.ts'
 import { usePreferencePruning } from '../../workspace/preference-pruning.ts'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
 import { useCardRemovalUndo } from '../card-removal-undo.ts'
-import { isSystemCanvas } from '../../../utils/canvas/canvas-location.ts'
+import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import type { CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
 import { useEditsStore } from '../../../stores/edits.ts'
 import { useSessionStore } from '../../../stores/session.ts'
 import { useShellStore, type ScanTarget } from '../../../stores/shell.ts'
 import { useViewStore } from '../../../stores/view.ts'
 import { useWorkspaceStore } from '../../../stores/workspace.ts'
-import type { Canvas } from '../../../api/types.ts'
-import { useBackgroundUrl } from '../../workspace/backgrounds.ts'
-import { useMica, type Mica } from '../mica.ts'
 import {
   createFeatureHeader,
   provideFeatureHeader,
   type FeatureHeaderController,
 } from '../../feature/feature-header.ts'
+import { useCanvasBackground, type CanvasBackground } from './background.ts'
 import { useCanvasCamera, type CanvasCamera } from './camera.ts'
 import { useCardActions, type CardActions } from './cards.ts'
 import { useFileDrop, type FileDrop } from './file-drop.ts'
 import { useCardFocus, type CardFocus } from './focus.ts'
 import { useCanvasGraph, type CanvasGraph } from './graph.ts'
+import { useCanvasKeyboard } from './keyboard.ts'
 import { useCanvasLayout, type CanvasLayout } from './layout.ts'
 import { useCanvasMorph, type CanvasMorph } from './morph.ts'
 import { useCanvasPaging, type CanvasPaging } from './paging.ts'
@@ -94,9 +92,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   reveal: WindowReveal
   cards: CardActions
   fileDrop: FileDrop
-  background: Readonly<Ref<Canvas['background']>>
-  backgroundUrl: Readonly<Ref<string>>
-  mica: Mica
+  background: CanvasBackground
   /** Open a canvas, saving what the current one has pending first. */
   visit(canvasId: string, target?: CanvasTarget): Promise<void>
 }
@@ -173,30 +169,7 @@ export function createCanvasScene(): CanvasScene {
   scene.camera = useCanvasCamera(scene)
   scene.graph = useCanvasGraph(scene)
   scene.presence = usePresence(scene)
-  // Panning changes only the camera. Reuse the measured node geometry across frames.
-  const geometry = computed(() =>
-    scene.flow.getNodes.value.map(({ computedPosition, dimensions }) => [
-      computedPosition.x,
-      computedPosition.y,
-      dimensions.width,
-      dimensions.height,
-    ]),
-  )
-  scene.background = computed(() =>
-    scene.kind.value === 'custom'
-      ? scene.canvas.value?.background
-      : workspace.systemBackgrounds[scene.kind.value],
-  )
-  const opacity = computed(() => (scene.background.value?.opacity ?? 0) * scene.view.micaStrength)
-  const { url, material } = useBackgroundUrl(
-    () => scene.background.value?.url,
-    () => opacity.value > 0,
-  )
-  scene.backgroundUrl = url
-  scene.mica = useMica(scene.surface, material, opacity, () => [
-    scene.flow.viewport.value,
-    geometry.value,
-  ])
+  scene.background = useCanvasBackground(scene)
 
   scene.visit = async (canvasId, target) => {
     if (!scene.reveal.target(canvasId, false)) scene.reveal.cancel()
@@ -302,64 +275,7 @@ export function createCanvasScene(): CanvasScene {
     { immediate: true },
   )
 
-  useEventListener(window, 'keydown', (event) => {
-    if (event.isComposing || event.keyCode === 229 || shell.modalOpen) return
-    const target = event.target instanceof Element ? event.target : undefined
-    // ProseMirror consumes Escape; from a maximized note's body it still leaves the note.
-    const noteEscape =
-      event.key === 'Escape' && !!scene.focus.cardId.value && !!target?.closest('.note-card')
-    if (event.defaultPrevented && !noteEscape) return
-    if (
-      event.key === 'Escape' &&
-      event.composedPath().some((item) => item instanceof Element && item.role === 'menu')
-    )
-      return
-    if (scene.minimapOpen.value) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        scene.minimapOpen.value = false
-      }
-      return
-    }
-    const panelOpen = shell.sidebarOpen || shell.connectionsOpen
-    if (scene.layout.editing.value && event.key === 'Escape' && !panelOpen) {
-      event.preventDefault()
-      void scene.layout.leave()
-      return
-    }
-    if (
-      target?.closest('.terminal-surface') ||
-      (target?.closest('.note-card input, .note-card [contenteditable="true"]') &&
-        !(scene.focus.cardId.value && event.key === 'Escape'))
-    )
-      return
-    if (
-      scene.paging.active.value &&
-      !shell.featurePage &&
-      !scene.focus.terminal.value &&
-      !panelOpen &&
-      shell.menu !== 'display' &&
-      shell.menu !== 'canvas' &&
-      !event.ctrlKey &&
-      !event.altKey &&
-      !event.metaKey &&
-      !target?.closest('input, textarea, select, button, a, [contenteditable="true"]')
-    ) {
-      const direction = scene.paging.directions.value.find((item) => item.key === event.key)
-      if (direction) {
-        event.preventDefault()
-        if (!event.repeat) scene.paging.move(direction.direction)
-        return
-      }
-    }
-    if (event.key !== 'Escape') return
-    if (shell.sidebarOpen) shell.sidebarOpen = false
-    else if (scene.focus.terminal.value) void scene.focus.restoreTerminal()
-    else if (scene.focus.cardId.value) {
-      event.preventDefault()
-      void scene.focus.restoreCard()
-    } else shell.connectionsOpen = false
-  })
+  useCanvasKeyboard(scene)
 
   return scene
 }

@@ -1,4 +1,4 @@
-import { systemCanvases } from './canvas/canvas-location.ts'
+import { systemCanvases } from '../../../shared/system-canvases.ts'
 const objectPrefixes = [
   'canvas:view:',
   'canvas:overview:',

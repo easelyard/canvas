@@ -56,7 +56,7 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     :style="[
       shell.viewportStyle,
       contentFontStyle,
-      scene.mica.style.value,
+      scene.background.mica.style.value,
       morph.state.value && { '--canvas-morph-shift': `${morph.state.value.shift}px` },
     ]"
     :data-content-font="appliedContentFont"

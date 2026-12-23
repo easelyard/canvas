@@ -25,7 +25,7 @@ const { nodes } = scene.flow
 const navigation = camera.navigation
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
 
-const { background, backgroundUrl } = scene
+const { image: background, url: backgroundUrl } = scene.background
 
 const status = computed(() =>
   workspace.pending ||

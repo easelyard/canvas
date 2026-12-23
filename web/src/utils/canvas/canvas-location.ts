@@ -11,8 +11,6 @@ export interface CanvasCamera {
   y: number
   zoom: number
 }
-/** Overview lists every native window; the working set is a ring of the recently used ones. */
-export { isSystemCanvas, systemCanvases }
 export interface CanvasLocation {
   instance: string
   canvas: string
