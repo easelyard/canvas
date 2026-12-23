@@ -70,7 +70,7 @@ export function useCardActions(scene: CanvasScene) {
       scene.camera.queueResize()
       scene.focus.maximizeTerminal(terminal, paneId)
     } else {
-      scene.menus.canvas.value = false
+      shell.menu = ''
       scene.focus.maximizeCard(id)
     }
     scene.presence.activity(id)

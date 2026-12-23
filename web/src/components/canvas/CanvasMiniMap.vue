@@ -22,7 +22,7 @@ const time = useTimeFormat()
 const scene = useCanvasScene()
 const { shell, camera, paging, flow } = scene
 const dnd = useDnd()
-const expanded = scene.menus.minimap
+const expanded = scene.minimapOpen
 const compact = computed(() => shell.sidebarDrawer && !shell.mobile)
 const root = useTemplateRef('root')
 const surface = useTemplateRef('surface')

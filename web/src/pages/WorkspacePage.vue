@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import { useDark } from '@vueuse/core'
 import CanvasControls from '../components/canvas/CanvasControls.vue'
@@ -36,7 +36,6 @@ watch(
 )
 useAutomationPrompts()
 const { hasSafeTop } = useDisplayCutout()
-const stage = useTemplateRef('stage')
 const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
 </script>
 
@@ -64,13 +63,13 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
   >
     <NotificationCenter v-if="workspace.state" :key="workspace.state.instanceId" />
     <NotificationHost :portal="shell.overlayRoot" />
-    <CanvasHeader v-if="!drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
+    <CanvasHeader v-if="!drawerHeader" />
     <main
       class="workspace"
       :inert="focus.workspaceInert.value"
       :aria-hidden="focus.workspaceInert.value"
     >
-      <CanvasStage ref="stage" />
+      <CanvasStage />
       <CanvasControls v-if="shell.sidebarDrawer" />
       <RouterView
         v-if="shell.featurePage && scene.view.features.includes(shell.featurePage)"
@@ -81,7 +80,7 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
       />
     </main>
     <WorkspaceSidebar>
-      <CanvasHeader v-if="drawerHeader" :file-drop="stage?.fileDrop ?? undefined" />
+      <CanvasHeader v-if="drawerHeader" />
     </WorkspaceSidebar>
     <ConnectionsPanel />
     <FocusOverlay />

@@ -86,12 +86,10 @@ useFeatureHeader(() => {
   if (!note)
     return {
       title: t('panels.note.library'),
-      hideCounts: true,
       primary: { kind: 'button', label: t('app.addNote'), icon: 'i-lucide-plus', onClick: create },
     }
   return {
     title: note.title || t('panels.note.name'),
-    hideCounts: true,
     back: {
       label: t('panels.note.library'),
       onClick: () => route.parent(),

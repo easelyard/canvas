@@ -10,9 +10,8 @@ test('feature header keeps the newest page owner across overlapping mounts and u
   header.set(assets, { title: 'Assets' })
   assert.equal(header.current.value?.title, 'Assets')
 
-  header.set(automation, { title: 'Session 1', hideCounts: true })
+  header.set(automation, { title: 'Session 1' })
   assert.equal(header.current.value?.title, 'Session 1')
-  assert.equal(header.current.value?.hideCounts, true)
 
   // Unmounting the previous page must not clear the newer page's header.
   header.clear(assets)

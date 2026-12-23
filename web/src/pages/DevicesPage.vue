@@ -17,10 +17,9 @@ useFeatureHeader(() =>
   props.focus
     ? {
         title: selected.value?.name || t('devices.title'),
-        hideCounts: true,
         back: { label: t('devices.title'), onClick: () => route.parent() },
       }
-    : undefined,
+    : { title: t('devices.title'), count: t('devices.count', workspace.devices.length) },
 )
 // A device disappears when it has neither a page nor retained activity.
 watchEffect(() => {

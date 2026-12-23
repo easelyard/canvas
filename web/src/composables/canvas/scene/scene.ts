@@ -36,6 +36,7 @@ import {
 } from '../../feature/feature-header.ts'
 import { useCanvasCamera, type CanvasCamera } from './camera.ts'
 import { useCardActions, type CardActions } from './cards.ts'
+import { useFileDrop, type FileDrop } from './file-drop.ts'
 import { useCardFocus, type CardFocus } from './focus.ts'
 import { useCanvasGraph, type CanvasGraph } from './graph.ts'
 import { useCanvasLayout, type CanvasLayout } from './layout.ts'
@@ -52,15 +53,6 @@ function stores() {
     edits: useEditsStore(),
     shell: useShellStore(),
     view: useViewStore(),
-  }
-}
-function menus() {
-  return {
-    display: ref(false),
-    minimap: ref(false),
-    canvas: ref(false),
-    create: ref(false),
-    featureMenu: ref(''),
   }
 }
 
@@ -80,7 +72,8 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   /** The custom canvas being shown. */
   canvas: Readonly<Ref<ReturnType<typeof useWorkspaceStore>['canvases'][number] | undefined>>
   name: Readonly<Ref<string>>
-  menus: ReturnType<typeof menus>
+  /** The minimap is expanded over the canvas. */
+  minimapOpen: Ref<boolean>
   presence: ReturnType<typeof usePresence>
   /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
   featureHeader: FeatureHeaderController
@@ -100,6 +93,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   windows: CanvasWindows
   reveal: WindowReveal
   cards: CardActions
+  fileDrop: FileDrop
   background: Readonly<Ref<Canvas['background']>>
   backgroundUrl: Readonly<Ref<string>>
   mica: Mica
@@ -125,7 +119,7 @@ export function createCanvasScene(): CanvasScene {
     surface: ref<HTMLElement>(),
     reducedMotion: useReducedMotion(),
     route: useCanvasRoute(),
-    menus: menus(),
+    minimapOpen: ref(false),
     featureHeader: createFeatureHeader(),
   } as unknown as CanvasScene
   const { workspace, session, edits, shell, route } = scene
@@ -150,7 +144,7 @@ export function createCanvasScene(): CanvasScene {
     settingsDialog,
     settings() {
       shell.closePanels()
-      scene.menus.canvas.value = false
+      shell.menu = ''
       shell.settingsOpen = true
     },
     closeSettings: () => settingsDialog.value?.close(),
@@ -175,6 +169,7 @@ export function createCanvasScene(): CanvasScene {
   scene.windows = useCanvasWindows(scene)
   scene.reveal = useWindowReveal(scene)
   scene.cards = useCardActions(scene)
+  scene.fileDrop = useFileDrop(scene)
   scene.camera = useCanvasCamera(scene)
   scene.graph = useCanvasGraph(scene)
   scene.presence = usePresence(scene)
@@ -264,8 +259,7 @@ export function createCanvasScene(): CanvasScene {
       if (switched) {
         scene.layout.endGesture()
         scene.windows.forget()
-        scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
-        scene.menus.featureMenu.value = ''
+        shell.menu = ''
         shell.scanTarget = null
         scene.graph.rebuild()
       } else scene.morph.cancel()
@@ -292,10 +286,7 @@ export function createCanvasScene(): CanvasScene {
     () => shell.featurePage,
     (feature) => {
       if (feature) scene.morph.cancel()
-      scene.menus.display.value = false
-      scene.menus.featureMenu.value = ''
-      scene.menus.create.value = false
-      scene.menus.canvas.value = false
+      shell.menu = ''
       // Canvas fullscreen hides the application header, where global Feature pages put their bar.
       if (feature && shell.fullscreen) void scene.camera.navigation.exitFullscreen()
     },
@@ -323,10 +314,10 @@ export function createCanvasScene(): CanvasScene {
       event.composedPath().some((item) => item instanceof Element && item.role === 'menu')
     )
       return
-    if (scene.menus.minimap.value) {
+    if (scene.minimapOpen.value) {
       if (event.key === 'Escape') {
         event.preventDefault()
-        scene.menus.minimap.value = false
+        scene.minimapOpen.value = false
       }
       return
     }
@@ -347,8 +338,8 @@ export function createCanvasScene(): CanvasScene {
       !shell.featurePage &&
       !scene.focus.terminal.value &&
       !panelOpen &&
-      !scene.menus.display.value &&
-      !scene.menus.canvas.value &&
+      shell.menu !== 'display' &&
+      shell.menu !== 'canvas' &&
       !event.ctrlKey &&
       !event.altKey &&
       !event.metaKey &&

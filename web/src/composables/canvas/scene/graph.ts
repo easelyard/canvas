@@ -375,7 +375,7 @@ export function useCanvasGraph(scene: CanvasScene) {
       !scene.focus.maximized.value &&
       !scene.route.request.value,
     blocked: () =>
-      scene.menus.minimap.value ||
+      scene.minimapOpen.value ||
       pointerDown.value ||
       !!scene.camera.navigation.panning.value ||
       settling.value ||

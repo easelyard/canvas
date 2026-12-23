@@ -1,13 +1,8 @@
-// What a global Feature page (Assets, Automation) puts into the one application header: an optional
-// back button and sub-page title, icon dropdowns, overflow items merged into the header's own menu,
-// and at most one primary action. A compact list inside a terminal never touches this.
+// What a global Feature page (Assets, Automation) puts into the one application header: its title
+// and count, an optional back button, icon dropdowns, overflow items merged into the header's own
+// menu, and at most one primary action. A compact list inside a terminal never touches this.
 import { inject, onScopeDispose, provide, shallowRef, watchEffect, type InjectionKey } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-
-export interface FeatureHeaderBack {
-  label: string
-  onClick: () => void
-}
 
 export interface FeatureHeaderMenu {
   key: string
@@ -18,7 +13,8 @@ export interface FeatureHeaderMenu {
   items: DropdownMenuItem[] | DropdownMenuItem[][]
 }
 
-export type FeatureHeaderPrimary =
+/** The one thing a page offers first: a button, or a menu of ways to do it. */
+export type HeaderPrimaryAction =
   | {
       kind: 'button'
       icon: string
@@ -35,15 +31,14 @@ export type FeatureHeaderPrimary =
     }
 
 export interface FeatureHeader {
-  /** Replaces the page's default title (e.g. a session or terminal detail view). */
-  title?: string
-  /** Hides the page's top-level count beside the title on detail sub-pages. */
-  hideCounts?: boolean
-  back?: FeatureHeaderBack
+  title: string
+  /** How much the page holds, beside its title. */
+  count?: string
+  back?: { label: string; onClick: () => void }
   menus?: FeatureHeaderMenu[]
   /** Groups merged into the header's existing `...` menu before mobile Connections. */
   more?: DropdownMenuItem[][]
-  primary?: FeatureHeaderPrimary
+  primary?: HeaderPrimaryAction
 }
 
 /** Token-guarded header state owned by the canvas scene, so unmount never clears a newer page. */

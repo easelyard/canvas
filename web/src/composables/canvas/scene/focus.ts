@@ -60,7 +60,7 @@ export function useCardFocus(scene: CanvasScene) {
       !workspace.pageVisible ||
       !windowFocused.value ||
       shell.modalOpen ||
-      scene.menus.minimap.value ||
+      scene.minimapOpen.value ||
       cardMenuOpen.value ||
       activeElement.value?.closest('[role="menu"]') ||
       shell.sidebarOpen ||

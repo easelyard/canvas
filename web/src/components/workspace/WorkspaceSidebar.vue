@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import USlideover from '@nuxt/ui/components/Slideover.vue'
-import { apiRevision } from '../../api/api'
 import CanvasControls from '../canvas/CanvasControls.vue'
 import BrandMark from '../BrandMark.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
@@ -16,7 +15,7 @@ import { notify } from '../../composables/notify'
 import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
-import { runtimeIndicator, type CanvasIndicator } from '../../utils/workspace/canvas-status'
+import { runtimeIndicator } from '../../utils/workspace/canvas-status'
 import { connectionAddress, runtimeKind } from '../../utils/connections/connection-display'
 import { useAssets } from '../../composables/files/assets'
 import { useAutomation } from '../../composables/automation/automation'
@@ -47,40 +46,36 @@ function openPage(feature: FeaturePage) {
   shell.sidebarOpen = false
   void scene.reveal.openFeaturePage(feature)
 }
-// Unread Assets count on their row, with the breathing dot of a finished agent.
 const assets = useAssets()
-const assetsIndicator = computed<CanvasIndicator | undefined>(() =>
-  assets.unread.value ? { count: assets.unread.value, status: 'done' } : undefined,
-)
-// Automation's row counts the sessions that run, with an agent's dot: asking while a request waits
-// for a person, at work, idle, or none.
 const automation = useAutomation()
-const prompts = computed(() => automation.summary.value?.prompts.length ?? 0)
+const pages = computed(() => {
+  const unread = assets.unread.value,
+    prompts = automation.summary.value?.prompts.length
+  return [
+    {
+      feature: 'assets' as const,
+      icon: 'i-lucide-package',
+      name: t('assets.title'),
+      // Unread Assets have the breathing dot of a finished agent.
+      indicator: unread ? { count: unread, status: 'done' as const } : undefined,
+      detail: unread ? t('assets.unread', unread) : undefined,
+    },
+    { feature: 'notes' as const, icon: 'i-lucide-sticky-note', name: t('panels.note.library') },
+    {
+      feature: 'automation' as const,
+      icon: 'i-lucide-bot',
+      name: t('automation.title'),
+      indicator: automation.indicator.value,
+      detail: prompts ? t('automation.waiting', prompts) : undefined,
+    },
+    {
+      feature: 'devices' as const,
+      icon: 'i-lucide-monitor-smartphone',
+      name: t('devices.title'),
+    },
+  ].filter(({ feature }) => view.features.includes(feature))
+})
 const { workspaceInert } = scene.focus
-
-/** One agent list is open at a time. */
-const openAgents = ref('')
-const agentList = (key: string) => ({
-  open: openAgents.value === key,
-  'onUpdate:open': (open: boolean) => {
-    if (open) openAgents.value = key
-    else if (openAgents.value === key) openAgents.value = ''
-  },
-})
-watch([current, apiRevision, () => shell.sidebarDrawer], () => {
-  openAgents.value = ''
-})
-watch([() => shell.sidebarOpen, () => shell.fullscreen && shell.sidebarDrawer], ([open]) => {
-  if (!open) openAgents.value = ''
-  scene.menus.display.value = scene.menus.canvas.value = scene.menus.create.value = false
-  scene.menus.featureMenu.value = ''
-})
-watch(
-  [scene.menus.display, scene.menus.canvas, scene.menus.create, scene.menus.featureMenu],
-  (menus) => {
-    if (!shell.fullscreen && menus.some(Boolean)) shell.sidebarOpen = false
-  },
-)
 
 /** A quieted terminal reports nothing here, and so do the agents of a quieted canvas. */
 const dnd = useDnd()
@@ -139,49 +134,19 @@ async function newCanvas() {
             :name="t('app.workingSet')"
             :active="current === 'working-set'"
             :indicator="workspace.workingSetIndicator"
-            v-bind="agentList('working-set')"
             :agents="workingSetAgents"
             :actions-available="scene.reveal.available.value"
             @go="(target) => scene.reveal.goTo('working-set', target)"
             @select="scene.visit('working-set')"
           />
           <CanvasNavItem
-            v-if="view.features.includes('assets')"
+            v-for="{ feature, ...row } in pages"
+            :key="feature"
             class="feature-nav-item"
-            icon="i-lucide-package"
-            :name="t('assets.title')"
-            :active="shell.featurePage === 'assets'"
-            :indicator="assetsIndicator"
-            :detail="assets.unread.value ? t('assets.unread', assets.unread.value) : undefined"
+            v-bind="row"
             :fresh="workspace.freshStatuses"
-            @select="openPage('assets')"
-          />
-          <CanvasNavItem
-            v-if="view.features.includes('notes')"
-            class="feature-nav-item"
-            icon="i-lucide-sticky-note"
-            :name="t('panels.note.library')"
-            :active="shell.featurePage === 'notes'"
-            @select="openPage('notes')"
-          />
-          <CanvasNavItem
-            v-if="view.features.includes('automation')"
-            class="feature-nav-item"
-            icon="i-lucide-bot"
-            :name="t('automation.title')"
-            :active="shell.featurePage === 'automation'"
-            :indicator="automation.indicator.value"
-            :detail="prompts ? t('automation.waiting', prompts) : undefined"
-            :fresh="workspace.freshStatuses"
-            @select="openPage('automation')"
-          />
-          <CanvasNavItem
-            v-if="view.features.includes('devices')"
-            class="feature-nav-item"
-            icon="i-lucide-monitor-smartphone"
-            :name="t('devices.title')"
-            :active="shell.featurePage === 'devices'"
-            @select="openPage('devices')"
+            :active="shell.featurePage === feature"
+            @select="openPage(feature)"
           />
         </nav>
         <div class="sidebar-divider" role="separator" />
@@ -206,7 +171,6 @@ async function newCanvas() {
           :name="t('app.overview')"
           :active="current === 'overview'"
           :indicator="workspace.indicators.overview"
-          v-bind="agentList('overview')"
           :agents="() => agentsOf()"
           :actions-available="scene.reveal.available.value"
           @go="(target) => scene.reveal.goTo('overview', target)"
@@ -225,7 +189,6 @@ async function newCanvas() {
               :name="canvas.name"
               :active="current === canvas.id"
               :indicator="workspace.indicators[canvas.id]"
-              v-bind="agentList(canvas.id)"
               :agents="() => agentsOf(canvas)"
               :actions-available="scene.reveal.available.value"
               :aria-description="hint"
@@ -263,14 +226,9 @@ async function newCanvas() {
                 :fresh="workspace.freshStatuses"
                 :name="runtime.name"
                 :title="runtimeTitle(group.connection, runtime, listing)"
-                v-bind="{
-                  ...runtimeIndicator(
-                    listing,
-                    t('terminal.connection.connecting'),
-                    dnd.windowMuted,
-                  ),
-                  ...agentList(`runtime:${runtime.id}`),
-                }"
+                v-bind="
+                  runtimeIndicator(listing, t('terminal.connection.connecting'), dnd.windowMuted)
+                "
                 :agents="() => agentsOf(undefined, listing ? [listing] : [])"
                 :actions-available="scene.reveal.available.value"
                 :aria-description="hint"

@@ -10,6 +10,7 @@ import StatusDot from '../StatusDot.vue'
 import { paneName, statusColor, statusLabel } from '../../utils/status'
 import { windowLabel } from '../../utils/workspace/window-title'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import { useShellStore } from '../../stores/shell'
 import { needsAttention, type CanvasIndicator } from '../../utils/workspace/canvas-status'
 import type { CanvasAgent } from '../../utils/workspace/canvas-agents'
 import type { WindowTarget } from '../../utils/workspace/completion-focus'
@@ -29,7 +30,6 @@ const props = defineProps<{
   agents?(): CanvasAgent[]
   actionsAvailable?: boolean
 }>()
-const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
   select: []
   go: [target: WindowTarget]
@@ -50,6 +50,7 @@ const triggerButton = ref<{ $el: HTMLElement }>(),
   panel = ref<HTMLElement>(),
   pinned = ref(false)
 const panelId = useId()
+const open = useShellStore().menuModel(panelId)
 /** A row without windows shows the dot of a window that reports nothing. */
 const status = computed(() => props.indicator?.status ?? 'unknown')
 const currentAgents = computed(() => props.agents?.() ?? []),

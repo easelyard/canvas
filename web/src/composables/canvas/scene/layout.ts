@@ -216,7 +216,7 @@ export function useCanvasLayout(scene: CanvasScene) {
 
   /** Touch: stage every move and resize until the whole layout is applied. */
   async function start() {
-    scene.menus.canvas.value = false
+    shell.menu = ''
     const eligible = () => shell.mobile && scene.custom.value && !!scene.canvas.value
     if (!eligible() || busy.value) return
     const canvasId = scene.route.canvasId.value,

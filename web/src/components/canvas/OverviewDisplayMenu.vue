@@ -3,23 +3,20 @@ import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UChip from '@nuxt/ui/components/Chip.vue'
-import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { usePointerDismiss } from '../../composables/pointer-dismiss'
+import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
+import { useOverviewMenu } from '../../composables/canvas/overview-menu'
+import { onlyOnCanvas, usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useViewStore } from '../../stores/view'
-import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { useShellStore } from '../../stores/shell'
 
 // Which windows Overview lists (filters) and how it lays them out (arrangement).
 // Only filters hide windows, so only they mark the trigger.
-defineProps<{ items: DropdownMenuItem[][] }>()
 const { t } = useI18n()
 const view = useViewStore()
-const open = useCanvasScene().menus.display
+const items = useOverviewMenu()
+const open = useShellStore().menuModel('display')
 const trigger = useTemplateRef('trigger')
-const dismiss = usePointerDismiss(open, trigger, {
-  // Reka owns the portalled submenu; only canvas gestures can stop its outside listener.
-  outside: (event) =>
-    event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),
-})
+const dismiss = usePointerDismiss(open, trigger, onlyOnCanvas)
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VueFlow } from '@vue-flow/core'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -15,20 +15,17 @@ import { editConnection } from '../../composables/connections/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
 import GroupNode from './GroupNode.vue'
 import OverviewCreateNode from './OverviewCreateNode.vue'
-import { addWindows } from '../../composables/workspace/dialogs'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 // The graph itself: cards on a pannable surface, with its editor and empty states.
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, view, camera, layout, paging, focus } = scene
-const { nodes, getViewport } = scene.flow
+const { nodes } = scene.flow
 const navigation = camera.navigation
 const arrangement = useAutomationEdit('canvas', () => scene.route.canvasId.value)
-const fileDrop = useTemplateRef('fileDrop')
 
 const { background, backgroundUrl } = scene
-defineExpose({ fileDrop })
 
 const status = computed(() =>
   workspace.pending ||
@@ -51,10 +48,7 @@ const empty = computed(() => {
       action: {
         label: t('app.addWindows'),
         icon: 'i-lucide-layers',
-        onClick: () => {
-          const canvas = scene.canvas.value
-          if (canvas) void addWindows(canvas)
-        },
+        onClick: scene.windows.choose,
       },
     }
   if (workspace.allWindows.length && view.filtered)
@@ -95,7 +89,7 @@ const empty = computed(() => {
 <template>
   <div
     :ref="(element) => (scene.surface.value = element as HTMLElement)"
-    :inert="!!shell.featurePage || scene.menus.create.value || layout.busy.value || undefined"
+    :inert="!!shell.featurePage || shell.menu === 'create' || layout.busy.value || undefined"
     class="graph-wrap"
     :class="{
       'has-background': background,
@@ -117,15 +111,7 @@ const empty = computed(() => {
     @click.capture="navigation.click"
   >
     <AutomationBanner v-if="arrangement" :edit="arrangement" />
-    <CanvasFileDrop
-      v-if="!layout.editing.value"
-      ref="fileDrop"
-      :canvas-id="scene.custom.value ? scene.canvas.value?.id : scene.route.canvasId.value"
-      :canvas-name="scene.name.value"
-      :enabled="view.features.includes('assets')"
-      :get-viewport="getViewport"
-      :open-asset="(id) => void scene.reveal.openAssetPage(id)"
-    />
+    <CanvasFileDrop v-if="!layout.editing.value" />
     <img
       v-if="background && backgroundUrl"
       :key="backgroundUrl"

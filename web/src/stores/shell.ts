@@ -35,6 +35,16 @@ export const useShellStore = defineStore('shell', () => {
   const sidebarDrawer = computed(() => mobile.value || narrow.value)
   const sidebarOpen = ref(false)
   const connectionsOpen = ref(false)
+  /** The one open menu of the header or the sidebar, by the key it was bound with. */
+  const menu = ref('')
+  const menuModel = (key: string) =>
+    computed({
+      get: () => menu.value === key,
+      set(open) {
+        if (open) menu.value = key
+        else if (menu.value === key) menu.value = ''
+      },
+    })
   const accountMenuOpen = ref(false)
   const settingsOpen = ref(false)
   /** The window whose screen is being scanned for files and links. */
@@ -73,6 +83,10 @@ export const useShellStore = defineStore('shell', () => {
   watch(sidebarDrawer, (drawer) => {
     if (!drawer) sidebarOpen.value = false
   })
+  // These move or remove what a menu hangs from.
+  watch([sidebarOpen, sidebarDrawer, fullscreen], () => {
+    menu.value = ''
+  })
   watch(connectionsOpen, (open) => {
     if (open && sidebarDrawer.value) sidebarOpen.value = false
   })
@@ -82,6 +96,7 @@ export const useShellStore = defineStore('shell', () => {
   watch(apiRevision, () => {
     closePanels()
     closeAll()
+    menu.value = ''
     settingsOpen.value = false
     scanTarget.value = null
     accountMenuOpen.value = false
@@ -96,6 +111,8 @@ export const useShellStore = defineStore('shell', () => {
     sidebarDrawer,
     sidebarOpen,
     connectionsOpen,
+    menu,
+    menuModel,
     accountMenuOpen,
     settingsOpen,
     scanTarget,

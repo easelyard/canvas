@@ -19,7 +19,7 @@ function deviceRegion({ camera, width, height }: DeviceView) {
 }
 
 export function usePresence(scene: CanvasScene) {
-  const { workspace, route, focus, shell, paging, graph, menus } = scene
+  const { workspace, route, focus, shell, paging, graph, minimapOpen } = scene
   const time = useTimeFormat()
   const overviewIds = computed(
     () =>
@@ -103,12 +103,12 @@ export function usePresence(scene: CanvasScene) {
     const peer = peers.value.find((item) => item.id === id)
     if (!peer) return
     if (shell.mobile && !confirm) {
-      menus.minimap.value = preview.value !== id
-      preview.value = menus.minimap.value ? id : ''
+      minimapOpen.value = preview.value !== id
+      preview.value = minimapOpen.value ? id : ''
       return
     }
     preview.value = ''
-    menus.minimap.value = false
+    minimapOpen.value = false
     void scene.visit(route.canvasId.value, peer.destination)
   }
   // Nuxt UI's menu items receive focus from both arrow keys and pointer movement.
@@ -118,11 +118,11 @@ export function usePresence(scene: CanvasScene) {
     if (id) preview.value = id
     else if (old?.hasAttribute('data-peer')) preview.value = ''
   })
-  watch(menus.minimap, (open) => {
+  watch(minimapOpen, (open) => {
     if (!open) preview.value = ''
   })
   watch(previewed, (peer, previous) => {
-    if (!peer && previous && shell.mobile) menus.minimap.value = false
+    if (!peer && previous && shell.mobile) minimapOpen.value = false
   })
   const selected = ref('')
   const visible = computed(

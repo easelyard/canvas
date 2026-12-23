@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { confirmAction } from '../../dialogs.ts'
+import { addWindows } from '../../workspace/dialogs.ts'
 import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 
@@ -199,6 +200,10 @@ export function useCanvasWindows(scene: CanvasScene) {
     })
   }
 
+  /** Choose which windows to add to the canvas shown. */
+  function choose() {
+    if (scene.canvas.value) void addWindows(scene.canvas.value)
+  }
   /** Add a note at the centre of the view and start typing in it. */
   async function addNote() {
     if (!(await scene.layout.leave())) return
@@ -268,6 +273,7 @@ export function useCanvasWindows(scene: CanvasScene) {
     createWindow,
     editSpace,
     editWindow,
+    choose,
     addNote,
   }
 }

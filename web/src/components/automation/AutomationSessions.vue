@@ -6,6 +6,7 @@ import type { AutomationSessionView } from '../../../../shared/automation'
 import type { Page } from '../../../../shared/paging'
 import { deleteHistory } from '../../composables/automation/actions'
 import { useAutomation } from '../../composables/automation/automation'
+import { useFeatureHeader } from '../../composables/feature/feature-header'
 import { useMobileLayout } from '../../composables/mobile-layout'
 import FeatureEmpty from '../feature/FeatureEmpty.vue'
 import FeatureFailure from '../feature/FeatureFailure.vue'
@@ -32,6 +33,11 @@ const prompts = computed(() => automation.summary.value?.prompts ?? [])
 const running = computed(() => props.list?.items.filter((session) => !session.ended) ?? [])
 const ended = computed(() => props.list?.items.filter((session) => session.ended) ?? [])
 const total = computed(() => props.list?.total ?? 0)
+
+useFeatureHeader(() => ({
+  title: t('automation.title'),
+  count: t('automation.sessionCount', automation.sessions.value.length),
+}))
 
 const frame = useTemplateRef('frame')
 watch(page, () => frame.value?.scroller?.scrollTo({ top: 0 }))

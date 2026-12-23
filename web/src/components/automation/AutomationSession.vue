@@ -74,12 +74,10 @@ useFeatureHeader(() => {
   if (object.value)
     return {
       title: object.value.name,
-      hideCounts: true,
       back: { label: title, onClick: () => route.parent(props.id) },
     }
   return {
     title,
-    hideCounts: true,
     back: { label: t('automation.viewSessions'), onClick: () => route.parent() },
     primary:
       session.value && !session.value.ended

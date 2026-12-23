@@ -381,6 +381,8 @@ useFeatureHeader(() =>
   props.compact
     ? undefined
     : {
+        title: t('assets.title'),
+        count: t('app.assetCount', workspace.state?.assets.count ?? 0),
         menus: [
           {
             key: 'filter',

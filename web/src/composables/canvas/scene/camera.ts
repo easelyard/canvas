@@ -490,8 +490,8 @@ export function useCanvasCamera(scene: CanvasScene) {
     onError: notify.error,
     blocked: () =>
       workspace.pending ||
-      scene.menus.display.value ||
-      scene.menus.minimap.value ||
+      shell.menu === 'display' ||
+      scene.minimapOpen.value ||
       shell.modalOpen ||
       scene.focus.maximized.value ||
       shell.sidebarOpen ||
@@ -510,7 +510,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     beforeFullscreen: () => {
       clearFit()
       shell.closePanels()
-      scene.menus.canvas.value = false
+      shell.menu = ''
     },
   })
   const resetGesture = navigation.resetPagingFeedback

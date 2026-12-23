@@ -4,6 +4,12 @@
 import { computed, type Ref } from 'vue'
 import { unrefElement, useEventListener, type MaybeComputedElementRef } from '@vueuse/core'
 
+/** Reka closes a header menu for any press but the canvas's own, which never reach it. */
+export const onlyOnCanvas = {
+  outside: (event: Event) =>
+    event.target instanceof Element && !!event.target.closest('.graph-wrap, .focus-overlay'),
+}
+
 export function usePointerDismiss(
   open: Ref<boolean>,
   trigger: MaybeComputedElementRef,

@@ -6,7 +6,7 @@ import CanvasMiniMap from './CanvasMiniMap.vue'
 import CanvasToolbar from './CanvasToolbar.vue'
 import ControlSlide from './ControlSlide.vue'
 
-const { workspace, view, shell, focus, graph, layout, menus, route, presence } = useCanvasScene()
+const { workspace, view, shell, focus, graph, layout, route, presence } = useCanvasScene()
 const visible = computed(() => !workspace.pending && !shell.featurePage && !focus.maximized.value)
 const showMap = computed(
   () =>
@@ -21,7 +21,7 @@ const showBar = computed(
 
 <template>
   <ControlSlide :open="visible">
-    <div class="canvas-controls" :inert="menus.create.value || layout.busy.value || undefined">
+    <div class="canvas-controls" :inert="shell.menu === 'create' || layout.busy.value || undefined">
       <ControlSlide :open="showBar" class="control">
         <CanvasToolbar />
       </ControlSlide>
