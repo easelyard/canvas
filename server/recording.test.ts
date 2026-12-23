@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import { EventEmitter } from 'node:events'
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -449,6 +449,9 @@ test('a restart saves a recording it interrupted and takes up a dashcam where it
   await wait(60)
   await f.recordings.close()
   assert.equal(f.store.assets.views().length, 0, 'a dashcam is kept, not saved')
+  // A power cut can leave the newest segment without the line it starts with.
+  const [kept] = await directories(f.root)
+  await writeFile(join(f.root, 'recordings', kept!, '00000001.seg'), '')
   const next = f.make()
   t.after(() => next.close())
   await next.resume()

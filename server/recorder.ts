@@ -317,7 +317,11 @@ async function readSegments(directory: string): Promise<Segment[]> {
     .sort()) {
     const text = await readFile(join(directory, name), 'utf8')
     const end = text.indexOf('\n')
-    if (end < 0) continue
+    // One cut short before its first line holds nothing, and its name is the next segment's.
+    if (end < 0) {
+      await rm(join(directory, name))
+      continue
+    }
     const head = JSON.parse(text.slice(0, end)) as SegmentHead
     segments.push({
       ...head,
