@@ -1,0 +1,47 @@
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import type { AssetView } from '../../../../shared/assets.ts'
+import { t } from '../../plugins/i18n.ts'
+import { notify } from '../notify.ts'
+import { copyAssetPull } from './asset-transfer.ts'
+import { deleteAsset, downloadAsset, readAsset } from './assets.ts'
+import { editAssetDetails, editAssetOwner } from './dialogs.ts'
+import { presentSite, reportDownloadError } from './downloads.ts'
+
+/** What an Asset's menus offer about the whole Asset; each menu picks from these in its order. */
+export const assetMenuItems = (asset: AssetView) =>
+  ({
+    site: {
+      label: t('assets.previewSite'),
+      icon: 'i-lucide-globe',
+      onSelect: () => presentSite(asset),
+    },
+    download: {
+      label: t('assets.downloadAll'),
+      icon: 'i-lucide-folder-down',
+      onSelect: () => void downloadAsset(asset).catch(reportDownloadError),
+    },
+    copyPull: {
+      label: t('assets.copyPull'),
+      icon: 'i-lucide-terminal',
+      onSelect: () => {
+        readAsset(asset)
+        copyAssetPull(asset)
+      },
+    },
+    details: {
+      label: t('assets.editDetails'),
+      icon: 'i-lucide-pencil',
+      onSelect: () => void editAssetDetails(asset),
+    },
+    owner: {
+      label: t('assets.changeOwner'),
+      icon: 'i-lucide-square-terminal',
+      onSelect: () => void editAssetOwner(asset),
+    },
+    delete: {
+      label: t('assets.delete'),
+      icon: 'i-lucide-trash',
+      color: 'error',
+      onSelect: () => void deleteAsset(asset).catch(notify.error),
+    },
+  }) satisfies Record<string, DropdownMenuItem>

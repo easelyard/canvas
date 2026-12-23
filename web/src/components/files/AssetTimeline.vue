@@ -1,64 +1,24 @@
 <script setup lang="ts">
-import UButton from '@nuxt/ui/components/Button.vue'
-import { useCardSurface } from '../../composables/canvas/card-surface'
-import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
-import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useFileDialog } from '@vueuse/core'
-import type {
-  AssetAssociation,
-  AssetFileView,
-  AssetView,
-  ProvenanceKind,
-} from '../../../../shared/assets'
-import { assetCardSize, provenanceKinds } from '../../../../shared/assets'
+import UButton from '@nuxt/ui/components/Button.vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import { provenanceKinds, type AssetAssociation } from '../../../../shared/assets'
 import FeatureEmpty from '../feature/FeatureEmpty.vue'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import FeaturePage from '../feature/FeaturePage.vue'
-import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import FeaturePager from '../feature/FeaturePager.vue'
+import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import UploadProgress from '../UploadProgress.vue'
-import AssetFileTree from './AssetFileTree.vue'
-import AssetPlace from './AssetPlace.vue'
-import AssetProvenance from './AssetProvenance.vue'
-import { iconRoot, listRows } from '../../utils/files/asset-tree'
-import {
-  addAssetCard,
-  deleteAsset,
-  displayItem,
-  downloadAsset,
-  readAsset,
-  useAssetDisplay,
-  useAssetOrder,
-  useAssetPage,
-  useAssetPageSize,
-  useAssets,
-} from '../../composables/files/assets'
-import { useAssetFolders } from '../../composables/files/asset-folders'
-import {
-  assetFilePreview,
-  presentDownload,
-  presentSite,
-  reportDownloadError,
-} from '../../composables/files/downloads'
-import { sitePreviewAvailable } from '../../composables/files/site-preview'
-import { notify } from '../../composables/notify'
-import {
-  confirmAssetReplace,
-  editAssetDetails,
-  editAssetOwner,
-} from '../../composables/files/dialogs'
-import { copyAssetPull } from '../../composables/files/asset-transfer'
-import { readAssetSources } from '../../utils/files/asset-sources'
-import { uploadAsset } from '../../utils/files/asset-upload'
-import { provenanceIcons } from '../../utils/files/provenance'
-import { apiContext } from '../../api/api'
-import { useMobileLayout } from '../../composables/mobile-layout'
-import { useTimeFormat } from '../../composables/time-format'
+import AssetRow from './AssetRow.vue'
+import { useCardSurface } from '../../composables/canvas/card-surface'
 import { useFeatureHeader } from '../../composables/feature/feature-header'
+import { useAssetFolders } from '../../composables/files/asset-folders'
+import { useAssetTimeline } from '../../composables/files/asset-timeline'
+import { useAssetUploads } from '../../composables/files/asset-uploads'
+import { displayItem } from '../../composables/files/assets'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { placeBelow } from '../../utils/workspace/canvas-membership'
+import { provenanceIcons } from '../../utils/files/provenance'
 
 // Every Asset as one timeline, newest first, a page at a time. A terminal's list shows the same
 // rows for one window. Each Asset is one row that folds, as a tree or as icons.
@@ -74,118 +34,22 @@ const props = defineProps<{
   raised?: boolean
 }>()
 const { t } = useI18n()
-const format = useTimeFormat()
-const touch = useMobileLayout()
-const assets = useAssets()
 const workspace = useWorkspaceStore()
-const order = useAssetOrder()
-const display = useAssetDisplay()
-const size = useAssetPageSize()
 const folders = useAssetFolders()
 const frame = ref<InstanceType<typeof FeaturePage>>()
 // The skeleton shows once the surface has waited long enough, counting from when it opened: a
 // chunk that took part of the wait leaves only the rest, and a quick answer never flashes one.
 const skeletonDelay = Math.max(0, 150 - (props.since ? Date.now() - props.since : 0))
 
-const page = ref(1)
-// Keep the same unread cutoff until the user filters again so reads never shift pages.
-const filter = ref<{ provenance?: ProvenanceKind; unreadSince?: number }>()
-// A focus asks once for the page that holds it, then the timeline pages freely. An Asset asked
-// for is shown whatever the filter, which it clears.
-const seeking = ref(props.focus?.assetId)
-const highlighted = ref<string>()
-function clearFocus() {
-  seeking.value = undefined
-  highlighted.value = undefined
-}
-watch(
-  [order, size, filter],
-  () => {
-    clearFocus()
-    page.value = 1
-  },
-  { flush: 'sync' },
-)
-const {
-  result,
-  pending: pagePending,
-  failure: pageFailure,
-  refresh: refreshPage,
-} = useAssetPage(() => ({
-  order: order.value,
-  size: size.value,
-  page: page.value,
-  ...(seeking.value ? { focus: seeking.value } : {}),
-  ...(props.window ? { window: props.window } : {}),
-  ...filter.value,
-}))
-const list = computed(() => result.value?.items ?? [])
-const places = computed(() => new Map(list.value.map((asset) => [asset.id, assets.place(asset)])))
-const total = computed(() => result.value?.total ?? 0)
-
-// Only an explicit visit opens and reads an Asset. Live updates leave the user's place alone.
-async function revealFocused() {
-  const request = props.focus
-  seeking.value = undefined
-  await nextTick()
-  if (!request || request !== props.focus) return
-  const id = request.assetId
-  const row = frame.value?.scroller?.querySelector(`[data-asset="${CSS.escape(id)}"]`)
-  if (!row) return
-  highlighted.value = id
-  row.scrollIntoView({ block: 'center' })
-  const root = roots.value.find((item) => item.asset === id)
-  if (root) folders.setOpen(id, [[root.root, true]])
-  readAsset(list.value.find((asset) => asset.id === id))
-}
-watch(
-  () => props.focus,
-  (request) => {
-    if (!request) return clearFocus()
-    const id = request.assetId
-    const retry = seeking.value === id && !!pageFailure.value
-    const filtered = filter.value
-    filter.value = undefined
-    highlighted.value = undefined
-    seeking.value = id
-    if (!filtered && !pagePending.value && list.value.some((asset) => asset.id === id))
-      void revealFocused()
-    else if (retry) refreshPage()
-  },
-)
-watch(
-  result,
-  (value) => {
-    if (!value) return
-    page.value = value.page
-    if (seeking.value) void revealFocused()
-    else if (highlighted.value && !value.items.some((asset) => asset.id === highlighted.value))
-      highlighted.value = undefined
-  },
-  { flush: 'post' },
-)
-watch(page, () => {
-  highlighted.value = undefined
-  frame.value?.scroller?.scrollTo({ top: 0 })
+const timeline = useAssetTimeline({
+  window: () => props.window,
+  focus: () => props.focus,
+  scroller: () => frame.value?.scroller,
 })
+const { order, size, display, result, list, roots, pending, failure, page, filter } = timeline
+const uploads = useAssetUploads(() => props.window)
+const { progress, failure: uploadFailure } = uploads
 
-// The rows that fold, as the view in use draws them; the trees are the ones the rows are drawn from.
-const roots = computed(() =>
-  list.value.flatMap((asset) => {
-    const row =
-      display.value === 'icons'
-        ? iconRoot(asset.files, asset.name)
-        : listRows(asset.files, asset.name)[0]!
-    return row.children ? [{ asset: asset.id, root: row.key }] : []
-  }),
-)
-// An Asset's row arrives folded, so a person opens one to see its files, which also reads it; a
-// list of one arrives open, as the same rule: one row is worth seeing at once.
-watch(
-  roots,
-  (rows) => rows.forEach(({ asset, root }) => folders.arrive(asset, root, rows.length === 1)),
-  { immediate: true },
-)
 const anyOpen = computed(() => roots.value.some(({ asset, root }) => folders.isOpen(asset, root)))
 const viewItems = computed<DropdownMenuItem[][]>(() => [
   [
@@ -212,17 +76,13 @@ const filterItems = computed<DropdownMenuItem[][]>(() => [
       label: t('assets.filter.all'),
       type: 'checkbox' as const,
       checked: !filter.value,
-      onUpdateChecked: () => {
-        filter.value = undefined
-      },
+      onUpdateChecked: () => timeline.choose(),
     },
     {
       label: t('assets.filter.unread'),
       type: 'checkbox' as const,
       checked: filter.value?.unreadSince !== undefined,
-      onUpdateChecked: () => {
-        filter.value = { unreadSince: workspace.state!.assets.lastReadAt }
-      },
+      onUpdateChecked: () => timeline.choose({ unreadSince: workspace.state!.assets.lastReadAt }),
     },
   ],
   provenanceKinds.map((kind) => ({
@@ -230,14 +90,10 @@ const filterItems = computed<DropdownMenuItem[][]>(() => [
     icon: provenanceIcons[kind],
     type: 'checkbox' as const,
     checked: filter.value?.provenance === kind,
-    onUpdateChecked: () => {
-      filter.value = { provenance: kind }
-    },
+    onUpdateChecked: () => timeline.choose({ provenance: kind }),
   })),
 ])
-/** The order menu, and the one row's menu, open where they are: a list has no single one. */
 const orderOpen = ref(false)
-const rowOpenId = ref<string>()
 const { open: viewOpen, surface: viewSurface } = useCardSurface({
   trigger: useTemplateRef('viewTrigger'),
   items: () => viewItems.value,
@@ -247,135 +103,6 @@ const { open: filterOpen, surface: filterSurface } = useCardSurface({
   items: () => filterItems.value,
 })
 
-const progress = ref<{ name: string; transferred: number; total: number }>()
-const uploading = computed(() => !!progress.value)
-const failure = ref('')
-let current: AbortController | undefined
-async function upload(files: File[] | DataTransfer, to?: AssetView) {
-  if (current) return
-  const request = (current = new AbortController())
-  failure.value = ''
-  try {
-    const sources = await readAssetSources(files)
-    const association: AssetAssociation | undefined = props.window
-    progress.value = { name: '', transferred: 0, total: 1 }
-    await uploadAsset(
-      sources,
-      to
-        ? { to: to.id, confirmReplace: confirmAssetReplace }
-        : { ...(association ? { association } : {}) },
-      (value) => (progress.value = { ...value }),
-      request.signal,
-      apiContext(),
-    )
-  } catch (reason) {
-    if (!request.signal.aborted)
-      failure.value =
-        reason instanceof Error
-          ? reason.message.startsWith('assets.')
-            ? t(reason.message)
-            : reason.message
-          : String(reason)
-  } finally {
-    if (current === request) {
-      current = undefined
-      progress.value = undefined
-    }
-  }
-}
-// An upload belongs to the list that shows its progress; closing the list cancels it.
-onBeforeUnmount(() => current?.abort())
-const files = useFileDialog({ multiple: true, reset: true })
-const folder = useFileDialog({ directory: true, reset: true })
-let adding: AssetView | undefined
-files.onChange((chosen) => chosen?.length && void upload([...chosen], adding))
-folder.onChange((chosen) => chosen?.length && void upload([...chosen], adding))
-function choose(kind: 'files' | 'folder', to?: AssetView) {
-  adding = to
-  ;(kind === 'files' ? files : folder).open()
-}
-function drop(event: DragEvent) {
-  if (!event.dataTransfer?.types.includes('Files')) return
-  event.preventDefault()
-  void upload(event.dataTransfer)
-}
-
-/** A custom canvas to place a card on: this browser's current one, if any. */
-const canvases = computed(() => workspace.canvases)
-function actions(asset: AssetView): DropdownMenuItem[][] {
-  return [
-    [
-      ...(sitePreviewAvailable
-        ? [
-            {
-              label: t('assets.previewSite'),
-              icon: 'i-lucide-globe',
-              onSelect: () => presentSite(asset),
-            },
-          ]
-        : []),
-      ...(canvases.value.length
-        ? [
-            {
-              label: t('assets.addToCanvas'),
-              icon: 'i-lucide-layers',
-              children: canvases.value.map((canvas) => ({
-                label: canvas.name,
-                onSelect: () =>
-                  // It lands where any card joining a canvas does: below what it holds.
-                  void addAssetCard(
-                    canvas.id,
-                    asset,
-                    placeBelow(canvas, [assetCardSize])[0]!,
-                  ).catch(notify.error),
-              })),
-            },
-          ]
-        : []),
-      {
-        label: t('assets.addFiles'),
-        icon: 'i-lucide-file-plus',
-        onSelect: () => choose('files', asset),
-      },
-      {
-        label: t('assets.downloadAll'),
-        icon: 'i-lucide-folder-down',
-        onSelect: () => void downloadAsset(asset).catch(reportDownloadError),
-      },
-      {
-        label: t('assets.copyPull'),
-        icon: 'i-lucide-terminal',
-        onSelect: () => {
-          readAsset(asset)
-          copyAssetPull(asset)
-        },
-      },
-      {
-        label: t('assets.editDetails'),
-        icon: 'i-lucide-pencil',
-        onSelect: () => void editAssetDetails(asset),
-      },
-      {
-        label: t('assets.changeOwner'),
-        icon: 'i-lucide-square-terminal',
-        onSelect: () => void editAssetOwner(asset),
-      },
-    ],
-    [
-      {
-        label: t('assets.delete'),
-        icon: 'i-lucide-trash',
-        color: 'error',
-        onSelect: () => void deleteAsset(asset).catch(notify.error),
-      },
-    ],
-  ]
-}
-function preview(asset: AssetView, file: AssetFileView) {
-  void presentDownload(assetFilePreview(asset, file)).catch(reportDownloadError)
-}
-const when = (asset: AssetView) =>
-  format.when(order.value === 'updated' ? asset.updatedAt : asset.createdAt)
 useFeatureHeader(() =>
   props.compact
     ? undefined
@@ -402,17 +129,17 @@ useFeatureHeader(() =>
           kind: 'menu',
           icon: 'i-lucide-upload',
           label: t('common.upload'),
-          disabled: uploading.value,
+          disabled: !!progress.value,
           items: [
             {
               label: t('assets.upload'),
               icon: 'i-lucide-upload',
-              onSelect: () => choose('files'),
+              onSelect: () => uploads.choose('files'),
             },
             {
               label: t('assets.uploadFolder'),
               icon: 'i-lucide-folder-up',
-              onSelect: () => choose('folder'),
+              onSelect: () => uploads.choose('folder'),
             },
           ],
         },
@@ -426,7 +153,7 @@ useFeatureHeader(() =>
     :title="compact ? (window ? t('assets.viewAssociated') : t('assets.viewAll')) : undefined"
     :compact="compact"
     @dragover.prevent
-    @drop="drop"
+    @drop="uploads.drop"
   >
     <template v-if="compact" #tools>
       <UDropdownMenu v-bind="viewSurface" :items="viewItems">
@@ -475,7 +202,7 @@ useFeatureHeader(() =>
         :aria-label="t('assets.upload')"
         :title="t('assets.upload')"
         :disabled="!!progress"
-        @click="choose('files')"
+        @click="uploads.choose('files')"
       />
       <UButton
         icon="i-lucide-folder-up"
@@ -486,133 +213,59 @@ useFeatureHeader(() =>
         :aria-label="t('assets.uploadFolder')"
         :title="t('assets.uploadFolder')"
         :disabled="!!progress"
-        @click="choose('folder')"
+        @click="uploads.choose('folder')"
       />
     </template>
     <template #status>
       <UploadProgress
-        v-if="progress || failure"
+        v-if="progress || uploadFailure"
         :name="progress?.name || ''"
-        :status="failure || t('assets.uploading')"
+        :status="uploadFailure || t('assets.uploading')"
         :transferred="progress?.transferred"
         :total="progress?.total"
         :active="!!progress"
-        :failed="!!failure"
-        @cancel="progress ? current?.abort() : (failure = '')"
+        :failed="!!uploadFailure"
+        @cancel="uploads.cancel"
       />
-      <FeatureFailure
-        v-if="pageFailure && result"
-        compact
-        :error="pageFailure"
-        @retry="refreshPage"
-      />
+      <FeatureFailure v-if="failure && result" compact :error="failure" @retry="timeline.refresh" />
     </template>
     <FeatureSkeleton
-      v-if="!result && !pageFailure"
+      v-if="!result && !failure"
       variant="row"
       :rows="compact ? 3 : 5"
       :delay="skeletonDelay"
       :raised="raised"
     />
-    <FeatureFailure v-else-if="!result && pageFailure" :error="pageFailure" @retry="refreshPage" />
+    <FeatureFailure v-else-if="!result" :error="failure" @retry="timeline.refresh" />
     <!-- Nothing at all, or nothing that matches the filter: the same one control says which. -->
     <FeatureEmpty
-      v-if="result && !list.length"
+      v-else-if="!list.length"
       icon="i-lucide-package"
       :title="filter ? t('assets.emptyFiltered') : t('assets.emptyTitle')"
       :description="filter ? undefined : t('assets.emptyDescription')"
     />
-    <ol
-      v-if="result && list.length"
-      class="feature-list"
-      @click.capture="clearFocus"
-      @focusin="clearFocus"
-    >
-      <li
+    <ol v-else class="feature-list" @click.capture="timeline.leave" @focusin="timeline.leave">
+      <AssetRow
         v-for="asset in list"
         :key="asset.id"
-        :data-asset="asset.id"
-        class="feature-row"
-        :class="{ 'asset-highlight': highlighted === asset.id, unread: asset.unread }"
-        @click.capture="readAsset(asset)"
-      >
-        <div class="feature-row-line">
-          <time class="feature-row-time">{{ when(asset) }}</time>
-          <template v-if="!window && places.get(asset.id)">
-            <span aria-hidden="true">·</span>
-            <AssetPlace :place="places.get(asset.id)!" />
-          </template>
-          <span aria-hidden="true">·</span>
-          <AssetProvenance :provenance="asset.provenance" :place="places.get(asset.id)" />
-          <UDropdownMenu
-            :open="rowOpenId === asset.id"
-            :items="actions(asset)"
-            :content="{ align: 'end' }"
-            @update:open="(open: boolean) => (rowOpenId = open ? asset.id : undefined)"
-          >
-            <UButton
-              class="feature-row-menu"
-              :active="rowOpenId === asset.id"
-              icon="i-lucide-ellipsis"
-              color="neutral"
-              variant="ghost"
-              :size="touch ? 'md' : 'xs'"
-              :aria-label="t('common.more')"
-              :title="t('common.more')"
-              @keydown.enter.space.down="readAsset(asset)"
-            />
-          </UDropdownMenu>
-        </div>
-        <AssetFileTree
-          :id="asset.id"
-          :files="asset.files"
-          :name="asset.name"
-          :description="asset.description"
-          :icons="display === 'icons'"
-          :aria-label="asset.name"
-          @read="readAsset(asset)"
-          @open="(file) => preview(asset, file)"
-        />
-      </li>
+        :asset="asset"
+        :time="order === 'updated' ? asset.updatedAt : asset.createdAt"
+        :local="!!window"
+        :icons="display === 'icons'"
+        :highlighted="timeline.highlighted.value === asset.id"
+        @add-files="uploads.choose('files', asset)"
+      />
     </ol>
     <template #footer>
       <FeaturePager
-        v-model:page="page"
         v-model:size="size"
-        :total="total"
+        :page="page"
+        :total="result?.total ?? 0"
         :compact="compact"
-        :busy="pagePending"
+        :busy="pending"
         :size-label="t('assets.pageSize')"
+        @update:page="timeline.turn"
       />
     </template>
   </FeaturePage>
 </template>
-
-<style scoped>
-.asset-highlight {
-  background: var(--asset-highlight);
-}
-/* The unread bar stays beside the time, independent of the navigation highlight. */
-.feature-row :deep(.feature-row-line) {
-  position: relative;
-}
-.feature-row :deep(.feature-row-line)::before {
-  content: '';
-  position: absolute;
-  inset-block: 0.25rem;
-  inset-inline-start: calc(0.25rem - (var(--feature-page-gutter) - var(--asset-row-pad)));
-  width: 2px;
-  border-radius: 999px;
-  background: var(--ui-primary);
-  opacity: 0;
-  transition: opacity var(--duration) ease;
-}
-.feature-row.unread :deep(.feature-row-line)::before {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .feature-row :deep(.feature-row-line)::before {
-    transition: none;
-  }
-}
-</style>
