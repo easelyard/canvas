@@ -476,6 +476,21 @@ test(
   },
 )
 
+test('Ctrl-C on a preview stops its web server', posix, async (t) => {
+  const f = await fixture(t)
+  const page = await f.write('page.html', 'page')
+  for (const [command, args] of [
+    ['preview', [f.root]],
+    ['open', ['--preview', page]],
+  ] as const) {
+    const run = f.run([...args], {}, command)
+    const port = await run.ready()
+    run.child.kill('SIGINT')
+    assert.equal(await run.exit, 130)
+    await closed(port)
+  }
+})
+
 test(
   'preview defaults to the current directory and refuses invalid targets before capture',
   posix,

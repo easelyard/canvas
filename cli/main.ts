@@ -109,7 +109,6 @@ program
   .option('--preview-root <root>', 'root directory for relative links with --preview')
   .addHelpText('after', routing)
   .action(async (path, { preview, previewRoot, originRuntime }) => {
-    cancelTransfer()
     if (preview)
       process.exitCode = await previewApplication(path, {
         preview: 'file',
@@ -117,8 +116,11 @@ program
         originRuntime,
       })
     else if (previewRoot) throw new UsageError('--preview-root requires --preview')
-    else if (/^https?:\/\//iu.test(path)) await openUrl(path, originRuntime)
-    else await openPath(path, originRuntime)
+    else {
+      cancelTransfer()
+      if (/^https?:\/\//iu.test(path)) await openUrl(path, originRuntime)
+      else await openPath(path, originRuntime)
+    }
   })
 program
   .command('preview [path]')
@@ -126,7 +128,6 @@ program
   .addOption(runtimeOption())
   .option('--preview-root <root>', 'root directory for relative links')
   .action(async (path, options) => {
-    cancelTransfer()
     process.exitCode = await previewApplication(path ?? '.', { preview: 'directory', ...options })
   })
 
