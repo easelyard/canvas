@@ -3,7 +3,7 @@ import { removeAutomation, windowAutomation } from '../../composables/terminal/w
 import { vCardControl } from '../../composables/canvas/card-control'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import { useI18n } from 'vue-i18n'
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import { adjacentCanvas } from '../../utils/canvas/canvas-jump'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
@@ -14,10 +14,6 @@ import TerminalDropDown from './TerminalDropDown.vue'
 import { lazySurface } from '../../utils/lazy-surface'
 import CanvasCard from '../canvas/CanvasCard.vue'
 import { useMicaCover } from '../../composables/canvas/mica'
-import { requestTrustedPreview } from '../../composables/files/trusted-preview'
-import { captureTrusted, trustCapture } from '../../composables/terminal/capture-trust'
-import { isMarkdownFile } from '../../utils/notes/markdown'
-import { apiContext, isCurrentApi } from '../../api/api'
 import WindowTitle from '../workspace/WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
 import PaneIndicators from './PaneIndicators.vue'
@@ -28,10 +24,10 @@ import { useComposer } from '../../composables/terminal/composers'
 import { composerHasContent } from '../../utils/terminal/composer-content'
 import { useAssets } from '../../composables/files/assets'
 import { setCaptureVisible } from '../../composables/terminal/capture'
-import { useRetainedFrame } from '../../composables/files/retained-frame'
+import { useCapturedApp } from '../../composables/terminal/captured-app'
+import CaptureToolbar from './CaptureToolbar.vue'
+import CapturedAppView from './CapturedAppView.vue'
 import CardContent from '../canvas/CardContent.vue'
-import { captureToolbarHeight } from '../../../../shared/capture'
-import { api } from '../../api/api'
 import { useMountedTerminal } from '../../composables/terminal/mounted-terminal'
 import { useRequestedPane } from '../../composables/terminal/requested-pane'
 import { useTerminalCover } from '../../composables/terminal/terminal-cover'
@@ -82,67 +78,6 @@ const scene = useCanvasScene()
 const { editing } = scene.layout
 const hostContent = ref<InstanceType<typeof CardContent>>()
 const host = computed(() => hostContent.value?.element)
-const captureHost = ref<HTMLElement>()
-const trustedApp = computed(
-  () =>
-    !!app.value &&
-    (app.value.preview !== 'static' ||
-      captureTrusted(props.data.terminalId, app.value.id) ||
-      isMarkdownFile(new URL(app.value.url).pathname)),
-)
-function withTrustedApp(run: (url: string) => void) {
-  const current = app.value,
-    context = apiContext()
-  if (!current) return
-  const execute = () => {
-    if (!isCurrentApi(context) || app.value?.id !== current.id) return
-    if (!trustedApp.value) trustCapture(props.data.terminalId, current.id)
-    run(current.url)
-  }
-  if (trustedApp.value) execute()
-  else requestTrustedPreview(current.title, execute)
-}
-function activateApp() {
-  withTrustedApp(() => showCapturedApp())
-}
-function openApp() {
-  withTrustedApp((url) => window.open(url, '_blank', 'noopener,noreferrer'))
-}
-
-function showCapturedApp() {
-  setCaptureVisible(props.data.terminalId, true)
-}
-function returnToTerminal() {
-  const current = terminal.value
-  setCaptureVisible(props.data.terminalId, false)
-  nextTick(() => {
-    if (!appShowing.value && host.value?.isConnected && terminal.value === current) current?.focus()
-  })
-}
-const stoppingAppId = ref('')
-const stoppingApp = computed(() => stoppingAppId.value === app.value?.id)
-const captureFailure = ref({ appId: '', message: '' })
-const captureError = computed(() =>
-  captureFailure.value.appId === app.value?.id ? captureFailure.value.message : '',
-)
-async function stopCapturedApp() {
-  const current = app.value
-  if (!current || stoppingApp.value) return
-  stoppingAppId.value = current.id
-  captureFailure.value = { appId: '', message: '' }
-  try {
-    await api(`/api/captured-apps/${current.id}/stop`, { method: 'POST', body: '{}' })
-    if (app.value?.id === current.id) setCaptureVisible(props.data.terminalId, false)
-  } catch (error) {
-    if (app.value?.id === current.id)
-      captureFailure.value = {
-        appId: current.id,
-        message: error instanceof Error ? error.message : String(error),
-      }
-  } finally {
-    if (stoppingAppId.value === current.id) stoppingAppId.value = ''
-  }
-}
 const shortcuts = computed(() => [
   ...(showCanvasJumps.value ? ['previous', 'next'] : []),
   ...(mobileFocus.value && !appShowing.value ? ['keyboard'] : []),
@@ -162,46 +97,24 @@ const mounted = useMountedTerminal(host, () => props.data, settings)
 const { status, terminal, connected, closed, kept, elsewhere, app, appShowing } = mounted
 const { covered, firstFrame, loading } = useTerminalCover(mounted, props.data)
 const paneShown = useRequestedPane(props.id, mounted)
+const captured = useCapturedApp(props.data.terminalId, mounted)
 const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
 const dnd = useDnd()
 /** A quieted terminal keeps its real state for its own details; everything else reads unknown. */
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
 const mobilePreview = computed(() => props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => props.data.mobile && props.data.focus)
-const captureContent = ref<InstanceType<typeof CardContent>>()
+const appView = ref<InstanceType<typeof CapturedAppView>>()
 const contentReady = computed(
   () =>
-    !!terminal.value &&
-    !closed.value &&
-    paneShown.value &&
-    (!appShowing.value || !!captureContent.value),
+    !!terminal.value && !closed.value && paneShown.value && (!appShowing.value || !!appView.value),
 )
 // The content is what the card shows: the app, a panel dropped over the terminal, or the terminal.
 function focusContent() {
-  if (appShowing.value) captureContent.value?.focus()
+  if (appShowing.value) appView.value?.focus()
   else if (composerOpen.value) composerPanel.value?.focus()
   else if (assetsOpen.value) assetsDropDown.value?.focus()
   else terminal.value?.focus()
-}
-useRetainedFrame(captureHost, () =>
-  app.value && trustedApp.value
-    ? {
-        key: `capture:${app.value.id}`,
-        src: app.value.url,
-        attributes: {
-          class: 'capture-frame',
-          title: app.value.title,
-          sandbox: 'allow-scripts allow-forms allow-same-origin allow-downloads allow-popups',
-          referrerpolicy: 'no-referrer',
-          tabindex: !props.data.mobile && !captureContent.value?.active ? '-1' : '0',
-        },
-      }
-    : undefined,
-)
-const captureButtonUi = {
-  base: 'capture-action',
-  label: 'capture-action-label',
-  leadingIcon: 'capture-action-icon',
 }
 const { activeElement, windowFocused } = useDocumentFocus()
 const inputFocused = computed(
@@ -593,10 +506,7 @@ function keepKeyboard(event: PointerEvent) {
     :data-resize-state="resizeState"
     :data-content-mode="appShowing ? 'app' : 'terminal'"
     :data-input-focused="inputFocused"
-    :style="{
-      '--program-color': statusColor(frameStatus),
-      '--capture-toolbar-height': `${captureToolbarHeight}px`,
-    }"
+    :style="{ '--program-color': statusColor(frameStatus) }"
     :aria-label="`${label} · ${data.subtitle}`"
     @resize-start="terminal?.setResizing(true)"
     @resize-end="terminal?.setResizing(false)"
@@ -700,86 +610,31 @@ function keepKeyboard(event: PointerEvent) {
         :reset-label="t('terminal.settings.restoreDefault')"
       />
     </template>
-    <div
+    <CaptureToolbar
       v-if="app"
-      v-card-control
+      :key="app.id"
+      :app="app"
+      :showing="appShowing"
+      :locked="!connected || closed || elsewhere"
+      :touch="mobileFocus"
       :inert="mobilePreview || editing || undefined"
-      class="capture-toolbar"
-    >
-      <span
-        class="capture-title"
-        :class="{ 'capture-error': captureError }"
-        :role="captureError ? 'alert' : undefined"
-        :title="captureError || app.title"
-      >
-        {{ captureError || app.title }}
-      </span>
-      <UButton
-        type="button"
-        color="neutral"
-        variant="ghost"
-        :size="mobileFocus ? 'sm' : 'xs'"
-        :ui="captureButtonUi"
-        :icon="appShowing ? 'i-lucide-terminal' : 'i-lucide-globe'"
-        :label="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :title="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :aria-label="t(appShowing ? 'terminal.capture.terminal' : 'terminal.capture.app')"
-        :disabled="!connected || closed || elsewhere"
-        @click="appShowing ? returnToTerminal() : activateApp()"
-      />
-      <UButton
-        type="button"
-        color="neutral"
-        variant="ghost"
-        :size="mobileFocus ? 'sm' : 'xs'"
-        :ui="captureButtonUi"
-        icon="i-lucide-external-link"
-        :label="t('terminal.capture.open')"
-        :title="t('terminal.capture.open')"
-        :aria-label="t('terminal.capture.open')"
-        @click="openApp"
-      />
-      <UButton
-        type="button"
-        color="neutral"
-        variant="ghost"
-        :size="mobileFocus ? 'sm' : 'xs'"
-        :ui="captureButtonUi"
-        icon="i-lucide-square"
-        :label="t('terminal.capture.stop')"
-        :title="t('terminal.capture.stop')"
-        :aria-label="t('terminal.capture.stop')"
-        :loading="stoppingApp"
-        :disabled="stoppingApp"
-        @click="stopCapturedApp"
-      />
-    </div>
+      @show="captured.show"
+      @hide="captured.hide"
+      @open="captured.open"
+      @stopped="setCaptureVisible(data.terminalId, false)"
+    />
     <div class="terminal-body">
-      <!-- A captured app takes its first click on CardContent's layer, as any frame does. -->
-      <CardContent
+      <CapturedAppView
         v-if="app"
-        v-show="appShowing && trustedApp"
-        ref="captureContent"
-        class="capture-body"
-        layer
-        :label="app.title"
+        ref="appView"
+        :app="app"
+        :showing="appShowing"
+        :trusted="captured.trusted.value"
+        :mobile="data.mobile"
         :read-only="mobilePreview"
         :disabled="editing"
-      >
-        <div ref="captureHost" class="capture-host" />
-      </CardContent>
-      <CardContent
-        v-if="appShowing && !trustedApp"
-        class="capture-trust-prompt"
-        :tabindex="null"
-        :disabled="mobilePreview || editing"
-      >
-        <UIcon name="i-lucide-globe" class="size-8" />
-        <span>{{ app?.title }}</span>
-        <UButton v-if="!mobilePreview" color="neutral" variant="outline" @click="activateApp">
-          {{ t('terminal.capture.app') }}
-        </UButton>
-      </CardContent>
+        @trust="captured.show"
+      />
       <CardContent
         v-if="kept"
         ref="hostContent"
@@ -1143,73 +998,5 @@ function keepKeyboard(event: PointerEvent) {
 /* The library sets a resize cursor on each handle and line by its side. */
 :global(.vue-flow__resize-control.resize-refused) {
   cursor: not-allowed !important;
-}
-.capture-trust-prompt {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  color: var(--ui-text-muted);
-}
-.capture-toolbar {
-  container: capture-toolbar / inline-size;
-  flex: 0 0 var(--capture-toolbar-height);
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0 0.5rem;
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text);
-  font-size: var(--text-sm);
-}
-.capture-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.capture-error {
-  color: var(--ui-error);
-}
-.capture-toolbar :deep(.capture-action) {
-  flex: none;
-  white-space: nowrap;
-}
-.capture-body {
-  position: absolute;
-  z-index: 5;
-  inset: 0;
-  background: var(--paper);
-}
-.capture-host,
-.capture-body :deep(.capture-frame) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-.terminal-mobile.card-focused .capture-toolbar {
-  flex-basis: 2.75rem;
-}
-.terminal-mobile.card-focused .capture-toolbar :deep(.capture-action) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  justify-content: center;
-}
-@container capture-toolbar (width > 26.25rem) {
-  .capture-toolbar :deep(.capture-action-icon:not(.animate-spin)) {
-    display: none;
-  }
-}
-@container capture-toolbar (width <= 26.25rem) {
-  .capture-toolbar :deep(.capture-action-label) {
-    display: none;
-  }
 }
 </style>
