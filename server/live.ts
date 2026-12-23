@@ -156,7 +156,7 @@ class ProducerSocket {
 /** One window's stream: where it goes, and what is attached to it. */
 interface Session {
   terminalId: string
-  server: { id: string; url: string }
+  serverId: string
   stream: { id: string; url: string }
   /** The run in progress, which a dropped socket resumes. */
   runToken?: string
@@ -201,7 +201,7 @@ export class LiveService {
       type: 'live',
       live: session
         ? {
-            serverId: session.server.id,
+            serverId: session.serverId,
             url: session.stream.url,
             startedAt: session.startedAt,
             ms: Date.now() - session.startedAt,
@@ -240,29 +240,19 @@ export class LiveService {
 
   /** Whether a window streams to a server now: its credential stays while one does. */
   private inUse(id: string) {
-    return this.sessions.values().some((session) => session.server.id === id)
+    return this.sessions.values().some((session) => session.serverId === id)
   }
 
   /** Every server Canvas knows: the built-in one first, then those added. */
   servers(): LiveServerSummary[] {
-    const stored = this.options.store.list<LiveServerRecord>('live-server')
-    const all: LiveServerRecord[] = [
-      ...(stored.some((server) => server.id === defaultLiveServer.id)
-        ? []
-        : [{ ...defaultLiveServer }]),
-      ...stored,
-    ].map((server) => ({ ...server }))
-    const summaries = all.map((server) => ({
-      id: server.id,
-      url: server.url,
-      authorized: !!server.installId,
-      streaming: this.inUse(server.id),
-    }))
-    return summaries.sort(
-      (a, b) =>
-        Number(b.id === defaultLiveServer.id) - Number(a.id === defaultLiveServer.id) ||
-        a.url.localeCompare(b.url),
-    )
+    const added = this.options.store
+      .list<LiveServerRecord>('live-server')
+      .filter((server) => server.id !== defaultLiveServer.id)
+      .sort((a, b) => a.url.localeCompare(b.url))
+    return [this.known(defaultLiveServer.id), ...added].map((server) => this.summary(server))
+  }
+  private summary({ id, url, installId }: LiveServerRecord): LiveServerSummary {
+    return { id, url, authorized: !!installId, streaming: this.inUse(id) }
   }
 
   /** Adds a server the owner names; its credential is made when it is authorized. */
@@ -273,22 +263,12 @@ export class LiveService {
       .find((server) => server.url === url)
     const record =
       existing ?? this.save({ id: url === defaultLiveServer.url ? defaultLiveServer.id : url, url })
-    return {
-      id: record.id,
-      url: record.url,
-      authorized: !!record.installId,
-      streaming: this.inUse(record.id),
-    }
+    return this.summary(record)
   }
 
   /** Forgets a server and its credential, once nothing streams to it. */
   removeServer(id: string) {
     if (this.inUse(id)) throw new LiveError('live-server-busy')
-    if (id === defaultLiveServer.id) {
-      const stored = this.options.store.get<LiveServerRecord>('live-server', id)
-      if (stored) this.save({ id, url: stored.url })
-      return
-    }
     this.options.store.remove('live-server', id)
   }
 
@@ -344,7 +324,7 @@ export class LiveService {
    * Streams a window to a server, under the stream whose id is given or a new one. The window is
    * opened if no browser shows it, and held as a recording holds one.
    */
-  async start(terminalId: string, serverId: string, streamId?: string) {
+  async start(terminalId: string, serverId: string, streamId?: string): Promise<LiveDescriptor> {
     if (this.stopping) throw new LiveError('live-unavailable')
     if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     const server = this.known(serverId)
@@ -370,7 +350,7 @@ export class LiveService {
     if (this.sessions.has(terminalId)) throw new LiveError('live-active')
     const session: Session = {
       terminalId,
-      server: { id: server.id, url: server.url },
+      serverId,
       stream: { id: String(answer.id), url: page },
       runToken: answer.run_token,
       wsUrl: socket,
@@ -403,12 +383,7 @@ export class LiveService {
     session.pulse = setInterval(() => this.publish(terminalId), PULSE_MS)
     session.pulse.unref()
     this.publish(terminalId)
-    return {
-      serverId: server.id,
-      url: answer.url,
-      startedAt: session.startedAt,
-      ms: 0,
-    } as LiveDescriptor
+    return this.current(terminalId)!
   }
 
   /** Ends the window's stream, telling the server its run is finished. */
@@ -468,7 +443,7 @@ export class LiveService {
   }
 
   private async resume(session: Session) {
-    const server = this.server(session.server.id)
+    const server = this.server(session.serverId)
     if (!server?.installId) return void (await this.stop(session.terminalId))
     try {
       let answer
