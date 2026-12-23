@@ -78,13 +78,8 @@ import type { FrameData } from './herdr/wire.ts'
 import { GridEncoder } from './cell-grid.ts'
 import { isFrame } from '../shared/cell-wire.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import { bracketedPaste, type PasteSegment } from '../shared/paste.ts'
-// Agents may read a pasted attachment path asynchronously and insert its
-// placeholder later. Following text waits until the screen has stayed quiet.
-export const PASTE_SETTLE_QUIET_MS = 500
-export const PASTE_SETTLE_LIMIT_MS = 2_000
-// One paste never holds keyboard input or its upload request much longer.
-export const PASTE_TOTAL_LIMIT_MS = 10_000
+import type { PasteSegment } from '../shared/paste.ts'
+import { PacedPaste } from './paced-paste.ts'
 const clamp = (n: unknown, min: number, max: number, fallback: number) =>
   typeof n === 'number' && Number.isFinite(n)
     ? Math.min(max, Math.max(min, Math.round(n)))
@@ -180,9 +175,11 @@ export class LiveTerminal {
   private mouseAreas = '[]'
   /** The window's subscriptions, disposed when it closes. */
   private readonly owned = new DisposableStack()
-  private outputWaiters = new Set<() => void>()
-  // Keyboard input typed during a paced paste follows the complete paste.
-  private pasting?: Promise<void>
+  /** What people type and paste. */
+  private readonly typing = new PacedPaste({
+    write: (data) => this.write(data),
+    refusal: () => (this.closed ? 'windowClosed' : this.locked ? 'takenOver' : undefined),
+  })
   controller?: TerminalChannel
   /** The controller, once a person took control: the first to join only has it by default. */
   private focusedChannel?: TerminalChannel
@@ -263,7 +260,7 @@ export class LiveTerminal {
           this.mouseAreas = areas
           for (const ws of this.clients.keys()) this.sendMouseAreas(ws)
         }
-        for (const waiter of this.outputWaiters) waiter()
+        this.typing.output()
         this.grid = grid
         this.revision++
         this.graphics = graphics
@@ -435,56 +432,7 @@ export class LiveTerminal {
       return
     // A file drop authorizes this window at its start. Canvas navigation and
     // native pane selection do not redirect its eventual paste.
-    return (segments) => {
-      if (this.locked) return Promise.reject(new Error('takenOver'))
-      const paste = this.writePaste(segments)
-      this.holdInput(paste)
-      return paste
-    }
-  }
-  private holdInput(operation: Promise<unknown>) {
-    const held = (this.pasting = operation.then(
-      () => {},
-      () => {},
-    ))
-    void held.finally(() => {
-      if (this.pasting === held) this.pasting = undefined
-    })
-  }
-  private async writePaste(segments: readonly PasteSegment[]) {
-    const deadline = Date.now() + PASTE_TOTAL_LIMIT_MS
-    for (const [index, segment] of segments.entries()) {
-      if (this.closed) throw new Error('windowClosed')
-      // A session may take the window over between two segments: the rest is not typed.
-      if (this.locked) throw new Error('takenOver')
-      const pace =
-        segment.file && index < segments.length - 1
-          ? Math.min(PASTE_SETTLE_LIMIT_MS, deadline - Date.now())
-          : 0
-      const settled = pace > 0 ? this.outputSettled(pace) : undefined
-      // The surface the input router reads always has bracketed paste on.
-      this.write(bracketedPaste(segment.text))
-      await settled
-    }
-  }
-  /** Resolves after output follows by a quiet interval, or after the bounded limit. */
-  private outputSettled(limitMs: number) {
-    return new Promise<void>((resolve) => {
-      let quiet: ReturnType<typeof setTimeout> | undefined
-      const done = () => {
-        clearTimeout(quiet)
-        clearTimeout(limit)
-        this.outputWaiters.delete(output)
-        resolve()
-      }
-      const output = () => {
-        clearTimeout(quiet)
-        if (this.closed) done()
-        else quiet = setTimeout(done, PASTE_SETTLE_QUIET_MS)
-      }
-      const limit = setTimeout(done, limitMs)
-      this.outputWaiters.add(output)
-    })
+    return (segments) => this.typing.paste(segments)
   }
   private presentation(ws: TerminalChannel) {
     ws.send({
@@ -770,13 +718,7 @@ export class LiveTerminal {
   private input(ws: TerminalChannel, data: string) {
     if (this.locked || this.controller !== ws || (this.maximized && this.maximized.owner !== ws))
       return
-    if (this.pasting)
-      this.holdInput(
-        this.pasting.then(() => {
-          if (!this.closed && !this.locked) this.write(data)
-        }),
-      )
-    else this.write(data)
+    this.typing.type(data)
   }
   /** The one way into the window, so that whoever watches what is written sees all of it. */
   private write(data: string) {
@@ -845,7 +787,7 @@ export class LiveTerminal {
   close(reason?: 'removed'): Promise<void> {
     if (this.closing) return this.closing
     this.closed = true
-    for (const waiter of this.outputWaiters) waiter()
+    this.typing.output()
     this.owned.dispose()
     const holders = [...this.holders]
     this.holders.clear()

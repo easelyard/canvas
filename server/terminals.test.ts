@@ -16,7 +16,8 @@ import type { Connection, TerminalNode } from './model.ts'
 import { Store } from './state.ts'
 import { createTestRuntime } from './test-runtime.ts'
 import { CompletionReads } from './completion-reads.ts'
-import { LiveTerminal, PASTE_SETTLE_QUIET_MS } from './live-terminal.ts'
+import { LiveTerminal } from './live-terminal.ts'
+import { SETTLE_QUIET_MS } from './paced-paste.ts'
 import { TerminalManager } from './terminals.ts'
 import type { Screen } from './transport.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
@@ -1519,7 +1520,7 @@ test('keys typed during a paced paste follow it, and text after a file waits for
   ])
   client.command({ type: 'input', data: 'typed\r' })
   f.show('[file]')
-  t.mock.timers.tick(PASTE_SETTLE_QUIET_MS - 1)
+  t.mock.timers.tick(SETTLE_QUIET_MS - 1)
   await tick()
   assert.deepEqual(f.writes, ['\x1b[200~one.png\x1b[201~'])
   t.mock.timers.tick(1)

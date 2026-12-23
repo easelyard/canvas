@@ -10,7 +10,7 @@ import type { TerminalChannel } from './terminal-channels.ts'
 import { UploadService } from './uploads.ts'
 import { connectionKey, type Connection } from './model.ts'
 import { Store } from './state.ts'
-import { PASTE_SETTLE_QUIET_MS } from './live-terminal.ts'
+import { SETTLE_QUIET_MS } from './paced-paste.ts'
 import { TerminalManager } from './terminals.ts'
 import { gridText } from './test-grid.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
@@ -860,7 +860,7 @@ test('real native terminal receives no upload paths until the whole batch succee
         .filter(([, length]) => (received += length) > richBaseline.length)
       assert(arrivals.length >= 3, 'paced groups arrive as separate native reads')
       assert(
-        arrivals.at(-1)![0] - arrivals[0]![0] >= 2 * (0.2 + PASTE_SETTLE_QUIET_MS / 1000) - 0.05,
+        arrivals.at(-1)![0] - arrivals[0]![0] >= 2 * (0.2 + SETTLE_QUIET_MS / 1000) - 0.05,
         'each following group waits for settled output',
       )
     })
