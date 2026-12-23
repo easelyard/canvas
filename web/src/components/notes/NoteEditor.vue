@@ -10,13 +10,7 @@ import { Decoration, type EditorView } from '@tiptap/pm/view'
 import { closeHistory, redoDepth, undoDepth } from '@tiptap/pm/history'
 import { useReducedMotion } from '../../composables/reduced-motion'
 import { Slice } from '@tiptap/pm/model'
-import {
-  divider,
-  sectionBreaks,
-  splitRules,
-  withoutSection,
-  type sectionAt,
-} from '../../../../shared/sections'
+import { divider, sectionBreaks, splitRules } from '../../../../shared/sections'
 import { captureRichPaste } from '../../utils/terminal/rich-paste'
 import { previewRichPaste } from '../../composables/terminal/rich-paste-dialog'
 import { apiContext } from '../../api/api'
@@ -36,7 +30,6 @@ import { type LineOptions, insertDivider, insertTask } from '../../utils/notes/n
 import {
   mapNoteRange,
   noteRange,
-  replaceNoteDocument,
   replaceNoteRange,
   selectedAttachment,
   type NoteRange,
@@ -47,7 +40,7 @@ import {
   noteSizeLimit,
   uploadPlaceholders,
 } from '../../utils/notes/note-extensions'
-import { animateSection, sectionSent } from '../../utils/notes/section-motion'
+import { animateSection } from '../../utils/notes/section-motion'
 import { destroyWidget, mountWidget } from '../../utils/vue-widget'
 import {
   noteUpload,
@@ -72,6 +65,7 @@ import { useUploadTarget } from '../../composables/notes/upload-target'
 import { copyNote } from '../../composables/notes/copy-note'
 import NoteUploadPlaceholder from './NoteUploadPlaceholder.vue'
 import UploadProgress from '../UploadProgress.vue'
+import { useNoteSync } from '../../composables/notes/note-sync'
 import { useNoteScroll } from '../../composables/notes/note-scroll'
 
 const props = defineProps<{
@@ -90,8 +84,7 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [content: string]; flush: [] }>()
 const { t } = useI18n()
 const input = ref<{ editor?: Editor }>()
-// The editor owns its document. Its initial value is fixed: echoing editor output
-// back through v-model can replace the DOM under an active IME composition.
+// The editor owns its document, so its initial value is fixed; the sync brings later ones in.
 const initial = props.content
 const scrollTarget = computed(() => input.value?.editor?.view.dom)
 useNoteScroll(
@@ -163,69 +156,18 @@ const extensions = [
     destroyWidget,
   ),
 ]
-// Contents this editor produced recently; a delayed copy of one is an echo, not a peer edit.
-const produced: string[] = []
-// The last content both the editor and its owner agreed on.
-let synced = props.content
-function emitContent(content: string) {
-  produced.push(content)
-  if (produced.length > 32) produced.shift()
-  synced = content
-  emit('change', content)
-}
-function changed() {
-  const current = editor()
-  // A composition is one edit: neither save nor publish its intermediate preedit.
-  if (props.readOnly || !current || current.isDestroyed || current.view.composing) return
-  const content = serializeNote(current.getJSON())
-  if (content !== props.content) emitContent(content)
-}
-// A local send is acknowledged through the same stream as peer edits. Only its
-// exact clear belongs to this editor's history.
-let clearing: { before: string; after: string } | undefined
-function expectClear(section?: ReturnType<typeof sectionAt>) {
-  clearing = section
-    ? { before: props.content, after: withoutSection(props.content, section) }
-    : undefined
-}
-function synchronize() {
-  const current = editor(),
-    content = props.content
-  // Applying a peer edit replaces the DOM; never do so under an active composition.
-  if (!current || current.isDestroyed || current.view.composing) return
-  const local = serializeNote(current.getJSON())
-  const sent = clearing?.before === local && clearing.after === content
-  clearing = undefined
-  if (content === local) {
-    produced.length = 0
-    synced = content
-    return
-  }
-  if (!sent && produced.includes(content)) return
-  const tr = replaceNoteDocument(current.state, content).setMeta('preventUpdate', true)
-  if (sent) {
-    current.view.dispatch(closeHistory(tr).setMeta(sectionSent, true))
-    current.view.dispatch(closeHistory(current.state.tr))
-  } else current.view.dispatch(tr.setMeta('addToHistory', false))
-  synced = content
-}
-watch(() => props.content, synchronize)
-// ProseMirror finishes a composition shortly after compositionend. A composition
-// that changed nothing yields to a peer edit received meanwhile.
-function compositionEnded() {
-  setTimeout(() => {
-    const current = editor()
-    if (!current || current.isDestroyed || current.view.composing) return
-    if (serializeNote(current.getJSON()) === synced) synchronize()
-    else changed()
-  }, 30)
-  return false
-}
+const sync = useNoteSync(
+  editor,
+  () => props.content,
+  (content) => emit('change', content),
+)
 function fail(key: string) {
   notify.error(t(key))
 }
+/** The editor from its mount until Tiptap destroys it. */
 function editor() {
-  return input.value?.editor
+  const current = input.value?.editor
+  return current?.isDestroyed ? undefined : current
 }
 // Tiptap reads `editable` only when it is created.
 watch(
@@ -240,7 +182,7 @@ watch(
 )
 function insert(value: NoteInsertion) {
   const current = editor()
-  if (!current || current.isDestroyed) return false
+  if (!current) return false
   uploaded.value = [...uploaded.value, ...value.attachments]
   const tr = replaceNoteRange(current.state, value)
   closeHistory(tr)
@@ -252,7 +194,7 @@ const isUploadTarget = useUploadTarget(props.owner, insert)
 // Placeholders are decorations; an empty transaction redraws them.
 watch(task, () => {
   const current = editor()
-  if (current && !current.isDestroyed) current.view.dispatch(current.state.tr)
+  if (current) current.view.dispatch(current.state.tr)
 })
 function upload(files: File[], range?: NoteRange) {
   if (props.readOnly) return
@@ -549,7 +491,7 @@ defineExpose({
   single,
   menu,
   offset,
-  expectClear,
+  expectClear: sync.expectClear,
   chooseFiles,
   pending,
   focus: (at?: number) => {
@@ -593,7 +535,7 @@ defineExpose({
         handleDOMEvents: {
           copy: (_view, event) => copy(event),
           cut: (_view, event) => copy(event, true),
-          compositionend: compositionEnded,
+          compositionend: sync.compositionEnded,
           // A capsule keeps the caret and focus; clicking it previews the file.
           mousedown: (_view, event) => {
             if (!attachmentTarget(event)) return false
@@ -613,7 +555,7 @@ defineExpose({
       }"
       :on-before-create="listen"
       :on-blur="() => emit('flush')"
-      @update:model-value="changed"
+      @update:model-value="sync.changed"
     />
   </div>
   <UploadProgress
