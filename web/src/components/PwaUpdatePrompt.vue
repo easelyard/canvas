@@ -11,19 +11,18 @@ import {
   applyPwaUpdate,
 } from '../plugins/pwa'
 import { toastAction } from '../composables/notify'
+import { updateToast } from '../composables/toast-guard'
 import { frontendBuild } from '../utils/build-info'
 import { buildLabel } from '../../../shared/build-info'
 const { t, locale } = useI18n(),
   toast = useToast()
-let current: Toast | undefined
+let shown = false
 watch(
   [updateAvailable, updateBuild, updateDismissed, pwaBusy, pwaFailure, locale],
   () => {
     if (!updateAvailable.value || updateDismissed.value) {
-      if (current) {
-        toast.remove(current.id)
-        current = undefined
-      }
+      if (shown) toast.remove(updateToast)
+      shown = false
       return
     }
     const from = buildLabel(frontendBuild),
@@ -47,22 +46,23 @@ watch(
         },
       ],
     } satisfies Partial<Toast>
-    if (current) {
-      toast.update(current.id, notice)
+    if (shown) {
+      toast.update(updateToast, notice)
       return
     }
-    const entry = toast.add({
+    shown = true
+    toast.add({
       ...notice,
+      id: updateToast,
       'onUpdate:open': (open) => {
-        if (!open && current?.id === entry.id) updateDismissed.value = true
+        if (!open && shown) updateDismissed.value = true
       },
     })
-    current = entry
   },
   { immediate: true },
 )
 onBeforeUnmount(() => {
-  if (current) toast.remove(current.id)
+  if (shown) toast.remove(updateToast)
 })
 </script>
 <template><span hidden /></template>

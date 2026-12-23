@@ -4,7 +4,9 @@ import { useToast, type Toast } from '@nuxt/ui/composables/useToast'
 /** Owners of toasts that may lose their reason while shown; such a toast's id is `<owner>:…`. */
 const owners = ['notification', 'card-removal'] as const
 type ToastOwner = (typeof owners)[number]
-/** Ordinary toasts shown at once. An offered undo is never pushed out, so it does not count. */
+/** The toast that offers an update of the app. */
+export const updateToast = 'pwa-update'
+/** Ordinary toasts shown at once. An offer, to undo or to update, is never pushed out, so it does not count. */
 const maxOrdinary = 4
 
 const rules = shallowReactive(new Map<ToastOwner, (toast: Toast) => boolean>())
@@ -24,9 +26,11 @@ function standing(toasts: Toast[]) {
     return !owner || rules.get(owner)?.(toast)
   })
   const isUndo = (toast: Toast) => ownerOf(toast) === 'card-removal'
+  const isUpdate = (toast: Toast) => toast.id === updateToast
+  const ordinary = kept.filter((toast) => !isUndo(toast) && !isUpdate(toast)).slice(-maxOrdinary)
   return [
-    ...kept.filter((toast) => !isUndo(toast)).slice(-maxOrdinary),
-    ...kept.filter((toast) => isUndo(toast)),
+    ...kept.filter((toast) => isUpdate(toast) || ordinary.includes(toast)),
+    ...kept.filter(isUndo),
   ]
 }
 
