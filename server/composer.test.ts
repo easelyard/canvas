@@ -15,7 +15,7 @@ import type { TerminalManager } from './terminals.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
 import { divider } from '../shared/sections.ts'
 import type { PasteSegment } from '../shared/paste.ts'
-import { blobFile } from './test-blobs.ts'
+import { attachmentKept, blobFile } from './test-blobs.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
@@ -170,15 +170,9 @@ test('composer attachments survive garbage collection, link into notes without c
   const f = await fixture(t),
     asset = await f.upload()
   await f.edit(`see ${token(asset.id)}`)
-  assert(
-    f.store.contents.attachmentReferenced(asset.id),
-    'a composer owns its attachment without any canvas',
-  )
+  assert(attachmentKept(f.store, asset.id), 'a composer owns its attachment without any canvas')
   await f.edit('cut away')
-  assert(
-    f.store.contents.attachmentReferenced(asset.id),
-    'a cut attachment stays available for pasting',
-  )
+  assert(attachmentKept(f.store, asset.id), 'a cut attachment stays available for pasting')
   const note = createTestNote(f.store)
   const canvas = f.store.canvases.save({ id: testCanvasId(), name: 'A', nodes: [note] })
   const stored = f.store.contents.attachment(asset.id)!
@@ -193,11 +187,11 @@ test('composer attachments survive garbage collection, link into notes without c
   assert.equal(linked[0].hash, stored.hash)
   f.store.directory.remove(f.target.terminalId)
   assert.equal(f.store.contents.composer(f.target), undefined)
-  assert(f.store.contents.attachmentReferenced(inNote!.id), 'the note keeps its own reference')
+  assert(attachmentKept(f.store, inNote!.id), 'the note keeps its own reference')
   f.store.canvases.remove(canvas.id)
-  assert(f.store.contents.attachmentReferenced(inNote!.id))
+  assert(attachmentKept(f.store, inNote!.id))
   f.store.canvases.removeNote(note.id)
-  assert(!f.store.contents.attachmentReferenced(inNote!.id))
+  assert(!attachmentKept(f.store, inNote!.id))
 })
 
 test('sending keeps file references for editor undo until the window closes', async (t) => {
@@ -221,7 +215,7 @@ test('sending keeps file references for editor undo until the window closes', as
   await f.edit(`check ${token(log.id)}`)
   assert.equal(f.pasted.length, 1)
   f.store.directory.remove(f.target.terminalId)
-  assert(!f.store.contents.attachmentReferenced(log.id))
+  assert(!attachmentKept(f.store, log.id))
 })
 
 test('only the current section is pasted and its shared attachment survives a restore', async (t) => {
@@ -291,7 +285,7 @@ test('a closed window rejects late draft writes and uploads, and connection remo
     404,
   )
   assert.deepEqual(f.store.snapshot().composers, {})
-  assert(!f.store.contents.attachmentReferenced(asset.id))
+  assert(!attachmentKept(f.store, asset.id))
   const other = {
       terminalId: f.store.directory.register(f.connection.id, 'space', 'window-b', 'b'),
     },
@@ -331,7 +325,7 @@ test('a draft edited during delivery is pasted once but not cleared, and missing
   assert.equal(socket.messages.at(-1)?.state, 'completed')
   assert.equal(f.pasted.length, 1)
   assert.equal(f.store.contents.composer(f.target)?.content, 'typed during delivery')
-  assert(f.store.contents.attachmentReferenced(asset.id), 'files stay with the newer draft')
+  assert(attachmentKept(f.store, asset.id), 'files stay with the newer draft')
   const missing = await f.upload('gone.txt', 'g')
   await f.edit(token(missing.id))
   await rm(blobFile(f.root, f.store.contents.attachment(missing.id)!.hash))

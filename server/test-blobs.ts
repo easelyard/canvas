@@ -1,6 +1,7 @@
 // Test fixtures: where stored content lives under a data directory.
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { Store } from './state.ts'
 
 export { blobUrl } from '../shared/blob-url.ts'
 
@@ -20,4 +21,10 @@ export async function partials(root: string): Promise<string[]> {
   return (await readdir(join(root, 'tmp')).catch(() => [] as string[])).filter((name) =>
     name.endsWith('.part'),
   )
+}
+
+/** Whether an attachment outlives a collection: a note or composer still holds it. */
+export function attachmentKept({ contents }: Store, id: string) {
+  contents.removeUnreferencedAttachments()
+  return !!contents.attachment(id)
 }

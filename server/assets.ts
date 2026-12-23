@@ -55,10 +55,7 @@ export interface BlobWrite {
 
 export interface AttachmentUpload {
   write(chunk: Uint8Array): Promise<void>
-  complete(
-    context: AttachmentContext,
-    signal?: AbortSignal,
-  ): Promise<Attachment & { temporary: boolean }>
+  complete(context: AttachmentContext, signal?: AbortSignal): Promise<Attachment>
   abort(): Promise<void>
 }
 
@@ -262,7 +259,6 @@ export class AssetStore {
           signal?.throwIfAborted()
           await blob.finish()
           signal?.throwIfAborted()
-          const temporary = 'staged' in context
           return await blob.commit((hash, size) => {
             signal?.throwIfAborted()
             if (this.closed) throw new Error('Upload is closed')
@@ -275,10 +271,10 @@ export class AssetStore {
               createdAt: Date.now(),
               ...(context.origin ? { originPreview: true } : {}),
             }
-            if (temporary) this.stage(attachment, context.origin, context.staged)
+            if ('staged' in context) this.stage(attachment, context.origin, context.staged)
             else if (!this.store.contents.commitAttachment(attachment, context))
               throw new Error('File destination no longer exists')
-            return { ...attachment, temporary }
+            return attachment
           })
         } catch (error) {
           await blob.abort()
@@ -386,10 +382,7 @@ export class AssetStore {
 
   /** Removes attachments nothing owns, then blobs nothing references, each under its lock. */
   async collect() {
-    for (const id of this.store.contents.attachmentIds()) {
-      if (this.closed) return
-      this.store.contents.removeAttachmentIfUnreferenced(id)
-    }
+    this.store.contents.removeUnreferencedAttachments()
     for (const hash of this.store.contents.unreferencedBlobs()) {
       if (this.closed) return
       // A reference written since the query keeps the blob.

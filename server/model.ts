@@ -170,10 +170,10 @@ export interface StagedFrom extends TerminalRef {
   connection: string
   window?: string
 }
-/** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
-export type AttachmentContext = { origin?: FileOrigin } & (
-  { noteId: string } | { composer: TerminalRef } | { staged: StagedFrom }
-)
+/** Who owns an attachment. */
+export type AttachmentOwner = { noteId: string } | { composer: TerminalRef }
+/** What an upload is for: its owner, or (staged) a download. */
+export type AttachmentContext = { origin?: FileOrigin } & (AttachmentOwner | { staged: StagedFrom })
 /** Stored content under a filename, as a pasted file names it. */
 export interface StoredFile {
   hash: string

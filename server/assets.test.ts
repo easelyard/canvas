@@ -96,8 +96,7 @@ test('attachments stream to private storage and publish metadata with their note
   const upload = await f.begin('landscape.png', content.length)
   for (let offset = 0; offset < content.length; offset += 64 * 1024)
     await upload.write(content.subarray(offset, offset + 64 * 1024))
-  const { temporary, ...asset } = await upload.complete(f.context())
-  assert.equal(temporary, false)
+  const asset = await upload.complete(f.context())
   assert.deepEqual(
     { mime: asset.mime, size: asset.size },
     { mime: 'image/png', size: content.length },
@@ -189,7 +188,7 @@ test('aborting while completion is awaiting disk sync leaves neither a file nor 
   const failed = assert.rejects(complete, /Upload is closed|closed|file descriptor/iu)
   await upload.abort()
   await failed
-  assert.deepEqual(f.store.contents.attachmentIds(), [])
+  assert.deepEqual(f.store.contents.attachments(f.note.id), [])
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [])
 })
@@ -199,7 +198,6 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   const overview = await f.begin('overview.txt', 3)
   await overview.write(Buffer.from('abc'))
   const staged = await overview.complete(f.context('overview'))
-  assert.equal(staged.temporary, true)
   assert.equal(
     await f.assets.read(staged.id),
     undefined,
@@ -216,7 +214,7 @@ test('overview stages complete bytes while an upload to a deleted note keeps not
   f.store.canvases.remove(f.canvas.id)
   f.store.canvases.removeNote(f.note.id)
   await assert.rejects(deleted.complete(f.context()), /destination no longer exists/u)
-  assert.deepEqual(f.store.contents.attachmentIds(), [])
+  assert.deepEqual(f.store.contents.attachments(f.note.id), [])
   assert.equal(f.store.canvases.get(f.canvas.id), undefined)
   assert.deepEqual(await partials(f.dir), [])
   assert.deepEqual(await storedBlobs(f.dir), [staged.hash], 'only the staged copy owns these bytes')

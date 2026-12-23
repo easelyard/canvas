@@ -30,7 +30,7 @@ type DownloadReason =
   'cancelled' | 'timed-out' | 'disconnected' | 'invalid-transfer' | 'not-attached'
 interface Upload {
   write(chunk: Buffer): Promise<void>
-  complete(target: AttachmentContext): Promise<Attachment & { temporary: boolean }>
+  complete(target: AttachmentContext): Promise<Attachment>
   abort(): Promise<void>
 }
 export interface DownloadRecipient {

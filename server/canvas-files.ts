@@ -41,8 +41,7 @@ export async function receiveFile(
     }
     check()
     controller.signal.throwIfAborted()
-    const { temporary: _, ...asset } = await upload.complete(context, controller.signal)
-    return asset
+    return await upload.complete(context, controller.signal)
   } catch (error) {
     await upload?.abort()
     throw error

@@ -7,7 +7,7 @@ import { safeFilename } from './assets.ts'
 import { ASSET_BLOB_OWNER } from './asset-records.ts'
 import type {
   Attachment,
-  AttachmentContext,
+  AttachmentOwner,
   CanvasBackground,
   Composer,
   ComposerView,
@@ -119,8 +119,7 @@ export class ContentRecords {
   }
 
   /** Records an attachment with its owning note or composer; false once that owner is gone. */
-  commitAttachment(attachment: Attachment, context: AttachmentContext): boolean {
-    if ('staged' in context) return false
+  commitAttachment(attachment: Attachment, context: AttachmentOwner): boolean {
     using transaction = this.store.begin()
     let owner: string
     if ('composer' in context) {
@@ -169,20 +168,11 @@ export class ContentRecords {
     return attachments
   }
 
-  attachmentIds(): string[] {
-    return this.db
-      .prepare('SELECT id FROM attachments')
-      .all()
-      .map((row) => String(row.id))
-  }
-
-  attachmentReferenced(id: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM note_attachments WHERE attachment_id=?').get(id)
-  }
-
-  removeAttachmentIfUnreferenced(id: string): boolean {
-    if (this.attachmentReferenced(id)) return false
-    return this.db.prepare('DELETE FROM attachments WHERE id=?').run(id).changes > 0
+  /** Forgets the attachments no note and no composer holds. */
+  removeUnreferencedAttachments() {
+    this.db.exec(
+      'DELETE FROM attachments WHERE id NOT IN (SELECT attachment_id FROM note_attachments)',
+    )
   }
 
   /** Lets go of everything an owner holds, inside the caller's transaction. */

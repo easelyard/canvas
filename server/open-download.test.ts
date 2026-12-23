@@ -23,7 +23,7 @@ import { cliArgs } from '../cli/test-cli.ts'
 import { saveConfig } from '../cli/config.ts'
 import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'
 import { buildInfo } from './build-info.ts'
-import { partials } from './test-blobs.ts'
+import { partials, storedBlobs } from './test-blobs.ts'
 import { testCanvasId, testRuntimeId, testConnectionId } from './test-ids.ts'
 
 const notRouted = (result: { code: number | null; stderr: string }, reason: RegExp) => {
@@ -747,7 +747,7 @@ test('staging creation, write and commit failures fail the CLI and clean partial
         await waitFor(() => f.observations.aborted === 1, 'failed staging upload was not aborted')
         assert.deepEqual(await partials(f.root), [])
       }
-      assert.deepEqual(f.store.contents.attachmentIds(), [])
+      assert.deepEqual(await storedBlobs(f.root), [])
     })
   }
 })
