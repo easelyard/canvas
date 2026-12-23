@@ -4,6 +4,7 @@ import type { Connection } from './model.ts'
 import type { Store } from './state.ts'
 
 export const ACCESS_SCHEMA = [
+  // A session's id is its token's hash: a copy of the database signs nobody in.
   'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER)',
   'CREATE TABLE IF NOT EXISTS connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
   'CREATE TABLE IF NOT EXISTS pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
@@ -25,22 +26,25 @@ export class AccessRecords {
     return this.store.db
   }
 
-  addSession(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now())
-    this.db.prepare('INSERT INTO sessions VALUES(?,?)').run(id, Date.now() + SESSION_MS)
+  addSession(token: string) {
+    const now = Date.now()
+    this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(now)
+    this.db.prepare('INSERT INTO sessions VALUES(?,?)').run(credentialHash(token), now + SESSION_MS)
   }
 
-  hasSession(id: string) {
-    return !!this.db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').get(id, Date.now())
+  hasSession(token: string) {
+    return !!this.db
+      .prepare('SELECT 1 FROM sessions WHERE id=? AND expires>?')
+      .get(credentialHash(token), Date.now())
   }
 
-  removeSession(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
+  removeSession(token: string) {
+    this.db.prepare('DELETE FROM sessions WHERE id=?').run(credentialHash(token))
     this.store.emit('sessions')
   }
 
-  removeOtherSessions(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE id != ?').run(id)
+  removeOtherSessions(token: string) {
+    this.db.prepare('DELETE FROM sessions WHERE id != ?').run(credentialHash(token))
     this.store.emit('sessions')
   }
 

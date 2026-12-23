@@ -68,9 +68,8 @@ test('only a bearer session from sign-in opens the API, and signing out ends it'
   const signedIn = await login(password)
   assert.equal(signedIn.status, 200)
   assert.equal(signedIn.headers.get('set-cookie'), null)
-  const { token, expiresAt } = await signedIn.json()
+  const { token } = await signedIn.json()
   assert.match(token, /^[A-Za-z0-9_-]{43}$/u)
-  assert(expiresAt > Date.now() + 6 * 86400_000)
   assert.equal(
     (await f.call('/state', 'GET', undefined, { Cookie: `canvas_session=${token}` })).status,
     401,

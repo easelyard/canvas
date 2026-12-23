@@ -62,7 +62,6 @@ export const authPublicApi = new Hono<AppEnv>()
       authenticated: true,
       username: account.username,
       token,
-      expiresAt: Date.now() + 7 * 86400_000,
       server: buildInfo,
     })
   })
