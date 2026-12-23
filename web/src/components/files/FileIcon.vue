@@ -1,14 +1,19 @@
 <script lang="ts">
 import { shallowRef } from 'vue'
 
-// The icon set loads once, on the first icon shown, for every icon after it; until then an icon
-// is blank, as it was while each one loaded the set for itself.
+// The icon set loads once, on the first icon shown, for every icon; until then icons are blank.
 const icons = shallowRef<typeof import('../../utils/files/file-icons')>()
 let loading: Promise<void> | undefined
 const load = () =>
-  (loading ??= import('../../utils/files/file-icons').then((module) => {
-    icons.value = module
-  }))
+  (loading ??= import('../../utils/files/file-icons').then(
+    (module) => {
+      icons.value = module
+    },
+    // The next icon shown tries again.
+    () => {
+      loading = undefined
+    },
+  ))
 </script>
 
 <script setup lang="ts">
