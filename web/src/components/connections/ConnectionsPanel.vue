@@ -6,8 +6,6 @@ import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/Dropdo
 import USlideover from '@nuxt/ui/components/Slideover.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import FeatureFailure from '../feature/FeatureFailure.vue'
-import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import type { Connection } from '../../api/types'
 import {
   editConnection,
@@ -116,17 +114,6 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
       <UButton icon="i-lucide-plus" block @click="editConnection()">
         {{ t('app.addConnection') }}
       </UButton>
-      <FeatureSkeleton
-        v-if="!workspace.state && !workspace.loadFailure"
-        variant="row"
-        :rows="3"
-        raised
-      />
-      <FeatureFailure
-        v-else-if="!workspace.state"
-        :message="t('app.loadFailed')"
-        @retry="workspace.refresh()"
-      />
       <section
         v-for="{ connection, runtimes } in workspace.connectionGroups"
         :key="connection.id"
