@@ -98,7 +98,6 @@ const recordings: RecordingService = new RecordingService({
   streamed: (terminalId) => !!live.current(terminalId),
   directory: join(dataDir, 'recordings'),
 })
-void recordings.resume()
 // Live streams to asciinema servers, held as a recording is: by the window, without a browser.
 const live = new LiveService({
   store,
@@ -221,6 +220,8 @@ function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
 
 announceLogging()
 const eventLoop = watchEventLoop()
+// Before anyone can start a stream of a window whose dashcam goes on.
+await recordings.resume()
 const servers = hosts.map((host) => {
   const server = createServer((request, response) => {
     // Public path proxies expose the API, never another site's executable UI.
