@@ -43,7 +43,7 @@ async function pasteNote(session: Session, note: NoteClipboard) {
   const context = apiContext(),
     connection = session.connection,
     controller = (session.fileRead = new AbortController())
-  setState(session, { ...session.state, fileReading: true })
+  setState(session, { fileReading: true })
   try {
     const signal = AbortSignal.any([context.signal, controller.signal])
     const { files, parts } = await loadNoteClipboard(note, (reference) =>
@@ -70,7 +70,7 @@ async function pasteNote(session: Session, note: NoteClipboard) {
   } finally {
     if (session.fileRead === controller) {
       session.fileRead = undefined
-      setState(session, { ...session.state, fileReading: false })
+      setState(session, { fileReading: false })
     }
   }
 }

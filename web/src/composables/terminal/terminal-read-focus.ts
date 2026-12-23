@@ -35,7 +35,7 @@ watch(
 export function prepareTerminalReadFocus(focus: TerminalRef) {
   const session = sessions.get(focus.terminalId)
   if (session && online(session)) {
-    session.readGeneration = (session.readGeneration || 0) + 1
+    session.readGeneration++
     session.readGesture = true
     session.completion = undefined
   }

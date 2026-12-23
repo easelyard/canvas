@@ -39,14 +39,14 @@ import { normalTerminalGrid } from '../../../../shared/window-size'
 import { defaultTerminalCell } from '../../../../shared/settings'
 import { api } from '../../api/api'
 import { mountTerminal } from '../../composables/terminal/terminal-mount'
-import type { TerminalStatus } from '../../composables/terminal/terminal-session'
+import { initialStatus, type TerminalStatus } from '../../composables/terminal/terminal-session'
 import {
   cachedTerminalView,
   focusPane,
   hasTerminalFrame,
 } from '../../composables/terminal/terminals'
 import '../../assets/css/terminal-grid.css'
-import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input'
+import type { TerminalModifiers } from '../../utils/terminal/terminal-input'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch'
 import type { TouchpadControl } from '../../utils/terminal/touchpad-gesture'
 import { useDocumentFocus } from '../../composables/document-focus'
@@ -182,9 +182,10 @@ const {
 const settingsOpen = ref(false)
 // A card adopting a painted terminal shows it from its first render.
 const adopted = hasTerminalFrame(props.data)
-const status = ref<TerminalStatus>(
-  adopted ? { status: 'connected', screenReady: true } : { status: 'connecting' },
-)
+const status = ref<TerminalStatus>({
+  ...initialStatus(),
+  ...(adopted && { status: 'connected', screenReady: true }),
+})
 const takenOver = computed(() => !!windowAutomation(props.data.terminalId)?.takeover)
 const closed = computed(() => props.data.closed || status.value.status === 'closed')
 const dnd = useDnd()
@@ -192,7 +193,6 @@ const dnd = useDnd()
 const muted = computed(() => dnd.windowMuted(props.data.terminalId))
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus && !closed.value)
 const mobileFocus = computed(() => !!props.data.mobile && props.data.focus)
-const modifiers = computed(() => status.value.modifiers || emptyModifiers())
 const reconnecting = computed(
   () => status.value.status === 'connecting' && !!status.value.retryAttempt,
 )
@@ -909,8 +909,8 @@ function keepKeyboard(event: PointerEvent) {
             ? t('terminal.action.hideKeyboard')
             : t('terminal.action.showKeyboard')
         "
-        :active="!!status.keyboardRequested"
-        :aria-pressed="!!status.keyboardRequested"
+        :active="status.keyboardRequested"
+        :aria-pressed="status.keyboardRequested"
         @pointerdown.prevent
         @click="toggleKeyboard"
       />
@@ -1227,10 +1227,10 @@ function keepKeyboard(event: PointerEvent) {
       :disabled="
         !data.available || status.status !== 'connected' || maximizedElsewhere || takenOver
       "
-      :modifiers="modifiers"
-      :touch-mode="status.touchMode || 'scroll'"
+      :modifiers="status.modifiers"
+      :touch-mode="status.touchMode"
       :keyboard-mode="status.keyboardMode || 'system'"
-      :keyboard-open="!!status.keyboardRequested"
+      :keyboard-open="status.keyboardRequested"
       :composing="!!status.keyboardComposer"
       :deck="!!status.keyboardDeck"
       :read-text="readText"

@@ -49,8 +49,8 @@ export function sendInput(session: Session, data: string, typed = true) {
   if (!data || !writable()) return
   if (typed) session.selection.clear()
   // One character typed while the touch modifiers are latched is that key pressed with them.
-  if (session.mobile && typedCharacter(data) && hasModifiers(session.modifiers)) {
-    data = pressedKey(data, session.modifiers)
+  if (session.mobile && typedCharacter(data) && hasModifiers(session.state.modifiers)) {
+    data = pressedKey(data, session.state.modifiers)
     setModifiers(session)
   }
   if (logging())
@@ -183,7 +183,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     const virtual =
       session.mobile && event.repeat && session.nativeKey?.id === id
         ? session.nativeKey.virtual
-        : session.modifiers
+        : session.state.modifiers
     session.nativeKey = undefined
     const data = terminalShortcut(event, virtual, navigator.platform)
     if (data && sendTerminalData(session, data)) {

@@ -2,7 +2,7 @@ import type { CellMirror } from '../../../../shared/cell-wire.ts'
 import type { CompletionToken } from '../../../../shared/completion.ts'
 import type { WindowMetadata } from '../../../../shared/window-metadata.ts'
 import type { ClipboardNotice, TerminalClipboard } from '../clipboard.ts'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
+import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import type { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
 import type { TerminalGrid } from '../../utils/terminal/terminal-geometry.ts'
 import type { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
@@ -40,9 +40,9 @@ export type TerminalStatus = {
   draggingFile?: boolean
   fileReading?: boolean
   clipboardError?: ClipboardNotice
-  modifiers?: TerminalModifiers
-  touchMode?: TerminalTouchMode
-  keyboardRequested?: boolean
+  modifiers: TerminalModifiers
+  touchMode: TerminalTouchMode
+  keyboardRequested: boolean
   keyboardMode?: 'system' | 'builtin'
   keyboardDeck?: boolean
   keyboardComposer?: boolean
@@ -50,6 +50,12 @@ export type TerminalStatus = {
   /** The link may be stuck: the card says so and takes no input until it is clear. */
   linkDoubt?: boolean
 }
+export const initialStatus = (): TerminalStatus => ({
+  status: 'connecting',
+  modifiers: emptyModifiers(),
+  touchMode: 'scroll',
+  keyboardRequested: false,
+})
 /** The layout and the focused pane's readable turn. */
 export interface CompletionFrame {
   generation: number
@@ -107,7 +113,7 @@ export interface Session {
    */
   handedLease?: string
   presentationFrame?: number
-  presentationRevision?: number
+  presentationRevision: number
 
   connection?: TerminalConnection
   /** This page's view of the window, over all of its connections. */
@@ -120,13 +126,10 @@ export interface Session {
   metadataAt?: number
   lastName?: string
 
-  readGeneration?: number
+  readGeneration: number
   readGesture?: boolean
   completion?: CompletionFrame
 
-  modifiers: TerminalModifiers
-  touchMode: TerminalTouchMode
-  keyboardRequested: boolean
   desktopInput?: ReturnType<typeof bindDesktopInput>
   mobileInput?: ReturnType<typeof bindMobileInput>
   keyboard?: ReturnType<typeof bindMobileKeyboard>
@@ -149,7 +152,7 @@ export interface Session {
   pastePreview?: () => void
   fileRead?: AbortController
   fileLink?: Promise<void>
-  selectionRevision?: number
+  selectionRevision: number
   uploadUnverified?: boolean
   pickerPing?: { id: string; timer: ReturnType<typeof setTimeout> }
 }
@@ -193,26 +196,22 @@ const logged = (state: TerminalStatus) => ({
   sizeOwned: state.focusResize?.owned,
   resuming: state.layoutRestoring,
 })
-export function setState(session: Session, state: TerminalStatus) {
+export function setState(session: Session, patch: Partial<TerminalStatus>) {
+  const previous = session.state
+  const next = { ...previous, ...patch }
   if (
-    state.status !== 'connected' ||
-    state.readOnly ||
-    (state.presentation?.maximized && !state.presentation.owned)
+    next.status !== 'connected' ||
+    next.readOnly ||
+    (next.presentation?.maximized && !next.presentation.owned)
   )
     session.touchpad.cancel()
-  const previous = session.state
-  const next = (session.state = {
-    ...state,
-    modifiers: session.modifiers,
-    touchMode: session.touchMode,
-    keyboardRequested: session.keyboardRequested,
-  })
+  session.state = next
   if (logging()) {
     const told = logged(previous),
       tells = logged(next)
     if (JSON.stringify(told) !== JSON.stringify(tells)) log('state', { w: session.logId, ...tells })
   }
-  if (state.readOnly && session.shiftPaste !== undefined) {
+  if (next.readOnly && session.shiftPaste !== undefined) {
     clearTimeout(session.shiftPaste)
     session.shiftPaste = undefined
   }
@@ -223,13 +222,7 @@ export function setState(session: Session, state: TerminalStatus) {
   session.changed()
 }
 export function setModifiers(session: Session, modifiers: Partial<TerminalModifiers> = {}) {
-  session.modifiers = {
-    shift: modifiers.shift === true,
-    ctrl: modifiers.ctrl === true,
-    alt: modifiers.alt === true,
-    meta: modifiers.meta === true,
-  }
-  setState(session, { ...session.state, modifiers: session.modifiers })
+  setState(session, { modifiers: { ...emptyModifiers(), ...modifiers } })
 }
 /** A browser can claim input from another browser, but only an explicit release ends a takeover. */
 export function takenOver(session: Session) {
@@ -245,7 +238,7 @@ export function claimFocus(session: Session) {
   )
     return
   session.connection!.send({ type: 'focus' })
-  setState(session, { ...session.state, readOnly: false })
+  setState(session, { readOnly: false })
 }
 /** Runs once the screen shows everything received so far: at once when it already does. */
 export function afterPaint(session: Session, run: () => void) {

@@ -60,7 +60,7 @@ export function present(session: Session) {
       targetCols: target?.cols,
       targetRows: target?.rows,
     })
-    setState(session, { ...session.state, transitioning })
+    setState(session, { transitioning })
   }
   // The host is measured once its ResizeObserver first reports.
   if (paused(session) || !painted || !available) return
@@ -140,7 +140,6 @@ export function endFocusSize(session: Session) {
   session.connection?.send({ type: 'focus-resize-end', token: request.token })
   // The release the server reports next is this view's own, not another view taking the window.
   setState(session, {
-    ...session.state,
     focusResize: undefined,
     presentation: request.suspended ? session.state.presentation : undefined,
   })

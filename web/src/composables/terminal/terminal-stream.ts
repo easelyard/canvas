@@ -106,9 +106,8 @@ export function disconnect(session: Session) {
   }
   session.uploads.disconnected()
   session.resizing = false
-  session.presentationRevision = (session.presentationRevision || 0) + 1
+  session.presentationRevision++
   setState(session, {
-    ...session.state,
     readOnly: true,
     linkDoubt: false,
     presentation: undefined,
@@ -130,7 +129,7 @@ export function windowRemoved(session: Session, at?: unknown) {
   const { terminalId } = session.target
   removeWindowStates(terminalId)
   if (session.state.status !== 'closed') {
-    session.selectionRevision = (session.selectionRevision || 0) + 1
+    session.selectionRevision++
     session.uploads.invalidate(t('terminal.closed'))
     session.reconnect.stop()
     disconnect(session)
@@ -140,7 +139,6 @@ export function windowRemoved(session: Session, at?: unknown) {
     session.keyboard?.blur()
     session.desktopInput?.element.blur()
     setState(session, {
-      ...session.state,
       status: 'closed',
       error: undefined,
       retryAttempt: undefined,
@@ -160,7 +158,7 @@ export function windowRemoved(session: Session, at?: unknown) {
 function resumed(session: Session) {
   if (!session.resuming) return
   session.resuming = false
-  setState(session, { ...session.state, layoutRestoring: false })
+  setState(session, { layoutRestoring: false })
   // An explicit return may focus the input while its fresh frame is pending.
   // Claim it only if the user has not moved focus elsewhere in the meantime.
   if (terminalInputHasFocus(inputElement(session))) claimFocus(session)
@@ -181,7 +179,7 @@ export function setContentHidden(
     session.keyboard?.blur()
     session.resuming = false
   } else if (wasHidden && session.state.status === 'connected') session.resuming = true
-  setState(session, { ...session.state, layoutRestoring: session.resuming })
+  setState(session, { layoutRestoring: session.resuming })
   syncViewVisibility(session)
   if (hidden) present(session)
   else schedulePresentation(session)
@@ -248,8 +246,7 @@ export function painted(session: Session, revision: number) {
   const due = session.awaitingPaint.filter((entry) => entry.revision <= revision)
   session.awaitingPaint = session.awaitingPaint.filter((entry) => entry.revision > revision)
   for (const entry of due) entry.run()
-  if (!session.state.screenReady && host?.isConnected)
-    setState(session, { ...session.state, screenReady: true })
+  if (!session.state.screenReady && host?.isConnected) setState(session, { screenReady: true })
   present(session)
   refreshReadFocus()
   if (previous?.width !== next.width || previous.height !== next.height)
@@ -293,9 +290,9 @@ function receive(
   } else if (message.type === 'completion-frame') {
     const frame = completionFrame(message)
     // It follows the cells that painted it: it counts once those are on screen.
-    if (frame?.generation === (session.readGeneration || 0))
+    if (frame?.generation === session.readGeneration)
       afterPaint(session, () => {
-        if (frame.generation !== (session.readGeneration || 0)) return
+        if (frame.generation !== session.readGeneration) return
         session.completion = frame
         refreshReadFocus()
       })
@@ -303,7 +300,6 @@ function receive(
     session.painter.setGraphics(message.graphics as TerminalGraphics)
   } else if (message.type === 'pane-focus')
     setState(session, {
-      ...session.state,
       focusedPaneId: typeof message.paneId === 'string' ? message.paneId : undefined,
     })
   else if (message.type === 'clipboard') {
@@ -321,7 +317,7 @@ function receive(
       else if (!session.focusResize) session.handedLease = message.token
       return
     }
-    const revision = (session.presentationRevision = (session.presentationRevision || 0) + 1)
+    const revision = ++session.presentationRevision
     const presentation = {
       maximized: message.maximized === true,
       owned: message.owned === true,
@@ -333,7 +329,7 @@ function receive(
       if (session.presentationRevision !== revision) return
       if (!presentation.owned && session.state.presentation?.owned && session.focusResize)
         session.focusResize.suspended = true
-      setState(session, { ...session.state, presentation, presentationCancelling: false })
+      setState(session, { presentation, presentationCancelling: false })
       schedulePresentation(session)
     }
     // A view that resumes shows its fresh frame first; one that pauses is covered at once.
@@ -348,7 +344,6 @@ function receive(
         probe && message.status === 'connected' && session.state.status !== 'connected'
       if (message.status === 'connected') session.reconnect.connected()
       setState(session, {
-        ...session.state,
         status: message.status,
         error: undefined,
         retryAttempt: message.status === 'connected' ? undefined : session.state.retryAttempt,
@@ -375,7 +370,7 @@ function receive(
     const revoked = !message.owned && message.reason === 'superseded'
     if (message.token !== request.token && !revoked) return
     request.suspended = message.owned !== true
-    setState(session, { ...session.state, focusResize: { owned: message.owned === true } })
+    setState(session, { focusResize: { owned: message.owned === true } })
     present(session)
     schedulePresentation(session)
   }
@@ -436,7 +431,7 @@ export async function connect(session: Session, probe: boolean) {
       doubted: (on) => {
         if (session.connection !== connection || session.state.linkDoubt === on) return
         log('channel', { w: session.logId, state: on ? 'doubt' : 'clear' })
-        setState(session, { ...session.state, linkDoubt: on })
+        setState(session, { linkDoubt: on })
       },
     },
   )

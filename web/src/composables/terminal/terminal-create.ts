@@ -4,7 +4,6 @@ import { CellMirror } from '../../../../shared/cell-wire.ts'
 import { isCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { TerminalClipboard } from '../clipboard.ts'
-import { emptyModifiers } from '../../utils/terminal/terminal-input.ts'
 import { TerminalInputHold } from '../../utils/terminal/terminal-input-hold.ts'
 import {
   TerminalReconnect,
@@ -25,6 +24,7 @@ import {
 import { finishTerminalReadGesture, refreshReadFocus } from './terminal-read-focus.ts'
 import {
   contentFocusable,
+  initialStatus,
   inputElement,
   maximizedElsewhere,
   online,
@@ -76,7 +76,7 @@ export function createSession(
   const copyGesture = () => session.clipboard.touchSelectionCompleted()
   const removeTouch = bindTerminalTouch(surface, {
     active: touching,
-    mode: () => session.touchMode,
+    mode: () => session.state.touchMode,
     focus: () => focusTerminal(session),
     copyGesture,
     cell,
@@ -92,7 +92,7 @@ export function createSession(
     target: { ...target },
     logId: logIdentifier(target.terminalId),
     view: new TerminalView(uuid(), () => session.magnified),
-    state: { status: 'connecting' },
+    state: initialStatus(),
     listeners: new Set(),
     changed: () => {
       // Control can change without a DOM focus event.
@@ -111,9 +111,9 @@ export function createSession(
     magnified: false,
     mobile: false,
     connectionRevision: 0,
-    modifiers: emptyModifiers(),
-    touchMode: 'scroll',
-    keyboardRequested: false,
+    selectionRevision: 0,
+    presentationRevision: 0,
+    readGeneration: 0,
     input: new TerminalInputHold(),
     selection,
     removeTouch,
@@ -129,10 +129,10 @@ export function createSession(
     }),
     touchpad: bindTerminalTouchpad(surface, painter.element, {
       active: touching,
-      enabled: () => session.touchMode === 'touchpad',
+      enabled: () => session.state.touchMode === 'touchpad',
       focus: () => focusTerminal(session),
       hover: () => session.settings.mouseHover,
-      modifiers: () => session.modifiers,
+      modifiers: () => session.state.modifiers,
       copyGesture,
       grid: () => mirror,
       send,
@@ -155,14 +155,13 @@ export function createSession(
       selection: () => selection.text,
       selects,
       programCopy: () => session.settings.programCopy,
-      copyError: (clipboardError) => setState(session, { ...session.state, clipboardError }),
+      copyError: (clipboardError) => setState(session, { clipboardError }),
     }),
     reconnect: new TerminalReconnect({
       active: () => !!session.host?.isConnected && !document.hidden,
       connect: (probe) => void connect(session, probe),
       waiting: (attempt) =>
         setState(session, {
-          ...session.state,
           status: 'connecting',
           error: undefined,
           retryAttempt: attempt || undefined,
@@ -170,7 +169,6 @@ export function createSession(
       failed: () => {
         session.view.forgetInput()
         setState(session, {
-          ...session.state,
           status: 'disconnected',
           error: session.connectionError,
           retryAttempt: undefined,
@@ -211,7 +209,7 @@ export function createSession(
       focus: () => focusTerminal(session),
       send: (message) => !!session.connection?.send(message),
       changed: (upload) => {
-        setState(session, { ...session.state, upload })
+        setState(session, { upload })
         if (upload && ['waiting', 'preparing', 'uploading'].includes(upload.state))
           pendingWrites.start(transfer, 'upload')
         else pendingWrites.stop(transfer, 'upload')

@@ -3,7 +3,7 @@ import type { PaneAction, PaneContext } from '../../../../shared/pane-context.ts
 import { api, apiContext, isCurrentApi } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { encodeMouse } from '../../utils/terminal/terminal-encoder.ts'
-import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
+import { emptyModifiers, type TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import { bindTerminalMouseDefaults } from '../../utils/terminal/terminal-mouse-defaults.ts'
 import type { TerminalTouchMode } from '../../utils/terminal/terminal-touch.ts'
 import { readWindowText } from '../../utils/terminal/content-scan.ts'
@@ -95,10 +95,7 @@ export function mountTerminal(
   session.cardGrid = options.cardGrid
   session.settings = settings
   session.nativeKey = undefined
-  if (!interactive(session)) {
-    blurTerminal(session)
-    session.keyboardRequested = false
-  }
+  if (!interactive(session)) blurTerminal(session)
   setModifiers(session)
   host.appendChild(session.surface)
   host.style.backgroundColor = session.painter.background
@@ -148,7 +145,7 @@ export function mountTerminal(
     host,
     session.uploads,
     (draggingFile) => {
-      if (session.host === host) setState(session, { ...session.state, draggingFile })
+      if (session.host === host) setState(session, { draggingFile })
     },
     (data) => receivePaste(session, data, usable, context.signal),
   )
@@ -277,7 +274,7 @@ export function mountTerminal(
     setZoom(percent: number) {
       if (mine()) setTerminalZoom(session, percent)
     },
-    sendKey(key: string, modifiers: Partial<TerminalModifiers> = session.modifiers) {
+    sendKey(key: string, modifiers: Partial<TerminalModifiers> = session.state.modifiers) {
       sendTerminalKey(session, key, modifiers)
     },
     uploadFiles(files: File[]) {
@@ -286,7 +283,7 @@ export function mountTerminal(
     prepareFiles() {
       if (!mine()) return
       const context = apiContext(),
-        revision = session.selectionRevision || 0
+        revision = session.selectionRevision
       const finishKeyboard = session.keyboard?.filePicker()
       let selected = false
       return {
@@ -294,9 +291,7 @@ export function mountTerminal(
           if (selected) return
           selected = true
           const valid =
-            session.host === host &&
-            isCurrentApi(context) &&
-            revision === (session.selectionRevision || 0)
+            session.host === host && isCurrentApi(context) && revision === session.selectionRevision
           finishKeyboard?.(valid)
           if (!valid || !files.length) return
           session.uploadUnverified = true
@@ -320,7 +315,7 @@ export function mountTerminal(
         !online(session)
       )
         return
-      setState(session, { ...session.state, presentationCancelling: true })
+      setState(session, { presentationCancelling: true })
       session.connection!.send({ type: 'presentation-cancel', lease: presentation.lease })
     },
     readText(signal: AbortSignal) {
@@ -331,8 +326,7 @@ export function mountTerminal(
     },
     setTouchMode(mode: TerminalTouchMode) {
       session.touchpad.cancel()
-      session.touchMode = mode
-      setModifiers(session)
+      setState(session, { touchMode: mode, modifiers: emptyModifiers() })
     },
     touchpadControl(action: TouchpadControl) {
       if (mine()) session.touchpad.control(action)
@@ -407,7 +401,7 @@ export function mountTerminal(
       intersection.disconnect()
       session.listeners.delete(listener)
       if (session.host !== host) return
-      session.selectionRevision = (session.selectionRevision || 0) + 1
+      session.selectionRevision++
       session.uploads.invalidate(t('terminal.upload.targetChanged'))
       session.uploadUnverified = false
       session.touchpad.cancel()
@@ -421,7 +415,6 @@ export function mountTerminal(
       session.keyboardLock?.dispose()
       session.keyboardLock = undefined
       session.magnified = false
-      session.keyboardRequested = false
       session.reconnect.pause()
       if (session.state.status !== 'connected') disconnect(session)
     },

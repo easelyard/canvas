@@ -46,7 +46,7 @@ export function bindKeyboard(session: Session) {
     paste: (text) => pasteText(session, text),
     files: (files) => session.uploads.enqueue(files),
     key: (event) => void handleKey(session, event),
-    special: (key) => void sendTerminalKey(session, key, session.modifiers),
+    special: (key) => void sendTerminalKey(session, key, session.state.modifiers),
     composing: () => {
       session.nativeKey = undefined
       setModifiers(session)
@@ -55,9 +55,8 @@ export function bindKeyboard(session: Session) {
     blur: () => inputFocused(session, false),
   }))
   const keyboardChanged = (state: MobileKeyboardState) => {
-    session.keyboardRequested = state.open
     setState(session, {
-      ...session.state,
+      keyboardRequested: state.open,
       keyboardMode: state.mode,
       keyboardDeck: state.deck,
       keyboardComposer: state.composer,

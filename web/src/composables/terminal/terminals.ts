@@ -78,21 +78,15 @@ export function retainTerminalMetadata(
     if (metadataRuntimes.has(runtimeId) && !changed) continue
     removeWindowStates(session.target.terminalId)
     if (changed) {
-      session.selectionRevision = (session.selectionRevision || 0) + 1
+      session.selectionRevision++
       session.uploads.invalidate(t('terminal.upload.targetChanged'))
       session.reconnect.pause()
       disconnect(session)
-      setState(session, {
-        ...session.state,
-        status: 'disconnected',
-        error: undefined,
-        retryAttempt: undefined,
-      })
+      setState(session, { status: 'disconnected', error: undefined, retryAttempt: undefined })
     }
     session.metadata = undefined
     session.lastName = undefined
-    if (session.state.status === 'closed')
-      setState(session, { ...session.state, status: 'disconnected' })
+    if (session.state.status === 'closed') setState(session, { status: 'disconnected' })
     next.delete(session.target.terminalId)
     metadataPublishedAt.delete(session.target.terminalId)
   }
