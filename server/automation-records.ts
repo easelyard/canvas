@@ -28,7 +28,8 @@ import type { Page } from '../shared/paging.ts'
 import type { AutomationSettings } from '../shared/settings.ts'
 import { continueSequence, nextSequence } from './sequence.ts'
 import type { Decision, Edit, Permission, Rule } from '../shared/operations.ts'
-import type { Store, Canvas } from './state.ts'
+import type { Canvas } from './model.ts'
+import type { Store } from './state.ts'
 
 // Sessions keep the server's sequence (`seq`) when they started: a
 // listing that began before that cannot speak of them. Their times are for people and for idling.

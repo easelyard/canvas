@@ -3,7 +3,7 @@ import { sameCompletion, type CompletionToken } from '../shared/completion.ts'
 import type { CanvasNotification, NativeNotification } from '../shared/notification.ts'
 import { Events } from './channels.ts'
 import type { CompletionReads } from './completion-reads.ts'
-import type { RuntimeConnection } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
 import type { WindowTransport } from './transport.ts'
 
 /** A completion is one runtime's pane, the same pair every reader here names it by. */

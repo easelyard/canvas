@@ -1,5 +1,6 @@
 import type { AssetStore, AttachmentUpload } from './assets.ts'
-import type { AttachmentContext, Store } from './state.ts'
+import type { AttachmentContext } from './model.ts'
+import type { Store } from './state.ts'
 
 /** A browser file becomes persistent only after all bytes are committed to a still-valid owner. */
 export async function receiveFile(

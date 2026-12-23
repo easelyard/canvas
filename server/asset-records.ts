@@ -19,7 +19,8 @@ import {
 } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { isSystemCanvas, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
-import type { Canvas, FileOrigin, Store } from './state.ts'
+import type { Canvas, FileOrigin } from './model.ts'
+import type { Store } from './state.ts'
 
 // Provenance is a record of a write: its kind, and the connection and window names as they were
 // when it was made. Each table's trigger refuses to change one afterwards, whatever writes over the

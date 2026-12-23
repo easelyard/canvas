@@ -1,6 +1,6 @@
 import { serverTime } from './server-time.ts'
 import { DEVICE_SCHEMA, Presence } from './presence.ts'
-import { connectionIdentity, runtimeIdentity } from '../shared/connection-endpoint.ts'
+import { runtimeIdentity } from '../shared/connection-endpoint.ts'
 import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
@@ -8,18 +8,14 @@ import { dirname } from 'node:path'
 import { hash, randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
-import { z } from 'zod'
-import { idPattern, newId, type TerminalRef } from '../shared/ids.ts'
-import { isRuntimeSession } from '../shared/runtime-settings.ts'
-import { isRuntimeSocket } from '../shared/socket-path.ts'
+import { newId, type TerminalRef } from '../shared/ids.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
-import { cliSchema, settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
+import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
 import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
-import type { AutomationSummary } from '../shared/automation.ts'
 import { safeFilename } from './assets.ts'
-import { assetCardSize, type AssetSummary, type AssetView } from '../shared/assets.ts'
+import { assetCardSize } from '../shared/assets.ts'
 import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
 import { getMimeType } from 'hono/utils/mime'
 import { CARD_REMOVAL_UNDO_MS, type CardRemovalResponse } from '../shared/card-removal.ts'
@@ -28,175 +24,34 @@ import {
   type NavigationOrder,
   type NavigationOrderKind,
 } from '../shared/navigation-order.ts'
-
-export const connectionSchema = z
-  .object({
-    id: z.string().regex(idPattern('connection')).optional(),
-    name: z.string().trim().min(1).max(100),
-    transport: z.enum(['local', 'ssh', 'connect']),
-    target: z.string().max(500).optional(),
-    sshIdentityFile: z.string().max(1000).optional(),
-    sshKnownHostsFile: z.string().max(1000).optional(),
-    cli: cliSchema.partial().strict().optional(),
-  })
-  .strict()
-  .refine((s) => s.transport !== 'ssh' || !!s.target?.trim(), 'SSH target is required')
-export const runtimeInputSchema = z
-  .object({
-    name: z.string().trim().min(1).max(100),
-    runtime: z.enum(['herdr', 'hc']),
-    herdrSession: z.preprocess(
-      (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
-      z
-        .string()
-        .trim()
-        .refine(isRuntimeSession, 'Use letters, digits, dots, dashes or underscores')
-        .optional(),
-    ),
-    herdrSocket: z.preprocess(
-      (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
-      z.string().trim().max(1000).optional(),
-    ),
-  })
-  .strict()
-  .refine(({ runtime, herdrSocket }) => !herdrSocket || isRuntimeSocket(runtime, herdrSocket), {
-    path: ['herdrSocket'],
-    message: 'Use an absolute socket path or a named pipe',
-  })
-export type Connection = z.infer<typeof connectionSchema> & {
-  id: string
-}
-export type Runtime = z.infer<typeof runtimeInputSchema> & { id: string; connectionId: string }
-export type RuntimeConnection = Runtime & {
-  connectionName: string
-  transport: Connection['transport']
-  target?: string
-  sshIdentityFile?: string
-  sshKnownHostsFile?: string
-  cli?: Connection['cli']
-}
-
-export function connectionRuntime(connection: Connection, runtime: Runtime): RuntimeConnection {
-  if (runtime.connectionId !== connection.id) throw new Error('Runtime not found')
-  return {
-    ...runtime,
-    connectionName: connection.name,
-    transport: connection.transport,
-    target: connection.target,
-    sshIdentityFile: connection.sshIdentityFile,
-    sshKnownHostsFile: connection.sshKnownHostsFile,
-    cli: connection.cli,
-  }
-}
-
-export interface ResolvedRuntime {
-  connection: Connection
-  runtime: RuntimeConnection
-}
-
-/** The Connection a joined record belongs to: a runtime names its owner, never itself. */
-export const connectionIdOf = (connection: Connection | RuntimeConnection): string =>
-  'connectionId' in connection ? connection.connectionId : connection.id
-
-export function connectionKey(connection: Connection | RuntimeConnection): string {
-  const runtime = 'connectionId' in connection
-  return JSON.stringify([
-    connectionIdOf(connection),
-    ...Object.values(connectionIdentity(connection)),
-    ...(runtime
-      ? [
-          connection.id,
-          connection.runtime,
-          connection.herdrSession || null,
-          connection.herdrSocket || null,
-        ]
-      : []),
-  ])
-}
-export const nodeLayoutSchema = z
-  .object({
-    id: z.string().min(1).max(150),
-    x: z.number().finite().min(-1e7).max(1e7),
-    y: z.number().finite().min(-1e7).max(1e7),
-    width: z.number().min(240).max(4000),
-    height: z.number().min(160).max(3000),
-  })
-  .strict()
-export const terminalNodeSchema = nodeLayoutSchema
-  .extend({
-    type: z.literal('terminal'),
-    id: z.string().regex(idPattern('terminal')),
-  })
-  .strict()
-export const noteColorSchema = z.enum(['yellow', 'blue', 'green', 'pink', 'neutral'])
-const noteCardSchema = nodeLayoutSchema.extend({
-  type: z.literal('note'),
-  id: z.string().regex(idPattern('note')),
-})
-export const noteNodeSchema = noteCardSchema.extend({
-  title: z.string().max(200).default(''),
-  content: z.string().max(200_000).default(''),
-  color: noteColorSchema.default('yellow'),
-})
-const noteDocument = noteNodeSchema
-  .pick({ id: true, title: true, content: true, color: true })
-  .strip()
-type Note = z.infer<typeof noteDocument>
-export const defaultNoteLayout = { type: 'note' as const, x: 80, y: 80, width: 320, height: 240 }
-/** A card showing one Asset; every canvas may show any Asset. */
-export const assetNodeSchema = nodeLayoutSchema
-  .extend({
-    type: z.literal('asset'),
-    id: z.string().regex(idPattern('asset')),
-  })
-  .strict()
-export const itemSchema = z.discriminatedUnion('type', [
-  terminalNodeSchema,
+import {
+  type Connection,
+  type Runtime,
+  type RuntimeConnection,
+  connectionRuntime,
+  type ResolvedRuntime,
+  connectionKey,
+  nodeLayoutSchema,
   noteCardSchema,
-  assetNodeSchema,
-])
-export type TerminalNode = z.infer<typeof terminalNodeSchema>
-export type NoteNode = z.infer<typeof noteNodeSchema>
-export type AssetNode = z.infer<typeof assetNodeSchema>
-export type CanvasNode = z.infer<typeof itemSchema>
-export type Attachment = {
-  id: string
-  filename: string
-  size: number
-  /** The SHA-256 of its content, which names the blob. */
-  hash: string
-  mime: string
-  createdAt: number
-  originPreview?: boolean
-}
-/** Connection provenance stays server-side; browsers receive only the capability. */
-export interface FileOrigin {
-  connectionId: string
-  connectionKey: string
-  path: string
-}
-export type AssetNodeView = AssetNode & { asset: AssetView }
-export type NoteNodeView = NoteNode & { attachments: Attachment[] }
-/**
- * A staged download's terminal, and how its file was read there: by `canvas open` (the CLI) or a
- * scan's open. An Asset made from it belongs to that terminal and records it as its provenance.
- */
-export interface StagedFrom extends TerminalRef {
-  runtimeId: string
-  kind: 'cli' | 'scan'
-  /** The connection's and window's names when the file was read. */
-  connection: string
-  window?: string
-}
-/** Who owns an uploaded attachment: a note, a composer, or (staged) a download. */
-export type AttachmentContext = { origin?: FileOrigin } & (
-  { noteId: string } | { composer: TerminalRef } | { staged: StagedFrom }
-)
-/** Stored content under a filename, as a pasted file names it. */
-export interface StoredFile {
-  hash: string
-  filename: string
-}
+  noteDocument,
+  type Note,
+  defaultNoteLayout,
+  type NoteNode,
+  type CanvasNode,
+  type Attachment,
+  type AttachmentContext,
+  type StoredFile,
+  type Composer,
+  type ComposerView,
+  isTerminalNode,
+  canvasSchema,
+  type Canvas,
+  type CanvasView,
+  type WindowSize,
+  type SharedState,
+  LayoutConflict,
+} from './model.ts'
+
 interface DirectorySpace {
   id: string
   name: string
@@ -206,36 +61,6 @@ interface Directory {
   id: string
   spaces: DirectorySpace[]
 }
-/** A terminal's draft: a note owned by its terminal instead of a canvas. */
-export interface Composer extends TerminalRef {
-  id: string
-  content: string
-  version: number
-}
-export type ComposerView = Composer & { attachments: Attachment[] }
-export const isTerminalNode = (node: CanvasNode): node is TerminalNode => node.type === 'terminal'
-export const canvasSchema = z
-  .object({
-    id: z.string().regex(idPattern('canvas')).optional(),
-    name: z.string().trim().min(1).max(100),
-    nodes: z
-      .array(itemSchema)
-      .max(MAX_CANVAS_ITEMS)
-      .refine(
-        (nodes) => new Set(nodes.map((node) => node.id)).size === nodes.length,
-        'Duplicate card id',
-      )
-      .default([]),
-    snapToGrid: z.boolean().optional(),
-  })
-  .strict()
-export type Canvas = z.infer<typeof canvasSchema> & { id: string }
-export type CanvasBackground = { url: string; opacity: number }
-export type CanvasView = Omit<Canvas, 'nodes'> & {
-  nodes: Array<TerminalNode | AssetNodeView | NoteNodeView>
-  background: CanvasBackground | null
-}
-export type WindowSize = { width: number; height: number }
 interface RemovedCard {
   canvasId: string
   node: CanvasNode
@@ -245,27 +70,6 @@ interface RemovedCard {
   restored: boolean
   timer: ReturnType<typeof setTimeout>
 }
-export type SharedState = {
-  navigationOrder: NavigationOrder
-  settings: GlobalSettings
-  instanceId: string
-  revision: number
-  connections: Connection[]
-  runtimes: Runtime[]
-  canvases: CanvasView[]
-  unplacedNotes: NoteNodeView[]
-  overviewBackground: CanvasBackground | null
-  workingSetBackground: CanvasBackground | null
-  windowSizes: Record<string, WindowSize>
-  composers: Record<string, ComposerView>
-  windowReads: Record<string, number>
-  /** Assets are listed a page at a time; every viewer holds only this. */
-  assets: AssetSummary
-  /** What every viewer must know of automation: takeovers, kept windows and prompts. */
-  automation: AutomationSummary
-}
-export class LayoutConflict extends Error {}
-
 const credentialHash = (value: string) => hash('sha256', value)
 
 export class Store extends EventEmitter {

@@ -4,7 +4,8 @@ import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:f
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { getMimeType } from 'hono/utils/mime'
-import type { Store, Attachment, AttachmentContext, FileOrigin, StagedFrom } from './state.ts'
+import type { Attachment, AttachmentContext, FileOrigin, StagedFrom } from './model.ts'
+import type { Store } from './state.ts'
 
 function safeFilename(value: string): string {
   if (

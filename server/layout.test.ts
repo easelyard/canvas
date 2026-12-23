@@ -1,7 +1,8 @@
 import { createTestNote } from './test-note.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Store, LayoutConflict, type Canvas } from './state.ts'
+import { LayoutConflict, type Canvas } from './model.ts'
+import { Store } from './state.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 

@@ -9,7 +9,7 @@ import {
   type FileOrigin,
   type Connection,
   type RuntimeConnection,
-} from './state.ts'
+} from './model.ts'
 import { paneAddress, type RuntimeSnapshot } from './runtimes.ts'
 import { isNamedPipe } from '../shared/socket-path.ts'
 import { directoryPath } from './directory-path.ts'

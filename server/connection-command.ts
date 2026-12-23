@@ -1,7 +1,7 @@
 // Running commands on a connection: locally or over its SSH target.
 import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
-import type { RuntimeConnection, Connection } from './state.ts'
+import type { RuntimeConnection, Connection } from './model.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
 import { validateCoreLocation } from './core/endpoint.ts'
 

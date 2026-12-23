@@ -4,7 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { releaseConnection } from './lifecycle.ts'
 import { followRuntime, refreshRuntime, type StartWatch } from './runtime-follow.ts'
 import type { ReadMark } from './sequence.ts'
-import { Store, type RuntimeConnection } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
+import { Store } from './state.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 
 function fixture(t: TestContext) {

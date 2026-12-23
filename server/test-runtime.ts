@@ -1,5 +1,6 @@
-import type { Store, Connection, Runtime, RuntimeConnection } from './state.ts'
-import { connectionRuntime } from './state.ts'
+import type { Connection, Runtime, RuntimeConnection } from './model.ts'
+import type { Store } from './state.ts'
+import { connectionRuntime } from './model.ts'
 import { testRuntimeId, testConnectionId } from './test-ids.ts'
 
 export function createTestConnection(store: Store, options: Partial<Connection> = {}): Connection {

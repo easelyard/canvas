@@ -10,7 +10,7 @@ import type { MouseArea } from '../../shared/terminal-mouse.ts'
 import type { WindowTransport } from '../transport.ts'
 import { releaseConnection } from '../lifecycle.ts'
 import { createSpace, snapshot, openTerminal } from '../runtimes.ts'
-import { type Connection, type RuntimeConnection } from '../state.ts'
+import type { Connection, RuntimeConnection } from '../model.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'
 import { stubMachines } from '../test-machines.ts'
 

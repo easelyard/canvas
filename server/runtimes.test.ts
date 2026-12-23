@@ -28,7 +28,7 @@ import {
 } from './runtimes.ts'
 import { parseSshTarget, shellQuote, sshOptions } from './connection-command.ts'
 import { releaseConnection } from './lifecycle.ts'
-import type { Connection } from './state.ts'
+import type { Connection } from './model.ts'
 import { testConnectionId } from './test-ids.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'

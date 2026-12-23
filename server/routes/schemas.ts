@@ -7,7 +7,7 @@ import {
   nodeLayoutSchema,
   noteNodeSchema,
   noteColorSchema,
-} from '../state.ts'
+} from '../model.ts'
 import { layoutFields, type LayoutUpdate } from '../../shared/layout.ts'
 import { MAX_CANVAS_ITEMS } from '../../shared/system-canvases.ts'
 

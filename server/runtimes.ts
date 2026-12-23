@@ -1,5 +1,6 @@
 // A connection's runtime, whichever it is: its list, spaces, windows and terminals.
-import type { RuntimeConnection, Store } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
+import type { Store } from './state.ts'
 import type { WindowTransport } from './transport.ts'
 import type { CompletionToken } from '../shared/completion.ts'
 import { type ProgramStatus } from '../shared/status.ts'

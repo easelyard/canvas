@@ -43,8 +43,8 @@ import {
   type RuntimeConnection,
   type Connection,
   type Runtime,
-  type Store,
-} from './state.ts'
+} from './model.ts'
+import type { Store } from './state.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import type { TerminalManager } from './terminals.ts'
 import {

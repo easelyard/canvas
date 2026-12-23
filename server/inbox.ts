@@ -2,7 +2,7 @@
 import { once } from 'node:events'
 import { LineSplitter } from './lines.ts'
 import { machines } from './machine.ts'
-import type { Connection } from './state.ts'
+import type { Connection } from './model.ts'
 
 export interface InboxFile {
   name: string

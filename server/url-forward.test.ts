@@ -10,7 +10,8 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { UrlForwardService, loopbackHost, webUrl } from './url-forward.ts'
 import { createConnection } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { Store, type Connection } from './state.ts'
+import type { Connection } from './model.ts'
+import { Store } from './state.ts'
 import { setMachines, type Machines } from './machine.ts'
 
 /** How the fixture reaches the machine: a stream per request, as canvas connect would give. */

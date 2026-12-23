@@ -2,7 +2,8 @@ import { aggregateStatus } from '../shared/status.ts'
 import { isCompletionToken, sameCompletion, type CompletionToken } from '../shared/completion.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
-import type { RuntimeConnection, Store } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
+import type { Store } from './state.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'
 
 interface ReadRecord {

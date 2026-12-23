@@ -3,8 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { logIdentifier } from '../shared/log-line.ts'
 import { log } from './log.ts'
 import { onRelease } from './lifecycle.ts'
-import type { RuntimeConnection } from './state.ts'
-import { connectionKey } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
+import { connectionKey } from './model.ts'
 import type { ReadMark } from './sequence.ts'
 
 interface Watch {

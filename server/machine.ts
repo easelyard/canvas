@@ -10,13 +10,8 @@ import type { MachineRequest, StreamRequest } from '../shared/connect.ts'
 import { saveConfig } from '../cli/config.ts'
 import { ready } from '../cli/internal/install.ts'
 import type { ConnectService } from './connect.ts'
-import {
-  connectionIdOf,
-  connectionKey,
-  type Connection,
-  type RuntimeConnection,
-  type Store,
-} from './state.ts'
+import { connectionIdOf, connectionKey, type Connection, type RuntimeConnection } from './model.ts'
+import type { Store } from './state.ts'
 import { cliPayload } from './cli-payload.ts'
 import {
   commandEnvironment,

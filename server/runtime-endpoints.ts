@@ -1,6 +1,6 @@
 // Where a runtime on a connection listens, remembered until connecting there fails.
 import type { MachineRequest } from '../shared/connect.ts'
-import { connectionIdOf, connectionKey, type Connection, type RuntimeConnection } from './state.ts'
+import { connectionIdOf, connectionKey, type Connection, type RuntimeConnection } from './model.ts'
 
 /** The machine request that finds a runtime's native sockets. */
 export const discoverRuntime = (

@@ -26,7 +26,8 @@ import type {
   TerminalSnapshot,
 } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
-import { Store, type Connection, type Runtime, type RuntimeConnection } from './state.ts'
+import type { Connection, Runtime, RuntimeConnection } from './model.ts'
+import { Store } from './state.ts'
 import { buildInfo } from './build-info.ts'
 import { readMark } from './sequence.ts'
 import { CONNECT_PATH, type ReadyFrame } from '../shared/connect.ts'

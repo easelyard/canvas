@@ -1,7 +1,7 @@
 // The herdr runtime: its sockets, list, operations and windows.
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Duplex } from 'node:stream'
-import type { RuntimeConnection } from '../state.ts'
+import type { RuntimeConnection } from '../model.ts'
 import { createHerdrClient } from '../herdr/client.ts'
 import { PaneTitles, paneTitle, type PaneRecord } from '../herdr/pane-titles.ts'
 import { watchHerdr } from './watch.ts'

@@ -1,7 +1,7 @@
 // Reading files for the Canvas server from the machine that holds them.
 import { machines } from './machine.ts'
 import { withoutFileLocation } from '../shared/content-candidates.ts'
-import type { Connection } from './state.ts'
+import type { Connection } from './model.ts'
 
 export interface ConnectionFile {
   filename: string

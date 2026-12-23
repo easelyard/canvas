@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { CompletionToken } from '../shared/completion.ts'
 import type { CompletionReads } from './completion-reads.ts'
 import { NotificationIntake } from './notification-intake.ts'
-import type { RuntimeConnection } from './state.ts'
+import type { RuntimeConnection } from './model.ts'
 
 const connection = {
   id: 'cvu_111111111111',

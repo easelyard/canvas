@@ -9,7 +9,8 @@ import { connect as tlsConnect } from 'node:tls'
 import type { Duplex } from 'node:stream'
 import { machines } from './machine.ts'
 import { isLoopbackHost } from '../shared/loopback.ts'
-import { connectionKey, type Connection, type Store } from './state.ts'
+import { connectionKey, type Connection } from './model.ts'
+import type { Store } from './state.ts'
 import {
   forwardedHeaders,
   proxyRequest,

@@ -1,7 +1,8 @@
 // What a connection's terminals may do through the Canvas CLI. Enforced on the server, at the
 // A CLI can claim anything, so every request is decided here before it touches a store.
 import { resolveCli, type CliSettings } from '../shared/settings.ts'
-import type { Connection, Store } from './state.ts'
+import type { Connection } from './model.ts'
+import type { Store } from './state.ts'
 
 /** The connection's answers now, each it does not give taken from the global default. */
 export function cliSettingsOf(store: Store, connection: Connection): CliSettings {

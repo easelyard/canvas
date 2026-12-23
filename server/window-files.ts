@@ -6,7 +6,8 @@ import {
   type ConnectionFile,
 } from './connection-files.ts'
 import { assetPath, type NewFile } from './asset-records.ts'
-import { connectionKey, type Connection, type Store } from './state.ts'
+import { connectionKey, type Connection } from './model.ts'
+import type { Store } from './state.ts'
 
 interface Access {
   sessionId: string

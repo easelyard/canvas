@@ -1,6 +1,6 @@
 // The live event stream of state changes, what the connections list, and notifications.
 import { Hono } from 'hono'
-import { type Connection } from '../state.ts'
+import type { Connection } from '../model.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
 import type { DeviceEvent } from '../../shared/presence.ts'
 import type { RuntimeSnapshot } from '../runtimes.ts'

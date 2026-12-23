@@ -1,6 +1,6 @@
 // The herdr-core runtime: its socket, list, operations and windows.
 import type { Duplex } from 'node:stream'
-import type { RuntimeConnection } from '../state.ts'
+import type { RuntimeConnection } from '../model.ts'
 import { CoreRpc } from '../core/rpc.ts'
 import { parseCoreSocket } from '../core/endpoint.ts'
 import { CoreLayout } from '../core/layout.ts'

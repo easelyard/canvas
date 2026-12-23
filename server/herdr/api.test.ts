@@ -25,7 +25,8 @@ import {
   renameWindow,
   snapshot as readRuntime,
 } from '../runtimes.ts'
-import { Store, type Connection } from '../state.ts'
+import type { Connection } from '../model.ts'
+import { Store } from '../state.ts'
 import type { TerminalManager } from '../terminals.ts'
 import { stubMachines } from '../test-machines.ts'
 import { testRuntimeConnection } from '../test-runtime.ts'

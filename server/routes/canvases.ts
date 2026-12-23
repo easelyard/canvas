@@ -12,8 +12,8 @@ import {
   LayoutConflict,
   nodeLayoutSchema,
   type Canvas,
-  type Store,
-} from '../state.ts'
+} from '../model.ts'
+import type { Store } from '../state.ts'
 import { parseWriteMark, reconcileText } from '../write-order.ts'
 import { type LayoutField, type LayoutUpdate } from '../../shared/layout.ts'
 import {

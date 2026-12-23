@@ -18,7 +18,7 @@ import {
   renameSpace,
   renameWindow,
 } from './runtimes.ts'
-import { type Connection } from './state.ts'
+import type { Connection } from './model.ts'
 import { testRuntimeConnection } from './test-runtime.ts'
 import { stubMachines } from './test-machines.ts'
 import { CoreRpc } from './core/rpc.ts'

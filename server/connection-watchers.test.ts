@@ -5,7 +5,8 @@ import type { RuntimeListing, RuntimeSnapshot } from './runtimes.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'
-import { Store, type Canvas, type RuntimeConnection } from './state.ts'
+import type { Canvas, RuntimeConnection } from './model.ts'
+import { Store } from './state.ts'
 import { createTestConnection } from './test-runtime.ts'
 
 function fixture(t: TestContext) {

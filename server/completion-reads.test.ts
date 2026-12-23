@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  Store,
   connectionRuntime,
   type Connection,
   type Runtime,
   type RuntimeConnection,
-} from './state.ts'
+} from './model.ts'
+import { Store } from './state.ts'
 import { CompletionReads } from './completion-reads.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
 import type { RuntimeSnapshot } from './runtimes.ts'

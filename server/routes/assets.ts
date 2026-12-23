@@ -10,13 +10,8 @@ import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../sh
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
-import {
-  nodeLayoutSchema,
-  connectionKey,
-  type Canvas,
-  type Connection,
-  type Store,
-} from '../state.ts'
+import { nodeLayoutSchema, connectionKey, type Canvas, type Connection } from '../model.ts'
+import type { Store } from '../state.ts'
 import type { AppEnv } from './context.ts'
 import { captureAddress } from '../capture-address.ts'
 import { OriginPreviewError } from '../origin-preview.ts'

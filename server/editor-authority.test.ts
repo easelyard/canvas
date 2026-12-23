@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { editorAuthority } from './connection-command.ts'
-import type { Connection } from './state.ts'
+import type { Connection } from './model.ts'
 
 const connection: Connection = { id: 'fixture', name: 'Fixture', transport: 'ssh' }
 

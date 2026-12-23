@@ -28,7 +28,7 @@ import {
   type Connection,
   type RuntimeConnection,
   type TerminalNode,
-} from './state.ts'
+} from './model.ts'
 import { composerSchema, layoutSchema, nameSchema, notePatchSchema } from './routes/schemas.ts'
 import * as runtimes from './runtimes.ts'
 

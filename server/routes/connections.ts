@@ -7,7 +7,7 @@ import {
   runtimeInputSchema,
   type Connection,
   type Runtime,
-} from '../state.ts'
+} from '../model.ts'
 import { idPattern } from '../../shared/ids.ts'
 import * as runtimes from '../runtimes.ts'
 import { readMark } from '../sequence.ts'

@@ -1,4 +1,5 @@
-import type { NoteNode, Store } from './state.ts'
+import type { NoteNode } from './model.ts'
+import type { Store } from './state.ts'
 
 /** A library note and the reference to place on a fixture's canvas. */
 export function createTestNote(store: Store, options: Partial<NoteNode> = {}) {

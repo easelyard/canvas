@@ -7,7 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readConfig } from '../cli/config.ts'
 import { ConnectService } from './connect.ts'
 import { Machines } from './machine.ts'
-import { Store, type Connection } from './state.ts'
+import type { Connection } from './model.ts'
+import { Store } from './state.ts'
 import { testConnectionId } from './test-ids.ts'
 
 test('SSH prepares only its own machine and leaves a replacement foreground alone', async (t) => {

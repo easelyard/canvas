@@ -11,13 +11,8 @@ import {
 } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
-import {
-  connectionKey,
-  type RuntimeConnection,
-  type Connection,
-  type Runtime,
-  type Store,
-} from './state.ts'
+import { connectionKey, type RuntimeConnection, type Connection, type Runtime } from './model.ts'
+import type { Store } from './state.ts'
 
 /** How long the watches outlast the last browser, as an open terminal does. */
 const GRACE_MS = 20_000

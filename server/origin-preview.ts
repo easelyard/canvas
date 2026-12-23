@@ -3,7 +3,8 @@ import type { CaptureLease } from './capture.ts'
 import { CaptureService } from './capture.ts'
 import { normalizeCapturePublicBase } from './capture-address.ts'
 import { machines } from './machine.ts'
-import { connectionKey, type FileOrigin, type Connection, type Store } from './state.ts'
+import { connectionKey, type FileOrigin, type Connection } from './model.ts'
+import type { Store } from './state.ts'
 
 export class OriginPreviewError extends Error {
   readonly code
