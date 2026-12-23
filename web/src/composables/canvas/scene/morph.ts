@@ -79,6 +79,7 @@ export function useCanvasMorph(scene: CanvasScene) {
     const start = (state.value = { ...morph, phase: 'start' })
     await nextTick()
     if (state.value !== start) return
+    // Applies the start styles, so that the enter transition begins from them.
     scene.surface.value?.getAnimations()
     const entering = (state.value = { ...morph, phase: 'enter' })
     await finished()

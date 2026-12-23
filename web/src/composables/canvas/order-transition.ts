@@ -139,7 +139,7 @@ export function useOrderTransition<T extends OrderedNode>(options: {
     }
   }
   function request(change: Change = 'auto') {
-    if (change === 'manual' || !pending || pending === 'auto') pending = change
+    if (pending !== 'manual') pending = change
     void update()
   }
   watch(

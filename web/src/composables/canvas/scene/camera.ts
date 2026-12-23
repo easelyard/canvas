@@ -92,7 +92,7 @@ export function useCanvasCamera(scene: CanvasScene) {
     const element = toolbar.value
     if (
       !element ||
-      !(event.relatedTarget instanceof Node) ||
+      !(event.relatedTarget instanceof Element) ||
       !element.contains(event.relatedTarget)
     ) {
       clearFit()
