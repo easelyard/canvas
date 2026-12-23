@@ -163,7 +163,7 @@
   justify-content: center;
 }
 
-/* Native buttons not yet migrated to UButton keep their old base; Nuxt UI controls carry data-slot. */
+/* Buttons whose look is their component's own share this base; Nuxt UI's controls carry data-slot. */
 @layer base {
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
@@ -179,9 +179,6 @@
   button:not([data-slot]):disabled {
     cursor: not-allowed;
     opacity: 0.55;
-  }
-  button:not([data-slot])[aria-busy='true'] {
-    cursor: progress;
   }
   button:not([data-slot]):focus-visible {
     outline: 2px solid var(--ui-primary);
