@@ -2,7 +2,12 @@
 // The gate (../workspace.ts) enforces everything here but `run`, in one order for all of them.
 import { z } from 'zod'
 import type { AutomationLogTarget } from '../../../shared/automation.ts'
-import { type Operation, type Permission } from '../../../shared/operations.ts'
+import {
+  managementRights,
+  type Edit,
+  type Operation,
+  type Permission,
+} from '../../../shared/operations.ts'
 import { isSystemCanvas } from '../../../shared/system-canvases.ts'
 import { assetInScope, cliSettingsOf } from '../../cli-permissions.ts'
 import type { LiveService } from '../../live.ts'
@@ -88,6 +93,10 @@ export function canvasOf({ canvases }: Store, id: string): Canvas {
   return { ...canvas, nodes: canvas.nodes.map((node) => canvases.sized(node)) }
 }
 
+/** Where a new card goes when nobody says: under every other. */
+export const belowCards = (canvas?: Canvas) =>
+  Math.max(80, ...(canvas?.nodes ?? []).map((node) => node.y + node.height + 24))
+
 /** An Asset the session may read, within what its connection's CLI may use. */
 export function assetOf({ store, records, session }: OperationRequest, id: string) {
   if (records.decision(session, 'assets.read', id) === 'deny')
@@ -102,3 +111,26 @@ export function assetOf({ store, records, session }: OperationRequest, id: strin
     throw missing()
   return asset
 }
+
+/** Lets the session do anything with what it made, but for what a person already decided. */
+export function manage(
+  { records, session }: OperationRequest,
+  operation: keyof typeof managementRights,
+  id: string,
+) {
+  const rules = managementRights[operation]
+    .filter((right) => !records.rule(session.id, right, id))
+    .map((right) => ({ operation: right, decision: 'allow' as const }))
+  if (rules.length) records.setRules(session.id, id, rules)
+}
+
+/** Letting go of a canvas or note, or undoing what the session changed there. */
+export const ending = (kind: Edit['kind'], ends: 'release' | 'undo'): OperationSpec => ({
+  target: kind,
+  ends,
+  run: ({ edits, session, target }) =>
+    edits.stop({ kind, id: target, sessionId: session.id, undo: ends === 'undo' }) ?? {
+      restored: 0,
+      skipped: 0,
+    },
+})
