@@ -5,7 +5,6 @@ export default {
     added: 'Added',
     title: 'Scan content',
     refresh: 'Rescan',
-    failed: 'Could not scan this terminal',
     layoutChanged: 'The terminal changed while reading; try again',
     openFailed: 'Could not open this file',
     staging: 'Staging…',

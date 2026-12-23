@@ -1,52 +1,37 @@
 <script setup lang="ts">
-import UIcon from '@nuxt/ui/components/Icon.vue'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
-import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import type { WindowContentItem, WindowContentScan } from '../../../../shared/window-content'
-import { api, ApiError, apiContext, requireCurrentApi, uuid } from '../../api/api'
-import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import type { AssetView } from '../../../../shared/assets'
+import { api, ApiError } from '../../api/api'
 import { useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
 import { confirmAssetReplace } from '../../composables/files/dialogs'
 import { notify } from '../../composables/notify'
-import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
-import { shownScreen } from '../../composables/terminal/terminal-session'
 import { windowPath } from '../../composables/terminal/terminal-files'
-import { publicWebUrl } from '../../utils/terminal/terminal-links'
-import { copyText } from '../../composables/clipboard'
-import { presentDownload } from '../../composables/files/downloads'
-import { filePreview } from '../../utils/files/file-preview'
-import FileIcon from '../files/FileIcon.vue'
-import { forwardSourceUrl, presentUrl } from '../../composables/terminal/urls'
-import { useMobileLayout } from '../../composables/mobile-layout'
-import { useWorkspaceStore } from '../../stores/workspace'
+import { useWindowScan } from '../../composables/terminal/window-scan'
+import UModal from '../CanvasModal.vue'
+import ScanItem from './ScanItem.vue'
 
-type Target = { terminalId: string; name: string }
-type FileItem = Extract<WindowContentItem, { kind: 'file' }>
-type FileAction = 'download' | 'preview'
-const props = defineProps<{ target: Target | null }>()
+const props = defineProps<{ target: { terminalId: string; name: string } }>()
 const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
-const touch = useMobileLayout()
-const workspace = useWorkspaceStore()
-const result = shallowRef<{ scan: WindowContentScan; target: Target }>()
-const loading = ref(false)
-const opening = ref('')
-/** What went wrong last, and the operation that Retry repeats. */
-const failure = shallowRef<{ message: string; retry(): void }>()
+const { scanned, panes, loading, opening, failure, fail, scan, openFile, openLink } = useWindowScan(
+  props.target,
+  () => emit('close'),
+)
 const assets = useAssets()
 /** Files chosen to keep as one Asset; Assets of this window can take them too. */
 const chosen = ref<string[]>([])
 const saving = ref(false)
 const addOpen = ref(false)
+const busy = computed(() => loading.value || !!opening.value || saving.value)
 // The window's latest Assets, offered while files are chosen.
 const order = useAssetOrder()
-const { result: windowPage } = useAssetPage(() =>
-  props.target && chosen.value.length
+const { result: windowAssets } = useAssetPage(() =>
+  chosen.value.length
     ? {
         order: order.value,
         size: 100,
@@ -55,183 +40,50 @@ const { result: windowPage } = useAssetPage(() =>
       }
     : undefined,
 )
-const windowAssets = computed(() => windowPage.value?.items ?? [])
-const panes = computed(
-  () =>
-    result.value?.scan.panes.map((pane) => ({
-      ...pane,
-      items: pane.items.map((item) => ({
-        ...item,
-        previewable:
-          item.kind === 'file' && !!item.path && filePreview({ filename: item.path }) !== 'file',
-        displayLabel:
-          item.kind === 'file'
-            ? item.label.split('/').filter(Boolean).at(-1) || item.label
-            : item.label,
-        href: item.kind === 'link' ? publicWebUrl(item.url) : undefined,
-      })),
-    })) || [],
-)
-let scanRequest: AbortController | undefined
-let fileRequest: AbortController | undefined
-
-function fail(reason: unknown, message: string, retry: () => void) {
-  failure.value = { message: reason instanceof Error ? reason.message : t(message), retry }
-}
-function cancelRequests() {
-  scanRequest?.abort()
-  scanRequest = undefined
-  fileRequest?.abort()
-  fileRequest = undefined
-  loading.value = false
-  opening.value = ''
-}
-async function scan() {
-  const target = props.target
-  cancelRequests()
-  result.value = undefined
-  failure.value = undefined
-  chosen.value = []
-  addOpen.value = false
-  if (!target) return
-  const current = (scanRequest = new AbortController())
-  loading.value = true
-  try {
-    const snapshot = await scanWindow(
-      windowPath(target),
-      () => shownScreen(target),
-      apiContext(),
-      current.signal,
-    )
-    if (scanRequest !== current || current.signal.aborted || props.target !== target) return
-    result.value = { scan: snapshot, target }
-  } catch (reason) {
-    if (scanRequest === current && !current.signal.aborted && props.target === target)
-      fail(reason, 'panels.scan.failed', scan)
-  } finally {
-    if (scanRequest === current) {
-      scanRequest = undefined
-      loading.value = false
-    }
-  }
-}
-function close(open = false) {
-  if (open) return
-  cancelRequests()
-  emit('close')
-}
-async function openFile(item: FileItem, action: FileAction = 'download') {
-  const snapshot = result.value
-  if (!snapshot || !item.path || opening.value || loading.value || props.target !== snapshot.target)
-    return
-  const context = apiContext()
-  const current = (fileRequest = new AbortController())
-  opening.value = item.id
-  failure.value = undefined
-  try {
-    const file = await openWindowFile(
-      windowPath(snapshot.target),
-      item.path,
-      context,
-      current.signal,
-    )
-    if (
-      fileRequest !== current ||
-      current.signal.aborted ||
-      result.value !== snapshot ||
-      props.target !== snapshot.target
-    )
-      return
-    await presentDownload(file, action === 'download')
-  } catch (reason) {
-    if (!current.signal.aborted && result.value === snapshot && props.target === snapshot.target)
-      fail(reason, 'panels.scan.openFailed', () => openFile(item, action))
-  } finally {
-    if (fileRequest === current) {
-      fileRequest = undefined
-      opening.value = ''
-    }
-  }
-}
-/** Keeps the chosen files as one new Asset of this window, or adds them to `to`. */
-async function save(to?: AssetView, replace = false): Promise<void> {
-  const snapshot = result.value
-  if (!snapshot || saving.value || !chosen.value.length) return
-  saving.value = true
-  failure.value = undefined
-  try {
-    const kept = await api<AssetView>(`${windowPath(snapshot.target)}/files/save`, {
-      method: 'POST',
-      body: JSON.stringify({
-        paths: chosen.value,
-        ...(to ? { to: to.id } : {}),
-        ...(replace ? { replace: true } : {}),
-      }),
-    })
-    if (result.value === snapshot) chosen.value = []
-    notify.success(t('assets.saved'), { description: kept.name })
-  } catch (reason) {
-    if (result.value !== snapshot) return
-    const paths =
-      reason instanceof ApiError ? (reason.body as { paths?: string[] })?.paths : undefined
-    if (to && paths) {
-      saving.value = false
-      if ((await confirmAssetReplace(paths)) && result.value === snapshot) await save(to, true)
-    } else fail(reason, 'panels.scan.openFailed', () => save(to, replace))
-  } finally {
-    saving.value = false
-  }
-}
 const addItems = computed<DropdownMenuItem[]>(() =>
-  windowAssets.value.map((asset) => ({
+  (windowAssets.value?.items ?? []).map((asset) => ({
     label: asset.name,
     onSelect: () => void save(asset),
   })),
 )
-async function openLink(item: Extract<WindowContentItem, { kind: 'link' }>) {
-  const snapshot = result.value,
-    context = apiContext()
-  if (!snapshot || opening.value || props.target !== snapshot.target) return
-  const runtime = workspace.terminalFor(snapshot.target.terminalId)?.runtime
-  if (!runtime) return
-  const current = (fileRequest = new AbortController())
-  opening.value = item.id
-  failure.value = undefined
-  try {
-    const opened = await forwardSourceUrl(runtime.connectionId, item.url, context, current.signal)
-    if (current.signal.aborted || result.value !== snapshot || props.target !== snapshot.target)
-      return
-    fileRequest = undefined
-    opening.value = ''
-    emit('close')
-    await nextTick()
-    requireCurrentApi(context)
-    presentUrl({ id: uuid(), ...opened })
-  } catch (reason) {
-    if (!current.signal.aborted && result.value === snapshot)
-      fail(reason, 'panels.scan.openFailed', () => openLink(item))
-  } finally {
-    if (fileRequest === current) {
-      fileRequest = undefined
-      opening.value = ''
-    }
-  }
+let closed = false
+onBeforeUnmount(() => (closed = true))
+
+function refresh() {
+  chosen.value = []
+  void scan()
 }
-function copy(item: WindowContentItem) {
-  void copyText(item.kind === 'link' ? item.url : item.path || item.label)
+/** Keeps the chosen files as one new Asset of this window, or adds them to `to`. */
+async function save(to?: AssetView, replace = false): Promise<void> {
+  if (saving.value || !chosen.value.length) return
+  saving.value = true
+  failure.value = undefined
+  let conflicts: string[] | undefined
+  try {
+    const kept = await api<AssetView>(`${windowPath(props.target)}/files/save`, {
+      method: 'POST',
+      body: JSON.stringify({ paths: chosen.value, to: to?.id, replace: replace || undefined }),
+    })
+    chosen.value = []
+    notify.success(t('assets.saved'), { description: kept.name })
+  } catch (reason) {
+    if (reason instanceof ApiError) conflicts = (reason.body as { paths?: string[] })?.paths
+    if (!to || !conflicts) fail(reason, () => save(to, replace))
+  } finally {
+    saving.value = false
+  }
+  if (to && conflicts && !closed && (await confirmAssetReplace(conflicts)) && !closed)
+    await save(to, true)
 }
 const modalContent = {
   onCloseAutoFocus: (event: Event) => event.preventDefault(),
   onEscapeKeyDown: (event: Event) => event.stopPropagation(),
 }
-watch(() => props.target, scan, { immediate: true })
-onBeforeUnmount(cancelRequests)
 </script>
 
 <template>
   <UModal
-    v-if="target"
-    :open="true"
+    open
     :transition="false"
     :title="t('panels.scan.title')"
     :description="target.name"
@@ -243,7 +95,7 @@ onBeforeUnmount(cancelRequests)
       close: 'static',
       body: 'py-0 sm:py-0',
     }"
-    @update:open="close"
+    @update:open="emit('close')"
   >
     <template #actions>
       <UButton
@@ -251,10 +103,10 @@ onBeforeUnmount(cancelRequests)
         variant="ghost"
         square
         icon="i-lucide-refresh-cw"
-        :disabled="loading || !!opening || saving"
+        :disabled="busy"
         :aria-label="t('panels.scan.refresh')"
         :title="t('panels.scan.refresh')"
-        @click="scan"
+        @click="refresh"
       />
     </template>
     <template #body>
@@ -268,7 +120,7 @@ onBeforeUnmount(cancelRequests)
             label: t('common.retry'),
             color: 'neutral',
             variant: 'outline',
-            disabled: loading || !!opening || saving,
+            disabled: busy,
             onClick: failure.retry,
           },
         ]"
@@ -276,7 +128,7 @@ onBeforeUnmount(cancelRequests)
         class="my-3 [overflow-wrap:anywhere]"
       />
       <div
-        v-if="loading || (result && !panes.length)"
+        v-if="loading || (scanned && !panes.length)"
         class="flex min-h-32 items-center justify-center gap-2 text-center text-sm text-muted"
         role="status"
       >
@@ -288,7 +140,7 @@ onBeforeUnmount(cancelRequests)
         {{
           loading
             ? t('common.loading')
-            : result?.scan.incomplete
+            : scanned?.incomplete
               ? t('panels.scan.incomplete')
               : t('panels.scan.empty')
         }}
@@ -303,117 +155,31 @@ onBeforeUnmount(cancelRequests)
           <strong class="max-w-[45%] flex-none truncate font-medium text-toned">
             {{ pane.name || t('terminal.pane', { name: pane.id.split(':').at(-1) || pane.id }) }}
           </strong>
-          <span v-if="pane.cwd" class="content-scan-mono min-w-0 truncate" :title="pane.cwd">
+          <span
+            v-if="pane.cwd"
+            class="font-(family-name:--content-font-family) min-w-0 truncate"
+            :title="pane.cwd"
+          >
             {{ pane.cwd }}
           </span>
         </header>
-        <div
+        <ScanItem
           v-for="item in pane.items"
           :key="item.id"
-          class="content-scan-item grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2"
-          :data-scan-item="item.id"
-          :data-item-kind="item.kind"
-          :aria-busy="opening === item.id"
-        >
-          <template v-if="item.kind === 'file'">
-            <div class="flex items-center gap-2">
-              <UCheckbox
-                v-if="item.path && assets.enabled.value"
-                :model-value="chosen.includes(item.path)"
-                :aria-label="item.displayLabel"
-                @update:model-value="
-                  (value) =>
-                    (chosen = value
-                      ? [...chosen, item.path!]
-                      : chosen.filter((path) => path !== item.path))
-                "
-              />
-              <UIcon
-                v-if="opening === item.id"
-                name="i-lucide-loader-circle"
-                class="size-4 shrink-0 motion-safe:animate-spin"
-              />
-              <FileIcon v-else :name="item.displayLabel" />
-            </div>
-            <span class="min-w-0 py-1.5" :title="item.path || item.label">
-              <span class="content-scan-mono block truncate text-sm text-highlighted">
-                {{ item.displayLabel }}
-              </span>
-              <span
-                v-if="item.path !== item.displayLabel"
-                class="block truncate text-xs text-muted"
-              >
-                {{ item.path || t('panels.scan.unresolved') }}
-              </span>
-            </span>
-          </template>
-          <UButton
-            v-else
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-globe"
-            class="content-scan-open col-span-2 min-w-0 justify-start gap-2 px-0 text-left font-normal"
-            :href="item.href"
-            :target="item.href ? '_blank' : undefined"
-            :rel="item.href ? 'noopener noreferrer' : undefined"
-            :loading="opening === item.id"
-            :disabled="!item.href && !!opening"
-            :title="item.url"
-            @click="item.href ? undefined : openLink(item)"
-          >
-            <span class="min-w-0 flex-1">
-              <span class="content-scan-mono block truncate text-sm text-highlighted">
-                {{ item.href ? item.label : item.displayLabel }}
-              </span>
-              <span
-                v-if="!item.href || item.url !== item.label"
-                class="block truncate text-xs text-muted"
-              >
-                {{ item.href ? item.url : t('urls.open') }}
-              </span>
-            </span>
-          </UButton>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            square
-            icon="i-lucide-copy"
-            :class="touch && 'touch-target'"
-            :aria-label="t(item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink')"
-            :title="t(item.kind === 'file' ? 'panels.scan.copyPath' : 'panels.scan.copyLink')"
-            @click="copy(item)"
-          />
-          <div
-            v-if="item.kind === 'file' && item.path"
-            class="col-span-2 col-start-2 flex flex-wrap gap-1 pb-1.5"
-          >
-            <UButton
-              v-if="item.previewable"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-eye"
-              :label="t('panels.scan.preview')"
-              :disabled="!!opening"
-              @click="openFile(item, 'preview')"
-            />
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-download"
-              :label="t('panels.file.download')"
-              :disabled="!!opening"
-              @click="openFile(item)"
-            />
-          </div>
-        </div>
+          v-model:chosen="chosen"
+          :item="item"
+          :opening="opening === item.id"
+          :disabled="!!opening"
+          :selectable="assets.enabled.value"
+          @open-file="openFile"
+          @open-link="openLink"
+        />
       </section>
-      <p v-if="result?.scan.truncated" class="m-0 border-t border-default py-2 text-xs text-muted">
+      <p v-if="scanned?.truncated" class="m-0 border-t border-default py-2 text-xs text-muted">
         {{ t('panels.scan.truncated') }}
       </p>
       <p
-        v-if="panes.length && result?.scan.incomplete"
+        v-if="panes.length && scanned?.incomplete"
         class="m-0 border-t border-default py-2 text-xs text-muted"
       >
         {{ t('panels.scan.incomplete') }}
@@ -445,9 +211,3 @@ onBeforeUnmount(cancelRequests)
     </template>
   </UModal>
 </template>
-
-<style scoped>
-.content-scan-mono {
-  font-family: var(--content-font-family, monospace);
-}
-</style>

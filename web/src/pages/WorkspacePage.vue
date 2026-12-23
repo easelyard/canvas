@@ -92,7 +92,12 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
       :key="downloadPreview.group ?? downloadPreview.id"
       :preview="downloadPreview"
     />
-    <WindowContentDialog :target="shell.scanTarget" @close="shell.scanTarget = null" />
+    <WindowContentDialog
+      v-if="shell.scanTarget"
+      :key="shell.scanTarget.terminalId"
+      :target="shell.scanTarget"
+      @close="shell.scanTarget = null"
+    />
     <SettingsDialog
       v-if="shell.settingsOpen && workspace.settings"
       :settings="workspace.settings"
