@@ -1,6 +1,6 @@
 import type { Account } from '../account.ts'
 import type { AssetStore } from '../assets.ts'
-import type { AutomationService } from '../automation.ts'
+import type { AutomationService } from '../automation/service.ts'
 import type { CompletionReads } from '../completion-reads.ts'
 import type { DownloadResponse } from '../media.ts'
 import type { ConnectionWatchers } from '../connection-watchers.ts'

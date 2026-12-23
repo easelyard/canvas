@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import WebSocket, { createWebSocketStream, WebSocketServer } from 'ws'
 import { AssetStore } from './assets.ts'
 import { serveAssetRequest } from './cli-assets.ts'
-import { AutomationService, type AutomationOptions } from './automation.ts'
+import { AutomationService, type AutomationOptions } from './automation/service.ts'
 import { cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 import { OpenDownloadService } from './open-download.ts'
 import type {

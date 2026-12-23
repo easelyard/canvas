@@ -1,4 +1,4 @@
-import type { AutomationService } from './automation.ts'
+import type { AutomationService } from './automation/service.ts'
 // `canvas assets` over a terminal's command socket: push, list, show, pull and rm, no browser.
 import type { Duplex } from 'node:stream'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'

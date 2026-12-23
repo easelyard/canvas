@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AutomationRecords, sessionName } from './automation-records.ts'
-import type { Connection, Runtime } from './model.ts'
-import { Store } from './state.ts'
-import { currentSequence } from './sequence.ts'
-import type { AutomationActivityRow, AutomationEventRow } from '../shared/automation.ts'
-import { testRuntimeId, testConnectionId } from './test-ids.ts'
+import { AutomationRecords, sessionName } from './records.ts'
+import type { Connection, Runtime } from '../model.ts'
+import { Store } from '../state.ts'
+import { currentSequence } from '../sequence.ts'
+import type { AutomationActivityRow, AutomationEventRow } from '../../shared/automation.ts'
+import { testRuntimeId, testConnectionId } from '../test-ids.ts'
 
 const minute = 60_000
 const connection: Connection = { id: testConnectionId(), name: 'Alpha', transport: 'local' }

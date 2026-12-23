@@ -22,13 +22,14 @@ import {
   type AutomationTerminalView,
   type AutomationTakeover,
   type AutomationPreset,
-} from '../shared/automation.ts'
-import { newId, isId, type TerminalRef } from '../shared/ids.ts'
-import type { Page } from '../shared/paging.ts'
-import type { AutomationSettings } from '../shared/settings.ts'
-import { continueSequence, nextSequence } from './sequence.ts'
-import type { Decision, Edit, Permission, Rule } from '../shared/operations.ts'
-import type { Store } from './state.ts'
+} from '../../shared/automation.ts'
+import { newId, isId, type TerminalRef } from '../../shared/ids.ts'
+import type { Page } from '../../shared/paging.ts'
+import type { AutomationSettings } from '../../shared/settings.ts'
+import { continueSequence, nextSequence } from '../sequence.ts'
+import type { Decision, Edit, Permission, Rule } from '../../shared/operations.ts'
+import { Refused } from './refused.ts'
+import type { Store } from '../state.ts'
 
 // Sessions keep the server's sequence (`seq`) when they started: a
 // listing that began before that cannot speak of them. Their times are for people and for idling.
@@ -221,6 +222,12 @@ export class AutomationRecords {
   session(id: string): SessionRow | undefined {
     const row = this.db.prepare('SELECT * FROM automation_sessions WHERE id=?').get(id)
     return row ? sessionOf(row) : undefined
+  }
+  /** The session as it is now; one that ended meanwhile refuses what was asked of it. */
+  require(id: string): SessionRow {
+    const session = this.session(id)
+    if (!session) throw new Refused('automation-session-ended', { because: this.endedBecause(id) })
+    return session
   }
   /** The sessions a connection runs. */
   sessionsOf(connectionId: string): SessionRow[] {

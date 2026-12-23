@@ -3,7 +3,6 @@
 // grant or a person's answer; input needs a takeover of the window, which locks every browser's
 // input to it and refuses every other session's; a window a person keeps refuses takeovers.
 import { setTimeout as sleep } from 'node:timers/promises'
-import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
@@ -11,52 +10,41 @@ import {
   readableName,
   type AutomationAccess,
   type AutomationAnswer,
-  type AutomationLogTarget,
-  type AutomationPrompt,
-  type OperationPrompt,
   type AutomationReleaseReason,
   type AutomationTakeover,
   type AutomationPreset,
   type AutomationWindowState,
-} from '../shared/automation.ts'
-import { idPattern, parseId, isId, type TerminalRef } from '../shared/ids.ts'
-import { resolveCli } from '../shared/settings.ts'
-import {
-  sessionName,
-  type AutomationRecords,
-  type AutomationSession,
-} from './automation-records.ts'
-import { CoreRpcError } from './core/rpc.ts'
-import { HerdrApiError } from './herdr/api.ts'
+} from '../../shared/automation.ts'
+import { idPattern, parseId, isId, type TerminalRef } from '../../shared/ids.ts'
+import { resolveCli } from '../../shared/settings.ts'
+import { sessionName, type AutomationRecords, type AutomationSession } from './records.ts'
+import { CoreRpcError } from '../core/rpc.ts'
+import { HerdrApiError } from '../herdr/api.ts'
 import {
   DEFAULT_WAIT_SECONDS,
-  paneAddress,
   topology,
   type RuntimeListing,
   type RuntimeSnapshot,
   type TerminalControl,
   type WaitOutcome,
-} from './runtimes.ts'
-import {
-  LayoutConflict,
-  connectionKey,
-  type RuntimeConnection,
-  type Connection,
-  type Runtime,
-} from './model.ts'
-import type { Store } from './state.ts'
-import type { FollowListener, Following } from './runtime-follow.ts'
-import type { TerminalManager } from './terminals.ts'
+} from '../runtimes.ts'
+import { LayoutConflict, connectionKey, type RuntimeConnection, type Connection } from '../model.ts'
+import type { Store } from '../state.ts'
+import type { FollowListener, Following } from '../runtime-follow.ts'
+import type { TerminalManager } from '../terminals.ts'
 import {
   defaultDecision,
   operations,
   type Permission,
   type Decision,
   type Edit,
-} from '../shared/operations.ts'
-import { WorkspaceAutomation, Refused } from './automation-workspace.ts'
-import type { LiveService } from './live.ts'
-import type { RecordingService } from './recording.ts'
+} from '../../shared/operations.ts'
+import { Prompts } from './prompts.ts'
+import { Refused, invalid, missing } from './refused.ts'
+import { Targets, terminalRef, type Resolved } from './targets.ts'
+import { WorkspaceAutomation } from './workspace.ts'
+import type { LiveService } from '../live.ts'
+import type { RecordingService } from '../recording.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
 /** What a window's recording marks when its takeover ends, by why it ended. */
@@ -153,27 +141,6 @@ const targetActions = new Set<Request['action']>([
   'interrupt',
 ])
 
-/** One terminal a request names: its connection, window and pane, and the pane's address. */
-export interface Resolved {
-  connection: RuntimeConnection
-  address: string
-  /** How the log names it. */
-  target: AutomationLogTarget
-}
-
-interface Pending {
-  key: string
-  prompt: AutomationPrompt
-  target?: AutomationLogTarget
-  /** The person's answer; no answer in time, or nobody waiting any more, denies. */
-  answered: Promise<AutomationAnswer>
-  settle(answer: AutomationAnswer): void
-  waiters: number
-  /** "Only this time" allows one request; it was taken by one of those waiting. */
-  onceTaken?: boolean
-  timer: ReturnType<typeof setTimeout>
-}
-
 export interface AutomationOptions {
   store: Store
   snapshot(connection: RuntimeConnection): Promise<RuntimeSnapshot>
@@ -212,7 +179,6 @@ interface InFlight {
 }
 
 export class AutomationService implements Disposable {
-  private readonly pending = new Map<string, Pending>()
   private readonly inFlight = new Set<InFlight>()
   private shown = new Map<string, AutomationWindowState>()
   private readonly sweeper: ReturnType<typeof setInterval>
@@ -222,17 +188,20 @@ export class AutomationService implements Disposable {
   private readonly followed = new Map<string, { key: string; following: Following }>()
 
   private readonly options
+  private readonly prompts: Prompts
+  private readonly targets: Targets
   private readonly workspace: WorkspaceAutomation
 
   constructor(options: AutomationOptions) {
     this.options = options
     this.store = options.store
     this.records = options.store.automation
-    this.workspace = new WorkspaceAutomation(options)
+    this.prompts = new Prompts(options.store)
+    this.targets = new Targets(options.store, options.snapshot)
+    this.workspace = new WorkspaceAutomation(options, this.targets)
     // A session is at work while a request of it is in flight or a question of it waits.
     this.records.busy = (id) =>
-      this.inFlight.values().some((request) => request.sessionId === id) ||
-      this.pending.values().some((pending) => pending.prompt.sessionId === id)
+      this.inFlight.values().some((request) => request.sessionId === id) || this.prompts.waiting(id)
     this.sweeper = setInterval(() => this.sweep(), options.sweepMs ?? 60_000)
     this.sweeper.unref()
     options.terminals.windowState({
@@ -266,16 +235,13 @@ export class AutomationService implements Disposable {
   setPreset(sessionId: string, preset: AutomationPreset): boolean {
     return this.records.setPreset(sessionId, preset)
   }
-  setRule(id: string, operation: Permission, target: string, decision: Decision | null) {
-    return this.records.setRule(id, operation, target, decision)
-  }
   setRules(
     id: string,
     target: string,
     rules: Array<{ operation: Permission; decision: Decision | null }>,
   ) {
     if (!isId('terminal', target)) return this.records.setRules(id, target, rules)
-    const terminal = this.targetNames(target)
+    const terminal = this.targets.names(target)
     return !!terminal && this.records.setRules(id, target, rules, terminal)
   }
   stopEdit(edit: Pick<Edit, 'kind' | 'id' | 'sessionId' | 'undo'>) {
@@ -302,7 +268,7 @@ export class AutomationService implements Disposable {
    */
   setGrant(sessionId: string, window: TerminalRef, access: AutomationAccess | 'deny' | null) {
     const id = window.terminalId
-    const target = this.targetNames(id)
+    const target = this.targets.names(id)
     if (!target) return false
     const grant = access === 'deny' ? null : access
     if (!this.records.setGrant(sessionId, target, grant)) return false
@@ -324,43 +290,8 @@ export class AutomationService implements Disposable {
     this.records.setExclusive(window, on)
     return true
   }
-  /** A person's answer to a prompt; false when it is gone or the answer cannot apply to it. */
   answer(id: string, answer: AutomationAnswer): boolean {
-    const pending = this.pending.values().find((item) => item.prompt.id === id)
-    if (!pending) return false
-    const { prompt } = pending
-    if (answer === 'preset-view' && prompt.access !== 'read') return false
-    const session = this.records.session(prompt.sessionId)
-    if (!session || (pending.target && !this.store.directory.find(pending.target.terminalId))) {
-      this.settle(pending, 'deny')
-      return false
-    }
-    if (prompt.operation) {
-      if (answer === 'preset-view' || answer === 'preset-unsafe') return false
-      if (answer === 'session')
-        this.records.setRules(
-          session.id,
-          prompt.scope,
-          [{ operation: prompt.operation, decision: 'allow' }],
-          pending.target,
-        )
-      this.records.log(session, pending.target, {
-        event: 'operation',
-        operation: prompt.action ?? prompt.operation,
-        label: prompt.label,
-        objectId: prompt.scope || undefined,
-        result: answer,
-      })
-      this.settle(pending, answer)
-      return true
-    }
-    if (answer === 'session') this.records.grant(session.id, pending.target!, prompt.access)
-    // The answer is the one event: it names the preset it set.
-    else if (answer === 'preset-view' || answer === 'preset-unsafe')
-      this.records.setPreset(session.id, answer === 'preset-view' ? 'view' : 'unsafe', false)
-    this.records.log(session, pending.target, { event: 'answer', access: prompt.access, answer })
-    this.settle(pending, answer)
-    return true
+    return this.prompts.answer(id, answer)
   }
 
   /** Idle sessions end, idle takeovers are released, and the log keeps within its limits. */
@@ -380,13 +311,14 @@ export class AutomationService implements Disposable {
     this.records.prune()
   }
 
+  private readonly unplaced = (canvas: string, id: string) => this.workspace.unplaced(canvas, id)
+
   /**
    * After every change, the one place that follows it: a session whose connection may no longer
    * automate ends; a prompt or request of a session that ended is cancelled, and so is input
    * whose session no longer holds its window; and when the held windows changed, every browser
    * is told whether it may type.
    */
-  private readonly unplaced = (canvas: string, id: string) => this.workspace.unplaced(canvas, id)
   private readonly reconcile = () => {
     const defaults = this.store.settings().cli
     const connections = new Map(
@@ -418,18 +350,16 @@ export class AutomationService implements Disposable {
       return this.terminalDecision(session, item, 'take') !== 'allow'
     })
     if (this.records.releaseAll(uncovered, 'rights')) return
-    for (const pending of this.pending.values()) {
-      const { sessionId, operation, scope, access } = pending.prompt
-      const session = sessions.get(sessionId)
-      if (
+    this.prompts.settleWhere((prompt, target) => {
+      const session = sessions.get(prompt.sessionId)
+      return (
         !session ||
-        (pending.target && !this.store.directory.find(pending.target.terminalId)) ||
-        (operation
-          ? this.workspace.decision(session, operation, scope) === 'deny'
-          : this.terminalDecision(session, pending.prompt, access) === 'deny')
+        (!!target && !this.store.directory.find(target.terminalId)) ||
+        (prompt.operation
+          ? this.workspace.decision(session, prompt.operation, prompt.scope)
+          : this.terminalDecision(session, prompt, prompt.access)) === 'deny'
       )
-        this.settle(pending, 'deny')
-    }
+    }, 'deny')
     // Why takeovers ended since the last change: a window closed, a session let it go or went
     // idle or ended, or a person took it back. Input waiting for one, and its recording, say so.
     const released = this.records.releasedSince()
@@ -551,7 +481,7 @@ export class AutomationService implements Disposable {
     socket.once('close', () => abort.abort())
     const answer =
       policy === 'ask'
-        ? await this.ask(
+        ? await this.prompts.ask(
             session,
             {
               operation,
@@ -631,9 +561,9 @@ export class AutomationService implements Disposable {
     if (request.action === 'start') {
       // Recheck the origin before starting a session. Unmanaged CLI callers have none.
       if (window) {
-        const listing = await this.listing(connection)
+        const listing = await this.targets.listing(connection)
         if (listing.status !== 'online') throw new Refused('automation-offline')
-        if (!this.store.directory.find(window.id)) throw new Refused('automation-target-not-found')
+        if (!this.store.directory.find(window.id)) throw missing()
       }
       // A CLI gone meanwhile starts nothing.
       signal.throwIfAborted()
@@ -643,7 +573,7 @@ export class AutomationService implements Disposable {
       const running = this.records.sessionsOf(connection.connectionId)
       const limit = this.store.settings().automation.sessionLimit
       if (running.length >= limit) {
-        const named = await this.windowNames()
+        const named = await this.targets.windowNames()
         throw new Refused('automation-limit', {
           limit,
           sessions: running.map((item) => ({
@@ -728,17 +658,14 @@ export class AutomationService implements Disposable {
         {
           current: () => {
             signal.throwIfAborted()
-            return this.current(session)
+            return this.records.require(session.id)
           },
-          resolve: (id) => this.resolve(id),
-          target: (id) => this.targetNames(id),
           read: async (resolved) => {
             inFlight.allowedOnce = await this.authorize(session, resolved, 'read', socket, signal)
             inFlight.reads = resolved.target
           },
-          listings: () => this.listings(),
           ask: (operation, target, label, window) =>
-            this.ask(
+            this.prompts.ask(
               session,
               {
                 operation,
@@ -754,16 +681,15 @@ export class AutomationService implements Disposable {
         },
       )
     }
-    if (!targetActions.has(request.action) || !request.target)
-      throw new Refused('automation-invalid')
+    if (!targetActions.has(request.action) || !request.target) throw invalid()
     if (request.action === 'release') {
       // Giving control back only needs the session's recorded ownership, even offline.
       const id = parseId('terminal', request.target)
-      if (!id || !this.store.directory.find(id)) throw new Refused('automation-target-not-found')
+      if (!id || !this.store.directory.find(id)) throw missing()
       signal.throwIfAborted()
       return { released: this.records.release({ terminalId: id }, 'release', session.id) }
     }
-    const resolved = await this.resolve(request.target)
+    const resolved = await this.targets.resolve(request.target)
     const window = resolved.target
     const control = this.options.control(resolved.connection)
     const caller = `canvas:${session.id}`
@@ -771,9 +697,8 @@ export class AutomationService implements Disposable {
     // session still runs. Everything the request did before was waiting or reading.
     const gate = () => {
       signal.throwIfAborted()
-      if (!this.store.directory.find(window.terminalId))
-        throw new Refused('automation-target-not-found')
-      return this.current(session)
+      if (!this.store.directory.find(window.terminalId)) throw missing()
+      return this.records.require(session.id)
     }
     switch (request.action) {
       case 'read': {
@@ -785,7 +710,7 @@ export class AutomationService implements Disposable {
           request.lines,
           signal,
         )
-        this.records.count(this.current(session), resolved.target, 'reads')
+        this.records.count(this.records.require(session.id), resolved.target, 'reads')
         return result
       }
       case 'wait': {
@@ -807,7 +732,7 @@ export class AutomationService implements Disposable {
                 request.timeout,
                 signal,
               )
-        this.records.count(this.current(session), resolved.target, 'reads')
+        this.records.count(this.records.require(session.id), resolved.target, 'reads')
         return result
       }
       case 'take': {
@@ -842,7 +767,7 @@ export class AutomationService implements Disposable {
       },
     }
     if (request.action === 'send') {
-      if (request.text === undefined) throw new Refused('automation-invalid')
+      if (request.text === undefined) throw invalid()
       const result = await control.send(
         resolved.connection,
         resolved.address,
@@ -854,7 +779,7 @@ export class AutomationService implements Disposable {
       return { sent: true, ...(result.wait ? { wait: result.wait } : {}) }
     }
     if (request.action === 'keys') {
-      if (!request.keys) throw new Refused('automation-invalid')
+      if (!request.keys) throw invalid()
       await control.keys(resolved.connection, resolved.address, request.keys, { caller, input })
       return {}
     }
@@ -862,16 +787,6 @@ export class AutomationService implements Disposable {
       timeout: request.timeout,
       input,
     })
-  }
-
-  /** The session as it is now; one that ended meanwhile refuses what was asked of it. */
-  private current(session: AutomationSession): AutomationSession {
-    const current = this.records.session(session.id)
-    if (!current)
-      throw new Refused('automation-session-ended', {
-        because: this.records.endedBecause(session.id),
-      })
-    return current
   }
 
   /**
@@ -888,8 +803,8 @@ export class AutomationService implements Disposable {
         : new Refused('automation-no-session')
     }
     if (found.terminalId && found.runtimeId)
-      await this.listing(this.store.requireRuntime(found.runtimeId).runtime)
-    return this.current(found)
+      await this.targets.listing(this.store.requireRuntime(found.runtimeId).runtime)
+    return this.records.require(found.id)
   }
 
   /** A takeover the session may ask for: not of a window a person keeps, nor one held by another. */
@@ -912,7 +827,7 @@ export class AutomationService implements Disposable {
   }
   /** Who holds a window, said only to a session that may read it. */
   private holderFor(session: AutomationSession, window: TerminalRef, held?: { name: string }) {
-    return held && this.mayRead(this.current(session), window) ? { by: held.name } : {}
+    return held && this.mayRead(this.records.require(session.id), window) ? { by: held.name } : {}
   }
 
   /** Whether the session holds the window. */
@@ -948,166 +863,30 @@ export class AutomationService implements Disposable {
     signal: AbortSignal,
   ): Promise<boolean> {
     const window = resolved.target
-    const current = this.current(session)
+    const current = this.records.require(session.id)
     const allowed = (by: AutomationSession) => {
       const decision = this.terminalDecision(by, window, access)
       if (decision === 'deny') throw new Refused('automation-forbidden')
       return decision === 'allow'
     }
     if (allowed(current)) return false
-    const answer = await this.ask(current, resolved, access, socket, signal)
+    const answer = await this.prompts.ask(
+      current,
+      { terminalId: window.terminalId },
+      access,
+      socket,
+      signal,
+      window,
+    )
     if (answer === 'expired') throw new Refused('automation-timeout')
     if (answer === 'deny') throw new Refused('automation-denied')
-    if (!this.store.directory.find(window.terminalId))
-      throw new Refused('automation-target-not-found')
-    return !allowed(this.current(session))
-  }
-
-  /**
-   * Asks every browser with Automation on. The same question from the same session waits for the
-   * same answer; no answer in time denies as expired, and a question nobody waits for any more is
-   * dropped.
-   */
-  private async ask(
-    session: AutomationSession,
-    resolved: Resolved | OperationPrompt,
-    access: AutomationAccess,
-    socket: Duplex,
-    signal: AbortSignal,
-    target = 'target' in resolved ? resolved.target : undefined,
-  ): Promise<AutomationAnswer> {
-    const subject = 'operation' in resolved ? resolved : { terminalId: resolved.target.terminalId }
-    const key = JSON.stringify([session.id, subject, access])
-    let pending: Pending | undefined = this.pending.get(key)
-    if (!pending) {
-      const seconds = this.store.settings().automation.promptSeconds
-      const { promise: answered, resolve: settle } = Promise.withResolvers<AutomationAnswer>()
-      const created: Pending = (pending = {
-        key,
-        prompt: {
-          id: randomUUID(),
-          sessionId: session.id,
-          name: session.name,
-          origin: {
-            connectionId: session.connectionId,
-            ...(session.runtimeId ? { runtimeId: session.runtimeId } : {}),
-            ...(session.terminalId ? { terminalId: session.terminalId } : {}),
-          },
-          ...subject,
-          access,
-          askedAt: Date.now(),
-          expiresAt: Date.now() + seconds * 1000,
-        },
-        target,
-        answered,
-        settle,
-        waiters: 0,
-        timer: setTimeout(() => {
-          const current = this.records.session(session.id)
-          if (current)
-            this.records.log(
-              current,
-              created.target,
-              created.prompt.operation
-                ? {
-                    event: 'operation',
-                    operation: created.prompt.action ?? created.prompt.operation,
-                    label: created.prompt.label,
-                    objectId: created.prompt.scope || undefined,
-                    result: 'expired',
-                  }
-                : {
-                    event: 'answer',
-                    access,
-                    answer: 'expired',
-                  },
-            )
-          this.settle(created, 'expired')
-        }, seconds * 1000),
-      })
-      pending.timer.unref()
-      this.pending.set(key, pending)
-      this.publishPrompts()
-    }
-    const asked = pending
-    if (!asked) throw new Error('Automation prompt was not created')
-    asked.waiters++
-    const leave = () => {
-      if (--asked.waiters === 0 && this.pending.get(key) === asked) this.settle(asked, 'deny')
-    }
-    // A request nobody waits for any more (its CLI gone, its session ended) leaves the question,
-    // and takes no answer from those still waiting.
-    if (signal.aborted) {
-      leave()
-      return 'deny'
-    }
-    socket.write(line({ state: 'asking', expiresAt: asked.prompt.expiresAt }))
-    signal.addEventListener('abort', leave, { once: true })
-    const answer = await asked.answered.finally(() => signal.removeEventListener('abort', leave))
-    if (signal.aborted) return 'deny'
-    if (answer !== 'once') return answer
-    // "Only this time" allows one request; any other that waited on the same question asks again.
-    if (!asked.onceTaken) {
-      asked.onceTaken = true
-      return 'once'
-    }
-    return this.ask(this.current(session), resolved, access, socket, signal, target)
-  }
-  private settle(pending: Pending, answer: AutomationAnswer) {
-    if (this.pending.get(pending.key) !== pending) return
-    this.pending.delete(pending.key)
-    clearTimeout(pending.timer)
-    pending.settle(answer)
-    this.publishPrompts()
-  }
-  private publishPrompts() {
-    this.records.prompts = [...this.pending.values()].map((item) => item.prompt)
-    this.records.touched()
-    this.store.publish()
-  }
-
-  private async listing(runtime: RuntimeConnection) {
-    const snapshot = await this.options.snapshot(runtime).catch(() => ({
-      id: runtime.id,
-      runtime: runtime.runtime,
-      name: runtime.name,
-      status: 'offline' as const,
-      readAt: 0,
-      readSequence: 0,
-      spaces: [],
-    }))
-    return topology(this.store, runtime, snapshot)
-  }
-  private async listings() {
-    return Promise.all(
-      this.store.list<Runtime>('runtime').map(async ({ id }) => {
-        const runtime = this.store.requireRuntime(id).runtime
-        return { runtime, snapshot: await this.listing(runtime) }
-      }),
-    )
-  }
-
-  /** Only native control needs the runtime's current pane address. */
-  private async resolve(target: string): Promise<Resolved> {
-    const id = parseId('terminal', target)
-    if (!id) throw new Refused('automation-target-not-found')
-    const window = this.store.directory.find(id)
-    if (!window) throw new Refused('automation-target-not-found')
-    const connection = this.store.requireRuntime(window.runtimeId).runtime
-    const snapshot = await this.listing(connection)
-    if (snapshot.status !== 'online') throw new Refused('automation-offline')
-    const found = snapshot.spaces.flatMap((space) => space.terminals).find((t) => t.id === id)
-    const pane = found && (found.panes.find((p) => p.active) ?? found.panes[0])
-    const address = pane && paneAddress(connection, pane)
-    const names = this.targetNames(id)
-    if (!names || !found) throw new Refused('automation-target-not-found')
-    if (!address) throw new Refused('automation-terminal-unavailable')
-    return { connection, address, target: names }
+    if (!this.store.directory.find(window.terminalId)) throw missing()
+    return !allowed(this.records.require(session.id))
   }
 
   private async list(session: AutomationSession) {
-    const listings = await this.listings()
-    const current = this.current(session)
+    const listings = await this.targets.listings()
+    const current = this.records.require(session.id)
     const takeovers = this.records.takeovers()
     const origins = new Set(this.records.sessions().map((s) => s.terminalId))
     const result = []
@@ -1119,7 +898,7 @@ export class AutomationService implements Disposable {
           // What the session may do here without asking, as the page shows it. Listing names and
           // titles is discovery, not access: a session with no rights still has to find the
           // terminal it means before it can ask for it.
-          const identity = this.terminalRef(runtime, window, snapshot.status)
+          const identity = terminalRef(runtime, window, snapshot.status)
           const origin = origins.has(key.terminalId)
           const access =
             !origin &&
@@ -1148,47 +927,9 @@ export class AutomationService implements Disposable {
     return result
   }
 
-  private targetNames(terminalId: string): AutomationLogTarget | undefined {
-    const terminal = this.store.directory.find(terminalId)
-    if (!terminal) return
-    const { runtime } = this.store.requireRuntime(terminal.runtimeId)
-    return {
-      terminalId,
-      connection: [runtime.connectionName, runtime.name].join(' / '),
-      window: terminal.name,
-    }
-  }
-  private terminalRef(
-    runtime: RuntimeConnection,
-    terminal: { id: string; name: string },
-    status: RuntimeSnapshot['status'],
-  ) {
-    return {
-      id: terminal.id,
-      name: terminal.name,
-      path: [runtime.connectionName, runtime.name, terminal.name].join('/'),
-      ...(status !== 'online' && { offline: true }),
-    }
-  }
-  private async windowNames() {
-    const terminals = new Map(
-      (await this.listings()).flatMap(({ runtime, snapshot }) =>
-        snapshot.spaces.flatMap((space) =>
-          space.terminals.map(
-            (t) => [t.id, this.terminalRef(runtime, t, snapshot.status)] as const,
-          ),
-        ),
-      ),
-    )
-    return ({ terminalId }: TerminalRef) => {
-      const terminal = terminals.get(terminalId)
-      if (!terminal) throw new Refused('automation-target-not-found')
-      return terminal
-    }
-  }
   private async status(session: AutomationSession) {
-    const named = await this.windowNames()
-    const current = this.current(session)
+    const named = await this.targets.windowNames()
+    const current = this.records.require(session.id)
     return {
       id: current.id,
       name: current.name,
@@ -1212,7 +953,7 @@ export class AutomationService implements Disposable {
     this.store.off('change', this.reconcile)
     for (const { following } of this.followed.values()) following[Symbol.dispose]()
     this.followed.clear()
-    for (const pending of [...this.pending.values()]) this.settle(pending, 'deny')
+    this.prompts.settleWhere(() => true, 'deny')
     for (const request of this.inFlight) request.abort.abort()
   }
 }

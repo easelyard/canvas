@@ -1,6 +1,6 @@
 import { hash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { readableName, type AutomationAnswer } from '../shared/automation.ts'
+import { readableName, type AutomationAnswer } from '../../shared/automation.ts'
 import {
   effectiveDecision,
   managementRights,
@@ -9,16 +9,18 @@ import {
   type Edit,
   type Operation,
   type Permission,
-} from '../shared/operations.ts'
-import { assetCardSize } from '../shared/assets.ts'
-import { layoutFields, type LayoutUpdate } from '../shared/layout.ts'
-import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
-import { attachmentToken, attachmentTokens } from '../shared/attachment.ts'
-import { divider, markdownLines, sectionAt, sectionBreaks } from '../shared/sections.ts'
-import { assetInScope, cliSettingsOf } from './cli-permissions.ts'
-import type { AutomationSession } from './automation-records.ts'
-import type { AutomationOptions, Resolved } from './automation.ts'
-import { newId, isId, parseId, idPattern } from '../shared/ids.ts'
+} from '../../shared/operations.ts'
+import { assetCardSize } from '../../shared/assets.ts'
+import { layoutFields, type LayoutUpdate } from '../../shared/layout.ts'
+import { isSystemCanvas, systemCanvases } from '../../shared/system-canvases.ts'
+import { attachmentToken, attachmentTokens } from '../../shared/attachment.ts'
+import { divider, markdownLines, sectionAt, sectionBreaks } from '../../shared/sections.ts'
+import { assetInScope, cliSettingsOf } from '../cli-permissions.ts'
+import type { AutomationSession } from './records.ts'
+import { conflict, invalid, missing, Refused } from './refused.ts'
+import type { AutomationOptions } from './service.ts'
+import type { Resolved, Targets } from './targets.ts'
+import { newId, isId, parseId, idPattern } from '../../shared/ids.ts'
 import {
   connectionKey,
   canvasSchema,
@@ -27,28 +29,14 @@ import {
   type Canvas,
   type CanvasNode,
   type Connection,
-  type RuntimeConnection,
   type TerminalNode,
-} from './model.ts'
-import { composerSchema, layoutSchema, nameSchema, notePatchSchema } from './routes/schemas.ts'
-import * as runtimes from './runtimes.ts'
-
-export class Refused extends Error {
-  readonly reason
-  readonly extra
-  constructor(reason: string, extra: Record<string, unknown> = {}) {
-    super(reason)
-    this.reason = reason
-    this.extra = extra
-  }
-}
+} from '../model.ts'
+import { composerSchema, layoutSchema, nameSchema, notePatchSchema } from '../routes/schemas.ts'
+import * as runtimes from '../runtimes.ts'
 
 interface RequestContext {
   current(): AutomationSession
-  resolve(id: string): Promise<Resolved>
-  target(id: string): Resolved['target'] | undefined
   read(window: Resolved): Promise<void>
-  listings(): Promise<Array<{ runtime: RuntimeConnection; snapshot: runtimes.RuntimeSnapshot }>>
   ask(
     operation: Permission,
     target: string,
@@ -68,9 +56,6 @@ interface Change {
   note?: { before: string; after: string }
   rename?: { before: string; after: string }
 }
-const conflict = (detail?: string) => new Refused('automation-conflict', { detail })
-const invalid = () => new Refused('automation-invalid')
-const missing = () => new Refused('automation-target-not-found')
 const identifier = z.string().min(1).max(300)
 const version = (text: string) => hash('sha256', text).slice(0, 16)
 const geometryMatches = (a: CanvasNode, b: CanvasNode) => layoutFields.every((k) => a[k] === b[k])
@@ -125,11 +110,13 @@ function permissionFor(op: Operation, manage = false): Permission {
 /** Only geometry and references are reversible here. Native windows and content have their own rights. */
 export class WorkspaceAutomation {
   private readonly options
+  private readonly targets
   private readonly store
   private readonly records
   private readonly changes = new Map<string, Change>()
-  constructor(options: AutomationOptions) {
+  constructor(options: AutomationOptions, targets: Targets) {
     this.options = options
+    this.targets = targets
     this.store = options.store
     this.records = this.store.automation
   }
@@ -380,7 +367,7 @@ export class WorkspaceAutomation {
     }
     if (operation === 'notes.create')
       target = args.canvas === undefined ? '' : identifier.parse(args.canvas)
-    const terminal = needsTerminal(operation) ? await ctx.resolve(target) : undefined
+    const terminal = needsTerminal(operation) ? await this.targets.resolve(target) : undefined
     if (terminal) target = terminal.target.terminalId
     const permission = permissionFor(operation, managed)
     let label = terminal
@@ -447,7 +434,7 @@ export class WorkspaceAutomation {
       if (policy === 'deny') throw new Refused('automation-forbidden')
       if (policy === 'allow' || (covered && !this.records.rule(current.id, op, id))) return false
       const subject =
-        op === 'terminals.resize' ? ctx.target(id) : id === target ? window : undefined
+        op === 'terminals.resize' ? this.targets.names(id) : id === target ? window : undefined
       if (subject && op === 'terminals.resize')
         subjectLabel = [subject.connection, subject.window].join(' / ')
       const answer = await ctx.ask(op, id, subjectLabel, subject)
@@ -560,7 +547,7 @@ export class WorkspaceAutomation {
       check()
       const run = async () => {
         if (operation === 'topology') {
-          const listings = await ctx.listings()
+          const listings = await this.targets.listings()
           ctx.current()
           return {
             connections: this.store.list<Connection>('connection').map(({ id, name }) => ({
@@ -589,7 +576,7 @@ export class WorkspaceAutomation {
           const devices = this.store.presence
           // Preserve the order of visits without suggesting that an older card was the last one.
           const restricted = { restricted: true }
-          const visible = (view: import('../shared/presence.ts').DeviceView) => {
+          const visible = (view: import('../../shared/presence.ts').DeviceView) => {
             if (this.decision(session, 'canvases.show', view.canvas.id) === 'deny')
               return restricted
             const { card } = view
@@ -664,15 +651,11 @@ export class WorkspaceAutomation {
             throw missing()
           const id = this.store.directory.register(runtime.id, spaceId, windowId, name || '')
           if (!reference && name) await runtimes.renameWindow(runtime, spaceId, windowId, name)
-          const snapshot = runtimes.topology(
-            this.store,
-            runtime,
-            await this.options.snapshot(runtime),
-          )
+          const snapshot = await this.targets.read(runtime)
           const current = ctx.current()
           const created = snapshot.spaces.flatMap((s) => s.terminals).find((t) => t.id === id)
           if (!created) throw missing()
-          window = ctx.target(id)
+          window = this.targets.names(id)
           if (!window) throw missing()
           if (
             managed &&

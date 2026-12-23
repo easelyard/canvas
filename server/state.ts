@@ -18,7 +18,7 @@ import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
 import { ACCESS_SCHEMA, AccessRecords } from './access-records.ts'
 import { ASSET_SCHEMA, AssetRecords } from './asset-records.ts'
-import { AUTOMATION_SCHEMA, AutomationRecords } from './automation-records.ts'
+import { AUTOMATION_SCHEMA, AutomationRecords } from './automation/records.ts'
 import { CanvasRecords } from './canvas-records.ts'
 import { CONTENT_SCHEMA, ContentRecords } from './content-records.ts'
 import {

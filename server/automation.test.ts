@@ -658,7 +658,7 @@ test('View suspends one-time and persistent takeovers, including explicit grants
   f.automation.setPreset(session, 'view')
   assert.equal(f.automation.locked(f.terminalId('docs')), false)
   f.store.automation.grant(session, target(f, 'docs'), 'take')
-  f.automation.setRule(session, 'notes.create', '', 'allow')
+  f.store.automation.setRule(session, 'notes.create', '', 'allow')
   assert.equal((await f.run(['terminals', 'take', f.terminalId('docs')])).code, 1)
   assert.equal((await f.run(['notes', 'create'])).code, 1)
   f.automation.setPreset(session, 'assist')
@@ -947,14 +947,14 @@ test('workspace: managing a new note grants only that note and records its own n
   )
   assert.equal((await run('notes', 'append', id, '--text', 'Follow up')).code, 0)
   assert.equal(f.store.automation.rule(session, 'notes.append', canvas.id), undefined)
-  f.automation.setRule(session, 'notes.undo', id, 'ask')
+  f.store.automation.setRule(session, 'notes.undo', id, 'ask')
   const undo = run('notes', 'undo', id)
   const [prompt] = await prompted(f)
   assert.equal((await run('notes', 'append', id, '--text', 'Next')).code, 0)
   f.automation.answer(prompt!.id, 'once')
   assert.match((await undo).stderr, /no change is available/)
   assert.ok(f.store.canvases.note(id)?.content.endsWith('Next'))
-  f.automation.setRule(session, 'notes.check', id, 'ask')
+  f.store.automation.setRule(session, 'notes.check', id, 'ask')
   const stale = await run(
     'notes',
     'check',
@@ -984,10 +984,10 @@ test('workspace: drafts append a private section and note rewrites need takeover
   assert.equal(JSON.parse((await f.run(show)).stdout).content, 'private')
   f.automation.setPreset(session, 'unsafe')
   assert.equal((await f.run(['terminals', 'take', terminal])).code, 0)
-  f.automation.setRule(session, 'composer', terminal, 'deny')
+  f.store.automation.setRule(session, 'composer', terminal, 'deny')
   assert.equal((await f.run(show)).code, 1)
   assert.equal((await f.run(edit)).code, 1)
-  f.automation.setRule(session, 'composer', terminal, null)
+  f.store.automation.setRule(session, 'composer', terminal, null)
   const append = await f.run(edit)
   assert.equal(append.code, 0, append.stderr)
   assert.doesNotMatch(append.stdout, /private/u)
@@ -1062,7 +1062,7 @@ test('workspace: a device history approval does not grant live views or survive 
     })
   visit()
   visit(note)
-  f.automation.setRule(session, 'presence', '', 'deny')
+  f.store.automation.setRule(session, 'presence', '', 'deny')
   const show = run('devices', 'show', id)
   const [prompt] = await prompted(f)
   assert.equal(prompt!.operation, 'devices.history')
@@ -1071,7 +1071,7 @@ test('workspace: a device history approval does not grant live views or survive 
   const detail = JSON.parse((await show).stdout).device
   assert.deepEqual(detail.recent[0].card, note)
   assert.equal(detail.views, undefined)
-  f.automation.setRule(session, 'notes.read', note.id, 'deny')
+  f.store.automation.setRule(session, 'notes.read', note.id, 'deny')
   const restricted = [{ restricted: true }]
   assert.deepEqual(JSON.parse((await run('devices', 'show', id)).stdout).device.recent, restricted)
   const history = async (...args: string[]) =>
@@ -1081,9 +1081,9 @@ test('workspace: a device history approval does not grant live views or survive 
   assert.deepEqual((await history('--before', String(first.next))).items[0].canvas, canvas)
   f.store.updateSettings({ devices: { historyHours: 0 } })
   assert.deepEqual(await history(), { historyEnabled: false, items: [] })
-  f.automation.setRule(session, 'devices.history', '', 'deny')
+  f.store.automation.setRule(session, 'devices.history', '', 'deny')
   assert.equal((await run('devices', 'history', id)).code, 1)
-  f.automation.setRule(session, 'presence', '', 'allow')
+  f.store.automation.setRule(session, 'presence', '', 'allow')
   const live = JSON.parse((await run('presence')).stdout).devices[0]
   assert.deepEqual(live.views, restricted)
   assert.equal(live.recent, undefined)

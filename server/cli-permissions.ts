@@ -1,5 +1,5 @@
-// What a connection's terminals may do through the Canvas CLI. Enforced on the server, at the
-// A CLI can claim anything, so every request is decided here before it touches a store.
+// What a connection's terminals may do through the Canvas CLI. A CLI can claim anything, so every
+// request is decided here, on the server, before it touches a store.
 import { resolveCli, type CliSettings } from '../shared/settings.ts'
 import type { Connection } from './model.ts'
 import type { Store } from './state.ts'
