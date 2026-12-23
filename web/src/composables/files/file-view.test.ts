@@ -247,14 +247,14 @@ test('pruning respects instance and object identity without touching camera or o
     ],
     store,
   )
-  assert.equal(store.length, 5)
+  assert.equal(store.length, 7)
   for (const key of [
     ...filePreferenceKeys('a', 'canvas', 'keep'),
     ...filePreferenceKeys('b', 'canvas', 'node'),
   ])
     assert.notEqual(store.getItem(key), null)
   pruneFileViews('a', [], store)
-  assert.equal(store.length, 3)
+  assert.equal(store.length, 4)
   assert.equal(store.getItem('canvas:view:a:canvas'), 'camera')
 })
 
@@ -307,13 +307,14 @@ test('an Asset card keeps a view per shown file, and Undo retains every one of t
     view.remember({ x: 0, y: 120 })
   }
   store.setItem(assetFileKey('a', 'card'), JSON.stringify('notes.md'))
+  store.setItem(`${assetFileKey('a', 'card')}:display`, 'list')
   scope.stop()
   const kept = assetCardKeys('a', 'canvas', 'card', store)
-  assert.equal(kept.length, 5, 'the shown file, and each file’s mode and reading position')
+  assert.equal(kept.length, 6, 'the shown file, the list, and each file’s mode and position')
   pruneFileViews('a', [], store, new Set(kept))
-  assert.equal(store.length, 5, 'a pending Undo keeps them all')
+  assert.equal(store.length, 6, 'a pending Undo keeps them all')
   pruneFileViews('a', [{ id: 'canvas', nodes: [{ id: 'card', type: 'asset' }] }], store)
-  assert.equal(store.length, 5, 'a card still on its canvas keeps them')
+  assert.equal(store.length, 6, 'a card still on its canvas keeps them')
   pruneFileViews('a', [], store)
   assert.equal(store.length, 0, 'a card that is gone releases them')
 })

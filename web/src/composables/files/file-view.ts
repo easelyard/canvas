@@ -22,36 +22,30 @@ export interface FileReading {
   source: ReadingPosition
   rendered: ReadingPosition
 }
-const modePrefix = (instance: string) => `canvas:file-mode:${instance}:`
-const readingPrefix = (instance: string) => `canvas:file-view:${instance}:`
-export const fileModeKey = (instance: string, node: string) => modePrefix(instance) + node
+/** What cards of Assets keep in this browser: the file shown, how, and how far it was read. */
+const [shownFile, shownMode, readTo] = ['canvas:asset-file', 'canvas:file-mode', 'canvas:file-view']
+export const assetFileKey = (instance: string, node: string) => `${shownFile}:${instance}:${node}`
+export const fileModeKey = (instance: string, node: string) => `${shownMode}:${instance}:${node}`
 export const fileReadingKey = (instance: string, canvas: string, node: string) =>
-  `${readingPrefix(instance)}${canvas}:${node}`
+  `${readTo}:${instance}:${canvas}:${node}`
+/** A card's own keys. What it keeps for each file, or for its list, adds `:` and a name. */
 export const filePreferenceKeys = (instance: string, canvas: string, node: string) => [
+  assetFileKey(instance, node),
   fileModeKey(instance, node),
   fileReadingKey(instance, canvas, node),
 ]
-/** Which file of a multi-file Asset card this browser shows. */
-export const assetFileKey = (instance: string, node: string) =>
-  `canvas:asset-file:${instance}:${node}`
-
-/**
- * Every key an Asset card keeps in this browser: the file it shows, and the view and reading
- * position of each file it showed (`<card>:<path>`).
- */
+/** The stored keys that are one of `own`, or add to one. */
+function storedUnder(own: readonly string[], storage = localStorage) {
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)!)
+  return keys.filter((key) => own.some((start) => key === start || key.startsWith(`${start}:`)))
+}
+/** Every key in use by an Asset card: its file, its list, and the view of each file it showed. */
 export function assetCardKeys(instance: string, canvas: string, node: string, storage?: Storage) {
-  const keys = [assetFileKey(instance, node)]
-  const prefixes = filePreferenceKeys(instance, canvas, node).map((key) => `${key}:`)
   try {
-    storage ||= localStorage
-    for (let index = 0; index < storage.length; index++) {
-      const key = storage.key(index)
-      if (key && prefixes.some((prefix) => key.startsWith(prefix))) keys.push(key)
-    }
+    return storedUnder(filePreferenceKeys(instance, canvas, node), storage)
   } catch {
-    /* Storage may be unavailable. */
+    return [] // Storage may be unavailable.
   }
-  return keys
 }
 const position = (value: unknown): ReadingPosition => {
   const point = value as Partial<ReadingPosition> | undefined
@@ -157,38 +151,23 @@ export function useFileView(
   }
 }
 
+/** Forget the views of cards that are gone, except the `retained` keys. */
 export function pruneFileViews(
   instance: string,
   canvases: readonly { id: string; nodes: readonly { id: string; type: string }[] }[],
   storage?: Storage,
-  retained?: ReadonlySet<string>,
+  retained: ReadonlySet<string> = new Set(),
 ) {
-  const valid = new Set(
-    canvases.flatMap((canvas) =>
-      canvas.nodes
-        .filter((node) => node.type === 'asset')
-        .flatMap((node) => [
-          ...filePreferenceKeys(instance, canvas.id, node.id),
-          assetFileKey(instance, node.id),
-        ]),
-    ),
+  const cards = canvases.flatMap((canvas) =>
+    canvas.nodes
+      .filter((node) => node.type === 'asset')
+      .flatMap((node) => filePreferenceKeys(instance, canvas.id, node.id)),
   )
   try {
-    storage ||= localStorage
-    for (let index = storage.length - 1; index >= 0; index--) {
-      const key = storage.key(index)
-      if (
-        key &&
-        (key.startsWith(modePrefix(instance)) ||
-          key.startsWith(readingPrefix(instance)) ||
-          key.startsWith(assetFileKey(instance, ''))) &&
-        !valid.has(key) &&
-        // An Asset card keeps one view per file, named `<card>:<path>`.
-        ![...valid].some((prefix) => key.startsWith(`${prefix}:`)) &&
-        !retained?.has(key)
-      )
-        storage.removeItem(key)
-    }
+    const kept = new Set(storedUnder(cards, storage)).union(retained)
+    const all = [shownFile, shownMode, readTo].map((kind) => `${kind}:${instance}`)
+    for (const key of storedUnder(all, storage))
+      if (!kept.has(key)) (storage ?? localStorage).removeItem(key)
   } catch {
     /* Storage may be unavailable. */
   }

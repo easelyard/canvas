@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import type { CardRemovalUndo } from '../../../../shared/card-removal.ts'
 import { api, ApiError, isCurrentApi, segment, uuid, type ApiContext } from '../../api/api.ts'
-import { assetCardKeys, filePreferenceKeys } from '../files/file-view.ts'
+import { assetCardKeys } from '../files/file-view.ts'
 import { noteScrollKey } from '../notes/note-scroll.ts'
 import { cardZoomKey } from '../../utils/canvas/card-zoom.ts'
 import type { CanvasNode } from '../../api/types.ts'
@@ -118,10 +118,7 @@ export function useCardRemovalUndo(options: {
             : [
                 cardZoomKey(context.id, node.id),
                 ...(node.type === 'asset'
-                  ? [
-                      ...filePreferenceKeys(context.id, canvasId, node.id),
-                      ...assetCardKeys(context.id, canvasId, node.id),
-                    ]
+                  ? assetCardKeys(context.id, canvasId, node.id)
                   : [noteScrollKey(context.id, canvasId, node.id)]),
               ],
       }
