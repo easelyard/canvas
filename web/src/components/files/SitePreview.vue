@@ -13,7 +13,7 @@ const props = defineProps<{
   asset: AssetView
   /** The page to open, else the one the site opens at. */
   entry?: string
-  /** Keys the retained frame, so the site keeps its page through remounts. */
+  /** Keys the retained frame, so a site opened again soon keeps its page. */
   frameKey: string
 }>()
 const { t } = useI18n()

@@ -118,7 +118,8 @@ const sessions = shallowReactive(new Map<string, ShallowRef<SiteSession<AssetVie
 
 /**
  * Shows an Asset's site in `host`, from `entry` or from the page it opens at. The frame is kept by
- * `key` (useRetainedFrame), so the site keeps its page while the card moves or is maximized.
+ * `key` for a while after its preview closes (useRetainedFrame), so a site opened again is on the
+ * page it was left on.
  */
 export function useSitePreview(
   host: Ref<HTMLElement | undefined>,
@@ -178,6 +179,8 @@ export function useSitePreview(
       return [session.value, asset, entry] as const
     },
     ([active, asset, entry]) => active?.value.update(asset, entry),
+    // A kept frame still has the version and page of its last preview.
+    { immediate: true },
   )
   return {
     state: computed<SiteState>(() => session.value?.value.state ?? { status: 'loading' }),
