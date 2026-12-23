@@ -86,7 +86,7 @@ test('settings routes enforce account/origin boundaries and validate family name
     store.close()
     rmSync(directory, { recursive: true, force: true })
   })
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },

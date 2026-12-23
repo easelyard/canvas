@@ -19,7 +19,7 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-note-assets-')),
     store = new Store(join(root, 'canvas.db'))
   const assets = new AssetStore(root, store)
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const note = createTestNote(store, { content: 'Draft', color: 'blue' })
   const canvas = store.put<Canvas>('canvas', { id: testCanvasId(), name: 'A', nodes: [note] })
   const app = createApp(
@@ -120,7 +120,7 @@ test('deleting the note or revoking its session aborts an in-flight attachment a
       )
       await reading
       if (reason === 'note') f.store.remove('note', f.note.id)
-      else f.store.removeSession('fixture')
+      else f.store.access.removeSession('fixture')
       await assert.rejects(pending)
       assert.deepEqual(f.store.attachmentIds(), [])
       assert.deepEqual(await storedBlobs(f.root), [])

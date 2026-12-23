@@ -30,8 +30,8 @@ function fixture(t: TestContext) {
       },
     },
   } as unknown as TerminalManager)
-  store.addSession('first')
-  store.addSession('second')
+  store.access.addSession('first')
+  store.access.addSession('second')
   t.after(() => {
     store.close()
     rmSync(directory, { recursive: true, force: true })
@@ -189,7 +189,7 @@ test('live notifications reach authenticated subscribers, coalesce by pane and r
   f.notify(event('fresh'))
   assert.deepEqual(await returned.next(), { event: 'notification', state: event('fresh') })
   await second.next()
-  f.store.removeSession('second')
+  f.store.access.removeSession('second')
   assert.equal((await second.next()).event, 'unauthorized')
   assert.equal((await second.next()).event, 'closed')
   assert.equal(f.notifications.size, 1)

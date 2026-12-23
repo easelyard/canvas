@@ -40,7 +40,7 @@ async function fixture(t: TestContext, options: { temporaryTtlMs?: number } = {}
     } as unknown as TerminalManager,
     { assets },
   )
-  store.addSession('test')
+  store.access.addSession('test')
   t.after(async () => {
     await assets.close()
     store.close()

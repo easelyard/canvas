@@ -143,7 +143,7 @@ async function fixture(t: TestContext) {
       }
     },
   } as unknown as TerminalManager)
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const headers = () => ({
     Authorization: 'Bearer fixture',
     'Content-Type': 'application/json',

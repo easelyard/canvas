@@ -341,7 +341,7 @@ test('the HTTP API creates herdr resources without a name, but renames only to o
   t.after(() => store.close())
   store.put('connection', connection)
   const { id } = store.put('runtime', { ...runtime, connectionId: connection.id })
-  store.addSession('creation-fixture')
+  store.access.addSession('creation-fixture')
   const app = createApp(
     store,
     { username: 'fixture', passwordHash: 'unused' },

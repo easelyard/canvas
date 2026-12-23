@@ -19,7 +19,7 @@ export async function receiveFile(
     void reader?.cancel().catch(() => {})
   }
   const check = () => {
-    if (!store.hasSession(session) || !valid()) abort()
+    if (!store.access.hasSession(session) || !valid()) abort()
   }
   request.signal.addEventListener('abort', abort, { once: true })
   store.on('sessions', check)

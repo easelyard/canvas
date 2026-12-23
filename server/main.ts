@@ -160,11 +160,11 @@ const downloads = new OpenDownloadService({
     const recipient = await terminals.downloadRecipient(terminalId)
     const socket = recipient?.socket
     const sessionId = socket && channels.get(socket)?.session
-    return socket && sessionId && store.hasSession(sessionId)
+    return socket && sessionId && store.access.hasSession(sessionId)
       ? {
           socket,
           sessionId,
-          isCurrent: () => store.hasSession(sessionId) && recipient!.isCurrent(),
+          isCurrent: () => store.access.hasSession(sessionId) && recipient!.isCurrent(),
         }
       : undefined
   },
@@ -239,7 +239,7 @@ let stopping = false
 /** Ends a socket whose session ended; true if it did. */
 function endExpired(ws: WebSocket) {
   const session = socketSessions.get(ws)
-  if (session === undefined || store.hasSession(session)) return false
+  if (session === undefined || store.access.hasSession(session)) return false
   ws.close(1008, 'Session expired')
   ws.terminate()
   return true
@@ -289,7 +289,7 @@ function serveConnectSocket(ws: WebSocket) {
     if (!connection) {
       if (frame.type !== 'auth' || typeof frame.token !== 'string')
         return ws.close(1008, 'Authentication required')
-      connection = store.connectionForToken(frame.token)
+      connection = store.access.connectionForToken(frame.token)
       if (!connection) return ws.close(1008, 'Connection token rejected')
       machineSockets.set(ws, connection.id)
       timer.refresh()
@@ -402,7 +402,7 @@ const upgrade = (
     const link = new TerminalSocket(ws, socket)
     authenticateWebSocket(
       ws,
-      (token) => store.hasSession(token),
+      (token) => store.access.hasSession(token),
       (token) => {
         let captureBase: string | undefined
         try {
@@ -458,7 +458,7 @@ function openWindowChannel(
   channels.set(channel, { session, captureBase })
   channel.once('close', () => uploads.disconnected(channel))
   channel.on('message', (message) => {
-    if (!store.hasSession(session)) return
+    if (!store.access.hasSession(session)) return
     const id = message.id
     if (message.type === 'upload-begin') {
       if (current())

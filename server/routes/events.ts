@@ -91,7 +91,7 @@ export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {
     }
   }
   const checkSession = () => {
-    if (!store.hasSession(session)) {
+    if (!store.access.hasSession(session)) {
       close(true)
       return false
     }

@@ -28,8 +28,8 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-remove-')),
     store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
-  store.addSession('first')
-  store.addSession('other')
+  store.access.addSession('first')
+  store.access.addSession('other')
   const connection = createTestConnection(store, { name: 'Native' })
   const runtime = createTestRuntime(store, connection)
   const terminal: CanvasNode = {
@@ -183,12 +183,12 @@ test('deleted canvas, connection, replaced endpoint, native close and revoked se
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'other-host' })
       if (mutation === 'native-close') f.store.removeTerminal(f.terminal.id)
       if (mutation === 'session') {
-        f.store.removeSession('first')
-        f.store.addSession('first')
+        f.store.access.removeSession('first')
+        f.store.access.addSession('first')
       }
       if (mutation === 'other-sessions') {
-        f.store.removeOtherSessions('other')
-        f.store.addSession('first')
+        f.store.access.removeOtherSessions('other')
+        f.store.access.addSession('first')
       }
       assert.equal((await f.undo(result.undo!.token)).status, 404)
       assert(!f.current().nodes.some((node) => node.id === f.terminal.id))

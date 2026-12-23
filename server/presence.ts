@@ -79,7 +79,8 @@ export class Presence {
   update(session: string, report: DeviceReport) {
     const { pageKey, profile, sequence, view, interaction } = report
     const stream = this.streams.get(pageKey)
-    if (!stream || stream.session !== session || !this.store.hasSession(session)) return false
+    if (!stream || stream.session !== session || !this.store.access.hasSession(session))
+      return false
     if (sequence && sequence <= stream.sequence) return true
     const device = profile ?? stream.profile
     if (!device) return false

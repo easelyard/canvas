@@ -121,8 +121,8 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       },
     ],
   })
-  store.addSession('authenticated-session')
-  store.addSession('other-session')
+  store.access.addSession('authenticated-session')
+  store.access.addSession('other-session')
   const observations = {
     uploadedBytes: 0,
     aborted: 0,
@@ -220,7 +220,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       if (!owner) {
         if (frame.type !== 'auth' || typeof frame.token !== 'string')
           return socket.close(1008, 'Authentication required')
-        owner = store.connectionForToken(frame.token)
+        owner = store.access.connectionForToken(frame.token)
         if (!owner) return socket.close(1008, 'Connection token rejected')
         timer.refresh()
         return
@@ -248,7 +248,7 @@ async function fixture(t: TestContext, options: FixtureOptions = {}) {
       resolve()
     })
   })
-  const token = store.issueConnectionToken(connection.id)
+  const token = store.access.issueConnectionToken(connection.id)
   await saveConfig(
     { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },
     join(config, 'canvas', 'connect.json'),

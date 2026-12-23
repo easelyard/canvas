@@ -69,7 +69,7 @@ export const windowsApi = new Hono<AppEnv>()
     const session = c.var.session
     store.requireTerminal(c.req.param('terminalId'))
     const result = await terminals.paneMap(c.req.param('terminalId'))
-    if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+    if (!store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return result ? c.json(result) : c.json({ error: 'Open this window first' }, 409)
   })
   .post(`${terminalPath}/working-directory`, validateTerminalParams, async (c) => {
@@ -86,7 +86,7 @@ export const windowsApi = new Hono<AppEnv>()
     const authority = await editorAuthority(connection)
       .then(sanitizeEditorAuthority)
       .catch(() => undefined)
-    if (!store.hasSession(c.var.session)) return c.json({ error: 'Please sign in' }, 401)
+    if (!store.access.hasSession(c.var.session)) return c.json({ error: 'Please sign in' }, 401)
     if (!store.terminal(terminalId)) return c.json({ error: 'Terminal changed' }, 409)
     return c.json({ path, authority })
   })
@@ -104,7 +104,7 @@ export const windowsApi = new Hono<AppEnv>()
       .strict()
       .parse(await c.req.json())
     const result = await terminals.paneContext(c.req.param('terminalId'), point)
-    if (!store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+    if (!store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
     return c.json({ pane: result || null })
   })
   .post(`${terminalPath}/pane-action`, validateTerminalParams, async (c) => {
@@ -121,7 +121,7 @@ export const windowsApi = new Hono<AppEnv>()
     const authorized = () => {
       const current = store.resolveRuntime(terminal.id)?.runtime
       return (
-        store.hasSession(session) &&
+        store.access.hasSession(session) &&
         !!store.terminal(terminalId) &&
         !!current &&
         connectionKey(current) === connection

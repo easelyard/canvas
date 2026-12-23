@@ -34,7 +34,7 @@ async function fixture(t: TestContext) {
       return pane ? (pane.paneId === 'other' ? '/other' : undefined) : '/current'
     },
   } as unknown as TerminalManager)
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const ask = (layout: unknown) =>
     app.request(`http://localhost/api/terminals/${id}/pane-context`, {
       method: 'POST',

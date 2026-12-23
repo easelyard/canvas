@@ -21,7 +21,7 @@ function fixture(t: TestContext) {
   let store = new Store(path)
   const assets = new AssetStore(directory, store)
   let app = createApp(store, account, terminals, { assets })
-  store.addSession('fixture-session')
+  store.access.addSession('fixture-session')
   t.after(async () => {
     await assets.close()
     store.close()

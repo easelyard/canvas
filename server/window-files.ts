@@ -49,7 +49,7 @@ export class WindowFileService {
     return (
       !!resolved &&
       connectionKey(resolved.runtime) === access.runtimeKey &&
-      this.options.store.hasSession(access.sessionId)
+      this.options.store.access.hasSession(access.sessionId)
     )
   }
 
@@ -64,7 +64,7 @@ export class WindowFileService {
     signal: AbortSignal,
     task: (signal: AbortSignal, current: () => void) => Promise<T>,
   ): Promise<T> {
-    if (!this.options.store.hasSession(sessionId)) throw new Error('Please sign in')
+    if (!this.options.store.access.hasSession(sessionId)) throw new Error('Please sign in')
     const runtime = this.options.store.requireRuntime(runtimeId).runtime
     const access = { sessionId, runtimeId, runtimeKey: connectionKey(runtime) }
     if (

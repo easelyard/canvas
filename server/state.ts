@@ -5,13 +5,14 @@ import { isSystemCanvas, systemCanvases, MAX_CANVAS_ITEMS } from '../shared/syst
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { hash, randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import { newId, type TerminalRef } from '../shared/ids.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { defaultWindowSize, normalTerminalGrid } from '../shared/window-size.ts'
 import { settingsPatchSchema, settingsSchema, type SettingsPatch } from './settings.ts'
+import { AccessRecords, ACCESS_SCHEMA } from './access-records.ts'
 import { AssetRecords, ASSET_BLOB_OWNER, ASSET_SCHEMA } from './asset-records.ts'
 import { AutomationRecords, AUTOMATION_SCHEMA } from './automation-records.ts'
 import { safeFilename } from './assets.ts'
@@ -69,14 +70,13 @@ interface RemovedCard {
   expiresAt: number
   restored: boolean
 }
-const credentialHash = (value: string) => hash('sha256', value)
-
 export class Store extends EventEmitter {
   db: DatabaseSync
   readonly presence: Presence
   readonly instanceId = randomUUID()
   revision = 0
   private removals = new Map<string, RemovedCard>()
+  readonly access: AccessRecords
   readonly assets: AssetRecords
   readonly automation: AutomationRecords
   private readonly directories = new Map<string, DirectorySpace[]>()
@@ -95,9 +95,7 @@ export class Store extends EventEmitter {
       [
         'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON',
         'CREATE TABLE IF NOT EXISTS documents (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))',
-        'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER)',
-        'CREATE TABLE IF NOT EXISTS connection_tokens (connection_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE)',
-        'CREATE TABLE IF NOT EXISTS pairing_codes (connection_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL)',
+        ...ACCESS_SCHEMA,
         // Every stored byte is a content-addressed blob; owners reference its hash.
         'CREATE TABLE IF NOT EXISTS blobs (hash TEXT PRIMARY KEY, size INTEGER NOT NULL CHECK(size >= 0), created_at INTEGER NOT NULL)',
         "CREATE TABLE IF NOT EXISTS canvas_backgrounds (canvas_id TEXT PRIMARY KEY, image_id TEXT NOT NULL UNIQUE, opacity REAL NOT NULL CHECK(opacity >= 0 AND opacity <= 1), blob_hash TEXT NOT NULL REFERENCES blobs(hash), document_kind TEXT NOT NULL DEFAULT 'canvas' CHECK(document_kind = 'canvas'), FOREIGN KEY(document_kind, canvas_id) REFERENCES documents(kind, id) ON DELETE CASCADE)",
@@ -117,10 +115,13 @@ export class Store extends EventEmitter {
     )
     for (const id of systemCanvases) system.run(id, JSON.stringify({ id, name: id, nodes: [] }))
     for (const { id, spaces } of this.list<Directory>('directory')) this.indexDirectory(id, spaces)
+    this.access = new AccessRecords(this)
     this.assets = new AssetRecords(this)
     this.automation = new AutomationRecords(this)
     this.presence = new Presence(this)
-    this.on('sessions', () => this.forgetRemovals((item) => !this.hasSession(item.sessionId)))
+    this.on('sessions', () =>
+      this.forgetRemovals((item) => !this.access.hasSession(item.sessionId)),
+    )
     this.lastRead =
       Number(
         this.db
@@ -334,7 +335,7 @@ export class Store extends EventEmitter {
       this.retireDirectories(
         runtimes.map((r) => r.id),
         () => {
-          this.revokeConnectionCredentials(result.id)
+          this.access.revokeConnection(result.id)
           this.automation.removeConnection(result.id, 'changed')
           this.upsert(kind, result.id, result)
         },
@@ -381,7 +382,7 @@ export class Store extends EventEmitter {
               .map((r) => r.id)
       this.retireDirectories(ids, () => {
         if (kind === 'connection') {
-          this.revokeConnectionCredentials(id)
+          this.access.revokeConnection(id)
           this.automation.removeConnection(id)
           erase.run(kind, id)
         } else this.automation.removeRuntime(id)
@@ -446,7 +447,7 @@ export class Store extends EventEmitter {
     nodeId: string,
     sessionId: string,
   ): CardRemovalResponse<Canvas> | undefined {
-    if (isSystemCanvas(canvasId) || !this.hasSession(sessionId)) return
+    if (isSystemCanvas(canvasId) || !this.access.hasSession(sessionId)) return
     const canvas = this.get<Canvas>('canvas', canvasId)
     if (!canvas) return
     const index = canvas.nodes.findIndex((node) => node.id === nodeId)
@@ -480,7 +481,7 @@ export class Store extends EventEmitter {
       item.canvasId !== canvasId ||
       item.sessionId !== sessionId ||
       item.expiresAt <= Date.now() ||
-      !this.hasSession(sessionId)
+      !this.access.hasSession(sessionId)
     )
       return
     const canvas = this.get<Canvas>('canvas', canvasId)
@@ -1050,62 +1051,6 @@ export class Store extends EventEmitter {
         )
         .run(hash).changes > 0
     )
-  }
-  addSession(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now())
-    this.db.prepare('INSERT INTO sessions VALUES(?,?)').run(id, Date.now() + 7 * 86400000)
-  }
-  issuePairingCode(connectionId: string) {
-    const code = randomBytes(32).toString('base64url')
-    using transaction = this.begin()
-    this.revokeConnectionCredentials(connectionId)
-    this.db
-      .prepare('INSERT INTO pairing_codes VALUES(?,?,?)')
-      .run(connectionId, credentialHash(code), Date.now() + 10 * 60_000)
-    transaction.commit()
-    return code
-  }
-  redeemPairingCode(code: string, existingId?: string) {
-    // Roll back the claim if this machine needs --replace, so the same URL still works.
-    using transaction = this.begin()
-    const row = this.db
-      .prepare('DELETE FROM pairing_codes WHERE code_hash=? AND expires>? RETURNING connection_id')
-      .get(credentialHash(code), Date.now())
-    if (!row) return
-    const connection = this.get<Connection>('connection', String(row.connection_id))
-    if (connection?.transport !== 'connect') return
-    if (existingId && existingId !== connection.id) return 'conflict'
-    const token = this.issueConnectionToken(connection.id)
-    transaction.commit()
-    return { connectionId: connection.id, name: connection.name, token }
-  }
-  issueConnectionToken(connectionId: string): string {
-    const token = randomBytes(32).toString('base64url')
-    this.db
-      .prepare('INSERT OR REPLACE INTO connection_tokens VALUES(?,?)')
-      .run(connectionId, credentialHash(token))
-    return token
-  }
-  connectionForToken(token: string): Connection | undefined {
-    const row = this.db
-      .prepare('SELECT connection_id FROM connection_tokens WHERE token_hash=?')
-      .get(credentialHash(token))
-    return row ? this.get<Connection>('connection', String(row.connection_id)) : undefined
-  }
-  private revokeConnectionCredentials(connectionId: string) {
-    this.db.prepare('DELETE FROM connection_tokens WHERE connection_id=?').run(connectionId)
-    this.db.prepare('DELETE FROM pairing_codes WHERE connection_id=?').run(connectionId)
-  }
-  hasSession(id: string) {
-    return !!this.db.prepare('SELECT id FROM sessions WHERE id=? AND expires>?').get(id, Date.now())
-  }
-  removeSession(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE id=?').run(id)
-    this.emit('sessions')
-  }
-  removeOtherSessions(id: string) {
-    this.db.prepare('DELETE FROM sessions WHERE id != ?').run(id)
-    this.emit('sessions')
   }
   close() {
     this.emit('close')

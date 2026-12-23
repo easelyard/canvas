@@ -56,7 +56,9 @@ export const connectionsApi = new Hono<AppEnv>()
     validateConnection({ ...input, id: 'new' } as Connection)
     const saved = store.put('connection', input)
     return c.json(
-      saved.transport === 'connect' ? { ...saved, code: store.issuePairingCode(saved.id) } : saved,
+      saved.transport === 'connect'
+        ? { ...saved, code: store.access.issuePairingCode(saved.id) }
+        : saved,
       201,
     )
   })
@@ -73,7 +75,7 @@ export const connectionsApi = new Hono<AppEnv>()
     const { id, transport } = getConnection(c.req.param('id'))
     if (transport !== 'connect') return c.json({ error: 'Canvas Connect required' }, 400)
     await terminals.closeConnection(id, () => options.closeOpenCommands?.(id))
-    const code = store.issuePairingCode(id)
+    const code = store.access.issuePairingCode(id)
     options.watchers?.sync()
     return c.json({ code })
   })
@@ -145,7 +147,7 @@ export const connectionsApi = new Hono<AppEnv>()
     )
     options.watchers?.sync()
     if (previous.transport !== 'connect' && updated.transport === 'connect')
-      return c.json({ ...updated, code: store.issuePairingCode(id) })
+      return c.json({ ...updated, code: store.access.issuePairingCode(id) })
     return c.json(updated)
   })
   .delete('/api/connections/:id', async (c) => {

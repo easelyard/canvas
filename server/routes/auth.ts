@@ -33,7 +33,7 @@ export const authPublicApi = new Hono<AppEnv>()
   .get('/api/session', (c) => {
     const { store, account } = c.var.app
     return c.json({
-      authenticated: store.hasSession(bearerToken(c.req.header('authorization'))),
+      authenticated: store.access.hasSession(bearerToken(c.req.header('authorization'))),
       username: account.username,
       server: buildInfo,
     })
@@ -55,9 +55,9 @@ export const authPublicApi = new Hono<AppEnv>()
     }
     loginAttempts.delete(c.var.app)
     const old = bearerToken(c.req.header('authorization'))
-    if (old) store.removeSession(old)
+    if (old) store.access.removeSession(old)
     const token = randomBytes(32).toString('base64url')
-    store.addSession(token)
+    store.access.addSession(token)
     return c.json({
       authenticated: true,
       username: account.username,
@@ -69,7 +69,7 @@ export const authPublicApi = new Hono<AppEnv>()
 
 export const authApi = new Hono<AppEnv>()
   .post('/api/logout', async (c) => {
-    c.var.app.store.removeSession(c.var.session)
+    c.var.app.store.access.removeSession(c.var.session)
     return c.json({ ok: true })
   })
   .patch('/api/account', async (c) => {
@@ -92,7 +92,7 @@ export const authApi = new Hono<AppEnv>()
     }
     options.updateAccount(input.username, input.password)
     loginAttempts.delete(c.var.app)
-    if (input.password !== undefined) store.removeOtherSessions(c.var.session)
+    if (input.password !== undefined) store.access.removeOtherSessions(c.var.session)
     store.emit('account', account.username)
     return c.json({ username: account.username })
   })

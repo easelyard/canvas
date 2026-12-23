@@ -31,8 +31,8 @@ async function fixture(t: TestContext, onChange?: (terminalId: string) => void) 
     store = new Store(join(root, 'state.db'))
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
-  store.addSession('first')
-  store.addSession('other')
+  store.access.addSession('first')
+  store.access.addSession('other')
   const received: Array<{ url: string; headers: IncomingHttpHeaders; body?: string }> = []
   const upstreamSockets = new Set<import('node:net').Socket>()
   const upstream = createServer(async (req, res) => {
@@ -312,7 +312,7 @@ test('capture WebSocket input uses app cookies and closes on account or connecti
   assert.equal(f.received.at(-1)!.headers.cookie, 'session=application-only')
   assert.equal(f.received.at(-1)!.headers.authorization, undefined)
   const closed = once(ws, 'close')
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   await closed
   assert.deepEqual(ended, [lease.id])
   assert.equal((await fetch(lease.publicUrl)).status, 404)
@@ -350,7 +350,7 @@ test('authenticated sessions share capture stop while creator revocation still c
   assert.equal(stopped, 0)
   assert.equal(f.service.stop(lease.id, 'other'), true)
   assert.equal(stopped, 1)
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   assert.equal(ended, 1, 'a preparing launcher is revoked too, before an iframe exists')
   assert.equal(f.service.stop(lease.id, 'first'), false)
   await assert.rejects(lease.ready(), /expired/u)
@@ -569,7 +569,7 @@ test('capture cleanup runs once when its owner also closes the lease from onEnde
     },
   })
   await lease.ready()
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   await tick()
   assert.equal(ended, 1)
   // Ended once, the capture serves nothing; its lease may still be closed again safely.
@@ -621,7 +621,7 @@ test('only explicit static Markdown document navigations select the frontend, wh
   const ordinary = f.prepare({ publicBase, terminalId: f.id('ordinary') })
   await ordinary.ready()
   assert.equal((await navigate(ordinary.publicUrl + 'readme.md')).status, 200)
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   assert.equal(f.service.hasStaticPreview(preview.id), false)
 })
 
@@ -635,14 +635,14 @@ test('capture failures preserve their specific public category', async (t) => {
     await assert.rejects(lease.ready(url), reason('capture-bootstrap-invalid'))
   for (let index = 1; index < 32; index++) f.prepare({ terminalId: f.id(`window-${index}`) })
   assert.throws(() => f.prepare({ terminalId: f.id('overflow') }), reason('capture-limit'))
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   await assert.rejects(lease.ready(), reason('capture-expired'))
   f.store.put('connection', {
     ...f.connection,
     transport: 'ssh',
     target: 'changed.invalid',
   })
-  f.store.addSession('first')
+  f.store.access.addSession('first')
   assert.throws(() => f.prepare(), reason('capture-connection-changed'))
   setMachines({
     stream: async () => {

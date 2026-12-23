@@ -16,8 +16,8 @@ const view = { canvas: { id: 'overview', name: 'Overview' }, width: 840, height:
 test('a stream owns one visible view and sends only changed avatars, even to a slow reader', async (t) => {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.addSession('first')
-  store.addSession('second')
+  store.access.addSession('first')
+  store.access.addSession('second')
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, {
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
   } as unknown as TerminalManager)
@@ -48,7 +48,7 @@ test('a stream owns one visible view and sends only changed avatars, even to a s
   assert.equal(device.avatar, '')
   assert.equal(device.views.length, 1)
   assert.deepEqual(device.recent, [])
-  store.removeOtherSessions('second')
+  store.access.removeOtherSessions('second')
   assert.deepEqual(store.presence.list(), [])
   assert.match(new TextDecoder().decode((await stream.read()).value), /event: unauthorized/)
 })
@@ -56,7 +56,7 @@ test('a stream owns one visible view and sends only changed avatars, even to a s
 test('passive updates cannot take focus and delayed writes cannot reopen a hidden page', (t) => {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.addSession('session')
+  store.access.addSession('session')
   const presence = store.presence
   using first = presence.open('session', () => {})
   using second = presence.open('session', () => {})
@@ -81,7 +81,7 @@ test('history merges only the latest matching target, groups by quiet time and o
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.addSession('session')
+  store.access.addSession('session')
   const presence = store.presence
   using stream = presence.open('session', () => {})
   const visit = (id: string, device = profile) =>

@@ -45,7 +45,7 @@ export class OriginPreviewService {
     const connection = this.store.get<Connection>('connection', origin.connectionId)
     if (
       this.closed ||
-      !this.store.hasSession(session) ||
+      !this.store.access.hasSession(session) ||
       !connection ||
       connectionKey(connection) !== origin.connectionKey
     )

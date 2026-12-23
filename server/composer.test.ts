@@ -53,7 +53,7 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-composer-')),
     store = new Store(join(root, 'canvas.db'))
   const assets = new AssetStore(root, store)
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const connection = createTestRuntime(store, createTestConnection(store))
   const target = { terminalId: store.registerTerminal(connection.id, 'space', 'window-a', 'a') }
   const app = createApp(

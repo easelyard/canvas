@@ -251,7 +251,7 @@ export async function connectFixture(t: TestContext) {
       if (!owner) {
         if (frame.type !== 'auth' || typeof frame.token !== 'string')
           return socket.close(1008, 'Authentication required')
-        owner = store.connectionForToken(frame.token)
+        owner = store.access.connectionForToken(frame.token)
         if (!owner) return socket.close(1008, 'Connection token rejected')
         timer.refresh()
         return
@@ -273,7 +273,7 @@ export async function connectFixture(t: TestContext) {
     socket.once('close', () => clearTimeout(timer))
   })
   await listening(server, endpoint)
-  const token = store.issueConnectionToken(connection.id)
+  const token = store.access.issueConnectionToken(connection.id)
   // This machine is paired with the fixture's Canvas, as `canvas connect pair` would leave it.
   await saveConfig(
     { endpoint: { unix: endpoint }, token, connectionId: connection.id, name: connection.name },

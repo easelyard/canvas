@@ -9,7 +9,7 @@ import type { AppEnv } from './context.ts'
 
 export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   const session = bearerToken(c.req.header('authorization'))
-  if (!c.var.app.store.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
+  if (!c.var.app.store.access.hasSession(session)) return c.json({ error: 'Please sign in' }, 401)
   c.set('session', session)
   return next()
 }

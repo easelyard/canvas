@@ -19,8 +19,8 @@ const blob = `/api/blobs/${'a'.repeat(64)}`
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'canvas-media-')),
     store = new Store(join(dir, 'state.db'))
-  store.addSession('owner')
-  store.addSession('other')
+  store.access.addSession('owner')
+  store.access.addSession('other')
   const bytes = Buffer.from('%PDF-1.7\nfixture\n%%EOF\n')
   const app = createApp(
     store,
@@ -157,7 +157,7 @@ test('media tickets authorize exact objects and stream reusable PDF range, previ
   const attachment = await f.call(download.url, 'GET', undefined, { Authorization: '' })
   assert.match(attachment.headers.get('content-disposition')!, /^attachment/u)
   await attachment.body?.cancel()
-  f.store.removeSession('owner')
+  f.store.access.removeSession('owner')
   assert.equal((await f.call(url, 'GET', undefined, { Authorization: '' })).status, 404)
 })
 
@@ -193,7 +193,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
   const directory = await mkdtemp(join(tmpdir(), 'canvas-seek-')),
     store = new Store(join(directory, 'state.db'))
   const assets = new AssetStore(directory, store)
-  store.addSession('owner')
+  store.access.addSession('owner')
   t.after(async () => {
     await assets.close()
     store.close()
@@ -264,7 +264,7 @@ test('file ticket ranges seek directly while HEAD and invalid ranges read no fil
   await sleep(20)
   assert.equal(stream.destroyed, true, 'cancellation closes the selected file stream')
   assert(stream.bytesRead < bytes.length - 1700000)
-  store.removeSession('owner')
+  store.access.removeSession('owner')
   assert.equal(await bytesRead(async () => assert.equal((await get('bytes=-11')).status, 404)), 0)
 })
 

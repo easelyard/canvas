@@ -160,7 +160,7 @@ export class Machines {
     const config = {
       connectionId: connection.id,
       name: connection.name,
-      token: this.options.store.issueConnectionToken(connection.id),
+      token: this.options.store.access.issueConnectionToken(connection.id),
     }
     const env = commandEnvironment()
     const address = `${this.options.host}:${this.options.port}`

@@ -676,7 +676,7 @@ test('the page revokes a grant as the page lists it', async (t) => {
   const f = await fixture(t)
   const session = await f.start()
   f.store.automation.grant(session, target(f, 'docs'), 'read')
-  f.store.addSession('fixture')
+  f.store.access.addSession('fixture')
   const app = createApp(
     f.store,
     { username: 'fixture', passwordHash: 'unused' },
@@ -900,7 +900,7 @@ test('workspace: explicit management covers only the new canvas, and undo preser
   )
   await invoke('canvases', 'take', id)
   await invoke('canvases', 'layout', id, '--cards', JSON.stringify([{ id: a, x: 200 }]))
-  f.store.addSession('browser')
+  f.store.access.addSession('browser')
   const removal = f.store.removeCard(id, a, 'browser')!
   f.store.restoreCard(id, removal.undo!.token, 'browser')
   const { canvas: restored } = await invoke('canvases', 'show', id)
@@ -1046,7 +1046,7 @@ test('workspace: a device history approval does not grant live views or survive 
   const run = (...args: string[]) => f.run(args)
   const session = await f.start()
   const id = 'cvd_111111111111'
-  f.store.addSession('browser')
+  f.store.access.addSession('browser')
   using page = f.store.presence.open('browser', () => {})
   const canvas = { id: 'overview', name: 'Overview' }
   const note = { kind: 'note', id: 'cvn_111111111111', name: 'Private' } as const

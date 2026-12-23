@@ -14,7 +14,7 @@ const account = { username: 'test', passwordHash: hashPassword(password) }
 function fixture(t: TestContext) {
   const store = new Store(':memory:')
   t.after(() => store.close())
-  store.addSession('browser')
+  store.access.addSession('browser')
   const closed: string[] = []
   const close = async (id: string, afterClose?: () => Promise<void>) => {
     closed.push(id)
@@ -162,7 +162,7 @@ test('Canvas Connect exchanges a single-use pairing code for a machine token', a
   const paired = await create({ name: 'Paired', transport: 'connect' })
   assert.match(paired.code, /^[A-Za-z0-9_-]{43}$/u)
   assert.equal(paired.token, undefined)
-  assert.equal(f.store.connectionForToken(paired.code), undefined)
+  assert.equal(f.store.access.connectionForToken(paired.code), undefined)
   const local = await create({ name: 'Local', transport: 'local' })
   const ssh = await create({ name: 'SSH', transport: 'ssh', target: 'ssh://fixture@host.example' })
   for (const connection of [local, ssh])
@@ -170,7 +170,7 @@ test('Canvas Connect exchanges a single-use pairing code for a machine token', a
 
   assert.equal((await claim(paired.code, local.id)).status, 409)
   const { token } = await (await claim(paired.code)).json()
-  assert.equal(f.store.connectionForToken(token)?.id, paired.id)
+  assert.equal(f.store.access.connectionForToken(token)?.id, paired.id)
   assert.equal((await claim(paired.code)).status, 401)
   assert.equal((await claim(token)).status, 401)
   assert.equal(
@@ -181,13 +181,13 @@ test('Canvas Connect exchanges a single-use pairing code for a machine token', a
 
   const path = `/connections/${paired.id}`
   const pending = await f.json(`${path}/reset-pairing`, 'POST')
-  assert.equal(f.store.connectionForToken(token), undefined)
+  assert.equal(f.store.access.connectionForToken(token), undefined)
   const next = await f.json(`${path}/reset-pairing`, 'POST')
   assert.equal((await claim(pending.code)).status, 401)
   const replacement = await (await claim(next.code, paired.id)).json()
-  assert.equal(f.store.connectionForToken(replacement.token)?.id, paired.id)
+  assert.equal(f.store.access.connectionForToken(replacement.token)?.id, paired.id)
   await f.json(path, 'DELETE')
-  assert.equal(f.store.connectionForToken(replacement.token), undefined)
+  assert.equal(f.store.access.connectionForToken(replacement.token), undefined)
 
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const moved = await f.json(`/connections/${local.id}`, 'PATCH', { transport: 'connect' })

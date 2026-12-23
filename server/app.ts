@@ -88,7 +88,10 @@ export function createApp(
     const { connectionId } = z
       .object({ connectionId: z.string().min(1).optional() })
       .parse(await c.req.json())
-    const paired = store.redeemPairingCode(bearerToken(c.req.header('authorization')), connectionId)
+    const paired = store.access.redeemPairingCode(
+      bearerToken(c.req.header('authorization')),
+      connectionId,
+    )
     if (!paired) return c.json({ error: 'Pairing code is invalid or expired' }, 401)
     if (paired === 'conflict') return c.json({ error: 'Machine already paired' }, 409)
     return c.json(paired)

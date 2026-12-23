@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
     {} as TerminalManager,
     { assets },
   )
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const request = (path: string, method = 'GET', body?: unknown) =>
     app.request(`http://localhost${path}`, {
       method,

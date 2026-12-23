@@ -38,7 +38,7 @@ async function fixture(t: TestContext) {
     } as unknown as TerminalManager,
     { assets: files },
   )
-  store.addSession('owner')
+  store.access.addSession('owner')
   t.after(async () => {
     await files.close()
     store.close()

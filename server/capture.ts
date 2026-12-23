@@ -110,7 +110,7 @@ export class CaptureService {
   prepareCapture(connection: Connection, options: CapturePreparation): CaptureLease {
     if (this.closed)
       throw new CaptureError('capture-stopping', 'Canvas capture service is stopping')
-    if (!this.store.hasSession(options.session))
+    if (!this.store.access.hasSession(options.session))
       throw new CaptureError('capture-sign-in', 'Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
     const terminal = options.terminalId && this.store.terminal(options.terminalId)
@@ -217,7 +217,7 @@ export class CaptureService {
     return (
       !this.closed &&
       this.captures.get(capture.id) === capture &&
-      this.store.hasSession(capture.session) &&
+      this.store.access.hasSession(capture.session) &&
       (capture.terminalId === undefined || !!this.store.terminal(capture.terminalId)) &&
       !!connection &&
       connectionKey(connection) === capture.connectionKey
@@ -254,7 +254,7 @@ export class CaptureService {
     const capture = this.captures.get(id)
     if (
       !capture ||
-      !this.store.hasSession(session) ||
+      !this.store.access.hasSession(session) ||
       (!capture.terminalId && capture.session !== session) ||
       !this.valid(capture)
     )

@@ -164,7 +164,7 @@ async function fixture(
     } as unknown as TerminalManager,
     { assets, recordings },
   )
-  store.addSession('owner')
+  store.access.addSession('owner')
   t.after(async () => {
     await recordings.close()
     await assets.close()

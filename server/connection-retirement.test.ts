@@ -53,7 +53,7 @@ for (const method of ['PATCH', 'DELETE'] as const)
       store.close()
     })
     const key = setup(store)
-    store.addSession('fixture')
+    store.access.addSession('fixture')
     const cleaning = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>()
     t.after(() => release.resolve())
@@ -122,7 +122,7 @@ test('failed connection cleanup retains configuration and releases the retiremen
     store.close()
   })
   const key = setup(store)
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   const app = createApp(store, { username: 'fixture', passwordHash: 'unused' }, manager, {
     closeOpenCommands: async () => {
       throw new Error('Fixture cleanup failed')

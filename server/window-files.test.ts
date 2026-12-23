@@ -60,8 +60,8 @@ async function fixture(
     assets = new AssetStore(root, store)
   const connection = createTestConnection(store)
   const runtime = createTestRuntime(store, connection)
-  store.addSession('first-session')
-  store.addSession('other-session')
+  store.access.addSession('first-session')
+  store.access.addSession('other-session')
   const terminalId = store.registerTerminal(runtime.id, 'space', 'window', 'Build')
   const downloads = new OpenDownloadService({
     createUpload: (input) => assets.begin(input),
@@ -365,7 +365,7 @@ test('a pending pane map is refused after logout or a changed connection', async
         headers: { Authorization: 'Bearer first-session' },
       })
       await sleep(10)
-      if (cause === 'logout') f.store.removeSession('first-session')
+      if (cause === 'logout') f.store.access.removeSession('first-session')
       else
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       release()
@@ -542,7 +542,7 @@ test('a request, session or connection that ends aborts its file transfer and le
       )
       await ready
       if (cause === 'request') controller.abort()
-      else if (cause === 'logout') f.store.removeSession('first-session')
+      else if (cause === 'logout') f.store.access.removeSession('first-session')
       else
         f.store.put('connection', { ...f.connection, transport: 'ssh', target: 'changed.invalid' })
       await assert.rejects(pending)

@@ -33,8 +33,8 @@ async function fixture(t: TestContext, prepare: Prepare = passedThrough, now?: (
     transport: 'local',
   }
   store.put('connection', connection)
-  store.addSession('first')
-  store.addSession('second')
+  store.access.addSession('first')
+  store.access.addSession('second')
   const service = new UrlForwardService(store, now)
   setMachines({
     stream: (_connection: Connection, request: { host: string; port: number }) => prepare(request),
@@ -241,7 +241,7 @@ test('WebSocket proxy echoes frames, strips parent credentials and closes both e
   assert.equal(target.received[0]!.headers.cookie, undefined)
   assert.equal(target.received[0]!.headers.authorization, undefined)
   const closed = once(ws, 'close')
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   await closed
   await until(() => target.wsServer.clients.size === 0)
   assert.equal((await fetch(f.base + opened.url)).status, 404)
@@ -265,7 +265,7 @@ test("each request opens its own machine stream, and revocation closes the ownin
   await until(() => target.received.length === 1)
   await (await fetch(f.base + second.url)).text()
   assert.equal(prepared, 2)
-  f.store.removeSession('first')
+  f.store.access.removeSession('first')
   // The pending request loses its stream; the other session's finished request was its own.
   assert((await pending) instanceof Error)
   await until(() => closed === 1)

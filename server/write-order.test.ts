@@ -20,7 +20,7 @@ function fixture(t: TestContext) {
     closeAll: async () => {},
     notifications: { subscribe: () => ({ [Symbol.dispose]() {} }) },
   } as unknown as TerminalManager)
-  store.addSession('test')
+  store.access.addSession('test')
   t.after(() => {
     store.close()
     rmSync(dir, { recursive: true, force: true })

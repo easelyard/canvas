@@ -298,7 +298,7 @@ export const assetsUploadApi = new Hono<AppEnv>().post(
     const controller = new AbortController(),
       abort = () => controller.abort()
     const check = () => {
-      if (!store.hasSession(session)) abort()
+      if (!store.access.hasSession(session)) abort()
     }
     c.req.raw.signal.addEventListener('abort', abort, { once: true })
     store.on('sessions', check)

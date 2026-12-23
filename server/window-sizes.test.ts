@@ -21,7 +21,7 @@ test('terminal presentation dimensions are shared across canvases while position
       await afterClose?.()
     },
   } as unknown as TerminalManager)
-  store.addSession('test')
+  store.access.addSession('test')
   t.after(() => {
     store.close()
     rmSync(dir, { recursive: true, force: true })

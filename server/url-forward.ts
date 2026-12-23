@@ -82,7 +82,7 @@ export class UrlForwardService {
   }
   open(connection: Connection, value: unknown, session: string): OpenedUrl {
     if (this.closed) throw new Error('Web service closed')
-    if (!this.store.hasSession(session)) throw new Error('Please sign in')
+    if (!this.store.access.hasSession(session)) throw new Error('Please sign in')
     const current = this.store.get<Connection>('connection', connection.id)
     if (!current || connectionKey(current) !== connectionKey(connection))
       throw new Error('Connection changed')
@@ -123,7 +123,7 @@ export class UrlForwardService {
   private valid(grant: Grant) {
     const connection = this.store.get<Connection>('connection', grant.connectionId)
     return (
-      this.store.hasSession(grant.session) &&
+      this.store.access.hasSession(grant.session) &&
       !!connection &&
       connectionKey(connection) === grant.connectionKey &&
       (grant.open.size > 0 || this.now() - grant.used < IDLE)

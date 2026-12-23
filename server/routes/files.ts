@@ -104,7 +104,7 @@ function mediaState(app: RouteContext): MediaState {
   const state: MediaState = {
     readers,
     tickets: new MediaTickets(
-      (session) => app.store.hasSession(session),
+      (session) => app.store.access.hasSession(session),
       (path, session, download) => readers.read(path, session, download),
       app.origins,
     ),

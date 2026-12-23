@@ -382,7 +382,7 @@ test('connection renames preserve active uploads and future uploads from the sam
     rmSync(root, { recursive: true, force: true })
   })
   store.put('connection', f.connection)
-  store.addSession('session-a')
+  store.access.addSession('session-a')
   let closed = 0
   const app = createApp(
     store,

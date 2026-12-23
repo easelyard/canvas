@@ -64,7 +64,7 @@ test('navigation order API validates one category and shares changes without tou
     store.close()
     rmSync(directory, { recursive: true, force: true })
   })
-  store.addSession('fixture')
+  store.access.addSession('fixture')
   for (const id of ['a', 'b']) store.put<Canvas>('canvas', { id, name: id, nodes: [] })
   const before = store.list<Canvas>('canvas')
   const app = createApp(

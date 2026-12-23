@@ -76,8 +76,8 @@ test('account changes require the current password, keep the caller and revoke p
   const initial = JSON.parse(saved()).initialPassword
   const store = new Store(join(root, 'state.db'))
   t.after(() => store.close())
-  store.addSession('caller')
-  store.addSession('peer')
+  store.access.addSession('caller')
+  store.access.addSession('peer')
   const app = createApp(store, accounts.account, {} as TerminalManager, {
     updateAccount: (username, password) => accounts.update(username, password),
   })
@@ -99,19 +99,19 @@ test('account changes require the current password, keep the caller and revoke p
   assert.equal((await change(initial, undefined, '')).status, 401)
   assert.equal((await change('wrong-password')).status, 403)
   assert.equal(saved(), before)
-  assert(store.hasSession('caller') && store.hasSession('peer'))
+  assert(store.access.hasSession('caller') && store.access.hasSession('peer'))
 
   let notifications = 0
   store.on('account', () => notifications++)
   const rename = await change(initial)
   assert.equal(rename.status, 200)
   assert.deepEqual(await rename.json(), { username: 'renamed' })
-  assert(store.hasSession('peer'), 'a name change does not disconnect other devices')
+  assert(store.access.hasSession('peer'), 'a name change does not disconnect other devices')
   assert(!('initialPassword' in JSON.parse(saved())))
 
   assert.equal((await change(initial, 'fixture-new-password')).status, 200)
-  assert(store.hasSession('caller'))
-  assert(!store.hasSession('peer'))
+  assert(store.access.hasSession('caller'))
+  assert(!store.access.hasSession('peer'))
   assert.equal(notifications, 2)
   const session = await (await call('/api/session', 'GET')).json()
   assert.equal(session.username, 'renamed')

@@ -71,8 +71,8 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
   const root = await mkdtemp(join(tmpdir(), 'canvas-origin-preview-'))
   const store = new Store(join(root, 'canvas.db')),
     assets = new AssetStore(root, store)
-  store.addSession('owner')
-  store.addSession('other')
+  store.access.addSession('owner')
+  store.access.addSession('other')
   const connection: Connection = {
     id: randomUUID(),
     name: 'Preview fixture',
@@ -326,9 +326,9 @@ test('preview detects removed originals, expires on sign-out, and removes durabl
   const started = await f.request(opened.endpoint)
   assert.equal(started.status, 200)
   const preview = (await started.json()) as { url: string }
-  f.store.removeSession('owner')
+  f.store.access.removeSession('owner')
   assert.equal((await fetch(preview.url)).status, 404)
-  f.store.addSession('owner')
+  f.store.access.addSession('owner')
   await rm(f.file)
   // A stopped preview asks the machine again, and the machine no longer has the original.
   const failed = f.request(opened.endpoint)
