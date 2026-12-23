@@ -10,7 +10,7 @@ import {
 } from '../../composables/workspace/membership-actions'
 
 // The canvases a card is on: every card's Canvases, and a window's row in Connections, open this one
-// chooser, opened by the shell inside the scene it needs.
+// chooser.
 const props = defineProps<{ target: MembershipTarget }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -20,12 +20,7 @@ const membership = useMembership(scene)
 </script>
 
 <template>
-  <UModal
-    :open="true"
-    :title="t('app.canvases')"
-    :ui="{ content: '[--dialog-width:28rem]' }"
-    @update:open="(open: boolean) => !open && emit('close')"
-  >
+  <UModal :title="t('app.canvases')" :ui="{ content: '[--dialog-width:28rem]' }">
     <template #body>
       <ul v-if="workspace.canvases.length" class="membership-list">
         <li v-for="canvas in workspace.canvases" :key="canvas.id">

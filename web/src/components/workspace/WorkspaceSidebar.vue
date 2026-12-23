@@ -8,8 +8,10 @@ import { apiRevision } from '../../api/api'
 import CanvasControls from '../canvas/CanvasControls.vue'
 import BrandMark from '../BrandMark.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import AccountDialog from '../instances/AccountDialog.vue'
 import InstancePicker from '../instances/InstancePicker.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
+import { ask } from '../../composables/dialogs'
 import { notify } from '../../composables/notify'
 import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -286,7 +288,7 @@ async function newCanvas() {
         v-model:menu-open="shell.accountMenuOpen"
         :username="session.username"
         :before-change="session.canLeave"
-        @account="shell.accountOpen = true"
+        @account="ask(AccountDialog)"
         @sign-out="session.logout().catch(notify.error)"
       />
       <UButton

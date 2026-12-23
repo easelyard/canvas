@@ -1,32 +1,39 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
-import UModal from '../CanvasModal.vue'
 import ErrorAlert from '../ErrorAlert.vue'
+import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USlider from '@nuxt/ui/components/Slider.vue'
+import { isSystemCanvas } from '../../../../shared/system-canvases'
 import { api, segment, write } from '../../api/api'
-import type { Canvas } from '../../api/types'
+import { useSubmit } from '../../composables/submit'
 import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
+import { useWorkspaceStore } from '../../stores/workspace'
 
+// The background of one canvas, a system canvas included.
+const props = defineProps<{ canvasId: string }>()
+const emit = defineEmits<{ close: [] }>()
 const { t, n } = useI18n()
-
-const props = defineProps<{ canvas: Canvas }>()
-const emit = defineEmits<{ close: []; saved: [canvas: Canvas] }>()
+const workspace = useWorkspaceStore()
+const { busy, error, run } = useSubmit()
+const canvas = computed(() => workspace.canvases.find((canvas) => canvas.id === props.canvasId))
+const background = computed(() =>
+  isSystemCanvas(props.canvasId)
+    ? workspace.systemBackgrounds[props.canvasId]
+    : canvas.value?.background,
+)
 const picker = useTemplateRef('picker')
 const chooseButton = useTemplateRef('chooseButton')
-const file = ref<File | null>(null)
+const file = shallowRef<File>()
 const objectUrl = ref('')
 const removed = ref(false)
-const opacity = ref(props.canvas.background?.opacity ?? 0.35)
-const saving = ref(false)
+const opacity = ref(background.value?.opacity ?? 0.35)
 const inspecting = ref(false)
-const error = ref<string | Error>('')
 let selection = 0
-let disposed = false
-const { url: backgroundUrl } = useBackgroundUrl(() => props.canvas.background?.url)
+const { url: backgroundUrl } = useBackgroundUrl(() => background.value?.url)
 const preview = computed(() => (removed.value ? '' : objectUrl.value || backgroundUrl.value))
 const opacityLabel = computed(() =>
   n(opacity.value, { style: 'percent', maximumFractionDigits: 0 }),
@@ -34,8 +41,14 @@ const opacityLabel = computed(() =>
 const changed = computed(
   () =>
     !!file.value ||
-    (!!props.canvas.background &&
-      (removed.value || opacity.value !== props.canvas.background.opacity)),
+    (!!background.value && (removed.value || opacity.value !== background.value.opacity)),
+)
+// A peer deleted the canvas whose background is being edited.
+watch(
+  () => !isSystemCanvas(props.canvasId) && !canvas.value,
+  (deleted) => {
+    if (deleted) emit('close')
+  },
 )
 
 function clearObjectUrl() {
@@ -51,7 +64,7 @@ async function chooseFile(event: Event) {
   error.value = ''
   inspecting.value = false
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(chosen.type)) {
-    error.value = 'panels.background.invalidType'
+    error.value = t('panels.background.invalidType')
     return
   }
   inspecting.value = true
@@ -61,7 +74,7 @@ async function chooseFile(event: Event) {
     image.src = url
     await image.decode()
     if (!image.naturalWidth || !image.naturalHeight) throw new Error()
-    if (disposed || request !== selection) {
+    if (request !== selection) {
       URL.revokeObjectURL(url)
       return
     }
@@ -71,7 +84,7 @@ async function chooseFile(event: Event) {
     removed.value = false
   } catch {
     URL.revokeObjectURL(url)
-    if (!disposed && request === selection) error.value = 'panels.background.unreadable'
+    if (request === selection) error.value = t('panels.background.unreadable')
   } finally {
     if (request === selection) inspecting.value = false
   }
@@ -79,41 +92,28 @@ async function chooseFile(event: Event) {
 function remove() {
   selection++
   clearObjectUrl()
-  file.value = null
+  file.value = undefined
   removed.value = true
   error.value = ''
   inspecting.value = false
 }
 async function save() {
-  if (!changed.value || saving.value || inspecting.value) return
-  saving.value = true
-  error.value = ''
-  const path = `/api/canvases/${segment(props.canvas.id)}/background`
-  try {
-    const canvas = file.value
-      ? await api<Canvas>(`${path}?opacity=${opacity.value}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.value.type },
-          body: file.value,
-        })
-      : await write<Canvas>(
-          path,
-          removed.value ? 'DELETE' : 'PATCH',
-          removed.value ? undefined : { opacity: opacity.value },
-        )
-    emit('saved', canvas)
-    emit('close')
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason : new Error(String(reason))
-  } finally {
-    saving.value = false
-  }
-}
-function close() {
-  if (!saving.value) emit('close')
+  if (!changed.value || inspecting.value) return
+  const path = `/api/canvases/${segment(props.canvasId)}/background`
+  const saved = await run(async () => {
+    if (file.value)
+      await api(`${path}?opacity=${opacity.value}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.value.type },
+        body: file.value,
+      })
+    else if (removed.value) await write(path, 'DELETE')
+    else await write(path, 'PATCH', { opacity: opacity.value })
+    await workspace.sync()
+  })
+  if (saved) emit('close')
 }
 onBeforeUnmount(() => {
-  disposed = true
   selection++
   clearObjectUrl()
 })
@@ -121,10 +121,9 @@ onBeforeUnmount(() => {
 
 <template>
   <UModal
-    :open="true"
     :title="t('panels.background.title')"
-    :dismissible="!saving"
-    :close="{ disabled: saving }"
+    :dismissible="!busy"
+    :close="{ disabled: busy }"
     :ui="{ content: 'background-modal [--dialog-width:30rem]' }"
     :content="{
       onOpenAutoFocus: (event: Event) => {
@@ -132,14 +131,9 @@ onBeforeUnmount(() => {
         chooseButton?.$el?.focus()
       },
     }"
-    @update:open="
-      (value) => {
-        if (!value) close()
-      }
-    "
   >
     <template #body>
-      <div class="flex flex-col gap-4" :aria-busy="saving">
+      <div class="flex flex-col gap-4" :aria-busy="busy">
         <div class="background-preview" :class="{ 'has-image': preview }">
           <img
             v-if="preview"
@@ -156,7 +150,7 @@ onBeforeUnmount(() => {
           accept="image/png,image/jpeg,image/webp"
           tabindex="-1"
           :aria-label="t('panels.background.choose')"
-          :disabled="saving"
+          :disabled="busy"
           @change="chooseFile"
         />
         <div class="flex flex-wrap items-center gap-2">
@@ -167,7 +161,7 @@ onBeforeUnmount(() => {
             size="sm"
             icon="i-lucide-image"
             :loading="inspecting"
-            :disabled="saving"
+            :disabled="busy"
             @click="picker?.click()"
           >
             {{ t(preview ? 'panels.background.change' : 'panels.background.choose') }}
@@ -177,7 +171,7 @@ onBeforeUnmount(() => {
             color="neutral"
             variant="ghost"
             size="sm"
-            :disabled="saving || inspecting"
+            :disabled="busy || inspecting"
             @click="remove"
           >
             {{ t('panels.background.remove') }}
@@ -192,19 +186,19 @@ onBeforeUnmount(() => {
             :max="1"
             :step="0.05"
             size="sm"
-            :disabled="saving"
+            :disabled="busy"
             :aria-label="t('panels.background.opacityLabel')"
             :aria-valuetext="opacityLabel"
           />
         </UFormField>
-        <ErrorAlert v-if="error" :message="error instanceof Error ? error.message : t(error)" />
+        <ErrorAlert :message="error" />
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" :disabled="saving" @click="close">
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">
         {{ t('common.cancel') }}
       </UButton>
-      <UButton :loading="saving" :disabled="!changed || inspecting" @click="save">
+      <UButton :loading="busy" :disabled="!changed || inspecting" @click="save">
         {{ t('common.save') }}
       </UButton>
     </template>

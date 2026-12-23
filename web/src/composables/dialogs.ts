@@ -20,6 +20,8 @@ export interface ActionRequest {
   value?: string
   danger?: boolean
   button: string
+  /** What declining is called, where "Cancel" would not say. */
+  cancel?: string
   submit(value: string): Promise<unknown>
   /** A second way to go on, beside the first: discarding where the first saves, say. */
   alternative?: { button: string; danger?: boolean; submit(): Promise<unknown> }

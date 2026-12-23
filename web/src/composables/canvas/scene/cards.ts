@@ -6,6 +6,7 @@ import { windowLabel } from '../../../utils/workspace/window-title.ts'
 import type { CardRemovalResponse } from '../../../../../shared/card-removal.ts'
 import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
+import { chooseCanvases } from '../../workspace/dialogs.ts'
 import { assetLabel } from '../../files/assets.ts'
 
 /** What a card's controls do: maximize, restore, remove, its canvases and a window's scan. */
@@ -78,11 +79,11 @@ export function useCardActions(scene: CanvasScene) {
   const restore = () =>
     scene.focus.terminal.value ? scene.focus.restoreTerminal() : scene.focus.restoreCard()
   /** Offer the canvases a note or a file is on; a window's own are among its actions. */
-  function chooseCanvases(nodeId: string) {
+  function canvases(nodeId: string) {
     const canvasId = scene.canvas.value?.id
-    if (canvasId) scene.dialogs.canvasMembership({ target: { kind: 'card', canvasId, nodeId } })
+    if (canvasId) void chooseCanvases({ kind: 'card', canvasId, nodeId })
   }
 
-  return { maximize, restore, chooseCanvases, remove, scan }
+  return { maximize, restore, canvases, remove, scan }
 }
 export type CardActions = ReturnType<typeof useCardActions>

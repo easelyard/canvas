@@ -11,6 +11,7 @@ import { useCanvasScene } from '../composables/canvas/scene/scene'
 import { useFeatureHeader } from '../composables/feature/feature-header'
 import { useAutomationEdit } from '../composables/automation/automation'
 import { confirmAction } from '../composables/dialogs'
+import { chooseCanvases } from '../composables/workspace/dialogs'
 import { notify } from '../composables/notify'
 import { noteText } from '../utils/notes/note-document'
 import { noteColor } from '../utils/status'
@@ -99,9 +100,7 @@ useFeatureHeader(() => {
       kind: 'button',
       label: t('app.canvases'),
       icon: 'i-lucide-layout-grid',
-      onClick: () => {
-        shell.membershipTarget = { kind: 'note', nodeId: note.id }
-      },
+      onClick: () => void chooseCanvases({ kind: 'note', nodeId: note.id }),
     },
     more: [
       [
@@ -191,7 +190,7 @@ useFeatureHeader(() => {
             icon="i-lucide-layout-grid"
             :title="t('app.canvases')"
             :aria-label="t('app.canvases')"
-            @click="shell.membershipTarget = { kind: 'note', nodeId: note.id }"
+            @click="chooseCanvases({ kind: 'note', nodeId: note.id })"
           />
         </li>
       </ul>

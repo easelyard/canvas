@@ -46,6 +46,7 @@ function confirm() {
       wrapper: 'min-w-0 pe-9',
       title: '[overflow-wrap:anywhere]',
       description: '[overflow-wrap:anywhere]',
+      footer: 'flex-wrap',
     }"
   >
     <template v-if="label || error" #body>
@@ -72,7 +73,7 @@ function confirm() {
         class="me-auto self-center"
       />
       <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close', false)">
-        {{ t('common.cancel') }}
+        {{ cancel ?? t('common.cancel') }}
       </UButton>
       <UButton
         v-if="alternative"

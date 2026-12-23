@@ -13,9 +13,7 @@ import { urlRequest } from '../composables/terminal/urls.ts'
 import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard.ts'
 import { downloadPreview } from '../composables/files/downloads.ts'
 import { trustedPreviewRequest } from '../composables/files/trusted-preview.ts'
-import type { Canvas } from '../api/types.ts'
 import type { Feature } from './view.ts'
-import type { MembershipTarget } from '../composables/workspace/membership-actions.ts'
 
 /** The Features that have a page of their own over the workspace. */
 export type FeaturePage = Exclude<Feature, 'working-set'>
@@ -39,15 +37,10 @@ export const useShellStore = defineStore('shell', () => {
   const connectionsOpen = ref(false)
   const accountMenuOpen = ref(false)
   const settingsOpen = ref(false)
-  const accountOpen = ref(false)
   /** The window whose screen is being scanned for files and links. */
   const scanTarget = shallowRef<ScanTarget | null>(null)
-  /** The card whose canvases are being chosen; it opens in the scene's own tree, which it needs. */
-  const membershipTarget = shallowRef<MembershipTarget | null>(null)
   const route = useRoute()
   const featurePage = computed(() => route.matched[1]?.name as FeaturePage | undefined)
-  /** The canvas whose background is being edited. */
-  const backgroundCanvas = shallowRef<Canvas | null>(null)
   /** Where Nuxt UI portals overlays: the mounted view's last child, so one layer stacks them. */
   const overlayRoot = shallowRef<HTMLElement>()
   function adoptOverlayRoot(element: unknown) {
@@ -61,10 +54,7 @@ export const useShellStore = defineStore('shell', () => {
     () =>
       overlays.some((overlay) => overlay.isOpen) ||
       settingsOpen.value ||
-      accountOpen.value ||
       !!scanTarget.value ||
-      !!membershipTarget.value ||
-      !!backgroundCanvas.value ||
       accountMenuOpen.value ||
       !!trustedPreviewRequest.value ||
       !!notificationSurface.value ||
@@ -75,12 +65,7 @@ export const useShellStore = defineStore('shell', () => {
   )
   /** A dialog other than Settings is open; notifications shown there cannot navigate away. */
   const dialogOpen = computed(
-    () =>
-      overlays.some((overlay) => overlay.isOpen) ||
-      accountOpen.value ||
-      !!scanTarget.value ||
-      !!membershipTarget.value ||
-      !!backgroundCanvas.value,
+    () => overlays.some((overlay) => overlay.isOpen) || !!scanTarget.value,
   )
 
   function closePanels() {
@@ -100,10 +85,7 @@ export const useShellStore = defineStore('shell', () => {
     closePanels()
     closeAll()
     settingsOpen.value = false
-    accountOpen.value = false
     scanTarget.value = null
-    membershipTarget.value = null
-    backgroundCanvas.value = null
     accountMenuOpen.value = false
     fullscreen.value = false
   })
@@ -118,11 +100,8 @@ export const useShellStore = defineStore('shell', () => {
     connectionsOpen,
     accountMenuOpen,
     settingsOpen,
-    accountOpen,
     scanTarget,
-    membershipTarget,
     featurePage,
-    backgroundCanvas,
     pinnedToasts,
     overlayRoot,
     adoptOverlayRoot,

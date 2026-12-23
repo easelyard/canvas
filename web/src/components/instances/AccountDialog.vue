@@ -5,13 +5,16 @@ import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
-import { api, apiContext, isCurrentApi, ApiError } from '../../api/api'
+import { ApiError, write } from '../../api/api'
 import { activeInstance } from '../../composables/instances/instances'
+import { useSubmit } from '../../composables/submit'
+import { useSessionStore } from '../../stores/session'
 import { formatInstanceLink } from '../../utils/instances/instance-url'
 import InstanceQrShare from './InstanceQrShare.vue'
 
-const props = defineProps<{ username: string }>()
-const emit = defineEmits<{ close: []; saved: [username: string] }>()
+const emit = defineEmits<{ close: [] }>()
+const session = useSessionStore()
+const { busy, error, run } = useSubmit()
 const { t } = useI18n()
 const formId = useId()
 const sharing = ref(false)
@@ -21,78 +24,58 @@ const shareLink = computed(() =>
   formatInstanceLink(new URL(import.meta.env.BASE_URL, location.href).href, {
     base: activeInstance.value.base,
     name: activeInstance.value.name,
-    username: props.username,
+    username: session.username,
   }),
 )
-const name = ref(props.username),
+const name = ref(session.username),
   currentPassword = ref(''),
   password = ref(''),
   confirmation = ref('')
-const saving = ref(false),
-  error = ref('')
 const mismatch = computed(() => confirmation.value && password.value !== confirmation.value)
 const ready = computed(
   () =>
     !!name.value.trim() &&
     !!currentPassword.value &&
     (!password.value || (password.value.length >= 8 && password.value === confirmation.value)) &&
-    (name.value.trim() !== props.username || !!password.value),
+    (name.value.trim() !== session.username || !!password.value),
 )
 async function showShare(value: boolean) {
   sharing.value = value
   await nextTick()
   ;(value ? backButton.value : shareButton.value)?.$el?.focus({ preventScroll: true })
 }
-function close() {
-  if (!saving.value) emit('close')
-}
 async function save() {
-  if (!ready.value || saving.value) return
-  const context = apiContext()
-  saving.value = true
-  error.value = ''
-  try {
-    const result = await api<{ username: string }>(
-      '/api/account',
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          username: name.value.trim(),
-          currentPassword: currentPassword.value,
-          ...(password.value ? { password: password.value } : {}),
-        }),
-      },
-      context,
-    )
-    if (!isCurrentApi(context)) return
-    emit('saved', result.username)
-    emit('close')
-  } catch (reason) {
-    if (!isCurrentApi(context)) return
-    error.value =
-      reason instanceof ApiError && reason.status === 403
-        ? t('account.incorrectPassword')
-        : reason instanceof ApiError && reason.status === 429
-          ? t('common.tooManyAttempts')
-          : t('account.saveFailed')
-  } finally {
-    saving.value = false
-  }
+  if (!ready.value) return
+  const saved = await run(async () => {
+    try {
+      const { username } = await write<{ username: string }>('/api/account', 'PATCH', {
+        username: name.value.trim(),
+        currentPassword: currentPassword.value,
+        ...(password.value ? { password: password.value } : {}),
+      })
+      session.username = username
+    } catch (reason) {
+      const status = reason instanceof ApiError ? reason.status : undefined
+      throw new Error(
+        status === 403
+          ? t('account.incorrectPassword')
+          : status === 429
+            ? t('common.tooManyAttempts')
+            : t('account.saveFailed'),
+        { cause: reason },
+      )
+    }
+  })
+  if (saved) emit('close')
 }
 </script>
 
 <template>
   <UModal
-    :open="true"
     :title="t(sharing ? 'account.shareQr' : 'account.title')"
-    :dismissible="!saving"
-    :close="{ disabled: saving }"
+    :dismissible="!busy"
+    :close="{ disabled: busy }"
     :ui="{ content: 'account-dialog' }"
-    @update:open="
-      (value) => {
-        if (!value) close()
-      }
-    "
   >
     <template #body>
       <InstanceQrShare
@@ -100,7 +83,7 @@ async function save() {
         :link="shareLink"
         :name="activeInstance.name"
         :base="activeInstance.base"
-        :username="username"
+        :username="session.username"
       />
       <form v-else :id="formId" class="account-form" @submit.prevent="save">
         <UFormField :label="t('app.username')" required>
@@ -110,7 +93,7 @@ async function save() {
             autocomplete="username"
             maxlength="200"
             class="w-full"
-            :disabled="saving"
+            :disabled="busy"
           />
         </UFormField>
         <UFormField :label="t('account.currentPassword')" required>
@@ -121,7 +104,7 @@ async function save() {
             autocomplete="current-password"
             maxlength="1024"
             class="w-full"
-            :disabled="saving"
+            :disabled="busy"
           />
         </UFormField>
         <UFormField :label="t('account.newPassword')" :hint="t('app.optional')">
@@ -133,7 +116,7 @@ async function save() {
             minlength="8"
             maxlength="1024"
             class="w-full"
-            :disabled="saving"
+            :disabled="busy"
           />
         </UFormField>
         <UFormField
@@ -149,7 +132,7 @@ async function save() {
             autocomplete="new-password"
             maxlength="1024"
             class="w-full"
-            :disabled="saving"
+            :disabled="busy"
           />
         </UFormField>
         <p v-if="password" class="account-session-hint">{{ t('account.otherSessions') }}</p>
@@ -180,13 +163,13 @@ async function save() {
             class="account-share-button"
             :aria-label="t('account.shareQr')"
             :title="t('account.shareQr')"
-            :disabled="saving"
+            :disabled="busy"
             @click="showShare(true)"
           />
-          <UButton color="neutral" variant="outline" :disabled="saving" @click="close">
+          <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">
             {{ t('common.cancel') }}
           </UButton>
-          <UButton type="submit" :form="formId" :loading="saving" :disabled="!ready">
+          <UButton type="submit" :form="formId" :loading="busy" :disabled="!ready">
             {{ t('common.save') }}
           </UButton>
         </template>

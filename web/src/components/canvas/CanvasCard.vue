@@ -129,7 +129,7 @@ function resizeEnd({ params: { width, height, x, y } }: Resize) {
           v-bind="actions"
           :expanded="!!data.focus"
           :mobile="touchMaximized"
-          @canvases="cards.chooseCanvases(id)"
+          @canvases="cards.canvases(id)"
           @toggle="data.focus ? cards.restore() : cards.maximize(id)"
           @remove="cards.remove(id)"
         >

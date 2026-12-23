@@ -28,8 +28,7 @@ import {
 } from '../../utils/instances/instance-url'
 import { buildTitle } from '../../utils/build-info'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
-import { useOverlay } from '@nuxt/ui/composables/useOverlay'
-import ActionDialog from '../ActionDialog.vue'
+import { ask, confirmAction } from '../../composables/dialogs'
 import DeviceSettings from '../devices/DeviceSettings.vue'
 import { device } from '../../composables/devices/device'
 
@@ -113,10 +112,9 @@ async function change(action: () => void) {
   }
 }
 // Removing forgets this browser's sign-in and preferences for the instance; it asks first.
-const overlay = useOverlay()
-async function confirmRemove() {
+function confirmRemove() {
   const { id, name } = activeInstance.value
-  await overlay.create(ActionDialog, { destroyOnClose: true }).open({
+  void confirmAction({
     title: t('instances.removeTitle'),
     description: name,
     button: t('instances.removeButton'),
@@ -198,9 +196,7 @@ const instanceItems = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('instances.remove'),
       disabled: !!activeInstance.value.builtin,
-      onSelect: (): void => {
-        void confirmRemove()
-      },
+      onSelect: confirmRemove,
     },
   ],
 ])
@@ -212,9 +208,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
           {
             label: t('settings.deviceSettings'),
             icon: 'i-lucide-monitor-smartphone',
-            onSelect: () => {
-              void overlay.create(DeviceSettings, { destroyOnClose: true }).open()
-            },
+            onSelect: () => void ask(DeviceSettings),
           },
           {
             label: t('account.settings'),

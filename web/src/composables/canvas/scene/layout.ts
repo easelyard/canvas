@@ -9,6 +9,7 @@ import {
   segment,
   ApiError,
 } from '../../../api/api.ts'
+import { confirmAction } from '../../dialogs.ts'
 import { inputMode } from '../../mobile-layout.ts'
 import {
   resizeFromDelta,
@@ -45,8 +46,7 @@ export function useCanvasLayout(scene: CanvasScene) {
     selected = ref(''),
     error = ref('')
   /** The unsaved-draft prompt, while a navigation waits for its answer. */
-  const exitOpen = ref(false)
-  let exit: ReturnType<typeof Promise.withResolvers<boolean>> | undefined
+  let exit: Promise<boolean> | undefined
   /** The canvas a drag or resize is in progress on; shared updates wait for it to end. */
   let gesture = ''
   let before: CardBounds[] | undefined
@@ -56,8 +56,6 @@ export function useCanvasLayout(scene: CanvasScene) {
   const snaps = () => !!scene.canvas.value?.snapToGrid
 
   onScopeDispose(edits.guardDraft(() => !!draft.value?.changes.size))
-  // A prompt still open when the view goes away is answered: stay.
-  onScopeDispose(() => exit?.resolve(false))
 
   function endGesture() {
     before = undefined
@@ -288,19 +286,19 @@ export function useCanvasLayout(scene: CanvasScene) {
       discard()
       return Promise.resolve(true)
     }
-    if (exit) return exit.promise
-    exitOpen.value = true
-    const pending = (exit = Promise.withResolvers<boolean>())
-    void pending.promise.finally(() => {
-      if (exit === pending) exit = undefined
-      exitOpen.value = false
+    exit ??= confirmAction({
+      title: t('app.layoutUnsaved'),
+      description: t('app.layoutLeave'),
+      cancel: t('app.layoutStay'),
+      alternative: { button: t('app.layoutDiscard'), submit: async () => discard() },
+      button: t('app.layoutApply'),
+      submit: async () => {
+        if (!(await apply())) throw new Error(error.value)
+      },
     })
-    return pending.promise
-  }
-  async function chooseExit(action: 'apply' | 'discard' | 'stay') {
-    if (action === 'apply' && !(await apply())) return
-    if (action === 'discard') discard()
-    exit?.resolve(action !== 'stay')
+      .then(Boolean)
+      .finally(() => (exit = undefined))
+    return exit
   }
 
   // Switching to keyboard input ends touch editing; the switch waits for the draft's fate.
@@ -341,7 +339,6 @@ export function useCanvasLayout(scene: CanvasScene) {
     busy,
     selected,
     error,
-    exitOpen,
     geometry: (id: string) => draft.value?.geometry(id),
     gesturing: () => !!gesture,
     dragStart,
@@ -355,7 +352,6 @@ export function useCanvasLayout(scene: CanvasScene) {
     discard,
     apply,
     leave,
-    chooseExit,
     /** A canvas switch abandons any gesture in progress. */
     endGesture,
   }

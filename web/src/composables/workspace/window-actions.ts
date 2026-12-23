@@ -7,6 +7,7 @@ import { computed, type ComputedRef } from 'vue'
 import { t } from '../../plugins/i18n.ts'
 import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { keepWindow, useAutomation } from '../automation/automation.ts'
+import { chooseCanvases } from './dialogs.ts'
 import { useDnd } from './dnd.ts'
 import type { CanvasScene } from '../canvas/scene/scene.ts'
 import type { PaneRef } from '../../../../shared/pane-context.ts'
@@ -74,7 +75,7 @@ export function useWindowActions(
       {
         label: t('app.canvases'),
         icon: 'i-lucide-layout-grid',
-        onSelect: () => scene.dialogs.canvasMembership({ target: { kind: 'terminal', ...ref } }),
+        onSelect: () => void chooseCanvases({ kind: 'terminal', ...ref }),
       },
       ...(automation.enabled.value
         ? [

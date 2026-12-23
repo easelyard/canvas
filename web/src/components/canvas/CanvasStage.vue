@@ -15,6 +15,7 @@ import { editConnection } from '../../composables/connections/dialogs'
 import CanvasFileDrop from './CanvasFileDrop.vue'
 import GroupNode from './GroupNode.vue'
 import OverviewCreateNode from './OverviewCreateNode.vue'
+import { addWindows } from '../../composables/workspace/dialogs'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 
 // The graph itself: cards on a pannable surface, with its editor and empty states.
@@ -52,7 +53,7 @@ const empty = computed(() => {
         icon: 'i-lucide-layers',
         onClick: () => {
           const canvas = scene.canvas.value
-          if (canvas) void scene.dialogs.addWindows({ canvas })
+          if (canvas) void addWindows(canvas)
         },
       },
     }

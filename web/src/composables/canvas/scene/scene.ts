@@ -15,8 +15,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { useReducedMotion } from '../../reduced-motion.ts'
-import { addWindows } from '../../workspace/dialogs.ts'
-import type { MembershipTarget } from '../../workspace/membership-actions.ts'
 import { usePresence } from '../../devices/presence.ts'
 import { usePreferencePruning } from '../../workspace/preference-pruning.ts'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
@@ -91,9 +89,6 @@ export interface CanvasScene extends ReturnType<typeof stores> {
     settings(): void
     closeSettings(): void
     scan(target: ScanTarget): void
-    addWindows: typeof addWindows
-    /** Opens the canvases chooser over the scene, where the dialog can reach the scene it needs. */
-    canvasMembership(request: { target: MembershipTarget }): void
   }
   removalUndo: ReturnType<typeof useCardRemovalUndo>
   focus: CardFocus
@@ -161,10 +156,6 @@ export function createCanvasScene(): CanvasScene {
     closeSettings: () => settingsDialog.value?.close(),
     scan(target) {
       shell.scanTarget = target
-    },
-    addWindows,
-    canvasMembership(request) {
-      shell.membershipTarget = request.target
     },
   }
   const pruning = usePreferencePruning(() => scene.removalUndo?.preferences())

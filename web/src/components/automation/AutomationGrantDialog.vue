@@ -9,9 +9,10 @@ import type { AutomationSessionView } from '../../../../shared/automation'
 import { useAssetPage } from '../../composables/files/assets'
 import { levels, objectTitle, saveLevel } from '../../composables/automation/object-access'
 import { objectKinds, type ObjectKind } from '../../../../shared/operations'
-import { notify } from '../../composables/notify'
+import { useSubmit } from '../../composables/submit'
 import { useWorkspaceStore } from '../../stores/workspace'
 import UModal from '../CanvasModal.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
@@ -22,7 +23,7 @@ const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const search = ref('')
 const selected = ref<string[]>([])
-const adding = ref(false)
+const { busy, error, run } = useSubmit()
 const kind = ref<ObjectKind>('terminal')
 const kinds = computed(() => objectKinds.map((value) => ({ value, label: objectTitle(value) })))
 const searchLabel = computed(() =>
@@ -68,18 +69,13 @@ const existing = computed(
     new Set(props.session.terminals.filter((item) => item.access).map((item) => item.terminalId)),
 )
 async function add() {
-  if (adding.value || !selected.value.length) return
-  adding.value = true
-  try {
-    const type = kind.value
-    const access = level.value
+  if (!selected.value.length) return
+  const type = kind.value
+  const access = level.value
+  const saved = await run(async () => {
     for (const id of selected.value) await saveLevel(props.session.id, type, id, access)
-    emit('close')
-  } catch (error) {
-    notify.error(error)
-  } finally {
-    adding.value = false
-  }
+  })
+  if (saved) emit('close')
 }
 </script>
 
@@ -87,8 +83,8 @@ async function add() {
   <UModal
     :open="true"
     :title="t('automation.grantDialog.title')"
-    :dismissible="!adding"
-    :close="{ disabled: adding }"
+    :dismissible="!busy"
+    :close="{ disabled: busy }"
     :ui="{ content: '[--dialog-width:32rem]' }"
     @update:open="
       (v) => {
@@ -97,7 +93,7 @@ async function add() {
     "
   >
     <template #body>
-      <div class="grid min-h-0 gap-3" :inert="adding || undefined">
+      <div class="grid min-h-0 gap-3" :inert="busy || undefined">
         <SegmentedControl v-model="kind" :items="kinds" :label="t('automation.objects')" />
         <UInput
           v-if="kind !== 'asset'"
@@ -133,10 +129,11 @@ async function add() {
             size="sm"
           />
         </template>
+        <ErrorAlert :message="error" />
       </div>
     </template>
     <template #footer>
-      <div class="min-w-0 flex-1" :inert="adding || undefined">
+      <div class="min-w-0 flex-1" :inert="busy || undefined">
         <SegmentedControl
           v-model="level"
           :items="options"
@@ -144,12 +141,12 @@ async function add() {
           class="w-fit max-w-full"
         />
       </div>
-      <UButton color="neutral" variant="outline" :disabled="adding" @click="emit('close')">
+      <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('close')">
         {{ t('common.cancel') }}
       </UButton>
       <UButton
         :disabled="!selected.length"
-        :loading="adding"
+        :loading="busy"
         :label="t('automation.grantDialog.add')"
         @click="add"
       />

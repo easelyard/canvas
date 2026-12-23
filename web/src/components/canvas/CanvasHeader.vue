@@ -12,7 +12,7 @@ import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { confirmAction } from '../../composables/dialogs'
 import { editConnection } from '../../composables/connections/dialogs'
-import { editCanvasName } from '../../composables/workspace/dialogs'
+import { addWindows, editBackground, editCanvasName } from '../../composables/workspace/dialogs'
 import { layoutOwner } from '../../stores/edits'
 import { isTerminalNode } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
@@ -113,17 +113,10 @@ const toggle = (label: string, icon: string, model: 'minimap' | 'navigation') =>
     view[model] = checked
   },
 })
-function editBackground() {
-  const kind = scene.kind.value
-  shell.backgroundCanvas =
-    kind === 'custom'
-      ? (scene.canvas.value ?? null)
-      : {
-          id: kind,
-          name: workspace.canvasName(kind),
-          nodes: [],
-          background: workspace.systemBackgrounds[kind],
-        }
+async function chooseBackground() {
+  await editBackground(scene.route.canvasId.value)
+  await nextTick()
+  menuTrigger.value?.$el.focus()
 }
 async function deleteCanvas() {
   const canvas = scene.canvas.value
@@ -161,7 +154,7 @@ const dndItem = computed<DropdownMenuItem>(() => ({
 /** The picker adds to the canvas being shown; it no longer asks which canvas that is. */
 function openAddWindows() {
   const canvas = scene.canvas.value
-  if (canvas) void scene.dialogs.addWindows({ canvas })
+  if (canvas) void addWindows(canvas)
 }
 async function refreshCanvas() {
   const canvas = scene.route.canvasId.value,
@@ -222,7 +215,11 @@ const menuItems = computed<HeaderItem[][]>(() => {
       icon: 'i-lucide-monitor-smartphone',
       children: devices,
     })
-  actions.push({ label: t('app.background'), icon: 'i-lucide-image', onSelect: editBackground })
+  actions.push({
+    label: t('app.background'),
+    icon: 'i-lucide-image',
+    onSelect: () => void chooseBackground(),
+  })
   groups.push(actions, [
     dndItem.value,
     toggle(t('app.minimap'), 'i-lucide-map', 'minimap'),
@@ -244,12 +241,6 @@ const menuItems = computed<HeaderItem[][]>(() => {
     ])
   return groups
 })
-watch(
-  () => shell.backgroundCanvas,
-  (editing, was) => {
-    if (was && !editing) void nextTick(() => menuTrigger.value?.$el.focus())
-  },
-)
 watch(
   () => featureHeader.value?.primary?.disabled,
   (disabled) => {
