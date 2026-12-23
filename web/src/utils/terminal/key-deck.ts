@@ -69,7 +69,7 @@ export const deckRows = (): KeyRow[] => [
     name: 'ASDF',
     class: 'mobile-key-standard',
     keys: [
-      { key: 'CapsLock', label: 'Caps Lock', symbol: 'Caps' },
+      { key: 'CapsLock', label: 'Caps Lock', symbol: '⇪' },
       ...characters("asdfghjkl;'"),
       { key: 'Enter', label: 'Enter', symbol: '↵', span: 2 },
     ],
