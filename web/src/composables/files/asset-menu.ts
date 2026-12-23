@@ -7,13 +7,14 @@ import { deleteAsset, downloadAsset, readAsset } from './assets.ts'
 import { editAssetDetails, editAssetOwner } from './dialogs.ts'
 import { presentSite, reportDownloadError } from './downloads.ts'
 
-/** What an Asset's menus offer about the whole Asset; each menu picks from these in its order. */
-export const assetMenuItems = (asset: AssetView) =>
+/** What an Asset's menus offer about the whole Asset; each menu picks from these in its order.
+ * `page` is where the site opens, if not at its start. */
+export const assetMenuItems = (asset: AssetView, page?: string) =>
   ({
     site: {
       label: t('assets.previewSite'),
       icon: 'i-lucide-globe',
-      onSelect: () => presentSite(asset),
+      onSelect: () => presentSite(asset, page),
     },
     download: {
       label: t('assets.downloadAll'),

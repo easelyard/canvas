@@ -1,119 +1,77 @@
 <script setup lang="ts">
-import { vCardControl } from '../../composables/canvas/card-control'
-import { useCardSurface } from '../../composables/canvas/card-surface'
-import UButton from '@nuxt/ui/components/Button.vue'
-import UIcon from '@nuxt/ui/components/Icon.vue'
-import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
-import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
-import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { computed, nextTick, ref } from 'vue'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
+import { useI18n } from 'vue-i18n'
+import { sitePage } from '@easelyard/whiteboard'
+import UButton from '@nuxt/ui/components/Button.vue'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import type { AssetData } from '../../api/types'
-import { assetFileName, assetFolder, type AssetFileView } from '../../../../shared/assets'
-import { blobUrl } from '../../../../shared/blob-url'
-import FileIcon from './FileIcon.vue'
-import AssetFileTree from './AssetFileTree.vue'
-import AssetFileGrid from './AssetFileGrid.vue'
-import AssetPathBar from './AssetPathBar.vue'
-import FileView from './FileView.vue'
+import CanvasCard from '../canvas/CanvasCard.vue'
+import CardContent from '../canvas/CardContent.vue'
+import ContentZoom from '../canvas/ContentZoom.vue'
+import AssetCardFiles from './AssetCardFiles.vue'
 import AssetPlace from './AssetPlace.vue'
 import AssetProvenance from './AssetProvenance.vue'
-import CanvasCard from '../canvas/CanvasCard.vue'
-import TextPreviewActions from './TextPreviewActions.vue'
+import AssetVersionMenu from './AssetVersionMenu.vue'
+import FileIcon from './FileIcon.vue'
 import FileStepper from './FileStepper.vue'
-import ContentZoom from '../canvas/ContentZoom.vue'
-import CardContent from '../canvas/CardContent.vue'
+import FileView from './FileView.vue'
+import TextPreviewActions from './TextPreviewActions.vue'
+import { vCardControl } from '../../composables/canvas/card-control'
 import { cardMenuOpen } from '../../composables/canvas/card-menu'
-import { useOriginPreview } from '../../composables/files/origin-preview'
-import { assetSite } from '../../composables/files/site-preview'
-import { sitePage } from '@easelyard/whiteboard'
-import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
 import { useContentZoom } from '../../composables/canvas/content-zoom'
-import { useTimeFormat } from '../../composables/time-format'
-import { activeInstance } from '../../composables/instances/instances'
-import { copyCanvasFile } from '../../composables/files/file-transfer'
-import { assetFileKey, useFileView } from '../../composables/files/file-view'
-import { formatBytes } from '../../utils/files/bytes'
-import { isMarkup } from '../../utils/files/markup'
-import { originPreviewItem, textTools } from '../../utils/files/text-tools'
-import { cardRows } from '../../utils/files/asset-tree'
+import { contentZoomMenu } from '../../composables/canvas/content-zoom-menu'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
+import { useAssetCard } from '../../composables/files/asset-card'
+import { assetMenuItems } from '../../composables/files/asset-menu'
+import { copyAssetPull } from '../../composables/files/asset-transfer'
 import {
   assetHolding,
-  deleteAsset,
   displayItem,
-  downloadAsset,
   readAsset,
   removeAssetFiles,
-  restoreAssetVersion,
   useAssets,
   type AssetDisplay,
 } from '../../composables/files/assets'
+import { reportDownloadError } from '../../composables/files/downloads'
 import { useFileSteps } from '../../composables/files/file-steps'
-import { useFolderView } from '../../composables/files/asset-folders'
-import { presentSite, reportDownloadError } from '../../composables/files/downloads'
+import { copyCanvasFile } from '../../composables/files/file-transfer'
+import { assetFileKey, useFileView } from '../../composables/files/file-view'
 import { downloadMedia } from '../../composables/files/media'
+import { useOriginPreview } from '../../composables/files/origin-preview'
+import { assetSite } from '../../composables/files/site-preview'
+import { activeInstance } from '../../composables/instances/instances'
 import { notify } from '../../composables/notify'
-import { editAssetDetails, editAssetOwner } from '../../composables/files/dialogs'
-import { copyAssetPull } from '../../composables/files/asset-transfer'
+import { namedByFolder } from '../../utils/files/asset-tree'
+import { formatBytes } from '../../utils/files/bytes'
+import { isMarkup } from '../../utils/files/markup'
 import { stepOffset } from '../../utils/files/preview-step'
+import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 
 const { t, n } = useI18n()
-const format = useTimeFormat()
 const props = defineProps<{ id: string; data: AssetData }>()
 const { shell, graph, layout, dialogs } = useCanvasScene()
 const asset = computed(() => props.data.asset)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
 
-// Which file this browser shows of this card, and which of its versions; one file shows at once.
+const storageKey = computed(() => assetFileKey(props.data.instanceKey, props.id))
+const { single, file, version, older, filename, url, show, showVersion } = useAssetCard(
+  asset,
+  storageKey,
+)
+/** Shows a file and moves focus into it. */
 function open(path: string) {
-  shown.value = path
+  show(path)
   if (!mobilePreview.value) void nextTick(() => fileView.value?.focus())
 }
-const shown = useLocalStorage<string | null>(
-  () => assetFileKey(props.data.instanceKey, props.id),
-  null,
-  { writeDefaults: false, listenToStorageChanges: false },
-)
-const versionShown = ref<number>()
-// How this card lists its files, icons by default, and the folder its icons stand in.
-const display = useLocalStorage<AssetDisplay>(
-  () => `${assetFileKey(props.data.instanceKey, props.id)}:display`,
-  'icons',
-  { writeDefaults: false, listenToStorageChanges: false },
-)
-const folder = useLocalStorage<string>(
-  () => `${assetFileKey(props.data.instanceKey, props.id)}:folder`,
-  '',
-  { writeDefaults: false, listenToStorageChanges: false },
-)
-const folderNamed = computed(() => assetFolder(asset.value.files) === asset.value.name)
+const display = useLocalStorage<AssetDisplay>(() => `${storageKey.value}:display`, 'icons', {
+  writeDefaults: false,
+  listenToStorageChanges: false,
+})
 const assets = useAssets()
 const place = computed(() => assets.place(asset.value))
-const rows = computed(() => cardRows(asset.value, false))
-const folderView = useFolderView(() => rows.value, folder)
-const single = computed(() => asset.value.files.length === 1)
-const file = computed<AssetFileView | undefined>(() =>
-  single.value ? asset.value.files[0] : asset.value.files.find((item) => item.path === shown.value),
-)
-// The shown file can change from an Asset update as well as from the tree, stepper and menu.
-watch(
-  () => file.value?.path,
-  () => (versionShown.value = undefined),
-)
-const version = computed(
-  () =>
-    (versionShown.value !== undefined &&
-      file.value?.versions.find((item) => item.version === versionShown.value)) ||
-    file.value?.current,
-)
-const filename = computed(() => (file.value ? assetFileName(file.value.path) : ''))
-const path = computed(() =>
-  file.value && version.value
-    ? blobUrl({ hash: version.value.hash, filename: filename.value })
-    : '',
-)
 const { position, count, beside } = useFileSteps(
   () => asset.value.files,
   () => file.value?.path,
@@ -125,7 +83,7 @@ function step(offset: -1 | 1, keyboard = false) {
   if (keyboard) {
     readAsset(asset.value)
     open(next.path)
-  } else shown.value = next.path
+  } else show(next.path)
 }
 /** Whether ← and → are the card's: nothing lies over it, and its layout is not being edited. */
 const keysStep = computed(
@@ -155,7 +113,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
 const fileView = ref<InstanceType<typeof FileView>>()
 const kind = computed(() => fileView.value?.kind)
-const markup = computed(() => kind.value === 'text' && isMarkup(filename.value))
+const textShown = computed(() => !!file.value && kind.value === 'text')
+const markup = computed(() => textShown.value && isMarkup(filename.value))
 const viewKey = computed(() => `${props.id}:${file.value?.path ?? ''}`)
 const { view, reading, remember } = useFileView(
   () => props.data.instanceKey,
@@ -164,19 +123,19 @@ const { view, reading, remember } = useFileView(
   markup,
   () => graph.persists(props.data),
 )
-const sitePreview = useOriginPreview()
-function previewSite() {
+const originPreview = useOriginPreview()
+function openOrigin() {
   if (version.value?.originPreview && file.value)
-    sitePreview.open(`/api/assets/${encodeURIComponent(asset.value.id)}`, filename.value, {
+    originPreview.open(`/api/assets/${encodeURIComponent(asset.value.id)}`, filename.value, {
       path: file.value.path,
-      version: version.value?.version,
+      version: version.value.version,
     })
 }
 // The card always shows its files; its site opens in the preview, at the page shown if the file
 // shown is one (a page shown at an older version, or read from a connection, has its own previews).
 const plan = computed(() => assetSite(asset.value))
 const page = computed(() =>
-  file.value && versionShown.value === undefined && !version.value?.originPreview
+  file.value && !older.value && !version.value?.originPreview
     ? sitePage(plan.value, file.value.path)
     : undefined,
 )
@@ -185,133 +144,61 @@ const page = computed(() =>
 const textActions = computed(() => [
   ...textTools(filename.value, view),
   ...(markup.value && version.value?.originPreview
-    ? [originPreviewItem({ available: true, busy: sitePreview.busy.value, open: previewSite })]
+    ? [originPreviewItem({ available: true, busy: originPreview.busy.value, open: openOrigin })]
     : []),
 ])
-const siteItem = computed<DropdownMenuItem | undefined>(() =>
-  plan.value
-    ? {
-        label: t('assets.previewSite'),
-        icon: 'i-lucide-globe',
-        onSelect: () => presentSite(asset.value, page.value),
-      }
-    : undefined,
-)
-const showingFile = computed(() => !!file.value)
 const textShortcuts = computed(() =>
-  showingFile.value && kind.value === 'text' && props.data.focus
-    ? textActions.value.map((item) => item.slot!)
-    : [],
+  textShown.value && props.data.focus ? textActions.value.map((item) => item.slot!) : [],
 )
 const shortcuts = computed(() => [
   ...textShortcuts.value,
-  ...(showingFile.value && kind.value === 'text' && props.data.focus ? ['zoom'] : []),
-  ...(showingFile.value && file.value!.versions.length > 1 ? ['versions'] : []),
+  ...(textShown.value && props.data.focus ? ['zoom'] : []),
+  ...(file.value && file.value.versions.length > 1 ? ['versions'] : []),
   'copy',
 ])
 const sourceInstance = { id: activeInstance.value.id, base: activeInstance.value.base }
 const filesContent = ref<InstanceType<typeof CardContent>>()
-const menu = computed<DropdownMenuItem[]>(() => [
-  ...(showingFile.value && kind.value === 'text'
-    ? [...contentZoomMenu(zoom), ...textActions.value]
-    : []),
-  ...(siteItem.value ? [siteItem.value] : []),
-  {
-    slot: 'copy',
-    label: t('fileTransfer.copy'),
-    icon: 'i-lucide-copy',
-    onSelect: () => {
-      readAsset(asset.value)
-      copy()
+const menu = computed<DropdownMenuItem[]>(() => {
+  const items = assetMenuItems(asset.value, page.value)
+  const shown = file.value
+  return [
+    ...(textShown.value ? [...contentZoomMenu(zoom), ...textActions.value] : []),
+    ...(plan.value ? [items.site] : []),
+    {
+      slot: 'copy',
+      label: t('fileTransfer.copy'),
+      icon: 'i-lucide-copy',
+      onSelect: () => {
+        readAsset(asset.value)
+        copy()
+      },
     },
-  },
-  ...(file.value
-    ? [{ label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: downloadFile }]
-    : []),
-  ...(!single.value && !file.value ? [displayItem(display)] : []),
-  ...(!single.value
-    ? [{ label: t('assets.downloadAll'), icon: 'i-lucide-folder-down', onSelect: downloadAll }]
-    : []),
-  ...(showingFile.value && !single.value
-    ? [
-        {
-          label: t('assets.removeFile'),
-          icon: 'i-lucide-file-minus',
-          onSelect: () => {
-            const path = file.value!.path
-            shown.value = null
-            void removeAssetFiles(asset.value, [path]).catch(notify.error)
-          },
-        },
-      ]
-    : []),
-  {
-    label: t('assets.copyPull'),
-    icon: 'i-lucide-terminal',
-    onSelect: () => {
-      readAsset(asset.value)
-      copyAssetPull(asset.value)
-    },
-  },
-  {
-    label: t('assets.editDetails'),
-    icon: 'i-lucide-pencil',
-    onSelect: () => void editAssetDetails(asset.value),
-  },
-  {
-    label: t('assets.changeOwner'),
-    icon: 'i-lucide-square-terminal',
-    onSelect: () => void editAssetOwner(asset.value),
-  },
-  {
-    label: t('common.settings'),
-    icon: 'i-lucide-settings',
-    onSelect: dialogs.settings,
-  },
-  {
-    label: t('assets.delete'),
-    icon: 'i-lucide-trash',
-    color: 'error',
-    onSelect: () => void deleteAsset(asset.value).catch(notify.error),
-  },
-])
-// Each version says when it was written and how; the one shown is checked.
-const versionItems = computed(() => [
-  (file.value?.versions ?? []).map((item, index) => ({
-    slot: 'version' as const,
-    label: t('assets.version', { version: item.version }),
-    description: format.when(item.createdAt),
-    provenance: item.provenance,
-    type: 'checkbox' as const,
-    checked: item.version === version.value?.version,
-    onSelect: () => (versionShown.value = index ? item.version : undefined),
-  })),
-  ...(versionShown.value !== undefined
-    ? [
-        [
+    ...(shown
+      ? [{ label: t('panels.file.download'), icon: 'i-lucide-download', onSelect: downloadFile }]
+      : [displayItem(display)]),
+    ...(single.value ? [] : [items.download]),
+    ...(shown && !single.value
+      ? [
           {
-            label: t('assets.makeCurrent'),
-            icon: 'i-lucide-rotate-ccw',
-            onSelect: () =>
-              void restoreAssetVersion(asset.value, file.value!.path, versionShown.value!)
-                .then(() => (versionShown.value = undefined))
-                .catch(notify.error),
+            label: t('assets.removeFile'),
+            icon: 'i-lucide-file-minus',
+            onSelect: () => {
+              show(null)
+              void removeAssetFiles(asset.value, [shown.path]).catch(notify.error)
+            },
           },
-        ],
-      ]
-    : []),
-])
-const { open: versionOpen, surface: versionSurface } = useCardSurface({
-  trigger: useTemplateRef('versionTrigger'),
-  mobile: () => !!props.data.mobile,
-  items: () => versionItems.value,
+        ]
+      : []),
+    items.copyPull,
+    items.details,
+    items.owner,
+    { label: t('common.settings'), icon: 'i-lucide-settings', onSelect: dialogs.settings },
+    items.delete,
+  ]
 })
-function downloadAll() {
-  void downloadAsset(asset.value).catch(reportDownloadError)
-}
 function downloadFile() {
   readAsset(asset.value)
-  void downloadMedia(path.value, filename.value).catch(reportDownloadError)
+  void downloadMedia(url.value, filename.value).catch(reportDownloadError)
 }
 /** A shown file copies as that file; the whole Asset copies as its `canvas assets pull`. */
 function copy() {
@@ -321,13 +208,9 @@ function copy() {
 }
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.
-const title = computed(() =>
-  showingFile.value && !single.value ? filename.value : asset.value.name,
-)
+const title = computed(() => (file.value && !single.value ? filename.value : asset.value.name))
 const summary = computed(() =>
-  single.value || showingFile.value
-    ? formatBytes(version.value?.size ?? 0, n)
-    : assetHolding(asset.value),
+  version.value ? formatBytes(version.value.size, n) : assetHolding(asset.value),
 )
 </script>
 
@@ -357,7 +240,7 @@ const summary = computed(() =>
   >
     <template #header>
       <UButton
-        v-if="showingFile && !single"
+        v-if="file && !single"
         v-card-control
         icon="i-lucide-list"
         color="neutral"
@@ -365,10 +248,14 @@ const summary = computed(() =>
         size="xs"
         :title="t('assets.back')"
         :aria-label="t('assets.back')"
-        @click="shown = null"
+        @click="show(null)"
       />
       <span v-else class="file-icon">
-        <FileIcon v-if="single || folderNamed" :name="single ? filename : 'folder/'" :size="14" />
+        <FileIcon
+          v-if="single || namedByFolder(asset)"
+          :name="single ? filename : 'folder/'"
+          :size="14"
+        />
         <UIcon v-else name="i-lucide-package" class="size-3.5 text-dimmed" />
       </span>
       <span class="file-title" :title="`${title} · ${summary}`">
@@ -383,24 +270,16 @@ const summary = computed(() =>
       <ContentZoom v-model="zoom" :mobile="data.mobile" :label="t('common.contentZoom')" />
     </template>
     <template #versions>
-      <UDropdownMenu v-bind="versionSurface" :items="versionItems">
-        <UButton
-          ref="versionTrigger"
-          :active="versionOpen"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          :label="t('assets.version', { version: version?.version ?? 0 })"
-          :title="t('assets.versions')"
-        />
-        <template #version-description="{ item }">
-          <span class="inline-flex items-center gap-1.5">
-            <span>{{ item.description }}</span>
-            <span aria-hidden="true">·</span>
-            <AssetProvenance :provenance="item.provenance" :place="place" />
-          </span>
-        </template>
-      </UDropdownMenu>
+      <AssetVersionMenu
+        v-if="file && version"
+        :asset="asset"
+        :file="file"
+        :version="version.version"
+        :older="older"
+        :place="place"
+        :mobile="data.mobile"
+        @show="showVersion"
+      />
     </template>
     <template #copy>
       <UButton
@@ -413,10 +292,10 @@ const summary = computed(() =>
     </template>
     <FileView
       v-if="file && version"
-      :key="path"
+      :key="url"
       ref="fileView"
       v-model:view="view"
-      :path="path"
+      :path="url"
       :filename="filename"
       :size="version.size"
       :frame-key="`${data.instanceKey}:${version.hash}`"
@@ -436,46 +315,17 @@ const summary = computed(() =>
       :label="title"
       :read-only="mobilePreview"
     >
-      <div class="asset-files">
-        <p
-          v-if="!showingFile && asset.description.trim()"
-          class="asset-description"
-          :title="asset.description"
-        >
-          {{ asset.description }}
-        </p>
-        <template v-if="display === 'icons'">
-          <AssetPathBar
-            v-if="rows.some((row) => row.children)"
-            class="asset-card-path"
-            :name="title"
-            :folder="folderNamed"
-            :trail="folderView.trail.value"
-            @go="folderView.go"
-          />
-          <AssetFileGrid
-            :nodes="folderView.shown.value"
-            @open="(item) => open(item.path)"
-            @enter="folderView.go"
-            @up="folderView.up() && readAsset(asset)"
-          />
-        </template>
-        <AssetFileTree
-          v-else
-          :id="asset.id"
-          :files="asset.files"
-          :name="asset.name"
-          card
-          :aria-label="title"
-          @read="readAsset(asset)"
-          @open="(item) => open(item.path)"
-        />
-      </div>
+      <AssetCardFiles
+        :asset="asset"
+        :display="display"
+        :storage="`${storageKey}:folder`"
+        @open="open($event.path)"
+      />
     </CardContent>
     <nav v-if="count > 1" v-card-control class="asset-step">
       <FileStepper :position="position" :count="count" small @step="step" />
     </nav>
-    <footer v-if="!showingFile || single" class="asset-place">
+    <footer v-if="!file || single" class="asset-place">
       <template v-if="place">
         <AssetPlace :place="place" />
         <span aria-hidden="true">·</span>
@@ -510,23 +360,6 @@ const summary = computed(() =>
   flex: 1;
   min-height: 0;
 }
-.asset-files {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
-  padding: 0.25rem;
-}
-/* GNOME Files' path bar, kept in view while the tiles scroll. */
-.asset-card-path {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin-bottom: 0.25rem;
-  padding: 0.25rem;
-  border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
-  font-size: var(--text-xs);
-}
 .asset-step,
 .asset-place {
   display: flex;
@@ -542,16 +375,6 @@ const summary = computed(() =>
 }
 .asset-place {
   justify-content: flex-start;
-}
-/* The Asset's own words about itself, under the header that names it. */
-.asset-description {
-  overflow: hidden;
-  margin: 0;
-  padding: 0.25rem 0.75rem 0;
-  color: var(--ui-text-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .mobile-layout .card-focused .file-title {
   font-size: var(--text-base);

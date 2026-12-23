@@ -137,6 +137,10 @@ export function iconRoot(files: readonly AssetFileView[], name: string): AssetTr
   return { key: ASSET_ROOT, label: name, children: tree }
 }
 
+/** Whether an Asset is named for the one folder all its files are in, which then stands for it. */
+export const namedByFolder = (asset: Pick<AssetView, 'name' | 'files'>) =>
+  assetFolder(asset.files) === asset.name
+
 /**
  * How a card shows an Asset under its header. When the Asset is named for its one folder, the
  * header is that folder and the rows are what it holds, merged in the tree from there down.
@@ -145,7 +149,7 @@ export function cardRows(
   asset: Pick<AssetView, 'name' | 'files'>,
   compact = true,
 ): AssetTreeNode[] {
-  const named = assetFolder(asset.files) === asset.name
+  const named = namedByFolder(asset)
   return kept(cards[Number(compact) * 2 + Number(named)]!, asset.files, () => {
     const top = folders(asset.files)
     const [only] = top.folders
