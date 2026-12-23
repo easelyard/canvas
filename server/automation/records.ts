@@ -548,36 +548,22 @@ export class AutomationRecords {
     return released
   }
   /**
-   * Takes the window for the session, unless another session or a person holds it; `once` when
-   * a person allowed only this take.
+   * Takes the window for the session, which the caller has checked that no one else holds; `once`
+   * when a person allowed only this take.
    */
-  take(
-    session: AutomationSession,
-    target: AutomationLogTarget,
-    once = false,
-  ): 'taken' | 'exclusive' | HeldWindow {
-    if (this.exclusive(target)) return 'exclusive'
+  take(session: AutomationSession, target: AutomationLogTarget, once = false) {
     const held = this.takeover(target)
-    if (held && held.sessionId !== session.id) return held
-    if (!held) {
-      const now = this.now()
-      this.db
-        .prepare(
-          'INSERT INTO automation_takeovers(terminal_id,session_id,taken_at,active_at,connection,window,once) VALUES(?,?,?,?,?,?,?)',
-        )
-        .run(
-          target.terminalId,
-          session.id,
-          now,
-          now,
-          target.connection,
-          target.window,
-          once ? 1 : 0,
-        )
-      this.log.event(session.id, target, { event: 'take' })
-      this.changed()
-    }
-    return 'taken'
+    if (this.exclusive(target) || (held && held.sessionId !== session.id))
+      throw new Error('the window is held by someone else')
+    if (held) return
+    const now = this.now()
+    this.db
+      .prepare(
+        'INSERT INTO automation_takeovers(terminal_id,session_id,taken_at,active_at,connection,window,once) VALUES(?,?,?,?,?,?,?)',
+      )
+      .run(target.terminalId, session.id, now, now, target.connection, target.window, once ? 1 : 0)
+    this.log.event(session.id, target, { event: 'take' })
+    this.changed()
   }
   /** Releases the window; with a session, only that session's takeover. */
   release(window: TerminalRef, reason: AutomationReleaseReason, sessionId?: string): boolean {

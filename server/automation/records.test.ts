@@ -153,10 +153,10 @@ test('a takeover is exclusive, a kept window refuses it, and keeping one ends th
   const { records } = await fixture(t)
   const one = start(records, 'one', connection.id, 'o1', 'o1-pane'),
     two = start(records, 'two', connection.id, 'o2', 'o2-pane')
-  assert.equal(records.take(one, target('w1')), 'taken')
-  assert.equal(records.take(one, target('w1')), 'taken', 'again is no change')
-  const held = records.take(two, target('w1'))
-  assert.equal(typeof held === 'object' && held.name, 'one')
+  records.take(one, target('w1'))
+  records.take(one, target('w1'))
+  assert.throws(() => records.take(two, target('w1')), /held by someone else/)
+  assert.equal(records.takeover(window('w1'))?.name, 'one')
   assert.equal(
     records.release(window('w1'), 'release', two.id),
     false,
@@ -166,9 +166,10 @@ test('a takeover is exclusive, a kept window refuses it, and keeping one ends th
   assert.equal(records.setExclusive(window('w1'), true), true)
   assert.equal(records.takeover(window('w1')), undefined)
   assert.equal(records.granted(one.id, window('w1'), 'take'), false, '收回 takes the grant back')
-  assert.equal(records.take(one, target('w1')), 'exclusive')
+  assert.throws(() => records.take(one, target('w1')), /held by someone else/)
   records.setExclusive(window('w1'), false)
-  assert.equal(records.take(two, target('w1')), 'taken')
+  records.take(two, target('w1'))
+  assert.equal(records.takeover(window('w1'))?.name, 'two')
 })
 
 test('grants last for the session; a take grant also reads', async (t) => {

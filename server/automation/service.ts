@@ -752,8 +752,7 @@ export class AutomationService implements Disposable {
         this.takeable(session, resolved)
         const once = await this.authorize(session, resolved, 'take', socket, signal)
         this.takeable(session, resolved)
-        const taken = this.records.take(gate(), resolved.target, once)
-        if (taken !== 'taken') this.takeable(session, resolved)
+        this.records.take(gate(), resolved.target, once)
         return {}
       }
     }
