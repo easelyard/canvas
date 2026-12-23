@@ -9,6 +9,7 @@ import {
   useNow,
 } from '@vueuse/core'
 import { api, apiContext, apiRevision, isCurrentApi, requireCurrentApi } from '../api/api.ts'
+import { learnState } from '../api/known-state.ts'
 import { subscribeState } from '../api/state-events.ts'
 import type { DeviceSummary } from '../../../shared/presence.ts'
 import { runtimeIdentity } from '../../../shared/connection-endpoint.ts'
@@ -251,8 +252,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   function apply(snapshot: SharedState) {
-    if (state.value?.instanceId === snapshot.instanceId && snapshot.revision < state.value.revision)
-      return
+    if (!learnState(snapshot)) return
     const edits = useEditsStore()
     edits.adopt(snapshot.canvases, snapshot.unplacedNotes)
     // Compare against the held snapshot before adopting this one: only an endpoint change clears

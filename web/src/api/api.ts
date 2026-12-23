@@ -1,10 +1,12 @@
 import { ref, watch } from 'vue'
+import type { StoredAnswer } from '../../../shared/state-version.ts'
 import { t } from '../plugins/i18n.ts'
 import { activeInstance, activeInstanceKey } from '../composables/instances/instances.ts'
 import { resolveApiUrl } from '../utils/instances/instance-url.ts'
 import { sessionToken, storeSessionToken, tokenKey } from '../utils/instances/instance-session.ts'
 import { pendingWrites } from '../composables/pending-writes.ts'
 import { keepaliveFetch } from '../utils/keepalive.ts'
+import { learnState } from './known-state.ts'
 
 export class ApiError extends Error {
   readonly status
@@ -168,13 +170,13 @@ let written = 0
  * with a keepalive copy. Each write carries the page's next sequence number, taken here in call
  * order, so the server keeps the newest when two for one resource arrive out of order.
  */
-export function orderedWrite<T = unknown>(
+export async function orderedWrite<T = unknown>(
   path: string,
   value: unknown,
   keepalive = false,
   context = apiContext(),
 ): Promise<T> {
-  return api<T>(
+  const { stored, state } = await api<StoredAnswer<T>>(
     path,
     {
       method: 'PATCH',
@@ -184,6 +186,8 @@ export function orderedWrite<T = unknown>(
     },
     context,
   )
+  learnState(state)
+  return stored
 }
 export function segment(value: string): string {
   return encodeURIComponent(value)

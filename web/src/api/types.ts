@@ -5,6 +5,7 @@ import type { ProgramStatus } from '../../../shared/status.ts'
 import type { WindowProgress } from '../../../shared/window-metadata.ts'
 import type { CompletionToken } from '../../../shared/completion.ts'
 import type { AssetSummary, AssetView } from '../../../shared/assets.ts'
+import type { StateVersion } from '../../../shared/state-version.ts'
 export type { ProgramStatus } from '../../../shared/status.ts'
 
 export interface Connection {
@@ -113,9 +114,7 @@ export interface ComposerView {
   version: number
   attachments: Attachment[]
 }
-export interface SharedState {
-  instanceId: string
-  revision: number
+export interface SharedState extends StateVersion {
   navigationOrder: NavigationOrder
   connections: Connection[]
   runtimes: Runtime[]

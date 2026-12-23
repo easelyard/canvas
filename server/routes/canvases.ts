@@ -159,7 +159,7 @@ export const canvasesApi = new Hono<AppEnv>()
       store.canvases.saveNote(note)
       order.record(mark, subject, fresh, text)
     }
-    return c.json(note)
+    return c.json(store.answer(note))
   })
   .patch('/api/canvases/:id/layout', async (c) => {
     const { store, order } = c.var.app
@@ -190,7 +190,7 @@ export const canvasesApi = new Hono<AppEnv>()
     if (fresh.length) canvas = store.canvases.applyLayout(id, fresh)
     for (const node of fresh)
       for (const field of writtenFields(node)) order.record(mark, subject(node, field), [field])
-    return c.json(store.canvases.view(canvas))
+    return c.json(store.answer(store.canvases.view(canvas)))
   })
   .delete('/api/canvases/:id/nodes/:node', (c) => {
     const { store } = c.var.app

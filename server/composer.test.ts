@@ -100,13 +100,13 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 201)
     return (await response.json()) as { id: string }
   }
-  const edit = async (content: string) =>
-    (
-      await request('', {
-        method: 'PATCH',
-        body: JSON.stringify({ base: store.contents.composer(target)?.content ?? '', content }),
-      })
-    ).json()
+  const edit = async (content: string) => {
+    const response = await request('', {
+      method: 'PATCH',
+      body: JSON.stringify({ base: store.contents.composer(target)?.content ?? '', content }),
+    })
+    return (await response.json()).stored
+  }
   const send = async (id = 'send', offset = 0) => {
     const socket = new FakeSocket(),
       composer = store.contents.composer(target)!

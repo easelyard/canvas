@@ -47,12 +47,12 @@ export const windowsApi = new Hono<AppEnv>()
     const text = composerWriteSchema.parse(await c.req.json())
     if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!order.fresh(mark, subject, ['content']).length)
-      return c.json(store.contents.currentComposer(target))
+      return c.json(store.answer(store.contents.currentComposer(target)))
     const current = store.contents.composer(target)?.content ?? ''
     const merged = order.merge(mark, subject, 'composer', text, current)
     const view = store.contents.updateComposer(target, composerSchema.shape.content.parse(merged))
     order.record(mark, subject, ['content'], text)
-    return c.json(view)
+    return c.json(store.answer(view))
   })
   .post(`${terminalPath}/composer/file-references`, async (c) => {
     const { store } = c.var.app

@@ -14,6 +14,7 @@ import {
   type NavigationOrder,
   type NavigationOrderKind,
 } from '../shared/navigation-order.ts'
+import type { StateVersion, StoredAnswer } from '../shared/state-version.ts'
 import { defaultSettings, type GlobalSettings } from '../shared/settings.ts'
 import { isSystemCanvas, systemCanvases } from '../shared/system-canvases.ts'
 import { ACCESS_SCHEMA, AccessRecords } from './access-records.ts'
@@ -96,6 +97,15 @@ export class Store extends EventEmitter {
         if (open) this.db.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK')
       },
     }
+  }
+
+  /** Which state this is now. */
+  get version(): StateVersion {
+    return { instanceId: this.instanceId, revision: this.revision }
+  }
+  /** Answers an ordered write with what is stored now, and the state that shows it. */
+  answer<Value>(stored: Value): StoredAnswer<Value> {
+    return { stored, state: this.version }
   }
 
   /** Tells every viewer that shared state changed. */
@@ -283,8 +293,7 @@ export class Store extends EventEmitter {
     return {
       navigationOrder: this.navigationOrder(),
       settings: this.settings(),
-      instanceId: this.instanceId,
-      revision: this.revision,
+      ...this.version,
       connections: this.list<Connection>('connection'),
       runtimes: this.list<Runtime>('runtime'),
       ...this.canvases.views(),

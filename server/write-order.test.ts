@@ -7,10 +7,13 @@ import { join } from 'node:path'
 import type { ComposerView, NoteNode } from './model.ts'
 import { Store } from './state.ts'
 import { divider } from '../shared/sections.ts'
+import type { StoredAnswer } from '../shared/state-version.ts'
 import { WriteOrder, parseWriteMark } from './write-order.ts'
 import { testCanvasId } from './test-ids.ts'
 import { createTestConnection, createTestRuntime } from './test-runtime.ts'
 import { testApp } from './test-app.ts'
+
+const answer = async <Value>(response: Response) => (await response.json()) as StoredAnswer<Value>
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'canvas-write-order-'))
@@ -67,11 +70,9 @@ test('a note write that a newer one from its page overtook is acknowledged and i
   const late = await f.patch(path, { base: 'A', content: 'older' }, 'page.1')
   assert.equal(late.status, 200, 'the page is not told its superseded write failed')
   assert.equal(f.note().content, 'newer')
-  assert.equal(
-    ((await late.json()) as NoteNode).content,
-    'newer',
-    'the acknowledgement carries the stored note',
-  )
+  const { stored, state } = await answer<NoteNode>(late)
+  assert.equal(stored.content, 'newer', 'the acknowledgement carries the stored note')
+  assert.deepEqual(state, f.store.version, 'and names the state that shows it')
   assert.equal(f.changes(), published, 'nothing changed, so nothing is published')
   await f.patch(path, { base: 'newer', content: 'latest' }, 'page.3')
   assert.equal(f.note().content, 'latest')
@@ -96,7 +97,7 @@ test('concurrent appends survive autosave, overlapping rewrites stay in separate
   await f.patch(f.composer, { base: '', content: 'incoming' }, 'one.1')
   const response = await f.patch(f.composer, { base: '', content: 'private' }, 'two.1')
   assert.equal(
-    ((await response.json()) as ComposerView).content,
+    (await answer<ComposerView>(response)).stored.content,
     ['private', divider, 'incoming'].join('\n'),
   )
 })
@@ -114,7 +115,7 @@ test('a page that did not hear the answer to a write replaces it with the next',
   assert.equal(f.note().content, 'A new', 'a base that is stored again is the base')
   await f.patch(f.composer, { base: '', content: 'run' }, 'page.4')
   const cleared = await f.patch(f.composer, { base: '', content: '' }, 'page.5')
-  assert.equal(((await cleared.json()) as ComposerView).content, '')
+  assert.equal((await answer<ComposerView>(cleared)).stored.content, '')
 })
 
 test('a layout write that a newer one from its page overtook is acknowledged and ignored', async (t) => {
@@ -178,8 +179,8 @@ test('a composer write that a newer one from its page overtook is acknowledged a
   const published = f.changes()
   const late = await f.patch(f.composer, { base: '', content: 'older' }, 'page.1')
   assert.equal(late.status, 200)
-  const view = (await late.json()) as ComposerView
-  assert.deepEqual([view.content, view.version], ['newer', 1])
+  const { stored } = await answer<ComposerView>(late)
+  assert.deepEqual([stored.content, stored.version], ['newer', 1])
   assert.equal(f.changes(), published)
 })
 

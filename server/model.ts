@@ -9,6 +9,7 @@ import type { GlobalSettings } from '../shared/settings.ts'
 import type { AutomationSummary } from '../shared/automation.ts'
 import type { AssetSummary, AssetView } from '../shared/assets.ts'
 import type { NavigationOrder } from '../shared/navigation-order.ts'
+import type { StateVersion } from '../shared/state-version.ts'
 import { cliSchema } from './settings.ts'
 
 export const connectionSchema = z
@@ -209,11 +210,9 @@ export type CanvasView = Omit<Canvas, 'nodes'> & {
   background: CanvasBackground | null
 }
 export type WindowSize = { width: number; height: number }
-export type SharedState = {
+export type SharedState = StateVersion & {
   navigationOrder: NavigationOrder
   settings: GlobalSettings
-  instanceId: string
-  revision: number
   connections: Connection[]
   runtimes: Runtime[]
   canvases: CanvasView[]
