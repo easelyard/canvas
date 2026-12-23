@@ -138,6 +138,7 @@ const icons = {
   text-overflow: ellipsis;
   border-bottom: 1px solid var(--ui-border-accented);
   pointer-events: none;
+  zoom: var(--ui-zoom);
 }
 .layout-kind {
   width: calc(32 * var(--layout-pixel));

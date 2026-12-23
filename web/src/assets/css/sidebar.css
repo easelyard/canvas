@@ -183,10 +183,6 @@
 .sidebar .canvas-nav-name > .canvas-nav-count {
   padding-block: 0.35em 0.25em;
 }
-.canvas-nav-status .program-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-}
 .sidebar-divider {
   height: 1px;
   background: var(--scene-line);
