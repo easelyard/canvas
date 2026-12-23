@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useFileDialog } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { apiContext, apiRevision, requireCurrentApi } from '../../../api/api.ts'
@@ -6,6 +6,7 @@ import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import { readAssetSources, type AssetSource } from '../../../utils/files/asset-sources.ts'
 import { uploadAsset } from '../../../utils/files/asset-upload.ts'
 import { errorMessage, notify, toastAction } from '../../notify.ts'
+import { cardRoot } from '../card-focus.ts'
 import type { CanvasScene } from './scene.ts'
 
 const LIMIT = 1e7
@@ -79,7 +80,8 @@ export function useFileDrop(scene: CanvasScene) {
         request.signal,
         context,
       )
-      if (asset && !custom)
+      if (asset && custom) void bringForward(canvasId, asset.id).catch(notify.error)
+      else if (asset)
         notify.success(t('assets.added'), {
           description: asset.name,
           actions: [
@@ -99,6 +101,15 @@ export function useFileDrop(scene: CanvasScene) {
         progress.value = undefined
       }
     }
+  }
+  /** Show the new card in front of those it may lie under, unless the user is at work in one. */
+  async function bringForward(canvasId: string, cardId: string) {
+    await scene.workspace.sync()
+    await nextTick()
+    const { activeElement } = scene.focus
+    if (scene.route.canvasId.value !== canvasId) return
+    if (activeElement.value && cardRoot(activeElement.value)) return
+    scene.graph.select(cardId)
   }
   /** Stop the upload, or dismiss what it failed with. */
   function cancel() {

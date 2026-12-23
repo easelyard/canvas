@@ -460,6 +460,10 @@ export function useCanvasGraph(scene: CanvasScene) {
     rebuild,
     announceMove,
     pinRing,
+    /** Select one card alone, which draws it in front of the others. */
+    select(id: string) {
+      setNodes(nodes.value.map((node) => ({ ...node, selected: node.id === id })))
+    },
     /** A terminal card as the plain canvas node it stands for. */
     terminalOf(id: string): TerminalCanvasNode | undefined {
       const node = findNode(id)

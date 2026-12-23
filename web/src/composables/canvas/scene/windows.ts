@@ -22,9 +22,8 @@ const runtimePath = (runtimeId: string) => `/api/runtimes/${segment(runtimeId)}`
 
 /** Native spaces and windows: creating them, and bringing a new one into view. */
 export function useCanvasWindows(scene: CanvasScene) {
-  const { workspace, shell, flow } = scene
+  const { workspace, shell } = scene
   const { t } = useI18n()
-  const { nodes, setNodes } = flow
   /** Creations in flight, by `creationId`; their controls show progress and ignore repeats. */
   const creating = reactive(new Set<string>())
   /** The window just created here, until it is shown and its focus is requested. */
@@ -225,7 +224,7 @@ export function useCanvasWindows(scene: CanvasScene) {
         return
       }
       await nextTick()
-      setNodes(nodes.value.map((node) => ({ ...node, selected: node.id === added.id })))
+      scene.graph.select(added.id)
       scene.focus.requestFocus({ kind: 'note', id: added.id }, 'canvas')
     } catch (reason) {
       notify.error(reason)
