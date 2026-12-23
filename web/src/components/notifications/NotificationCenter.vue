@@ -73,7 +73,8 @@ useEventListener(
 // A system notification was clicked; the worker names the window it was about. Without a secure
 // context there is no worker.
 useEventListener(navigator.serviceWorker, 'message', ({ data }: MessageEvent) => {
-  if (data?.type !== 'canvas:notification-open' || data.instance !== serverInstanceId) return
+  if (data?.type !== 'canvas:notification-open' || data.serverInstanceId !== serverInstanceId)
+    return
   const { connectionId, runtimeId, terminalId } = data
   const event: CanvasNotification = { id: '', kind: 'custom', connectionId, runtimeId, terminalId }
   if (notificationTarget(event, topology())) void reveal.openNotice(event)
