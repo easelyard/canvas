@@ -164,7 +164,7 @@ export class WorkspaceAutomation {
         .regex(/^[0-9]+$/u)
         .optional()
         .parse(args.stream)
-      const destination = this.options.live?.servers().find((item) => item.id === server)
+      const destination = this.options.live.servers().find((item) => item.id === server)
       if (!destination?.authorized) throw new Refused('automation-unavailable')
       label += ' → ' + destination.url + ' / ' + (stream ?? 'new')
     }
@@ -618,7 +618,7 @@ export class WorkspaceAutomation {
     terminal?: Resolved,
   ) {
     const { recordings, live } = this.options
-    if (op === 'live.servers') return { servers: live?.servers() ?? [] }
+    if (op === 'live.servers') return { servers: live.servers() }
     if (!terminal) throw invalid()
     const { connection } = terminal
     ctx.current()
@@ -692,9 +692,9 @@ export class WorkspaceAutomation {
       )
       return { draft: view.id, version: view.version }
     }
-    const recording = recordings?.current?.(id)
-    if (op === 'recording.status') return { recording, live: live?.current(id) }
-    if (op === 'live.start' && live) {
+    const recording = recordings.current(id)
+    if (op === 'recording.status') return { recording, live: live.current(id) }
+    if (op === 'live.start') {
       if (recording) throw conflict()
       const server = identifier.parse(args.server)
       const stream = z
@@ -704,19 +704,19 @@ export class WorkspaceAutomation {
         .parse(args.stream)
       return { live: await live.start(id, server, stream) }
     }
-    if (op === 'live.stop' && live) return { result: await live.stop(id) }
+    if (op === 'live.stop') return { result: await live.stop(id) }
     const mode = op.startsWith('dashcam.') ? 'dashcam' : 'normal'
-    if ((op === 'recording.start' || op === 'dashcam.start') && recordings?.start) {
-      if (live?.current(id)) throw conflict()
+    if (op === 'recording.start' || op === 'dashcam.start') {
+      if (live.current(id)) throw conflict()
       await recordings.start(id, mode, false)
       return { mode }
     }
-    if (op === 'dashcam.save' && recordings?.clip) return { result: await recordings.clip(id) }
-    if ((op === 'recording.stop' || op === 'dashcam.stop') && recordings?.stop) {
+    if (op === 'dashcam.save') return { result: await recordings.clip(id) }
+    if (op === 'recording.stop' || op === 'dashcam.stop') {
       if (recording?.mode !== mode) throw conflict()
       return { result: await recordings.stop(id) }
     }
-    throw new Refused('automation-unavailable')
+    throw invalid()
   }
 
   private notes(

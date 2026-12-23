@@ -175,6 +175,9 @@ export async function connectFixture(t: TestContext) {
   }> = []
   const watch = { broken: false, boot: undefined as string | undefined }
   for (const item of windows) store.directory.register(runtime.id, 'space', item.id, item.name)
+  const unused = () => {
+    throw new Error('This fixture neither records nor streams')
+  }
   const automationOptions = {
     store,
     snapshot: resources,
@@ -205,7 +208,14 @@ export async function connectFixture(t: TestContext) {
       publish: async (terminalId, message) => void published.push({ terminalId, message }),
       announce: () => {},
     },
-    recordings: { mark: (terminalId, label) => void marks.push({ terminalId, label }) },
+    recordings: {
+      mark: (terminalId, label) => void marks.push({ terminalId, label }),
+      current: () => null,
+      start: unused,
+      stop: unused,
+      clip: unused,
+    },
+    live: { servers: () => [], current: () => null, start: unused, stop: unused },
   } satisfies AutomationOptions
   const automation = new AutomationService(automationOptions)
   // The machine's runtimes, as the server names the one a command came from.

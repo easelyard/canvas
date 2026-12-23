@@ -150,9 +150,8 @@ export interface AutomationOptions {
   /** Where a window's automation reaches its viewers, as its other window state does. */
   terminals: Pick<TerminalManager, 'windowState' | 'publish' | 'announce'>
   /** A window's recording marks who took it over and how it was let go. */
-  recordings?: Pick<RecordingService, 'mark'> &
-    Partial<Pick<RecordingService, 'current' | 'start' | 'stop' | 'clip'>>
-  live?: LiveService
+  recordings: Pick<RecordingService, 'mark' | 'current' | 'start' | 'stop' | 'clip'>
+  live: Pick<LiveService, 'servers' | 'current' | 'start' | 'stop'>
   /** Follows a connection's listing, as the browsers' watches do (followTopology). */
   follow?(connection: RuntimeConnection, listener: FollowListener<RuntimeListing>): Following
   /** How often idle sessions and takeovers are looked for. */
@@ -454,12 +453,11 @@ export class AutomationService implements Disposable {
       if (isDeepStrictEqual(before, after)) continue
       if (before.takeover?.sessionId !== after.takeover?.sessionId) {
         if (before.takeover)
-          this.options.recordings?.mark(
+          this.options.recordings.mark(
             id,
             releaseMarks[released.get(id) ?? 'release'](before.takeover.name),
           )
-        if (after.takeover)
-          this.options.recordings?.mark(id, `taken over by ${after.takeover.name}`)
+        if (after.takeover) this.options.recordings.mark(id, `taken over by ${after.takeover.name}`)
       }
       void this.options.terminals.publish(id, after)
     }
