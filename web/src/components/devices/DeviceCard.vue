@@ -76,7 +76,7 @@ function clearHistory() {
         :key="view.canvas.id"
         class="flex min-w-0 items-center gap-2"
       >
-        <PlaceLink icon="i-lucide-scan" :label="viewLabel(view)" :go="scene.presence.link(view)" />
+        <PlaceLink icon="i-lucide-scan" :label="viewLabel(view)" :go="scene.peers.link(view)" />
         <span class="ms-auto shrink-0 text-xs text-dimmed tabular-nums">
           {{ Math.round(view.width) }} × {{ Math.round(view.height) }}
         </span>

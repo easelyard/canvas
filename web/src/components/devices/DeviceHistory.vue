@@ -59,7 +59,7 @@ const mode = useTimelineMode('devices')
           icon="i-lucide-panels-top-left"
           class="max-w-full"
           :label="viewLabel(row)"
-          :go="scene.presence.link(row)"
+          :go="scene.peers.link(row)"
         />
       </li>
     </ol>
@@ -72,7 +72,7 @@ const mode = useTimelineMode('devices')
         <PlaceLink
           icon="i-lucide-panels-top-left"
           :label="latest.canvas.name"
-          :go="scene.presence.link(latest)"
+          :go="scene.peers.link(latest)"
         />
         <span
           v-for="[cardId, { view, count }] in targets"
@@ -82,7 +82,7 @@ const mode = useTimelineMode('devices')
           <PlaceLink
             icon="i-lucide-box"
             :label="view.card?.name || cardId"
-            :go="scene.presence.link(view, true)"
+            :go="scene.peers.link(view, true)"
           />
           <span v-if="count > 1" class="text-dimmed tabular-nums">×{{ count }}</span>
         </span>

@@ -137,7 +137,7 @@ export function useCanvasMenu(
           onSelect: onCanvas(scene.layout.start),
         })
     }
-    const devices = scene.presence.peers.value
+    const devices = scene.peers.list.value
     if (shell.fullscreen && devices.length)
       items.push({
         label: t('settings.devices'),
@@ -147,7 +147,7 @@ export function useCanvasMenu(
     return items
   }
 
-  type Item = DropdownMenuItem | (typeof scene.presence.peers.value)[number]
+  type Item = DropdownMenuItem | (typeof scene.peers.list.value)[number]
   const items = computed<Item[][]>(() => {
     if (shell.featurePage)
       return [

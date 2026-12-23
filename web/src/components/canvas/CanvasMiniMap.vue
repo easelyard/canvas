@@ -49,7 +49,7 @@ function color(node: GraphNode) {
   return 'var(--asset-color)'
 }
 
-const peer = scene.presence.previewed
+const peer = scene.peers.previewed
 const previewId = ref('')
 const selected = computed(() => (previewId.value ? undefined : peer.value))
 const preview = computed(() => {
@@ -170,7 +170,7 @@ function release(event: PointerEvent) {
             variant="ghost"
             class="touch-target shrink-0"
             :label="t('devices.go')"
-            @click="scene.presence.selectPeer(selected.id, true)"
+            @click="scene.peers.select(selected.id, true)"
           />
         </template>
         <UButton

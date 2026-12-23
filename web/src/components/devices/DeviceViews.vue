@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 const scene = useCanvasScene()
 const { t } = useI18n()
-const { peers, preview } = scene.presence
+const { list: peers, preview } = scene.peers
 const limit = computed(() => (scene.shell.sidebarDrawer ? 1 : 3))
 </script>
 <template>

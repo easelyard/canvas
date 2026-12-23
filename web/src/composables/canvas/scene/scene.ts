@@ -14,7 +14,8 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { isCurrentApi } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { useReducedMotion } from '../../reduced-motion.ts'
-import { usePresence } from '../../devices/presence.ts'
+import { usePeers } from '../../devices/presence-peers.ts'
+import { usePresenceReport } from '../../devices/presence-report.ts'
 import { usePreferencePruning } from '../../workspace/preference-pruning.ts'
 import type SettingsDialog from '../../../components/settings/SettingsDialog.vue'
 import { useCardRemovalUndo } from '../card-removal-undo.ts'
@@ -70,9 +71,10 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   /** The custom canvas being shown. */
   canvas: Readonly<Ref<ReturnType<typeof useWorkspaceStore>['canvases'][number] | undefined>>
   name: Readonly<Ref<string>>
-  /** The minimap is expanded over the canvas. */
+  /** The minimap is expanded over the canvas. Closing it ends the preview of a device in it. */
   minimapOpen: Ref<boolean>
-  presence: ReturnType<typeof usePresence>
+  peers: ReturnType<typeof usePeers>
+  presence: ReturnType<typeof usePresenceReport>
   /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
   featureHeader: FeatureHeaderController
   dialogs: {
@@ -115,7 +117,6 @@ export function createCanvasScene(): CanvasScene {
     surface: ref<HTMLElement>(),
     reducedMotion: useReducedMotion(),
     route: useCanvasRoute(),
-    minimapOpen: ref(false),
     featureHeader: createFeatureHeader(),
   } as unknown as CanvasScene
   const { workspace, session, edits, shell, route } = scene
@@ -133,6 +134,14 @@ export function createCanvasScene(): CanvasScene {
   scene.canvas = computed(() =>
     workspace.canvases.find((canvas) => canvas.id === route.canvasId.value),
   )
+  const minimapOpen = ref(false)
+  scene.minimapOpen = computed({
+    get: () => minimapOpen.value,
+    set(open) {
+      minimapOpen.value = open
+      if (!open) scene.peers.preview.value = ''
+    },
+  })
   scene.name = computed(() => workspace.canvasName(route.canvasId.value))
 
   const settingsDialog = shallowRef<InstanceType<typeof SettingsDialog>>()
@@ -168,7 +177,8 @@ export function createCanvasScene(): CanvasScene {
   scene.fileDrop = useFileDrop(scene)
   scene.camera = useCanvasCamera(scene)
   scene.graph = useCanvasGraph(scene)
-  scene.presence = usePresence(scene)
+  scene.peers = usePeers(scene)
+  scene.presence = usePresenceReport(scene)
   scene.background = useCanvasBackground(scene)
 
   scene.visit = async (canvasId, target) => {
