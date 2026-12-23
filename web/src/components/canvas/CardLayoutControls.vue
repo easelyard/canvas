@@ -83,10 +83,7 @@ const icons = {
           )
         "
         @resize-start="(event) => layout?.start(id, event.params)"
-        @resize-end="
-          (event) =>
-            layout?.end(id, event.params.width, event.params.height, event.params.x, event.params.y)
-        "
+        @resize-end="layout?.end()"
       >
         <span class="layout-resize-glyph">
           <UIcon

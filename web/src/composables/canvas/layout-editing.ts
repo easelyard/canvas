@@ -13,7 +13,7 @@ export interface LayoutEditing {
   busy: Readonly<Ref<boolean>>
   selected: Ref<string>
   start(id: string, bounds: { x: number; y: number; width: number; height: number }): void
-  end(id: string, width: number, height: number, x?: number, y?: number): void
+  end(): void
 }
 export const layoutEditingKey: InjectionKey<LayoutEditing> = Symbol('layout-editing')
 export function useLayoutCard(root: Ref<HTMLElement | undefined>) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NodeResizer } from '@vue-flow/node-resizer'
+import { NodeResizer, type OnResizeStart } from '@vue-flow/node-resizer'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { minimumCardSize } from '../../composables/canvas/scene/layout'
 import { useLayoutCard } from '../../composables/canvas/layout-editing'
@@ -77,13 +77,12 @@ const actionsMounted = computed(
 )
 
 const minimum = computed(() => minimumCardSize(props.kind))
-type Resize = { params: { width: number; height: number; x: number; y: number } }
-function resizeStart({ params }: Resize) {
+function resizeStart({ params }: OnResizeStart) {
   layout.resizeStart(props.id, params)
   emit('resizeStart')
 }
-function resizeEnd({ params: { width, height, x, y } }: Resize) {
-  layout.resizeEnd(props.id, width, height, x, y)
+function resizeEnd() {
+  layout.resizeEnd()
   emit('resizeEnd')
 }
 </script>

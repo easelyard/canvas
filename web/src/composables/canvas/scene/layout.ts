@@ -50,8 +50,9 @@ export function useCanvasLayout(scene: CanvasScene) {
   /** The canvas a drag or resize is in progress on; shared updates wait for it to end. */
   let gesture = ''
   let before: CardBounds[] | undefined
+  /** A resize in progress; `snapped` is missing until it changes something. */
   let resizing:
-    { origin: CardBounds; rawOrigin: CardBounds; raw: CardBounds; snapped: CardBounds } | undefined
+    { origin: CardBounds; rawOrigin: CardBounds; raw: CardBounds; snapped?: CardBounds } | undefined
   const locked = () => shell.mobile && !editing.value
   const snaps = () => !!scene.canvas.value?.snapToGrid
 
@@ -133,18 +134,19 @@ export function useCanvasLayout(scene: CanvasScene) {
       origin,
       rawOrigin: { id, ...bounds },
       raw: { id, ...bounds },
-      snapped: origin,
     }
   }
-  function resizeEnd(id: string, width: number, height: number, x?: number, y?: number) {
-    if (locked() || (editing.value && !before)) return
-    const node = scene.canvas.value?.nodes.find((item) => item.id === id)
-    if (resizing?.origin.id === id) ({ width, height, x, y } = resizing.snapped)
+  /** A press on an edge that moved nothing, or a cancelled gesture, stores nothing. */
+  function resizeEnd() {
+    if (locked()) return
+    const resized = resizing?.snapped
     endGesture()
-    if (node) {
-      const size = { width, height: Math.max(160, Math.min(3000, height)) }
-      if (!draft.value && isTerminalNode(node)) workspace.windowSizes[node.id] = size
-      store(id, { ...size, ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) })
+    const node = scene.canvas.value?.nodes.find((item) => item.id === resized?.id)
+    if (resized && node) {
+      const { id, x, y, width } = resized
+      const size = { width, height: Math.max(160, Math.min(3000, resized.height)) }
+      if (!draft.value && isTerminalNode(node)) workspace.windowSizes[id] = size
+      store(id, { x, y, ...size })
     }
     scene.graph.rebuild()
   }
