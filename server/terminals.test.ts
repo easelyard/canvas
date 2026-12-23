@@ -617,12 +617,10 @@ test('a narrow maximized viewport reaches the native pane exactly and restores i
   const terminal = (await f.manager.entries.get(f.target.terminalId))!
   const token = randomUUID()
   owner.command({ type: 'focus-resize-begin', token, cols: 14, rows: 3 })
-  await terminal.geometry.drain()
   assert.deepEqual(terminal.geometry.current, { cols: 14, rows: 3 })
   await f.assertSize(owner, 14, 3)
   assert.equal(presentation(peer).owned, false)
   owner.command({ type: 'focus-resize-update', token, cols: '20', rows: null })
-  await terminal.geometry.drain()
   assert.deepEqual(
     terminal.geometry.current,
     { cols: 14, rows: 3 },
@@ -1266,7 +1264,6 @@ test('hidden and covered browsers get no cells and resume from a frame', async (
   assert.deepEqual(cells(peer.received.slice(mark)), [], 'a covered browser gets no cells')
   assert.equal(mirrorText(owner.mirror)[0], 'third')
   owner.command({ type: 'focus-resize-end', token: 'lease' })
-  await f.terminal.geometry.drain()
   await tick()
   assert.deepEqual(
     kinds(peer, mark).filter((kind) => ['FRAME', 'PATCH', 'presentation'].includes(kind)),
@@ -1285,7 +1282,6 @@ test('a new size drops the old grid and every browser waits for a frame of the n
   f.terminal.join(client.socket)
   await tick()
   f.terminal.setNormalSize({ cols: 10, rows: 3 })
-  await f.terminal.geometry.drain()
   assert.deepEqual(f.sizes, [{ cols: 10, rows: 3 }])
   f.terminal.join(late.socket)
   assert.deepEqual(cells(late.received), [])
@@ -1411,16 +1407,13 @@ test('a takeover of a maximized window ignores what the former owner still sends
   begin(first, 'first', 30)
   second.command({ type: 'input', data: 'paused' })
   begin(second, 'second', 40)
-  await f.terminal.geometry.drain()
   assert.equal(presentation(first)?.owned, false)
   first.command({ type: 'focus-resize-update', token: 'first', cols: 20, rows: 5 })
   first.command({ type: 'focus-resize-end', token: 'first' })
   first.command({ type: 'input', data: 'late' })
-  await f.terminal.geometry.drain()
   assert.deepEqual(f.sizes.at(-1), { cols: 40, rows: 9 })
   assert.deepEqual(f.writes, [])
   second.close()
-  await f.terminal.geometry.drain()
   assert.deepEqual(f.sizes.at(-1), { cols: 8, rows: 2 }, 'a lost owner gives the size back')
   await f.terminal.close()
 })
@@ -1441,18 +1434,15 @@ test('a peer cancels only the maximization it saw, without taking control', asyn
   begin('same', 40)
   const current = presentation(peer)
   cancel(stale)
-  await f.terminal.geometry.drain()
   assert.equal(presentation(peer).lease, current.lease, 'the lease, not the token, names it')
   assert.deepEqual(f.sizes.at(-1), { cols: 40, rows: 9 })
   // The owner maximizes again while the cancelled size is still being given back.
   cancel(current)
   begin('next', 50)
   cancel(current)
-  await f.terminal.geometry.drain()
   assert.equal(presentation(peer).token, 'next')
   assert.deepEqual(f.sizes.at(-1), { cols: 50, rows: 9 })
   cancel(presentation(peer))
-  await f.terminal.geometry.drain()
   assert.deepEqual(f.sizes.at(-1), { cols: 8, rows: 2 })
   assert.equal(f.terminal.controller, owner.socket)
   await f.terminal.close()
@@ -1465,7 +1455,6 @@ test('every view stays paused until the maximized size has been given back', asy
   f.show('screen')
   f.terminal.join(owner.socket)
   owner.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
-  await f.terminal.geometry.drain()
   f.show('large', 30, 9)
   await tick()
   const end = f.terminal.geometry.end.bind(f.terminal.geometry)
@@ -1502,7 +1491,6 @@ test('a window that cannot be resized closes every browser on it', async () => {
     throw new Error('fixture resize failure')
   }
   owner.command({ type: 'focus-resize-begin', token: 'lease', cols: 30, rows: 9 })
-  await f.terminal.geometry.drain()
   await f.terminal.closing
   for (const client of [owner, peer]) {
     assert.equal(client.readyState, 3)
@@ -1596,34 +1584,27 @@ test('a view that lost its channel is still known, and one that shares the windo
 })
 
 test('a maximized view keeps the window at its size over a new channel, without a resize', async () => {
-  for (const settled of [true, false]) {
-    const f = fakeWindow()
-    f.show('screen')
-    const old = new Client(),
-      peer = new Client()
-    f.terminal.join(old.socket)
-    f.terminal.join(peer.socket)
-    old.command({ type: 'focus-resize-begin', token: 'first', cols: 30, rows: 9 })
-    // The channel can be replaced before the size it asked for has been applied.
-    if (settled) await f.terminal.geometry.drain()
-    const next = successor(old, true)
-    f.terminal.join(next.socket)
-    await f.terminal.geometry.drain()
-    assert.deepEqual(f.sizes, [{ cols: 30, rows: 9 }], 'neither released nor taken again')
-    // Presentation follows the frame of the size in force.
-    f.show('screen', 30, 9)
-    assert.equal(presentation(next)?.owned, true)
-    assert.equal(presentation(peer)?.maximized, true)
-    // The browser asks again under a token of its own.
-    next.command({ type: 'focus-resize-begin', token: 'second', cols: 30, rows: 9 })
-    await f.terminal.geometry.drain()
-    assert.deepEqual(f.sizes, [{ cols: 30, rows: 9 }])
-    next.command({ type: 'focus-resize-end', token: 'second' })
-    await f.terminal.geometry.drain()
-    assert.equal(f.sizes.length, 2, 'the end restores the shared size')
-    assert.notDeepEqual(f.sizes[1], { cols: 30, rows: 9 })
-    await f.terminal.close()
-  }
+  const f = fakeWindow()
+  f.show('screen')
+  const old = new Client(),
+    peer = new Client()
+  f.terminal.join(old.socket)
+  f.terminal.join(peer.socket)
+  old.command({ type: 'focus-resize-begin', token: 'first', cols: 30, rows: 9 })
+  const next = successor(old, true)
+  f.terminal.join(next.socket)
+  assert.deepEqual(f.sizes, [{ cols: 30, rows: 9 }], 'neither released nor taken again')
+  // Presentation follows the frame of the size in force.
+  f.show('screen', 30, 9)
+  assert.equal(presentation(next)?.owned, true)
+  assert.equal(presentation(peer)?.maximized, true)
+  // The browser asks again under a token of its own.
+  next.command({ type: 'focus-resize-begin', token: 'second', cols: 30, rows: 9 })
+  assert.deepEqual(f.sizes, [{ cols: 30, rows: 9 }])
+  next.command({ type: 'focus-resize-end', token: 'second' })
+  assert.equal(f.sizes.length, 2, 'the end restores the shared size')
+  assert.notDeepEqual(f.sizes[1], { cols: 30, rows: 9 })
+  await f.terminal.close()
 })
 
 test('over a new channel, a maximized view asking under a token of its own keeps its lease', async () => {
@@ -1634,19 +1615,16 @@ test('over a new channel, a maximized view asking under a token of its own keeps
   f.terminal.join(old.socket)
   f.terminal.join(peer.socket)
   old.command({ type: 'focus-resize-begin', token: 'first', cols: 30, rows: 9 })
-  await f.terminal.geometry.drain()
   f.show('screen', 30, 9)
   const seen = presentation(peer)!
   const next = successor(old, true)
   f.terminal.join(next.socket)
   next.command({ type: 'focus-resize-begin', token: 'second', cols: 30, rows: 9 })
-  await f.terminal.geometry.drain()
   assert.equal(presentation(next)?.token, 'second')
   assert.equal(presentation(next)?.lease, seen.lease, 'not taken again')
   assert.equal(presentation(peer)?.lease, seen.lease, 'peers are told of nothing new')
   // A peer that cancels what it saw, under the token it saw, still ends it.
   peer.command({ type: 'presentation-cancel', token: seen.token, lease: seen.lease })
-  await f.terminal.geometry.drain()
   assert.equal(f.sizes.length, 2, 'the cancel restores the shared size')
   await f.terminal.close()
 })
@@ -1657,10 +1635,8 @@ test('a view no longer maximized gives the size back when its new channel joins'
   const old = new Client()
   f.terminal.join(old.socket)
   old.command({ type: 'focus-resize-begin', token: 'first', cols: 30, rows: 9 })
-  await f.terminal.geometry.drain()
   const next = successor(old, false)
   f.terminal.join(next.socket)
-  await f.terminal.geometry.drain()
   assert.equal(f.sizes.length, 2)
   await sleep(5)
   const shared = f.sizes[1]!

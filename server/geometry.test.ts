@@ -4,134 +4,95 @@ import { GeometryController, type Size } from './geometry.ts'
 
 function fixture() {
   const writes: Size[] = []
-  const errors: unknown[] = []
   const events: unknown[] = []
+  /** Whether the transport is gone, so that a resize throws. */
+  const transport = { closed: false }
   const controller = new GeometryController<object>(
     { cols: 80, rows: 24 },
     (size) => {
+      if (transport.closed) throw new Error('closed transport')
       writes.push(size)
     },
-    (reason) => {
-      events.push(reason)
-    },
-    (error) => {
-      errors.push(error)
-    },
+    (reason) => events.push(reason),
+    () => events.push('failed'),
   )
-  return { controller, writes, errors, events }
+  return { controller, writes, events, transport }
 }
 
-test('maximize takeover retains the original viewport and ignores the former owner', async () => {
-  const f = fixture(),
+test('maximize takeover retains the original viewport and ignores the former owner', () => {
+  const { controller } = fixture(),
     a = {},
     b = {}
-  f.controller.begin(a, 'first', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  f.controller.begin(b, 'second', { cols: 160, rows: 50 })
-  await f.controller.drain()
-  assert.equal(f.controller.state(a).owned, false)
-  assert.equal(f.controller.state(b).owned, true)
-  f.controller.update(a, 'first', { cols: 90, rows: 30 })
-  await f.controller.end(a, 'first')
-  assert.deepEqual(f.controller.current, { cols: 160, rows: 50 })
-  await f.controller.end(b, 'second')
-  assert.deepEqual(f.controller.current, { cols: 80, rows: 24 })
-  assert.equal(f.controller.state(b).active, false)
+  controller.begin(a, 'first', { cols: 140, rows: 45 })
+  controller.begin(b, 'second', { cols: 160, rows: 50 })
+  assert.equal(controller.state(a).owned, false)
+  assert.equal(controller.state(b).owned, true)
+  controller.update(a, 'first', { cols: 90, rows: 30 })
+  controller.end(a, 'first')
+  assert.deepEqual(controller.current, { cols: 160, rows: 50 })
+  controller.end(b, 'second')
+  assert.deepEqual(controller.current, { cols: 80, rows: 24 })
+  assert.equal(controller.state(b).active, false)
 })
 
-test('immediate cancellation performs no resize, disconnect and shutdown restore', async () => {
-  const f = fixture(),
+test('a disconnected owner and a closing window give the size back, and nothing follows', () => {
+  const { controller, writes } = fixture(),
     owner = {}
-  f.controller.begin(owner, 'cancel', { cols: 140, rows: 45 })
-  await f.controller.end(owner, 'cancel')
-  assert.equal(f.writes.length, 0)
-  f.controller.begin(owner, 'live', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  await f.controller.end(owner)
-  assert.deepEqual(f.controller.current, { cols: 80, rows: 24 })
-  f.controller.begin(owner, 'shutdown', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  await f.controller.close()
-  assert.deepEqual(f.controller.current, { cols: 80, rows: 24 })
-  f.controller.begin(owner, 'ignored', { cols: 120, rows: 40 })
-  f.controller.persistent({ cols: 120, rows: 40 })
-  await f.controller.drain()
-  assert.equal(f.controller.state(owner).active, false)
-  assert.deepEqual(f.controller.current, { cols: 80, rows: 24 })
+  controller.begin(owner, 'live', { cols: 140, rows: 45 })
+  controller.end(owner)
+  assert.deepEqual(controller.current, { cols: 80, rows: 24 })
+  controller.begin(owner, 'shutdown', { cols: 140, rows: 45 })
+  controller.close()
+  assert.deepEqual(controller.current, { cols: 80, rows: 24 })
+  controller.begin(owner, 'ignored', { cols: 120, rows: 40 })
+  controller.persistent({ cols: 120, rows: 40 })
+  assert.equal(controller.state(owner).active, false)
+  assert.equal(writes.length, 4)
 })
 
-test('viewport and card resize bursts keep only the latest queued size', async () => {
-  const f = fixture(),
+test('an unchanged viewport does not redraw the shell', () => {
+  const { controller, writes } = fixture(),
     owner = {}
-  f.controller.begin(owner, 'focus', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  for (let cols = 141; cols <= 180; cols++) f.controller.update(owner, 'focus', { cols, rows: 50 })
-  await f.controller.drain()
-  assert.deepEqual(f.controller.current, { cols: 180, rows: 50 })
-  assert.equal(f.writes.length, 2)
-  await f.controller.end(owner, 'focus')
-  for (let cols = 81; cols <= 120; cols++) f.controller.persistent({ cols, rows: 30 })
-  await f.controller.drain()
-  assert.deepEqual(f.controller.current, { cols: 120, rows: 30 })
-  assert.equal(f.writes.length, 4)
-  f.controller.persistent({ cols: 120, rows: 30 })
-  await f.controller.drain()
-  assert.equal(f.writes.length, 4, 'unchanged viewports do not redraw the shell')
+  controller.persistent({ cols: 80, rows: 24 })
+  controller.begin(owner, 'focus', { cols: 140, rows: 45 })
+  controller.update(owner, 'focus', { cols: 140, rows: 45 })
+  assert.deepEqual(writes, [{ cols: 140, rows: 45 }])
 })
 
-test("pending updates from an old focus cannot consume the next focus's viewport", async () => {
-  const f = fixture(),
+test('an earlier focus of the same owner cannot resize or end its next one', () => {
+  const { controller } = fixture(),
     owner = {}
-  f.controller.begin(owner, 'first', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  f.controller.update(owner, 'first', { cols: 150, rows: 45 })
-  const ended = f.controller.end(owner, 'first')
-  f.controller.begin(owner, 'second', { cols: 160, rows: 50 })
-  f.controller.update(owner, 'second', { cols: 170, rows: 55 })
-  await ended
-  await f.controller.drain()
-  assert.deepEqual(f.controller.current, { cols: 170, rows: 55 })
-  assert.equal(f.controller.state(owner).token, 'second')
-  await f.controller.end(owner, 'first')
-  assert.equal(f.controller.state(owner).token, 'second')
-  await f.controller.end(owner, 'second')
-  assert.deepEqual(f.controller.current, { cols: 80, rows: 24 })
+  controller.begin(owner, 'first', { cols: 140, rows: 45 })
+  controller.begin(owner, 'second', { cols: 160, rows: 50 })
+  controller.update(owner, 'first', { cols: 150, rows: 45 })
+  controller.end(owner, 'first')
+  assert.deepEqual(controller.current, { cols: 160, rows: 50 })
+  assert.equal(controller.state(owner).token, 'second')
+  controller.end(owner, 'second')
+  assert.deepEqual(controller.current, { cols: 80, rows: 24 })
 })
 
-test('a card resize during maximization updates the restore viewport without interrupting the owner', async () => {
-  const f = fixture(),
+test('a card resize during maximization updates the restore viewport without interrupting the owner', () => {
+  const { controller } = fixture(),
     owner = {},
     other = {}
-  f.controller.begin(owner, 'focus', { cols: 140, rows: 45 })
-  await f.controller.drain()
-  f.controller.persistent({ cols: 100, rows: 32 })
-  await f.controller.drain()
-  assert.deepEqual(f.controller.current, { cols: 140, rows: 45 })
-  assert.equal(f.controller.state(owner).owned, true)
-  f.controller.begin(other, 'takeover', { cols: 160, rows: 50 })
-  await f.controller.drain()
-  await f.controller.end(other, 'takeover')
-  assert.deepEqual(f.controller.current, { cols: 100, rows: 32 })
+  controller.begin(owner, 'focus', { cols: 140, rows: 45 })
+  controller.persistent({ cols: 100, rows: 32 })
+  assert.deepEqual(controller.current, { cols: 140, rows: 45 })
+  assert.equal(controller.state(owner).owned, true)
+  controller.begin(other, 'takeover', { cols: 160, rows: 50 })
+  controller.end(other, 'takeover')
+  assert.deepEqual(controller.current, { cols: 100, rows: 32 })
 })
 
-test('closed transports do not leave shutdown or the resize queue hanging', async () => {
-  let closed = false
-  const errors: unknown[] = []
-  const controller = new GeometryController<object>(
-    { cols: 80, rows: 24 },
-    () => {
-      if (closed) throw new Error('closed transport')
-    },
-    () => {},
-    (error) => {
-      errors.push(error)
-    },
-  )
-  const owner = {}
+test('a transport that is gone fails a resize, and never holds up the close', () => {
+  const { controller, events, transport } = fixture(),
+    owner = {}
   controller.begin(owner, 'live', { cols: 140, rows: 45 })
-  await controller.drain()
-  closed = true
-  await controller.close()
-  assert.equal(errors.length, 1)
+  transport.closed = true
+  controller.update(owner, 'live', { cols: 150, rows: 45 })
+  assert.equal(events.at(-1), 'failed')
+  controller.close()
+  assert.equal(events.at(-1), 'ended')
   assert.equal(controller.state(owner).active, false)
 })

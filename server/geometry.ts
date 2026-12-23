@@ -12,25 +12,24 @@ interface Lease<Owner> {
   baseline: Size
 }
 
-/** Owns the Canvas client's viewport; herdr arbitrates native pane dimensions. */
+/**
+ * Owns the Canvas client's viewport; herdr arbitrates native pane dimensions. A maximized view
+ * leases it, and the size it had, or was given meanwhile, comes back when the lease ends.
+ */
 export class GeometryController<Owner extends object> {
   current: Size
   private lease?: Lease<Owner>
-  private requested = new Map<Owner, string>()
-  private updates = new Map<Owner, { token: string; size: Size }>()
-  private pendingResize?: Size
-  private queue: Promise<void> = Promise.resolve()
   private stopped = false
 
-  readonly apply
-  readonly notify
-  readonly failure
+  private readonly apply
+  private readonly notify
+  private readonly failure
 
   constructor(
     initial: Size,
     apply: (size: Size) => void,
     notify: (reason?: FocusGeometry['reason']) => void,
-    failure: (error: unknown) => void,
+    failure: () => void,
   ) {
     this.apply = apply
     this.notify = notify
@@ -38,9 +37,14 @@ export class GeometryController<Owner extends object> {
     this.current = initial
   }
 
-  private enqueue(action: () => void) {
-    this.queue = this.queue.then(action).catch((error) => this.failure(error))
-    return this.queue
+  /** Every change goes through here, until the window closes. */
+  private attempt(change: () => void) {
+    if (this.stopped) return
+    try {
+      change()
+    } catch {
+      this.failure()
+    }
   }
   private adopt(size: Size) {
     if (size.cols === this.current.cols && size.rows === this.current.rows) return
@@ -48,46 +52,20 @@ export class GeometryController<Owner extends object> {
     this.current = size
   }
   begin(owner: Owner, token: string, size: Size) {
-    if (this.stopped) return
-    this.requested.set(owner, token)
-    void this.enqueue(() => {
-      if (this.stopped || this.requested.get(owner) !== token) return
-      const previous = this.lease
-      const baseline = previous?.baseline ?? this.current
+    this.attempt(() => {
+      const baseline = this.lease?.baseline ?? this.current
       this.adopt(size)
-      if (previous && previous.owner !== owner) this.requested.delete(previous.owner)
       this.lease = { owner, token, baseline }
       this.notify('superseded')
     })
   }
   update(owner: Owner, token: string, size: Size) {
-    if (this.stopped || this.requested.get(owner) !== token) return
-    const previous = this.updates.get(owner)
-    if (previous?.token === token) {
-      previous.size = size
-      return
-    }
-    const pending = { token, size }
-    this.updates.set(owner, pending)
-    void this.enqueue(() => {
-      if (this.updates.get(owner) !== pending) return
-      this.updates.delete(owner)
-      if (
-        this.stopped ||
-        this.requested.get(owner) !== token ||
-        this.lease?.owner !== owner ||
-        this.lease.token !== token
-      )
-        return
-      this.adopt(pending.size)
-    })
+    if (this.lease?.owner === owner && this.lease.token === token)
+      this.attempt(() => this.adopt(size))
   }
   end(owner: Owner, token?: string) {
-    if (token && this.requested.get(owner) !== token) return Promise.resolve()
-    this.requested.delete(owner)
-    return this.enqueue(() => {
-      if (this.lease?.owner === owner && (!token || this.lease.token === token)) this.restore()
-    })
+    if (this.lease?.owner === owner && (!token || this.lease.token === token))
+      this.attempt(() => this.restore())
   }
   private restore() {
     const lease = this.lease
@@ -95,23 +73,15 @@ export class GeometryController<Owner extends object> {
     try {
       this.adopt(lease.baseline)
     } finally {
-      if (this.requested.get(lease.owner) === lease.token) this.requested.delete(lease.owner)
       this.lease = undefined
       this.notify('ended')
     }
   }
+  /** The size of the window's cards, which waits while a maximized view is active. */
   persistent(size: Size) {
-    if (this.stopped) return
-    const scheduled = !!this.pendingResize
-    this.pendingResize = size
-    if (scheduled) return
-    void this.enqueue(() => {
-      const pending = this.pendingResize
-      this.pendingResize = undefined
-      if (this.stopped || !pending) return
-      // Card changes become the restore size while a maximized view is active.
-      if (this.lease) this.lease.baseline = pending
-      else this.adopt(pending)
+    this.attempt(() => {
+      if (this.lease) this.lease.baseline = size
+      else this.adopt(size)
     })
   }
   state(owner: Owner): FocusGeometry {
@@ -122,15 +92,13 @@ export class GeometryController<Owner extends object> {
       ...(this.lease ? { token: this.lease.token } : {}),
     }
   }
-  async drain() {
-    await this.queue
-  }
-  async close() {
+  close() {
     if (this.stopped) return
     this.stopped = true
-    this.requested.clear()
-    this.updates.clear()
-    this.pendingResize = undefined
-    await this.enqueue(() => this.restore())
+    try {
+      this.restore()
+    } catch {
+      // A window that is gone has no size to give back.
+    }
   }
 }
