@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { duplexPair } from 'node:stream'
@@ -419,6 +419,18 @@ test('scanned files saved as one Asset belong to their window and keep their ori
     [2, 1],
   )
   assert.equal(await readFile(blobFile(f.root, report.current.hash), 'utf8'), 'second report')
+
+  // Files of one name keep the folders that tell them apart.
+  for (const folder of ['site/a', 'site/b']) {
+    await mkdir(join(f.root, folder), { recursive: true })
+    await writeFile(join(f.root, folder, 'index.html'), folder)
+  }
+  const pages = ['site/a/index.html', 'site/b/index.html', 'chart.svg']
+  const site = await save({ paths: pages.map((path) => join(f.root, path)) })
+  assert.deepEqual(
+    ((await site.json()) as AssetView).files.map((file) => file.path),
+    ['a/index.html', 'b/index.html', 'chart.svg'],
+  )
 })
 
 test('a staged preview becomes an Asset of its terminal, or joins an existing one', async (t) => {

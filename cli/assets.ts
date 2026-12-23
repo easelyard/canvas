@@ -5,6 +5,7 @@ import { link, lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promise
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Duplex } from 'node:stream'
+import { MAX_ASSET_DESCRIPTION, MAX_ASSET_FILES } from '../shared/assets.ts'
 import { formatBytes } from './open.ts'
 import { commandConnection } from './connect.ts'
 import {
@@ -21,7 +22,6 @@ import {
   type TerminalIdentity,
 } from './terminal.ts'
 
-const MAX_FILES = 4096
 const reasons: Record<string, string> = {
   'automation-denied': 'this automation session cannot perform the requested Asset operation',
   'asset-not-found': 'no such Asset',
@@ -104,8 +104,8 @@ export async function collect(arguments_: string[]): Promise<LocalFile[]> {
       return
     }
     if (!info.isFile()) return
-    if (files.length >= MAX_FILES)
-      throw new CanvasError(`an Asset holds at most ${MAX_FILES} files`)
+    if (files.length >= MAX_ASSET_FILES)
+      throw new CanvasError(`an Asset holds at most ${MAX_ASSET_FILES} files`)
     files.push({ path, sourcePath, size: info.size })
   }
   for (const argument of arguments_) {
@@ -146,6 +146,8 @@ export async function push(
     throw new UsageError('give at least one file or directory')
   if (!paths.length && options.name === undefined && options.description === undefined)
     throw new UsageError('give files to add, or -n/--name or -d/--description to change the Asset')
+  if ((options.description?.length ?? 0) > MAX_ASSET_DESCRIPTION)
+    throw new UsageError(`a description holds at most ${MAX_ASSET_DESCRIPTION} characters`)
   if (!paths.length)
     return exchange(
       options,

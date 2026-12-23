@@ -13,6 +13,7 @@ import { Store } from './state.ts'
 import { MAX_CANVAS_ITEMS } from '../shared/system-canvases.ts'
 import type { TerminalManager } from './terminals.ts'
 import { AssetConflict, UNDO_MS } from './asset-records.ts'
+import { MAX_ASSET_FILES } from '../shared/assets.ts'
 import type { AssetView } from '../shared/assets.ts'
 import type { CanvasNotification } from '../shared/notification.ts'
 import { blobFile, storedBlobs } from './test-blobs.ts'
@@ -116,6 +117,18 @@ test('an Asset keeps 1–N files with folders, and refuses unsafe or clashing pa
   assert.throws(() =>
     f.records.create({ provenance: upload, files: [{ path: 'gone.txt', hash: 'ab'.repeat(32) }] }),
   )
+})
+
+test('an Asset with most of its places taken can be replaced whole, and holds no file more', async (t) => {
+  const f = await fixture(t)
+  const [old, fresh] = [await f.blob('old'), await f.blob('new')]
+  const files = (count: number, hash: string) =>
+    Array.from({ length: count }, (_, index) => ({ path: `pages/${index}/index.html`, hash }))
+  const { id } = f.records.create({ provenance: upload, files: files(MAX_ASSET_FILES - 1, old) })
+  const replace = (count: number) =>
+    f.records.addFiles(id, files(count, fresh), { replace: true, provenance: upload })
+  assert.throws(() => replace(MAX_ASSET_FILES + 1), /Too many files/u)
+  assert.equal(replace(MAX_ASSET_FILES).changed.length, MAX_ASSET_FILES)
 })
 
 test('replacing a path needs consent, makes a version, and identical content changes nothing', async (t) => {

@@ -5,7 +5,13 @@ import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
 import type { AssetStore } from './assets.ts'
 import { connectionKey, type Connection } from './model.ts'
 import type { Store } from './state.ts'
-import { assetNameValue, assetSize, type AssetView } from '../shared/assets.ts'
+import {
+  assetNameValue,
+  assetSize,
+  MAX_ASSET_DESCRIPTION,
+  MAX_ASSET_FILES,
+  type AssetView,
+} from '../shared/assets.ts'
 import { assetInScope, cliRefusal, cliSettingsOf } from './cli-permissions.ts'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
@@ -84,6 +90,8 @@ function summary(asset: AssetView) {
   }
 }
 
+const validDescription = (value: unknown): value is string | undefined =>
+  value === undefined || (typeof value === 'string' && value.length <= MAX_ASSET_DESCRIPTION)
 const validSize = (value: unknown) =>
   Number.isSafeInteger(value) &&
   (value as number) >= 0 &&
@@ -176,7 +184,7 @@ export async function serveAssetRequest(
         if (
           (name === undefined && description === undefined) ||
           (name !== undefined && (typeof name !== 'string' || !assetNameValue(name))) ||
-          (description !== undefined && typeof description !== 'string')
+          !validDescription(description)
         )
           return fail('asset-invalid')
         records.update(header.id as string, {
@@ -283,9 +291,9 @@ export async function serveAssetRequest(
         if (
           !Array.isArray(list) ||
           !list.length ||
-          list.length > 4096 ||
+          list.length > MAX_ASSET_FILES ||
           !list.every((file) => file && typeof file.path === 'string' && validSize(file.size)) ||
-          (header.description !== undefined && typeof header.description !== 'string') ||
+          !validDescription(header.description) ||
           (header.name !== undefined &&
             (typeof header.name !== 'string' || !assetNameValue(header.name))) ||
           (header.to !== undefined && typeof header.to !== 'string')

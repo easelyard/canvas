@@ -6,7 +6,12 @@ import { z } from 'zod'
 import { AssetConflict, assetPath, type NewFile } from '../asset-records.ts'
 import { isBlobHash } from '../assets.ts'
 import { assetArchive } from '../zip.ts'
-import { assetNameValue, MAX_ASSET_DESCRIPTION, provenanceKinds } from '../../shared/assets.ts'
+import {
+  assetNameValue,
+  MAX_ASSET_DESCRIPTION,
+  MAX_ASSET_FILES,
+  provenanceKinds,
+} from '../../shared/assets.ts'
 import { idPattern } from '../../shared/ids.ts'
 import { defaultPageSize, maxPageSize } from '../../shared/paging.ts'
 import { isSystemCanvas } from '../../shared/system-canvases.ts'
@@ -20,7 +25,7 @@ const hashSchema = z.string().refine(isBlobHash, 'Invalid content hash')
 const fileSchema = z
   .object({ path: z.string().transform((value) => assetPath(value)), hash: hashSchema })
   .strict()
-const filesSchema = z.array(fileSchema).min(1).max(4096)
+const filesSchema = z.array(fileSchema).min(1).max(MAX_ASSET_FILES)
 const associationSchema = z
   .object({
     runtimeId: z.string().regex(idPattern('runtime')),
@@ -158,7 +163,7 @@ export const assetsApi = new Hono<AppEnv>()
   .post('/api/assets/:id/remove', async (c) => {
     const records = c.var.app.store.assets
     const { paths } = z
-      .object({ paths: z.array(z.string()).min(1).max(4096).optional() })
+      .object({ paths: z.array(z.string()).min(1).max(MAX_ASSET_FILES).optional() })
       .strict()
       .parse(await c.req.json())
     return c.json(records.removeFiles(c.req.param('id'), paths))

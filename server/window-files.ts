@@ -5,6 +5,7 @@ import {
   regularConnectionFiles,
   type ConnectionFile,
 } from './connection-files.ts'
+import { posix } from 'node:path'
 import { assetPath, type NewFile } from './asset-records.ts'
 import { connectionKey, type Connection } from './model.ts'
 import type { Store } from './state.ts'
@@ -27,6 +28,24 @@ export interface WindowFileOptions {
     paths: string[],
     signal: AbortSignal,
   ): Promise<Map<string, string>>
+}
+
+/**
+ * Each file and where it goes in an Asset: under its name, or, where several have one name, under
+ * its path below the directory they share.
+ */
+function assetPlaces(paths: string[]): [path: string, place: string][] {
+  const files = [...new Set(paths)]
+  const named = Map.groupBy(files, (path) => posix.basename(path))
+  return files.map((path) => {
+    const parts = path.split('/')
+    const same = named.get(posix.basename(path))!.map((other) => other.split('/'))
+    const shared =
+      same.length > 1
+        ? parts.findIndex((part, index) => same.some((other) => other[index] !== part))
+        : -1
+    return [path, assetPath(parts.slice(shared).join('/'))]
+  })
 }
 
 /**
@@ -171,13 +190,13 @@ export class WindowFileService {
     return this.run(runtimeId, sessionId, true, signal, async (signal, current) => {
       const { connection } = this.options.store.requireRuntime(runtimeId)
       const files: NewFile[] = []
-      for (const path of paths) {
+      for (const [path, place] of assetPlaces(paths)) {
         const file = await (this.options.readFile || readConnectionFile)(connection, path, signal)
         try {
           current()
           const { hash } = await this.options.assets.receive(file.chunks, file.size, signal)
           files.push({
-            path: assetPath(file.filename),
+            path: place,
             hash,
             originPath: path,
             origin: { connectionId: connection.id, connectionKey: connectionKey(connection), path },

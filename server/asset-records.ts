@@ -6,6 +6,7 @@ import { newId } from '../shared/ids.ts'
 import {
   assetDefaultName,
   assetNameValue,
+  MAX_ASSET_FILES,
   type AssetAssociation,
   type AssetFileView,
   type AssetOrder,
@@ -58,7 +59,6 @@ export const ASSET_SCHEMA = [
 ]
 export const ASSET_BLOB_OWNER = 'SELECT 1 FROM asset_versions WHERE blob_hash=b.hash'
 
-export const MAX_ASSET_FILES = 4096
 const MAX_PATH = 4096
 
 export class AssetConflict extends Error {
@@ -84,6 +84,23 @@ export function assetPath(value: string): string {
   )
     throw new Error(`Invalid Asset path: ${JSON.stringify(value).slice(0, 200)}`)
   return value
+}
+
+/** The directories a path lies in: `a/b/c` lies in `a` and `a/b`. */
+const directoriesOf = (path: string) =>
+  path
+    .split('/')
+    .slice(0, -1)
+    .map((_, index, parts) => parts.slice(0, index + 1).join('/'))
+
+/** Refuses new paths that would make one path both a file and a directory of the Asset. */
+function refuseClashes(added: string[], present: Iterable<string> = []) {
+  const files = new Set([...present, ...added])
+  const directories = new Set([...files].flatMap(directoriesOf))
+  const clash = added.filter(
+    (path) => directories.has(path) || directoriesOf(path).some((parent) => files.has(parent)),
+  )
+  if (clash.length) throw new AssetConflict(clash)
 }
 
 /** The paths of `paths` that name `selector` itself or lie beneath it as a directory. */
@@ -331,12 +348,14 @@ export class AssetRecords {
 
   private checkFiles(files: NewFile[]) {
     if (!files.length) throw new Error('An Asset needs at least one file')
-    const paths = files.map((file) => assetPath(file.path))
-    const repeated = paths.filter((path, index) => paths.indexOf(path) !== index)
-    if (repeated.length) throw new AssetConflict([...new Set(repeated)])
-    // A path is a file or a directory, never both.
-    const clash = paths.filter((path) => paths.some((other) => other.startsWith(path + '/')))
-    if (clash.length) throw new AssetConflict(clash)
+    const seen = new Set<string>()
+    const repeated = new Set<string>()
+    for (const file of files) {
+      const path = assetPath(file.path)
+      if (seen.has(path)) repeated.add(path)
+      seen.add(path)
+    }
+    if (repeated.size) throw new AssetConflict([...repeated])
   }
 
   /** A new Asset holding these files, each as its first version. */
@@ -354,6 +373,7 @@ export class AssetRecords {
   }): AssetView {
     this.checkFiles(input.files)
     if (input.files.length > MAX_ASSET_FILES) throw new Error('Too many files for one Asset')
+    refuseClashes(input.files.map((file) => file.path))
     const id = newId('asset', randomBytes(12)),
       now = Date.now(),
       provenance = this.provenance(input.provenance)
@@ -378,7 +398,7 @@ export class AssetRecords {
         input.pushedBy ? now : null,
         ...columns.values,
         name,
-        (input.description ?? '').slice(0, 2000),
+        input.description ?? '',
         input.association?.runtimeId ?? null,
         input.association?.terminalId ?? null,
       )
@@ -460,19 +480,14 @@ export class AssetRecords {
       .prepare('SELECT path FROM asset_entries WHERE asset_id=?')
       .all(id)
       .map((row) => String(row.path))
-    if (existing.length + files.length > MAX_ASSET_FILES)
-      throw new Error('Too many files for one Asset')
     const present = new Set(existing)
-    const taken = files.filter((file) => present.has(file.path)).map((file) => file.path)
+    const paths = files.map((file) => file.path)
+    const taken = paths.filter((path) => present.has(path))
+    const added = paths.filter((path) => !present.has(path))
+    if (existing.length + added.length > MAX_ASSET_FILES)
+      throw new Error('Too many files for one Asset')
     if (taken.length && !options.replace) throw new AssetConflict(taken)
-    const clash = files
-      .map((file) => file.path)
-      .filter(
-        (path) =>
-          !present.has(path) &&
-          existing.some((other) => other.startsWith(path + '/') || path.startsWith(other + '/')),
-      )
-    if (clash.length) throw new AssetConflict(clash)
+    refuseClashes(added, existing)
     let position =
       Number(
         this.db.prepare('SELECT max(position) AS p FROM asset_entries WHERE asset_id=?').get(id)
@@ -490,9 +505,7 @@ export class AssetRecords {
       }
     }
     if (options.description !== undefined)
-      this.db
-        .prepare('UPDATE assets SET description=? WHERE id=?')
-        .run(options.description.slice(0, 2000), id)
+      this.db.prepare('UPDATE assets SET description=? WHERE id=?').run(options.description, id)
     if (options.name !== undefined) {
       const name = assetNameValue(options.name)
       if (!name) throw new Error('Invalid Asset name')
@@ -581,9 +594,7 @@ export class AssetRecords {
       this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
     }
     if (patch.description !== undefined)
-      this.db
-        .prepare('UPDATE assets SET description=? WHERE id=?')
-        .run(patch.description.slice(0, 2000), id)
+      this.db.prepare('UPDATE assets SET description=? WHERE id=?').run(patch.description, id)
     if (patch.association !== undefined)
       this.db
         .prepare('UPDATE assets SET runtime_id=?, terminal_id=? WHERE id=?')

@@ -27,7 +27,7 @@ async function fixture(t: TestContext) {
     { username: 'fixture', passwordHash: 'unused' },
     {} as TerminalManager,
     {
-      allowedOrigins: new Set(['https://c.zzs1.cn']),
+      allowedOrigins: new Set(['https://canvas.example.com']),
       openDownload: async (id, session) =>
         id === 'file' && session === 'owner'
           ? {
@@ -59,7 +59,7 @@ async function fixture(t: TestContext) {
     app.request(`http://canvas.test${path}`, {
       method,
       headers: {
-        Origin: 'https://c.zzs1.cn',
+        Origin: 'https://canvas.example.com',
         Authorization: 'Bearer owner',
         'Content-Type': 'application/json',
         ...headers,
@@ -76,12 +76,12 @@ test('cross-origin API accepts only configured exact origins and uses no credent
     'Access-Control-Request-Headers': 'authorization,content-type',
   })
   assert.equal(preflight.status, 204)
-  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://c.zzs1.cn')
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://canvas.example.com')
   assert.match(preflight.headers.get('access-control-allow-headers')!, /Authorization/u)
   assert.equal(preflight.headers.get('access-control-allow-credentials'), null)
   assert.equal((await f.call('/api/state')).status, 200)
   assert.equal(
-    (await f.call('/api/state', 'GET', undefined, { Origin: 'https://c.zzs1.cn.other.test' }))
+    (await f.call('/api/state', 'GET', undefined, { Origin: 'https://canvas.example.com.other.test' }))
       .status,
     403,
   )
@@ -132,7 +132,7 @@ test('media tickets authorize exact objects and stream reusable PDF range, previ
   assert.equal(response.headers.get('x-frame-options'), null)
   assert.equal(
     response.headers.get('content-security-policy'),
-    "default-src 'none'; frame-ancestors 'self' https://c.zzs1.cn",
+    "default-src 'none'; frame-ancestors 'self' https://canvas.example.com",
   )
   for (const [range, start, end] of [
     ['bytes=2-10', 2, 11],
@@ -174,7 +174,7 @@ test('media tickets expire and active formats stay sandboxed', async () => {
         'X-Frame-Options': 'DENY',
       },
     }),
-    new Set(['https://c.zzs1.cn']),
+    new Set(['https://canvas.example.com']),
     () => now,
   )
   const ticket = (await tickets.create(blob + '/image.png', 'owner'))!,

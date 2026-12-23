@@ -73,6 +73,9 @@ export const assetCardSize = { width: 360, height: 280 } as const
 /** The longest an Asset's name may be. */
 export const MAX_ASSET_NAME = 80
 
+/** The most files an Asset holds. */
+export const MAX_ASSET_FILES = 4096
+
 /** The longest an Asset's description may be. */
 export const MAX_ASSET_DESCRIPTION = 2000
 
