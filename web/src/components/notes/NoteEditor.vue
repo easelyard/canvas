@@ -69,7 +69,7 @@ watch(
   () => props.readOnly,
   (readOnly) => {
     if (readOnly) {
-      clipboard.closePreview()
+      clipboard.closeChoice()
       upload.value?.controller.abort()
     }
     editor()?.setEditable(!readOnly, false)

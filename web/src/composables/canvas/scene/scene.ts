@@ -21,7 +21,7 @@ import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import type { CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
 import { useEditsStore } from '../../../stores/edits.ts'
 import { useSessionStore } from '../../../stores/session.ts'
-import { useShellStore, type ScanTarget } from '../../../stores/shell.ts'
+import { useShellStore } from '../../../stores/shell.ts'
 import { useViewStore } from '../../../stores/view.ts'
 import { useWorkspaceStore } from '../../../stores/workspace.ts'
 import {
@@ -75,10 +75,7 @@ export interface CanvasScene extends ReturnType<typeof stores> {
   presence: ReturnType<typeof usePresenceReport>
   /** Controls contributed by the open global Feature page (Assets, Automation) to the app header. */
   featureHeader: FeatureHeaderController
-  dialogs: {
-    settings(): void
-    scan(target: ScanTarget): void
-  }
+  openSettings(): void
   removalUndo: ReturnType<typeof useCardRemovalUndo>
   focus: CardFocus
   graph: CanvasGraph
@@ -140,15 +137,10 @@ export function createCanvasScene(): CanvasScene {
   })
   scene.name = computed(() => workspace.canvasName(route.canvasId.value))
 
-  scene.dialogs = {
-    settings() {
-      shell.closePanels()
-      shell.menu = ''
-      shell.settingsOpen = true
-    },
-    scan(target) {
-      shell.scanTarget = target
-    },
+  scene.openSettings = () => {
+    shell.closePanels()
+    shell.menu = ''
+    shell.settingsOpen = true
   }
   const pruning = usePreferencePruning(() => scene.removalUndo?.preferences())
   scene.removalUndo = useCardRemovalUndo({
@@ -236,7 +228,6 @@ export function createCanvasScene(): CanvasScene {
         scene.layout.endGesture()
         scene.windows.forget()
         shell.menu = ''
-        shell.scanTarget = null
         scene.graph.rebuild()
       } else scene.morph.cancel()
       void scene.camera.restore(!switched)

@@ -25,7 +25,7 @@ import { captureRichPaste, type RichPaste } from '../../utils/terminal/rich-past
 import { beginCopyFeedback } from '../copy-feedback.ts'
 import { reportDownloadError } from '../files/downloads.ts'
 import { notify } from '../notify.ts'
-import { previewRichPaste } from '../terminal/rich-paste-dialog.ts'
+import { chooseRichPaste } from '../terminal/dialogs.ts'
 import type { NoteFileProps, NoteFiles } from './note-files.ts'
 import { pasteNoteAttachments, pasteRichNote } from './note-uploads.ts'
 
@@ -76,28 +76,19 @@ export function useNotePaste(
       )
   }
 
-  let closePreview: (() => void) | undefined
-  onScopeDispose(() => closePreview?.())
+  let choice: AbortController | undefined
+  const closeChoice = () => choice?.abort()
+  onScopeDispose(closeChoice)
   /** Let the reader choose how rich text comes in. */
-  function pasteRich(current: Editor, rich: RichPaste) {
+  async function pasteRich(current: Editor, rich: RichPaste) {
     if (!files.admit()) return
     const range = noteRange(current.state)
     const release = props.holdKeyboard?.()
-    closePreview = previewRichPaste(
-      rich,
-      apiContext().signal,
-      (value) => {
-        if (value.files.length)
-          void pasteRichNote(props.owner, range, value, props.insertAttachment)
-        else files.insert({ ...range, content: value.preview, attachments: [] })
-      },
-      () => {
-        closePreview = undefined
-        release?.(true)
-        editor()?.commands.focus()
-      },
-      room(current, range),
-    )
+    choice = new AbortController()
+    const chosen = await chooseRichPaste(rich, choice.signal, room(current, range))
+    if (chosen?.files.length) void pasteRichNote(props.owner, range, chosen, props.insertAttachment)
+    else if (chosen) files.insert({ ...range, content: chosen.preview, attachments: [] })
+    release?.(true)
   }
 
   function pasteText(current: Editor, text: string) {
@@ -121,10 +112,10 @@ export function useNotePaste(
     else {
       const text = data.getData('text/plain').replace(/\r\n?/g, '\n')
       const rich = captureRichPaste(data, true)
-      if (rich) pasteRich(current, rich)
+      if (rich) void pasteRich(current, rich)
       else if (hasFileTransfer(data)) files.addTransfer(noteRange(current.state), data)
       else if (splitRules(text) !== text)
-        pasteRich(current, { plain: [text], markdown: [text], attachments: [] })
+        void pasteRich(current, { plain: [text], markdown: [text], attachments: [] })
       else if (text) pasteText(current, text)
       else return false
     }
@@ -139,7 +130,7 @@ export function useNotePaste(
     }
   }
 
-  return { copy, paste, pasteClipboard, closePreview: () => closePreview?.() }
+  return { copy, paste, pasteClipboard, closeChoice }
 }
 
 /** An attachment in stored text: a UUID between two markers. */

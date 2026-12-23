@@ -5,7 +5,7 @@ import { isWindowMetadata } from '../../../../shared/window-metadata.ts'
 import { apiContext, isCurrentApi, uuid } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { terminalInputHasFocus } from '../../utils/terminal/terminal-reconnect.ts'
-import { disconnectDownloads, receiveDownload } from '../files/downloads.ts'
+import { receiveDownload } from '../files/downloads.ts'
 import { discardComposerDraft } from './composers.ts'
 import { blurTerminal } from './terminal-keys.ts'
 import { receiveWindowState, removeWindowStates } from './window-states.ts'
@@ -87,8 +87,7 @@ export function disconnect(session: Session) {
   if (connection) log('channel', { w: session.logId, state: 'close' })
   doubtUploads(session)
   session.touchpad.cancel()
-  session.pastePreview?.()
-  session.pastePreview = undefined
+  session.pasteChoice?.abort()
   updateMetadata(session)
   session.reportedVisible = undefined
   session.reportedFocused = undefined
@@ -103,10 +102,7 @@ export function disconnect(session: Session) {
   session.awaitingPaint = []
   endFocusSize(session)
   session.handedLease = undefined
-  if (connection) {
-    disconnectDownloads(connection)
-    connection.close()
-  }
+  connection?.close()
   session.uploads.disconnected()
   session.resizing = false
   session.presentationRevision++

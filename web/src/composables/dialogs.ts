@@ -2,11 +2,24 @@ import type { Component } from 'vue'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../components/ActionDialog.vue'
 
-/** Open a dialog that answers a question; resolves with what it closed with. */
-export function ask<T>(component: Component, props: object = {}): Promise<T | undefined> {
-  return useOverlay().create(component, { destroyOnClose: true }).open(props) as Promise<
-    T | undefined
-  >
+/**
+ * Open a dialog that answers a question. Resolves with what it closed with, or with nothing when
+ * dismissed or when `signal` ends what it was about.
+ */
+export async function ask<T>(
+  component: Component,
+  props: object = {},
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  if (signal?.aborted) return undefined
+  const dialog = useOverlay().create(component, { destroyOnClose: true })
+  const close = () => dialog.close()
+  signal?.addEventListener('abort', close)
+  try {
+    return (await dialog.open(props)) as T | undefined
+  } finally {
+    signal?.removeEventListener('abort', close)
+  }
 }
 
 export interface ActionRequest {

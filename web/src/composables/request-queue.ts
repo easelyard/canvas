@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
+import type { TerminalConnection } from '../utils/terminal/terminal-channels.ts'
 
 const remembered = 256
 
@@ -9,8 +9,14 @@ export function createRequestQueue<T extends { id: string }>() {
   let received = new WeakMap<TerminalConnection, Set<string>>()
   return {
     current: computed(() => requests.value[0]),
+    count: computed(() => requests.value.length),
+    has: (id: string) => requests.value.some((request) => request.id === id),
     add(request: T) {
       requests.value = [...requests.value, request]
+    },
+    /** Show something else in place of the current one. */
+    replace(request: T) {
+      requests.value = [request, ...requests.value.slice(1)]
     },
     dismiss() {
       requests.value = requests.value.slice(1)

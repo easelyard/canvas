@@ -35,7 +35,7 @@ const NoteEditor = lazySurface(
 const { t } = useI18n()
 
 const props = defineProps<{ id: string; data: NoteData }>()
-const { edits, graph, dialogs } = useCanvasScene()
+const { edits, graph, openSettings } = useCanvasScene()
 const agentEdit = useAutomationEdit('note', () => props.id)
 const held = computed(() => !!agentEdit.value?.active)
 const zoom = useContentZoom(() => props.data.zoomKey)
@@ -55,7 +55,7 @@ const menu = computed<DropdownMenuItem[]>(() => [
   {
     label: t('common.settings'),
     icon: 'i-lucide-settings',
-    onSelect: dialogs.settings,
+    onSelect: openSettings,
   },
 ])
 const name = computed(() => props.data.title || t('panels.note.name'))

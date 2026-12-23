@@ -18,10 +18,8 @@ import CutoutPreview from '../components/settings/CutoutPreview.vue'
 import SettingsDialog from '../components/settings/SettingsDialog.vue'
 import { capturedApp } from '../composables/terminal/capture'
 import DirectoryDialog from '../components/terminal/DirectoryDialog.vue'
-import RichPasteDialog from '../components/terminal/RichPasteDialog.vue'
 import { setTerminalTheme } from '../composables/terminal/terminal-presentation'
 import UrlDialog from '../components/terminal/UrlDialog.vue'
-import WindowContentDialog from '../components/terminal/WindowContentDialog.vue'
 import ConnectionsPanel from '../components/connections/ConnectionsPanel.vue'
 import WorkspaceSidebar from '../components/workspace/WorkspaceSidebar.vue'
 
@@ -84,19 +82,12 @@ const drawerHeader = computed(() => shell.fullscreen && shell.sidebarDrawer)
     </WorkspaceSidebar>
     <ConnectionsPanel />
     <FocusOverlay />
-    <RichPasteDialog />
     <DirectoryDialog />
     <UrlDialog />
     <DownloadPreviewDialog
       v-if="downloadPreview"
       :key="downloadPreview.group ?? downloadPreview.id"
       :preview="downloadPreview"
-    />
-    <WindowContentDialog
-      v-if="shell.scanTarget"
-      :key="shell.scanTarget.terminalId"
-      :target="shell.scanTarget"
-      @close="shell.scanTarget = null"
     />
     <SettingsDialog
       v-if="shell.settingsOpen && workspace.settings"

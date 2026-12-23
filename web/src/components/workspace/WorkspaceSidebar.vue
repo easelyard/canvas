@@ -249,7 +249,7 @@ async function newCanvas() {
         :title="t('common.settings')"
         :aria-label="t('common.settings')"
         :disabled="!workspace.settings"
-        @click="scene.dialogs.settings"
+        @click="scene.openSettings"
       />
     </div>
   </DefineNavigation>

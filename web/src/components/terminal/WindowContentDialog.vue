@@ -75,19 +75,12 @@ async function save(to?: AssetView, replace = false): Promise<void> {
   if (to && conflicts && !closed && (await confirmAssetReplace(conflicts)) && !closed)
     await save(to, true)
 }
-const modalContent = {
-  onCloseAutoFocus: (event: Event) => event.preventDefault(),
-  onEscapeKeyDown: (event: Event) => event.stopPropagation(),
-}
 </script>
 
 <template>
   <UModal
-    open
-    :transition="false"
     :title="t('panels.scan.title')"
     :description="target.name"
-    :content="modalContent"
     :ui="{
       content: 'content-scan-modal [--dialog-width:38.75rem]',
       wrapper: 'min-w-0 flex-1',
@@ -95,7 +88,6 @@ const modalContent = {
       close: 'static',
       body: 'py-0 sm:py-0',
     }"
-    @update:open="emit('close')"
   >
     <template #actions>
       <UButton

@@ -232,6 +232,9 @@ export function buildRichPaste(
   return { parts, files, preview: renderPasteParts(previewParts, previewPaths), missing }
 }
 
+/** A rich paste in the form chosen for it; `split` cuts it into sections at its rules. */
+export type ChosenPaste = ReturnType<typeof buildRichPaste> & { split: boolean }
+
 function append(parts: PastePart[], text: string) {
   text = cleanText(text)
   const last = parts.at(-1)

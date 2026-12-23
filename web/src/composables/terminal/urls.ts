@@ -1,6 +1,6 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { api, apiUrl, requireCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
-import { createRequestQueue } from './request-queue.ts'
+import { createRequestQueue } from '../request-queue.ts'
 
 interface UrlRequest {
   id: string

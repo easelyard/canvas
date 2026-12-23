@@ -158,7 +158,8 @@ export interface Session {
   mouseDefaults?: ReturnType<typeof bindTerminalMouseDefaults>
 
   uploads: TerminalUploads
-  pastePreview?: () => void
+  /** The dialog asking how to paste rich content into this connection. */
+  pasteChoice?: AbortController
   fileRead?: AbortController
   fileLink?: Promise<void>
   selectionRevision: number

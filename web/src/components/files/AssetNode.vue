@@ -51,7 +51,7 @@ import { originPreviewItem, textTools } from '../../utils/files/text-tools'
 
 const { t, n } = useI18n()
 const props = defineProps<{ id: string; data: AssetData }>()
-const { shell, graph, layout, dialogs } = useCanvasScene()
+const { shell, graph, layout, openSettings } = useCanvasScene()
 const asset = computed(() => props.data.asset)
 const mobilePreview = computed(() => !!props.data.mobile && !props.data.focus)
 const zoom = useContentZoom(() => props.data.zoomKey)
@@ -192,7 +192,7 @@ const menu = computed<DropdownMenuItem[]>(() => {
     items.copyPull,
     items.details,
     items.owner,
-    { label: t('common.settings'), icon: 'i-lucide-settings', onSelect: dialogs.settings },
+    { label: t('common.settings'), icon: 'i-lucide-settings', onSelect: openSettings },
     items.delete,
   ]
 })

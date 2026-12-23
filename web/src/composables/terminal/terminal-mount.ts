@@ -150,7 +150,7 @@ export function mountTerminal(
     (draggingFile) => {
       if (session.host === host) setState(session, { draggingFile })
     },
-    (data) => receivePaste(session, data, usable, context.signal),
+    (data) => receivePaste(session, data, usable),
   )
   const observer = new ResizeObserver((entries) => {
     const box = entries.at(-1)?.contentRect
@@ -405,8 +405,7 @@ export function mountTerminal(
       session.uploads.invalidate(t('terminal.upload.targetChanged'))
       session.uploadUnverified = false
       session.touchpad.cancel()
-      session.pastePreview?.()
-      session.pastePreview = undefined
+      session.pasteChoice?.abort()
       endFocusSize(session)
       if (session.mobile) session.keyboard?.blur()
       session.host = undefined

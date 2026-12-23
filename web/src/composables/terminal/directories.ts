@@ -1,7 +1,7 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
 import { vscodeDirectoryUri } from '../../utils/terminal/editor-links.ts'
 import { validCwd } from '../../../../shared/window-content.ts'
-import { createRequestQueue } from './request-queue.ts'
+import { createRequestQueue } from '../request-queue.ts'
 
 interface DirectoryRequest {
   id: string

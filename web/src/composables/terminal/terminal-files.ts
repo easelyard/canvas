@@ -10,12 +10,12 @@ import {
   type NoteClipboard,
 } from '../../utils/notes/note-clipboard.ts'
 import { openWindowFile } from '../../utils/terminal/content-scan.ts'
-import { captureRichPaste } from '../../utils/terminal/rich-paste.ts'
+import { captureRichPaste, type RichPaste } from '../../utils/terminal/rich-paste.ts'
 import { CANVAS_ASSET_TYPE, readAssetPull } from '../files/asset-transfer.ts'
 import { clipboardFormat } from '../../utils/clipboard-formats.ts'
 import { activateTerminalLink } from '../../utils/terminal/terminal-links.ts'
 import { presentDownload, reportDownloadError } from '../files/downloads.ts'
-import { previewRichPaste } from './rich-paste-dialog.ts'
+import { chooseRichPaste } from './dialogs.ts'
 import { focusTerminal, operable, pasteText } from './terminal-keys.ts'
 import { paused, setState, type Session } from './terminal-session.ts'
 import { presentSourceUrl, presentUrl } from './urls.ts'
@@ -79,12 +79,7 @@ async function pasteNote(session: Session, note: NoteClipboard) {
  * A paste that is more than plain text: a copied note, or rich content the user first reviews.
  * False leaves the paste to the terminal's input. `usable` is the pasting card's own check.
  */
-export function receivePaste(
-  session: Session,
-  data: DataTransfer,
-  usable: () => boolean,
-  signal: AbortSignal,
-): boolean {
+export function receivePaste(session: Session, data: DataTransfer, usable: () => boolean): boolean {
   // A whole Asset arrives as the command that pulls it, typed and never run.
   const asset = clipboardFormat(data, CANVAS_ASSET_TYPE)
   if (asset !== undefined) {
@@ -108,28 +103,19 @@ export function receivePaste(
     session.uploads.reject(t('terminal.upload.disconnected'))
     return true
   }
-  const connection = session.connection
-  session.pastePreview?.()
-  const dismiss = previewRichPaste(
-    model,
-    signal,
-    (result) => {
-      if (session.connection !== connection || !usable()) {
-        session.uploads.reject(t('terminal.upload.disconnected'))
-        return
-      }
-      if (result.files.length) session.uploads.enqueue(result.files, result.parts)
-      else if (result.preview) {
-        pasteText(session, result.preview)
-        focusTerminal(session)
-      }
-    },
-    () => {
-      if (session.pastePreview === dismiss) session.pastePreview = undefined
-    },
-  )
-  session.pastePreview = dismiss
+  void pasteRich(session, model, usable)
   return true
+}
+/** Pastes rich content in the form the user chooses, unless the connection has changed by then. */
+async function pasteRich(session: Session, paste: RichPaste, usable: () => boolean) {
+  const connection = session.connection
+  const choice = (session.pasteChoice = new AbortController())
+  const chosen = await chooseRichPaste(paste, choice.signal)
+  if (!chosen) return
+  if (session.connection !== connection || !usable())
+    session.uploads.reject(t('terminal.upload.disconnected'))
+  else if (chosen.files.length) session.uploads.enqueue(chosen.files, chosen.parts)
+  else pasteText(session, chosen.preview)
 }
 
 /**

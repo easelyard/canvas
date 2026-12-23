@@ -7,7 +7,6 @@ import { apiRevision } from '../api/api.ts'
 import { useMobileLayout } from '../composables/mobile-layout.ts'
 import { useMobileViewport } from '../composables/viewport.ts'
 import { notificationSurface } from '../composables/notifications/notification-surface.ts'
-import { richPasteRequest } from '../composables/terminal/rich-paste-dialog.ts'
 import { directoryRequest } from '../composables/terminal/directories.ts'
 import { urlRequest } from '../composables/terminal/urls.ts'
 import { modalOverKeyboard } from '../composables/terminal/mobile-keyboard.ts'
@@ -17,11 +16,6 @@ import type { Feature } from './view.ts'
 
 /** The Features that have a page of their own over the workspace. */
 export type FeaturePage = Exclude<Feature, 'working-set'>
-
-export interface ScanTarget {
-  terminalId: string
-  name: string
-}
 
 /** Panels and overlays around the canvas: what is open, and what that blocks. */
 export const useShellStore = defineStore('shell', () => {
@@ -47,8 +41,6 @@ export const useShellStore = defineStore('shell', () => {
     })
   const accountMenuOpen = ref(false)
   const settingsOpen = ref(false)
-  /** The window whose screen is being scanned for files and links. */
-  const scanTarget = shallowRef<ScanTarget | null>(null)
   const route = useRoute()
   const featurePage = computed(() => route.matched[1]?.name as FeaturePage | undefined)
   /** Where Nuxt UI portals overlays: the mounted view's last child, so one layer stacks them. */
@@ -57,23 +49,19 @@ export const useShellStore = defineStore('shell', () => {
     if (element instanceof HTMLElement) overlayRoot.value = element
     else if (!overlayRoot.value?.isConnected) overlayRoot.value = undefined
   }
+  /** A dialog other than Settings is open; notifications shown there cannot navigate away. */
+  const dialogOpen = computed(() => overlays.some((overlay) => overlay.isOpen))
   /** Any dialog, preview or menu surface that owns keyboard and pointer input. */
   const modalOpen = computed(
     () =>
-      overlays.some((overlay) => overlay.isOpen) ||
+      dialogOpen.value ||
       settingsOpen.value ||
-      !!scanTarget.value ||
       accountMenuOpen.value ||
       !!trustedPreviewRequest.value ||
       !!notificationSurface.value ||
-      !!richPasteRequest.value ||
       !!directoryRequest.value ||
       !!urlRequest.value ||
       !!downloadPreview.value,
-  )
-  /** A dialog other than Settings is open; notifications shown there cannot navigate away. */
-  const dialogOpen = computed(
-    () => overlays.some((overlay) => overlay.isOpen) || !!scanTarget.value,
   )
 
   function closePanels() {
@@ -98,7 +86,6 @@ export const useShellStore = defineStore('shell', () => {
     closeAll()
     menu.value = ''
     settingsOpen.value = false
-    scanTarget.value = null
     accountMenuOpen.value = false
     fullscreen.value = false
   })
@@ -115,7 +102,6 @@ export const useShellStore = defineStore('shell', () => {
     menuModel,
     accountMenuOpen,
     settingsOpen,
-    scanTarget,
     featurePage,
     overlayRoot,
     adoptOverlayRoot,

@@ -6,6 +6,7 @@ import { windowLabel } from '../../../utils/workspace/window-title.ts'
 import type { CardRemovalResponse } from '../../../../../shared/card-removal.ts'
 import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
+import { scanWindowContent } from '../../terminal/dialogs.ts'
 import { chooseCanvases } from '../../workspace/dialogs.ts'
 
 /** What a card's controls do: maximize, restore, remove, its canvases and a window's scan. */
@@ -16,7 +17,7 @@ export function useCardActions(scene: CanvasScene) {
   const scan = (node: TerminalRef) => {
     const window = workspace.terminalFor(node.terminalId)?.window
     shell.connectionsOpen = false
-    scene.dialogs.scan({
+    void scanWindowContent({
       terminalId: node.terminalId,
       name: window ? windowLabel(window) : t('app.window'),
     })

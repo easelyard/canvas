@@ -1,39 +1,38 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import SegmentedControl from '../SegmentedControl.vue'
 import { uuid } from '../../api/api'
-import { buildRichPaste, type RichPasteOptions } from '../../utils/terminal/rich-paste'
-import { richPasteRequest } from '../../composables/terminal/rich-paste-dialog'
+import {
+  buildRichPaste,
+  type ChosenPaste,
+  type RichPaste,
+  type RichPasteOptions,
+} from '../../utils/terminal/rich-paste'
 import { sectionBreaks, splitRules } from '../../../../shared/sections'
 import { MAX_PASTE_PARTS, MAX_UPLOAD_BEGIN_BYTES } from '../../../../shared/paste'
 
 const NoteRenderer = defineAsyncComponent(() => import('../notes/NoteRenderer.vue'))
+const props = defineProps<{
+  paste: RichPaste
+  /** How much text a note has room for; without it, the paste goes to a terminal. */
+  room?: number
+}>()
+const emit = defineEmits<{ close: [chosen?: ChosenPaste] }>()
 const { t } = useI18n()
 const markdown = ref(true)
 const keep = ref(true)
 const split = ref(false)
 const attachments = ref<RichPasteOptions['attachments']>('markdown')
-const editor = computed(() => richPasteRequest.value?.editorLimit !== undefined)
-const model = computed(() => richPasteRequest.value?.model)
-const canConvert = computed(() => {
-  const value = model.value
-  return value && JSON.stringify(value.markdown) !== JSON.stringify(value.plain)
-})
-// Preview-only ids belong to the clipboard snapshot. Upload starts after confirmation.
-const chips = computed(() =>
-  editor.value
-    ? model.value?.attachments.map(({ name }) => ({ id: uuid(), filename: name }))
-    : undefined,
-)
-watch(richPasteRequest, () => {
-  markdown.value = keep.value = true
-  split.value = false
-  attachments.value = 'markdown'
-})
+const inNote = props.room !== undefined
+const canConvert = JSON.stringify(props.paste.markdown) !== JSON.stringify(props.paste.plain)
+// These ids are for the preview alone: files upload once the paste is confirmed.
+const chips = inNote
+  ? props.paste.attachments.map(({ name }) => ({ id: uuid(), filename: name }))
+  : undefined
 function setMarkdown(value: boolean | 'indeterminate') {
   const enabled = value === true
   markdown.value = enabled
@@ -44,30 +43,27 @@ const attachmentItems = computed(() => [
   { label: t('terminal.richPaste.paths'), value: 'path' as const },
   { label: t('terminal.richPaste.skip'), value: 'skip' as const },
 ])
-const result = computed(
-  () =>
-    model.value &&
-    buildRichPaste(
-      model.value,
-      {
-        text: markdown.value ? 'markdown' : 'plain',
-        attachments: editor.value ? (keep.value ? 'path' : 'skip') : attachments.value,
-      },
-      chips.value,
-    ),
+const result = computed(() =>
+  buildRichPaste(
+    props.paste,
+    {
+      text: markdown.value ? 'markdown' : 'plain',
+      attachments: inNote ? (keep.value ? 'path' : 'skip') : attachments.value,
+    },
+    chips,
+  ),
 )
-const separated = computed(() => (editor.value ? splitRules(result.value?.preview ?? '') : ''))
+const separated = computed(() => (inNote ? splitRules(result.value.preview) : ''))
 const count = computed(() => sectionBreaks(separated.value).length + 1)
 const preview = computed(() =>
-  split.value && count.value > 1 ? separated.value : (result.value?.preview ?? ''),
+  split.value && count.value > 1 ? separated.value : result.value.preview,
 )
 const error = computed(() => {
   const value = result.value
-  if (!value) return ''
   if (value.missing)
-    return t(editor.value ? 'terminal.richPaste.missingEditor' : 'terminal.richPaste.missing')
-  const limit = richPasteRequest.value?.editorLimit
-  if (limit !== undefined) return preview.value.length > limit ? t('panels.note.tooLong') : ''
+    return t(inNote ? 'terminal.richPaste.missingEditor' : 'terminal.richPaste.missing')
+  if (props.room !== undefined)
+    return preview.value.length > props.room ? t('panels.note.tooLong') : ''
   const message = {
     type: 'upload-begin',
     id: '00000000-0000-0000-0000-000000000000',
@@ -80,41 +76,27 @@ const error = computed(() => {
     ? t('terminal.richPaste.tooLarge')
     : ''
 })
-function close(open = false) {
-  if (!open) richPasteRequest.value?.dismiss()
-}
 function confirm() {
-  const request = richPasteRequest.value,
-    value = result.value
-  if (!request || !value?.preview || error.value) return
-  const paste = { ...value, preview: preview.value, split: split.value && count.value > 1 }
-  request.dismiss()
-  request.submit(paste)
-}
-const content = {
-  onCloseAutoFocus: (event: Event) => event.preventDefault(),
-  onEscapeKeyDown: (event: Event) => event.stopPropagation(),
+  emit('close', {
+    ...result.value,
+    preview: preview.value,
+    split: split.value && count.value > 1,
+  })
 }
 </script>
 
 <template>
   <UModal
-    v-if="richPasteRequest"
-    :open="true"
-    :transition="false"
     :title="t('terminal.richPaste.title')"
-    :description="undefined"
-    :content="content"
     :ui="{
       content: 'rich-paste-modal [--dialog-width:40rem]',
       body: 'rich-paste-body',
       footer: 'justify-end gap-2',
     }"
-    @update:open="close"
   >
     <template #body>
       <div data-paste-preview class="rich-paste-preview" tabindex="0">
-        <NoteRenderer v-if="editor" :content="preview" :attachments="chips" :ui="{ base: 'p-0' }" />
+        <NoteRenderer v-if="inNote" :content="preview" :attachments="chips" :ui="{ base: 'p-0' }" />
         <template v-else>{{ preview }}</template>
       </div>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -125,7 +107,7 @@ const content = {
           @update:model-value="setMarkdown"
         />
         <UCheckbox
-          v-if="editor && model?.attachments.length"
+          v-if="inNote && paste.attachments.length"
           v-model="keep"
           :label="t('terminal.richPaste.keep')"
         />
@@ -135,7 +117,7 @@ const content = {
           :label="t('terminal.richPaste.split', { count })"
         />
         <SegmentedControl
-          v-if="!editor"
+          v-if="!inNote"
           v-model="attachments"
           :items="attachmentItems"
           :label="t('terminal.richPaste.attachments')"
@@ -144,8 +126,10 @@ const content = {
       <p v-if="error" class="rich-paste-error" role="alert">{{ error }}</p>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="close()">{{ t('common.cancel') }}</UButton>
-      <UButton :disabled="!!error || !result?.preview" @click="confirm">
+      <UButton color="neutral" variant="outline" @click="emit('close')">
+        {{ t('common.cancel') }}
+      </UButton>
+      <UButton :disabled="!!error || !result.preview" @click="confirm">
         {{ t('terminal.richPaste.paste') }}
       </UButton>
     </template>
