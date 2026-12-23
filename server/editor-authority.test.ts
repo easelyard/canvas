@@ -84,6 +84,7 @@ test('a local connection names the Canvas machine, never a loopback or wildcard 
     ['192.0.2.40', undefined, undefined, '192.0.2.40'],
     ['127.0.0.1', undefined, undefined, hostname()],
     ['::', undefined, undefined, hostname()],
+    ['127.0.0.1, 192.0.2.40', undefined, undefined, '192.0.2.40'],
     ['192.0.2.40', 'public.example', '2022', 'public.example'],
   ] as const) {
     process.env = {

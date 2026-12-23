@@ -23,6 +23,7 @@ import { ConnectionWatchers } from './connection-watchers.ts'
 import { DownloadService } from './downloads.ts'
 import { refuseUpgrade } from './http-proxy.ts'
 import { releaseConnection } from './lifecycle.ts'
+import { listenHosts, machineHost } from './listen.ts'
 import { LiveService } from './live.ts'
 import { announceLogging, log, watchEventLoop } from './log.ts'
 import { MachineSockets } from './machine-sockets.ts'
@@ -39,15 +40,7 @@ import { UploadService } from './uploads.ts'
 import { UrlForwardService } from './url-forward.ts'
 import { WindowFileService } from './window-files.ts'
 
-const hosts = [
-  ...new Set(
-    (process.env.CANVAS_HOST ?? '127.0.0.1')
-      .split(',')
-      .map((host) => host.trim())
-      .filter(Boolean),
-  ),
-]
-if (!hosts.length) throw new Error('CANVAS_HOST requires a listening address')
+const hosts = listenHosts()
 const port = Number(process.env.CANVAS_PORT ?? 3010)
 const dataDir = process.env.CANVAS_DATA_DIR ?? join(homedir(), '.local/share/canvas')
 const accounts = new AccountStore(dataDir)
@@ -200,17 +193,6 @@ const heartbeat = setInterval(() => {
   for (const ws of wss.clients) if (ws.readyState === 1) ws.ping()
 }, 30_000)
 heartbeat.unref()
-/** The address machines reach this server at: loopback when bound, else the first real address. */
-function machineHost(hosts: string[]) {
-  const loopback = ['127.0.0.1', '::1', 'localhost']
-  const chosen =
-    hosts.find((host) => loopback.includes(host)) ??
-    hosts.find((host) => host !== '0.0.0.0' && host !== '::') ??
-    '127.0.0.1'
-  // An IPv6 address is bracketed wherever it is used: a URL, an `ssh -R` forward.
-  return chosen.includes(':') ? `[${chosen}]` : chosen
-}
-
 function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
   if (stopping) {
     refuseUpgrade(socket, '503 Service Unavailable')

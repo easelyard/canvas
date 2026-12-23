@@ -1,6 +1,7 @@
 // Running commands on a connection: locally or over its SSH target.
 import { execFile } from 'node:child_process'
 import { hostname, userInfo } from 'node:os'
+import { listenHosts, reachableHost } from './listen.ts'
 import type { RuntimeConnection, Connection } from './model.ts'
 import { validateHerdrLocation } from './herdr/api.ts'
 import { validateCoreLocation } from './core/endpoint.ts'
@@ -106,14 +107,8 @@ export async function editorAuthority(
   connection: Connection,
 ): Promise<{ hostName: string; user: string; port: number }> {
   if (connection.transport === 'local') {
-    const listener = process.env.CANVAS_HOST
-    const hostName =
-      process.env.CANVAS_PUBLIC_SSH_HOST ||
-      (listener && !['0.0.0.0', '::', '127.0.0.1', 'localhost', '::1'].includes(listener)
-        ? listener
-        : hostname())
     return {
-      hostName,
+      hostName: process.env.CANVAS_PUBLIC_SSH_HOST || reachableHost(listenHosts()) || hostname(),
       user: userInfo().username,
       port: Number(process.env.CANVAS_PUBLIC_SSH_PORT || 22),
     }
