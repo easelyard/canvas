@@ -4,6 +4,7 @@ import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import {
   CanvasError,
+  commandHeader,
   Lines,
   machineIdentity,
   routingError,
@@ -30,12 +31,6 @@ type AutomationAction =
   | 'keys'
   | 'interrupt'
 
-const messages = {
-  timeout: 'Canvas did not answer in time',
-  closed: 'Canvas connection closed',
-  invalid: 'invalid Canvas response',
-  tooLarge: 'Canvas response is too large',
-}
 const conflicts: Record<string, string> = {
   card: 'card changed during this edit. Skip it or coordinate a new canvas takeover',
   duplicate: 'this object is already on the canvas. Move its card with canvases layout',
@@ -175,13 +170,7 @@ export async function automationRequest(
 ): Promise<Record<string, unknown>> {
   // Like Assets, a session may be started and used outside any pane, for the connection alone.
   const identity = await machineIdentity(runtime)
-  const header = {
-    version: 1,
-    kind: 'automation',
-    paneId: identity?.pane ?? '',
-    ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
-    ...request,
-  }
+  const header = commandHeader(identity, 'automation', request)
   // What a send types travels in its one request line, escaped as JSON.
   const size = requestLine(header).length
   if (size > REQUEST_LINE_BYTES)
@@ -194,7 +183,7 @@ export async function automationRequest(
     await send(socket, header)
     // A wait lasts as long as it was asked to, and a prompt as long as Canvas gives people.
     for (;;) {
-      const reply = await lines.next(7 * 24 * 3600_000, messages)
+      const reply = await lines.next(7 * 24 * 3600_000)
       if (reply.state === 'asking') {
         if (process.stderr.isTTY)
           process.stderr.write('canvas: waiting for a person to answer in Canvas…\n')

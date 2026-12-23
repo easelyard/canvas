@@ -150,6 +150,19 @@ export function send(socket: Duplex, value: object, limit = REQUEST_LINE_BYTES):
   )
 }
 
+/** The line that opens a command: its kind, and the pane it comes from, if it runs in one. */
+export const commandHeader = (
+  identity: TerminalIdentity | undefined,
+  kind: string,
+  fields: object,
+) => ({
+  version: 1,
+  kind,
+  paneId: identity?.pane ?? '',
+  ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
+  ...fields,
+})
+
 /** The most a reader holds before it pauses its socket. */
 const HIGH_WATER = 1 << 20
 
@@ -164,6 +177,14 @@ export const writable = (stream: NodeJS.EventEmitter) =>
     stream.on('drain', done)
     stream.on('close', done)
   })
+
+/** What a command reports for each way its answer can fail. */
+const answerFailures = {
+  timeout: 'Canvas did not answer in time',
+  closed: 'Canvas connection closed',
+  invalid: 'invalid Canvas response',
+  tooLarge: 'Canvas response is too large',
+}
 
 /** Reads newline-delimited JSON objects from a socket, each within a deadline and a size. */
 export class Lines {
@@ -224,10 +245,7 @@ export class Lines {
     return this.buffered.includes(10)
   }
   /** The next line as an object; `messages` names what the caller reports for each failure. */
-  async next(
-    timeoutMs: number,
-    messages: { timeout: string; closed: string; invalid: string; tooLarge: string },
-  ): Promise<Record<string, unknown>> {
+  async next(timeoutMs: number, messages = answerFailures): Promise<Record<string, unknown>> {
     const deadline = Date.now() + timeoutMs
     for (;;) {
       const end = this.buffered.indexOf(10)

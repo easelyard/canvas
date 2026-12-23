@@ -9,6 +9,7 @@ import { formatBytes } from './open.ts'
 import { commandConnection } from './connect.ts'
 import {
   CanvasError,
+  commandHeader,
   Lines,
   routingError,
   send,
@@ -21,12 +22,6 @@ import {
 } from './terminal.ts'
 
 const MAX_FILES = 4096
-const messages = {
-  timeout: 'Canvas did not answer in time',
-  closed: 'Canvas connection closed',
-  invalid: 'invalid Canvas response',
-  tooLarge: 'Canvas response is too large',
-}
 const reasons: Record<string, string> = {
   'automation-denied': 'this automation session cannot perform the requested Asset operation',
   'asset-not-found': 'no such Asset',
@@ -75,18 +70,7 @@ async function exchange<T>(
   const socket = await commandConnection()
   try {
     const lines = new Lines(socket, 64 * 1024 * 1024)
-    await send(
-      socket,
-      {
-        version: 1,
-        kind: 'asset',
-        session,
-        paneId: identity?.pane ?? '',
-        ...(identity ? { runtime: identity.runtime, nativeSocket: identity.nativeSocket } : {}),
-        ...request,
-      },
-      4 * 1024 * 1024,
-    )
+    await send(socket, commandHeader(identity, 'asset', { session, ...request }), 4 * 1024 * 1024)
     return await work({ identity, socket, lines })
   } finally {
     socket.destroy()
@@ -94,8 +78,8 @@ async function exchange<T>(
 }
 
 async function answer(exchange: Exchange, timeoutMs = 60_000) {
-  let reply = await exchange.lines.next(timeoutMs, messages)
-  while (reply.state === 'asking') reply = await exchange.lines.next(3660_000, messages)
+  let reply = await exchange.lines.next(timeoutMs)
+  while (reply.state === 'asking') reply = await exchange.lines.next(3660_000)
   if (reply.ok !== true) throw rejection(exchange.identity, reply)
   return reply
 }

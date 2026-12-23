@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream'
 import { commandConnection } from './connect.ts'
 import {
   CanvasError,
+  commandHeader,
   Lines,
   routingError,
   send,
@@ -210,16 +211,17 @@ async function transferFile(
 }
 
 /** Sends a directory or web address and waits for the browser to receive it. */
-export async function openReference(
+async function openReference(
   identity: TerminalIdentity,
   socket: Duplex,
-  header: Record<string, unknown>,
+  kind: 'url' | 'directory',
+  fields: object,
 ) {
-  const noun = header.kind === 'url' ? 'web address' : 'directory'
+  const noun = kind === 'url' ? 'web address' : 'directory'
   if (process.stderr.isTTY) process.stderr.write(`Opening ${noun} in Canvas...\n`)
   const lines = new Lines(socket, 8192)
   // The socket stays open until the server answers: a WebSocket has no half-close to read from.
-  await send(socket, header).catch((error) => {
+  await send(socket, commandHeader(identity, kind, fields)).catch((error) => {
     if (error instanceof CanvasError) throw error
     throw new CanvasError('open connection closed')
   })
@@ -261,14 +263,7 @@ export async function openUrl(value: string, runtime?: Runtime) {
   const identity = await terminalIdentity(runtime)
   const socket = await commandConnection()
   try {
-    await openReference(identity, socket, {
-      version: 1,
-      runtime: identity.runtime,
-      nativeSocket: identity.nativeSocket,
-      paneId: identity.pane,
-      kind: 'url',
-      url,
-    })
+    await openReference(identity, socket, 'url', { url })
   } finally {
     socket.destroy()
   }
@@ -300,24 +295,13 @@ export async function openPath(value: string, runtime?: Runtime) {
     const identity = await terminalIdentity(runtime)
     const socket = await commandConnection()
     try {
-      const header = {
-        version: 1,
-        runtime: identity.runtime,
-        nativeSocket: identity.nativeSocket,
-        paneId: identity.pane,
-      }
       if (!file) {
         if (/[\x00-\x1f\x7f]/u.test(path)) throw new CanvasError('invalid directory path')
-        return await openReference(identity, socket, { ...header, kind: 'directory', path })
+        return await openReference(identity, socket, 'directory', { path })
       }
-      await send(socket, {
-        ...header,
-        kind: 'file',
-        path,
-        filename: basename(path),
-        size: info.size,
-      })
-      await transferFile(identity, socket, file, info.size).catch((error) => {
+      const { size } = info
+      await send(socket, commandHeader(identity, 'file', { path, filename: basename(path), size }))
+      await transferFile(identity, socket, file, size).catch((error) => {
         // A preview needs a browser showing this terminal; a kept copy does not.
         if (
           error instanceof CanvasError &&

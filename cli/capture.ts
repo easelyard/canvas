@@ -11,6 +11,7 @@ import { basename, dirname, relative, sep } from 'node:path'
 import { commandConnection } from './connect.ts'
 import {
   CanvasError,
+  commandHeader,
   Lines,
   send,
   settingRefusal,
@@ -314,16 +315,14 @@ export async function captureApplication(
   const lines = new Lines(connection)
   let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined
   try {
-    await send(connection, {
-      version: 1,
-      runtime: identity.runtime,
-      nativeSocket: identity.nativeSocket,
-      paneId: identity.pane,
-      kind: 'capture',
-      port,
-      title: (options.title || basename(command[0]!)).slice(0, 120),
-      ...(launchPath !== undefined ? { preview: 'static' } : {}),
-    })
+    await send(
+      connection,
+      commandHeader(identity, 'capture', {
+        port,
+        title: (options.title || basename(command[0]!)).slice(0, 120),
+        ...(launchPath !== undefined ? { preview: 'static' } : {}),
+      }),
+    )
     let response = await lines.next(30_000, lineMessages)
     const publicUrl = response.publicUrl
     if (response.ok !== true || response.state !== 'prepared' || typeof publicUrl !== 'string')
