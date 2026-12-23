@@ -62,9 +62,11 @@ defineExpose({ editor: computed(() => input.value?.editor) })
   margin-block: 0.5lh;
   border-color: var(--ui-border-accented);
 }
+/* The editor's theme sets a line height in rem, which a zoomed note's text would outgrow. */
 .note-editor :deep(p) {
   margin: 0;
   min-height: 1lh;
+  line-height: 1.75;
 }
 .note-editor :deep(.note-section) {
   margin-top: 0;
