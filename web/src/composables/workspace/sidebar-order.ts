@@ -17,8 +17,7 @@ export function useSidebarOrder(
   save: (kind: NavigationOrderKind, ids: string[]) => Promise<void>,
   error: (reason: unknown) => void,
 ) {
-  const pending = shallowRef<Partial<NavigationOrder>>({}),
-    running = new Map<NavigationOrderKind, Promise<void>>()
+  const pending = shallowRef<Partial<NavigationOrder>>({})
   let generation = 0
   const idsFor = (kind: NavigationOrderKind) =>
     computed<string[]>((previous) => {
@@ -29,37 +28,29 @@ export function useSidebarOrder(
   const reset = () => {
     generation++
     pending.value = {}
-    running.clear()
   }
   watch(() => toValue(instance), reset, { flush: 'sync' })
   onScopeDispose(reset)
-  function remember(kind: NavigationOrderKind, ids: string[]) {
+  const settle = (kind: NavigationOrderKind) => {
+    pending.value = { ...pending.value, [kind]: undefined }
+  }
+  /** A list has a writer exactly while it has pending rows. */
+  async function remember(kind: NavigationOrderKind, ids: string[]) {
+    const writing = !!pending.value[kind]
     pending.value = { ...pending.value, [kind]: [...ids] }
-    if (running.has(kind)) return
+    if (writing) return
     const revision = generation
-    const task = (async () => {
-      try {
-        while (revision === generation && pending.value[kind]) {
-          const batch = pending.value[kind]!
-          await save(kind, batch)
-          if (revision === generation && pending.value[kind] === batch) {
-            const next = { ...pending.value }
-            delete next[kind]
-            pending.value = next
-          }
-        }
-      } catch (reason) {
-        if (revision === generation) {
-          const next = { ...pending.value }
-          delete next[kind]
-          pending.value = next
-          error(reason)
-        }
+    try {
+      while (revision === generation && pending.value[kind]) {
+        const batch = pending.value[kind]
+        await save(kind, batch)
+        if (revision === generation && pending.value[kind] === batch) settle(kind)
       }
-    })().finally(() => {
-      if (running.get(kind) === task) running.delete(kind)
-    })
-    running.set(kind, task)
+    } catch (reason) {
+      if (revision !== generation) return
+      settle(kind)
+      error(reason)
+    }
   }
   return { order, remember }
 }
