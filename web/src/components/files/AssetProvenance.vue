@@ -2,15 +2,14 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AssetProvenance } from '../../../../shared/assets'
-import type { AssetPlace } from '../../composables/files/assets'
-import { placeNamesOf } from '../../composables/workspace/window-place'
+import { placeNamesOf, type WindowPlace } from '../../composables/workspace/window-place'
 import { namesBeside, provenanceIcons, provenanceNames } from '../../utils/files/provenance'
 import PlaceLink from '../PlaceLink.vue'
 
 // How an Asset, or one version of a file, came into Canvas: the kind of write, the version it
 // restored, and the connection and window it came from unless the place beside it says them. The
 // tooltip says all of it, with the path it was read from.
-const props = defineProps<{ provenance: AssetProvenance; place?: AssetPlace }>()
+const props = defineProps<{ provenance: AssetProvenance; place?: WindowPlace }>()
 const { t } = useI18n()
 const kind = computed(() => t(`assets.provenance.${props.provenance.kind}`))
 const restored = computed(() =>

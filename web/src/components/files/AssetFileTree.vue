@@ -274,9 +274,6 @@ function select(event: CustomEvent<{ originalEvent: Event }>, row: AssetTreeNode
   min-width: 0;
   overflow: hidden;
 }
-.asset-crumbs .asset-row-room {
-  flex: none;
-}
 /* The twistie and the icon stand by a wrapped name's first line. */
 .asset-file-tree :deep(.asset-row-icon) {
   margin-block: calc((1lh - 1rem) / 2);

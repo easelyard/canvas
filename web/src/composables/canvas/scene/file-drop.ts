@@ -5,7 +5,6 @@ import { apiContext, apiRevision, requireCurrentApi } from '../../../api/api.ts'
 import { isSystemCanvas } from '../../../../../shared/system-canvases.ts'
 import { readAssetSources, type AssetSource } from '../../../utils/files/asset-sources.ts'
 import { uploadAsset } from '../../../utils/files/asset-upload.ts'
-import { assetLabel } from '../../files/assets.ts'
 import { notify, toastAction } from '../../notify.ts'
 import type { CanvasScene } from './scene.ts'
 
@@ -83,7 +82,7 @@ export function useFileDrop(scene: CanvasScene) {
       )
       if (asset && !custom)
         notify.success(t('assets.added'), {
-          description: assetLabel(asset),
+          description: asset.name,
           actions: [
             {
               ...toastAction,

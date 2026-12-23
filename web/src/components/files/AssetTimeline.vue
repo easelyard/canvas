@@ -25,7 +25,6 @@ import AssetProvenance from './AssetProvenance.vue'
 import { iconRoot, listRows } from '../../utils/files/asset-tree'
 import {
   addAssetCard,
-  assetLabel,
   deleteAsset,
   displayItem,
   downloadAsset,
@@ -570,7 +569,7 @@ useFeatureHeader(() =>
           :name="asset.name"
           :description="asset.description"
           :icons="display === 'icons'"
-          :aria-label="assetLabel(asset)"
+          :aria-label="asset.name"
           @read="readAsset(asset)"
           @open="(file) => preview(asset, file)"
         />

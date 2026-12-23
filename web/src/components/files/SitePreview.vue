@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { downloadSite, useSitePreview } from '../../composables/files/site-preview'
-import { assetLabel } from '../../composables/files/assets'
 import PreviewStatus from './PreviewStatus.vue'
 
 // An Asset's site, running on its own origin, with a path bar and its own history. Its new tab is
@@ -16,8 +15,6 @@ const props = defineProps<{
   entry?: string
   /** Keys the retained frame, so the site keeps its page through remounts. */
   frameKey: string
-  /** Whether the frame takes focus by Tab, as a picked card's content does. */
-  focusable?: boolean
 }>()
 const { t } = useI18n()
 const host = ref<HTMLElement>()
@@ -25,8 +22,6 @@ const { state, location, retry, back, forward, reload, newTab } = useSitePreview
   key: props.frameKey,
   asset: props.asset,
   entry: props.entry,
-  title: assetLabel(props.asset),
-  focusable: props.focusable,
 }))
 const single = computed(() => props.asset.files.length === 1)
 </script>

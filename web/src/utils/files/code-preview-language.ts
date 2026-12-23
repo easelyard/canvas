@@ -6,7 +6,7 @@ export interface CodePreviewRequest {
   format: boolean
   highlight: boolean
 }
-export interface CodePreviewToken {
+interface CodePreviewToken {
   text: string
   /** Light colour inline, dark colour in `--shiki-dark`; see `shared/highlight`. */
   style?: string
@@ -20,7 +20,7 @@ export interface CodePreviewResult {
 
 /** Languages Prettier formats, and the parser that does it. Highlighting needs no table of its
  * own: `languageOfFile` reads Shiki's own ids and aliases. */
-const parsers: Record<string, string> = {
+export const parsers: Record<string, string> = {
   javascript: 'babel',
   jsx: 'babel',
   typescript: 'typescript',
@@ -44,4 +44,3 @@ export function textCapabilities(filename: string) {
     html: language === 'html',
   }
 }
-export { parsers }

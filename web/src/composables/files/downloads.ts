@@ -7,7 +7,6 @@ import { downloadMedia } from './media.ts'
 import { filePreview, type FilePreview } from '../../utils/files/file-preview.ts'
 import { assetFileName, type AssetFileView, type AssetView } from '../../../../shared/assets.ts'
 import { blobUrl } from '../../../../shared/blob-url.ts'
-import { assetLabel } from './assets.ts'
 
 export interface DownloadPreview {
   id: string
@@ -87,7 +86,7 @@ export function presentSite(asset: AssetView, entry?: string) {
     ...previews.value,
     {
       id,
-      filename: assetLabel(asset),
+      filename: asset.name,
       size: 0,
       mime: 'text/html',
       url: '',

@@ -18,8 +18,7 @@ const failed = ref(false)
 const visible = useElementVisibility(root, { initialValue: true })
 const visibility = useDocumentVisibility()
 let position = 0,
-  resume = false,
-  disposed = false
+  resume = false
 watch([visible, visibility], ([onScreen, documentVisibility]) => {
   if (!onScreen || documentVisibility !== 'visible') {
     player.value?.pause()
@@ -36,7 +35,7 @@ watch(
 )
 function loaded() {
   const media = player.value
-  if (!media || disposed) return
+  if (!media) return
   if (media instanceof HTMLVideoElement) {
     if (!media.videoWidth || !media.videoHeight) {
       loadFailed()
@@ -51,7 +50,7 @@ function loaded() {
   resume = false
 }
 function loadFailed() {
-  if (disposed || failed.value) return
+  if (failed.value) return
   failed.value = true
   emit('failed')
 }
@@ -66,7 +65,6 @@ function keydown(event: KeyboardEvent) {
     event.stopPropagation()
 }
 onBeforeUnmount(() => {
-  disposed = true
   player.value?.pause()
   player.value?.removeAttribute('src')
   player.value?.load()

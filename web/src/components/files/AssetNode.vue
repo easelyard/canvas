@@ -40,7 +40,6 @@ import { formatBytes } from '../../utils/files/bytes'
 import { cardRows, levelFiles } from '../../utils/files/asset-tree'
 import {
   assetHolding,
-  assetLabel,
   deleteAsset,
   displayItem,
   downloadAsset,
@@ -332,7 +331,7 @@ function copy() {
 // The card is named as the Asset is everywhere; one named by its folder is that folder, with a
 // folder's icon, and the others have the Asset's own icon, as lists show it.
 const title = computed(() =>
-  showingFile.value && !single.value ? filename.value : assetLabel(asset.value),
+  showingFile.value && !single.value ? filename.value : asset.value.name,
 )
 const summary = computed(() =>
   single.value || showingFile.value

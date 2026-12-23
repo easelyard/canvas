@@ -5,7 +5,7 @@
 import { readableName } from '../../../../shared/automation.ts'
 import { t } from '../../plugins/i18n.ts'
 import { useWorkspaceStore } from '../../stores/workspace.ts'
-import type { PlaceNames } from '../../utils/files/provenance.ts'
+import { provenanceNames, type PlaceNames } from '../../utils/files/provenance.ts'
 import type { WindowReveal } from '../canvas/scene/reveal.ts'
 
 export type WindowPlace =
@@ -70,9 +70,6 @@ function shownNames(place: WindowPlace, remembered?: PlaceNames): PlaceNames | u
   return remembered
 }
 
-const namesText = (names: PlaceNames) =>
-  [names.connection, names.window].filter(Boolean).join(' › ')
-
 /**
  * The names a place says itself: a window's connection and name, or its connection's alone. A
  * connection since removed says none, so nothing can be taken as said twice.
@@ -90,7 +87,7 @@ export const sentenceName = (text: string) => `\u2068${readableName(text)}\u2069
 /** A place as a sentence says it, for a request or a notice that names where it is. */
 export function placeText(place: WindowPlace, remembered?: PlaceNames): string {
   const names = shownNames(place, remembered)
-  return names ? sentenceName(namesText(names)) : t('assets.removed')
+  return names ? sentenceName(provenanceNames(names)) : t('assets.removed')
 }
 
 /** A place as a list shows it: a link to the window while it is open, a plain name after. */
@@ -102,7 +99,7 @@ export function placeLabel(
   const names = shownNames(place, remembered)
   return {
     icon: placeIcons[place.kind],
-    label: names ? namesText(names) : t('assets.removed'),
+    label: names ? provenanceNames(names) : t('assets.removed'),
     go:
       place.kind === 'terminal'
         ? () =>

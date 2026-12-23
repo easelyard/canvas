@@ -12,7 +12,7 @@ import {
   assetNameValue,
   type AssetView,
 } from '../../../../shared/assets'
-import { assetLabel, updateAsset } from '../../composables/files/assets'
+import { updateAsset } from '../../composables/files/assets'
 import { useSubmit } from '../../composables/submit'
 
 // What an Asset is called, and what it says about itself: the title every card, list and download
@@ -44,7 +44,7 @@ async function submit() {
   <UModal
     :open="true"
     :title="t('assets.editDetails')"
-    :description="assetLabel(asset)"
+    :description="asset.name"
     :ui="{ content: '[--dialog-width:32rem]' }"
     @update:open="(value) => value || emit('close')"
   >

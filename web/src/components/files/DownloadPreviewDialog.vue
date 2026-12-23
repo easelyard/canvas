@@ -48,7 +48,6 @@ import { useMobileLayout } from '../../composables/mobile-layout'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { api } from '../../api/api'
 import type { AssetView } from '../../../../shared/assets'
-import { assetLabel } from '../../composables/files/assets'
 import { notify } from '../../composables/notify'
 import { useViewStore } from '../../stores/view'
 // The recording player loads with the first recording shown.
@@ -181,7 +180,7 @@ async function keep() {
   keeping.value = true
   try {
     const kept = await api<AssetView>(`${preview.url}/asset`, { method: 'POST', body: '{}' })
-    notify.success(t('assets.saved'), { description: assetLabel(kept) })
+    notify.success(t('assets.saved'), { description: kept.name })
   } catch (reason) {
     notify.error(reason)
   } finally {
@@ -496,7 +495,6 @@ onBeforeUnmount(() => request?.abort())
           :asset="downloadPreview.asset"
           :entry="site.entry"
           :frame-key="`site:dialog:${downloadPreview.id}`"
-          focusable
         />
         <PreviewStatus v-if="ticketError && !previewUrl" overlay :retry="retryTicket" />
         <PreviewStatus v-else-if="loading || (!ticketless && !previewUrl)" overlay loading />

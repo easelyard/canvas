@@ -47,7 +47,7 @@ export const arrowControls = [
 ].join(', ')
 
 /** Whether `element` or a box around it scrolls sideways, where the arrows move the text. */
-export function scrollsSideways(element: Element): boolean {
+function scrollsSideways(element: Element): boolean {
   for (let box: Element | null = element; box; box = box.parentElement) {
     const overflow = getComputedStyle(box).overflowX
     if ((overflow === 'auto' || overflow === 'scroll') && box.scrollWidth > box.clientWidth)
@@ -57,7 +57,7 @@ export function scrollsSideways(element: Element): boolean {
 }
 
 /** Whether text is being selected, which shift-less arrows would collapse. */
-export const selecting = () => {
+const selecting = () => {
   const selection = globalThis.getSelection?.()
   return !!selection && !selection.isCollapsed
 }

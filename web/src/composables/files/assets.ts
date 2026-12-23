@@ -35,8 +35,6 @@ export const displayItem = (display: Ref<AssetDisplay>): DropdownMenuItem =>
         onSelect: () => (display.value = 'icons'),
       }
 
-/** An Asset's name, as this browser says it wherever the Asset is named. */
-export const assetLabel = (asset: { name: string }) => asset.name
 /** What an Asset holds, said after its name: its size, and its files' count when there are more. */
 export function assetHolding(asset: Pick<AssetView, 'files'>) {
   const size = formatBytes(assetSize(asset), i18n.global.n)
@@ -51,20 +49,17 @@ export const useAssetDisplay = () =>
   useLocalStorage<AssetDisplay>('canvas:assets:display', 'tree', shared)
 export const useAssetPageSize = () => usePageSize('canvas:assets:page-size')
 
-/**
- * Where an Asset belongs: a terminal, a connection, or a connection since removed. An Asset that
- * never had one (a browser upload) has no place, and shows only how it came in, its provenance.
- */
-export type AssetPlace = WindowPlace
-
 export function useAssets() {
   const workspace = useWorkspaceStore()
   const view = useViewStore()
   const enabled = computed(() => view.features.includes('assets'))
   const windowPlace = useWindowPlace()
 
-  /** Each Asset's place: a terminal that is open now, its connection, or none. */
-  function place(asset: Pick<AssetView, 'runtimeId' | 'terminalId'>): AssetPlace | undefined {
+  /**
+   * Where an Asset belongs: a terminal, a connection, or a connection since removed. An Asset that
+   * never had one (a browser upload) has no place, and shows only how it came in, its provenance.
+   */
+  function place(asset: Pick<AssetView, 'runtimeId' | 'terminalId'>): WindowPlace | undefined {
     const runtime = workspace.runtimes.find((item) => item.id === asset.runtimeId)
     return runtime
       ? windowPlace({ runtimeId: runtime.id, terminalId: asset.terminalId })
@@ -119,7 +114,7 @@ export async function deleteAsset(asset: AssetView) {
   )
   if (!result.undo) return
   const { token, remainingMs } = result.undo
-  notify.info(t('assets.deleted', { name: assetLabel(asset) }), {
+  notify.info(t('assets.deleted', { name: asset.name }), {
     id: `asset-deleted:${asset.id}`,
     // The server keeps it `remainingMs`; the notice must end before that, or it offers an
     // Undo that already expired.
@@ -170,5 +165,5 @@ export const addAssetCard = (canvasId: string, asset: AssetView, at: { x: number
 
 export function downloadAsset(asset: AssetView) {
   readAsset(asset)
-  return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${assetLabel(asset)}.zip`)
+  return downloadMedia(`/api/assets/${segment(asset.id)}/archive`, `${asset.name}.zip`)
 }

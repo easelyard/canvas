@@ -3,7 +3,7 @@ import type { AssetAssociation, AssetView } from '../../../../shared/assets.ts'
 import { ApiError, api, apiContext, apiUpload, segment, type ApiContext } from '../../api/api.ts'
 import type { AssetSource } from './asset-sources.ts'
 
-export interface AssetUploadProgress {
+interface AssetUploadProgress {
   name: string
   transferred: number
   total: number

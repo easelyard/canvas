@@ -10,7 +10,6 @@ import { isCard } from '../../composables/canvas/scene/graph'
 import { useTimeFormat } from '../../composables/time-format'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useDnd } from '../../composables/workspace/dnd'
-import { assetLabel } from '../../composables/files/assets'
 import { minimapEdge } from '../../utils/canvas/minimap-edge'
 import { noteColor, statusColor } from '../../utils/status'
 import { preferredPane } from '../../utils/workspace/canvas-agents'
@@ -138,7 +137,7 @@ function release(event: PointerEvent) {
               {{
                 preview.type === 'note'
                   ? preview.data.title || t('app.note')
-                  : assetLabel(preview.data.asset)
+                  : preview.data.asset.name
               }}
             </span>
             <span v-else-if="!selected" class="truncate">{{ scene.name.value }}</span>

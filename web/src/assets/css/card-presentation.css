@@ -64,12 +64,6 @@
   outline-offset: 2px;
   border-radius: calc(var(--ui-radius) * 2);
 }
-.vue-flow__node-file {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
 .canvas-card {
   cursor: auto;
 }

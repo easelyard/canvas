@@ -7,7 +7,6 @@ import type { CardRemovalResponse } from '../../../../../shared/card-removal.ts'
 import type { Canvas } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 import { chooseCanvases } from '../../workspace/dialogs.ts'
-import { assetLabel } from '../../files/assets.ts'
 
 /** What a card's controls do: maximize, restore, remove, its canvases and a window's scan. */
 export function useCardActions(scene: CanvasScene) {
@@ -42,7 +41,7 @@ export function useCardActions(scene: CanvasScene) {
         saved.type === 'terminal'
           ? workspace.terminalFor(saved.id)?.window.name || t('app.window')
           : saved.type === 'asset'
-            ? assetLabel(saved.asset)
+            ? saved.asset.name
             : saved.title || t('app.note')
       const started = performance.now()
       const result = await api<CardRemovalResponse<Canvas>>(

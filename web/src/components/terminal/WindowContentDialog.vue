@@ -10,7 +10,7 @@ import type { WindowContentItem, WindowContentScan } from '../../../../shared/wi
 import { api, ApiError, apiContext, requireCurrentApi, uuid } from '../../api/api'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { AssetView } from '../../../../shared/assets'
-import { assetLabel, useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
+import { useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
 import { confirmAssetReplace } from '../../composables/files/dialogs'
 import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
@@ -177,7 +177,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
       }),
     })
     if (result.value === snapshot) chosen.value = []
-    notify.success(t('assets.saved'), { description: assetLabel(kept) })
+    notify.success(t('assets.saved'), { description: kept.name })
   } catch (reason) {
     if (result.value !== snapshot) return
     const paths =
@@ -192,7 +192,7 @@ async function save(to?: AssetView, replace = false): Promise<void> {
 }
 const addItems = computed<DropdownMenuItem[]>(() =>
   windowAssets.value.map((asset) => ({
-    label: assetLabel(asset),
+    label: asset.name,
     onSelect: () => void save(asset),
   })),
 )

@@ -2,7 +2,7 @@
 // drop-down when that terminal is already maximized or focused, or into the global Assets page
 // after leaving any unrelated maximized overlay that would otherwise cover it.
 
-export interface AssetPushWindow {
+interface AssetPushWindow {
   terminalId: string
 }
 
@@ -20,7 +20,7 @@ export interface AssetPushContext {
   terminalCanShowAssets: boolean
 }
 
-export type AssetPushAction =
+type AssetPushAction =
   | { kind: 'ignore' }
   | {
       kind: 'terminal-dropdown'

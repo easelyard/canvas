@@ -15,7 +15,7 @@ import {
 import { blobUrl } from '../../../../shared/blob-url.ts'
 import { apiContext, apiFetch, segment } from '../../api/api.ts'
 import { assetFileName, type AssetView } from '../../../../shared/assets.ts'
-import { assetLabel, downloadAsset } from './assets.ts'
+import { downloadAsset } from './assets.ts'
 import { reportDownloadError } from './downloads.ts'
 import { downloadMedia } from './media.ts'
 import { activeInstance } from '../instances/instances.ts'
@@ -122,21 +122,16 @@ const sessions = shallowReactive(new Map<string, ShallowRef<SiteSession<AssetVie
  */
 export function useSitePreview(
   host: Ref<HTMLElement | undefined>,
-  view: () =>
-    | { key: string; asset: AssetView; entry?: string; title: string; focusable: boolean }
-    | undefined,
+  view: () => { key: string; asset: AssetView; entry?: string },
 ) {
+  const siteId = computed(() => `${activeInstance.value.base}\n${view().asset.id}`)
   // The site's origin, for the Asset it was worked out for.
   const origin = ref<{ id: string; value: string }>()
   watch(
-    () => {
-      const current = view()?.asset.id
-      return current && `${activeInstance.value.base}\n${current}`
-    },
+    siteId,
     async (id, _previous, onCleanup) => {
       let stale = false
       onCleanup(() => (stale = true))
-      if (!id) return
       const [base, asset] = id.split('\n') as [string, string]
       const value = siteOrigin(template, await siteLabel(base, asset))
       if (value && !stale) origin.value = { id, value }
@@ -145,15 +140,15 @@ export function useSitePreview(
   )
   useRetainedFrame(host, () => {
     const current = view()
-    if (!current || origin.value?.id !== `${activeInstance.value.base}\n${current.asset.id}`) return
+    if (origin.value?.id !== siteId.value) return
     const shell = origin.value.value
     return {
       key: current.key,
       src: `${shell}${sitePreviewBoot}`,
       attributes: {
         class: 'site-frame',
-        title: current.title,
-        tabindex: current.focusable ? '0' : '-1',
+        title: current.asset.name,
+        tabindex: '0',
         sandbox,
         referrerpolicy: 'no-referrer',
       },
@@ -164,7 +159,7 @@ export function useSitePreview(
             frame,
             shell,
             { source: current.asset, entry: current.entry },
-            (asset) => prepareSite(asset, assetLabel(asset), context),
+            (asset) => prepareSite(asset, asset.name, context),
             () => triggerRef(active),
           ),
         )
@@ -176,16 +171,13 @@ export function useSitePreview(
       },
     }
   })
-  const session = computed(() => {
-    const key = view()?.key
-    return key ? sessions.get(key) : undefined
-  })
+  const session = computed(() => sessions.get(view().key))
   watch(
     () => {
-      const current = view()
-      return current && ([session.value, current.asset, current.entry] as const)
+      const { asset, entry } = view()
+      return [session.value, asset, entry] as const
     },
-    (value) => value?.[0]?.value.update(value[1], value[2]),
+    ([active, asset, entry]) => active?.value.update(asset, entry),
   )
   return {
     state: computed<SiteState>(() => session.value?.value.state ?? { status: 'loading' }),
@@ -197,12 +189,12 @@ export function useSitePreview(
     /** The site on its own, served by its worker, with no Canvas page in front of it. */
     newTab() {
       const shell = origin.value?.value
+      if (!shell) return
       const current = view()
-      if (!shell || !current) return
       const context = apiContext()
       openInNewTab(
         shell,
-        () => prepareSite(current.asset, assetLabel(current.asset), context),
+        () => prepareSite(current.asset, current.asset.name, context),
         current.entry,
       )
     },

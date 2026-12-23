@@ -5,7 +5,7 @@ import { bindDocumentInput } from './document-input.ts'
 /** One iframe per resource survives card remounts, maximize and canvas switches.
  * `moveBefore` keeps the frame's document alive while it changes parent; browsers
  * without it reload the frame, as an ordinary remount would. */
-export interface RetainedFrame {
+interface RetainedFrame {
   key: string
   src: string
   attributes: Record<string, string>
