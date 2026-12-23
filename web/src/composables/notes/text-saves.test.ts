@@ -116,6 +116,23 @@ test('a page hidden during a save sends a copy of everything unsaved, once', asy
   saves.reset()
 })
 
+test('an edit after a copy names the copy as made by this page', async () => {
+  const { type, saves, requests, sent } = fixture('A')
+  type('Ab', 'A')
+  const first = saves.save('note')
+  type('Abc', 'Ab')
+  pendingWrites.flush(true)
+  type('Abcd', 'Abc')
+  requests[0]!.answer()
+  await first
+  void saves.save('note')
+  assert.deepEqual(sent().slice(1), [
+    edited({ content: 'Abc' }, 'A'),
+    edited({ content: 'Abcd' }, 'A'),
+  ])
+  saves.reset()
+})
+
 test('a page hidden before a save sends the edit itself, and no copy of it', () => {
   const { type, saves, requests } = fixture('A')
   type('Ab', 'A')

@@ -93,10 +93,13 @@ export function createTextSaves<Stored extends { content: string }>(options: {
   }
   // A closing page may cancel the save in flight, so a keepalive copy of everything unsaved goes
   // out, unless a keepalive request already carries exactly that. The save in flight and the one
-  // after it still store and confirm the text.
+  // after it still store and confirm the text; the later one names the copy's base, by which the
+  // server knows the copy for its own page's text.
   function copy(id: string) {
     const edit = unsaved(id)!,
-      carried = JSON.stringify(edit.patch)
+      carried = JSON.stringify(edit.patch),
+      later = waiting.get(id)
+    if (later) waiting.set(id, { ...later, base: edit.base })
     if (copies.claim(id, carried)) write(id, edit, true).catch(() => copies.release(id, carried))
   }
   pendingWrites.onFlush((keepalive) => {
