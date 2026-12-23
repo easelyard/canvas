@@ -9,6 +9,7 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import USlider from '@nuxt/ui/components/Slider.vue'
 import { isSystemCanvas } from '../../../../shared/system-canvases'
 import { api, segment, write } from '../../api/api'
+import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/submit'
 import { useBackgroundUrl } from '../../composables/workspace/backgrounds'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -109,7 +110,7 @@ async function save() {
       })
     else if (removed.value) await write(path, 'DELETE')
     else await write(path, 'PATCH', { opacity: opacity.value })
-    await workspace.sync()
+    await workspace.sync().catch(notify.error)
   })
   if (saved) emit('close')
 }

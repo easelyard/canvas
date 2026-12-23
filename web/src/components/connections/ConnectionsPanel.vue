@@ -18,6 +18,7 @@ import type { ProgramStatus, Connection, Runtime } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
 import { isReachable } from '../../utils/workspace/runtime-status'
 import { confirmAction } from '../../composables/dialogs'
+import { notify } from '../../composables/notify'
 import { editConnection, pairingLink, showPairing } from '../../composables/connections/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
@@ -85,7 +86,7 @@ function removeConnection(connection: Connection) {
     button: t('app.removeConnection'),
     submit: async () => {
       await write(`/api/connections/${segment(connection.id)}`, 'DELETE')
-      await workspace.reload()
+      await workspace.reload().catch(notify.error)
     },
   })
 }
@@ -97,7 +98,7 @@ function removeRuntime(runtime: Runtime) {
     button: t('app.removeRuntime'),
     submit: async () => {
       await write(`/api/runtimes/${segment(runtime.id)}`, 'DELETE')
-      await workspace.reload()
+      await workspace.reload().catch(notify.error)
     },
   })
 }

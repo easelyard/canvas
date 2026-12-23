@@ -365,7 +365,7 @@ async function submit() {
         await api(`/api/runtimes/${segment(runtimeId)}`, { method: 'DELETE' }, context)
         savedRuntimes.delete(runtimeId)
       }
-    await workspace.reload()
+    await workspace.reload().catch(notify.error)
     pairingUrl.value = pendingPairingUrl
   })
   if (!done) return

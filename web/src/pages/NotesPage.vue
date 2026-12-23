@@ -62,7 +62,7 @@ function erase(note: NoteCanvasNode) {
     danger: true,
     submit: async () => {
       await write('/api/notes/' + segment(note.id), 'DELETE')
-      await workspace.sync()
+      await workspace.sync().catch(notify.error)
     },
   })
 }

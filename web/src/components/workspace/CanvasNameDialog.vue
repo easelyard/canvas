@@ -8,6 +8,7 @@ import UForm from '@nuxt/ui/components/Form.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import { segment, write } from '../../api/api'
+import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/submit'
 import { useWorkspaceStore } from '../../stores/workspace'
 import type { Canvas } from '../../api/types'
@@ -26,7 +27,7 @@ async function submit() {
     const body = { name: name.value.trim() }
     if (props.canvas) await write(`/api/canvases/${segment(props.canvas.id)}`, 'PATCH', body)
     else created = (await write<Canvas>('/api/canvases', 'POST', { ...body, nodes: [] })).id
-    await workspace.sync()
+    await workspace.sync().catch(notify.error)
   })
   if (saved) emit('close', created)
 }

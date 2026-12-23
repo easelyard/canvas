@@ -50,7 +50,7 @@ async function submit() {
       workspace.windowSize,
     )
     await write(`/api/canvases/${segment(props.canvas.id)}/nodes`, 'POST', { nodes })
-    await workspace.sync()
+    await workspace.sync().catch(notify.error)
   })
   if (!added) return
   notify.success(t('app.addedToCanvas', { name: props.canvas.name }))

@@ -11,6 +11,7 @@ import { apiRevision, segment, write } from '../../api/api'
 import { menuUiFor } from '../../composables/canvas/card-surface'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { confirmAction } from '../../composables/dialogs'
+import { notify } from '../../composables/notify'
 import { editConnection } from '../../composables/connections/dialogs'
 import { addWindows, editBackground, editCanvasName } from '../../composables/workspace/dialogs'
 import { layoutOwner } from '../../stores/edits'
@@ -130,7 +131,7 @@ async function deleteCanvas() {
       if (!(await edits.flushNotes(canvas.id))) throw new Error(t('app.notesUnsaved'))
       await write(`/api/canvases/${segment(canvas.id)}`, 'DELETE')
       edits.discard(canvas.id)
-      await workspace.sync()
+      await workspace.sync().catch(notify.error)
     },
   })
 }
