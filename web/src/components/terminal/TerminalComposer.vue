@@ -8,8 +8,6 @@ import EditorActions from '../notes/EditorActions.vue'
 import SaveStatus from '../SaveStatus.vue'
 import TerminalDropDown from './TerminalDropDown.vue'
 import {
-  composerHasContent,
-  sentFiles,
   composerOwner,
   editComposer,
   flushComposer,
@@ -17,6 +15,7 @@ import {
   saveComposer,
   useComposer,
 } from '../../composables/terminal/composers'
+import { composerHasContent, sentFiles } from '../../utils/terminal/composer-content'
 import { notify } from '../../composables/notify'
 
 const props = defineProps<{

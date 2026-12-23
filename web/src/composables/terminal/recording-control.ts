@@ -45,12 +45,7 @@ export function useRecordingControl(
   )
   const view = computed<RecordingView | undefined>(() => {
     const stream = live.state.value
-    if (stream)
-      return {
-        mode: 'live',
-        // A server older than this frontend sends no elapsed time; the start it did send serves.
-        ms: Number.isFinite(stream.ms) ? stream.ms : Math.max(0, Date.now() - stream.startedAt),
-      }
+    if (stream) return { mode: 'live', ms: stream.ms }
     const running = record.state.value
     return running ? { mode: running.mode, ms: running.ms, bytes: running.bytes } : undefined
   })

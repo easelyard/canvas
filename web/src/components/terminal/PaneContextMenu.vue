@@ -194,7 +194,7 @@ const content = computed(() => ({
     :title="t(dialog?.kind === 'rename' ? 'terminal.paneMenu.rename' : 'terminal.paneMenu.close')"
     :dismissible="!busy"
     :close="{ disabled: busy }"
-    :ui="{ content: 'pane-dialog' }"
+    :ui="{ content: 'pane-dialog [--dialog-width:23.75rem]' }"
     @update:open="
       (value) => {
         if (!value && !busy) dialog = undefined
@@ -232,10 +232,6 @@ const content = computed(() => ({
 .pane-context-menu {
   width: 12rem;
   max-width: calc(var(--ui-viewport-width) - 1rem);
-}
-.pane-dialog {
-  width: min(23.75rem, calc(var(--ui-viewport-width) - 1.75rem));
-  max-height: calc(var(--mobile-height, var(--ui-viewport-height)) - 2rem);
 }
 .pane-dialog p {
   font-size: var(--text-base);

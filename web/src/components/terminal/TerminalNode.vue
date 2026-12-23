@@ -28,11 +28,8 @@ import MobileKeyboard from './MobileKeyboard.vue'
 import { useHeld } from '../../composables/held'
 import { terminalStarts, type TerminalStart } from '../../utils/terminal/terminal-starts'
 import { statusColor } from '../../utils/status'
-import {
-  useComposer,
-  composerHasContent,
-  discardComposerDraft,
-} from '../../composables/terminal/composers'
+import { useComposer, discardComposerDraft } from '../../composables/terminal/composers'
+import { composerHasContent } from '../../utils/terminal/composer-content'
 import { useAssets } from '../../composables/files/assets'
 import { capturedApp, setCaptureVisible } from '../../composables/terminal/capture'
 import { useRetainedFrame } from '../../composables/files/retained-frame'

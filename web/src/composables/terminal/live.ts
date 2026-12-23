@@ -24,7 +24,7 @@ const isDescriptor = (value: unknown): value is LiveDescriptor => {
     typeof live.serverId === 'string' &&
     typeof live.url === 'string' &&
     !!livePageUrl(live.url) &&
-    Number.isFinite(live.startedAt)
+    Number.isSafeInteger(live.ms)
   )
 }
 

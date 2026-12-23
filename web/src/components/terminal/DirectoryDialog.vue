@@ -19,7 +19,7 @@ function openChanged(open: boolean) {
     :open="true"
     :title="t(directoryRequest.uri ? 'panels.directory.title' : 'panels.directory.working')"
     :ui="{
-      content: 'directory-modal max-w-md',
+      content: 'directory-modal overflow-auto [--dialog-width:28rem]',
       description: 'whitespace-pre-wrap break-all',
       footer: 'flex-wrap justify-end',
     }"
@@ -45,33 +45,3 @@ function openChanged(open: boolean) {
     </template>
   </UModal>
 </template>
-
-<style>
-.directory-modal {
-  --directory-safe-top: var(--mobile-safe-top, var(--ui-safe-top));
-  --directory-safe-bottom: var(--mobile-safe-bottom, var(--ui-safe-bottom));
-  position: fixed;
-  left: calc(
-    var(--mobile-left, 0px) +
-      (var(--mobile-width, var(--ui-viewport-width)) + var(--ui-safe-left) - var(--ui-safe-right)) /
-      2
-  );
-  top: calc(
-    var(--dialog-top) +
-      (var(--dialog-height) + var(--directory-safe-top) - var(--directory-safe-bottom)) / 2
-  );
-  translate: -50% -50%;
-  width: min(
-    28rem,
-    calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
-        var(--ui-safe-right)
-    )
-  );
-  max-height: calc(
-    var(--dialog-height) - 1.5rem - var(--directory-safe-top) - var(--directory-safe-bottom)
-  );
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-</style>

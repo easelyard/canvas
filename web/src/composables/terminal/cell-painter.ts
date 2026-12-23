@@ -584,8 +584,6 @@ export class CellPainter {
     style.setProperty('--tg-cursor', cssColour(theme.cursor))
     style.setProperty('--tg-cursor-accent', cssColour(theme.cursorAccent))
     style.setProperty('--tg-select', cssColour(theme.selectionBackground))
-    if (theme.selectionForeground === undefined) style.removeProperty('--tg-select-fg')
-    else style.setProperty('--tg-select-fg', cssColour(theme.selectionForeground))
   }
 
   private measure(): CellFont {

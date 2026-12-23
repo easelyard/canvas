@@ -795,7 +795,8 @@ onBeforeUnmount(() => {
       :title="t('terminal.keyboard.selectText')"
       :content="{ onCloseAutoFocus: (event) => event.preventDefault() }"
       :ui="{
-        content: 'mobile-text-sheet',
+        content:
+          'mobile-text-sheet h-[min(32.5rem,calc(var(--dialog-frame-height)-1.5rem))] [--dialog-width:37.5rem]',
         header: 'shrink-0 px-4 py-3',
         title: 'text-sm font-medium',
         body: 'flex flex-1 min-h-0 p-0 sm:p-0',
@@ -1052,34 +1053,6 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.mobile-text-sheet {
-  --text-safe-top: var(--mobile-safe-top, var(--ui-safe-top));
-  --text-safe-bottom: var(--mobile-safe-bottom, var(--ui-safe-bottom));
-  left: calc(
-    var(--mobile-left, 0px) +
-      (var(--mobile-width, var(--ui-viewport-width)) + var(--ui-safe-left) - var(--ui-safe-right)) /
-      2
-  );
-  top: calc(
-    var(--dialog-top) + (var(--dialog-height) + var(--text-safe-top) - var(--text-safe-bottom)) / 2
-  );
-  width: min(
-    37.5rem,
-    calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
-        var(--ui-safe-right)
-    )
-  );
-  height: min(
-    32.5rem,
-    calc(var(--dialog-height) - 1.5rem - var(--text-safe-top) - var(--text-safe-bottom))
-  );
-  max-width: none;
-  max-height: none;
-  min-height: 0;
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
 .mobile-text-status {
   display: flex;
   flex: 1;

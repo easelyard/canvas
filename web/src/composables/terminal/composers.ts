@@ -9,7 +9,6 @@ import type { ComposerView } from '../../api/types.ts'
 import { createAutosave } from '../../utils/autosave.ts'
 import { t } from '../../plugins/i18n.ts'
 import { notify } from '../notify.ts'
-export { composerHasContent, sentFiles } from '../../utils/terminal/composer-content.ts'
 
 export const composerOwner = (target: TerminalRef): NoteOwner => ({
   key: `composer:${target.terminalId}`,

@@ -16,8 +16,6 @@ export interface CellTheme {
   /** The character under a block cursor. */
   cursorAccent: number
   selectionBackground: number
-  /** Selected text keeps its own colour without one. */
-  selectionForeground?: number
   /** Replaces the first entries of the xterm 256-colour palette, normally the ANSI sixteen. */
   ansi?: readonly number[]
   /** Bold text in ANSI 0–7 takes the bright colour, as xterm.js draws it by default. */
@@ -92,10 +90,7 @@ export function cellPaint(
   let fg = colour(style.fg, bold && theme.brightBold !== false)
   let bg = colour(style.bg)
   if (attrs & ATTR.inverse) [fg, bg] = [bg || BACKGROUND, fg || FOREGROUND]
-  if (attrs & ATTR.selected) {
-    bg = 'var(--tg-select)'
-    if (theme.selectionForeground !== undefined) fg = 'var(--tg-select-fg)'
-  }
+  if (attrs & ATTR.selected) bg = 'var(--tg-select)'
   let solid = fg || FOREGROUND
   if (attrs & ATTR.dim) {
     solid = `color-mix(in srgb, ${solid} 50%, ${bg || BACKGROUND})`

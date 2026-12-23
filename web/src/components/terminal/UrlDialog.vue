@@ -13,7 +13,7 @@ const { t } = useI18n()
     :open="true"
     :title="t('urls.title')"
     :ui="{
-      content: 'directory-modal max-w-md',
+      content: 'directory-modal overflow-auto [--dialog-width:28rem]',
       description: 'whitespace-pre-wrap break-all',
       footer: 'justify-end',
     }"

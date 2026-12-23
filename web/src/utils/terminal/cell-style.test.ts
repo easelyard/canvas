@@ -67,10 +67,6 @@ test('inverse swaps, selection takes the theme, dim halves the text only, invisi
   assert.deepEqual([mixed.ink, mixed.paper], ['#0000ff', '#ff0000'])
   const selected = paint({ attrs: ATTR.selected | ATTR.inverse, fg: 0xff0000 })
   assert.deepEqual([selected.ink, selected.paper], ['var(--tg-bg)', 'var(--tg-select)'])
-  assert.equal(
-    paint({ attrs: ATTR.selected }, { ...theme, selectionForeground: 0xffffff }).ink,
-    'var(--tg-select-fg)',
-  )
   const dim = paint({ attrs: ATTR.dim, fg: 0xff0000, bg: 0x00ff00 })
   assert.equal(dim.paper, '#00ff00')
   assert.equal(dim.ink, 'color-mix(in srgb, #ff0000 50%, transparent)')

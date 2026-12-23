@@ -20,8 +20,7 @@
 .terminal-surface {
   contain: layout size;
 }
-.app-shell .note-content,
-.app-shell .mobile-text-sheet textarea {
+.app-shell .note-content {
   font-family: var(--content-font-family);
   font-feature-settings: var(--content-font-features);
 }

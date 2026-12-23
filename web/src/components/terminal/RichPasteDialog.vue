@@ -105,7 +105,11 @@ const content = {
     :title="t('terminal.richPaste.title')"
     :description="undefined"
     :content="content"
-    :ui="{ content: 'rich-paste-modal', body: 'rich-paste-body', footer: 'justify-end gap-2' }"
+    :ui="{
+      content: 'rich-paste-modal [--dialog-width:40rem]',
+      body: 'rich-paste-body',
+      footer: 'justify-end gap-2',
+    }"
     @update:open="close"
   >
     <template #body>
@@ -149,33 +153,6 @@ const content = {
 </template>
 
 <style>
-.rich-paste-modal {
-  --paste-safe-top: var(--mobile-safe-top, var(--ui-safe-top));
-  --paste-safe-bottom: var(--mobile-safe-bottom, var(--ui-safe-bottom));
-  position: fixed;
-  left: calc(
-    var(--mobile-left, 0px) +
-      (var(--mobile-width, var(--ui-viewport-width)) + var(--ui-safe-left) - var(--ui-safe-right)) /
-      2
-  );
-  top: calc(
-    var(--dialog-top) + (var(--dialog-height) + var(--paste-safe-top) - var(--paste-safe-bottom)) /
-      2
-  );
-  translate: -50% -50%;
-  width: min(
-    40rem,
-    calc(
-      var(--mobile-width, var(--ui-viewport-width)) - 1.5rem - var(--ui-safe-left) -
-        var(--ui-safe-right)
-    )
-  );
-  max-width: none;
-  max-height: calc(
-    var(--dialog-height) - 1.5rem - var(--paste-safe-top) - var(--paste-safe-bottom)
-  );
-  overflow: hidden;
-}
 .rich-paste-body {
   min-height: 0;
   overflow: auto;
