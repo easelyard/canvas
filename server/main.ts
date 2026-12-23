@@ -520,7 +520,7 @@ async function stop() {
   automation[Symbol.dispose]()
   windowFiles.close()
   captures.close()
-  await originPreviews.close()
+  originPreviews.close()
   urlForwards.close()
   await uploads.closeAll()
   // A stream ends before its window does, so the server is told it finished rather than lost.

@@ -193,7 +193,7 @@ async function fixture(t: TestContext, idleTtlMs?: number) {
       body: JSON.stringify(body),
     })
   t.after(async () => {
-    await previews.close()
+    previews.close()
     captures.close()
     await downloads.closeAll()
     await assets.close()

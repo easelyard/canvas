@@ -209,8 +209,6 @@ function listing(connection: RuntimeConnection, response: Record<string, unknown
   return { spaces, ...(serverVersion ? { serverVersion } : {}) }
 }
 
-/** A draft probe owns its temporary forward and never joins an existing connection. */
-
 function createdWindow(response: Record<string, unknown>): { spaceId: string; windowId: string } {
   const tab = response.tab as { workspace_id?: unknown; tab_id?: unknown } | undefined
   if (

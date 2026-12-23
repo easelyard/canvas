@@ -20,8 +20,6 @@ export class OriginPreviewError extends Error {
 interface Preview {
   origin: FileOrigin
   session: string
-  /** The machine-side static server this preview owns. */
-  server: string
   lease?: CaptureLease
   ready: Promise<{ id: string; url: string }>
   stop(): void
@@ -87,7 +85,6 @@ export class OriginPreviewService {
     const preview: Preview = {
       origin,
       session,
-      server: '',
       ready: undefined!,
       stop: () => {
         if (stopped) return
@@ -125,7 +122,6 @@ export class OriginPreviewService {
         throw new OriginPreviewError('origin-preview-start-failed')
       }
       start.id = started.id
-      preview.server = started.id
       // A preview stopped while its start was in flight leaves nothing behind.
       if (stopped) {
         void machines()
@@ -154,10 +150,10 @@ export class OriginPreviewService {
       throw new OriginPreviewError('origin-preview-start-failed')
     }
   }
-  async close(): Promise<void> {
+  close() {
     this.closed = true
     this.store.off('sessions', this.prune)
     this.store.off('change', this.prune)
-    for (const preview of [...this.previews.values()]) preview.stop()
+    for (const preview of this.previews.values()) preview.stop()
   }
 }
