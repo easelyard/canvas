@@ -89,6 +89,14 @@ test('a refusal keeps the code that decides what happens next, not the words aro
   )
 })
 
+test('an answer that is not JSON is no asciinema server, not an accepted credential', async () => {
+  const { fetchImpl } = fakeServer(() => new Response('<html>Sign in</html>'))
+  await assert.rejects(
+    liveAuthorized(server, installId, fetchImpl),
+    refusal(200, 'Not an asciinema server'),
+  )
+})
+
 test('a credential is never carried along a redirect', async () => {
   const { fetchImpl, calls } = fakeServer(
     () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/' } }),

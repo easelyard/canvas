@@ -78,6 +78,7 @@ async function call<T>(
       type,
     )
   }
+  if (body === undefined) throw new LiveApiError(response.status, 'Not an asciinema server')
   return body as T
 }
 
