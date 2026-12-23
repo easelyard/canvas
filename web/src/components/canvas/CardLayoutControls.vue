@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
 import { NodeResizeControl } from '@vue-flow/node-resizer'
 import { useI18n } from 'vue-i18n'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import { layoutEditingKey } from '../../composables/canvas/layout-editing'
+import { useCanvasScene } from '../../composables/canvas/scene/scene'
 import { minimumCardSize } from '../../composables/canvas/scene/layout'
 import { uiZoom } from '../../composables/ui-scale'
 import { useMicaCover } from '../../composables/canvas/mica'
@@ -15,15 +15,14 @@ const props = defineProps<{
   label: string
   width: number
   height: number
-  waiting?: boolean
 }>()
-const layout = inject(layoutEditingKey, undefined)
+const { editing, busy, selected: selectedId, resizeStart, resizeEnd } = useCanvasScene().layout
 const { viewport } = useVueFlow()
 const { t } = useI18n()
 const zoom = computed(() => viewport.value.zoom / uiZoom.value)
 const mask = ref<HTMLElement>()
 useMicaCover(mask, () => true)
-const selected = computed(() => layout?.selected.value === props.id)
+const selected = computed(() => selectedId.value === props.id)
 const handles = computed(() =>
   props.width * zoom.value >= 132 && props.height * zoom.value >= 132
     ? (['right', 'bottom', 'bottom-right'] as const)
@@ -39,24 +38,24 @@ const icons = {
 </script>
 
 <template>
-  <template v-if="layout?.active.value || waiting">
+  <template v-if="editing">
     <div
       ref="mask"
       class="card-layout-mask mica outline-primary/25 -outline-offset-3 focus-visible:outline-3"
-      :class="{ 'layout-selected': selected, 'layout-waiting': !layout?.active.value }"
+      :class="{ 'layout-selected': selected }"
       :style="{ '--layout-pixel': `${1 / zoom}px` }"
-      :role="layout?.active.value ? 'button' : 'status'"
-      :tabindex="layout?.active.value ? 0 : -1"
+      role="button"
+      tabindex="0"
       :aria-label="t('app.layoutSelect')"
       :aria-pressed="selected"
-      @click.stop="layout?.active.value && (layout.selected.value = id)"
-      @keydown.enter.stop.prevent="layout?.active.value && (layout.selected.value = id)"
-      @keydown.space.stop.prevent="layout?.active.value && (layout.selected.value = id)"
+      @click.stop="selectedId = id"
+      @keydown.enter.stop.prevent="selectedId = id"
+      @keydown.space.stop.prevent="selectedId = id"
     >
       <span class="layout-title" :title="label">{{ label }}</span>
       <UIcon :name="icons[kind]" class="layout-kind" />
     </div>
-    <template v-if="layout?.active.value && selected && !layout.busy.value">
+    <template v-if="selected && !busy">
       <NodeResizeControl
         v-for="position in handles"
         :key="position"
@@ -82,8 +81,8 @@ const icons = {
                 : 'app.layoutSize',
           )
         "
-        @resize-start="(event) => layout?.start(id, event.params)"
-        @resize-end="layout?.end()"
+        @resize-start="({ params }) => resizeStart(id, params)"
+        @resize-end="resizeEnd"
       >
         <span class="layout-resize-glyph">
           <UIcon
@@ -116,10 +115,6 @@ const icons = {
 }
 .card-layout-mask.layout-selected {
   box-shadow: inset 0 0 0 calc(2 * var(--layout-pixel)) var(--ui-primary);
-}
-.card-layout-mask.layout-waiting {
-  pointer-events: none;
-  cursor: default;
 }
 .layout-title {
   position: absolute;

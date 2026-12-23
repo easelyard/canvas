@@ -44,7 +44,8 @@ const { cards, focus, layout } = useCanvasScene()
 
 const root = ref<HTMLElement>()
 const previewButton = ref<InstanceType<typeof CardPreview>>()
-const { editing } = useLayoutCard(root)
+const { editing } = layout
+useLayoutCard(root)
 const active = useCardActive(root)
 const surface = computed(() => (props.data.focus ? 'maximized' : 'canvas'))
 const touchMaximized = computed(() => !!props.data.focus && !!props.data.mobile)

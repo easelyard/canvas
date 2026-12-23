@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Node, NodeChange, NodeDragEvent, NodePositionChange } from '@vue-flow/core'
 import { useI18n } from 'vue-i18n'
 import {
@@ -18,7 +18,6 @@ import {
   type CardBounds,
 } from '../../../utils/canvas/card-alignment.ts'
 import { LayoutDraft } from '../../../utils/canvas/layout-draft.ts'
-import { layoutEditingKey } from '../layout-editing.ts'
 import { isTerminalNode } from '../../../api/types.ts'
 import { isCard } from './graph.ts'
 import type { CanvasScene } from './scene.ts'
@@ -333,8 +332,6 @@ export function useCanvasLayout(scene: CanvasScene) {
     },
     { flush: 'sync' },
   )
-
-  provide(layoutEditingKey, { active: editing, busy, selected, start: resizeStart, end: resizeEnd })
 
   return {
     editing,

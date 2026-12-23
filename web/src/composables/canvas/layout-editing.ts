@@ -1,24 +1,9 @@
-import {
-  computed,
-  inject,
-  onBeforeUnmount,
-  onUpdated,
-  watch,
-  type InjectionKey,
-  type Ref,
-} from 'vue'
+import { onBeforeUnmount, onUpdated, watch, type Ref } from 'vue'
+import { useCanvasScene } from './scene/scene.ts'
 
-export interface LayoutEditing {
-  active: Readonly<Ref<boolean>>
-  busy: Readonly<Ref<boolean>>
-  selected: Ref<string>
-  start(id: string, bounds: { x: number; y: number; width: number; height: number }): void
-  end(): void
-}
-export const layoutEditingKey: InjectionKey<LayoutEditing> = Symbol('layout-editing')
+/** Hides and freezes a card's content while the layout is edited. */
 export function useLayoutCard(root: Ref<HTMLElement | undefined>) {
-  const layout = inject(layoutEditingKey, undefined)
-  const editing = computed(() => !!layout?.active.value)
+  const { editing } = useCanvasScene().layout
   const properties = [
     'position',
     'width',
@@ -96,5 +81,4 @@ export function useLayoutCard(root: Ref<HTMLElement | undefined>) {
   // direct child, without moving or remeasuring already retained content.
   onUpdated(freezeNewContent)
   onBeforeUnmount(restore)
-  return { editing, layout }
 }
