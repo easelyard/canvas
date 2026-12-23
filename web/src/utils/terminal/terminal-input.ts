@@ -13,15 +13,22 @@ export const emptyModifiers = (): TerminalModifiers => ({
 export const hasModifiers = (modifiers: Partial<TerminalModifiers>) =>
   !!(modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.meta)
 
+/** The input method or the layout owns this key: its text, if any, arrives as input of its own. */
+export function inputMethodKey(event: KeyboardEvent) {
+  return (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    ['Process', 'Dead', 'AltGraph'].includes(event.key) ||
+    event.getModifierState('AltGraph')
+  )
+}
+
 interface PhysicalKey {
   key: string
   shiftKey?: boolean
   ctrlKey?: boolean
   altKey?: boolean
   metaKey?: boolean
-  isComposing?: boolean
-  keyCode?: number
-  getModifierState?(key: string): boolean
 }
 
 /** DOM key values already include the physical layout, Shift and Caps Lock. */
@@ -30,13 +37,6 @@ export function terminalShortcut(
   virtual: Partial<TerminalModifiers> = {},
   platform = '',
 ): string {
-  if (
-    event.isComposing ||
-    event.keyCode === 229 ||
-    ['Process', 'Dead', 'AltGraph'].includes(event.key) ||
-    event.getModifierState?.('AltGraph')
-  )
-    return ''
   // The platform's select-all is not a key for the window.
   if (
     /Mac/.test(platform) &&

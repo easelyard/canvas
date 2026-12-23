@@ -1,6 +1,7 @@
 import { watchEffect } from 'vue'
 import { t } from '../../plugins/i18n.ts'
 import { encodeKey } from '../../utils/terminal/terminal-encoder.ts'
+import { inputMethodKey } from '../../utils/terminal/terminal-input.ts'
 
 interface DesktopInputOptions {
   active(): boolean
@@ -8,8 +9,8 @@ interface DesktopInputOptions {
   /** Bytes for the terminal. */
   send(data: string): void
   /**
-   * A key the host decides itself: `sent` when it sent the key its own way, `native` to leave
-   * the key to the browser (a paste, a copy).
+   * A key the host decides itself: `sent` when it took the key, `native` to leave it to the
+   * browser (a paste).
    */
   key?(event: KeyboardEvent): 'sent' | 'native' | undefined
   /** Plain text pasted into the field. */
@@ -73,7 +74,7 @@ export function bindDesktopInput(parent: HTMLElement, options: DesktopInputOptio
     }
     // Candidate confirmation and navigation belong to the input method, also on platforms
     // that leave isComposing off its final key.
-    if (composing || event.isComposing || event.keyCode === 229) return
+    if (composing || inputMethodKey(event)) return
     // Text still waiting to be read was typed before this key.
     if (commitTimer !== undefined) commit()
     const decided = options.key?.(event)

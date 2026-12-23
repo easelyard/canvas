@@ -4,6 +4,7 @@ import { clipboardBorrowingFocus } from '../clipboard.ts'
 import { encodeFocus, encodePaste } from '../../utils/terminal/terminal-encoder.ts'
 import {
   hasModifiers,
+  inputMethodKey,
   pressedKey,
   terminalShortcut,
   type TerminalModifiers,
@@ -113,19 +114,14 @@ export function inputFocused(session: Session, focused: boolean) {
 }
 
 /**
- * A key before it is encoded as text: `sent` when it went to the window as a shortcut, `native`
- * when the browser must keep it (a paste, a copy, an input method), otherwise the caller's.
+ * A key before it is encoded as text: `sent` when the terminal took it, `native` when the browser
+ * must keep it (a paste, an input method), otherwise the caller's.
  */
 export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'native' | undefined {
   // Holding a modifier for a pointer gesture must not reclaim a read-only terminal.
   if (!interactive(session) || ['Alt', 'Control', 'Shift', 'Meta'].includes(event.key))
     return 'native'
-  if (
-    event.isComposing ||
-    event.keyCode === 229 ||
-    ['Process', 'Dead', 'AltGraph'].includes(event.key) ||
-    event.getModifierState('AltGraph')
-  ) {
+  if (inputMethodKey(event)) {
     // The input method owns every key of a composition, including copy and paste chords
     // reported with real key codes by some Linux IME bridges. Modifiers stay latched for the
     // character this key may still bring.
@@ -168,15 +164,9 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
   const id = event.code || event.key
   if (event.type === 'keyup' && session.nativeKey?.id === id) {
     session.nativeKey = undefined
-    event.preventDefault()
-    event.stopPropagation()
     return 'sent'
   }
-  if (event.type === 'keypress' && session.nativeKey) {
-    event.preventDefault()
-    event.stopPropagation()
-    return 'sent'
-  }
+  if (event.type === 'keypress' && session.nativeKey) return 'sent'
   if (event.type === 'keydown') {
     // A virtual latch is consumed once, but remains held for auto-repeat.
     // Physical modifiers are read afresh on every repeated keydown.
@@ -188,8 +178,6 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
     const data = terminalShortcut(event, virtual, navigator.platform)
     if (data && sendTerminalData(session, data)) {
       session.nativeKey = { id, virtual }
-      event.preventDefault()
-      event.stopPropagation()
       return 'sent'
     }
   }
@@ -206,11 +194,7 @@ export function handleKey(session: Session, event: KeyboardEvent): 'sent' | 'nat
       alt: event.altKey,
       meta: event.metaKey,
     })
-  ) {
-    // Sent keys stop here, as the desktop field's do.
-    event.preventDefault()
-    event.stopPropagation()
+  )
     return 'sent'
-  }
   if (event.type === 'keydown' && session.state.readOnly) claimFocus(session)
 }

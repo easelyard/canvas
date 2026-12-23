@@ -217,13 +217,6 @@ export class TerminalClipboard {
 
   /** A clipboard chord: `native` leaves a paste to the browser, `sent` means a copy was made. */
   key(event: KeyboardEvent): 'sent' | 'native' | undefined {
-    if (
-      event.isComposing ||
-      event.keyCode === 229 ||
-      ['Process', 'Dead', 'AltGraph'].includes(event.key) ||
-      event.getModifierState('AltGraph')
-    )
-      return
     // The key is not sent, so that the browser's own paste event follows. Windows clipboard
     // history can supply the logical key without a physical code; images still arrive via paste.
     if (isPasteShortcut(event)) {
@@ -244,10 +237,7 @@ export class TerminalClipboard {
         (event.key === 'Insert' && event.ctrlKey && !event.shiftKey && !event.metaKey))
     if (copy && event.type === 'keydown' && event.isTrusted) {
       this.allowProgramCopy()
-      if (this.copySelection()) {
-        event.preventDefault()
-        return 'sent'
-      }
+      if (this.copySelection()) return 'sent'
     }
   }
 

@@ -45,7 +45,7 @@ export function bindKeyboard(session: Session) {
     },
     paste: (text) => pasteText(session, text),
     files: (files) => session.uploads.enqueue(files),
-    key: (event) => void handleKey(session, event),
+    key: (event) => handleKey(session, event),
     special: (key) => void sendTerminalKey(session, key, session.state.modifiers),
     composing: () => {
       session.nativeKey = undefined

@@ -1,12 +1,14 @@
 import { watchEffect } from 'vue'
 import { t } from '../../plugins/i18n.ts'
+import { inputMethodKey } from '../../utils/terminal/terminal-input.ts'
 
 interface MobileInputOptions {
   active(): boolean
   input(text: string): void
   paste(text: string): void
   files(files: File[]): void
-  key(event: KeyboardEvent): void
+  /** `sent` when the host took the key, which then goes no further. */
+  key(event: KeyboardEvent): 'sent' | 'native' | undefined
   special(key: string): void
   composing(): void
   focus(): void
@@ -96,14 +98,10 @@ export function bindMobileInput(parent: HTMLElement, options: MobileInputOptions
     // Candidate confirmation/navigation belongs to the IME even on keyboards
     // that omit KeyboardEvent.isComposing on their final Enter key.
     if (composing) return
-    if (
-      event.type === 'keydown' &&
-      !event.isComposing &&
-      event.keyCode !== 229 &&
-      commitTimer !== undefined
-    )
-      commit()
-    options.key(event)
+    if (event.type === 'keydown' && commitTimer !== undefined && !inputMethodKey(event)) commit()
+    if (options.key(event) !== 'sent') return
+    event.preventDefault()
+    event.stopPropagation()
   }
   const beforeInput = (event: InputEvent) => {
     if (!editable || !options.active()) {

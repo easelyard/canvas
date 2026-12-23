@@ -9,8 +9,6 @@ export interface ClipboardShortcutEvent {
   metaKey?: boolean
   shiftKey?: boolean
   altKey?: boolean
-  isComposing?: boolean
-  getModifierState?(key: string): boolean
 }
 
 function unidentified(value: string | undefined) {
@@ -19,15 +17,7 @@ function unidentified(value: string | undefined) {
 
 /** Browser paste shortcuts may have no physical code when injected by the OS. */
 export function isPasteShortcut(event: ClipboardShortcutEvent): boolean {
-  if (
-    event.isComposing ||
-    event.key === 'Process' ||
-    event.key === 'Dead' ||
-    event.keyCode === 229 ||
-    event.altKey ||
-    event.getModifierState?.('AltGraph')
-  )
-    return false
+  if (event.altKey) return false
   const legacy = unidentified(event.code) && unidentified(event.key)
   const insert =
     event.code === 'Insert' ||

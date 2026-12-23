@@ -32,18 +32,13 @@ test('native paste alternatives keep their modifier semantics', () => {
   }
 })
 
-test('ordinary input, composition and AltGr never become browser paste', () => {
+test('ordinary input never becomes a browser paste', () => {
   const rejected: ClipboardShortcutEvent[] = [
     { code: 'KeyV', key: 'v' },
     { key: 'v' },
     { code: 'KeyC', key: 'c', keyCode: 86, ctrlKey: true },
     { code: 'F7', key: 'F7', keyCode: 118, ctrlKey: true },
     { code: 'KeyV', ctrlKey: true, altKey: true },
-    { code: 'KeyV', ctrlKey: true, isComposing: true },
-    { code: 'KeyV', ctrlKey: true, keyCode: 229 },
-    { code: 'KeyV', ctrlKey: true, key: 'Process' },
-    { code: 'KeyV', ctrlKey: true, key: 'Dead' },
-    { code: 'KeyV', ctrlKey: true, getModifierState: (modifier) => modifier === 'AltGraph' },
     { key: '\x16' },
   ]
   for (const event of rejected) assert.equal(isPasteShortcut(event), false, JSON.stringify(event))

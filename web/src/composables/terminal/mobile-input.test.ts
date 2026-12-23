@@ -45,7 +45,10 @@ function fixture(t: TestContext) {
     input: (text) => events.push({ type: 'input', data: text }),
     paste: (text) => events.push({ type: 'paste', data: text }),
     files: (files) => events.push({ type: 'files', data: files }),
-    key: (event) => events.push({ type: 'key', data: event.key }),
+    key: (event) => {
+      events.push({ type: 'key', data: event.key })
+      return event.key === 'Enter' ? 'sent' : undefined
+    },
     special: (key) => events.push({ type: 'special', data: key }),
     composing: () => events.push({ type: 'composing' }),
     focus: () => events.push({ type: 'focus' }),
@@ -57,7 +60,10 @@ function fixture(t: TestContext) {
     else Reflect.deleteProperty(globalThis, 'document')
   })
   function dispatch(type: string, properties: Record<string, unknown> = {}) {
-    const event = Object.assign(new Event(type, { cancelable: true }), properties)
+    const event = Object.assign(new Event(type, { cancelable: true }), {
+      getModifierState: () => false,
+      ...properties,
+    })
     element.dispatchEvent(event)
     return event
   }
@@ -189,6 +195,18 @@ test('a pending IME commit precedes the Enter key and does not replay later', (t
     { type: 'input', data: '运行' },
     { type: 'key', data: 'Enter' },
   ])
+})
+
+test('a key the host takes goes no further, and another is left to the browser', (t) => {
+  const f = fixture(t)
+  for (const [key, taken] of [
+    ['Enter', true],
+    ['v', false],
+  ] as const) {
+    const event = f.dispatch('keydown', { key })
+    assert.equal(event.defaultPrevented, taken, key)
+    assert.equal(event.cancelBubble, taken, key)
+  }
 })
 
 test('Enter confirms an active candidate without sending an early terminal newline', (t) => {

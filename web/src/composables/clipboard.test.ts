@@ -128,9 +128,8 @@ function terminalClipboard(
   }
 }
 
-function copyKey(fields: Partial<KeyboardEvent> = {}) {
-  let prevented = false
-  const event = {
+const copyKey = (fields: Partial<KeyboardEvent> = {}) =>
+  ({
     type: 'keydown',
     code: 'KeyC',
     key: 'c',
@@ -139,14 +138,8 @@ function copyKey(fields: Partial<KeyboardEvent> = {}) {
     shiftKey: false,
     altKey: false,
     isTrusted: true,
-    getModifierState: () => false,
-    preventDefault: () => {
-      prevented = true
-    },
     ...fields,
-  } as KeyboardEvent
-  return { event, prevented: () => prevented }
-}
+  }) as KeyboardEvent
 
 test('copy chords consume only a local selection; empty-selection Cmd+C reaches the client', async (t) => {
   const f = terminalClipboard(t)
@@ -156,13 +149,9 @@ test('copy chords consume only a local selection; empty-selection Cmd+C reaches 
     { key: 'Insert', code: 'Insert', ctrlKey: true },
   ]) {
     f.select('local selection')
-    const local = copyKey(chord)
-    assert.equal(f.clipboard.key(local.event), 'sent')
-    assert.equal(local.prevented(), true)
+    assert.equal(f.clipboard.key(copyKey(chord)), 'sent')
     f.select('')
-    const native = copyKey(chord)
-    assert.equal(f.clipboard.key(native.event), undefined)
-    assert.equal(native.prevented(), false)
+    assert.equal(f.clipboard.key(copyKey(chord)), undefined)
   }
   await Promise.resolve()
   assert.deepEqual(f.writes, Array(3).fill('local selection'))
@@ -171,37 +160,16 @@ test('copy chords consume only a local selection; empty-selection Cmd+C reaches 
 test('Ctrl+C retains terminal input semantics even with browser selection', (t) => {
   const f = terminalClipboard(t)
   f.select('local selection')
-  const key = copyKey({ ctrlKey: true })
-  assert.equal(f.clipboard.key(key.event), undefined)
-  assert.equal(key.prevented(), false)
-  assert.deepEqual(f.writes, [])
-})
-
-test('composition and AltGraph never copy local selection or authorize program clipboard output', async (t) => {
-  const f = terminalClipboard(t)
-  for (const composing of [
-    { isComposing: true },
-    { keyCode: 229 },
-    { key: 'Process' },
-    { key: 'Dead' },
-    { getModifierState: () => true },
-  ]) {
-    f.select('local selection')
-    const key = copyKey({ ctrlKey: true, shiftKey: true, ...composing })
-    assert.equal(f.clipboard.key(key.event), undefined)
-    assert.equal(key.prevented(), false)
-    f.osc('unsolicited')
-  }
-  await Promise.resolve()
+  assert.equal(f.clipboard.key(copyKey({ ctrlKey: true })), undefined)
   assert.deepEqual(f.writes, [])
 })
 
 test('program clipboard output needs an initiating trusted copy gesture and is consumed once', async (t) => {
   const f = terminalClipboard(t)
   f.osc('unsolicited')
-  f.clipboard.key(copyKey({ metaKey: true, isTrusted: false }).event)
+  f.clipboard.key(copyKey({ metaKey: true, isTrusted: false }))
   f.osc('synthetic')
-  f.clipboard.key(copyKey({ metaKey: true }).event)
+  f.clipboard.key(copyKey({ metaKey: true }))
   f.osc('initiated')
   f.osc('replayed')
   await Promise.resolve()
@@ -210,8 +178,8 @@ test('program clipboard output needs an initiating trusted copy gesture and is c
 
 test('a paste chord is left to the browser and unreadable program output is ignored', async (t) => {
   const f = terminalClipboard(t)
-  assert.equal(f.clipboard.key(copyKey({ code: 'KeyV', key: 'v', ctrlKey: true }).event), 'native')
-  f.clipboard.key(copyKey({ metaKey: true }).event)
+  assert.equal(f.clipboard.key(copyKey({ code: 'KeyV', key: 'v', ctrlKey: true })), 'native')
+  f.clipboard.key(copyKey({ metaKey: true }))
   f.clipboard.programCopy('not base64!')
   await Promise.resolve()
   assert.deepEqual(f.writes, [])
@@ -219,7 +187,7 @@ test('a paste chord is left to the browser and unreadable program output is igno
 
 test('passive viewers cannot write a shared client clipboard response', async (t) => {
   const f = terminalClipboard(t, false)
-  f.clipboard.key(copyKey({ metaKey: true }).event)
+  f.clipboard.key(copyKey({ metaKey: true }))
   f.osc('from another viewer')
   await Promise.resolve()
   assert.deepEqual(f.writes, [])

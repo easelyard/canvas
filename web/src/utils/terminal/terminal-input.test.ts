@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { encodeKey } from './terminal-encoder.ts'
-import { pressedKey, terminalShortcut } from './terminal-input.ts'
+import { inputMethodKey, pressedKey, terminalShortcut } from './terminal-input.ts'
 
 const MASKS = Array.from({ length: 16 }, (_, mask) => ({
   shift: !!(mask & 1),
@@ -109,21 +109,17 @@ test('plain typing remains in xterm while physical function keys reach the termi
   assert.equal(terminalShortcut({ key: 'Shift', shiftKey: true }), '')
 })
 
-test('physical shortcut capture yields to composition, AltGraph and native third-level input', () => {
-  for (const event of [
-    { key: 'Enter', ctrlKey: true, isComposing: true },
-    { key: 'Enter', shiftKey: true, keyCode: 229 },
-    { key: 'Process', ctrlKey: true },
-    { key: 'Dead', altKey: true },
-    { key: 'AltGraph', ctrlKey: true },
-    {
-      key: '@',
-      ctrlKey: true,
-      altKey: true,
-      getModifierState: (name: string) => name === 'AltGraph',
-    },
-  ])
-    assert.equal(terminalShortcut(event, { meta: true }), '', event.key)
+test('a composition, a dead key and AltGraph belong to the input method', () => {
+  const owned = (fields: Partial<KeyboardEvent>) =>
+    inputMethodKey({ getModifierState: () => false, ...fields } as KeyboardEvent)
+  assert.equal(owned({ key: 'Enter', isComposing: true }), true)
+  assert.equal(owned({ key: 'Enter', keyCode: 229 }), true)
+  for (const key of ['Process', 'Dead', 'AltGraph']) assert.equal(owned({ key }), true, key)
+  assert.equal(owned({ key: '@', getModifierState: (name) => name === 'AltGraph' }), true)
+  assert.equal(owned({ key: '@', ctrlKey: true, altKey: true }), false)
+})
+
+test('physical shortcut capture yields to native third-level input', () => {
   assert.equal(terminalShortcut({ key: '@', ctrlKey: true, altKey: true }, {}, 'Win32'), '')
   assert.equal(terminalShortcut({ key: 'é', altKey: true }, {}, 'MacIntel'), '')
   assert.equal(

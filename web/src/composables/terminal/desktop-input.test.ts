@@ -54,6 +54,7 @@ function fixture(
       altKey: false,
       shiftKey: false,
       metaKey: false,
+      getModifierState: () => false,
       ...properties,
     })
   /** The browser's own edit of the field, as an input method or a dead key makes it. */

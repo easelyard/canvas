@@ -16,6 +16,8 @@ function phone() {
     changed() {},
     touchpad: { cancel() {}, refresh() {} },
     selection: { clear() {} },
+    settings: {},
+    clipboard: { key: () => undefined },
     input: new TerminalInputHold(),
     connection: {
       open: true,
@@ -36,4 +38,12 @@ test('a latched modifier waits for the character a soft keyboard sends after its
   sendInput(session, 'c')
   sendInput(session, 'c')
   assert.deepEqual(sent, ['\x1b[99;5u', 'c'])
+})
+
+test('a chord goes to the window, except from a composition', () => {
+  const { session, sent } = phone()
+  const ctrl = { ctrlKey: true }
+  assert.equal(handleKey(session, keydown('c', ctrl)), 'sent')
+  assert.equal(handleKey(session, keydown('c', { ...ctrl, isComposing: true })), 'native')
+  assert.deepEqual(sent, ['\x1b[99;5u'])
 })
