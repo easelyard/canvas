@@ -217,12 +217,7 @@ const empty = computed(() => {
       />
     </div>
     <UButton
-      v-if="
-        navigation.fullscreen.value &&
-        !shell.sidebarDrawer &&
-        !view.navigation &&
-        !focus.terminal.value
-      "
+      v-if="shell.fullscreen && !shell.sidebarDrawer && !view.navigation && !focus.terminal.value"
       class="absolute left-[max(0.75rem,var(--ui-safe-left))] top-[max(0.75rem,var(--ui-safe-top))] z-[5]"
       icon="i-lucide-minimize"
       color="neutral"

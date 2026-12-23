@@ -15,7 +15,7 @@ import { notify } from '../../notify.ts'
 import { canvasZoomLimits } from '../../../../../shared/canvas-zoom.ts'
 import { uiZoom } from '../../ui-scale.ts'
 import { canvasFrame, preserveCanvasCenter, type CanvasFrame } from '../../viewport.ts'
-import { useCanvasNavigation } from '../canvas-navigation.ts'
+import { useCanvasNavigation } from '../navigation/index.ts'
 import { anchoredViewport, type CanvasTarget } from '../../../utils/canvas/canvas-jump.ts'
 import {
   cameraFromViewport,
@@ -477,62 +477,20 @@ export function useCanvasCamera(scene: CanvasScene) {
   })
   watchDebounced(getViewport, () => save(), { debounce: 160 })
 
-  const navigation = useCanvasNavigation({
-    surface: scene.surface,
-    getCanvasId: () => `${activeInstance.value.id}/${scene.route.canvasId.value}`,
-    getViewport,
-    setViewport: setScreenView,
-    zoomLimits: () => zoomLimits.value,
-    panBy: flow.panBy,
-    press: scene.focus.press,
-    panModifier: () => scene.view.panModifier,
-    saveViewport: () => save(),
-    onError: notify.error,
-    blocked: () =>
-      workspace.pending ||
-      shell.menu === 'display' ||
-      scene.minimapOpen.value ||
-      shell.modalOpen ||
-      scene.focus.maximized.value ||
-      shell.sidebarOpen ||
-      (shell.mobile && shell.connectionsOpen),
-    mobile: () => shell.mobile,
-    editing: () => scene.layout.editing.value,
-    gestureCancelled: () => scene.layout.cancelGesture(),
-    onContentWheel: (event) => scene.presence.interact(event),
-    onNavigate: manipulate,
-    paging: {
-      enabled: () => scene.paging.active.value,
-      canMove: (direction) => !!scene.paging.neighbor(direction),
-      move: (direction) => scene.paging.move(direction),
-      recenter: (animate) => scene.paging.fit(animate, false),
-    },
-    beforeFullscreen: () => {
-      clearFit()
-      shell.closePanels()
-      shell.menu = ''
-    },
-  })
+  const navigation = useCanvasNavigation(scene)
   const resetGesture = navigation.resetPagingFeedback
   watch(
-    navigation.fullscreen,
-    async (value) => {
-      shell.fullscreen = value
+    () => shell.fullscreen,
+    async () => {
       shell.sidebarOpen = false
       await nextTick()
       frame = canvasFrame(scene.surface.value)
-    },
-    { immediate: true },
-  )
-  watch(
-    () => shell.mobile,
-    () => {
-      if (!scene.layout.editing.value) navigation.touchCancel()
     },
   )
 
   return {
     view,
+    setScreenView,
     zoomLimits,
     navigation,
     toolbar,

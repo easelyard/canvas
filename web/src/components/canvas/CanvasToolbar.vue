@@ -10,7 +10,6 @@ import { useCanvasScene } from '../../composables/canvas/scene/scene'
 const { t } = useI18n()
 const scene = useCanvasScene()
 const { workspace, shell, camera, paging, view } = scene
-const fullscreen = camera.navigation.fullscreen
 const fitLabel = computed(() => t(camera.fitsCard.value ? 'app.fitWindow' : 'app.fitCanvas'))
 const fitIcon = computed(() => (camera.fitsCard.value ? 'i-lucide-focus' : 'i-lucide-scan'))
 async function toggleSnap() {
@@ -43,7 +42,7 @@ const control = (title: string, pressed?: boolean) => ({
     @focusout.capture="camera.preserveFitTarget"
   >
     <UButton
-      v-if="fullscreen && shell.sidebarDrawer"
+      v-if="shell.fullscreen && shell.sidebarDrawer"
       key="menu"
       v-bind="control(t('app.openCanvasList'))"
       icon="i-lucide-menu"
@@ -53,11 +52,13 @@ const control = (title: string, pressed?: boolean) => ({
     />
     <UButton
       key="fullscreen"
-      v-bind="control(t(fullscreen ? 'app.exitFullscreen' : 'app.fullscreen'), fullscreen)"
-      :icon="fullscreen ? 'i-lucide-shrink' : 'i-lucide-expand'"
+      v-bind="
+        control(t(shell.fullscreen ? 'app.exitFullscreen' : 'app.fullscreen'), shell.fullscreen)
+      "
+      :icon="shell.fullscreen ? 'i-lucide-shrink' : 'i-lucide-expand'"
       @click="camera.navigation.toggleFullscreen"
     />
-    <template v-if="!fullscreen || !shell.sidebarDrawer || view.navigation">
+    <template v-if="!shell.fullscreen || !shell.sidebarDrawer || view.navigation">
       <UButton
         v-if="scene.kind.value === 'overview'"
         key="paged"
