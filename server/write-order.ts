@@ -37,32 +37,60 @@ export function parseWriteMark(header: string | undefined): WriteMark {
   return { page: match[1]!, sequence: Number(match[2]) }
 }
 
+/** A text as its page sent it, and the stored text it was made from. */
+interface WrittenText {
+  base: string
+  content: string
+}
+interface Applied {
+  sequences: Map<string, number>
+  text?: WrittenText
+}
+
 /**
  * A page sends a keepalive copy of a save that may not survive its closing, so two of its writes
  * to one subject can arrive in either order. Each field keeps the newest write of each page;
  * writes of different pages are not ordered against each other.
  *
- * The record matters only while writes of one page cross in flight, so it lives in memory and
- * forgets the subjects written longest ago.
+ * The record matters only while a page has not heard the answer to a write, so it lives in memory
+ * and forgets the subjects written longest ago.
  */
 export class WriteOrder {
-  private readonly applied = new Map<string, Map<string, number>>()
+  private readonly applied = new Map<string, Applied>()
   private readonly limit
 
-  constructor(limit = 8192) {
+  constructor(limit = 1024) {
     this.limit = limit
   }
 
   /** The fields of `subject` that no newer write of the same page has stored. */
   fresh<Field extends string>(mark: WriteMark, subject: string, fields: readonly Field[]): Field[] {
     const known = this.applied.get(key(mark, subject))
-    return fields.filter((field) => (known?.get(field) ?? 0) < mark.sequence)
+    return fields.filter((field) => (known?.sequences.get(field) ?? 0) < mark.sequence)
   }
-  /** The write stored these fields. */
-  record(mark: WriteMark, subject: string, fields: readonly string[]) {
+  /**
+   * The text to store for a page's write of `subject`, whose text is `current` now. A page that
+   * names the base of its last write again has not heard that it was stored, so the new text
+   * replaces that write instead of joining it.
+   */
+  merge(
+    mark: WriteMark,
+    subject: string,
+    kind: 'note' | 'composer',
+    { base, content }: WrittenText,
+    current: string,
+  ) {
+    const last = this.applied.get(key(mark, subject))?.text
+    const known = last?.base === base && current !== base ? last.content : base
+    return reconcileText(kind, known, content, current)
+  }
+  /** The write stored these fields, and the text it brought if it had one. */
+  record(mark: WriteMark, subject: string, fields: readonly string[], text?: WrittenText) {
     const id = key(mark, subject),
-      known = this.applied.get(id) ?? new Map<string, number>()
-    for (const field of fields) known.set(field, Math.max(known.get(field) ?? 0, mark.sequence))
+      known = this.applied.get(id) ?? { sequences: new Map<string, number>() }
+    for (const field of fields)
+      known.sequences.set(field, Math.max(known.sequences.get(field) ?? 0, mark.sequence))
+    if (text) known.text = text
     this.applied.delete(id)
     this.applied.set(id, known)
     for (const oldest of this.applied.keys()) {

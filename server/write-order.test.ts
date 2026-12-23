@@ -101,6 +101,22 @@ test('concurrent appends survive autosave, overlapping rewrites stay in separate
   )
 })
 
+test('a page that did not hear the answer to a write replaces it with the next', async (t) => {
+  const f = fixture(t)
+  await f.patch(f.notePath, { base: 'A', content: 'A b' }, 'page.1')
+  await f.patch(f.notePath, { base: 'A', content: 'A b c' }, 'page.2')
+  assert.equal(f.note().content, 'A b c')
+  await f.patch(f.notePath, { base: 'A b c', content: 'A b c\npeer' }, 'other.1')
+  await f.patch(f.notePath, { base: 'A', content: 'A b c d' }, 'page.3')
+  assert.equal(f.note().content, 'A b c d\npeer')
+  await f.patch(f.notePath, { base: 'A b c d\npeer', content: 'A' }, 'other.2')
+  await f.patch(f.notePath, { base: 'A', content: 'A new' }, 'page.4')
+  assert.equal(f.note().content, 'A new', 'a base that is stored again is the base')
+  await f.patch(f.composer, { base: '', content: 'run' }, 'page.4')
+  const cleared = await f.patch(f.composer, { base: '', content: '' }, 'page.5')
+  assert.equal(((await cleared.json()) as ComposerView).content, '')
+})
+
 test('a layout write that a newer one from its page overtook is acknowledged and ignored', async (t) => {
   const f = fixture(t),
     path = `${f.canvas}/layout`

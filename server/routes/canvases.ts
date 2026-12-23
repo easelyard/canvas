@@ -14,7 +14,7 @@ import {
   type Canvas,
 } from '../model.ts'
 import type { Store } from '../state.ts'
-import { parseWriteMark, reconcileText } from '../write-order.ts'
+import { parseWriteMark } from '../write-order.ts'
 import { type LayoutField, type LayoutUpdate } from '../../shared/layout.ts'
 import {
   DEFAULT_BACKGROUND_OPACITY,
@@ -149,11 +149,15 @@ export const canvasesApi = new Hono<AppEnv>()
     if (!note) return c.json({ error: 'Note not found' }, 404)
     const fresh = order.fresh(mark, subject, Object.keys(patch) as (keyof typeof patch)[])
     if (fresh.length) {
-      if (fresh.includes('content') && patch.content !== undefined && base !== undefined)
-        patch.content = reconcileText('note', base, patch.content, note.content)
+      const { content } = patch
+      const text =
+        fresh.includes('content') && content !== undefined && base !== undefined
+          ? { base, content }
+          : undefined
+      if (text) patch.content = order.merge(mark, subject, 'note', text, note.content)
       Object.assign(note, notePatchSchema.parse(pick(patch, fresh)))
       store.canvases.saveNote(note)
-      order.record(mark, subject, fresh)
+      order.record(mark, subject, fresh, text)
     }
     return c.json(note)
   })

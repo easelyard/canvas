@@ -9,7 +9,7 @@ import { connectionKey } from '../model.ts'
 import type { Store } from '../state.ts'
 import * as runtimes from '../runtimes.ts'
 import { refreshRuntime } from '../runtime-follow.ts'
-import { parseWriteMark, reconcileText } from '../write-order.ts'
+import { parseWriteMark } from '../write-order.ts'
 import type { AppEnv } from './context.ts'
 import {
   nameSchema,
@@ -44,18 +44,14 @@ export const windowsApi = new Hono<AppEnv>()
     const mark = parseWriteMark(c.req.header('canvas-write'))
     const subject = `composer/${target.terminalId}`
     if (!store.directory.find(target.terminalId)) return c.json({ error: 'Window not found' }, 404)
-    const { base, content } = composerWriteSchema.parse(await c.req.json())
+    const text = composerWriteSchema.parse(await c.req.json())
     if (store.automation.takeover(target)) return c.json(taken, 409)
     if (!order.fresh(mark, subject, ['content']).length)
       return c.json(store.contents.currentComposer(target))
-    const merged = reconcileText(
-      'composer',
-      base,
-      content,
-      store.contents.composer(target)?.content ?? '',
-    )
+    const current = store.contents.composer(target)?.content ?? ''
+    const merged = order.merge(mark, subject, 'composer', text, current)
     const view = store.contents.updateComposer(target, composerSchema.shape.content.parse(merged))
-    order.record(mark, subject, ['content'])
+    order.record(mark, subject, ['content'], text)
     return c.json(view)
   })
   .post(`${terminalPath}/composer/file-references`, async (c) => {
