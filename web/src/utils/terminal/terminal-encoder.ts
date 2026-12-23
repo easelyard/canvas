@@ -155,11 +155,21 @@ export function encodeFocus(focused: boolean): string {
   return focused ? `${ESC}[I` : `${ESC}[O`
 }
 
+const MOUSE_BUTTONS = {
+  left: 0,
+  middle: 1,
+  right: 2,
+  none: 3,
+  up: 64,
+  down: 65,
+  scrollLeft: 66,
+  scrollRight: 67,
+}
 export interface EncodedMouse {
   /** `move` with a button held is a drag; with `none`, plain motion. */
   type: 'press' | 'release' | 'move' | 'wheel'
-  /** For a wheel event, the direction: `up` or `down`. */
-  button: 'left' | 'middle' | 'right' | 'none' | 'up' | 'down'
+  /** For a wheel event, the direction: `up`, `down`, `scrollLeft` or `scrollRight`. */
+  button: keyof typeof MOUSE_BUTTONS
   /** Zero-based cell. */
   column: number
   row: number
@@ -168,17 +178,14 @@ export interface EncodedMouse {
   ctrl?: boolean
 }
 
-const BUTTONS = { left: 0, middle: 1, right: 2, none: 3 }
-
 /** An SGR mouse report, or '' for an event the protocol has no report for. */
 export function encodeMouse(event: EncodedMouse): string {
   const { type, button } = event
+  let code = MOUSE_BUTTONS[button]
   if (event.column < 0 || event.row < 0) return ''
-  const wheel = button === 'up' || button === 'down'
-  if (wheel !== (type === 'wheel')) return ''
+  if (code >= 64 !== (type === 'wheel')) return ''
   if (button === 'none' && type !== 'move') return ''
-  let code = (event.ctrl ? 16 : 0) | (event.shift ? 4 : 0) | (event.alt ? 8 : 0)
-  if (wheel) code |= 64 | (button === 'down' ? 1 : 0)
-  else code |= BUTTONS[button] | (type === 'move' ? 32 : 0)
+  if (type === 'move') code |= 32
+  code |= (event.ctrl ? 16 : 0) | (event.shift ? 4 : 0) | (event.alt ? 8 : 0)
   return `${ESC}[<${code};${event.column + 1};${event.row + 1}${type === 'release' ? 'm' : 'M'}`
 }

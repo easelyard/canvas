@@ -1,5 +1,6 @@
 import { effectScope } from 'vue'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { encodeMouse, type EncodedMouse } from '../../utils/terminal/terminal-encoder.ts'
 import type { TerminalModifiers } from '../../utils/terminal/terminal-input.ts'
 import {
   TouchpadGesture,
@@ -74,27 +75,22 @@ export function bindTerminalTouchpad(
       row: Math.min(rows - 1, Math.floor(position.y * rows)),
     }
   }
-  // Raw reports: the window's client also takes the horizontal wheel, which a mouse never sends.
-  function send(code: number, up = false) {
-    if (!active()) return
-    const modifiers = options.modifiers()
-    code += (modifiers.shift ? 4 : 0) + (modifiers.alt ? 8 : 0) + (modifiers.ctrl ? 16 : 0)
-    const { column, row } = cell()
-    options.send(`\x1b[<${code};${column + 1};${row + 1}${up ? 'm' : 'M'}`)
+  function report(type: EncodedMouse['type'], button: EncodedMouse['button']) {
+    if (active()) options.send(encodeMouse({ type, button, ...cell(), ...options.modifiers() }))
   }
   function showPointer(shown: boolean) {
     pointing = shown
     options.point(shown ? cell() : undefined)
   }
   function release() {
-    if (left) send(0, true)
+    if (left) report('release', 'left')
     left = false
     dragged = false
   }
   function pressLeft() {
     if (!active() || left) return false
     left = true
-    send(0)
+    report('press', 'left')
     return true
   }
   function finishDrag(cancelled: boolean) {
@@ -136,9 +132,8 @@ export function bindTerminalTouchpad(
           }),
         )
     } else {
-      const code = button === 'left' ? 0 : 1
-      send(code)
-      send(code, true)
+      report('press', button)
+      report('release', button)
       if (button === 'left') {
         showPointer(true)
         options.click(cell())
@@ -154,7 +149,8 @@ export function bindTerminalTouchpad(
     render()
     dragged ||= left
     if (!left) showPointer(true)
-    if (left || (options.hover() && !options.selecting())) send(left ? 32 : 35)
+    if (left) report('move', 'left')
+    else if (options.hover() && !options.selecting()) report('move', 'none')
   }
   function scroll(x: number, y: number) {
     if (!active() || left) return
@@ -162,13 +158,13 @@ export function bindTerminalTouchpad(
       step = Math.max(8, rect.height / options.grid().rows)
     remainderX += x
     remainderY += y
-    for (const [delta, positive, negative] of [
-      [remainderX, 67, 66],
-      [remainderY, 65, 64],
-    ]) {
-      const count = Math.trunc(delta! / step)
+    for (const [delta, forward, back] of [
+      [remainderX, 'scrollRight', 'scrollLeft'],
+      [remainderY, 'down', 'up'],
+    ] as const) {
+      const count = Math.trunc(delta / step)
       for (let i = 0; i < Math.min(15, Math.abs(count)); i++)
-        send(count > 0 ? positive! : negative!)
+        report('wheel', count > 0 ? forward : back)
     }
     remainderX %= step
     remainderY %= step

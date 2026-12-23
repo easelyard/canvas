@@ -300,4 +300,10 @@ test('the server reads every encoded input as the key, paste, focus or mouse it 
   assert.deepEqual(mouse({ type: 'wheel', button: 'down', column: 1, row: 1 }), [
     { mouse: { kind: 'ScrollDown', column: 1, row: 1, modifiers: 0 } },
   ])
+  assert.deepEqual(mouse({ type: 'wheel', button: 'scrollLeft', column: 1, row: 1 }), [
+    { mouse: { kind: 'ScrollLeft', column: 1, row: 1, modifiers: 0 } },
+  ])
+  assert.deepEqual(mouse({ type: 'wheel', button: 'scrollRight', column: 1, row: 1 }), [
+    { mouse: { kind: 'ScrollRight', column: 1, row: 1, modifiers: 0 } },
+  ])
 })
