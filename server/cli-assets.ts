@@ -1,5 +1,6 @@
 // `canvas assets` over a terminal's command socket: push, list, show, pull and rm, no browser.
 import type { Duplex } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { AutomationService } from './automation/service.ts'
 import { jsonLine } from './lines.ts'
 import { AssetConflict, assetPath, type NewFile } from './asset-records.ts'
@@ -97,18 +98,6 @@ const validSize = (value: unknown) =>
   (value as number) <= Number.MAX_SAFE_INTEGER
 
 const IDLE_MS = 5 * 60_000
-
-/** Resolves once the socket can take more, or once it is gone and never will. */
-const writable = (socket: Duplex) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      socket.off('drain', done)
-      socket.off('close', done)
-      resolve()
-    }
-    socket.on('drain', done)
-    socket.on('close', done)
-  })
 
 /** Serves one request; every reply is one JSON line, then file bytes for a pull. */
 export async function serveAssetRequest(
@@ -272,18 +261,17 @@ export async function serveAssetRequest(
             version: file!.version,
           })),
         })
+        // Access that ends during a pull ends the pull, as a machine that hangs up does.
+        const allowed = async function* (chunks: AsyncIterable<Buffer>) {
+          for await (const chunk of chunks) {
+            if (authorized && !authorized()) throw new Error('No longer authorized')
+            yield chunk
+          }
+        }
         for (const file of files) {
           const body = await context.files.readBlob(file!.hash, file!.size)
           if (!body) return void socket.destroy()
-          for await (const chunk of body as AsyncIterable<Buffer>) {
-            if (authorized && !authorized()) {
-              body.destroy()
-              socket.destroy()
-              return
-            }
-            if (!socket.write(chunk)) await writable(socket)
-            if (socket.destroyed) return void body.destroy()
-          }
+          await pipeline(body, allowed, socket, { end: false })
         }
         return void socket.end()
       }

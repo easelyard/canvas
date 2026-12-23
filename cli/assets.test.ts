@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { duplexPair } from 'node:stream'
 import { idDigits, newId } from '../shared/ids.ts'
+import { serveAssetRequest } from '../server/cli-assets.ts'
 import { connectFixture } from '../server/test-connect.ts'
 
 test('assets push, ls, show, pull and rm work from a terminal with no browser open', async (t) => {
@@ -161,4 +163,14 @@ test('assets commands refuse bad usage before contacting Canvas', async (t) => {
     const result = await f.canvas(['assets', ...args])
     assert.equal(result.code, 2, `${args.join(' ')}: ${result.stderr}`)
   }
+})
+
+test('a machine that hangs up during a pull leaves nothing waiting for it', async (t) => {
+  const f = await connectFixture(t)
+  const asset = await f.addAsset('kept')
+  const [client, host] = duplexPair()
+  client.once('data', () => host.destroy())
+  const context = { store: f.store, files: f.files, connection: f.connection }
+  await serveAssetRequest(context, { action: 'pull', id: asset.id }, host)
+  assert.equal(host.destroyed, true)
 })
