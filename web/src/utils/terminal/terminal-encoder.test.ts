@@ -211,10 +211,7 @@ test('pasted text cannot end its own paste', () => {
 /** What the server's parser of the outer surface makes of some bytes. */
 function parsed(data: string) {
   const events: unknown[] = []
-  const parser = new VtInputParser(
-    (input) => events.push(input),
-    (error) => events.push(error),
-  )
+  const parser = new VtInputParser((input) => events.push(input))
   parser.write(data)
   parser.flushEscape()
   parser[Symbol.dispose]()

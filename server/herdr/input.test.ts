@@ -20,16 +20,11 @@ type Parsed = Parameters<ConstructorParameters<typeof VtInputParser>[0]>[0]
 const mouse = (code: number, column: number, row: number, up = false) =>
   `\x1b[<${code};${column + 1};${row + 1}${up ? 'm' : 'M'}`
 function parse(...chunks: Array<string | Buffer>) {
-  const events: Parsed[] = [],
-    errors: Error[] = []
-  const parser = new VtInputParser(
-    (value) => events.push(value),
-    (error) => errors.push(error),
-  )
+  const events: Parsed[] = []
+  const parser = new VtInputParser((value) => events.push(value))
   for (const chunk of chunks) parser.write(chunk)
   parser.flushEscape()
   parser[Symbol.dispose]()
-  assert.deepEqual(errors, [])
   return events
 }
 function events(values: Parsed[]) {
@@ -115,7 +110,6 @@ function fixture(t: TestContext) {
     snapshot,
     messages: [] as ClientMessage[],
     requests: [] as Array<{ method: string; params: Record<string, unknown> }>,
-    errors: [] as Error[],
     copied: [] as string[],
     selections: [] as Array<ScreenSelection | undefined>,
     /** How herdr answers a request. */
@@ -136,9 +130,13 @@ function fixture(t: TestContext) {
     },
     onCopy: (value) => state.copied.push(value),
     onSelection: (value) => state.selections.push(value),
-    onError: (value) => state.errors.push(value),
   })
   t.after(() => router[Symbol.dispose]())
+  /** Resolves once what was written is sent, and a selection it read is copied. */
+  const settled = async () => {
+    await router.settled()
+    await tick()
+  }
   const inputs = () =>
     state.messages.flatMap((message) =>
       typeof message !== 'string' && 'ClientShellPaneInput' in message
@@ -151,10 +149,11 @@ function fixture(t: TestContext) {
     inputs,
     events,
     mice: () => mice(events()),
+    settled,
     /** Writes browser input and waits for everything it causes. */
     async send(data: string) {
       router.write(data)
-      await router.drain()
+      await settled()
     },
   })
 }
@@ -309,19 +308,13 @@ test('hover preserves selection and focus while reaching only the hovered mouse-
 
 test('standalone escape is emitted after its delay and disposal cancels pending escape', async () => {
   const values: Parsed[] = [],
-    parser = new VtInputParser(
-      (value) => values.push(value),
-      (error) => {
-        throw error
-      },
-      5,
-    )
+    parser = new VtInputParser((value) => values.push(value))
   parser.write('\x1b')
-  await sleep(15)
+  await sleep(60)
   assert.deepEqual(events(values).map(keyShape), [{ code: 'Esc', modifiers: 0 }])
   parser.write('\x1b')
   parser[Symbol.dispose]()
-  await sleep(15)
+  await sleep(60)
   assert.equal(values.length, 1)
 })
 
@@ -346,7 +339,6 @@ test('input batches plain typing while retaining endpoint and focus ordering', a
       ['a', 5],
     ],
   )
-  assert.deepEqual(f.errors, [])
 })
 
 test('click then type is bound immediately but held until native focus succeeds', async (t) => {
@@ -359,7 +351,7 @@ test('click then type is bound immediately but held until native focus succeeds'
   await tick()
   assert.equal(f.inputs().length, 0)
   focus.resolve({})
-  await f.router.drain()
+  await f.settled()
   assert.deepEqual(
     f.inputs().map((input) => input.pane_id),
     ['b'],
@@ -377,9 +369,8 @@ test('failed focus drops already queued input without misrouting it to the old p
   f.router.write(mouse(0, 22, 2) + 'never')
   await tick()
   focus.reject(new Error('focus failed'))
-  await f.router.drain()
+  await f.settled()
   assert.equal(f.inputs().length, 0)
-  assert.match(f.errors[0]!.message, /focus failed/)
   await f.send('old')
   assert.equal(f.inputs()[0]!.pane_id, 'a')
 })
@@ -412,7 +403,7 @@ test('pending input cannot cross tab, boot, removed-pane or popup boundaries', a
       }
     f.router.refresh()
     focus.resolve({})
-    await f.router.drain()
+    await f.settled()
     assert.equal(f.inputs().length, 0, change)
   }
 })
@@ -521,7 +512,7 @@ test('split dragging sends the final bounded ratio of the current geometry, or n
   f.router.write(mouse(0, 20, 3) + mouse(32, 1, 3))
   f.surface = { ...f.surface, splits: [] }
   f.router.refresh()
-  await f.router.drain()
+  await f.settled()
   assert.equal(f.requests.length, 2, 'a split that is gone is not resized')
 })
 
@@ -564,7 +555,7 @@ test('selection refresh and newer input invalidate late copy replies', async (t)
     if (change === 'dispose') f.router[Symbol.dispose]()
     else f.router.refresh()
     read.resolve({ text: 'stale' })
-    await f.router.drain()
+    await f.settled()
     assert.deepEqual(f.copied, [], change)
     assert.equal(f.selections.at(-1), undefined, change)
   }
@@ -663,18 +654,12 @@ test('popup input is isolated from underlying panes and captured mouse stays pop
 
 test('oversized paste is rejected through its end marker without leaking text into shell input', () => {
   const values: Parsed[] = [],
-    errors: Error[] = [],
-    parser = new VtInputParser(
-      (value) => values.push(value),
-      (error) => errors.push(error),
-    )
+    parser = new VtInputParser((value) => values.push(value))
   parser.write('\x1b[200~')
   parser.write('x'.repeat(1024 * 1024))
   parser.write('oversized\n')
   parser.write('must not type\r\x1b[20')
   parser.write('1~z')
-  assert.equal(errors.length, 1)
-  assert.match(errors[0]!.message, /Pasted text exceeds/)
   assert.deepEqual(events(values).map(keyShape), [{ code: { Char: 'z' }, modifiers: 0 }])
   parser[Symbol.dispose]()
   const exact = parse('\x1b[200~', 'x'.repeat(1024 * 1024), '\x1b[201~')
@@ -685,17 +670,11 @@ test('oversized paste is rejected through its end marker without leaking text in
 
 test('oversized terminal replies remain ignored across fragmented terminators', async () => {
   const values: Parsed[] = [],
-    errors: Error[] = [],
-    parser = new VtInputParser(
-      (value) => values.push(value),
-      (error) => errors.push(error),
-      1,
-    )
+    parser = new VtInputParser((value) => values.push(value))
   parser.write('\x1b]52;c;' + 'a'.repeat(1024 * 1024))
   parser.write('\x1b')
-  await sleep(5)
+  await sleep(50)
   parser.write('\\z')
-  assert.equal(errors.length, 1)
   assert.deepEqual(events(values).map(keyShape), [{ code: { Char: 'z' }, modifiers: 0 }])
   parser[Symbol.dispose]()
 })
@@ -711,7 +690,7 @@ test('external resize clamps queued mouse and focus-loss release to the current 
   f.router.refresh()
   f.router.write('\x1b[O')
   focus.resolve({})
-  await f.router.drain()
+  await f.settled()
   assert.deepEqual(
     f.mice().map((event) => event.position),
     [{ Cell: { column: 4, row: 3 } }, { Cell: { column: 4, row: 3 } }],
@@ -754,7 +733,7 @@ test('selection autoscroll ticks while held and stops on release, blur, disposal
     const f = fixture(t)
     await f.send(mouse(0, 4, 5) + mouse(32, 4, 0))
     await sleep(45)
-    await f.router.drain()
+    await f.settled()
     assert.ok(f.requests.filter((request) => request.method === 'pane.scroll').length >= 2, stop)
     if (stop === 'release') f.router.write(mouse(0, 4, 0, true))
     if (stop === 'blur') f.router.write('\x1b[O')
@@ -762,7 +741,7 @@ test('selection autoscroll ticks while held and stops on release, blur, disposal
     if (stop === 'inside') await f.send(mouse(32, 4, 4))
     const count = f.requests.filter((request) => request.method === 'pane.scroll').length
     await sleep(55)
-    await f.router.drain()
+    await f.settled()
     assert.equal(
       f.requests.filter((request) => request.method === 'pane.scroll').length,
       count,
@@ -778,7 +757,7 @@ test('selection autoscroll stops at scroll bounds and never runs in alternate sc
     f.panes[0]!.scroll!.offset_from_bottom = 99
     await f.send(mouse(0, 4, 5) + mouse(32, 4, 0))
     await sleep(45)
-    await f.router.drain()
+    await f.settled()
     assert.deepEqual(
       f.requests.map((request) => request.params.offset_from_bottom),
       alternate ? [] : [100],
@@ -794,7 +773,7 @@ test('blur cancels unsent selection scroll requests behind an in-flight focus op
   await tick()
   f.router.write('\x1b[O')
   focus.resolve({})
-  await f.router.drain()
+  await f.settled()
   assert.deepEqual(
     f.requests.map((request) => request.method),
     ['pane.focus'],

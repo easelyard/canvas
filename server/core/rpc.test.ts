@@ -106,7 +106,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
             encoded(0, 0, {
               jsonrpc: '2.0',
               id: request.id,
-              result: { channel: 1, terminal: { address: 't7' }, resize_notifications: true },
+              result: { channel: 1, terminal: { address: 't7' } },
             }),
             encoded(1, 3, size),
             encoded(1, 0, '\x18\x1b[2J中文 frame'),
@@ -126,7 +126,7 @@ test('core multiplex installs attach routing before same-chunk frames and credit
     observe: true,
     resize_notifications: true,
   })
-  assert.equal(attached.resize_notifications, true)
+  assert.equal(attached.terminal.address, 't7')
   const { promise: gate, resolve: release } = Promise.withResolvers<void>(),
     seen: string[] = []
   attached.stream.onResize(async (size) => {
@@ -251,7 +251,9 @@ test('core RPC retains error kinds, times out unanswered calls and cancels orpha
   await assert.rejects(
     rpc.call('doc.get', { mode: 'error' }),
     (error) =>
-      error instanceof CoreRpcError && error.kind === 'conflict' && error.hint === 'read again',
+      error instanceof CoreRpcError &&
+      error.kind === 'conflict' &&
+      error.message.endsWith('(read again)'),
   )
   await assert.rejects(rpc.call('doc.get', {}, { timeoutMs: 10 }), /timed out/u)
   const cancelled = new AbortController()

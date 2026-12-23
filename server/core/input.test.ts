@@ -197,12 +197,9 @@ test('hover follows the child application tracking mode without inventing a pres
 /** What a key pressed on the built-in keyboard reaches the program as, through the browser link. */
 function pressed(key: string, modifiers: Parameters<typeof pressedKey>[1], modes = '') {
   const events: ClientPaneInputEvent[] = []
-  const parser = new VtInputParser(
-    (value) => {
-      if ('event' in value) events.push(value.event)
-    },
-    (error) => assert.fail(error),
-  )
+  const parser = new VtInputParser((value) => {
+    if ('event' in value) events.push(value.event)
+  })
   parser.write(pressedKey(key, modifiers))
   parser.flushEscape()
   parser[Symbol.dispose]()

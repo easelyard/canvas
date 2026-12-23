@@ -106,7 +106,13 @@ function mouse(buttons: number, column: number, row: number, released: boolean):
   return { kind, column: column - 1, row: row - 1, modifiers: mods }
 }
 
-/** Outer xterm bytes are decoded once; herdr encodes semantic keys for each child. */
+/** An Escape this long alone is the key, not the start of a sequence. */
+const ESCAPE_MS = 35
+
+/**
+ * Outer xterm bytes are decoded once; herdr encodes semantic keys for each child. A paste or a
+ * terminal reply over MAX_PENDING is dropped whole.
+ */
 export class VtInputParser implements Disposable {
   private pending = Buffer.alloc(0)
   private paste: Buffer[] | undefined
@@ -116,17 +122,9 @@ export class VtInputParser implements Disposable {
   private escapeTimer?: ReturnType<typeof setTimeout>
   private disposed = false
   private readonly emit
-  private readonly failed
-  private readonly escapeDelay
 
-  constructor(
-    emit: (input: ParsedInput) => void,
-    failed: (error: Error) => void,
-    escapeDelay = 35,
-  ) {
+  constructor(emit: (input: ParsedInput) => void) {
     this.emit = emit
-    this.failed = failed
-    this.escapeDelay = escapeDelay
   }
 
   write(data: string | Buffer) {
@@ -146,7 +144,7 @@ export class VtInputParser implements Disposable {
       this.escapeTimer = setTimeout(() => {
         this.escapeTimer = undefined
         this.flushEscape()
-      }, this.escapeDelay)
+      }, ESCAPE_MS)
       this.escapeTimer.unref()
     }
   }
@@ -187,7 +185,6 @@ export class VtInputParser implements Disposable {
           this.paste = []
           this.pasteBytes = 0
           this.discardPaste = true
-          this.failed(new Error('Pasted text exceeds the herdr input limit'))
         }
         if (!this.discardPaste && count) {
           this.paste.push(this.pending.subarray(0, count))
@@ -250,10 +247,8 @@ export class VtInputParser implements Disposable {
         )
           end++
         if (end === this.pending.length) {
-          if (end > 128) {
-            this.consume(end)
-            this.failed(new Error('Invalid terminal control sequence'))
-          }
+          // No key is this long: the rest is not worth waiting for.
+          if (end > 128) this.consume(end)
           return
         }
         const body = this.pending.subarray(offset + 2, end).toString('ascii')
@@ -287,7 +282,6 @@ export class VtInputParser implements Disposable {
           if (this.pending.length > MAX_PENDING) {
             this.discardControl = introducer === 93
             this.pending = this.pending.subarray(this.pending.length - 1)
-            this.failed(new Error('Terminal control sequence exceeds the pending input limit'))
           }
           return
         }

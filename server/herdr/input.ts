@@ -21,10 +21,8 @@ interface RouterOptions {
   request(method: string, params: Record<string, unknown>): Promise<unknown>
   getSurface(): PaneSurfaceFrame | undefined
   getSnapshot(): ClientShellSnapshot | undefined
-  onError?(error: Error): void
   onCopy?(text: string): void
   onSelection?(selection: ScreenSelection | undefined): void
-  escapeDelay?: number
 }
 function contains(rect: SurfaceRect, mouse: Mouse) {
   return (
@@ -231,7 +229,6 @@ type Drag =
 export class HerdrInputRouter implements Disposable {
   private readonly parser: VtInputParser
   private queue = Promise.resolve()
-  private reads = new Set<Promise<void>>()
   private disposed = false
   private focus?: PendingFocus
   private batch?: { target: InputTarget; events: ClientPaneInputEvent[]; bytes: number }
@@ -246,23 +243,10 @@ export class HerdrInputRouter implements Disposable {
 
   constructor(options: RouterOptions) {
     this.options = options
-    this.parser = new VtInputParser(
-      (input) => this.route(input),
-      (error) => options.onError?.(error),
-      options.escapeDelay,
-    )
+    this.parser = new VtInputParser((input) => this.route(input))
   }
   write(data: string | Buffer) {
     this.parser.write(data)
-  }
-  async drain() {
-    this.parser.flushEscape()
-    let pending
-    do {
-      pending = this.queue
-      await pending
-      await Promise.all(this.reads)
-    } while (pending !== this.queue || this.reads.size)
   }
   private enqueue(action: () => void | Promise<void>, barrier = true) {
     this.batch = undefined
@@ -271,10 +255,8 @@ export class HerdrInputRouter implements Disposable {
       .then(async () => {
         if (!this.disposed) await action()
       })
-      .catch((reason) => {
-        if (!this.disposed)
-          this.options.onError?.(reason instanceof Error ? reason : new Error(String(reason)))
-      })
+      // A pane may close, or its runtime refuse, before the request: the person sees it did nothing.
+      .catch(() => {})
   }
   private endpointLatest(
     key: string,
@@ -419,9 +401,8 @@ export class HerdrInputRouter implements Disposable {
       if (!this.valid(target)) return failed()
       try {
         await this.options.request('pane.focus', { pane_id: pane.pane_id })
-      } catch (reason) {
+      } catch {
         failed()
-        throw reason
       }
     })
   }
@@ -691,7 +672,7 @@ export class HerdrInputRouter implements Disposable {
     this.enqueue(() => {
       if (!this.selectionValid(selection)) return
       // Selection reads must not hold subsequent typing behind a remote round trip.
-      const read = this.options
+      void this.options
         .request('pane.selection.read', {
           pane_id: selection.pane_id,
           anchor: { row: selection.anchor.row + base, col: selection.anchor.col },
@@ -709,12 +690,7 @@ export class HerdrInputRouter implements Disposable {
           )
             this.options.onCopy?.(result.text)
         })
-        .catch((reason) => {
-          if (!this.disposed && this.selectionValid(selection))
-            this.options.onError?.(reason instanceof Error ? reason : new Error(String(reason)))
-        })
-        .finally(() => this.reads.delete(read))
-      this.reads.add(read)
+        .catch(() => {})
     })
   }
   private bounds(pane: PaneSurfacePane, point: Point): [number, number] | undefined {

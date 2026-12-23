@@ -37,8 +37,6 @@ function json(bytes: Buffer): Record<string, unknown> {
 }
 export class CoreRpcError extends Error {
   readonly kind?: string
-  readonly hint?: string
-  readonly code?: number
   constructor(error: Record<string, unknown>) {
     const data = object(error.data) ? error.data : {}
     const message =
@@ -47,8 +45,6 @@ export class CoreRpcError extends Error {
     super(hint ? `${message} (${hint})` : message)
     this.name = 'CoreRpcError'
     this.kind = typeof data.kind === 'string' ? data.kind : undefined
-    this.hint = hint
-    this.code = typeof error.code === 'number' ? error.code : undefined
   }
 }
 function frame(channel: number, kind: number, data: Buffer): Buffer {
@@ -330,7 +326,6 @@ export class CoreRpc {
     terminal: Record<string, unknown>
     channel: number
     stream: CoreStream
-    resize_notifications: boolean
   }> {
     const attached = (await this.request('terminal.attach', params, options, true)) as {
       result: Record<string, unknown>
@@ -344,7 +339,6 @@ export class CoreRpc {
       terminal: attached.result.terminal,
       channel: attached.stream.channel,
       stream: attached.stream,
-      resize_notifications: attached.result.resize_notifications === true,
     }
   }
   async subscribe(
