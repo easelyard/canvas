@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UAvatar from '@nuxt/ui/components/Avatar.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
@@ -26,6 +26,7 @@ import {
   parseInstanceLink,
   type InstanceLink,
 } from '../../utils/instances/instance-url'
+import { buildTitle } from '../../utils/build-info'
 import { usePointerDismiss } from '../../composables/pointer-dismiss'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
 import ActionDialog from '../ActionDialog.vue'
@@ -255,7 +256,10 @@ const items = computed<DropdownMenuItem[][]>(() =>
           v-if="item.server"
           class="max-w-[60%] flex-none truncate text-xs font-normal"
           :class="item.server.fresh ? 'text-muted' : 'text-dimmed'"
-          :title="`${t('instances.serverVersion')}: ${item.server.build.version}${item.server.build.revision ? ` · ${item.server.build.revision}` : ''}${!item.server.fresh ? ` · ${t('instances.lastSeen')}` : ''}`"
+          :title="
+            buildTitle(item.server.build) +
+            (item.server.fresh ? '' : ` · ${t('instances.lastSeen')}`)
+          "
         >
           {{ buildLabel(item.server.build) }}
           <span v-if="!item.server.fresh">· {{ t('instances.lastSeen') }}</span>
@@ -354,7 +358,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
             </dd>
           </template>
         </dl>
-        <UAlert v-if="error" color="error" variant="subtle" :title="t(error)" role="alert" />
+        <ErrorAlert v-if="error" :message="t(error)" />
       </form>
     </template>
     <template #footer>
@@ -370,10 +374,7 @@ const items = computed<DropdownMenuItem[][]>(() =>
         >
           {{ t('instances.probeFailed') }} · {{ t('instances.retry') }}
         </UButton>
-        <span
-          v-else-if="displayedBuild"
-          :title="`${t('instances.serverVersion')}: ${displayedBuild.version}${displayedBuild.revision ? ` · ${displayedBuild.revision}` : ''}`"
-        >
+        <span v-else-if="displayedBuild" :title="buildTitle(displayedBuild)">
           {{ buildLabel(displayedBuild) }}
         </span>
       </span>

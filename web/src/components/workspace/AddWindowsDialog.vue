@@ -2,7 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -96,14 +96,7 @@ function keepSearching(event: KeyboardEvent) {
           :query="search"
           :existing="existing"
         />
-        <UAlert
-          v-if="error"
-          color="error"
-          variant="subtle"
-          :title="error"
-          role="alert"
-          class="[overflow-wrap:anywhere]"
-        />
+        <ErrorAlert :message="error" />
       </UForm>
     </template>
     <template #footer>

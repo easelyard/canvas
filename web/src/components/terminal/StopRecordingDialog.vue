@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UModal from '../CanvasModal.vue'
 import type { useRecordingControl } from '../../composables/terminal/recording-control'
@@ -61,13 +61,7 @@ function close() {
     @update:open="(open) => !open && close()"
   >
     <template v-if="error" #body>
-      <UAlert
-        color="error"
-        variant="subtle"
-        :title="error"
-        role="alert"
-        class="[overflow-wrap:anywhere]"
-      />
+      <ErrorAlert :message="error" />
     </template>
     <template #footer>
       <UButton color="neutral" variant="outline" :disabled="busy" @click="close">

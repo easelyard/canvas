@@ -11,7 +11,7 @@ import { api, ApiError, apiContext, requireCurrentApi, uuid } from '../../api/ap
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { AssetView } from '../../../../shared/assets'
 import { assetLabel, useAssetOrder, useAssetPage, useAssets } from '../../composables/files/assets'
-import { confirmAssetReplace } from '../../composables/workspace/dialogs'
+import { confirmAssetReplace } from '../../composables/files/dialogs'
 import { notify } from '../../composables/notify'
 import { openWindowFile, scanWindow } from '../../utils/terminal/content-scan'
 import { shownScreen } from '../../composables/terminal/terminal-session'

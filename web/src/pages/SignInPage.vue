@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../components/ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -20,6 +21,7 @@ import {
 } from '../composables/instances/instances'
 import { useSessionStore } from '../stores/session'
 import { useShellStore } from '../stores/shell'
+import { buildTitle } from '../utils/build-info'
 
 // Everything before a workspace exists: choosing an instance, reaching it, signing in.
 const { t } = useI18n()
@@ -80,7 +82,7 @@ async function signIn() {
           <span
             v-if="session.serverBuild"
             class="login-version"
-            :title="`${t('instances.serverVersion')}: ${session.serverBuild.build.version}${session.serverBuild.build.revision ? ` · ${session.serverBuild.build.revision}` : ''}`"
+            :title="buildTitle(session.serverBuild.build)"
           >
             {{ buildLabel(session.serverBuild.build) }}
           </span>
@@ -108,13 +110,7 @@ async function signIn() {
             class="w-full"
           />
         </UFormField>
-        <UAlert
-          v-if="session.loginError"
-          color="error"
-          variant="subtle"
-          :title="session.loginError"
-          role="alert"
-        />
+        <ErrorAlert :message="session.loginError" />
         <UButton type="submit" size="lg" block :loading="session.signingIn">
           {{ session.signingIn ? t('app.signingIn') : t('app.signIn') }}
         </UButton>

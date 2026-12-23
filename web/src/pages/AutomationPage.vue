@@ -21,7 +21,7 @@ import {
   useTimelineMode,
   type TimelineMode,
 } from '../composables/automation/automation-timeline-mode'
-import { confirmAction } from '../composables/workspace/dialogs'
+import { confirmAction } from '../composables/dialogs'
 import { useFeatureHeader } from '../composables/feature/feature-header'
 import { usePageSize } from '../composables/feature/paged-list'
 import { useCanvasScene } from '../composables/canvas/scene/scene'

@@ -1,5 +1,6 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
+import { isReachable } from '../workspace/runtime-status.ts'
 
 export const overviewStatuses = ['attention', 'done', 'working', 'idle', 'unknown'] as const
 /** The task-focused preset keeps terminals that need attention or are active. */
@@ -33,7 +34,7 @@ export function overviewTopology(
     const spaces = connection.spaces.flatMap((space) => {
       const terminals = space.terminals.filter(
         (window) =>
-          ((connection.status !== 'online' || !!connection.error || selected.has(window.status)) &&
+          ((!isReachable(connection) || selected.has(window.status)) &&
             !filter.excluded?.has(window.id)) ||
           window.id === interactingId,
       )

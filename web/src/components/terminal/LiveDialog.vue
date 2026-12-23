@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -389,13 +389,7 @@ async function copy(value: string) {
           </UButton>
         </div>
         <template v-else-if="phase === 'error'">
-          <UAlert
-            color="error"
-            variant="subtle"
-            :title="failure"
-            role="alert"
-            class="[overflow-wrap:anywhere]"
-          />
+          <ErrorAlert :message="failure" />
           <UButton color="neutral" variant="outline" block :loading="checking" @click="check">
             {{ t('terminal.live.recheck') }}
           </UButton>

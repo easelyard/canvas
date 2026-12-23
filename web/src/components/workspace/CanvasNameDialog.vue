@@ -2,7 +2,7 @@
 import { ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
@@ -51,14 +51,7 @@ async function submit() {
             class="w-full"
           />
         </UFormField>
-        <UAlert
-          v-if="error"
-          color="error"
-          variant="subtle"
-          :title="error"
-          role="alert"
-          class="[overflow-wrap:anywhere]"
-        />
+        <ErrorAlert :message="error" />
       </UForm>
     </template>
     <template #footer>

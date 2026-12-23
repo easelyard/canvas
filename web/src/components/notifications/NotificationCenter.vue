@@ -33,6 +33,7 @@ import {
 import { windowLabel } from '../../utils/workspace/window-title'
 import { toastAction } from '../../composables/notify'
 import { useDnd } from '../../composables/workspace/dnd'
+import { isReachable } from '../../utils/workspace/runtime-status'
 import { agentNotificationAllowed } from '../../utils/workspace/dnd'
 import { canvasHref } from '../../utils/canvas/canvas-location'
 import { useWorkspaceStore } from '../../stores/workspace'
@@ -127,9 +128,7 @@ function current() {
 }
 /** Whether the Runtime a terminal notice names is there and reachable now. */
 function online(runtimeId?: string) {
-  return props.topology.some(
-    (runtime) => runtime.id === runtimeId && runtime.status === 'online' && !runtime.error,
-  )
+  return isReachable(props.topology.find((runtime) => runtime.id === runtimeId))
 }
 function syncFocus() {
   void syncNotificationFocus(props.serverInstanceId, owner, props.focus, current)

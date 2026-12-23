@@ -7,6 +7,7 @@ import {
   type RuntimeSnapshot,
   type TerminalSnapshot,
 } from '../../api/types.ts'
+import { isReachable } from './runtime-status.ts'
 
 export interface WindowVisualState {
   status: ProgramStatus
@@ -31,7 +32,7 @@ export function windowVisualState(
   fresh: boolean,
   masked = false,
 ): WindowVisualState {
-  const available = !!window && runtime?.status === 'online' && !runtime.error
+  const available = !!window && isReachable(runtime)
   const current = fresh && available && !masked
   const status = available && !masked ? window.status : 'unknown'
   return { status, fresh: current }
@@ -84,8 +85,7 @@ export function runtimeIndicator(
   mask?: (terminalId: string) => boolean,
 ): { indicator: CanvasIndicator } | { unavailable: string } {
   if (runtime?.status === 'disconnected') return { unavailable: t('app.connectionDisconnected') }
-  if (runtime?.status !== 'online' || runtime.error)
-    return { unavailable: runtime?.error || connecting }
+  if (!runtime || !isReachable(runtime)) return { unavailable: runtime?.error || connecting }
   return {
     indicator: indicator(
       runtime.spaces.flatMap((space) =>

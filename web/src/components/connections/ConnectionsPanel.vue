@@ -14,14 +14,11 @@ import { statusLabel } from '../../utils/status'
 import FeatureFailure from '../feature/FeatureFailure.vue'
 import FeatureSkeleton from '../feature/FeatureSkeleton.vue'
 import StatusDot from '../StatusDot.vue'
-import type { ProgramStatus, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
+import type { ProgramStatus, Connection, Runtime } from '../../api/types'
 import { needsAttention } from '../../utils/workspace/canvas-status'
-import {
-  confirmAction,
-  editConnection,
-  showPairing,
-  pairingLink,
-} from '../../composables/workspace/dialogs'
+import { isReachable } from '../../utils/workspace/runtime-status'
+import { confirmAction } from '../../composables/dialogs'
+import { editConnection, pairingLink, showPairing } from '../../composables/connections/dialogs'
 import { useDnd } from '../../composables/workspace/dnd'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowActionsMenu from '../workspace/WindowActionsMenu.vue'
@@ -80,7 +77,6 @@ watch(
   },
   { flush: 'sync' },
 )
-const online = (listing?: RuntimeSnapshot) => listing?.status === 'online' && !listing.error
 function removeConnection(connection: Connection) {
   void confirmAction({
     title: t('app.removeNamed', { name: connection.name }),
@@ -306,7 +302,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
               <p v-else-if="listing.error" class="runtime-error text-xs text-error wrap-anywhere">
                 {{ listing.error }}
               </p>
-              <p v-else-if="!online(listing)" class="runtime-error text-xs text-muted">
+              <p v-else-if="!isReachable(listing)" class="runtime-error text-xs text-muted">
                 {{ t('app.runtimeOffline') }}
               </p>
               <section v-for="space in listing?.spaces || []" :key="space.id" class="space-row">
@@ -322,7 +318,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.newWindow')"
                     :aria-label="t('app.newWindow')"
-                    :disabled="!online(listing)"
+                    :disabled="!isReachable(listing)"
                     @click="tree.newWindow(runtime.id, space.id)"
                   />
                   <UButton
@@ -332,7 +328,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.renameSpace')"
                     :aria-label="t('app.renameSpace')"
-                    :disabled="!online(listing)"
+                    :disabled="!isReachable(listing)"
                     @click="tree.renameSpace(runtime.id, space.id)"
                   />
                   <UButton
@@ -342,7 +338,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     size="xs"
                     :title="t('app.closeSpace')"
                     :aria-label="t('app.closeSpace')"
-                    :disabled="!online(listing)"
+                    :disabled="!isReachable(listing)"
                     @click="tree.closeSpace(runtime.id, space.id)"
                   />
                 </header>
@@ -356,7 +352,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                     :status="shownStatus(window.status, window.id)"
                     :pulse="
                       workspace.freshStatuses &&
-                      online(listing) &&
+                      isReachable(listing) &&
                       needsAttention(shownStatus(window.status, window.id))
                     "
                     :title="statusLabel(shownStatus(window.status, window.id))"
@@ -371,7 +367,7 @@ function connectionItems(connection: Connection): DropdownMenuItem[][] {
                 color="neutral"
                 variant="ghost"
                 size="sm"
-                :disabled="!online(listing)"
+                :disabled="!isReachable(listing)"
                 @click="tree.newSpace(runtime.id)"
               >
                 {{ t('app.newSpace') }}

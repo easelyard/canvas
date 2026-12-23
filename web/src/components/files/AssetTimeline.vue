@@ -49,7 +49,7 @@ import {
   confirmAssetReplace,
   editAssetDetails,
   editAssetOwner,
-} from '../../composables/workspace/dialogs'
+} from '../../composables/files/dialogs'
 import { copyAssetPull } from '../../composables/files/asset-transfer'
 import { readAssetSources } from '../../utils/files/asset-sources'
 import { uploadAsset } from '../../utils/files/asset-upload'

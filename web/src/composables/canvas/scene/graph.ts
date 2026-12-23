@@ -7,6 +7,7 @@ import { apiRevision } from '../../../api/api.ts'
 import { activeInstance } from '../../instances/instances.ts'
 import { defaultWindowSize } from '../../../../../shared/window-size.ts'
 import { windowVisualState } from '../../../utils/workspace/canvas-status.ts'
+import { isReachable } from '../../../utils/workspace/runtime-status.ts'
 import { noteScrollKey } from '../../notes/note-scroll.ts'
 import { liveTerminalMetadata } from '../../terminal/terminal-metadata.ts'
 import { cachedTerminalView } from '../../terminal/terminals.ts'
@@ -87,9 +88,9 @@ export function useCanvasGraph(scene: CanvasScene) {
         cachedTerminalView(node.id)?.name ||
         t(closed ? 'app.closedWindow' : 'app.window'),
       subtitle: `${found?.listing?.name || t('app.unknownConnection')} / ${found?.space?.name || t('app.space')}`,
-      available: found?.listing.status === 'online' && !found.listing.error,
+      available: isReachable(found?.listing),
       closed,
-      runtimeOffline: !!found && (found.listing.status !== 'online' || !!found.listing.error),
+      runtimeOffline: !!found && !isReachable(found.listing),
       panes: found?.window?.panes || [],
       overview: system,
       focus: false,

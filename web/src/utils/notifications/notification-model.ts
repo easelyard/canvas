@@ -2,6 +2,7 @@ import { isCompletionToken, sameCompletion } from '../../../../shared/completion
 import { notificationKey, type CanvasNotification } from '../../../../shared/notification.ts'
 import { aggregateStatus, type ProgramStatus } from '../../../../shared/status.ts'
 import type { RuntimeSnapshot } from '../../api/types.ts'
+import { isReachable } from '../workspace/runtime-status.ts'
 
 export function isCanvasNotification(value: unknown): value is CanvasNotification {
   if (!value || typeof value !== 'object') return false
@@ -40,7 +41,7 @@ export function notificationTarget(
   topology: readonly RuntimeSnapshot[],
 ) {
   const target = notificationLocation(event, topology)
-  return target?.runtime.status === 'online' && !target.runtime.error ? target : undefined
+  return isReachable(target?.runtime) ? target : undefined
 }
 
 /** Read acknowledgements retain Done; a newer task invalidates its notification. A fact Canvas
@@ -54,8 +55,7 @@ export function notificationPresent(
   const runtime = topology.find((runtime) => runtime.id === event.runtimeId)
   return (
     !!runtime &&
-    (runtime.status !== 'online' ||
-      !!runtime.error ||
+    (!isReachable(runtime) ||
       (event.kind === 'done'
         ? notificationCurrent(event, topology)
         : !!notificationLocation(event, topology)))
@@ -82,7 +82,7 @@ export function attentionSummary(
 ) {
   const terminals = new Map<string, 'attention' | 'done'>()
   for (const connection of topology) {
-    if (connection.status !== 'online' || connection.error) continue
+    if (!isReachable(connection)) continue
     for (const space of connection.spaces)
       for (const window of space.terminals) {
         if (masked?.(window.id)) continue
@@ -113,7 +113,7 @@ export function faviconStatus(
   masked?: (terminalId: string) => boolean,
 ): ProgramStatus | undefined {
   const statuses = topology
-    .filter((connection) => connection.status === 'online' && !connection.error)
+    .filter(isReachable)
     .flatMap((connection) =>
       connection.spaces.flatMap((space) =>
         space.terminals

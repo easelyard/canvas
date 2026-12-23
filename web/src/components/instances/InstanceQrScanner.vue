@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useDocumentVisibility } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -184,7 +185,7 @@ onBeforeUnmount(() => {
           icon="i-lucide-camera-off"
           :title="t(secureContext ? 'instances.cameraUnavailable' : 'instances.cameraHttps')"
         />
-        <UAlert v-if="error" color="error" variant="subtle" :title="t(error)" role="alert" />
+        <ErrorAlert v-if="error" :message="t(error)" />
       </div>
     </template>
     <template #footer>

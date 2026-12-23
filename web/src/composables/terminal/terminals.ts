@@ -4,6 +4,7 @@ import { t } from '../../plugins/i18n.ts'
 import type { FontPresentation } from '../../utils/settings/fonts.ts'
 import { preventFileNavigation } from '../../utils/terminal/uploads.ts'
 import { metadataAfterListing } from '../../utils/workspace/live-topology.ts'
+import { isReachable } from '../../utils/workspace/runtime-status.ts'
 import { clearDownloads } from '../files/downloads.ts'
 import { clearWindowStates, removeWindowStates } from './window-states.ts'
 import { clearDirectories } from './directories.ts'
@@ -102,9 +103,7 @@ export function acknowledgeTerminalMetadata(topology: readonly RuntimeSnapshot[]
   const current = liveTerminalMetadata.value
   for (const connection of topology) sawServerTime(connection.readAt)
   const online = new Map(
-    topology
-      .filter((connection) => connection.status === 'online' && !connection.error)
-      .map((connection) => [connection.id, connection]),
+    topology.filter(isReachable).map((connection) => [connection.id, connection]),
   )
   const next = metadataAfterListing(current, metadataPublishedAt, [...online.values()])
   if (next.size !== current.size) {

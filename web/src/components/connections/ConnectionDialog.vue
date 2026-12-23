@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UModal from '../CanvasModal.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCollapsible from '@nuxt/ui/components/Collapsible.vue'
 import UForm from '@nuxt/ui/components/Form.vue'
@@ -19,7 +19,8 @@ import { api, apiContext, isCurrentApi, segment, uuid } from '../../api/api'
 import { notify } from '../../composables/notify'
 import { useSubmit } from '../../composables/submit'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { confirmAction, pairingLink } from '../../composables/workspace/dialogs'
+import { confirmAction } from '../../composables/dialogs'
+import { pairingLink } from '../../composables/connections/dialogs'
 import { copyText } from '../../composables/clipboard'
 import { connectionIdentity } from '../../../../shared/connection-endpoint'
 import {
@@ -36,6 +37,7 @@ import {
   runtimeMeta,
   runtimeVersion,
 } from '../../utils/connections/connection-display'
+import { isReachable } from '../../utils/workspace/runtime-status'
 import type { Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 
 // A Connection identifies the machine; its Runtime entries select the terminal services there.
@@ -270,7 +272,7 @@ function rowHealth(runtime: RuntimeRow) {
   if (!current) return { state: 'connecting', text: t('app.checkingConnection') }
   if (current.status === 'disconnected')
     return { state: 'disconnected', text: t('app.connectionDisconnected') }
-  if (current.status !== 'online' || current.error)
+  if (!isReachable(current))
     return {
       state: 'failed',
       text: t('app.connectionFailed'),
@@ -633,14 +635,7 @@ provideSegmentedFit()
             <CliSettingsFields v-model="draft.cli!" :defaults="workspace.settings.cli" />
           </div>
         </template>
-        <UAlert
-          v-if="error"
-          color="error"
-          variant="subtle"
-          :title="error"
-          role="alert"
-          class="[overflow-wrap:anywhere]"
-        />
+        <ErrorAlert :message="error" />
       </UForm>
     </template>
     <template #footer>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UTextarea from '@nuxt/ui/components/Textarea.vue'
@@ -70,7 +70,7 @@ async function submit() {
             class="w-full"
           />
         </label>
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <ErrorAlert :message="error" />
       </form>
     </template>
     <template #footer>

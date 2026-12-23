@@ -1,6 +1,7 @@
 import { statusPriority, type ProgramStatus } from '../../../../shared/status.ts'
 import type { OverviewOrder } from '../canvas/overview.ts'
 import type { Canvas, PaneSnapshot, RuntimeSnapshot, TerminalSnapshot } from '../../api/types.ts'
+import { isReachable } from './runtime-status.ts'
 
 export interface CanvasAgent {
   key: string
@@ -43,7 +44,7 @@ export function canvasAgents(
         for (const pane of window.panes) {
           if (!pane.agent?.trim() && pane.status === 'unknown') continue
           const key = `${window.id}/${pane.id}`
-          const available = listing.status === 'online' && !listing.error
+          const available = isReachable(listing)
           if (!agents.has(key))
             agents.set(key, {
               key,

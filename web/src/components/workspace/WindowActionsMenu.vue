@@ -10,6 +10,7 @@ import { useWindowActions } from '../../composables/workspace/window-actions'
 import { hasLiveTerminal } from '../../composables/terminal/terminals'
 import { useTerminalSettings } from '../../composables/terminal/terminal-settings'
 import { terminalIdentityKey } from '../../utils/terminal/terminal-identity'
+import { isReachable } from '../../utils/workspace/runtime-status'
 import { activeInstance } from '../../composables/instances/instances'
 import TerminalSettingsDialog from '../terminal/TerminalSettingsDialog.vue'
 
@@ -29,7 +30,7 @@ const actions = useWindowActions(
   scene,
   () => props.window,
   () => ({
-    available: terminal.value?.listing.status === 'online' && !terminal.value.listing.error,
+    available: isReachable(terminal.value?.listing),
     closed: !terminal.value,
     scannable: open.value && hasLiveTerminal(props.window.terminalId),
   }),

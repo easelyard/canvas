@@ -5,7 +5,7 @@ import { useDark } from '@vueuse/core'
 import { isSystemCanvas } from '../../../shared/system-canvases'
 import type { CanvasNotification } from '../../../shared/notification'
 import { useI18n } from 'vue-i18n'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../components/ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UModal from '../components/CanvasModal.vue'
 import CanvasControls from '../components/canvas/CanvasControls.vue'
@@ -202,13 +202,7 @@ watch(
       @update:open="(open) => open || layout.chooseExit('stay')"
     >
       <template v-if="layout.error.value" #body>
-        <UAlert
-          color="error"
-          variant="subtle"
-          :title="layout.error.value"
-          role="alert"
-          class="[overflow-wrap:anywhere]"
-        />
+        <ErrorAlert :message="layout.error.value" />
       </template>
       <template #footer>
         <UButton

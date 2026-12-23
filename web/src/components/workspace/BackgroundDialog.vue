@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import UModal from '../CanvasModal.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
@@ -197,14 +197,7 @@ onBeforeUnmount(() => {
             :aria-valuetext="opacityLabel"
           />
         </UFormField>
-        <UAlert
-          v-if="error"
-          color="error"
-          variant="subtle"
-          :title="error instanceof Error ? error.message : t(error)"
-          role="alert"
-          class="[overflow-wrap:anywhere]"
-        />
+        <ErrorAlert v-if="error" :message="error instanceof Error ? error.message : t(error)" />
       </div>
     </template>
     <template #footer>

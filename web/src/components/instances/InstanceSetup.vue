@@ -13,6 +13,7 @@ import {
 } from '../../composables/instances/instances'
 import { parseInstanceLink, type InstanceLink } from '../../utils/instances/instance-url'
 import { repointedInstance } from '../../utils/instances/instance-config'
+import { buildTitle } from '../../utils/build-info'
 import { useInstanceProbe } from '../../composables/instances/instance-probe'
 import { observeInstanceBuild } from '../../composables/instances/instance-builds'
 import { buildLabel } from '../../../../shared/build-info'
@@ -126,10 +127,7 @@ function connect() {
         >
           {{ t('instances.probeFailed') }} · {{ t('instances.retry') }}
         </UButton>
-        <span
-          v-else-if="probe.result.value"
-          :title="`${t('instances.serverVersion')}: ${probe.result.value.build.version}${probe.result.value.build.revision ? ` · ${probe.result.value.build.revision}` : ''}`"
-        >
+        <span v-else-if="probe.result.value" :title="buildTitle(probe.result.value.build)">
           {{ buildLabel(probe.result.value.build) }}
         </span>
       </span>

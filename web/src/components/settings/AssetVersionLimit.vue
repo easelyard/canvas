@@ -8,7 +8,7 @@ import SettingNumber from './SettingNumber.vue'
 import { DEFAULT_ASSET_VERSION_LIMIT, type GlobalSettings } from '../../../../shared/settings'
 import { api } from '../../api/api'
 import { useWorkspaceStore } from '../../stores/workspace'
-import { confirmAction } from '../../composables/workspace/dialogs'
+import { confirmAction } from '../../composables/dialogs'
 import { notify } from '../../composables/notify'
 import { formatBytes } from '../../utils/files/bytes'
 

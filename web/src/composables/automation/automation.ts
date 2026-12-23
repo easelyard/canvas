@@ -2,11 +2,11 @@ import type { TerminalRef } from '../../../../shared/ids.ts'
 import { useRoute } from 'vue-router'
 import { useLocalStorage } from '@vueuse/core'
 import type { Edit } from '../../../../shared/operations.ts'
-import { confirmAction } from '../workspace/dialogs.ts'
+import { confirmAction } from '../dialogs.ts'
 // Automation as the browser shows it: who holds or keeps a window, the sessions and whether they
 // are at work, the page's records, what people can change, and the requests that wait for a
 // person's answer.
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import {
   type AutomationAnswer,
@@ -14,7 +14,7 @@ import {
   type AutomationSessionView,
   type AutomationPreset,
 } from '../../../../shared/automation.ts'
-import { api, apiContext, isCurrentApi, segment } from '../../api/api.ts'
+import { api, apiContext, ApiError, isCurrentApi, segment } from '../../api/api.ts'
 import { t } from '../../plugins/i18n.ts'
 import { useShellStore } from '../../stores/shell.ts'
 import { useViewStore } from '../../stores/view.ts'
@@ -30,6 +30,7 @@ import {
   type PlaceLinkLabel,
 } from '../workspace/window-place.ts'
 import { windowAutomation } from '../terminal/window-automation.ts'
+import { useApiResource } from '../api-resource.ts'
 import { usePagedList } from '../feature/paged-list.ts'
 
 export function useAutomation() {
@@ -166,60 +167,28 @@ export const takeBackAll = (session: AutomationSessionView, edits: Edit[]) =>
  */
 export function useAutomationSession(id: () => string) {
   const workspace = useWorkspaceStore()
-  const result = shallowRef<AutomationSessionView | null>()
-  const pending = ref(false)
-  const failure = shallowRef<unknown>()
-  const tick = ref(0)
-  let latest = 0
-  watch(
-    () =>
-      [
-        workspace.state?.instanceId,
-        workspace.state?.automation.revision,
-        id(),
-        tick.value,
-      ] as const,
-    async (values, previous) => {
-      if (!workspace.state) return
-      const current = values[2]
-      if (!current) {
-        result.value = undefined
-        failure.value = undefined
-        pending.value = false
-        return
-      }
-      // Another session: nothing of the last one stays on its page while this one is read.
-      if (current !== previous?.[2]) result.value = undefined
-      const request = ++latest,
-        context = apiContext()
-      pending.value = true
+  const { result, pending, failure, refresh } = useApiResource(
+    () => {
+      const { state } = workspace
+      return state && id() ? `${state.instanceId}/${state.automation.revision}/${id()}` : undefined
+    },
+    async (signal) => {
+      const asked = id()
       try {
-        const value = await api<AutomationSessionView>(
-          `/api/automation/sessions/${segment(current)}`,
-          undefined,
-          context,
+        const session = await api<AutomationSessionView>(
+          `/api/automation/sessions/${segment(asked)}`,
+          { signal },
         )
-        if (request !== latest || !isCurrentApi(context)) return
-        result.value = value
-        failure.value = undefined
+        return { id: asked, session }
       } catch (reason) {
-        if (request !== latest || !isCurrentApi(context)) return
-        // A session the page no longer keeps leaves for the list; another failure keeps what it had.
-        if ((reason as { status?: number } | undefined)?.status === 404) {
-          result.value = null
-          failure.value = undefined
-        } else failure.value = reason
-      } finally {
-        if (request === latest) pending.value = false
+        if (reason instanceof ApiError && reason.status === 404) return { id: asked, session: null }
+        throw reason
       }
     },
-    { immediate: true },
   )
-  const refresh = () => {
-    failure.value = undefined
-    tick.value++
-  }
-  return { result, pending, failure, refresh }
+  /** Another session: nothing of the last one stays on its page while this one is read. */
+  const session = computed(() => (result.value?.id === id() ? result.value.session : undefined))
+  return { result: session, pending, failure, refresh }
 }
 
 /** The Automation page's sessions, a page at a time, read again whenever automation changes. */

@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UInput from '@nuxt/ui/components/Input.vue'
-import UAlert from '@nuxt/ui/components/Alert.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 import UModal from '../CanvasModal.vue'
 import WindowPickerTree from '../workspace/WindowPickerTree.vue'
 import type { AssetView } from '../../../../shared/assets'
@@ -55,7 +55,7 @@ async function submit() {
           :query="search"
           :single="{ none: t('assets.unlinked') }"
         />
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <ErrorAlert :message="error" />
       </form>
     </template>
     <template #footer>

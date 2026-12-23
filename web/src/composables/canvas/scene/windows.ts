@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
-import { confirmAction } from '../../workspace/dialogs.ts'
+import { confirmAction } from '../../dialogs.ts'
 import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 

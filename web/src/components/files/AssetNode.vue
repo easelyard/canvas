@@ -54,7 +54,7 @@ import { useFolderView } from '../../composables/files/asset-folders'
 import { presentSite, reportDownloadError } from '../../composables/files/downloads'
 import { downloadMedia } from '../../composables/files/media'
 import { notify } from '../../composables/notify'
-import { editAssetDetails, editAssetOwner } from '../../composables/workspace/dialogs'
+import { editAssetDetails, editAssetOwner } from '../../composables/files/dialogs'
 import { copyAssetPull } from '../../composables/files/asset-transfer'
 import { canStepAssetCard, stepOffset } from '../../utils/files/preview-step'
 

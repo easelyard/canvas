@@ -11,6 +11,7 @@ import { terminalIdentityKey } from '../../../utils/terminal/terminal-identity.t
 import { resolveAssetPushAction } from '../../../utils/files/asset-push-target.ts'
 import { lastWindowCanvas, useWindowCanvasHistory } from '../../workspace/window-canvas.ts'
 import type { WindowTarget } from '../../../utils/workspace/completion-focus.ts'
+import { isReachable } from '../../../utils/workspace/runtime-status.ts'
 import type { CanvasNotification } from '../../../../../shared/notification.ts'
 import {
   adjacentCanvas,
@@ -74,10 +75,8 @@ export function useWindowReveal(scene: CanvasScene) {
     scene.dialogs.closeSettings()
     return true
   }
-  function online(target: TerminalRef) {
-    const listing = workspace.terminalFor(target.terminalId)?.listing
-    return listing?.status === 'online' && !listing.error
-  }
+  const online = (target: TerminalRef) =>
+    isReachable(workspace.terminalFor(target.terminalId)?.listing)
   /** Whether the canvas shows the window: Overview every one, the Working set the recent ones it lists. */
   const holds = (canvasId: string, target: TerminalRef) =>
     canvasId === 'overview' ||

@@ -20,6 +20,7 @@ import { needsAttention } from '../../utils/workspace/canvas-status'
 import { useTreeActions } from '../../composables/workspace/tree-actions'
 import WindowTitle from './WindowTitle.vue'
 import { windowLabel } from '../../utils/workspace/window-title'
+import { isReachable } from '../../utils/workspace/runtime-status'
 
 interface PickerItem {
   key: string
@@ -55,12 +56,7 @@ const workspace = useWorkspaceStore()
 const tree = useTreeActions()
 const NONE = '\u0000none'
 const online = computed(
-  () =>
-    new Set(
-      workspace.topology
-        .filter((listing) => listing.status === 'online' && !listing.error)
-        .map((listing) => listing.id),
-    ),
+  () => new Set(workspace.topology.filter(isReachable).map((listing) => listing.id)),
 )
 const items = computed<PickerItem[]>(() => {
   const groups = pickerGroups(
