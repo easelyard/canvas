@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { removeAutomation, windowAutomation } from '../../composables/terminal/window-automation'
+import { automations, windowAutomation } from '../../composables/terminal/window-automation'
 import { useI18n } from 'vue-i18n'
 import { computed, h, ref, watch } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
@@ -163,7 +163,7 @@ watch(
   () => props.data.runtimeOffline && !connected.value,
   (offline) => {
     const id = props.data.terminalId
-    if (offline && windowAutomation(id)?.takeover) removeAutomation(id)
+    if (offline && windowAutomation(id)?.takeover) automations.remove(id)
   },
   { immediate: true },
 )

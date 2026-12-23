@@ -2,15 +2,15 @@
 // its capture, recording and automation. Each arrives on the window's channel and is kept by
 // window; this is the one place they are taken in, and forgotten with their window or connection.
 import { clearCaptures, receiveCapture, removeCaptures } from './capture.ts'
-import { clearLives, receiveLive, removeLives } from './live.ts'
-import { clearRecordings, receiveRecording, removeRecordings } from './recording.ts'
-import { clearAutomation, receiveAutomation, removeAutomation } from './window-automation.ts'
+import { lives } from './live.ts'
+import { recordings } from './recording.ts'
+import { automations } from './window-automation.ts'
 
 const states = [
   { receive: receiveCapture, remove: removeCaptures, clear: clearCaptures },
-  { receive: receiveRecording, remove: removeRecordings, clear: clearRecordings },
-  { receive: receiveLive, remove: removeLives, clear: clearLives },
-  { receive: receiveAutomation, remove: removeAutomation, clear: clearAutomation },
+  recordings,
+  lives,
+  automations,
 ]
 
 /** Whether the message was one of the window's states, which it then holds. */

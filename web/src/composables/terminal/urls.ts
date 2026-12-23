@@ -1,18 +1,15 @@
 import type { TerminalConnection } from '../../utils/terminal/terminal-channels.ts'
-import { computed, shallowRef } from 'vue'
 import { api, apiUrl, requireCurrentApi, uuid, type ApiContext } from '../../api/api.ts'
+import { createRequestQueue } from './request-queue.ts'
 
 interface UrlRequest {
   id: string
   url: string
   forwarded: boolean
 }
-const requests = shallowRef<UrlRequest[]>([])
-let received = new WeakMap<TerminalConnection, Set<string>>()
-export const urlRequest = computed(() => requests.value[0])
-export function dismissUrl() {
-  requests.value = requests.value.slice(1)
-}
+const queue = createRequestQueue<UrlRequest>()
+export const { current: urlRequest, dismiss: dismissUrl, clear: clearUrls } = queue
+
 export function presentUrl(value: UrlRequest) {
   let url: URL
   try {
@@ -26,35 +23,27 @@ export function presentUrl(value: UrlRequest) {
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
   if (value.forwarded && !/^\/api\/forward\/[A-Za-z0-9_-]{43}\//u.test(value.url)) return
-  requests.value = [...requests.value, { ...value, url: url.href }]
+  queue.add({ ...value, url: url.href })
 }
 export function receiveUrl(
   connection: TerminalConnection,
   message: Record<string, unknown>,
 ): boolean {
   if (message.type !== 'open-url') return false
+  const { id, url, forwarded } = message
   if (
-    typeof message.id !== 'string' ||
-    !message.id ||
-    message.id.length > 256 ||
-    typeof message.url !== 'string' ||
-    typeof message.forwarded !== 'boolean'
+    typeof id !== 'string' ||
+    !id ||
+    id.length > 256 ||
+    typeof url !== 'string' ||
+    typeof forwarded !== 'boolean'
   )
     return true
-  const ids = received.get(connection) || new Set<string>()
-  if (!ids.has(message.id)) {
-    presentUrl({ id: message.id, url: message.url, forwarded: message.forwarded })
-    ids.add(message.id)
-    if (ids.size > 256) ids.delete(ids.values().next().value!)
-    received.set(connection, ids)
-  }
-  connection.send({ type: 'url-received', id: message.id })
+  if (queue.first(connection, id)) presentUrl({ id, url, forwarded })
+  connection.send({ type: 'url-received', id })
   return true
 }
-export function clearUrls() {
-  requests.value = []
-  received = new WeakMap()
-}
+
 /** Connection-local web services go through the scoped forward and its confirmation dialog. */
 export function forwardSourceUrl(
   connectionId: string,

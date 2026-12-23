@@ -3,15 +3,10 @@
 // composes both and says what the card shows.
 import { computed, ref } from 'vue'
 import { notify } from '../notify.ts'
-import {
-  recordingFailure,
-  recordWindow,
-  windowRecording,
-  type RecordingAction,
-} from './recording.ts'
+import { recordingFailure, recordings, recordWindow, type RecordingAction } from './recording.ts'
 
 export function useRecordingMode(window: () => { terminalId: string }) {
-  const state = computed(() => windowRecording(window().terminalId))
+  const state = computed(() => recordings.get(window().terminalId))
   /** Whether the next recording keeps input as well; off again once one starts. */
   const input = ref(false)
   const busy = ref(false)

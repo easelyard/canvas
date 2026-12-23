@@ -1,7 +1,6 @@
 // A window's live stream as this browser sees it, and the requests that change it. Whether a
 // window is streamed is the server's to say, to every browser on the window; like capture state
 // and recording, it arrives on the window's channel and is kept here by window.
-import { shallowReactive } from 'vue'
 import {
   livePageUrl,
   type LiveDescriptor,
@@ -10,11 +9,8 @@ import {
   type LiveStreamSummary,
 } from '../../../../shared/live.ts'
 import { ApiError, api, segment } from '../../api/api.ts'
-import { t } from '../../plugins/i18n.ts'
-
-const lives = shallowReactive(new Map<string, LiveDescriptor>())
-
-export const windowLive = (terminalId: string) => lives.get(terminalId)
+import { refusal } from './refusal.ts'
+import { createWindowState } from './window-state.ts'
 
 const isDescriptor = (value: unknown): value is LiveDescriptor => {
   const live = value as LiveDescriptor
@@ -28,19 +24,9 @@ const isDescriptor = (value: unknown): value is LiveDescriptor => {
   )
 }
 
-export function receiveLive(terminalId: string, message: Record<string, unknown>): boolean {
-  if (message.type !== 'live') return false
-  if (message.live === null) lives.delete(terminalId)
-  else if (isDescriptor(message.live)) lives.set(terminalId, message.live)
-  return true
-}
-export function removeLives(terminalId: string) {
-  lives.delete(terminalId)
-}
-/** Another account or instance: none of these windows are its. */
-export function clearLives() {
-  lives.clear()
-}
+export const lives = createWindowState('live', ({ live }) =>
+  live === null || isDescriptor(live) ? live : undefined,
+)
 
 export type LiveAction = { action: 'start'; server: string; stream?: string } | { action: 'stop' }
 
@@ -93,8 +79,4 @@ const refusals: Record<string, string> = {
   'live-refused': 'terminal.live.refused',
   'recording-active': 'terminal.live.recorded',
 }
-/** A refused request, said in this browser's language where the server names why. */
-export function liveFailure(reason: unknown) {
-  const code = reason instanceof ApiError && (reason.body as { code?: string } | undefined)?.code
-  return code && refusals[code] ? new Error(t(refusals[code])) : reason
-}
+export const liveFailure = (reason: unknown) => refusal(reason, refusals)
