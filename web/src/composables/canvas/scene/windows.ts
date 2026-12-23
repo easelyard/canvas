@@ -6,7 +6,7 @@ import { segment, write } from '../../../api/api.ts'
 import { notify } from '../../notify.ts'
 import { confirmAction } from '../../dialogs.ts'
 import { addWindows } from '../../workspace/dialogs.ts'
-import type { Canvas, RuntimeSnapshot, TerminalCanvasNode } from '../../../api/types.ts'
+import type { Canvas, TerminalCanvasNode } from '../../../api/types.ts'
 import type { CanvasScene } from './scene.ts'
 
 /** Where a new window's card goes when it is created from a card on a custom canvas. */
@@ -149,13 +149,11 @@ export function useCanvasWindows(scene: CanvasScene) {
       submit: (name) => create(runtimeId, nativeSpaceId, name, destination),
     })
   }
-  function editSpace(
-    listing: RuntimeSnapshot,
-    nativeSpaceId: string,
-    operation: 'rename' | 'close',
-  ) {
+  function editSpace(runtimeId: string, nativeSpaceId: string, operation: 'rename' | 'close') {
+    const listing = workspace.topology.find((item) => item.id === runtimeId)
+    if (!listing) return
     const space = listing.spaces.find((item) => item.id === nativeSpaceId)
-    const runtime = workspace.runtimes.find((item) => item.id === listing.id)
+    const runtime = workspace.runtimes.find((item) => item.id === runtimeId)
     const machine = workspace.connections.find((item) => item.id === runtime?.connectionId)
     const rename = operation === 'rename'
     void confirmAction({
@@ -169,7 +167,7 @@ export function useCanvasWindows(scene: CanvasScene) {
       button: t(rename ? 'app.renameSpace' : 'app.closeSpace'),
       submit: async (name) => {
         await write(
-          `${runtimePath(listing.id)}/spaces/${segment(nativeSpaceId)}`,
+          `${runtimePath(runtimeId)}/spaces/${segment(nativeSpaceId)}`,
           rename ? 'PATCH' : 'DELETE',
           { ...(rename ? { name } : {}) },
         )
