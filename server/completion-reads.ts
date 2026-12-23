@@ -4,7 +4,7 @@ import type { WindowMetadata } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
 import { connectionKey, type RuntimeConnection } from './model.ts'
 import type { Store } from './state.ts'
-import type { RuntimeSnapshot } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtime.ts'
 
 interface ReadRecord {
   id: string

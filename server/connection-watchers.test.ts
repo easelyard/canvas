@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { RuntimeListing, RuntimeSnapshot } from './runtimes.ts'
+import type { RuntimeListing, RuntimeSnapshot } from './runtime.ts'
 import type { FollowListener } from './runtime-follow.ts'
 import { ConnectionOffline } from './connect.ts'
 import { ConnectionWatchers } from './connection-watchers.ts'

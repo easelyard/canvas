@@ -12,7 +12,7 @@ import {
 import { Store } from './state.ts'
 import { CompletionReads } from './completion-reads.ts'
 import type { WindowMetadata } from '../shared/window-metadata.ts'
-import type { RuntimeSnapshot } from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtime.ts'
 
 const connection: Connection = { id: 'cvr_000000000001', name: 'Connection', transport: 'local' }
 const runtime: Runtime = {

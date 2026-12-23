@@ -21,7 +21,7 @@ import type {
   RuntimeSnapshot,
   TerminalControl,
   TerminalSnapshot,
-} from './runtimes.ts'
+} from './runtime.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import type { Connection, RuntimeConnection } from './model.ts'
 import { Store } from './state.ts'

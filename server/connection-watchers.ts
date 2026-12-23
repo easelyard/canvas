@@ -2,14 +2,8 @@
 import { hash } from 'node:crypto'
 import type { WindowProgress } from '../shared/window-metadata.ts'
 import { Events } from './channels.ts'
-import {
-  topology,
-  publicTopology,
-  withProgress,
-  runtimeFailureStatus,
-  type RuntimeListing,
-  type RuntimeSnapshot,
-} from './runtimes.ts'
+import type { RuntimeListing, RuntimeSnapshot } from './runtime.ts'
+import { topology, publicTopology, withProgress, runtimeFailureStatus } from './runtimes.ts'
 import type { FollowListener, Following } from './runtime-follow.ts'
 import { readMark } from './sequence.ts'
 import { connectionKey, type RuntimeConnection, type Connection, type Runtime } from './model.ts'

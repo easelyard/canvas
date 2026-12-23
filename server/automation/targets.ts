@@ -2,7 +2,8 @@
 import type { AutomationLogTarget } from '../../shared/automation.ts'
 import { parseId, type TerminalRef } from '../../shared/ids.ts'
 import type { Runtime, RuntimeConnection } from '../model.ts'
-import { paneAddress, topology, type RuntimeSnapshot } from '../runtimes.ts'
+import type { RuntimeSnapshot } from '../runtime.ts'
+import { paneAddress, topology } from '../runtimes.ts'
 import type { Store } from '../state.ts'
 import { missing, Refused } from './refused.ts'
 

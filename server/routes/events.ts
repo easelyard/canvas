@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import type { Connection } from '../model.ts'
 import { notificationKey, type CanvasNotification } from '../../shared/notification.ts'
 import type { DeviceEvent } from '../../shared/presence.ts'
-import type { RuntimeSnapshot } from '../runtimes.ts'
+import type { RuntimeSnapshot } from '../runtime.ts'
 import type { AppEnv } from './context.ts'
 
 export const eventsApi = new Hono<AppEnv>().get('/api/events', (c) => {

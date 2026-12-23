@@ -16,7 +16,7 @@ import {
   type RuntimeListing,
   type TerminalControl,
   type WaitOutcome,
-} from '../runtimes.ts'
+} from '../runtime.ts'
 
 async function discoverCoreSocket(
   connection: RuntimeConnection,

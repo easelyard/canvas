@@ -21,12 +21,13 @@ import { onRelease } from '../lifecycle.ts'
 import { discoverRuntime, forgetEndpoint, rememberEndpoint } from '../runtime-endpoints.ts'
 import {
   DEFAULT_WAIT_SECONDS,
+  requireSpace,
   type PaneSnapshot,
   type Runtime,
   type RuntimeListing,
   type TerminalControl,
   type WaitOutcome,
-} from '../runtimes.ts'
+} from '../runtime.ts'
 
 async function discoverHerdrSockets(
   connection: RuntimeConnection,
@@ -221,15 +222,6 @@ function createdWindow(response: Record<string, unknown>): { spaceId: string; wi
   return { spaceId: tab.workspace_id, windowId: tab.tab_id }
 }
 
-async function requireSpace(connection: RuntimeConnection, spaceId: string, windowId?: string) {
-  const { spaces } = await list(connection)
-  const space = spaces.find((space) => space.id === spaceId)
-  if (!space) throw new Error('Space no longer exists; refresh the overview')
-  if (windowId && !space.terminals.some((window) => window.id === windowId))
-    throw new Error('Window no longer belongs to this space; refresh the overview')
-  return space
-}
-
 const STATUS_POLL_MS = 500
 /** A pane's agent status, or undefined once herdr no longer has the pane. */
 async function paneStatus(connection: RuntimeConnection, pane: string, signal?: AbortSignal) {
@@ -357,7 +349,7 @@ export const herdrRuntime: Runtime = {
   list: (connection) => list(connection),
   watch,
   async createSpace(connection, label, sourceSpaceId) {
-    if (sourceSpaceId) await requireSpace(connection, sourceSpaceId)
+    if (sourceSpaceId) requireSpace(await list(connection), sourceSpaceId)
     return createdWindow(
       await requestHerdr(connection, 'workspace.create', {
         ...(label?.trim() ? { label: name(label) } : {}),
@@ -368,11 +360,11 @@ export const herdrRuntime: Runtime = {
   },
   async renameSpace(connection, spaceId, label) {
     label = name(label)
-    await requireSpace(connection, spaceId)
+    requireSpace(await list(connection), spaceId)
     await requestHerdr(connection, 'workspace.rename', { workspace_id: spaceId, label })
   },
   async closeSpace(connection, spaceId) {
-    const space = await requireSpace(connection, spaceId)
+    const space = requireSpace(await list(connection), spaceId)
     await requestHerdr(connection, 'workspace.close', { workspace_id: spaceId })
     // Membership can change while the close is in flight. Never remove a tab
     // that survived in another space, or infer removal from a failed discovery.
@@ -388,7 +380,7 @@ export const herdrRuntime: Runtime = {
     return space.terminals.map((window) => window.id).filter((id) => !remaining.has(id))
   },
   async createWindow(connection, spaceId, label) {
-    await requireSpace(connection, spaceId)
+    requireSpace(await list(connection), spaceId)
     return createdWindow(
       await requestHerdr(connection, 'tab.create', {
         workspace_id: spaceId,
@@ -399,11 +391,11 @@ export const herdrRuntime: Runtime = {
   },
   async renameWindow(connection, spaceId, windowId, label) {
     label = name(label)
-    await requireSpace(connection, spaceId, windowId)
+    requireSpace(await list(connection), spaceId, windowId)
     await requestHerdr(connection, 'tab.rename', { tab_id: windowId, label })
   },
   async closeWindow(connection, spaceId, windowId) {
-    await requireSpace(connection, spaceId, windowId)
+    requireSpace(await list(connection), spaceId, windowId)
     await requestHerdr(connection, 'tab.close', { tab_id: windowId })
   },
   async openTerminal(connection, { windowId }) {

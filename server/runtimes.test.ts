@@ -19,13 +19,8 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { cliArgs, cliEntry } from '../cli/test-cli.ts'
-import {
-  snapshot as readRuntime,
-  probeRuntime,
-  runtimeSockets,
-  withProgress,
-  type RuntimeSnapshot,
-} from './runtimes.ts'
+import type { RuntimeSnapshot } from './runtime.ts'
+import { snapshot as readRuntime, probeRuntime, runtimeSockets, withProgress } from './runtimes.ts'
 import { parseSshTarget, shellQuote, sshOptions } from './connection-command.ts'
 import { releaseConnection } from './lifecycle.ts'
 import type { Connection } from './model.ts'

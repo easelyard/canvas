@@ -24,12 +24,12 @@ import { CoreRpcError } from '../core/rpc.ts'
 import { HerdrApiError } from '../herdr/api.ts'
 import {
   DEFAULT_WAIT_SECONDS,
-  topology,
   type RuntimeListing,
   type RuntimeSnapshot,
   type TerminalControl,
   type WaitOutcome,
-} from '../runtimes.ts'
+} from '../runtime.ts'
+import { topology } from '../runtimes.ts'
 import { LayoutConflict, connectionKey, type RuntimeConnection, type Connection } from '../model.ts'
 import type { Store } from '../state.ts'
 import type { FollowListener, Following } from '../runtime-follow.ts'
