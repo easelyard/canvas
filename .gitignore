@@ -1,13 +1,6 @@
 node_modules/
 dist/
-/.zig-cache/
 .env
 .env.*
-!.env.example
 *.db
 *.db-*
-.data/
-coverage/
-playwright-report/
-test-results/
-.wrangler/

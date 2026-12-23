@@ -23,7 +23,6 @@
     "web/**/*.ts",
     "web/**/*.vue",
     "*.config.ts",
-    "scripts/**/*.ts",
-    "*.test.ts"
+    "scripts/**/*.ts"
   ]
 }
