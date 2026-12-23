@@ -362,7 +362,9 @@ export class CaptureService {
       }
     }
     result['cache-control'] = 'no-store'
-    result['referrer-policy'] = 'no-referrer'
+    // Other sites learn nothing. Under no-referrer the application's own forms would post
+    // `Origin: null`, which is refused above.
+    result['referrer-policy'] = 'same-origin'
     result['x-content-type-options'] = 'nosniff'
     return result
   }
