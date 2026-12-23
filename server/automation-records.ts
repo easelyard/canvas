@@ -1,6 +1,6 @@
 // Automation records: sessions, their grants and takeovers, the windows a person keeps to
-// themselves, and the activity log. Each change is one statement or one transaction; prompts are
-// not records, and live with the service that waits for their answers.
+// themselves, and the activity log. Prompts are not records, and live with the service that waits
+// for their answers.
 import { randomBytes } from 'node:crypto'
 import {
   AUTOMATION_ACTIVE_MS,
@@ -340,6 +340,7 @@ export class AutomationRecords {
   ) {
     const session = this.session(id)
     if (!session) return false
+    using transaction = this.store.begin()
     for (const { operation, decision } of rules) {
       if (!decision)
         this.db
@@ -368,6 +369,7 @@ export class AutomationRecords {
       objectId: target || undefined,
       result: decision ?? 'reset',
     })
+    transaction.commit()
     this.changed()
     return true
   }
@@ -379,20 +381,19 @@ export class AutomationRecords {
     this.changed()
     return true
   }
-  /** Ends sessions, releasing their takeovers: those ended, and the windows released. */
+  /** Ends sessions, releasing their takeovers; says whether any ended. */
   end(
     matches: (session: SessionRow) => boolean,
     reason: AutomationEndReason,
     publish = true,
-  ): { ended: SessionRow[]; released: TerminalRef[] } {
+  ): boolean {
     const ending = this.sessions().filter(matches)
-    if (!ending.length) return { ended: [], released: [] }
-    const released: TerminalRef[] = []
+    if (!ending.length) return false
+    using transaction = this.store.begin()
     for (const session of ending) {
       for (const takeover of this.takeovers().filter((item) => item.sessionId === session.id)) {
         this.log(session, takeover, { event: 'release', reason: 'ended' })
         this.released.set(takeover.terminalId, 'ended')
-        released.push(takeover)
       }
       this.log(session, undefined, { event: 'end', reason })
       // Its grants and takeovers go with its row; the page keeps what it was.
@@ -414,9 +415,10 @@ export class AutomationRecords {
         )
       this.db.prepare('DELETE FROM automation_sessions WHERE id=?').run(session.id)
     }
+    transaction.commit()
     if (publish) this.changed()
     else this.touched()
-    return { ended: ending, released }
+    return true
   }
 
   /**
@@ -460,6 +462,10 @@ export class AutomationRecords {
     )
   }
   grant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess) {
+    this.insertGrant(sessionId, target, access)
+    this.changed()
+  }
+  private insertGrant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess) {
     this.db
       .prepare(
         'INSERT OR IGNORE INTO automation_grants(session_id,terminal_id,access,connection,window) VALUES(?,?,?,?,?)',
@@ -467,7 +473,6 @@ export class AutomationRecords {
       .run(sessionId, target.terminalId, access, target.connection, target.window)
     const session = this.session(sessionId)
     if (session) this.log(session, target, { event: 'grant', access })
-    this.changed()
   }
   /**
    * What a session may do on one window, as a person sets it: nothing, reading it, or taking it
@@ -475,14 +480,22 @@ export class AutomationRecords {
    */
   setGrant(sessionId: string, target: AutomationLogTarget, access: AutomationAccess | null) {
     if (!this.session(sessionId)) return false
+    using transaction = this.store.begin()
     const have = this.grants(sessionId).filter((item) => sameTarget(item, target))
-    for (const grant of have)
-      if (grant.access !== access) this.revokeGrant(sessionId, target, grant.access)
-    if (access && !have.some((item) => item.access === access))
-      this.grant(sessionId, target, access)
+    const revoked = have.filter((item) => item.access !== access)
+    for (const grant of revoked) this.deleteGrant(sessionId, target, grant.access)
+    const add = access && !have.some((item) => item.access === access)
+    if (add) this.insertGrant(sessionId, target, access)
+    transaction.commit()
+    if (add || revoked.length) this.changed()
     return true
   }
   revokeGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
+    const revoked = this.deleteGrant(sessionId, window, access)
+    if (revoked) this.changed()
+    return revoked
+  }
+  private deleteGrant(sessionId: string, window: TerminalRef, access: AutomationAccess): boolean {
     const session = this.session(sessionId)
     const grant = this.grants(sessionId).find(
       (item) => sameTarget(item, window) && item.access === access,
@@ -492,7 +505,6 @@ export class AutomationRecords {
       .prepare('DELETE FROM automation_grants WHERE session_id=? AND terminal_id=? AND access=?')
       .run(sessionId, window.terminalId, access)
     this.log(session, grant, { event: 'grant-revoked', access })
-    this.changed()
     return true
   }
 
@@ -569,12 +581,11 @@ export class AutomationRecords {
   }
   /** A broken watch ends authority. Terminal identity and human locks survive. */
   loseRuntime(runtimeId: string): boolean {
-    const ended = this.end(
+    let changed = this.end(
       (session) => session.runtimeId === runtimeId && !!session.terminalId,
       'lost',
       false,
     )
-    let changed = !!ended.ended.length
     const revoke = this.db.prepare('DELETE FROM automation_grants WHERE terminal_id=?')
     for (const space of this.store.directory(runtimeId))
       for (const { id: terminalId } of space.terminals) {
@@ -652,6 +663,7 @@ export class AutomationRecords {
       return removed > 0
     }
     // One change: no one is ever told the window is let go and not kept.
+    using transaction = this.store.begin()
     const held = this.takeover(window)
     if (held) {
       this.releaseRow(window, 'revoked')
@@ -664,6 +676,7 @@ export class AutomationRecords {
     this.db
       .prepare('INSERT OR IGNORE INTO automation_exclusive(terminal_id,since) VALUES(?,?)')
       .run(window.terminalId, this.now())
+    transaction.commit()
     this.changed()
     return held !== undefined
   }
@@ -674,23 +687,23 @@ export class AutomationRecords {
     listed: { windows: ReadonlySet<string>; panes: ReadonlySet<string> },
     read: number,
   ) {
-    return !!this.end(
+    return this.end(
       (session) =>
         session.runtimeId === runtimeId &&
         session.seq <= read &&
         ((!!session.terminalId && !listed.windows.has(session.terminalId)) ||
           (!!session.pane && !listed.panes.has(session.pane))),
       'terminal',
-    ).ended.length
+    )
   }
   /** Directory changes remove all authority over a retired ID. Historical rows keep it. */
   removeWindows(runtimeId: string, terminalIds: readonly string[]) {
     const closed = new Set(terminalIds)
-    let changed = !!this.end(
+    let changed = this.end(
       (session) => session.runtimeId === runtimeId && closed.has(session.terminalId ?? ''),
       'terminal',
       false,
-    ).ended.length
+    )
     for (const terminalId of closed) {
       changed = this.releaseRow({ terminalId }, 'closed') || changed
       for (const table of ['automation_grants', 'automation_exclusive'])

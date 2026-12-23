@@ -61,6 +61,20 @@ const activity = (records: AutomationRecords) =>
 const events = (records: AutomationRecords) =>
   logRows(records).filter((row): row is AutomationEventRow => row.kind === 'event')
 
+test('a session whose end fails half way still runs, and can end later', async (t) => {
+  const { store, records } = await fixture(t)
+  const session = start(records, 'Agent', connection.id, undefined, '')
+  const end = () => records.end((item) => item.id === session.id, 'end')
+  store.db.exec(
+    "CREATE TRIGGER fail BEFORE DELETE ON automation_sessions BEGIN SELECT RAISE(ABORT, 'full'); END",
+  )
+  assert.throws(end, /full/)
+  assert.equal(records.endedBecause(session.id), undefined)
+  store.db.exec('DROP TRIGGER fail')
+  assert.equal(end(), true)
+  assert.equal(records.endedBecause(session.id), 'end')
+})
+
 test('activity rows gather a session’s reads and writes per terminal: 5 minutes quiet or 1 hour ends one', async (t) => {
   const { records, clock } = await fixture(t)
   const session = start(records, 'agent', connection.id, 'origin', 'origin-pane')

@@ -322,18 +322,6 @@ export class AssetRecords {
     } satisfies Omit<CanvasNotification, 'id'>)
   }
 
-  private transaction<T>(task: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const result = task()
-      this.db.exec('COMMIT')
-      return result
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
-  }
-
   private requireBlobs(files: NewFile[]) {
     for (const file of files)
       if (!this.store.hasBlob(file.hash)) throw new Error('File content is no longer available')
@@ -370,35 +358,35 @@ export class AssetRecords {
     const name =
       input.name === undefined ? assetDefaultName(input.files) : assetNameValue(input.name)
     if (!name) throw new Error('Invalid Asset name')
-    this.transaction(() => {
-      this.requireBlobs(input.files)
-      // The Asset's provenance is its first files': the write, and a path when it was one file.
-      const [only, ...more] = input.files
-      const columns = provenanceColumns(
-        withPath(provenance, more.length ? undefined : only!.originPath),
+    using transaction = this.store.begin()
+    this.requireBlobs(input.files)
+    // The Asset's provenance is its first files': the write, and a path when it was one file.
+    const [only, ...more] = input.files
+    const columns = provenanceColumns(
+      withPath(provenance, more.length ? undefined : only!.originPath),
+    )
+    this.db
+      .prepare(
+        `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},name,description,runtime_id,terminal_id) VALUES(?,?,?,?,${columns.holders},?,?,?,?)`,
       )
-      this.db
-        .prepare(
-          `INSERT INTO assets(id,created_at,updated_at,pushed_at,${columns.names},name,description,runtime_id,terminal_id) VALUES(?,?,?,?,${columns.holders},?,?,?,?)`,
-        )
-        .run(
-          id,
-          now,
-          now,
-          input.pushedBy ? now : null,
-          ...columns.values,
-          name,
-          (input.description ?? '').slice(0, 2000),
-          input.association?.runtimeId ?? null,
-          input.association?.terminalId ?? null,
-        )
-      input.files.forEach((file, position) => this.insertEntry(id, file, position, now, provenance))
-      if (input.card) {
-        const canvas = this.store.get<Canvas>('canvas', input.card.canvasId)
-        if (!canvas) throw new Error('Canvas not found')
-        this.store.placeAssetCard(canvas, id, input.card)
-      }
-    })
+      .run(
+        id,
+        now,
+        now,
+        input.pushedBy ? now : null,
+        ...columns.values,
+        name,
+        (input.description ?? '').slice(0, 2000),
+        input.association?.runtimeId ?? null,
+        input.association?.terminalId ?? null,
+      )
+    input.files.forEach((file, position) => this.insertEntry(id, file, position, now, provenance))
+    if (input.card) {
+      const canvas = this.store.get<Canvas>('canvas', input.card.canvasId)
+      if (!canvas) throw new Error('Canvas not found')
+      this.store.placeAssetCard(canvas, id, input.card)
+    }
+    transaction.commit()
     this.changed()
     const asset = this.get(id)!
     if (input.pushedBy) this.announced(asset, input.pushedBy)
@@ -467,57 +455,57 @@ export class AssetRecords {
       changed: string[] = [],
       unchanged: string[] = [],
       provenance = this.provenance(options.provenance)
-    this.transaction(() => {
-      this.live(id)
-      this.requireBlobs(files)
-      const existing = this.db
-        .prepare('SELECT path FROM asset_entries WHERE asset_id=?')
-        .all(id)
-        .map((row) => String(row.path))
-      if (existing.length + files.length > MAX_ASSET_FILES)
-        throw new Error('Too many files for one Asset')
-      const present = new Set(existing)
-      const taken = files.filter((file) => present.has(file.path)).map((file) => file.path)
-      if (taken.length && !options.replace) throw new AssetConflict(taken)
-      const clash = files
-        .map((file) => file.path)
-        .filter(
-          (path) =>
-            !present.has(path) &&
-            existing.some((other) => other.startsWith(path + '/') || path.startsWith(other + '/')),
-        )
-      if (clash.length) throw new AssetConflict(clash)
-      let position =
-        Number(
-          this.db.prepare('SELECT max(position) AS p FROM asset_entries WHERE asset_id=?').get(id)
-            ?.p ?? -1,
-        ) + 1
-      for (const file of files) {
-        const current = this.current(id, file.path)
-        if (!current) {
-          this.insertEntry(id, file, position++, now, provenance)
-          changed.push(file.path)
-        } else if (current.hash === file.hash) unchanged.push(file.path)
-        else {
-          this.appendVersion(id, file, now, withPath(provenance, file.originPath))
-          changed.push(file.path)
-        }
+    using transaction = this.store.begin()
+    this.live(id)
+    this.requireBlobs(files)
+    const existing = this.db
+      .prepare('SELECT path FROM asset_entries WHERE asset_id=?')
+      .all(id)
+      .map((row) => String(row.path))
+    if (existing.length + files.length > MAX_ASSET_FILES)
+      throw new Error('Too many files for one Asset')
+    const present = new Set(existing)
+    const taken = files.filter((file) => present.has(file.path)).map((file) => file.path)
+    if (taken.length && !options.replace) throw new AssetConflict(taken)
+    const clash = files
+      .map((file) => file.path)
+      .filter(
+        (path) =>
+          !present.has(path) &&
+          existing.some((other) => other.startsWith(path + '/') || path.startsWith(other + '/')),
+      )
+    if (clash.length) throw new AssetConflict(clash)
+    let position =
+      Number(
+        this.db.prepare('SELECT max(position) AS p FROM asset_entries WHERE asset_id=?').get(id)
+          ?.p ?? -1,
+      ) + 1
+    for (const file of files) {
+      const current = this.current(id, file.path)
+      if (!current) {
+        this.insertEntry(id, file, position++, now, provenance)
+        changed.push(file.path)
+      } else if (current.hash === file.hash) unchanged.push(file.path)
+      else {
+        this.appendVersion(id, file, now, withPath(provenance, file.originPath))
+        changed.push(file.path)
       }
-      if (options.description !== undefined)
-        this.db
-          .prepare('UPDATE assets SET description=? WHERE id=?')
-          .run(options.description.slice(0, 2000), id)
-      if (options.name !== undefined) {
-        const name = assetNameValue(options.name)
-        if (!name) throw new Error('Invalid Asset name')
-        this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
-      }
-      // Only content makes an Asset unread: a new name or description is not new material.
-      if (changed.length) this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
-      if (changed.length && options.pushedBy)
-        this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
-      this.prune(this.store.settings().assetVersionLimit, id)
-    })
+    }
+    if (options.description !== undefined)
+      this.db
+        .prepare('UPDATE assets SET description=? WHERE id=?')
+        .run(options.description.slice(0, 2000), id)
+    if (options.name !== undefined) {
+      const name = assetNameValue(options.name)
+      if (!name) throw new Error('Invalid Asset name')
+      this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
+    }
+    // Only content makes an Asset unread: a new name or description is not new material.
+    if (changed.length) this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
+    if (changed.length && options.pushedBy)
+      this.db.prepare('UPDATE assets SET pushed_at=? WHERE id=?').run(now, id)
+    this.prune(this.store.settings().assetVersionLimit, id)
+    transaction.commit()
     this.changed()
     const asset = this.get(id)!
     if (changed.length && options.pushedBy) this.announced(asset, options.pushedBy)
@@ -561,29 +549,25 @@ export class AssetRecords {
   /** Makes an older version current again, as a new version naming the same content. */
   restoreVersion(id: string, path: string, version: number): AssetView {
     const now = Date.now()
-    let changed = false
-    this.transaction(() => {
-      this.live(id)
-      const row = this.db
-        .prepare(
-          'SELECT blob_hash, origin_connection_id, origin_connection_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
-        )
-        .get(id, path, version)
-      if (!row) throw new Error('Version not found')
-      if (this.current(id, path)?.hash === String(row.blob_hash)) return
-      // A restore is the user's own write, naming the version it brought back; the content keeps
-      // where it was read, for previews. The Asset's provenance is untouched.
-      this.appendVersion(
-        id,
-        { path, hash: String(row.blob_hash), origin: versionOrigin(row) },
-        now,
-        { kind: 'upload', restoredFrom: version },
+    using transaction = this.store.begin()
+    this.live(id)
+    const row = this.db
+      .prepare(
+        'SELECT blob_hash, origin_connection_id, origin_connection_key, origin_path FROM asset_versions WHERE asset_id=? AND path=? AND version=?',
       )
-      this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
-      this.prune(this.store.settings().assetVersionLimit, id)
-      changed = true
+      .get(id, path, version)
+    if (!row) throw new Error('Version not found')
+    if (this.current(id, path)?.hash === String(row.blob_hash)) return this.get(id)!
+    // A restore is the user's own write, naming the version it brought back; the content keeps
+    // where it was read, for previews. The Asset's provenance is untouched.
+    this.appendVersion(id, { path, hash: String(row.blob_hash), origin: versionOrigin(row) }, now, {
+      kind: 'upload',
+      restoredFrom: version,
     })
-    if (changed) this.changed()
+    this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(now, id)
+    this.prune(this.store.settings().assetVersionLimit, id)
+    transaction.commit()
+    this.changed()
     return this.get(id)!
   }
 
@@ -591,22 +575,22 @@ export class AssetRecords {
     id: string,
     patch: { name?: string; description?: string; association?: AssetAssociation | null },
   ): AssetView {
-    this.transaction(() => {
-      this.live(id)
-      if (patch.name !== undefined) {
-        const name = assetNameValue(patch.name)
-        if (!name) throw new Error('Invalid Asset name')
-        this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
-      }
-      if (patch.description !== undefined)
-        this.db
-          .prepare('UPDATE assets SET description=? WHERE id=?')
-          .run(patch.description.slice(0, 2000), id)
-      if (patch.association !== undefined)
-        this.db
-          .prepare('UPDATE assets SET runtime_id=?, terminal_id=? WHERE id=?')
-          .run(patch.association?.runtimeId ?? null, patch.association?.terminalId ?? null, id)
-    })
+    using transaction = this.store.begin()
+    this.live(id)
+    if (patch.name !== undefined) {
+      const name = assetNameValue(patch.name)
+      if (!name) throw new Error('Invalid Asset name')
+      this.db.prepare('UPDATE assets SET name=? WHERE id=?').run(name, id)
+    }
+    if (patch.description !== undefined)
+      this.db
+        .prepare('UPDATE assets SET description=? WHERE id=?')
+        .run(patch.description.slice(0, 2000), id)
+    if (patch.association !== undefined)
+      this.db
+        .prepare('UPDATE assets SET runtime_id=?, terminal_id=? WHERE id=?')
+        .run(patch.association?.runtimeId ?? null, patch.association?.terminalId ?? null, id)
+    transaction.commit()
     this.changed()
     return this.get(id)!
   }
@@ -624,52 +608,48 @@ export class AssetRecords {
     removed: string[]
     undo?: { token: string; remainingMs: number }
   } {
-    let removed: string[] = [],
-      empty = false
-    this.transaction(() => {
-      this.live(id)
-      const existing = this.db
-        .prepare('SELECT path FROM asset_entries WHERE asset_id=?')
-        .all(id)
-        .map((row) => String(row.path))
-      if (!paths) removed = existing
-      else {
-        const wanted = paths.map((path) => assetPath(path.replace(/\/+$/u, '')))
-        const missing = wanted.filter((path) => !selected(existing, path).length)
-        if (missing.length) throw new Error(`Not in this Asset: ${missing.join(', ')}`)
-        removed = [...new Set(wanted.flatMap((path) => selected(existing, path)))]
-      }
-      empty = removed.length === existing.length
-      if (!empty) {
-        const remove = this.db.prepare('DELETE FROM asset_entries WHERE asset_id=? AND path=?')
-        for (const path of removed) remove.run(id, path)
-        this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(Date.now(), id)
-      }
-    })
-    if (!empty) {
-      this.changed()
-      return { asset: this.get(id)!, deleted: false, removed }
+    using transaction = this.store.begin()
+    this.live(id)
+    const existing = this.db
+      .prepare('SELECT path FROM asset_entries WHERE asset_id=?')
+      .all(id)
+      .map((row) => String(row.path))
+    let removed = existing
+    if (paths) {
+      const wanted = paths.map((path) => assetPath(path.replace(/\/+$/u, '')))
+      const missing = wanted.filter((path) => !selected(existing, path).length)
+      if (missing.length) throw new Error(`Not in this Asset: ${missing.join(', ')}`)
+      removed = [...new Set(wanted.flatMap((path) => selected(existing, path)))]
     }
-    return { deleted: true, removed, undo: this.delete(id) }
+    if (removed.length === existing.length) {
+      transaction.commit()
+      return { deleted: true, removed, undo: this.delete(id) }
+    }
+    const remove = this.db.prepare('DELETE FROM asset_entries WHERE asset_id=? AND path=?')
+    for (const path of removed) remove.run(id, path)
+    this.db.prepare('UPDATE assets SET updated_at=? WHERE id=?').run(Date.now(), id)
+    transaction.commit()
+    this.changed()
+    return { asset: this.get(id)!, deleted: false, removed }
   }
 
   /** Deletes an Asset and every card showing it; undo restores both within the grace period. */
   delete(id: string): { token: string; remainingMs: number } {
     const cards: Array<{ canvasId: string; index: number; node: Canvas['nodes'][number] }> = []
-    this.transaction(() => {
-      this.live(id)
-      this.db.prepare('UPDATE assets SET deleted_at=? WHERE id=?').run(Date.now(), id)
-      const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-      for (const canvas of this.store.list<Canvas>('canvas')) {
-        const nodes = canvas.nodes.filter((node, index) => {
-          if (node.type !== 'asset' || node.id !== id) return true
-          cards.push({ canvasId: canvas.id, index, node })
-          return false
-        })
-        if (nodes.length !== canvas.nodes.length)
-          update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
-      }
-    })
+    using transaction = this.store.begin()
+    this.live(id)
+    this.db.prepare('UPDATE assets SET deleted_at=? WHERE id=?').run(Date.now(), id)
+    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
+    for (const canvas of this.store.list<Canvas>('canvas')) {
+      const nodes = canvas.nodes.filter((node, index) => {
+        if (node.type !== 'asset' || node.id !== id) return true
+        cards.push({ canvasId: canvas.id, index, node })
+        return false
+      })
+      if (nodes.length !== canvas.nodes.length)
+        update.run(JSON.stringify({ ...canvas, nodes }), canvas.id)
+    }
+    transaction.commit()
     const token = randomUUID()
     const timer = setTimeout(() => this.purge(id), UNDO_MS)
     timer.unref()
@@ -694,23 +674,23 @@ export class AssetRecords {
     const { id } = item
     clearTimeout(item.timer)
     this.deleted.delete(token)
-    this.transaction(() => {
-      this.db.prepare('UPDATE assets SET deleted_at=NULL WHERE id=?').run(id)
-      const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
-      for (const { canvasId, index, node } of item.cards) {
-        const canvas = this.store.get<Canvas>('canvas', canvasId)
-        // A canvas that went away, or filled up meanwhile, does not get its card back.
-        if (
-          !canvas ||
-          isSystemCanvas(canvasId) ||
-          canvas.nodes.length >= MAX_CANVAS_ITEMS ||
-          canvas.nodes.some((item) => item.id === node.id)
-        )
-          continue
-        canvas.nodes.splice(Math.min(index, canvas.nodes.length), 0, node)
-        update.run(JSON.stringify(canvas), canvasId)
-      }
-    })
+    using transaction = this.store.begin()
+    this.db.prepare('UPDATE assets SET deleted_at=NULL WHERE id=?').run(id)
+    const update = this.db.prepare("UPDATE documents SET body=? WHERE kind='canvas' AND id=?")
+    for (const { canvasId, index, node } of item.cards) {
+      const canvas = this.store.get<Canvas>('canvas', canvasId)
+      // A canvas that went away, or filled up meanwhile, does not get its card back.
+      if (
+        !canvas ||
+        isSystemCanvas(canvasId) ||
+        canvas.nodes.length >= MAX_CANVAS_ITEMS ||
+        canvas.nodes.some((item) => item.id === node.id)
+      )
+        continue
+      canvas.nodes.splice(Math.min(index, canvas.nodes.length), 0, node)
+      update.run(JSON.stringify(canvas), canvasId)
+    }
+    transaction.commit()
     this.changed()
     return this.get(id)
   }

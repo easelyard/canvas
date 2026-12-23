@@ -283,7 +283,7 @@ export class AutomationService implements Disposable {
   }
   /** Ends a session at once; its takeovers end with it. */
   revoke(sessionId: string): boolean {
-    return this.records.end((session) => session.id === sessionId, 'revoked').ended.length > 0
+    return this.records.end((session) => session.id === sessionId, 'revoked')
   }
   /** Forgets a session the page keeps as history, with its timeline. */
   forget(sessionId: string): boolean {

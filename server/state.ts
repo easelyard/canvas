@@ -326,17 +326,21 @@ export class Store extends EventEmitter {
           .get()?.at,
       ) || 0
   }
-  /** A write transaction: rolled back when its scope ends, unless committed first. */
+  /**
+   * A write transaction: rolled back when its scope ends, unless committed first. Inside another
+   * it is a savepoint, whose commit takes effect only with the outer one's.
+   */
   begin() {
-    this.db.exec('BEGIN IMMEDIATE')
+    const nested = this.db.isTransaction
+    this.db.exec(nested ? 'SAVEPOINT nested' : 'BEGIN IMMEDIATE')
     let open = true
     return {
       commit: () => {
-        this.db.exec('COMMIT')
+        this.db.exec(nested ? 'RELEASE nested' : 'COMMIT')
         open = false
       },
       [Symbol.dispose]: () => {
-        if (open) this.db.exec('ROLLBACK')
+        if (open) this.db.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK')
       },
     }
   }
