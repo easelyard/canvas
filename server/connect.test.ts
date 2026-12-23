@@ -1,6 +1,6 @@
 import { setImmediate as settle } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, getEventListeners } from 'node:events'
 import { test } from 'node:test'
 import type WebSocket from 'ws'
 import { ConnectService } from './connect.ts'
@@ -55,5 +55,30 @@ test('a foreground offer fails with its foreground', async () => {
   )
   service.disconnect('cvr_1')
   assert.equal(await offered, 'rejected: Connection offline')
+  service.close()
+})
+
+test('an answered request and an opened stream leave nothing on their signal', async () => {
+  const service = new ConnectService()
+  const foreground = socket(),
+    { signal } = new AbortController()
+  service.register('cvr_1', foreground)
+  const sentId = () => JSON.parse(foreground.sent.at(-1)!).id as string
+
+  const answered = service.request('cvr_1', { operation: 'inbox-remove', paths: [] }, { signal })
+  assert.equal(getEventListeners(signal, 'abort').length, 1)
+  foreground.emit(
+    'message',
+    Buffer.from(JSON.stringify({ type: 'result', id: sentId(), ok: true, value: 'removed' })),
+    false,
+  )
+  assert.equal(await answered, 'removed')
+
+  const opened = service.openStream('cvr_1', { kind: 'socket', path: '/tmp/socket' }, { signal })
+  assert.equal(getEventListeners(signal, 'abort').length, 1)
+  assert.equal(service.acceptStream('cvr_1', sentId(), socket()), true)
+  await opened
+
+  assert.equal(getEventListeners(signal, 'abort').length, 0)
   service.close()
 })
