@@ -39,3 +39,27 @@ const { open, surface } = useCardSurface({
     />
   </UDropdownMenu>
 </template>
+
+<!-- Unscoped: the icon is the button's element. -->
+<style>
+/* The icon while the window is recorded or streamed: a camera's record lamp,
+   mostly lit with short dips rather than breathing, on a steady red ground. */
+@media (prefers-reduced-motion: no-preference) {
+  .recording-lamp {
+    animation: recording-lamp 1.8s ease-in-out infinite;
+  }
+}
+@keyframes recording-lamp {
+  0%,
+  58% {
+    opacity: 1;
+  }
+  72%,
+  86% {
+    opacity: 0.25;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+</style>

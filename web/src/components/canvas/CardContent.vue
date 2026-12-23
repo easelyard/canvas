@@ -93,6 +93,9 @@ defineExpose({ focus, element: body, active: picked })
 </template>
 
 <style scoped>
+.card-content[data-content-active='false'] {
+  cursor: pointer;
+}
 /* Over the content's visible box, whatever it scrolls to: the body is the positioned frame. */
 .card-content-activate {
   position: absolute;

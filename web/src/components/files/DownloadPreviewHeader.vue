@@ -186,11 +186,8 @@ const menuItems = computed<DropdownMenuItem[]>(() => [
 
 <style scoped>
 .download-preview-header {
-  display: flex;
   min-width: 0;
-  align-items: center;
   height: 2.75rem;
-  min-height: 2.75rem;
   padding: 0 0.5rem 0 0.75rem;
   gap: 0.5rem;
   border-bottom: 1px solid var(--ui-border);

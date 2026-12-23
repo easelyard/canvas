@@ -165,7 +165,70 @@ function resizeEnd() {
   />
 </template>
 
+<!-- Unscoped: each kind of card styles its frame and header further. -->
 <style>
+.canvas-card {
+  /* Nuxt UI semantic color: every primary control inside a card follows the card. */
+  --ui-primary: var(--program-color, var(--note-color, var(--ui-text-muted)));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: calc(var(--ui-radius) * 2);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  cursor: auto;
+}
+.card-focused {
+  container-type: inline-size;
+}
+.canvas-card > .card-header {
+  height: var(--card-header-height);
+  padding: 0 0.5rem;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--ui-border-accented);
+  cursor: grab;
+}
+.canvas-card > .card-header:active {
+  cursor: grabbing;
+}
+.canvas-card.card-focused > .card-header {
+  cursor: default;
+}
+.mobile-card-preview {
+  touch-action: none;
+}
+.mobile-card-preview > :not(.card-preview-button) {
+  pointer-events: none;
+  user-select: none;
+}
+/* Invisible resize grips sit above card content; corners keep diagonal priority. */
+.vue-flow__resize-control.line {
+  z-index: 21;
+  border: 0;
+  background: transparent;
+}
+.vue-flow__resize-control.line:is(.left, .right) {
+  width: var(--card-resize-hit, 8px);
+  top: 8px;
+  height: calc(100% - 16px);
+}
+.vue-flow__resize-control.line:is(.top, .bottom) {
+  height: var(--card-resize-hit, 8px);
+  left: 8px;
+  width: calc(100% - 16px);
+}
+.vue-flow__resize-control.handle {
+  z-index: 22;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  background: transparent;
+  opacity: 0;
+}
 /* The library sets a resize cursor on each handle and line by its side. */
 .vue-flow__resize-control.resize-refused {
   cursor: not-allowed !important;

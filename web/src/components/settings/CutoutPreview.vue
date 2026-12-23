@@ -55,7 +55,6 @@ const icons: Record<string, string> = {
   user-select: none;
 }
 .cutout-preview {
-  position: relative;
   background: var(--ui-bg-elevated);
   border-bottom: 1px solid var(--ui-border-accented);
   color: var(--ui-text);

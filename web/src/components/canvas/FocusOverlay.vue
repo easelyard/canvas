@@ -36,3 +36,23 @@ const { focus, graph } = useCanvasScene()
     />
   </div>
 </template>
+
+<style scoped>
+.focus-overlay {
+  position: fixed;
+  inset: var(--window-controls-height) 0 0;
+  z-index: 30;
+  padding: 1rem;
+  background: var(--ui-bg-muted);
+}
+.card-focus-overlay > :deep(.canvas-card) {
+  box-shadow: none;
+}
+.mobile-layout .focus-overlay {
+  padding: 0 var(--ui-safe-right) 0 var(--ui-safe-left);
+}
+.mobile-layout .focus-overlay > :deep(.canvas-card) {
+  border-radius: 0;
+  box-shadow: none;
+}
+</style>

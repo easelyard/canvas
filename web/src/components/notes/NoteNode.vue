@@ -183,7 +183,45 @@ function setColor(color: NoteColor) {
   </CanvasCard>
 </template>
 
+<!-- Unscoped: the card and its header are CanvasCard's elements. -->
+<style>
+.note-card {
+  border-color: color-mix(in srgb, var(--note-color) 45%, var(--ui-border-accented));
+  background: color-mix(in srgb, var(--note-color) 10%, var(--surface));
+}
+.note-card.card-active {
+  border-color: color-mix(in srgb, var(--note-color) 60%, var(--ui-border-inverted));
+}
+.note-card .note-header {
+  background: color-mix(in srgb, var(--note-color) 14%, var(--ui-bg-elevated));
+  border-color: color-mix(in srgb, var(--note-color) 20%, var(--ui-border-accented));
+}
+.note-card.card-active .note-header {
+  background: color-mix(in srgb, var(--note-color) 27%, var(--ui-bg-elevated));
+}
+</style>
+
 <style scoped>
+.note-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.5rem;
+  user-select: none;
+}
+.card-active .note-title {
+  color: var(--ui-text-highlighted);
+}
+.mobile-layout .note-title {
+  font-size: var(--text-base);
+}
+.mobile-layout .card-focused .note-title {
+  line-height: 2.75rem;
+}
 @media (hover: hover) {
   .note-editor-actions {
     transition: opacity var(--duration) ease-out;
@@ -194,8 +232,14 @@ function setColor(color: NoteColor) {
 }
 .note-content {
   position: relative;
-  padding: 0;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
+  font-family: var(--content-font-family);
+  font-feature-settings: var(--content-font-features);
+  font-size: calc(var(--text-base) * var(--content-zoom, 1));
+  line-height: 1.65;
+  scrollbar-color: var(--control-edge) transparent;
   -webkit-tap-highlight-color: transparent;
 }
 .note-content:has(.note-file-dropcursor) {

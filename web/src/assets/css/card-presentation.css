@@ -1,8 +1,3 @@
-.canvas-card {
-  /* Nuxt UI semantic color: every primary control inside a card follows the card. */
-  --ui-primary: var(--program-color, var(--note-color, var(--ui-text-muted)));
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .minimap-pulse,
   [data-status-pulse='true'],
@@ -36,35 +31,6 @@
   }
 }
 
-/* The recording button's icon while its window is recorded or streamed: a camera's record lamp,
-   mostly lit with short dips rather than breathing, on the button's steady red ground. */
-@media (prefers-reduced-motion: no-preference) {
-  .recording-lamp {
-    --attention-low-opacity: 0.25;
-    animation: recording-lamp 1.8s ease-in-out infinite;
-  }
-}
-@keyframes recording-lamp {
-  0%,
-  58% {
-    opacity: 1;
-  }
-  72%,
-  86% {
-    opacity: var(--attention-low-opacity);
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-.canvas-card {
-  cursor: auto;
-}
-.card-content[data-content-active='false'] {
-  cursor: pointer;
-}
-
 /* A colour that says a state (active, an agent's status, a note's colour) eases into its new
    value in one shared duration, everywhere it shows: a card's frame, header and title together,
    the status dots, and the minimap's windows. The values follow --program-color and --note-color
@@ -72,35 +38,10 @@
    minimap's hover brightening stay immediate: they answer the pointer. */
 @media (prefers-reduced-motion: no-preference) {
   .canvas-card,
-  :is(.terminal-header, .note-header, .file-header),
+  .canvas-card > .card-header,
   :is(.terminal-name, .note-title, .file-title, .terminal-live-title) {
     transition-property: border-color, background-color, color;
     transition-duration: var(--duration);
     transition-timing-function: ease-out;
   }
-}
-
-/* Invisible resize grips sit above card content; corners keep diagonal priority. */
-.vue-flow__resize-control.line {
-  z-index: 21;
-  border: 0;
-  background: transparent;
-}
-.vue-flow__resize-control.line:is(.left, .right) {
-  width: var(--card-resize-hit, 8px);
-  top: 8px;
-  height: calc(100% - 16px);
-}
-.vue-flow__resize-control.line:is(.top, .bottom) {
-  height: var(--card-resize-hit, 8px);
-  left: 8px;
-  width: calc(100% - 16px);
-}
-.vue-flow__resize-control.handle {
-  z-index: 22;
-  width: 12px;
-  height: 12px;
-  border: 0;
-  background: transparent;
-  opacity: 0;
 }

@@ -334,6 +334,20 @@ const summary = computed(() =>
   </CanvasCard>
 </template>
 
+<!-- Unscoped: the card and its header are CanvasCard's elements. -->
+<style>
+.file-card.card-active {
+  border-color: var(--ui-text-toned);
+}
+.file-card .file-header {
+  padding-left: 0.75rem;
+  color: var(--ui-text-toned);
+}
+.file-card.card-active .file-header {
+  background: var(--ui-bg-accented);
+}
+</style>
+
 <style scoped>
 .file-title {
   min-width: 0;
@@ -343,6 +357,9 @@ const summary = computed(() =>
   white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--ui-text);
+}
+.card-active .file-title {
+  color: var(--ui-text-highlighted);
 }
 .file-meta {
   margin-inline-start: 0.5rem;

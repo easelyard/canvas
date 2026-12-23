@@ -79,6 +79,7 @@ defineExpose({ busy: processing })
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   margin: 0;
   padding: 0.75rem;
   user-select: text;

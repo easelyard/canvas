@@ -48,3 +48,21 @@ onBeforeUnmount(cancel)
     @keydown.space.stop.prevent="emit('open')"
   />
 </template>
+
+<style scoped>
+.card-preview-button {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  /* On a touch layout the graph's nodes take no pointer. */
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.card-preview-button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ui-primary);
+  border-radius: inherit;
+}
+</style>

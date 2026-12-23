@@ -61,7 +61,68 @@ const style = computed(() =>
 
 <style>
 /* Unscoped: the rules follow the page's fullscreen and camera state, and these class names are
-   this component's alone. A card's own header row: the halves are not boxes of their own. */
+   this component's alone. */
+.card-header {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  /* The progress fill paints between the header's colour and its content. */
+  isolation: isolate;
+}
+/* Checklist or terminal (OSC 9;4) progress tints the header. While a program runs, a sweep
+   moves through the filled part only, rightwards, or leftwards without a percentage; paused
+   breathes; stopped holds still with a mark at its edge. Without motion, only the fill shows. */
+.card-progress {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.card-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--progress-share) * 100%);
+  background: var(--progress-fill);
+}
+.card-progress[data-state='error'] .card-progress-fill {
+  /* A mark at the fill's edge: a 1px strip, not an offset inset shadow, whose cut-out edges leave
+     a faint line along the fill's top and bottom when they fall between device pixels. */
+  background:
+    linear-gradient(var(--progress-edge), var(--progress-edge)) right / 1px 100% no-repeat,
+    var(--progress-fill);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-progress-fill {
+    transition: width var(--duration) ease-out;
+  }
+  .card-progress:is([data-state='normal'], [data-state='indeterminate'])
+    .card-progress-fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    /* The band is SWEEP_BAND of the fill (utils/canvas/progress-fill.ts), as on the minimap. */
+    background: linear-gradient(90deg, transparent, var(--progress-sweep), transparent) no-repeat;
+    background-size: 30% 100%;
+    animation: progress-sweep 1.8s linear infinite;
+  }
+  .card-progress[data-state='indeterminate'] .card-progress-fill::after {
+    animation-direction: reverse;
+  }
+  .card-progress[data-state='paused'] .card-progress-fill {
+    animation: progress-breath 3.6s ease-in-out infinite;
+  }
+}
+@keyframes progress-sweep {
+  from {
+    background-position: -50% 0;
+  }
+  to {
+    background-position: 150% 0;
+  }
+}
+/* A card's own header row: the halves are not boxes of their own. */
 .card-header-lead,
 .card-header-tail {
   display: contents;
@@ -74,12 +135,8 @@ header.card-header.split {
     var(--camera-right, 0px);
   align-items: stretch;
   height: calc(2.75rem + var(--edge-top));
-  min-height: calc(2.75rem + var(--edge-top));
-  flex: 0 0 calc(2.75rem + var(--edge-top));
   padding: var(--edge-top) 0 0;
   gap: 0;
-  border-radius: 0;
-  cursor: default;
 }
 header.card-header.split > .card-header-lead {
   display: flex;

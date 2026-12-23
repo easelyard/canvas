@@ -489,6 +489,10 @@ function keepKeyboard(event: PointerEvent) {
 /* The header has a theme of its own, which would bring that theme's primary colour. */
 .terminal-card .terminal-header {
   --ui-primary: var(--program-color);
+  gap: 0.25rem;
+  color: var(--ui-text);
+  background: var(--ui-bg-elevated);
+  user-select: none;
 }
 .terminal-card.card-active .terminal-header {
   --terminal-tint: var(--terminal-active-tint);
