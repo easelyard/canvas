@@ -75,7 +75,7 @@ async function save() {
     :title="t(sharing ? 'account.shareQr' : 'account.title')"
     :dismissible="!busy"
     :close="{ disabled: busy }"
-    :ui="{ content: 'account-dialog' }"
+    :ui="{ content: 'account-dialog [--dialog-width:26.25rem]' }"
   >
     <template #body>
       <InstanceQrShare
@@ -85,7 +85,12 @@ async function save() {
         :base="activeInstance.base"
         :username="session.username"
       />
-      <form v-else :id="formId" class="account-form" @submit.prevent="save">
+      <form
+        v-else
+        :id="formId"
+        class="account-form flex flex-col gap-4 [&_input]:text-(length:--text-base)"
+        @submit.prevent="save"
+      >
         <UFormField :label="t('app.username')" required>
           <UInput
             v-model="name"
@@ -135,12 +140,14 @@ async function save() {
             :disabled="busy"
           />
         </UFormField>
-        <p v-if="password" class="account-session-hint">{{ t('account.otherSessions') }}</p>
-        <p v-if="error" class="account-error" role="alert">{{ error }}</p>
+        <p v-if="password" class="text-xs leading-normal text-muted">
+          {{ t('account.otherSessions') }}
+        </p>
+        <p v-if="error" class="text-(length:--text-sm) text-error" role="alert">{{ error }}</p>
       </form>
     </template>
     <template #footer>
-      <div class="account-actions">
+      <div class="flex w-full items-center justify-end gap-2">
         <UButton
           v-if="sharing"
           ref="backButton"
@@ -148,7 +155,7 @@ async function save() {
           icon="i-lucide-arrow-left"
           color="neutral"
           variant="ghost"
-          class="account-share-button"
+          class="me-auto min-w-8 justify-center self-stretch"
           :aria-label="t('common.back')"
           :title="t('common.back')"
           @click="showShare(false)"
@@ -160,7 +167,7 @@ async function save() {
             icon="i-lucide-qr-code"
             color="neutral"
             variant="ghost"
-            class="account-share-button"
+            class="me-auto min-w-8 justify-center self-stretch"
             :aria-label="t('account.shareQr')"
             :title="t('account.shareQr')"
             :disabled="busy"
@@ -177,40 +184,3 @@ async function save() {
     </template>
   </UModal>
 </template>
-
-<style>
-.account-dialog {
-  width: min(26.25rem, calc(var(--mobile-width, var(--ui-viewport-width)) - 1.75rem));
-  max-height: calc(var(--dialog-height) - 2rem);
-}
-.account-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-.account-form input {
-  font-size: var(--text-base);
-}
-.account-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  width: 100%;
-}
-.account-share-button {
-  margin-right: auto;
-  align-self: stretch;
-  min-width: 2rem;
-  justify-content: center;
-}
-.account-session-hint {
-  font-size: var(--text-xs);
-  color: var(--ui-text-muted);
-  line-height: 1.5;
-}
-.account-error {
-  font-size: var(--text-sm);
-  color: var(--ui-error);
-}
-</style>

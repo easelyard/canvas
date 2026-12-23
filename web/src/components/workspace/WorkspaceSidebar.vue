@@ -7,11 +7,8 @@ import USlideover from '@nuxt/ui/components/Slideover.vue'
 import CanvasControls from '../canvas/CanvasControls.vue'
 import BrandMark from '../BrandMark.vue'
 import { useCanvasScene } from '../../composables/canvas/scene/scene'
-import AccountDialog from '../instances/AccountDialog.vue'
-import InstancePicker from '../instances/InstancePicker.vue'
+import AccountMenu from '../instances/AccountMenu.vue'
 import { activeInstanceId } from '../../composables/instances/instances'
-import { ask } from '../../composables/dialogs'
-import { notify } from '../../composables/notify'
 import type { Canvas, Connection, Runtime, RuntimeSnapshot } from '../../api/types'
 import { useDnd } from '../../composables/workspace/dnd'
 import { canvasAgents } from '../../utils/workspace/canvas-agents'
@@ -29,7 +26,7 @@ import '../../assets/css/sidebar.css'
 const { t } = useI18n()
 const [DefineNavigation, ReuseNavigation] = createReusableTemplate()
 const scene = useCanvasScene()
-const { workspace, session, shell, view } = scene
+const { workspace, shell, view } = scene
 const current = computed(() => (shell.featurePage ? undefined : scene.route.canvasId.value))
 // An action can focus its editor before the drawer finishes closing.
 function onCloseAutoFocus(event: Event) {
@@ -242,13 +239,7 @@ async function newCanvas() {
       </nav>
     </div>
     <div class="sidebar-footer">
-      <InstancePicker
-        v-model:menu-open="shell.accountMenuOpen"
-        :username="session.username"
-        :before-change="session.canLeave"
-        @account="ask(AccountDialog)"
-        @sign-out="session.logout().catch(notify.error)"
-      />
+      <AccountMenu />
       <UButton
         class="sidebar-settings"
         icon="i-lucide-settings"

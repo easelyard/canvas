@@ -59,7 +59,7 @@ test('a connection probe must receive a valid Canvas session and server build, n
   )
 })
 
-test('editing, disabling and closing a draft cancel stale probes and invalidate readiness immediately', async (t) => {
+test('editing, returning to the known address and closing a draft cancel stale probes and invalidate readiness immediately', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const calls: Array<{ url: string; signal: AbortSignal; finish: (response: Response) => void }> =
     []
@@ -71,10 +71,10 @@ test('editing, disabling and closing a draft cancel stale probes and invalidate 
         calls.push({ url: String(url), signal: init.signal!, finish })
       }),
   )
+  const known = 'https://known.example/'
   const scope = effectScope(),
-    address = ref('https://one.example/'),
-    enabled = ref(true)
-  const probe = scope.run(() => useInstanceProbe(address, enabled))!
+    address = ref('https://one.example/')
+  const probe = scope.run(() => useInstanceProbe(() => address.value, known))!
   t.after(() => scope.stop())
   t.mock.timers.tick(449)
   assert.equal(calls.length, 0)
@@ -91,19 +91,23 @@ test('editing, disabling and closing a draft cancel stale probes and invalidate 
   calls[1]!.finish(response())
   await setImmediate()
   assert.equal(probe.ready.value, true)
-  assert.equal(probe.result.value?.base, 'https://three.example/')
+  assert.deepEqual(probe.build.value, build)
   address.value = 'not a URL'
   assert.equal(probe.ready.value, false)
-  assert.equal(probe.result.value, undefined)
+  assert.equal(probe.build.value, undefined)
   address.value = 'https://four.example/'
   t.mock.timers.tick(450)
-  enabled.value = false
+  address.value = known
   assert.equal(calls[2]?.signal.aborted, true)
   calls[2]!.finish(response())
   await setImmediate()
-  assert.equal(probe.ready.value, false)
+  assert.equal(probe.build.value, undefined)
   assert.equal(probe.pending.value, false)
-  enabled.value = true
+  assert.equal(probe.ready.value, true)
+  t.mock.timers.tick(450)
+  assert.equal(calls.length, 3)
+  address.value = 'https://five.example/'
+  assert.equal(probe.ready.value, false)
   t.mock.timers.tick(450)
   scope.stop()
   assert.equal(calls[3]?.signal.aborted, true)
@@ -124,10 +128,10 @@ test('retry replaces the failed state and late failures cannot overwrite a newer
         calls.push({ signal: init.signal!, finish, fail })
       }),
   )
+  const known = 'https://known.example/'
   const scope = effectScope(),
-    address = ref('https://one.example/'),
-    enabled = ref(true)
-  const probe = scope.run(() => useInstanceProbe(address, enabled))!
+    address = ref('https://one.example/')
+  const probe = scope.run(() => useInstanceProbe(() => address.value, known))!
   t.after(() => scope.stop())
   t.mock.timers.tick(450)
   calls[0]!.fail(new Error('offline'))
@@ -149,13 +153,13 @@ test('retry replaces the failed state and late failures cannot overwrite a newer
   assert.equal(probe.failed.value, false)
   assert.equal(probe.pending.value, false)
   assert.equal(probe.ready.value, true)
-  assert.equal(probe.result.value?.base, 'https://two.example/')
+  assert.deepEqual(probe.build.value, build)
   probe.retry()
   t.mock.timers.tick(450)
-  enabled.value = false
+  address.value = known
   calls[3]!.fail(new Error('closed draft'))
   await setImmediate()
   assert.equal(probe.failed.value, false)
   assert.equal(probe.pending.value, false)
-  assert.equal(probe.result.value, undefined)
+  assert.equal(probe.build.value, undefined)
 })

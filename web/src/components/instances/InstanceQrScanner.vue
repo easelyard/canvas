@@ -1,78 +1,68 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useDocumentVisibility } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import UAlert from '@nuxt/ui/components/Alert.vue'
-import ErrorAlert from '../ErrorAlert.vue'
-import UModal from '../CanvasModal.vue'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import type QrScanner from 'qr-scanner'
+import { parseInstanceLink, type InstanceLink } from '../../utils/instances/instance-url'
+import UModal from '../CanvasModal.vue'
+import ErrorAlert from '../ErrorAlert.vue'
 
-const props = defineProps<{ open: boolean; accept: (text: string) => boolean }>()
-const emit = defineEmits<{ close: [] }>()
+// Reads a shared instance link from the camera or a picture, and closes with it.
+const emit = defineEmits<{ close: [link?: InstanceLink] }>()
 const { t } = useI18n()
 const visibility = useDocumentVisibility()
-const video = ref<HTMLVideoElement>(),
-  fileInput = ref<HTMLInputElement>()
-const reading = ref(false),
-  error = ref(''),
-  camera = ref<'starting' | 'active' | 'failed'>('starting'),
-  attempt = ref(0)
+const video = useTemplateRef('video')
+const fileInput = useTemplateRef('fileInput')
+const reading = ref(false)
+const error = ref('')
+const camera = ref<'starting' | 'active' | 'failed'>('starting')
+const attempt = ref(0)
 const secureContext = window.isSecureContext
 const cameraAvailable = secureContext && !!navigator.mediaDevices?.getUserMedia
 const cameraVisible = computed(
-  () => props.open && visibility.value === 'visible' && !reading.value && cameraAvailable,
+  () => cameraAvailable && visibility.value === 'visible' && !reading.value,
 )
-let fileAttempt = 0,
-  accepted = false
 
-function receive(text: string) {
-  if (!props.open || visibility.value !== 'visible' || accepted) return
-  if (props.accept(text)) {
-    accepted = true
-    emit('close')
-  } else error.value = 'instances.invalidQr'
+/** Closes with the link in a code; another code is answered with an error. */
+function accept(text: string) {
+  let link: InstanceLink | undefined
+  try {
+    link = parseInstanceLink(text)?.server
+  } catch {
+    // The code holds no URL.
+  }
+  if (link) emit('close', link)
+  else error.value = 'instances.invalidQr'
+  return !!link
 }
-
-watch(
-  [() => props.open, visibility],
-  () => {
-    fileAttempt++
-    reading.value = false
-    if (props.open) {
-      error.value = ''
-      accepted = false
-    }
-  },
-  { flush: 'sync' },
-)
-
 function retryCamera() {
   attempt.value++
   error.value = ''
 }
+// The camera runs for as long as its picture is on screen.
 watch(
-  [cameraVisible, video, attempt],
-  async ([visible, element], _previous, cleanup) => {
-    let cancelled = false,
-      scanner: QrScanner | undefined
-    cleanup(() => {
-      cancelled = true
-      if (scanner) {
-        void scanner.pause(true)
-        scanner.destroy()
-      }
-    })
-    if (!visible || !element) return
+  video,
+  async (element, _previous, onCleanup) => {
+    if (!element) return
+    let scanner: QrScanner | undefined
+    let stopped = false
+    const stop = () => {
+      stopped = true
+      void scanner?.pause(true)
+      scanner?.destroy()
+    }
+    onCleanup(stop)
     camera.value = 'starting'
     try {
       const { default: Scanner } = await import('qr-scanner')
-      if (cancelled) return
+      if (stopped) return
       scanner = new Scanner(
         element,
-        (result) => {
-          if (!cancelled && !reading.value) receive(result.data)
+        ({ data }) => {
+          if (!stopped && accept(data)) stop()
         },
         {
           preferredCamera: 'environment',
@@ -92,55 +82,39 @@ watch(
         },
       )
       await scanner.start()
-      if (!cancelled) camera.value = 'active'
+      if (!stopped) camera.value = 'active'
     } catch {
-      if (!cancelled) {
-        camera.value = 'failed'
-        if (scanner) {
-          void scanner.pause(true)
-          scanner.destroy()
-        }
-      }
+      if (stopped) return
+      camera.value = 'failed'
+      stop()
     }
   },
   { flush: 'post' },
 )
 
 async function readImage(event: Event) {
-  const input = event.target as HTMLInputElement,
-    file = input.files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  const id = ++fileAttempt
   reading.value = true
   error.value = ''
   try {
     const { default: Scanner } = await import('qr-scanner')
-    if (id !== fileAttempt || !props.open) return
-    const result = await Scanner.scanImage(file, { returnDetailedScanResult: true })
-    if (id === fileAttempt) receive(result.data)
+    const { data } = await Scanner.scanImage(file, { returnDetailedScanResult: true })
+    // Once accepted, the dialog leaves as it is, without its camera starting again.
+    if (accept(data)) return
   } catch {
-    if (id === fileAttempt && props.open) error.value = 'instances.qrNotFound'
-  } finally {
-    if (id === fileAttempt) reading.value = false
+    error.value = 'instances.qrNotFound'
   }
+  reading.value = false
 }
-onBeforeUnmount(() => {
-  fileAttempt++
-})
 </script>
 
 <template>
   <UModal
-    v-if="open"
-    :open="true"
     :title="t('instances.scanQr')"
     :ui="{ content: 'instance-qr-dialog [--dialog-width:26.25rem]' }"
-    @update:open="
-      (value) => {
-        if (!value) emit('close')
-      }
-    "
   >
     <template #body>
       <div class="flex flex-col gap-3">
@@ -185,7 +159,7 @@ onBeforeUnmount(() => {
           icon="i-lucide-camera-off"
           :title="t(secureContext ? 'instances.cameraUnavailable' : 'instances.cameraHttps')"
         />
-        <ErrorAlert v-if="error" :message="t(error)" />
+        <ErrorAlert :message="error && t(error)" />
       </div>
     </template>
     <template #footer>
@@ -199,7 +173,6 @@ onBeforeUnmount(() => {
       />
       <UButton
         v-if="cameraAvailable && camera === 'failed'"
-        type="button"
         color="neutral"
         variant="ghost"
         icon="i-lucide-camera"
@@ -209,7 +182,6 @@ onBeforeUnmount(() => {
         {{ t('common.retry') }}
       </UButton>
       <UButton
-        type="button"
         color="neutral"
         variant="outline"
         icon="i-lucide-image"

@@ -1,10 +1,12 @@
-import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { BuildInfo } from '../../../../shared/build-info.ts'
 import {
   isCanvasSession,
   normalizeApiBase,
   resolveApiUrl,
 } from '../../utils/instances/instance-url.ts'
+
+const PROBE_DELAY_MS = 450
 
 export async function probeInstance(
   base: string,
@@ -23,57 +25,55 @@ export async function probeInstance(
   return value.server
 }
 
-/** Only the current normalized address can unlock a connection form. */
-export function useInstanceProbe(
-  address: MaybeRefOrGetter<string>,
-  enabled: MaybeRefOrGetter<boolean> = true,
-) {
+/**
+ * Asks the server at the address typed so far for its build. The address is `ready` once its own
+ * server has answered; a `known` one, which an instance already has, is ready without asking.
+ */
+export function useInstanceProbe(address: () => string, known?: string) {
+  /** The address as a server base, or nothing while it is not one. */
   const base = computed(() => {
     try {
-      return normalizeApiBase(toValue(address))
+      return normalizeApiBase(address())
     } catch {
       return ''
     }
   })
-  const result = shallowRef<{ base: string; build: BuildInfo }>()
-  const pending = ref(false),
-    failed = ref(false),
-    attempt = ref(0)
+  const build = shallowRef<BuildInfo>()
+  const pending = ref(false)
+  const failed = ref(false)
+  const attempt = ref(0)
   watch(
-    [base, () => toValue(enabled), attempt],
-    ([value, active], _previous, cleanup) => {
-      result.value = undefined
+    [base, attempt],
+    ([asked], _previous, onCleanup) => {
+      build.value = undefined
       failed.value = false
-      pending.value = !!value && active
-      if (!value || !active) return
-      const controller = new AbortController()
-      const timer = setTimeout(() => {
-        void probeInstance(value, AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]))
-          .then((build) => {
-            if (!controller.signal.aborted) result.value = { base: value, build }
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) failed.value = true
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) pending.value = false
-          })
-      }, 450)
-      cleanup(() => {
+      pending.value = !!asked && asked !== known
+      if (!pending.value) return
+      const request = new AbortController()
+      const { signal } = request
+      const timer = setTimeout(async () => {
+        try {
+          const answer = await probeInstance(
+            asked,
+            AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          )
+          if (!signal.aborted) build.value = answer
+        } catch {
+          if (!signal.aborted) failed.value = true
+        } finally {
+          if (!signal.aborted) pending.value = false
+        }
+      }, PROBE_DELAY_MS)
+      onCleanup(() => {
         clearTimeout(timer)
-        controller.abort()
+        request.abort()
       })
     },
     { immediate: true, flush: 'sync' },
   )
-  return {
-    base,
-    result,
-    pending,
-    failed,
-    retry: () => {
-      attempt.value++
-    },
-    ready: computed(() => !!result.value && result.value.base === base.value && toValue(enabled)),
+  const ready = computed(() => !!build.value || (!!base.value && base.value === known))
+  const retry = () => {
+    attempt.value++
   }
+  return { base, build, pending, failed, ready, retry }
 }

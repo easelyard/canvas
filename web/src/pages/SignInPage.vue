@@ -11,11 +11,12 @@ import UInput from '@nuxt/ui/components/Input.vue'
 import { buildLabel } from '../../../shared/build-info'
 import BrandMark from '../components/BrandMark.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
-import InstancePicker from '../components/instances/InstancePicker.vue'
+import InstanceSelect from '../components/instances/InstanceSelect.vue'
 import InstanceSetup from '../components/instances/InstanceSetup.vue'
 import {
   activeInstance,
   activeInstanceId,
+  activeInstanceKey,
   hasActiveInstance,
   instances,
 } from '../composables/instances/instances'
@@ -44,16 +45,13 @@ async function signIn() {
         <BrandMark class="login-brand" :size="27" />
         <LanguageSelect />
       </header>
-      <InstancePicker
-        v-if="instances.length"
-        :disabled="session.signingIn"
-        @connect="session.connect"
-      />
+      <InstanceSelect v-if="instances.length" />
       <InstanceSetup
         v-if="
           !hasActiveInstance ||
           (!session.unknownInstance && !session.checking && session.unavailable)
         "
+        :key="activeInstanceKey"
         :message="session.setupMessage ? t(session.setupMessage) : ''"
         @connect="session.connect"
       />

@@ -5,7 +5,7 @@ interface Instance {
   id: string
   base: string
 }
-interface ObservedBuild {
+export interface ObservedBuild {
   base: string
   build: BuildInfo
   fresh: boolean
